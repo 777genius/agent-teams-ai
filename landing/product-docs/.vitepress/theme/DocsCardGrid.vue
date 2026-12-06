@@ -12,7 +12,7 @@ type CardText = { title: string; desc: string; icon?: string; link?: string };
 const KNOWN_LOCALES = ["ru", "zh", "es", "ja", "fr", "de"] as const;
 
 // Links and icons are shared across locales; only the path prefix changes per locale.
-const START_LINKS = ["/guide/quickstart", "/guide/installation", "/guide/create-team", "/guide/code-review"];
+const START_LINKS = ["/guide/quickstart", "/guide/create-team", "/guide/agent-workflow", "/guide/team-brief-examples"];
 const START_ICONS = ["01", "02", "03", "04"];
 const REFERENCE_LINKS = [
   "/reference/concepts",
@@ -26,12 +26,10 @@ const REFERENCE_ICONS = ["◈", "⌁", "▦", "⌘", "?"];
 const CARD_TEXT: Record<string, { start: CardText[]; reference: CardText[] }> = {
   "": {
     start: [
-      { icon: "01", title: "Beginner workflow", desc: "Understand the first run from project to approval.", link: "/guide/beginner-workflow" },
-      { icon: "02", title: "Quickstart", desc: "Install the app and validate the base launch.", link: "/guide/quickstart" },
-      { icon: "03", title: "First team", desc: "Lead, builder, reviewer, roles, models, and Worktree.", link: "/guide/create-first-team" },
-      { icon: "04", title: "Run work", desc: "Lead brief, task board, comments, and monitoring.", link: "/guide/run-and-monitor-work" },
-      { icon: "05", title: "Review and approve", desc: "Task detail, logs, diff, and hunk-level decisions.", link: "/guide/review-and-approve" },
-      { icon: "06", title: "Runtime setup", desc: "Claude, Codex, OpenCode, and multimodel setup.", link: "/guide/runtime-setup" }
+      { title: "Start a team", desc: "Install the app and launch your first team." },
+      { title: "Define roles and boundaries", desc: "Set the goal, responsibilities, and communication rules." },
+      { title: "Coordinate the work", desc: "Messages, task ownership, and handoffs between linked teams." },
+      { title: "Write the lead brief", desc: "Specify the result and when the lead should report back." }
     ],
     reference: [
       { title: "Concepts", desc: "Teams, tasks, roles, and autonomy levels." },
@@ -43,12 +41,10 @@ const CARD_TEXT: Record<string, { start: CardText[]; reference: CardText[] }> = 
   },
   ru: {
     start: [
-      { icon: "01", title: "Путь новичка", desc: "Понять весь первый запуск от проекта до approval.", link: "/ru/guide/beginner-workflow" },
-      { icon: "02", title: "Быстрый старт", desc: "Поставить приложение и проверить базовый запуск.", link: "/ru/guide/quickstart" },
-      { icon: "03", title: "Первая команда", desc: "Lead, builder, reviewer, роли, модели и Worktree.", link: "/ru/guide/create-first-team" },
-      { icon: "04", title: "Запуск работы", desc: "Brief для lead, task board, comments и monitoring.", link: "/ru/guide/run-and-monitor-work" },
-      { icon: "05", title: "Review и approval", desc: "Task detail, logs, diff и hunk-level decisions.", link: "/ru/guide/review-and-approve" },
-      { icon: "06", title: "Рантаймы", desc: "Claude, Codex, OpenCode и multimodel setup.", link: "/ru/guide/runtime-setup" }
+      { title: "Запустите команду", desc: "Установите приложение и запустите первую команду." },
+      { title: "Определите роли и границы", desc: "Задайте цель, обязанности и правила общения." },
+      { title: "Координируйте работу", desc: "Сообщения, ответственные за задачи и передача результатов между командами." },
+      { title: "Составьте задание лиду", desc: "Опишите результат и случаи, когда лид должен отчитаться." }
     ],
     reference: [
       { title: "Концепции", desc: "Команды, задачи, роли и уровни автономности." },
@@ -60,10 +56,10 @@ const CARD_TEXT: Record<string, { start: CardText[]; reference: CardText[] }> = 
   },
   zh: {
     start: [
-      { title: "快速开始", desc: "安装应用并创建你的第一个团队。" },
-      { title: "安装", desc: "平台、发布版本以及从源码运行。" },
-      { title: "创建团队", desc: "角色、lead prompt 与任务边界。" },
-      { title: "代码审查", desc: "以代码块（hunk）级别的决策审查任务变更。" }
+      { title: "启动团队", desc: "安装应用，启动你的第一个团队。" },
+      { title: "明确角色和边界", desc: "设定目标、职责和沟通规则。" },
+      { title: "协调工作", desc: "管理消息、任务分工以及关联团队之间的成果交接。" },
+      { title: "编写负责人任务说明", desc: "明确预期成果以及负责人何时需要汇报。" }
     ],
     reference: [
       { title: "概念", desc: "团队、任务、角色与自主级别。" },
@@ -75,10 +71,10 @@ const CARD_TEXT: Record<string, { start: CardText[]; reference: CardText[] }> = 
   },
   es: {
     start: [
-      { title: "Inicio rápido", desc: "Instala la aplicación y crea tu primer equipo." },
-      { title: "Instalación", desc: "Plataformas, versiones y ejecución desde el código fuente." },
-      { title: "Crear un equipo", desc: "Roles, prompt del lead y límites de las tareas." },
-      { title: "Revisión de código", desc: "Revisa los cambios de las tareas con decisiones a nivel de hunk." }
+      { title: "Pon en marcha un equipo", desc: "Instala la aplicación y lanza tu primer equipo." },
+      { title: "Define roles y límites", desc: "Fija el objetivo, las responsabilidades y las reglas de comunicación." },
+      { title: "Coordina el trabajo", desc: "Mensajes, responsables de tareas y entregas entre equipos vinculados." },
+      { title: "Redacta el encargo al líder", desc: "Especifica el resultado y cuándo debe informarte el líder." }
     ],
     reference: [
       { title: "Conceptos", desc: "Equipos, tareas, roles y niveles de autonomía." },
@@ -90,10 +86,10 @@ const CARD_TEXT: Record<string, { start: CardText[]; reference: CardText[] }> = 
   },
   ja: {
     start: [
-      { title: "クイックスタート", desc: "アプリをインストールして、最初のチームを作成します。" },
-      { title: "インストール", desc: "対応プラットフォーム、リリース、ソースからの実行について。" },
-      { title: "チームの作成", desc: "ロール、リードプロンプト、タスクの範囲について。" },
-      { title: "コードレビュー", desc: "ハンク単位の判断でタスクの変更をレビューします。" }
+      { title: "チームを起動する", desc: "アプリをインストールして、最初のチームを起動します。" },
+      { title: "役割と範囲を決める", desc: "目標、担当範囲、連絡のルールを設定します。" },
+      { title: "作業を調整する", desc: "メッセージ、タスクの担当、チーム間の引き継ぎを確認します。" },
+      { title: "リードへの指示を書く", desc: "求める成果と、報告が必要なタイミングを指定します。" }
     ],
     reference: [
       { title: "コンセプト", desc: "チーム、タスク、ロール、自律性のレベルについて。" },
@@ -105,10 +101,10 @@ const CARD_TEXT: Record<string, { start: CardText[]; reference: CardText[] }> = 
   },
   fr: {
     start: [
-      { title: "Démarrage rapide", desc: "Installez l'application et créez votre première équipe." },
-      { title: "Installation", desc: "Plateformes, versions et exécution depuis les sources." },
-      { title: "Créer une équipe", desc: "Rôles, prompt du lead et périmètre des tâches." },
-      { title: "Revue de code", desc: "Examinez les modifications de tâches avec des décisions au niveau du hunk." }
+      { title: "Lancez une équipe", desc: "Installez l’application et lancez votre première équipe." },
+      { title: "Définissez les rôles et les limites", desc: "Fixez l’objectif, les responsabilités et les règles de communication." },
+      { title: "Coordonnez le travail", desc: "Messages, responsables des tâches et transmissions entre équipes liées." },
+      { title: "Rédigez les consignes du responsable", desc: "Précisez le résultat attendu et les moments où le responsable doit vous informer." }
     ],
     reference: [
       { title: "Concepts", desc: "Équipes, tâches, rôles et niveaux d'autonomie." },
@@ -120,10 +116,10 @@ const CARD_TEXT: Record<string, { start: CardText[]; reference: CardText[] }> = 
   },
   de: {
     start: [
-      { title: "Schnellstart", desc: "Installieren Sie die App und erstellen Sie Ihr erstes Team." },
-      { title: "Installation", desc: "Plattformen, Releases und Ausführen aus dem Quellcode." },
-      { title: "Team erstellen", desc: "Rollen, Lead-Prompt und Aufgabengrenzen." },
-      { title: "Code-Review", desc: "Aufgabenänderungen mit Entscheidungen auf Hunk-Ebene überprüfen." }
+      { title: "Team starten", desc: "App installieren und das erste Team starten." },
+      { title: "Rollen und Grenzen festlegen", desc: "Ziel, Zuständigkeiten und Kommunikationsregeln bestimmen." },
+      { title: "Arbeit koordinieren", desc: "Nachrichten, Aufgabenverantwortung und Übergaben zwischen Teams." },
+      { title: "Briefing formulieren", desc: "Ergebnis und Anlässe für Rückmeldungen des Leads festlegen." }
     ],
     reference: [
       { title: "Konzepte", desc: "Teams, Aufgaben, Rollen und Autonomiestufen." },

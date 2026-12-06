@@ -35,7 +35,7 @@
     "supportedProviders": "Ondersteunde AI-providers",
     "providers": "Providers",
     "models": "Modellen",
-    "slogan": "Bereik veel door heel weinig te doen",
+    "slogan": "Jij bepaalt het doel. Agentteams voeren het uit.",
     "platformDefault": "Voor jouw platform",
     "guidesSetup": "Gidsen en installatie",
     "videoFrameLabel": "Bekijk de Agent Teams-demo",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "Zie het in actie",
-    "sectionSubtitle": "Echte schermafbeeldingen uit de app — Kanban-bord, codereview, agentteams en meer."
+    "sectionSubtitle": "Teams, rollen, taken en communicatie — bekijk hoe je het werk van agents aanstuurt."
   },
   "common": {
     "learnMore": "Meer informatie",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - AI-agentorkestratie voor ontwikkelaars",
-    "homeDescription": "Gratis, open-source desktop-app voor AI-agentteams. Begin met een gratis model zonder authenticatie en verbind daarna Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro wanneer je meer modellen nodig hebt.",
+    "keywords": "AI-agentteams, agentrollen, taken delegeren, teamcommunicatie, agents coördineren, Claude Code, Codex, OpenCode, Cursor, GitHub Copilot",
+    "homeTitle": "Agent Teams — Stuur AI-agentteams aan",
+    "homeDescription": "Bepaal het doel, kies rollen en delegeer werk aan AI-agentteams. Regel hun communicatie en vraag de teamleider om resultaten, blokkades en beslissingen.",
     "downloadTitle": "Download Agent Teams voor macOS, Windows en Linux",
-    "downloadDescription": "Download Agent Teams voor macOS, Windows en Linux. Gratis open-source desktop-app voor agentteams van Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "Download Agent Teams voor macOS, Windows en Linux. Gratis open-source desktop-app om werk te delegeren, rollen te verdelen en AI-agentteams te coördineren."
   },
   "error": {
     "notFoundTitle": "Pagina niet gevonden",

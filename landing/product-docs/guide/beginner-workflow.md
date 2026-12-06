@@ -1,18 +1,18 @@
 ---
 title: "Beginner Workflow - Agent Teams Docs"
-description: "A structured first-run path for new users. Learn the project, team, task board, task detail, and review surfaces before launching larger teams."
+description: "A first-run path from a clear brief to delegated tasks, lead reports, and any required human approval."
 ---
 
 # Beginner Workflow
 
-Use this path when you are new to Agent Teams and want a clear sequence from "open the app" to "approve useful work".
+Use this path to brief a small team, delegate work, and assess the lead’s report. State which actions need your approval before the team starts.
 
 The first run should prove four things:
 
 1. The app can open your project.
 2. A small team can launch with the selected runtime.
 3. Tasks move through the board in a visible way.
-4. You can review and approve changes before they are treated as done.
+4. The lead reports results, blockers, and decisions; you complete any configured human approval.
 
 ## The basic model
 
@@ -58,7 +58,7 @@ Avoid launching many teammates at once. More agents increase logs, concurrent ed
 
 ## First goal template
 
-Use a goal that has clear scope, boundaries, and verification:
+Use a goal that has clear scope, boundaries, and verification. Ask the lead to delegate by role, coordinate the team, and report results, blockers, and decisions. Specify which actions need your approval:
 
 ```text
 Improve the documentation quickstart. Keep edits inside landing/product-docs, add practical examples, preserve existing VitePress syntax, and run `pnpm --dir landing docs:build` before marking tasks done.
@@ -101,7 +101,7 @@ Before you call the first run successful, verify:
 
 - The team launched without runtime errors.
 - At least one task moved through Review.
-- You inspected the task diff.
+- You assessed the lead’s result report and completed any required human review.
 - The result comment includes a verification result.
 - You understand which files changed and why.
 

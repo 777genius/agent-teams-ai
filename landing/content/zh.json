@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "你是 Boss，智能体是你的团队。它们自己处理任务、互相沟通、审查彼此的代码。你只需看着看板喝咖啡。"
+    "subtitle": "你来掌舵：设定总体目标，选择团队与角色，安排沟通方式。连接的团队协同推进；请负责人只汇报成果、阻碍和需要你决策的事项。"
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "什么是 Agent Teams？",
-      "answer": "一个桌面应用，通过我们自己的本地协调层来编排 AI 智能体团队。每个智能体都有角色，可自主工作，在看板上协作，并且可以运行 Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro。"
+      "answer": "一款免费开源桌面应用，让你领导 AI 智能体团队。分配角色、委派任务，让团队相互沟通；支持 Claude Code、Codex 和 OpenCode 运行时。"
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "它是如何工作的？",
-      "answer": "安装应用，创建团队，分配角色——智能体开始并行工作。你通过看板监控进度，审查代码 diff，直接与智能体沟通。"
+      "answer": "安装应用，设定总体目标，选择团队与角色，并安排团队间的沟通。连接的团队协同工作，你可以请负责人只汇报成果、阻碍和待决策事项，也可随时直接参与。"
     },
     {
       "id": "privacy",

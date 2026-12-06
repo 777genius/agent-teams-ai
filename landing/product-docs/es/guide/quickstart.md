@@ -1,12 +1,12 @@
 ---
 title: Inicio rápido – Documentación de Agent Teams
-description: Pasa de una instalación nueva a un equipo de agentes de IA en funcionamiento en unos minutos. Cubre la instalación, la selección del runtime, la creación del equipo y la primera revisión de código.
+description: Instala la aplicación, define el objetivo de un equipo pequeño, delega y evalúa el informe del lead con las aprobaciones humanas necesarias.
 lang: es-ES
 ---
 
 # Inicio rápido
 
-Esta guía te lleva de una instalación nueva a un equipo en funcionamiento en unos minutos.
+Esta guía te lleva de la instalación a una primera tarea delegada y al informe del lead sobre resultados, bloqueos y decisiones pendientes.
 
 ## El camino más corto
 
@@ -127,6 +127,8 @@ Evita empezar con cinco o más compañeros de equipo. Más agentes aumentan la c
 
 Escribe el objetivo como lo harías al instruir a un lead de ingeniería:
 
+Pide al lead que delegue según los roles, coordine al equipo e informe de resultados, bloqueos y decisiones pendientes. Indica qué acciones requieren tu aprobación.
+
 ```text
 Improve the onboarding flow. Split the work into tasks, keep changes small, and ask for review before broad refactors.
 ```
@@ -147,7 +149,7 @@ El lead crea tareas, asigna trabajo y coordina a los compañeros de equipo. Pued
 
 ## 6. Revisar los resultados
 
-Abre las tareas completadas o listas para revisión, inspecciona el diff y acepta, rechaza o comenta cambios individuales. Usa los registros de las tareas cuando necesites entender por qué un agente tomó una decisión.
+Empieza por el informe del lead sobre resultados, verificaciones, bloqueos y decisiones que requieren tu intervención. Si hay aprobación humana configurada, realiza la revisión necesaria antes de aprobar. Abre los detalles de las tareas, los diffs o los registros cuando necesites pruebas o investigar un cambio.
 
 Consulta [Revisión de código](/es/guide/code-review) para ver el flujo de trabajo de revisión completo.
 

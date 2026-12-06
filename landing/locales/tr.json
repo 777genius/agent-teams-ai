@@ -35,7 +35,7 @@
     "supportedProviders": "Desteklenen yapay zeka sağlayıcıları",
     "providers": "Sağlayıcı",
     "models": "Model",
-    "slogan": "Çok az çaba ile çok iş başarın",
+    "slogan": "Hedefi sen belirle. Ajan ekipleri çalışsın.",
     "platformDefault": "Platformunuz için",
     "guidesSetup": "Kılavuzlar ve kurulum",
     "videoFrameLabel": "Agent Teams demosunu izle",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "İş başında görün",
-    "sectionSubtitle": "Uygulamadan gerçek ekran görüntüleri — kanban panosu, kod incelemesi, agent ekipleri ve daha fazlası."
+    "sectionSubtitle": "Ekipler, roller, görevler ve iletişim — ajanların çalışmalarını nasıl yöneteceğini gör."
   },
   "common": {
     "learnMore": "Daha fazla bilgi",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - Geliştiriciler için Yapay Zeka Agent Orkestrasyonu",
-    "homeDescription": "Yapay zeka agent ekipleri için ücretsiz, açık kaynaklı masaüstü uygulaması. Kimlik doğrulaması olmayan ücretsiz bir modelle başlayın, ardından daha fazla modele ihtiyaç duyduğunuzda Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro'u bağlayın.",
+    "keywords": "yapay zeka ajan ekipleri, ajan rolleri, görev devretme, ekip iletişimi, ajan koordinasyonu, Claude Code, Codex, OpenCode, Cursor, GitHub Copilot",
+    "homeTitle": "Agent Teams — Yapay zeka ajan ekiplerini yönet",
+    "homeDescription": "Hedefi belirle, rolleri seç ve işleri yapay zeka ajan ekiplerine devret. Ekip iletişimini düzenle; liderden sonuçları, engelleri ve karar gerektiren konuları iste.",
     "downloadTitle": "macOS, Windows ve Linux için Agent Teams'i indirin",
-    "downloadDescription": "macOS, Windows ve Linux için Agent Teams'i indirin. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro agent ekipleri için ücretsiz açık kaynaklı masaüstü uygulaması."
+    "downloadDescription": "macOS, Windows ve Linux için Agent Teams’i indir. İşleri devretmek, rolleri atamak ve yapay zeka ajan ekiplerini koordine etmek için ücretsiz, açık kaynaklı masaüstü uygulaması."
   },
   "error": {
     "notFoundTitle": "Sayfa bulunamadı",

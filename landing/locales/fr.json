@@ -35,7 +35,7 @@
     "supportedProviders": "Fournisseurs IA compatibles",
     "providers": "Fournisseurs",
     "models": "Modèles",
-    "slogan": "Faites beaucoup en faisant très peu",
+    "slogan": "Vous dirigez. Vos équipes IA réalisent.",
     "platformDefault": "Pour votre plateforme",
     "guidesSetup": "Guides et configuration",
     "videoFrameLabel": "Regarder la démo Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "Voyez-le en action",
-    "sectionSubtitle": "Captures d'écran réelles — tableau kanban, revue de code, équipes d'agents et plus."
+    "sectionSubtitle": "Découvrez les rôles, les échanges entre équipes, les tâches déléguées et leur avancement dans l’application."
   },
   "common": {
     "learnMore": "En savoir plus",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - Orchestration d'agents IA pour développeurs",
-    "homeDescription": "Application desktop gratuite et open source pour équipes d'agents IA. Commencez avec un modèle gratuit sans authentification, puis connectez Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro si besoin.",
+    "homeTitle": "Agent Teams — Dirigez vos équipes d’agents IA",
+    "homeDescription": "Fixez les objectifs, choisissez les rôles, déléguez et reliez vos équipes d’agents IA. Demandez au responsable résultats, blocages et décisions. Application gratuite et open source.",
     "downloadTitle": "Télécharger Agent Teams pour macOS, Windows et Linux",
-    "downloadDescription": "Téléchargez Agent Teams pour macOS, Windows et Linux. Application desktop gratuite et open source pour équipes d'agents Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "Téléchargez Agent Teams pour macOS, Windows et Linux. Fixez les objectifs, déléguez aux équipes IA et reliez leur travail. Gratuit et open source.",
+    "keywords": "équipes d’agents IA, rôles des agents, délégation de tâches, communication entre équipes, coordination multi-agents, Claude Code, Codex, Gemini, OpenCode"
   },
   "error": {
     "notFoundTitle": "Page introuvable",

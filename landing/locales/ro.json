@@ -35,7 +35,7 @@
     "supportedProviders": "Furnizori AI compatibili",
     "providers": "Furnizori",
     "models": "Modele",
-    "slogan": "Realizează multe făcând foarte puțin",
+    "slogan": "Tu stabilești obiectivul. Echipele de agenți lucrează.",
     "platformDefault": "Pentru platforma ta",
     "guidesSetup": "Ghiduri și configurare",
     "videoFrameLabel": "Vezi demonstrația Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "Vezi-l în acțiune",
-    "sectionSubtitle": "Capturi de ecran reale din aplicație — tablă Kanban, revizuire cod, echipe de agenți și multe altele."
+    "sectionSubtitle": "Echipe, roluri, sarcini și comunicare — vezi cum coordonezi munca agenților."
   },
   "common": {
     "learnMore": "Află mai multe",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - Orchestrare de agenți AI pentru dezvoltatori",
-    "homeDescription": "Aplicație desktop gratuită și open-source pentru echipe de agenți AI. Începe cu un model gratuit fără autentificare, apoi conectează Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro când ai nevoie de mai multe modele.",
+    "keywords": "echipe de agenți AI, roluri de agenți, delegarea sarcinilor, comunicare între echipe, coordonarea agenților, Claude Code, Codex, OpenCode, Cursor, GitHub Copilot",
+    "homeTitle": "Agent Teams — Condu echipe de agenți AI",
+    "homeDescription": "Stabilește obiectivul, alege roluri și delegă munca echipelor de agenți AI. Organizează comunicarea și cere liderului rezultate, blocaje și decizii.",
     "downloadTitle": "Descarcă Agent Teams pentru macOS, Windows și Linux",
-    "downloadDescription": "Descarcă Agent Teams pentru macOS, Windows și Linux. Aplicație desktop gratuită și open-source pentru echipe de agenți Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "Descarcă Agent Teams pentru macOS, Windows și Linux. Aplicație desktop gratuită, open source, pentru delegare, atribuirea rolurilor și coordonarea echipelor de agenți AI."
   },
   "error": {
     "notFoundTitle": "Pagina nu a fost găsită",

@@ -35,7 +35,7 @@
     "supportedProviders": "ผู้ให้บริการ AI ที่รองรับ",
     "providers": "ผู้ให้บริการ",
     "models": "โมเดล",
-    "slogan": "ทำสำเร็จได้มากมายด้วยการลงมือเพียงเล็กน้อย",
+    "slogan": "คุณกำหนดเป้าหมาย ทีม AI ร่วมกันทำงาน",
     "platformDefault": "สำหรับแพลตฟอร์มของคุณ",
     "guidesSetup": "คู่มือและการตั้งค่า",
     "videoFrameLabel": "ดูเดโม Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "ดูการทำงานจริง",
-    "sectionSubtitle": "ภาพหน้าจอจริงจากแอป — บอร์ด Kanban, การรีวิวโค้ด, ทีมเอเจนต์ และอื่น ๆ"
+    "sectionSubtitle": "ภาพจริงจากแอป: ทีม บทบาท การมอบหมายงาน และการสื่อสารระหว่างเอเจนต์"
   },
   "common": {
     "learnMore": "เรียนรู้เพิ่มเติม",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - การจัดการทีมเอเจนต์ AI สำหรับนักพัฒนา",
-    "homeDescription": "แอปเดสก์ท็อปโอเพนซอร์สฟรีสำหรับทีมเอเจนต์ AI เริ่มต้นด้วยโมเดลฟรีที่ไม่ต้องยืนยันตัวตน จากนั้นเชื่อมต่อ Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro เมื่อคุณต้องการโมเดลเพิ่มเติม",
+    "homeTitle": "Agent Teams - คุณนำ ทีม AI ร่วมมือ",
+    "homeDescription": "กำหนดเป้าหมาย บทบาท และมอบหมายงานให้ทีมเอเจนต์ AI ที่เชื่อมต่อกัน ขอให้หัวหน้าทีมรายงานผลลัพธ์ อุปสรรค และเรื่องที่ต้องตัดสินใจ แอปเดสก์ท็อปฟรีและโอเพนซอร์ส",
+    "keywords": "ทีมเอเจนต์ AI, บทบาทเอเจนต์, มอบหมายงาน, การสื่อสารในทีม, เอเจนต์ร่วมมือกัน, Claude Code, Codex, OpenCode",
     "downloadTitle": "ดาวน์โหลด Agent Teams สำหรับ macOS, Windows และ Linux",
-    "downloadDescription": "ดาวน์โหลด Agent Teams สำหรับ macOS, Windows และ Linux แอปเดสก์ท็อปโอเพนซอร์สฟรีสำหรับทีมเอเจนต์ Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro"
+    "downloadDescription": "ดาวน์โหลด Agent Teams สำหรับ macOS, Windows และ Linux กำหนดเป้าหมาย ทีม บทบาท และการสื่อสาร รองรับ Claude Code, Codex และ OpenCode"
   },
   "error": {
     "notFoundTitle": "ไม่พบหน้านี้",

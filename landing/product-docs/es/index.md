@@ -1,12 +1,12 @@
 ---
-title: Documentación de Agent Teams – Ejecuta equipos de agentes de IA desde una aplicación de escritorio local
-description: Documentación de Agent Teams, una aplicación de escritorio gratuita para la orquestación de agentes de IA. Crea equipos, observa el trabajo en un tablero kanban, revisa los cambios de código y coordina flujos de trabajo con Claude, Codex, OpenCode y multimodelo.
+title: "Dirige equipos de agentes de IA hacia un objetivo común"
+description: "Define el objetivo, los roles y la comunicación. Los agentes coordinan tareas y entregas entre equipos vinculados desde una aplicación de escritorio local y gratuita."
 lang: es-ES
 layout: home
 hero:
   name: Documentación de Agent Teams
-  text: Ejecuta equipos de agentes de IA desde una aplicación de escritorio local
-  tagline: Crea equipos, observa el trabajo moverse por un tablero kanban, revisa los cambios de código y coordina flujos de trabajo con Claude, Codex, OpenCode y multimodelo sin renunciar al control local.
+  text: "Dirige equipos de agentes de IA hacia un objetivo común"
+  tagline: "Define el objetivo, los roles y las reglas de comunicación. Deja que los agentes coordinen el trabajo y las entregas entre equipos, y pide al líder que informe de hitos, bloqueos y decisiones."
   actions:
     - theme: brand
       text: Inicio rápido
@@ -19,53 +19,66 @@ hero:
       link: /es/reference/concepts
 features:
   - icon: '01'
-    title: Flujo de trabajo centrado en el equipo
-    details: Define roles, lanza un lead y deja que los agentes dividan, reclamen y coordinen las tareas.
+    title: "Define el objetivo y los roles"
+    details: "Da al líder un objetivo, límites y responsabilidades claras para cada integrante."
     link: /es/guide/create-team
-    linkText: Crear un equipo
+    linkText: "Crear un equipo"
   - icon: '02'
-    title: Tablero kanban en vivo
-    details: Observa cómo las tareas avanzan por todo, in progress, review, done y approved a medida que los agentes trabajan.
+    title: "Acuerda cómo comunicarse"
+    details: "Los agentes se coordinan mediante mensajes, comentarios en tareas y entregas explícitas."
     link: /es/guide/agent-workflow
-    linkText: Entender el flujo de trabajo
+    linkText: "Entender la coordinación"
   - icon: '03'
-    title: Revisión de código integrada
-    details: Inspecciona los diffs por tarea, acepta o rechaza hunks y comenta donde los agentes necesiten orientación.
-    link: /es/guide/code-review
-    linkText: Revisar cambios
+    title: "Coordina varios equipos"
+    details: "Los equipos vinculados pueden intercambiar mensajes, acordar contratos y entregarse resultados."
+    link: /es/guide/agent-workflow#comunicación-entre-equipos
+    linkText: "Comunicación entre equipos"
   - icon: '04'
-    title: Configuración adaptada al runtime
-    details: Conecta Claude, Codex, OpenCode y modelos locales como Ollama o LM Studio.
-    link: /es/guide/runtime-setup
-    linkText: Configurar los runtimes
+    title: "Pide informes relevantes"
+    details: "Indica al líder que te comunique los hitos, bloqueos y decisiones que requieren tu intervención."
+    link: /es/guide/team-brief-examples
+    linkText: "Redactar el encargo"
   - icon: '05'
-    title: Control local-first
-    details: La aplicación de escritorio lee el estado local del proyecto y del runtime. Tu código permanece en tu máquina a menos que un proveedor seleccionado reciba el contexto del prompt.
-    link: /es/reference/privacy-local-data
-    linkText: Modelo de privacidad
+    title: "Sigue el progreso"
+    details: "Consulta responsables, dependencias y estados; finalizar una tarea y aprobarla son pasos distintos."
+    link: /es/guide/agent-workflow
+    linkText: "Seguir el trabajo"
   - icon: '06'
-    title: Equipos depurables
-    details: Rastrea los logs de las tareas, la salida del runtime, los mensajes de los compañeros de equipo y los procesos en vivo cuando un lanzamiento o una tarea se atasca.
-    link: /es/guide/troubleshooting
-    linkText: Solución de problemas
+    title: "Elige los runtimes"
+    details: "Configura Claude, Codex, OpenCode o flujos de trabajo con varios modelos."
+    link: /es/guide/runtime-setup
+    linkText: "Configurar runtimes"
 ---
 
 <InstallBlock label="Copiar" copied-label="Copiado" />
 
 ## Empieza aquí
 
-Agent Teams es una aplicación de escritorio gratuita para orquestar equipos de agentes de IA. No te limitas a enviar prompts aislados a un solo agente: creas un equipo, asignas roles y observas cómo los agentes coordinan el trabajo a través de un tablero de tareas.
+Elige un proyecto, crea un equipo y comunica al líder el objetivo, las responsabilidades y las reglas de comunicación. Estas guías te llevan desde el primer lanzamiento hasta la coordinación entre equipos.
 
 <DocsCardGrid />
+
+## Dale al equipo un encargo claro
+
+Ejemplo para un líder, un desarrollador de interfaz y un agente de pruebas que colaboran con el equipo orders-api:
+
+```text
+Objetivo: exportar los pedidos filtrados a CSV sin alterar los filtros existentes.
+Roles: el líder coordina; el desarrollador de interfaz añade la exportación; el agente de pruebas comprueba los resultados vacíos y los errores de descarga.
+Comunicación: consultad al equipo orders-api sobre el endpoint, el formato CSV y los posibles errores. Acordad el contrato antes de implementar y compartid después los resultados de las pruebas.
+Informes: avísame solo de hitos, bloqueos o decisiones que deba tomar. Al terminar, indica el resultado, las comprobaciones realizadas y las limitaciones pendientes.
+```
+
+El tablero muestra responsables, dependencias y estados de las tareas. Antes de aprobar el trabajo, comprueba que el resultado cumple el objetivo; consulta los cambios de código cuando necesites más detalle.
 
 ## Próximos pasos después del lanzamiento
 
 Después de crear tu primer equipo, explora estas guías para ir más allá:
 
-- **Configuración del runtime** - configura Claude, Codex, OpenCode o proveedores multimodelo: [Configurar los runtimes](/es/guide/runtime-setup)
-- **Flujo de trabajo de los agentes** - entiende cómo los agentes coordinan a través del tablero de tareas: [Entender el flujo de trabajo](/es/guide/agent-workflow)
 - **Ejemplos de briefing de equipo** - aprende patrones de prompts a partir de briefings del mundo real: [Ver ejemplos](/es/guide/team-brief-examples)
-- **Revisión de código** - inspecciona los diffs, acepta o rechaza los cambios: [Revisar cambios](/es/guide/code-review)
+- **Flujo de trabajo de los agentes** - entiende cómo los agentes coordinan a través del tablero de tareas: [Entender el flujo de trabajo](/es/guide/agent-workflow)
+- **Configuración del runtime** - configura Claude, Codex, OpenCode o proveedores multimodelo: [Configurar los runtimes](/es/guide/runtime-setup)
+- **Revisión de código** - consulta los diffs si lo necesitas, conserva o deshaz cambios y deja comentarios: [Revisar cambios](/es/guide/code-review)
 - **Solución de problemas** - diagnostica lanzamientos atascados, compañeros de equipo ausentes y fallos de tareas: [Solución de problemas](/es/guide/troubleshooting)
 - **Estrategia de Git y worktree** - usa el aislamiento con worktree cuando varios compañeros de equipo editan el mismo repositorio en paralelo: [Conoce más sobre los worktrees](/es/guide/git-worktree-strategy)
 - **Notas de la versión** - consulta las novedades de cada versión: [Ver versiones](/es/reference/release-notes)
@@ -78,4 +91,4 @@ Usa las páginas de referencia cuando necesites terminología exacta, el comport
 
 ## Vista previa del producto
 
-<ZoomImage src="/screenshots/product-preview.png" alt="Tablero kanban de Agent Teams" caption="El estado de las tareas, la actividad de los compañeros de equipo y el flujo de revisión permanecen visibles en un único espacio de trabajo." />
+<ZoomImage src="/screenshots/product-preview.png" alt="Tablero kanban de Agent Teams" caption="Los responsables, el progreso y la coordinación del equipo se ven en un único espacio de trabajo." />

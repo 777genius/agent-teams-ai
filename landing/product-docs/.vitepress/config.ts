@@ -12,7 +12,8 @@ import { buildPageSeoHead, normalizeBase, rewriteDownloadLinks, trimTrailingSlas
 
 const REPO = "777genius/agent-teams-ai";
 const SITE_TITLE = "Agent Teams Docs";
-const SITE_DESCRIPTION = "Documentation for Agent Teams, a local desktop app for AI agent orchestration.";
+const SITE_DESCRIPTION =
+  "Lead AI agent teams from a local desktop app. Set goals, roles, communication rules, and key decision checkpoints; agents coordinate work and linked teams collaborate.";
 
 const appBase = normalizeBase(process.env.NUXT_APP_BASE_URL || "/");
 const embeddedDocsBase = appBase === "/" ? "/docs/" : `${appBase}docs/`;
@@ -126,7 +127,8 @@ const additionalLocales: DocsLocaleDefinition[] = [
     label: "简体中文",
     strings: {
       siteTitle: "Agent Teams 文档",
-      siteDescription: "Agent Teams 文档，这是一款用于编排 AI 智能体的本地桌面应用。",
+      siteDescription:
+        "从本地桌面应用领导 AI 智能体团队。设定目标、角色、沟通规则和关键决策节点，让智能体协调工作，让已关联的团队协作。",
       nav: { guide: "指南", developers: "开发者", reference: "参考", troubleshooting: "故障排查", download: "下载" },
       sidebarGroups: { start: "开始", guide: "指南", operations: "运维", developers: "开发者", reference: "参考" },
       sidebarItems: {
@@ -174,7 +176,7 @@ const additionalLocales: DocsLocaleDefinition[] = [
     strings: {
       siteTitle: "Documentación de Agent Teams",
       siteDescription:
-        "Documentación de Agent Teams, una aplicación de escritorio local para la orquestación de agentes de IA.",
+        "Dirige equipos de agentes de IA desde una aplicación de escritorio local. Define objetivos, roles, reglas de comunicación y decisiones clave; los agentes coordinan el trabajo y los equipos vinculados colaboran.",
       nav: {
         guide: "Guía",
         developers: "Desarrolladores",
@@ -234,7 +236,7 @@ const additionalLocales: DocsLocaleDefinition[] = [
     strings: {
       siteTitle: "Agent Teams ドキュメント",
       siteDescription:
-        "AI エージェントのオーケストレーションを行うローカル デスクトップアプリ Agent Teams のドキュメントです。",
+        "ローカルデスクトップアプリで AI エージェントチームを率いましょう。目標、役割、連絡ルール、重要な判断を確認するタイミングを定めると、エージェントが作業を調整し、連携したチームが協力します。",
       nav: {
         guide: "ガイド",
         developers: "開発者向け",
@@ -294,7 +296,7 @@ const additionalLocales: DocsLocaleDefinition[] = [
     strings: {
       siteTitle: "Documentation Agent Teams",
       siteDescription:
-        "Documentation d'Agent Teams, une application de bureau locale pour l'orchestration d'agents IA.",
+        "Dirigez des équipes d’agents IA depuis une application de bureau locale. Définissez objectifs, rôles, règles de communication et points de décision ; les agents coordonnent le travail et les équipes liées collaborent.",
       nav: {
         guide: "Guide",
         developers: "Développeurs",
@@ -354,7 +356,7 @@ const additionalLocales: DocsLocaleDefinition[] = [
     strings: {
       siteTitle: "Agent Teams Dokumentation",
       siteDescription:
-        "Dokumentation für Agent Teams, eine lokale Desktop-App zur Orchestrierung von KI-Agenten.",
+        "Führe KI-Agententeams in einer lokalen Desktop-App. Lege Ziele, Rollen, Kommunikationsregeln und wichtige Entscheidungspunkte fest; Agenten koordinieren die Arbeit und verknüpfte Teams arbeiten zusammen.",
       nav: {
         guide: "Anleitung",
         developers: "Entwickler",
@@ -538,7 +540,8 @@ export default defineConfig({
   description: SITE_DESCRIPTION,
   base,
   cleanUrls: true,
-  transformHead: ({ page }) => buildPageSeoHead(page, docsUrl),
+  transformHead: ({ page, title, description, siteData }) =>
+    buildPageSeoHead(page, docsUrl, { title, description, lang: siteData.lang, publicBaseUrl }),
   ignoreDeadLinks: [/\/download/],
   transformHtml: (html) => rewriteDownloadLinks(html, publicBaseUrl),
   lastUpdated: true,
@@ -550,36 +553,16 @@ export default defineConfig({
     ["link", { rel: "icon", type: "image/png", href: `${base}logo-192.png` }],
     ["meta", { name: "robots", content: "index, follow" }],
     ["meta", { name: "author", content: "777genius" }],
-    ["meta", { name: "generator", content: "VitePress" }],
     ["meta", { name: "color-scheme", content: "light dark" }],
     ["meta", { name: "theme-color", content: "#f8fafc", media: "(prefers-color-scheme: light)" }],
     ["meta", { name: "theme-color", content: "#0a0a0f", media: "(prefers-color-scheme: dark)" }],
     ["meta", { property: "og:type", content: "website" }],
-    ["meta", { property: "og:title", content: SITE_TITLE }],
-    ["meta", { property: "og:description", content: SITE_DESCRIPTION }],
     ["meta", { property: "og:image", content: ogImageUrl }],
     ["meta", { property: "og:image:width", content: "1200" }],
     ["meta", { property: "og:image:height", content: "630" }],
     ["meta", { property: "og:site_name", content: "Agent Teams" }],
-    ["meta", { property: "og:locale", content: "en_US" }],
     ["meta", { name: "twitter:card", content: "summary_large_image" }],
-    ["meta", { name: "twitter:title", content: SITE_TITLE }],
-    ["meta", { name: "twitter:description", content: SITE_DESCRIPTION }],
-    ["meta", { name: "twitter:image", content: ogImageUrl }],
-    [
-      "script",
-      { type: "application/ld+json" },
-      JSON.stringify({
-        "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        name: "Agent Teams",
-        description: SITE_DESCRIPTION,
-        url: publicBaseUrl,
-        applicationCategory: "DeveloperApplication",
-        operatingSystem: "macOS, Windows, Linux",
-        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }
-      })
-    ]
+    ["meta", { name: "twitter:image", content: ogImageUrl }]
   ],
   vite: {
     publicDir: landingPublicDir,
@@ -673,7 +656,8 @@ export default defineConfig({
       label: "Русский",
       lang: "ru-RU",
       title: "Документация Agent Teams",
-      description: "Документация Agent Teams, локального desktop-приложения для оркестрации AI-агентов.",
+      description:
+        "Руководите командами AI-агентов в локальном приложении. Задавайте цели, роли, правила общения и ключевые точки принятия решений; агенты координируют работу, а связанные команды сотрудничают.",
       themeConfig: {
         nav: ruNav,
         outline: {

@@ -35,7 +35,7 @@
     "supportedProviders": "Obsługiwani dostawcy AI",
     "providers": "Dostawców",
     "models": "Modeli",
-    "slogan": "Osiągaj wiele, robiąc bardzo mało",
+    "slogan": "Ty wyznaczasz cel. Zespoły agentów działają.",
     "platformDefault": "Dla Twojej platformy",
     "guidesSetup": "Przewodniki i konfiguracja",
     "videoFrameLabel": "Obejrzyj demo Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "Zobacz to w akcji",
-    "sectionSubtitle": "Prawdziwe zrzuty ekranu z aplikacji — tablica Kanban, przegląd kodu, zespoły agentów i więcej."
+    "sectionSubtitle": "Zespoły, role, zadania i komunikacja — zobacz, jak kierować pracą agentów."
   },
   "common": {
     "learnMore": "Dowiedz się więcej",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - Orkiestracja agentów AI dla deweloperów",
-    "homeDescription": "Darmowa aplikacja desktopowa open-source dla zespołów agentów AI. Zacznij od darmowego modelu bez uwierzytelniania, a następnie podłącz Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro, gdy potrzebujesz więcej modeli.",
+    "keywords": "zespoły agentów AI, role agentów, delegowanie zadań, komunikacja zespołów, koordynacja agentów, Claude Code, Codex, OpenCode, Cursor, GitHub Copilot",
+    "homeTitle": "Agent Teams — Kieruj zespołami agentów AI",
+    "homeDescription": "Wyznacz cel, dobierz role i deleguj pracę zespołom agentów AI. Ustal komunikację między zespołami i poproś lidera o wyniki, blokady i decyzje.",
     "downloadTitle": "Pobierz Agent Teams na macOS, Windows i Linux",
-    "downloadDescription": "Pobierz Agent Teams na macOS, Windows i Linux. Darmowa aplikacja desktopowa open-source dla zespołów agentów Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "Pobierz Agent Teams na macOS, Windows i Linux. Bezpłatna aplikacja open source do delegowania pracy, przydzielania ról i koordynowania zespołów agentów AI."
   },
   "error": {
     "notFoundTitle": "Nie znaleziono strony",

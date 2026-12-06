@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Ban la Boss, cac agent la doi cua ban. Chung tu xu ly task, nhan tin voi nhau va review code cho nhau. Ban chi can nhin bang kanban va uong ca phe."
+    "subtitle": "Bạn là người chỉ huy: đặt mục tiêu tổng thể, chọn đội, vai trò và cách trao đổi. Các đội được kết nối cùng phối hợp; bạn có thể yêu cầu trưởng nhóm chỉ báo cáo kết quả, vướng mắc và việc cần quyết định."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Agent Teams la gi?",
-      "answer": "Ung dung desktop de dieu phoi cac doi agent AI voi lop dieu phoi cuc bo rieng. Agent co vai tro, lam viec tu chu, cong tac qua bang kanban va co the chay voi Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+      "answer": "Ứng dụng máy tính miễn phí, mã nguồn mở để dẫn dắt các đội tác tử AI. Phân vai, giao việc và cho các đội trao đổi với nhau. Hỗ trợ các môi trường chạy Claude Code, Codex và OpenCode."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Hoat dong nhu the nao?",
-      "answer": "Cai ung dung, tao doi, gan vai tro. Agent bat dau lam viec song song. Ban theo doi tien do tren kanban, review diff va trao doi truc tiep voi agent."
+      "answer": "Cài ứng dụng, đặt mục tiêu tổng thể, chọn đội và vai trò rồi thiết lập cách trao đổi giữa các đội. Các đội được kết nối cùng phối hợp. Bạn có thể yêu cầu trưởng nhóm chỉ báo cáo kết quả, vướng mắc và việc cần quyết định, hoặc trực tiếp tham gia bất cứ lúc nào."
     },
     {
       "id": "privacy",

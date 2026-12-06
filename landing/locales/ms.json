@@ -35,7 +35,7 @@
     "supportedProviders": "Pembekal AI yang disokong",
     "providers": "Penyedia",
     "models": "Model",
-    "slogan": "Selesaikan banyak perkara dengan melakukan sedikit sahaja",
+    "slogan": "Anda tetapkan matlamat, pasukan AI bekerjasama",
     "platformDefault": "Untuk platform anda",
     "guidesSetup": "Panduan dan persediaan",
     "videoFrameLabel": "Tonton demo Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "Lihat ia beraksi",
-    "sectionSubtitle": "Tangkapan skrin sebenar daripada aplikasi — papan kanban, semakan kod, pasukan agen, dan banyak lagi."
+    "sectionSubtitle": "Tangkapan skrin sebenar: pasukan, peranan, pengagihan tugas dan komunikasi antara agen."
   },
   "common": {
     "learnMore": "Ketahui lebih lanjut",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - Orkestrasi Agen AI untuk Pembangun",
-    "homeDescription": "Aplikasi desktop sumber terbuka percuma untuk pasukan agen AI. Mulakan dengan model percuma tanpa pengesahan, kemudian sambungkan Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro apabila anda perlukan lebih banyak model.",
+    "homeTitle": "Agent Teams - Anda memimpin, pasukan AI bekerjasama",
+    "homeDescription": "Tetapkan matlamat, bahagikan peranan dan agihkan tugas kepada pasukan agen AI yang saling berhubung. Minta ketua pasukan melaporkan hasil, halangan dan perkara untuk diputuskan. Percuma dan sumber terbuka.",
+    "keywords": "pasukan agen AI, peranan agen, pengagihan tugas, komunikasi pasukan, kerjasama berbilang agen, Claude Code, Codex, OpenCode",
     "downloadTitle": "Muat turun Agent Teams untuk macOS, Windows, dan Linux",
-    "downloadDescription": "Muat turun Agent Teams untuk macOS, Windows, dan Linux. Aplikasi desktop sumber terbuka percuma untuk pasukan agen Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "Muat turun Agent Teams untuk macOS, Windows dan Linux. Tetapkan matlamat, pilih pasukan dan peranan, serta atur komunikasi. Menyokong Claude Code, Codex dan OpenCode."
   },
   "error": {
     "notFoundTitle": "Halaman tidak ditemui",

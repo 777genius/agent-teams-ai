@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Ikaw ang Boss, ang mga agent ang team mo. Sila ang humahawak ng tasks, nagme-message sa isa't isa, at nagre-review ng code. Ikaw, titingin lang sa kanban board habang nagkakape."
+    "subtitle": "Ikaw ang boss: itakda ang pangkalahatang layunin, pumili ng teams at roles, at ayusin ang komunikasyon. Magkakaugnay na teams ang nagtutulungan; hilingin sa team lead na mag-ulat lang ng resulta, hadlang, at mga kailangang desisyon."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Ano ang Agent Teams?",
-      "answer": "Desktop app para mag-orchestrate ng AI agent teams gamit ang sarili naming local coordination layer. May roles ang agents, autonomous silang nagtatrabaho, nagco-collaborate sa kanban board, at puwedeng tumakbo sa Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+      "answer": "Libre at open-source na desktop app para pamunuan ang AI agent teams. Magtalaga ng roles, mag-delegate ng gawain, at pag-ugnayin ang komunikasyon ng teams. Sinusuportahan ang Claude Code, Codex, at OpenCode runtimes."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Paano ito gumagana?",
-      "answer": "I-install ang app, gumawa ng team, mag-assign ng roles. Magsisimulang magtrabaho ang agents nang parallel. Minomonitor mo ang progress sa kanban, nire-review ang diffs, at direktang nakikipag-usap sa agents."
+      "answer": "I-install ang app, itakda ang pangkalahatang layunin, pumili ng teams at roles, at ayusin ang komunikasyon nila. Magkakaugnay na teams ang nagtutulungan. Hilingin sa team lead na mag-ulat lang ng resulta, hadlang, at mga kailangang desisyon; puwede ka ring direktang makilahok anumang oras."
     },
     {
       "id": "privacy",

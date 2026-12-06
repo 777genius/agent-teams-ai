@@ -1,12 +1,12 @@
 ---
 title: Schnellstart – Agent Teams Dokumentation
-description: Kommen Sie in wenigen Minuten von einer frischen Installation zu einem laufenden KI-Agententeam. Behandelt Installation, Runtime-Auswahl, Team-Erstellung und das erste Code-Review.
+description: Installieren Sie die App, briefen Sie ein kleines Team, delegieren Sie Aufgaben und bewerten Sie den Bericht des Leads samt erforderlicher menschlicher Freigabe.
 lang: de-DE
 ---
 
 # Schnellstart
 
-Diese Anleitung bringt Sie in wenigen Minuten von einer frischen Installation zu einem laufenden Team.
+Diese Anleitung führt von der Installation zur ersten delegierten Aufgabe und zum Bericht des Leads über Ergebnisse, Hindernisse und offene Entscheidungen.
 
 ## Kürzester Weg
 
@@ -127,6 +127,8 @@ Vermeiden Sie es, mit fünf oder mehr Teammitgliedern zu beginnen. Mehr Agenten 
 
 Formulieren Sie das Ziel so, wie Sie einen Engineering-Lead briefen würden:
 
+Bitten Sie den Lead, Aufgaben nach Rollen zu delegieren, Teammitglieder zu koordinieren und Ergebnisse, Hindernisse und offene Entscheidungen zu melden. Legen Sie fest, welche Aktionen Ihre Freigabe erfordern.
+
 ```text
 Improve the onboarding flow. Split the work into tasks, keep changes small, and ask for review before broad refactors.
 ```
@@ -147,7 +149,7 @@ Der Lead erstellt Aufgaben, weist Arbeit zu und koordiniert die Teammitglieder. 
 
 ## 6. Ergebnisse überprüfen
 
-Öffnen Sie abgeschlossene oder review-bereite Aufgaben, prüfen Sie das Diff und akzeptieren, lehnen Sie ab oder kommentieren Sie einzelne Änderungen. Verwenden Sie die Aufgaben-Logs, wenn Sie verstehen müssen, warum ein Agent eine Entscheidung getroffen hat.
+Beginnen Sie mit dem Bericht des Leads zu Ergebnissen, Prüfungen, Hindernissen und Entscheidungen, die Ihre Eingabe benötigen. Ist eine menschliche Freigabe eingerichtet, führen Sie die dafür nötige Prüfung vor der Freigabe durch. Öffnen Sie Aufgabendetails, Diffs oder Logs, wenn Sie Belege oder weitere Einzelheiten benötigen.
 
 Siehe [Code-Review](/de/guide/code-review) für den vollständigen Review-Workflow.
 

@@ -35,7 +35,7 @@
     "supportedProviders": "Unterstützte KI-Anbieter",
     "providers": "Anbieter",
     "models": "Modelle",
-    "slogan": "Viel erledigen mit sehr wenig Aufwand",
+    "slogan": "Sie führen. Ihre KI-Teams setzen um.",
     "platformDefault": "Für Ihre Plattform",
     "guidesSetup": "Anleitungen und Einrichtung",
     "videoFrameLabel": "Agent Teams Demo ansehen",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "In Aktion sehen",
-    "sectionSubtitle": "Echte Screenshots der App — Kanban-Board, Code-Review, Agenten-Teams und mehr."
+    "sectionSubtitle": "Sehen Sie Rollen, Teamkommunikation, delegierte Aufgaben und Fortschritt in der App."
   },
   "common": {
     "learnMore": "Mehr erfahren",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - KI-Agenten-Orchestrierung für Entwickler",
-    "homeDescription": "Kostenlose Open-Source-Desktop-App für KI-Agenten-Teams. Starten Sie mit einem kostenlosen Modell ohne Authentifizierung und verbinden Sie Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro bei Bedarf.",
+    "homeTitle": "Agent Teams — Führen Sie Ihre KI-Agententeams",
+    "homeDescription": "Ziele vorgeben, Rollen wählen, Aufgaben delegieren und KI-Agententeams vernetzen. Bitten Sie die Teamleitung um Ergebnisse, Hindernisse und nötige Entscheidungen. Kostenlos und quelloffen.",
     "downloadTitle": "Agent Teams für macOS, Windows und Linux herunterladen",
-    "downloadDescription": "Laden Sie Agent Teams für macOS, Windows und Linux herunter. Kostenlose Open-Source-Desktop-App für Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro-Agententeams."
+    "downloadDescription": "Agent Teams für macOS, Windows und Linux herunterladen. Ziele vorgeben, an KI-Teams delegieren und ihre Arbeit vernetzen. Kostenlos und quelloffen.",
+    "keywords": "KI-Agententeams, Agentenrollen, Aufgaben delegieren, Teamkommunikation, Multi-Agenten-Koordination, Claude Code, Codex, Gemini, OpenCode"
   },
   "error": {
     "notFoundTitle": "Seite nicht gefunden",

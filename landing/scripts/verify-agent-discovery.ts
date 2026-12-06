@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { parse as parseYaml } from "yaml";
+import { defaultLocale, getLocalizedPagePath, supportedLocales } from "../data/i18n.ts";
 
 // Inspect the actual static output, not source-only helpers. The same generated
 // docs are served on the standalone docs host and the GitHub Pages /docs/ mirror.
@@ -40,6 +42,80 @@ function tags(html: string, tagName: string): string[] {
   return [...html.matchAll(new RegExp(`<${tagName}\\b[^>]*>`, "gi"))].map((match) => match[0]);
 }
 
+function decodeHtml(value: string): string {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|lt|gt);/gi, (entity, code: string) => {
+    if (code.startsWith("#")) {
+      return String.fromCodePoint(code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : Number(code.slice(1)));
+    }
+    return (
+      ({ amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" } as Record<string, string>)[code.toLowerCase()] ?? entity
+    );
+  });
+}
+
+function metadata(html: string, key: string, page: string): string {
+  const matches = tags(html, "meta").filter((tag) => attr(tag, "name") === key || attr(tag, "property") === key);
+  assert.equal(matches.length, 1, `${page}: expected exactly one ${key} tag`);
+  const value = attr(matches[0], "content");
+  assert(value?.trim(), `${page}: missing ${key} content`);
+  return decodeHtml(value);
+}
+
+function pageTitle(html: string, page: string): string {
+  const matches = [...html.matchAll(/<title\b[^>]*>([\s\S]*?)<\/title>/gi)];
+  assert.equal(matches.length, 1, `${page}: expected one title`);
+  return decodeHtml(matches[0][1]);
+}
+
+function verifySocial(html: string, page: string, title: string, description: string, ogLocale: string): void {
+  assert.equal(pageTitle(html, page), title, `${page}: wrong localized page title`);
+  assert.equal(metadata(html, "description", page), description, `${page}: wrong authored description`);
+  for (const key of ["og:title", "twitter:title"]) {
+    assert.equal(metadata(html, key, page), title, `${page}: wrong ${key}`);
+  }
+  for (const key of ["og:description", "twitter:description"]) {
+    assert.equal(metadata(html, key, page), description, `${page}: wrong ${key}`);
+  }
+  assert.equal(metadata(html, "og:locale", page), ogLocale, `${page}: wrong Open Graph locale`);
+}
+
+function structuredData(html: string) {
+  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+    .filter((match) => attr(match[1], "type") === "application/ld+json")
+    .flatMap((match) => {
+      const value = JSON.parse(match[2]);
+      return Array.isArray(value) ? value : [value];
+    });
+}
+
+// Both published landing routes must use their own locale's copy, including
+// download descriptions that differ from home descriptions and English defaults.
+let landingChecked = 0;
+const english = JSON.parse(read(resolve(process.cwd(), "locales/en.json")));
+for (const locale of supportedLocales) {
+  const copy = JSON.parse(read(resolve(process.cwd(), "locales", locale.file)));
+  for (const page of ["/", "/download"] as const) {
+    const route = getLocalizedPagePath(page, locale.code);
+    const name = join(route.replace(/^\//, ""), "index.html");
+    const html = read(join(outDir, name)).split("</head>")[0];
+    const key = page === "/" ? "home" : "download";
+    const title = copy.meta[`${key}Title`];
+    const description = copy.meta[`${key}Description`];
+    assert.equal(typeof title, "string", `${name}: missing localized title copy`);
+    assert.equal(typeof description, "string", `${name}: missing localized description copy`);
+    verifySocial(html, name, title, description, locale.iso.replaceAll("-", "_"));
+    if (locale.code !== defaultLocale) {
+      assert.notEqual(description, english.meta[`${key}Description`], `${name}: default English description`);
+    }
+    const webpages = structuredData(html).filter((item) => item?.["@type"] === "WebPage");
+    assert.equal(webpages.length, 1, `${name}: expected one WebPage schema`);
+    assert.equal(webpages[0].name, title, `${name}: wrong schema title`);
+    assert.equal(webpages[0].description, description, `${name}: wrong schema description`);
+    assert.equal(webpages[0].inLanguage, locale.iso, `${name}: wrong schema language`);
+    landingChecked++;
+  }
+}
+
 function docsRouteFromHtml(filename: string): string {
   return filename.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
 }
@@ -55,6 +131,16 @@ const sourcePaths = markdownFiles(docsSourceDir);
 assert(sourcePaths.length > 5, "Expected nonempty VitePress docs Markdown source");
 const generatedPages = new Set<string>();
 
+const docsLanguages: Record<string, [string, string]> = {
+  en: ["en-US", "en_US"],
+  ru: ["ru-RU", "ru_RU"],
+  zh: ["zh-Hans", "zh_CN"],
+  es: ["es-ES", "es_ES"],
+  ja: ["ja-JP", "ja_JP"],
+  fr: ["fr-FR", "fr_FR"],
+  de: ["de-DE", "de_DE"]
+};
+
 let checked = 0;
 for (const source of sourcePaths) {
   const name = relative(docsSourceDir, source).replaceAll("\\", "/").replace(/\.md$/, ".html");
@@ -62,7 +148,24 @@ for (const source of sourcePaths) {
   assert(existsSync(file), `Missing generated VitePress page: ${name}`);
   generatedPages.add(name);
   const expected = new URL(docsRouteFromHtml(name), docsUrl).href;
-  const html = read(file);
+  const html = read(file).split("</head>")[0];
+  const locale = docsLanguages[name.split("/")[0]] ? name.split("/")[0] : "en";
+  const [language, ogLocale] = docsLanguages[locale];
+  const title = pageTitle(html, name);
+  const description = metadata(html, "description", name);
+  verifySocial(html, name, title, description, ogLocale);
+  // Compare against authored YAML so article-specific copy cannot silently be
+  // replaced by a marketing fallback, even when all social tags agree with it.
+  const frontmatter = read(source).match(/^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
+  const authoredDescription = frontmatter ? parseYaml(frontmatter)?.description : undefined;
+  if (typeof authoredDescription === "string") {
+    assert.equal(description, authoredDescription, `${name}: authored description replaced`);
+  }
+  const webpages = structuredData(html).filter((item) => item?.["@type"] === "WebPage");
+  assert.equal(webpages.length, 1, `${name}: expected one WebPage schema`);
+  assert.equal(webpages[0].description, description, `${name}: wrong schema description`);
+  assert.equal(webpages[0].name, title, `${name}: wrong schema title`);
+  assert.equal(webpages[0].inLanguage, language, `${name}: wrong schema language`);
   const canonical = tags(html, "link").filter((tag) => attr(tag, "rel") === "canonical");
   const ogUrl = tags(html, "meta").filter((tag) => attr(tag, "property") === "og:url");
   assert.equal(canonical.length, 1, `${name}: expected one canonical link`);
@@ -84,7 +187,7 @@ for (const page of [
   "developers/index.html",
   "guide/installation.html",
   "guide/connect-external-agent.html",
-  "ru/guide/installation.html",
+  "ru/guide/installation.html"
 ]) {
   assert(generatedPages.has(page), `Missing authored docs page: ${page}`);
 }
@@ -102,14 +205,13 @@ assert(auth.includes("No Agent Teams account"), "Auth guidance must explain acco
 assert(auth.includes("local"), "Auth guidance must describe the local integration");
 
 const home = read(join(outDir, "index.html"));
-const jsonLd = [...home.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
-  .filter((match) => attr(match[1], "type") === "application/ld+json")
-  .map((match) => JSON.parse(match[2]));
-const schemaEntries = jsonLd.flatMap((value) => (Array.isArray(value) ? value : [value]));
+const schemaEntries = structuredData(home);
 const software = schemaEntries.find((item) => item?.["@type"] === "SoftwareApplication");
 assert(software, "SSR homepage must publish SoftwareApplication JSON-LD");
 assert.equal(String(software.offers?.price), "0", "Agent Teams app must advertise free pricing");
 assert.equal(software.offers?.priceCurrency, "USD");
 assert(software.softwareVersion !== "latest", "Do not publish a fake software version");
 
-console.log(`Agent discovery SSG E2E passed: ${checked} docs HTML pages, llms, auth and product JSON-LD`);
+console.log(
+  `Agent discovery SSG E2E passed: ${landingChecked} localized landing pages, ${checked} docs HTML pages, llms, auth and product JSON-LD`
+);

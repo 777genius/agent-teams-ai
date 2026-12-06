@@ -35,7 +35,7 @@
     "supportedProviders": "対応 AI プロバイダー",
     "providers": "プロバイダー",
     "models": "モデル",
-    "slogan": "少ない操作で多くをこなす",
+    "slogan": "目標はあなたが、連携はAIチームが",
     "platformDefault": "お使いのプラットフォーム向け",
     "guidesSetup": "ガイドとセットアップ",
     "videoFrameLabel": "Agent Teams のデモを見る",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "実際の画面",
-    "sectionSubtitle": "アプリの実際のスクリーンショット — カンバンボード、コードレビュー、エージェントチームなど。"
+    "sectionSubtitle": "実際のアプリ画面：チーム、役割、仕事の委任、エージェント間の連絡。"
   },
   "common": {
     "learnMore": "詳細",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - 開発者向けAIエージェントオーケストレーション",
-    "homeDescription": "AIエージェントチーム向けの無料オープンソースデスクトップアプリ。認証なしの無料モデルから始め、必要に応じて Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro を接続できます。",
+    "homeTitle": "Agent Teams - あなたが率いるAIチーム",
+    "homeDescription": "目標を定め、役割と仕事を任せ、AIエージェントのチーム同士を連携。リーダーに成果・障害・判断事項の報告を頼める無料オープンソースのデスクトップアプリ。",
+    "keywords": "AIエージェントチーム, 役割分担, タスク委任, チーム間コミュニケーション, マルチエージェント連携, Claude Code, Codex, OpenCode",
     "downloadTitle": "macOS、Windows、Linux向けAgent Teamsをダウンロード",
-    "downloadDescription": "macOS、Windows、Linux向けAgent Teamsをダウンロード。Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiroエージェントチーム用の無料オープンソースデスクトップアプリ。"
+    "downloadDescription": "macOS、Windows、Linux向けAgent Teamsをダウンロード。目標、チーム、役割、連絡方法を決めてAIに仕事を任せましょう。Claude Code、Codex、OpenCodeに対応。"
   },
   "error": {
     "notFoundTitle": "ページが見つかりません",

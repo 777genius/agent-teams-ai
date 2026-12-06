@@ -35,7 +35,7 @@
     "supportedProviders": "Mga sinusuportahang AI provider",
     "providers": "Provider",
     "models": "Model",
-    "slogan": "Magawa ang marami sa pamamagitan ng kaunting paggawa",
+    "slogan": "Ikaw ang magtakda, AI teams ang magtulungan",
     "platformDefault": "Para sa iyong platform",
     "guidesSetup": "Mga gabay at setup",
     "videoFrameLabel": "Panoorin ang demo ng Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "Tingnan ito sa aksyon",
-    "sectionSubtitle": "Mga tunay na screenshot mula sa app — kanban board, code review, agent teams, at higit pa."
+    "sectionSubtitle": "Mga tunay na screenshot: teams, roles, pag-delegate ng gawain, at komunikasyon ng agents."
   },
   "common": {
     "learnMore": "Matuto pa",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - AI Agent Orchestration para sa mga Developer",
-    "homeDescription": "Libre at open-source na desktop app para sa AI agent teams. Magsimula sa isang libreng model na walang auth, pagkatapos ay ikonekta ang Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro kapag kailangan mo ng mas maraming model.",
+    "homeTitle": "Agent Teams - Ikaw ang boss, AI teams ang katuwang",
+    "homeDescription": "Itakda ang layunin, magtalaga ng roles, at mag-delegate sa magkakaugnay na AI agent teams. Hilingin sa team lead ang ulat ng resulta, hadlang, at kailangang desisyon. Libre at open-source na desktop app.",
+    "keywords": "AI agent teams, mga tungkulin ng agent, delegasyon ng gawain, komunikasyon ng team, pagtutulungan ng AI agents, Claude Code, Codex, OpenCode",
     "downloadTitle": "I-download ang Agent Teams para sa macOS, Windows, at Linux",
-    "downloadDescription": "I-download ang Agent Teams para sa macOS, Windows, at Linux. Libre at open-source na desktop app para sa mga agent team ng Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "I-download ang Agent Teams para sa macOS, Windows, at Linux. Itakda ang layunin, pumili ng teams at roles, at ayusin ang komunikasyon. May suporta para sa Claude Code, Codex, at OpenCode."
   },
   "error": {
     "notFoundTitle": "Hindi nahanap ang page",

@@ -1,12 +1,12 @@
 ---
 title: Démarrage rapide – Documentation Agent Teams
-description: Passez d'une installation neuve à une équipe d'agents IA en fonctionnement en quelques minutes. Couvre l'installation, la sélection du runtime, la création d'équipe et la première revue de code.
+description: Installez l’application, donnez un objectif à une petite équipe, déléguez et évaluez le rapport du lead avec les validations humaines requises.
 lang: fr-FR
 ---
 
 # Démarrage rapide
 
-Ce guide vous fait passer d'une installation neuve à une équipe en fonctionnement en quelques minutes.
+Ce guide vous mène de l’installation à une première tâche déléguée et au rapport du lead sur les résultats, les blocages et les décisions à prendre.
 
 ## Le chemin le plus court
 
@@ -127,6 +127,8 @@ Pour le premier lancement, privilégiez une forme d'équipe comme celle-ci :
 
 Rédigez l'objectif comme vous briefieriez un lead d'ingénierie :
 
+Demandez au lead de déléguer selon les rôles, de coordonner les membres et de signaler les résultats, les blocages et les décisions à prendre. Précisez les actions qui nécessitent votre accord.
+
 ```text
 Improve the onboarding flow. Split the work into tasks, keep changes small, and ask for review before broad refactors.
 ```
@@ -147,7 +149,7 @@ Le lead crée les tâches, attribue le travail et coordonne les coéquipiers. Vo
 
 ## 6. Examiner les résultats
 
-Ouvrez les tâches terminées ou prêtes pour la revue, inspectez le diff, et acceptez, rejetez ou commentez les modifications individuelles. Utilisez les journaux de tâche lorsque vous avez besoin de comprendre pourquoi un agent a fait un choix.
+Commencez par le rapport du lead sur les résultats, les vérifications, les blocages et les décisions qui nécessitent votre avis. Si une validation humaine est configurée, effectuez la revue requise avant d’approuver. Ouvrez les détails des tâches, les diffs ou les journaux lorsque vous avez besoin de preuves ou de précisions.
 
 Voir [Revue de code](/fr/guide/code-review) pour le flux de travail de revue complet.
 

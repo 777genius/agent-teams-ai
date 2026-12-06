@@ -35,7 +35,7 @@
     "supportedProviders": "Proveedores de IA compatibles",
     "providers": "Proveedores",
     "models": "Modelos",
-    "slogan": "Haz mucho haciendo muy poco",
+    "slogan": "Tú diriges. Tus equipos de IA trabajan.",
     "platformDefault": "Para tu plataforma",
     "guidesSetup": "Guías y configuración",
     "videoFrameLabel": "Ver demo de Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "Míralo en acción",
-    "sectionSubtitle": "Capturas reales de la aplicación — tablero kanban, revisión de código, equipos de agentes y más."
+    "sectionSubtitle": "Descubre roles, comunicación entre equipos, tareas delegadas y avances en la app."
   },
   "common": {
     "learnMore": "Más información",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - Orquestación de agentes IA para desarrolladores",
-    "homeDescription": "App de escritorio gratuita y open source para equipos de agentes IA. Empieza con un modelo gratuito sin autenticación, y conecta Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro cuando necesites más modelos.",
+    "homeTitle": "Agent Teams — Dirige tus equipos de agentes de IA",
+    "homeDescription": "Define objetivos, elige roles, delega trabajo y conecta equipos de agentes de IA. Pide al líder resultados, bloqueos y decisiones. App gratuita y de código abierto.",
     "downloadTitle": "Descargar Agent Teams para macOS, Windows y Linux",
-    "downloadDescription": "Descarga Agent Teams para macOS, Windows y Linux. App de escritorio gratis y open source para equipos de agentes Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "Descarga Agent Teams para macOS, Windows y Linux. Define objetivos, delega en equipos de IA y conecta su trabajo. Gratis y de código abierto.",
+    "keywords": "equipos de agentes de IA, roles de agentes, delegación de tareas, comunicación entre equipos, coordinación multiagente, Claude Code, Codex, Gemini, OpenCode"
   },
   "error": {
     "notFoundTitle": "Página no encontrada",

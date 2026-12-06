@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "तुम्ही Boss आहात आणि agents तुमची team आहे. ते tasks स्वतः हाताळतात, एकमेकांना messages करतात आणि code review करतात. तुम्ही फक्त kanban board पाहता आणि coffee पिता."
+    "subtitle": "तुम्ही बॉस आहात. मोठे ध्येय ठरवा, टीमच्या भूमिका आणि संवाद निवडा. जोडलेल्या टीम कामाचा मेळ घालतात; लीडला फक्त निकाल, अडथळे आणि तुमचा निर्णय हवा असलेले मुद्दे सांगायला सांगा."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Agent Teams म्हणजे काय?",
-      "answer": "Local coordination layer सह AI agent teams orchestrate करणारा desktop app. Agents ना roles असतात, ते autonomous काम करतात, kanban board वर collaborate करतात आणि Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro वर run होऊ शकतात."
+      "answer": "AI एजंट टीमकडे काम सोपवण्यासाठी मोफत, ओपन-सोर्स डेस्कटॉप अॅप. ध्येय, भूमिका आणि टीममधील संवाद तुम्ही ठरवता. आमच्या स्थानिक समन्वय व्यवस्थेसह टीम या साधनांवर चालू शकतात: Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "हे कसे काम करते?",
-      "answer": "App install करा, team तयार करा, roles assign करा. Agents parallel काम सुरू करतात. तुम्ही kanban वर progress पाहता, diffs review करता आणि agents शी directly बोलता."
+      "answer": "अॅप इन्स्टॉल करा, मोठे ध्येय द्या आणि भूमिकांनुसार टीम बनवा. कोण कुणाशी बोलेल ते ठरवा आणि टीम जोडा. लीडला फक्त निकाल, अडथळे आणि तुमचा निर्णय लागणारे मुद्दे सांगायला सांगा; गरजेनुसार बोर्ड, संदेश आणि कोड रिव्ह्यू पाहा."
     },
     {
       "id": "privacy",

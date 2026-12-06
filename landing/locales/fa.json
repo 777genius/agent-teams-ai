@@ -35,7 +35,7 @@
     "supportedProviders": "ارائه‌دهندگان هوش مصنوعی پشتیبانی‌شده",
     "providers": "ارائه‌دهنده",
     "models": "مدل",
-    "slogan": "کارهای زیادی را با تلاش بسیار اندک انجام دهید",
+    "slogan": "هدف را شما تعیین کنید. کار را به تیم‌های هوش مصنوعی بسپارید.",
     "platformDefault": "برای پلتفرم شما",
     "guidesSetup": "راهنماها و راه‌اندازی",
     "videoFrameLabel": "تماشای دموی Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "آن را در عمل ببینید",
-    "sectionSubtitle": "تصاویر واقعی از برنامه — تخته Kanban، بازبینی کد، تیم‌های عامل و موارد دیگر."
+    "sectionSubtitle": "تیم‌ها، نقش‌ها و ارتباطشان را ببینید؛ همراه با پیشرفت کار، پیام‌ها و بازبینی‌ها."
   },
   "common": {
     "learnMore": "بیشتر بدانید",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - ارکستراسیون عامل‌های هوش مصنوعی برای توسعه‌دهندگان",
-    "homeDescription": "برنامه دسکتاپ رایگان و متن‌باز برای تیم‌های عامل هوش مصنوعی. با یک مدل رایگان بدون احراز هویت شروع کنید، سپس هنگام نیاز به مدل‌های بیشتر Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro را متصل کنید.",
+    "keywords": "تیم عامل‌های هوش مصنوعی، نقش عامل‌ها، واگذاری کار، ارتباط تیمی، هماهنگی تیم‌ها, Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro",
+    "homeTitle": "Agent Teams — تیم‌های هوش مصنوعی خود را هدایت کنید",
+    "homeDescription": "هدف را تعیین کنید، نقش عامل‌های هوش مصنوعی را انتخاب کنید و کار را به تیم‌های متصل بسپارید. ارتباط و هماهنگی تیم‌ها در یک برنامهٔ دسکتاپ رایگان و متن‌باز.",
     "downloadTitle": "دانلود Agent Teams برای macOS، Windows و Linux",
-    "downloadDescription": "Agent Teams را برای macOS، Windows و Linux دانلود کنید. برنامه دسکتاپ رایگان و متن‌باز برای تیم‌های عامل Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "هدف را تعیین کنید، نقش عامل‌های هوش مصنوعی را انتخاب کنید و کار را به تیم‌های متصل بسپارید. ارتباط و هماهنگی تیم‌ها در یک برنامهٔ دسکتاپ رایگان و متن‌باز. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
   },
   "error": {
     "notFoundTitle": "صفحه یافت نشد",

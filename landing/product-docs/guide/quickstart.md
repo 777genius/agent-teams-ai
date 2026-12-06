@@ -1,11 +1,11 @@
 ---
 title: Quickstart – Agent Teams Docs
-description: Get from a fresh install to a running AI agent team in a few minutes. Covers installation, runtime selection, team creation, and first code review.
+description: Install the app, brief a small team, delegate work, and assess the lead’s report with any required human approval.
 ---
 
 # Quickstart
 
-This guide gets you from a fresh install to a running team in a few minutes.
+This guide takes you from installation to a first delegated task and the lead’s report of results, blockers, and decisions.
 
 ## Shortest path
 
@@ -126,6 +126,8 @@ Avoid starting with five or more teammates. More agents increase concurrency, lo
 
 Write the goal like you would brief an engineering lead:
 
+Ask the lead to delegate tasks by role, coordinate teammates, and report results, blockers, and decisions that need your input. State which actions require your approval.
+
 ```text
 Improve the onboarding flow. Split the work into tasks, keep changes small, and ask for review before broad refactors.
 ```
@@ -146,7 +148,7 @@ The lead creates tasks, assigns work, and coordinates teammates. You can watch p
 
 ## 6. Review results
 
-Open completed or review-ready tasks, inspect the diff, and accept, reject, or comment on individual changes. Use task logs when you need to understand why an agent made a choice.
+Start with the lead’s report of results, verification, blockers, and decisions that need your input. If human approval is configured, complete that review before approving. Open task details, diffs, or logs when you need evidence or want to investigate a change.
 
 See [Code review](/guide/code-review) for the full review workflow.
 
