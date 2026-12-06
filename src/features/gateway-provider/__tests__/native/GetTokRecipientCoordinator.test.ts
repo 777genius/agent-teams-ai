@@ -327,6 +327,12 @@ describe('native recipient lifecycle through the gateway owner', () => {
     const f = await setup();
     const first = await f.coordinator.ensure(request);
     const next = await f.coordinator.ensure({ ...request, modelId: 'second-model' });
+    expect(first.managedSaved).toBe(true);
+    expect(next.managedSaved).toBe(true);
+    expect((await f.gateway.listGatewayBindings())[0]).toMatchObject({
+      managedSaved: true,
+      gatewayUsageRef: next.gatewayUsageRef,
+    });
     expect(first.managed?.bindingId).not.toBe(next.managed?.bindingId);
     expect(first.gatewayUsageRef).not.toBe(next.gatewayUsageRef);
     expect(
