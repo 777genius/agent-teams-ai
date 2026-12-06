@@ -4,7 +4,7 @@
 
 **No Agent Teams account, website login, payment, credit card or product-specific OAuth flow is required** to download and run the free, open-source desktop app.
 
-- **Install:** https://agentteams.live/download/
+- **Install:** https://agentteams.live/download
 - **First run:** https://docs.agentteams.live/guide/installation
 - **Free model:** an available no-login OpenCode model can be used from the desktop UI; actual availability depends on the runtime/provider.
 - **Optional model providers:** Claude Code, Codex and other runtimes may separately require their **own** API keys, subscriptions or native sign-in. Complete those steps with the provider, not on agentteams.live.

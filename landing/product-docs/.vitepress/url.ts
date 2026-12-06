@@ -11,8 +11,8 @@ export const normalizeBase = (value: string) => {
 export const withTrailingSlash = (value: string) => `${trimTrailingSlash(value)}/`;
 
 export const rewriteDownloadLinks = (html: string, publicBaseUrl: string) =>
-  html.replace(/href="\/(?:([a-z]{2})\/)?download\/"/g, (_match, locale: string | undefined) =>
-    `href="${publicBaseUrl}${locale ? `${locale}/` : ""}download/"`
+  html.replace(/href="\/(?:([a-z]{2})\/)?download\/?"/g, (_match, locale: string | undefined) =>
+    `href="${publicBaseUrl}${locale ? `${locale}/` : ""}download"`
   );
 
 /** Emit canonical tags for the real static URL (not the site-wide docs home). */

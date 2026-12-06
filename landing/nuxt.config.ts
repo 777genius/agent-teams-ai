@@ -134,6 +134,10 @@ export default defineNuxtConfig({
     strategy: "prefix_except_default",
     lazy: true,
     langDir: "locales",
+    experimental: {
+      // Keep build-machine locale paths out of the public runtime config and crawlers.
+      generatedLocaleFilePathFormat: "off"
+    },
     bundle: {
       optimizeTranslationDirective: false
     },

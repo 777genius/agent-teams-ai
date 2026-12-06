@@ -4,6 +4,8 @@ import {
   transformerNotationFocus,
   transformerNotationHighlight
 } from "@shikijs/transformers";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type DefaultTheme } from "vitepress";
 import llmstxt, { copyOrDownloadAsMarkdownButtons } from "vitepress-plugin-llms";
@@ -30,8 +32,8 @@ const publicBaseUrl =
     ? withTrailingSlash(landingSiteUrl)
     : `${withTrailingSlash(landingSiteUrl)}${appBase.replace(/^\/+/, "")}`;
 const docsUrl = configuredDocsSiteUrl ? withTrailingSlash(configuredDocsSiteUrl) : `${publicBaseUrl}docs/`;
-const downloadUrl = `${publicBaseUrl}download/`;
-const ruDownloadUrl = `${publicBaseUrl}ru/download/`;
+const downloadUrl = `${publicBaseUrl}download`;
+const ruDownloadUrl = `${publicBaseUrl}ru/download`;
 const ogImageUrl = `${publicBaseUrl}og-image-agent-teams-v6.png`;
 const landingPublicDir = fileURLToPath(new URL("../../public", import.meta.url));
 
@@ -465,7 +467,7 @@ const buildLocaleNav = (loc: string, s: DocsLocaleStrings): DefaultTheme.NavItem
     link: `/${loc}/guide/troubleshooting`,
     activeMatch: `^/${loc}/guide/troubleshooting(?:/|$)`
   },
-  { text: s.nav.download, link: `${publicBaseUrl}${loc}/download/`, target: "_self", noIcon: true }
+  { text: s.nav.download, link: `${publicBaseUrl}${loc}/download`, target: "_self", noIcon: true }
 ];
 
 const buildLocaleConfig = ({ loc, lang, label, strings: s }: DocsLocaleDefinition) => ({
@@ -541,6 +543,10 @@ export default defineConfig({
   transformHead: ({ page }) => buildPageSeoHead(page, docsUrl),
   ignoreDeadLinks: [/\/download/],
   transformHtml: (html) => rewriteDownloadLinks(html, publicBaseUrl),
+  // Generate this in the docs output, since landing/public is shared with Nuxt.
+  buildEnd: async ({ outDir }) => {
+    await writeFile(join(outDir, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${docsUrl}sitemap.xml\n`);
+  },
   lastUpdated: true,
   sitemap: {
     hostname: docsUrl,
@@ -597,9 +603,23 @@ export default defineConfig({
     ],
     config(md) {
       md.use(copyOrDownloadAsMarkdownButtons);
+      // Rewrite source HTML before compilation so client navigation keeps landing links too.
+      md.core.ruler.after("inline", "landing-download-links", (state) => {
+        const rewriteTokens = (tokens: typeof state.tokens): void => {
+          for (const token of tokens) {
+            if (token.type === "html_inline" || token.type === "html_block") {
+              token.content = rewriteDownloadLinks(token.content, publicBaseUrl);
+            }
+            if (token.children) rewriteTokens(token.children);
+          }
+        };
+        rewriteTokens(state.tokens);
+      });
     }
   },
   themeConfig: {
+    // Some guides have no translation; language menus must link to existing locale homes.
+    i18nRouting: false,
     logo: {
       light: "/logo-192.png",
       dark: "/logo-192.png",
