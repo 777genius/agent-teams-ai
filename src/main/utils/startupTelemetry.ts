@@ -78,7 +78,7 @@ export function updateStartupTimeline(
     current.updatedAt = now;
   }
   return steps;
-
+}
 
 export function finishCurrentStartupStep(
   steps: AppStartupStep[],
