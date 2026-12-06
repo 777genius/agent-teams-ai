@@ -188,3 +188,10 @@ new runtime evidence.
 The base #982 and sibling #1362 remain independent owners and were still
 open at this checkpoint. Nothing here authorizes bypassing their required
 checks, claiming an E2E PASS, or merging #1372 while validation is incomplete.
+
+### Roster continuation (2026-12-06)
+
+The roster write ledger holds a per-handle fence during Main → Host preparation.
+Commit `60fa6d73d5838b4728c9e881da276186d79c0435` introduces a read-only, Main-owned observation of the same authorized Host roster, preserving the repeated roster/lifecycle reads and keeping normal product reads on the command ledger. It prevents the gateway preparation from recursively awaiting its own roster fence. The focused regression exercises an already-held fence. It has been authored and reviewed at source level; execution is still required.
+
+The parent `630209bd1cbd8357f4e8c2dcf48aa2e1aa6b8334` explicitly refuses live roster changes under an active OpenCode lead in `executeLiveRosterMembership.ts` (`selectedLiveLead`). In the joined GetTok-lead journey, the previous live add/remove sequence would therefore exercise an unsupported parent operation. The fixture now exercises cancel and add through the saved-team UI, requires real inference from the added recipient, then proves release of that exact generation and removal through the existing editor after Stop. It preserves the original paid sources and financial oracle. This is **not** a live Add/Remove qualification, nor proof for the direct member-detail Remove route. The supported live mixed-team E5 criterion and its logical/execution owner correlation remain open; the original acceptance matrix is unchanged. Do not relax the parent's admission guard or claim complete E5 on this basis.
