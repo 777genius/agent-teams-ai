@@ -215,6 +215,49 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(binding.managed?.bindingId).toBe(pending.bindingId);
     expect(f.client.ensureRecipient.mock.calls[0]).toEqual(f.client.ensureRecipient.mock.calls[1]);
   });
+  it('never records a foreign binding revision as authority for cleanup', async () => {
+    const f = await setup();
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => ({
+      ...(await f.ensure(args[0], args[1], args[2])),
+      bindingId: 'foreign-binding',
+      revision: 42,
+      keyId: 'foreign-key',
+    }));
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('incompatible participant');
+    const pending = Object.values((await f.store.read()).recipients)[0];
+    expect(pending).toMatchObject({ phase: 'pending', request });
+    expect(pending.revision).toBeUndefined();
+    expect(pending.keyId).toBeUndefined();
+    expect(await f.gateway.listGatewayBindings()).toEqual([]);
+    const recovered = await f.coordinator.ensure(request);
+    expect(recovered.managed?.bindingId).toBe(pending.bindingId);
+    expect(f.client.ensureRecipient.mock.calls[1]).toEqual(f.client.ensureRecipient.mock.calls[0]);
+  });
+  it('does not revive a withdrawn recipient when its remote create resolves late', async () => {
+    const f = await setup();
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+      const value = await f.ensure(args[0], args[1], args[2]);
+      entered.resolve();
+      await release.promise;
+      return value;
+    });
+    const pending = f.coordinator.ensure(request);
+    const rejected = expect(pending).rejects.toThrow('setup receipt changed');
+    await entered.promise;
+    await f.store.mutate((stored) => {
+      const recipient = Object.values(stored.recipients)[0];
+      recipient.phase = 'revoked';
+    });
+    release.resolve();
+    await rejected;
+    const recipient = Object.values((await f.store.read()).recipients)[0];
+    expect(recipient.phase).toBe('revoked');
+    expect(recipient.revision).toBeUndefined();
+    expect(await f.gateway.listGatewayBindings()).toEqual([]);
+    expect(f.managed.values.size).toBe(0);
+  });
   it('does not restore GetTok after an ordinary selection wins during an in-flight replacement', async () => {
     const f = await setup();
     const first = await f.coordinator.ensure(request);
