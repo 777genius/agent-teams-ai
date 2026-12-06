@@ -222,6 +222,21 @@ describe('gateway binding draft ownership', () => {
     );
   });
 
+  it('keeps failed cleanup for team A without blocking team B', async () => {
+    const { draft, unbind } = setup();
+    await draft.runBinding(async () => binding('new', 'team'));
+    unbind.mockRejectedValueOnce(new Error('team A cleanup unavailable'));
+    draft.update({ teamName: 'another', memberNames: ['new'], mode: 'roster' });
+    await vi.waitFor(() => expect(draft.getCleanupState('team').error).toBe('team A cleanup unavailable'));
+    expect(draft.getCleanupState('another').error).toBeNull();
+    expect(draft.getCleanupState('another').pending).toBe(false);
+    await draft.retryCleanup('another');
+    expect(unbind).toHaveBeenCalledTimes(1);
+    await draft.retryCleanup('team');
+    expect(unbind).toHaveBeenCalledTimes(2);
+    expect(draft.getCleanupState('team').error).toBeNull();
+  });
+
   it('reports failed cleanup without hiding a save error and retries only its own receipt', async () => {
     const { draft, unbind, report } = setup();
     await draft.runBinding(async () => binding());
