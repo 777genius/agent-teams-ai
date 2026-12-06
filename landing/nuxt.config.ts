@@ -36,6 +36,17 @@ export default defineNuxtConfig({
   compatibilityDate: "2026-01-19",
   devtools: { enabled: false },
   ssr: true,
+  hooks: {
+    "build:manifest"(manifest) {
+      // v-if prevents rendering, but Nuxt otherwise prefetches this desktop-only effect on phones.
+      for (const [id, entry] of Object.entries(manifest)) {
+        if (id === "components/backgrounds/PageGalaxy.vue" || /^PageGalaxy\.[^/]+\.css$/.test(entry.file)) {
+          entry.prefetch = false;
+          entry.preload = false;
+        }
+      }
+    }
+  },
   app: {
     baseURL,
     head: {
@@ -133,6 +144,10 @@ export default defineNuxtConfig({
     strategy: "prefix_except_default",
     lazy: true,
     langDir: "locales",
+    experimental: {
+      // Keep build-machine locale paths out of the public runtime config and crawlers.
+      generatedLocaleFilePathFormat: "off"
+    },
     bundle: {
       optimizeTranslationDirective: false
     },

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { defaultLocale, getLocalizedPagePath, supportedLocales } from "../data/i18n.ts";
@@ -20,17 +20,19 @@ const docsUrl = (
   process.env.NUXT_PUBLIC_DOCS_SITE_URL ||
   `${landingUrl}/docs/`
 ).replace(/\/?$/, "/");
+const appBase = `/${(process.env.NUXT_APP_BASE_URL || "").replace(/^\/+|\/+$/g, "")}/`.replace(/\/+/g, "/");
+const docsBase = `/${(process.env.VITEPRESS_BASE || `${appBase}docs/`).replace(/^\/+|\/+$/g, "")}/`.replace(/\/+/g, "/");
 
 function read(path: string): string {
   return readFileSync(path, "utf8");
 }
 
 // Verify pages produced from Markdown, never copied legacy /docs redirect files.
-function markdownFiles(dir: string): string[] {
+function filesWithExtension(dir: string, extension: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const filename = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name.startsWith(".") ? [] : markdownFiles(filename);
-    return entry.isFile() && entry.name.endsWith(".md") ? [filename] : [];
+    if (entry.isDirectory()) return entry.name.startsWith(".") ? [] : filesWithExtension(filename, extension);
+    return entry.isFile() && entry.name.endsWith(extension) ? [filename] : [];
   });
 }
 
@@ -127,7 +129,7 @@ for (const host of ["https://docs.agentteams.live/", "https://example.github.io/
   assert.equal(new URL(docsRouteFromHtml("ru/guide/quickstart.html"), host).href, `${host}ru/guide/quickstart`);
 }
 
-const sourcePaths = markdownFiles(docsSourceDir);
+const sourcePaths = filesWithExtension(docsSourceDir, ".md");
 assert(sourcePaths.length > 5, "Expected nonempty VitePress docs Markdown source");
 const generatedPages = new Set<string>();
 
@@ -181,6 +183,57 @@ for (const source of sourcePaths) {
   checked++;
 }
 
+// Check rendered anchors, including language menus, on standalone and mirror deployments.
+const renderedDocsRoot = new URL(docsBase, docsUrl);
+const docsRoots = [renderedDocsRoot, new URL(docsUrl)]
+  .sort((a, b) => b.pathname.length - a.pathname.length);
+let checkedLinks = 0;
+for (const name of generatedPages) {
+  const pageUrl = new URL(docsRouteFromHtml(name), renderedDocsRoot);
+  for (const anchor of tags(read(join(docsDir, name)), "a")) {
+    const href = attr(anchor, "href");
+    if (!href) continue;
+    const target = new URL(href.replaceAll("&amp;", "&"), pageUrl);
+    const root = docsRoots.find((candidate) => target.origin === candidate.origin && target.pathname.startsWith(candidate.pathname));
+    // Landing download links and external sites are outside the docs output.
+    if (!root) continue;
+    const path = decodeURIComponent(target.pathname.slice(root.pathname.length));
+    const file = join(docsDir, path);
+    assert(
+      [file, `${file}.html`, join(file, "index.html")].some((candidate) => existsSync(candidate) && statSync(candidate).isFile()),
+      `${name}: broken docs link ${href}`
+    );
+    checkedLinks++;
+  }
+}
+
+const docsRobots = read(join(docsDir, "robots.txt"));
+assert.match(docsRobots, /^User-agent: \*$/m, "Docs robots.txt must address all crawlers");
+assert.match(docsRobots, /^Allow: \/$/m, "Docs robots.txt must allow crawling");
+assert(docsRobots.includes(`Sitemap: ${docsUrl}sitemap.xml`), "Docs robots.txt has the wrong sitemap URL");
+
+// Raw HTML in Markdown is also compiled into JS for client-side navigation.
+for (const file of filesWithExtension(join(docsDir, "assets"), ".js")) {
+  assert.doesNotMatch(
+    read(file),
+    /href=\\?["']\/(?:[a-z]{2}\/)?download\/?\\?["']/i,
+    `${relative(docsDir, file)}: client navigation contains a docs-host download link`
+  );
+}
+
+let checkedLandingPages = 0;
+for (const file of filesWithExtension(outDir, ".html")) {
+  if (relative(outDir, file).replaceAll("\\", "/").startsWith("docs/")) continue;
+  const html = read(file).replaceAll("\\/", "/").replaceAll("\\u002F", "/");
+  assert.doesNotMatch(
+    html,
+    /\/(?:home|Users)\/[^/\s"<>]+\/|\/opt\/render\/project\/|\/(?:private\/)?tmp\/|[A-Z]:[\\/](?:Users|builds)[\\/]/i,
+    `${relative(outDir, file)}: leaked absolute build-machine path`
+  );
+  checkedLandingPages++;
+}
+assert(checkedLandingPages > 0, "Expected generated landing HTML");
+
 // Critical pages must exist in the generated docs, not merely as Markdown.
 for (const page of [
   "index.html",
@@ -213,5 +266,5 @@ assert.equal(software.offers?.priceCurrency, "USD");
 assert(software.softwareVersion !== "latest", "Do not publish a fake software version");
 
 console.log(
-  `Agent discovery SSG E2E passed: ${landingChecked} localized landing pages, ${checked} docs HTML pages, llms, auth and product JSON-LD`
+  `Agent discovery SSG E2E passed: ${landingChecked} localized landing pages, ${checked} docs HTML pages, ${checkedLinks} docs links, ${checkedLandingPages} landing pages, robots, llms, auth and product JSON-LD`
 );

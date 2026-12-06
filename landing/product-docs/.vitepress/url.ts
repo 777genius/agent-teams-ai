@@ -1,4 +1,4 @@
-import type { HeadConfig } from "vitepress";
+import type { HeadConfig, PageData, SiteData } from "vitepress";
 
 export const trimTrailingSlash = (value: string) => value.replace(/\/+$/, "");
 
@@ -11,9 +11,8 @@ export const normalizeBase = (value: string) => {
 export const withTrailingSlash = (value: string) => `${trimTrailingSlash(value)}/`;
 
 export const rewriteDownloadLinks = (html: string, publicBaseUrl: string) =>
-  html.replace(
-    /href="\/(?:([a-z]{2})\/)?download\/"/g,
-    (_match, locale: string | undefined) => `href="${publicBaseUrl}${locale ? `${locale}/` : ""}download/"`
+  html.replace(/href="\/(?:([a-z]{2})\/)?download\/?"/g, (_match, locale: string | undefined) =>
+    `href="${publicBaseUrl}${locale ? `${locale}/` : ""}download"`
   );
 
 interface PageSeoMetadata {
@@ -21,6 +20,31 @@ interface PageSeoMetadata {
   description: string;
   lang: string;
   publicBaseUrl: string;
+}
+
+/** Match VitePress's document-title and description fallbacks before HTML rendering. */
+export function resolvePageSeoMetadata(
+  page: Pick<PageData, "title" | "titleTemplate" | "description">,
+  site: Pick<SiteData, "title" | "titleTemplate" | "description" | "lang">,
+  publicBaseUrl: string
+): PageSeoMetadata {
+  const title = page.title || site.title;
+  const template = page.titleTemplate ?? site.titleTemplate;
+  let resolvedTitle: string;
+  if (typeof template === "string" && template.includes(":title")) {
+    resolvedTitle = template.replace(/:title/g, title);
+  } else {
+    const suffix = template === false || template === site.title
+      ? ""
+      : ` | ${template === true || template === undefined ? site.title : template}`;
+    resolvedTitle = title === suffix.slice(3) ? title : `${title}${suffix}`;
+  }
+  return {
+    title: resolvedTitle,
+    description: page.description || site.description,
+    lang: site.lang,
+    publicBaseUrl
+  };
 }
 
 /** Keep search, sharing, and structured data aligned with the authored page. */
