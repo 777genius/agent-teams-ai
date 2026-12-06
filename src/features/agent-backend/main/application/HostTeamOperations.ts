@@ -1,0 +1,126 @@
+import { BackendRoutingError, captureBackendPayload } from './backendBinding';
+
+import type { BackendHandle } from '../../contracts';
+import type { CapturedTeamRegistry } from '../infrastructure/CapturedTeamRegistry';
+import type { BackendRequestGuard } from './backendBinding';
+import type { CapturedTeamCreationPort } from './createdHostTeam';
+import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
+import type {
+  CreateTeamRegistryPayload,
+  TeamRegistryRecord,
+} from '@agent-teams/legacy-agent-host/team-registry/contracts';
+import type { CreateTeamLaunchPreparationInput } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
+
+/** Private app-shell boundary around an original Host operation, before source capture. */
+export interface HostTeamOperation {
+  ownerResourceRef: string;
+  contextId: string;
+  commandId: string;
+  method: string;
+  payload: JsonValue;
+  handle?: BackendHandle;
+}
+
+/** The Host retains command admission, retries and runtime custody. */
+export type HostTeamOperationIntegration = <T>(
+  operation: HostTeamOperation,
+  dispatch: () => Promise<T>
+) => Promise<T>;
+
+export function runHostTeamOperation<T>(
+  integrate: HostTeamOperationIntegration | undefined,
+  operation: HostTeamOperation,
+  dispatch: () => Promise<T>
+): Promise<T> {
+  return integrate ? integrate(structuredClone(operation), dispatch) : dispatch();
+}
+
+export function createConfiguredTeamOperation(options: {
+  client: Pick<CapturedTeamRegistry, 'create' | 'lookup'>;
+  ownerResourceRef: string;
+  commandId: string;
+  payload: CreateTeamRegistryPayload;
+  guard?: BackendRequestGuard;
+  integration: HostTeamOperationIntegration | undefined;
+  register(record: TeamRegistryRecord): Promise<void>;
+}) {
+  const { client, commandId, payload, guard } = options;
+  return runHostTeamOperation(
+    options.integration,
+    {
+      ownerResourceRef: options.ownerResourceRef,
+      contextId: payload.contextId,
+      commandId,
+      method: 'team.registry.create',
+      payload: captureBackendPayload(payload),
+    },
+    async () => {
+      let receipt;
+      try {
+        receipt = await client.create(commandId, payload, guard);
+      } catch (originalError) {
+        // An uncertain response permits one original read, never a replacement create.
+        receipt = await client.lookup(commandId, payload, guard);
+        if (!receipt) throw originalError;
+      }
+      if (receipt.commandId !== commandId || receipt.phase !== 'published')
+        throw new BackendRoutingError('hold', 'unknown');
+      await options.register(receipt.record);
+      return { handleId: receipt.record.binding.handleId };
+    }
+  );
+}
+
+/** Read/cancel keep the same captured owner and original preparation; no replacement launch. */
+export function withTeamCreationOperations(
+  createTarget: (
+    observe: (
+      commandId: string,
+      input: CreateTeamLaunchPreparationInput,
+      result: Awaited<ReturnType<CapturedTeamRegistry['captureCreation']>>
+    ) => Promise<unknown>
+  ) => CapturedTeamCreationPort,
+  owner: Pick<HostTeamOperation, 'ownerResourceRef' | 'contextId'>,
+  integration: () => HostTeamOperationIntegration | undefined
+): CapturedTeamCreationPort {
+  const target = createTarget((commandId, input, result) =>
+    runHostTeamOperation(
+      integration(),
+      {
+        ...owner,
+        commandId,
+        method: 'team.creation.capture',
+        payload: captureBackendPayload(input),
+      },
+      async () => result
+    )
+  );
+  return {
+    prepare: (action, input, readiness) => {
+      const captured = structuredClone(input);
+      return runHostTeamOperation(
+        integration(),
+        {
+          ...owner,
+          commandId: captured.preparationId,
+          method: `team.creation.${action}`,
+          payload: captureBackendPayload(captured),
+        },
+        () => target.prepare(action, captured, readiness)
+      );
+    },
+    submit: (commandId, input) => {
+      const captured = structuredClone(input);
+      return runHostTeamOperation(
+        integration(),
+        {
+          ...owner,
+          commandId,
+          method: 'team.creation.submit',
+          payload: captureBackendPayload(captured),
+        },
+        () => target.submit(commandId, captured)
+      );
+    },
+  };
+}

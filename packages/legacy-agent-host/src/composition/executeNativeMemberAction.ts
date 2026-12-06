@@ -12,6 +12,7 @@ import { executeMemberAction, parseMemberAction } from './executeMemberAction.js
 import { executeUnconfiguredSkip, executeObservedMemberSkip } from './executeUnconfiguredSkip.js';
 import { readMemberActionView } from './readMemberActions.js';
 import { captureNativeMemberActionAdmission } from './nativeMemberActionAdmission.js';
+import { assertNativeMemberAllocationAllowed } from './assertNativeMemberAllocationAllowed.js';
 import {
   prepareMemberModelReadiness,
   assertMemberModelReadinessFileHandoffsAvailable,
@@ -62,6 +63,7 @@ export async function executeNativeMemberAction(
       launchId: string;
       memberIds: string[];
       assertPreparationCurrent(): void;
+      onPrepared?(entries: readonly MemberEntry[]): void;
     }): Promise<unknown>;
     runtime: RuntimeOwner;
     source: ReturnType<typeof captureNativeInputAuthority>;
@@ -149,6 +151,10 @@ export async function executeNativeMemberAction(
       return readMemberActionView(actions.read(parsed.memberId), originalAction, runtime);
     }
   }
+  const originalRetry = () => operation === 'retry'
+    ? actions.read(parsed.memberId).retries.find((row) =>
+        row.commandId === commandId || row.attemptId === (parsed as { attemptId: string }).attemptId)
+    : undefined;
   if (
     !entry &&
     selected.binding &&
@@ -170,6 +176,13 @@ export async function executeNativeMemberAction(
       launchId: parsed.launchId,
       memberIds: [parsed.memberId],
       assertPreparationCurrent: preparing,
+      onPrepared(entries) {
+        preparing();
+        const target = entries.find((row) =>
+          runtimeDigest(row.binding) === runtimeDigest(selected.binding));
+        if (!target) throw new RuntimeOwnerError('hold');
+        if (!originalRetry()) assertNativeMemberAllocationAllowed(target.profile);
+      },
     });
     preparing();
     entry = options.entries.get(runtimeDigest(selected.binding));
@@ -204,6 +217,8 @@ export async function executeNativeMemberAction(
   }
   admission.assertCurrent();
   assertCapturedRosterCurrent(entry?.team ?? team, source.team.principalId);
+  if (entry && 'action' in parsed && parsed.action === 'restart')
+    assertNativeMemberAllocationAllowed(entry.profile);
   if (operation === 'retry') {
     if (actions.lookup(commandId)) throw new RuntimeOwnerError('conflict');
     const retry = parsed as {
@@ -226,9 +241,8 @@ export async function executeNativeMemberAction(
         return false;
       }
     };
-    const prior = actions
-      .read(parsed.memberId)
-      .retries.find((row) => row.commandId === commandId || row.attemptId === retry.attemptId);
+    const prior = originalRetry();
+    if (!prior) assertNativeMemberAllocationAllowed(retryEntry.profile);
     let handoff: ReturnType<typeof installMemberModelReadinessFileKey> = undefined;
     try {
       if (!prior && retryEntry.profile.provider === 'opencode') {

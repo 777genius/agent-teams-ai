@@ -1,0 +1,297 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { GatewayRunMetadataStore, hostGatewayRunId } from './GatewayRunMetadataStore';
+
+import type { GatewayHostLaunchInput, GatewayHostRun } from './GatewayRunMetadataStore';
+
+let directory: string;
+afterEach(async () => {
+  if (directory) await rm(directory, { recursive: true, force: true });
+});
+
+const intent = (overrides: Partial<GatewayHostLaunchInput> = {}): GatewayHostLaunchInput => ({
+  teamName: 'sandbox',
+  memberName: 'alice',
+  providerId: 'opencode',
+  gatewayUsageRef: 'source-original',
+  fundingSource: 'gettok',
+  host: {
+    ownerResourceRef: 'owner-original',
+    contextId: 'context-original',
+    operation: 'launch',
+    commandId: 'command-original',
+    selectionFingerprint: 'original-model-and-roster',
+  },
+  ...overrides,
+});
+
+const runtime = (): GatewayHostRun => ({
+  binding: {
+    backendId: 'backend-original',
+    teamId: 'team-original',
+    runId: 'run-original',
+    memberId: 'member-alice',
+    generation: 'generation-original',
+  },
+  startedAt: '2026-12-06T12:00:00.000Z',
+  running: true,
+});
+
+async function fixture() {
+  directory = await mkdtemp(path.join(os.tmpdir(), 'gateway-host-runs-'));
+  const file = path.join(directory, 'runs.json');
+  return { file, store: new GatewayRunMetadataStore(file) };
+}
+
+describe('Host source association in the existing gateway run metadata', () => {
+  it('uses the same exact binding metadata for ordinary runs without inventing paid usage', async () => {
+    const { store, file } = await fixture();
+    const request = intent({ gatewayUsageRef: undefined, fundingSource: 'other' });
+    const id = await store.snapshotHostLaunch(request);
+    expect(await store.reconcileRuns([])).toEqual([]);
+    await store.markHostDispatched([id]);
+    await store.recordHostRuns(id, [runtime()]);
+    const [run] = await store.reconcileRuns([]);
+    expect(run).toMatchObject({
+      appRunId: hostGatewayRunId(runtime().binding),
+      fundingSource: 'other',
+      sources: [expect.objectContaining({ sourceType: 'runtime_trace' })],
+    });
+    expect(run.gatewayUsageRef).toBeUndefined();
+    expect(run.sources[0].nativeSessionId).toBeUndefined();
+    const reloaded = new GatewayRunMetadataStore(file);
+    expect(await reloaded.snapshotHostLaunch(request)).toBe(id);
+    await reloaded.confirmHostRunsStopped(id, [runtime().binding]);
+    const reconciled = await reloaded.reconcileRuns([run]);
+    expect(reconciled).toHaveLength(1);
+    expect(reconciled[0]).toMatchObject({ fundingSource: 'other', terminationConfirmed: true });
+    expect(await reloaded.hasSourceHistory('source-original')).toBe(false);
+  });
+
+  it('persists one original source before dispatch and recovers it after a lost response/restart', async () => {
+    const { store, file } = await fixture();
+    const ids = await Promise.all([
+      store.snapshotHostLaunch(intent()),
+      store.snapshotHostLaunch(intent()),
+    ]);
+    expect(ids[0]).toBe(ids[1]);
+    expect(await store.hasUnfinishedRuns('source-original')).toBe(true);
+    const reloaded = new GatewayRunMetadataStore(file);
+    expect(await reloaded.snapshotHostLaunch(intent())).toBe(ids[0]);
+    expect(await reloaded.readPendingHostLaunches()).toHaveLength(1);
+    await reloaded.recordHostRuns(ids[0], [runtime()]);
+    await reloaded.recordHostRuns(ids[0], [runtime()]);
+    const runs = await reloaded.reconcileRuns([]);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      appRunId: hostGatewayRunId(runtime().binding),
+      agentId: 'member-alice',
+      gatewayUsageRef: 'source-original',
+      fundingSource: 'gettok',
+      commandId: 'command-original',
+    });
+  });
+
+  it('rejects a changed source, model or team under the same original command', async () => {
+    const { store } = await fixture();
+    await store.snapshotHostLaunch(intent());
+    for (const changed of [
+      intent({ gatewayUsageRef: 'source-rebound' }),
+      intent({ host: { ...intent().host, selectionFingerprint: 'changed-model' } }),
+      intent({ teamName: 'another-team' }),
+    ])
+      await expect(store.snapshotHostLaunch(changed)).rejects.toThrow('different gateway source');
+    expect(await store.readPendingHostLaunches()).toHaveLength(1);
+  });
+
+  it('keeps open retries on the original destination without adopting a restart source generation', async () => {
+    const { store } = await fixture();
+    const host = {
+      ...intent().host,
+      expectedBinding: runtime().binding,
+      original: {
+        ownerResourceRef: 'owner-original',
+        contextId: 'context-original',
+        commandId: 'command-original',
+        method: 'team.launch.start',
+        payload: {},
+      },
+    };
+    const id = await store.snapshotHostLaunch(intent({ host }));
+    await store.markHostDispatched([id]);
+    const lookup = (binding = runtime().binding) =>
+      store.readHostBindingOwners('owner-original', 'context-original', [binding]);
+    expect((await lookup()).map((row) => row.id)).toEqual([id]);
+    expect(
+      await store.readHostBindingOwners('another-owner', 'context-original', [runtime().binding])
+    ).toEqual([]);
+    await store.abortUnspawnedLaunch(id);
+    expect(await lookup()).toEqual([]);
+    const restarted = await store.snapshotHostLaunch(
+      intent({
+        host: {
+          ...host,
+          commandId: 'command-restart',
+          original: {
+            ...host.original,
+            commandId: 'command-restart',
+            method: 'team.member.action.execute',
+          },
+        },
+      })
+    );
+    await store.markHostDispatched([restarted]);
+    expect(await lookup()).toEqual([]);
+    const next = { ...runtime(), binding: { ...runtime().binding, generation: 'generation-next' } };
+    await store.recordHostRuns(restarted, [next]);
+    await store.confirmHostRunsStopped(restarted, [next.binding]);
+    expect((await lookup(next.binding)).map((row) => row.id)).toEqual([restarted]);
+    expect(await lookup()).toEqual([]);
+  });
+
+  it('keeps lead, teammate, preparation and launch receipts independent', async () => {
+    const { store } = await fixture();
+    const requests = [
+      intent(),
+      intent({ memberName: 'team-lead', gatewayUsageRef: 'source-lead' }),
+      intent({ host: { ...intent().host, operation: 'creation-probe' } }),
+      intent({ host: { ...intent().host, contextId: 'context-other' } }),
+      intent({ host: { ...intent().host, ownerResourceRef: 'owner-other' } }),
+    ];
+    const ids = await Promise.all(requests.map((request) => store.snapshotHostLaunch(request)));
+    expect(new Set(ids).size).toBe(requests.length);
+    await store.confirmLaunchStopped(ids[2]);
+    expect(await store.hasUnfinishedRuns('source-original')).toBe(true);
+    expect(await store.hasUnfinishedRuns('source-lead')).toBe(true);
+  });
+
+  it('holds an unknown Host consumer through a legacy stop and releases only the exact receipt', async () => {
+    const { store } = await fixture();
+    const id = await store.snapshotHostLaunch(intent());
+    await store.recordHostRuns(id, [{ ...runtime(), running: false }]);
+    await store.confirmOpenCodeStopped('sandbox', [{ memberName: 'alice', stopped: true }]);
+    await store.abortUnspawnedLaunch(id);
+    const unknown = await store.reconcileRuns([]);
+    expect(unknown[0]).toMatchObject({ status: 'unknown' });
+    expect(unknown[0].terminationConfirmed).toBeUndefined();
+    expect(await store.hasUnfinishedRuns('source-original')).toBe(true);
+    let retired = false;
+    await store.runWhenStopped('source-original', async () => {
+      retired = true;
+    });
+    expect(retired).toBe(false);
+    await store.confirmLaunchStopped(id);
+    await store.runWhenStopped('source-original', async () => {
+      retired = true;
+    });
+    expect(retired).toBe(true);
+    expect(await store.readPendingHostLaunches()).toHaveLength(0);
+    expect(await store.hasSourceHistory('source-original')).toBe(true);
+  });
+
+  it('never reattributes a retained Host runtime to a later binding or revives a stopped run', async () => {
+    const { store, file } = await fixture();
+    const old = await store.snapshotHostLaunch(intent());
+    await store.recordHostRuns(old, [runtime()]);
+    await store.confirmLaunchStopped(old);
+    const next = await store.snapshotHostLaunch(
+      intent({
+        gatewayUsageRef: 'source-rebound',
+        host: { ...intent().host, commandId: 'command-next' },
+      })
+    );
+    await expect(store.recordHostRuns(next, [runtime()])).rejects.toThrow(
+      'original gateway launch'
+    );
+    const reloaded = new GatewayRunMetadataStore(file);
+    await reloaded.recordHostRuns(old, [runtime()]);
+    expect(
+      (await reloaded.reconcileRuns([])).find((run) => run.gatewayUsageRef === 'source-original')
+    ).toMatchObject({
+      status: 'completed',
+      terminationConfirmed: true,
+    });
+    await expect(
+      reloaded.recordHostRuns(old, [
+        {
+          ...runtime(),
+          binding: { ...runtime().binding, generation: 'new-generation' },
+        },
+      ])
+    ).rejects.toThrow('completed Host gateway launch');
+  });
+
+  it('preserves exact start and member identity and writes no extra credential-shaped input', async () => {
+    const { store, file } = await fixture();
+    const request = {
+      ...intent(),
+      apiKey: 'synthetic-secret',
+      host: { ...intent().host, token: 'synthetic-token' },
+    };
+    const id = await store.snapshotHostLaunch(request);
+    const run = {
+      ...runtime(),
+      binding: { ...runtime().binding, apiKey: 'synthetic-runtime-secret' },
+    };
+    await store.recordHostRuns(id, [run]);
+    await expect(
+      store.recordHostRuns(id, [{ ...runtime(), startedAt: '2026-12-07T00:00:00.000Z' }])
+    ).rejects.toThrow('start changed');
+    await expect(
+      store.recordHostRuns(id, [
+        { ...runtime(), binding: { ...runtime().binding, memberId: 'another-member' } },
+      ])
+    ).rejects.toThrow('owner changed');
+    expect(await readFile(file, 'utf8')).not.toContain('synthetic-');
+  });
+
+  it('keeps a pre-allocation capture separate from runtime evidence across restart', async () => {
+    const { store, file } = await fixture();
+    const id = await store.snapshotHostLaunch(intent());
+    await store.abortUnspawnedLaunch(id);
+    await store.markHostDispatched([id]);
+    await store.recordHostCapture(id, runtime().binding, 'TEST-handle');
+    const reloaded = new GatewayRunMetadataStore(file);
+    const [row] = await reloaded.readPendingHostLaunches();
+    expect(row).toMatchObject({
+      hostDispatched: true,
+      hostCapturedBinding: runtime().binding,
+      hostHandleId: 'TEST-handle',
+      runs: [],
+    });
+    await expect(
+      reloaded.recordHostCapture(id, { ...runtime().binding, generation: 'another' }, 'TEST-handle')
+    ).rejects.toThrow('capture changed');
+    await reloaded.recordHostRuns(id, [runtime()], 'TEST-handle');
+    await reloaded.confirmHostRunsStopped(id, [{ ...runtime().binding, generation: 'another' }]);
+    expect(await reloaded.hasUnfinishedRuns('source-original')).toBe(true);
+    await reloaded.confirmHostRunsStopped(id, [runtime().binding]);
+    expect(await reloaded.hasUnfinishedRuns('source-original')).toBe(false);
+  });
+
+  it('does not let legacy discovery or native stop adopt a Host consumer', async () => {
+    const { store } = await fixture();
+    const id = await store.snapshotHostLaunch(intent({ providerId: 'codex' }));
+    await store.recordHostRuns(id, [runtime()]);
+    await store.confirmNativeTeamStopped('sandbox');
+    const [legacy] = await store.reconcileRuns([
+      {
+        appRunId: 'legacy-run',
+        teamName: 'sandbox',
+        agentName: 'alice',
+        providerId: 'codex',
+        runtimeKind: 'codex',
+        startedAt: '2099-01-01T00:00:00.000Z',
+        status: 'running',
+        source: 'team_launch_state',
+        sources: [],
+      },
+    ]);
+    expect(legacy.gatewayUsageRef).toBeUndefined();
+    expect(await store.hasUnfinishedRuns('source-original')).toBe(true);
+  });
+});

@@ -1,14 +1,14 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
+
 import { prepareHostSelection } from './prepareHostSelection';
 
 import type { HostSelectionInputs } from './prepareHostSelection';
 
 /** Codex protocol revisions the Host profile schema accepts; any other CLI is left out of the Host. */
 const SUPPORTED_CODEX_VERSIONS = new Set(['0.162.0', '0.169.0']);
-/** OpenCode V1 revisions the Host profile schema accepts; other generations stay on the legacy path. */
-const SUPPORTED_OPENCODE_VERSIONS = new Set(['1.18.35', '1.19.4']);
 
 export type HostSelectionUnavailableReason =
   | 'disabled'
@@ -93,10 +93,10 @@ export async function resolveDefaultHostSelection(
       : {};
   const openCodeBinary = await input.resolveOpenCode?.().catch(() => null);
   const opencode =
-    openCodeBinary && SUPPORTED_OPENCODE_VERSIONS.has(openCodeBinary.version)
+    openCodeBinary && isCanonicalOpenCodeV1Version(openCodeBinary.version)
       ? {
           opencodePath: openCodeBinary.path,
-          opencodeProtocolRevision: openCodeBinary.version as '1.18.35' | '1.19.4',
+          opencodeProtocolRevision: openCodeBinary.version,
         }
       : {};
   try {

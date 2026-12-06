@@ -290,6 +290,12 @@
     "viewDetails": "विवरण देखें"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "उपयोग का स्रोत",
+      "all": "सभी",
+      "other": "अन्य",
+      "getTokHistory": "देर से निपटान होने पर GetTok का इतिहास बदल सकता है। सदस्यता का उपलब्ध कोटा GetTok कार्ड में दिखाया जाता है।"
+    },
     "title": "उपयोग",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

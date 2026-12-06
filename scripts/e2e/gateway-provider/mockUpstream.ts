@@ -1,18 +1,33 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
 const MODELS = ['claude-sonnet-4-5', 'gpt-5-codex', 'gpt-5.1'];
 const BOOTSTRAP_MARKER = '<agent_teams_native_app_managed_bootstrap_check>';
+export const nativeManagedRestartMarker = 'NATIVE_GETTOK_MANAGED_RESTART_HOLD';
+export const nativeManagedRestartRefusal = Object.freeze({
+  code: 'hold',
+  reason: 'native-managed-model-admission-unavailable',
+});
 
 export interface MockUpstreamCall {
+  readonly requestId: string;
   readonly at: string;
   readonly path: string;
   readonly model: string;
   readonly authFingerprint: string;
   readonly inputTokens: number;
   readonly outputTokens: number;
+  readonly requestBytes: number;
+  readonly requestedMaxOutputTokens: number | null;
+  readonly outputTokenControls: readonly (
+    | 'max_tokens'
+    | 'max_completion_tokens'
+    | 'max_output_tokens'
+  )[];
+  readonly expectedResponse?: string;
   readonly bootstrapProof: boolean;
 }
 
@@ -21,6 +36,15 @@ export interface MockUpstream {
   baseUrl: string;
   dockerBaseUrl: string;
   readonly calls: readonly MockUpstreamCall[];
+  readonly events: readonly {
+    kind: 'tool_call' | 'tool_result' | 'hold_started' | 'cancelled';
+    at: string;
+    requestId: string;
+    toolCallId?: string;
+    nativeCommandId?: string;
+    refusal?: typeof nativeManagedRestartRefusal;
+  }[];
+  readonly heldRequestIds: readonly string[];
   close(): Promise<void>;
 }
 
@@ -233,9 +257,21 @@ function chat(
 
 /** In-memory protocol upstream for sandbox E2E; it never forwards any requests. */
 export async function startMockUpstream(
-  options: { sharedStandNetwork?: boolean } = {}
+  options: {
+    sharedStandNetwork?: boolean;
+    port?: number;
+    host?: '127.0.0.1' | '0.0.0.0';
+    usage?: (input: { prompt: string; model: string; bootstrapProof: boolean }) => Usage;
+    nativeReadOnlyToolPath?: string;
+  } = {}
 ): Promise<MockUpstream> {
   const calls: MockUpstreamCall[] = [];
+  const events: MockUpstream['events'][number][] = [];
+  const heldRequestIds = new Set<string>();
+  const issuedToolCalls = new Map<
+    string,
+    { kind: 'read' | 'managed-restart'; commandId?: string }
+  >();
   const server = createServer((request, response) => {
     void (async () => {
       const path = new URL(request.url ?? '/', 'http://mock.invalid').pathname;
@@ -268,7 +304,8 @@ export async function startMockUpstream(
       }
       const model = typeof body.model === 'string' ? body.model : MODELS[0];
       const proof = currentUserPrompt(body).includes(BOOTSTRAP_MARKER);
-      const usage = {
+      const prompt = currentUserPrompt(body);
+      const usage = options.usage?.({ prompt, model, bootstrapProof: proof }) ?? {
         input: 20 + (bytes.length % 80),
         output: path.endsWith('/count_tokens') ? 0 : 7 + (bytes.length % 23),
       };
@@ -277,8 +314,13 @@ export async function startMockUpstream(
         request.headers['x-api-key'] ??
         request.headers['api-key'] ??
         '';
+      const strictToken = /Output only this exact token: (STRICT_LAUNCH_[A-Za-z0-9_-]+)/.exec(
+        prompt
+      )?.[1];
+      const requestId = randomUUID();
       calls.push(
         Object.freeze({
+          requestId,
           at: new Date().toISOString(),
           path,
           model,
@@ -288,13 +330,216 @@ export async function startMockUpstream(
             .slice(0, 12),
           inputTokens: usage.input,
           outputTokens: usage.output,
+          requestBytes: bytes.length,
+          requestedMaxOutputTokens:
+            typeof (body.max_tokens ?? body.max_completion_tokens ?? body.max_output_tokens) ===
+            'number'
+              ? ((body.max_tokens ??
+                  body.max_completion_tokens ??
+                  body.max_output_tokens) as number)
+              : null,
+          // Retain control names separately: equal numeric values do not prove
+          // that a reasoning model received a total-completion token limit.
+          outputTokenControls: (
+            ['max_tokens', 'max_completion_tokens', 'max_output_tokens'] as const
+          ).filter((field) => Object.hasOwn(body, field)),
+          ...(strictToken ? { expectedResponse: strictToken } : {}),
           bootstrapProof: proof,
         })
       );
-      const prompt = currentUserPrompt(body);
-      const strictToken = /Output only this exact token: (STRICT_LAUNCH_[A-Za-z0-9_-]+)/.exec(
-        prompt
-      )?.[1];
+      if (
+        options.nativeReadOnlyToolPath &&
+        path === '/v1/chat/completions' &&
+        prompt.includes('NATIVE_GETTOK_HOLD')
+      ) {
+        heldRequestIds.add(requestId);
+        events.push({ kind: 'hold_started', at: new Date().toISOString(), requestId });
+        const timer = setTimeout(
+          () => chat(response, model, 'NATIVE_HOLD_FINISHED', usage, body.stream === true),
+          60_000
+        );
+        response.once('close', () => {
+          clearTimeout(timer);
+          heldRequestIds.delete(requestId);
+          if (!response.writableEnded)
+            events.push({ kind: 'cancelled', at: new Date().toISOString(), requestId });
+        });
+        return;
+      }
+      if (
+        options.nativeReadOnlyToolPath &&
+        path === '/v1/chat/completions' &&
+        (prompt.includes('NATIVE_GETTOK_TOOL_READ') || prompt.includes(nativeManagedRestartMarker))
+      ) {
+        const restart = prompt.includes(nativeManagedRestartMarker);
+        let restartInput: JsonRecord | undefined;
+        if (restart) {
+          const selected = /NATIVE_GETTOK_MANAGED_RESTART_HOLD (\{[^\r\n]{1,4096}\})/.exec(prompt);
+          try {
+            restartInput = record(JSON.parse(selected?.[1] ?? ''));
+          } catch {
+            return json(response, 400, {
+              error: { message: 'Expected bounded native restart intent' },
+            });
+          }
+          if (
+            prompt.includes('NATIVE_GETTOK_TOOL_READ') ||
+            !isDeepStrictEqual(Object.keys(restartInput).sort(), [
+              'action',
+              'commandId',
+              'expectedGeneration',
+              'launchId',
+              'memberId',
+              'rosterRevision',
+            ]) ||
+            restartInput.action !== 'restart' ||
+            !['commandId', 'expectedGeneration', 'launchId', 'memberId'].every(
+              (key) =>
+                typeof restartInput![key] === 'string' &&
+                (restartInput![key] as string).trim() === restartInput![key] &&
+                (restartInput![key] as string).length > 0 &&
+                (restartInput![key] as string).length <= 256
+            ) ||
+            !/^[a-f0-9]{64}$/.test(String(restartInput.rosterRevision))
+          )
+            return json(response, 400, { error: { message: 'Invalid native restart intent' } });
+        }
+        const nativeCommandId = restartInput?.commandId as string | undefined;
+        const messages = Array.isArray(body.messages) ? body.messages.map(record) : [];
+        const lastUser = messages.findLastIndex((item) => item.role === 'user');
+        const results = messages.slice(lastUser + 1).filter((item) => item.role === 'tool');
+        const result = results.find((item) => {
+          const issued =
+            typeof item.tool_call_id === 'string'
+              ? issuedToolCalls.get(item.tool_call_id)
+              : undefined;
+          return (
+            issued?.kind === (restart ? 'managed-restart' : 'read') &&
+            issued.commandId === nativeCommandId
+          );
+        });
+        if (results.length) {
+          if (!result)
+            return json(response, 400, {
+              error: { message: 'Expected the issued fixture tool call identity' },
+            });
+          let expected =
+            !restart &&
+            contentText(result.content).includes('Disposable native GetTok Desktop fixture');
+          if (restart && results.length === 1) {
+            const text = contentText(result.content);
+            try {
+              expected =
+                Buffer.byteLength(text) <= 4096 &&
+                isDeepStrictEqual(JSON.parse(text), { error: nativeManagedRestartRefusal });
+            } catch {
+              /* A generic exception or malformed tool result is not owner evidence. */
+            }
+          }
+          if (!expected)
+            return json(response, 400, {
+              error: { message: 'Expected the exact actual fixture tool result' },
+            });
+          if (restart) issuedToolCalls.delete(result.tool_call_id as string);
+          events.push({
+            kind: 'tool_result',
+            at: new Date().toISOString(),
+            requestId,
+            toolCallId: result.tool_call_id as string,
+            ...(restart ? { nativeCommandId, refusal: nativeManagedRestartRefusal } : {}),
+          });
+          return chat(
+            response,
+            model,
+            restart ? 'NATIVE_MANAGED_RESTART_HELD' : 'NATIVE_TOOL_RESULT_OK',
+            usage,
+            body.stream === true
+          );
+        }
+        const functions = Array.isArray(body.tools)
+          ? body.tools.map(record).map((item) => record(item.function))
+          : [];
+        const matches = functions.filter(
+          (item) =>
+            typeof item.name === 'string' &&
+            (restart ? /(?:^|_)team_member_action_prepare$/ : /(?:^|_)read$/).test(item.name)
+        );
+        const selectedTool = matches[0];
+        if (!selectedTool || (restart && matches.length !== 1))
+          return json(response, 400, {
+            error: { message: 'One actual native fixture tool is required' },
+          });
+        const toolCall = {
+          id: `call_${randomUUID()}`,
+          type: 'function',
+          function: {
+            name: selectedTool.name,
+            arguments: JSON.stringify(restartInput ?? { filePath: options.nativeReadOnlyToolPath }),
+          },
+        };
+        // Only this original call and command can qualify its actual continuation.
+        issuedToolCalls.set(toolCall.id, {
+          kind: restart ? 'managed-restart' : 'read',
+          commandId: nativeCommandId,
+        });
+        events.push({
+          kind: 'tool_call',
+          at: new Date().toISOString(),
+          requestId,
+          toolCallId: toolCall.id,
+          ...(restart ? { nativeCommandId } : {}),
+        });
+        const shell = {
+          id: `chatcmpl-${randomUUID()}`,
+          created: Math.floor(Date.now() / 1000),
+          model,
+        };
+        if (body.stream !== true)
+          return json(response, 200, {
+            ...shell,
+            object: 'chat.completion',
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: null, tool_calls: [toolCall] },
+                finish_reason: 'tool_calls',
+              },
+            ],
+            usage: {
+              prompt_tokens: usage.input,
+              completion_tokens: usage.output,
+              total_tokens: usage.input + usage.output,
+            },
+          });
+        beginStream(response);
+        response.write(
+          `data: ${JSON.stringify({
+            ...shell,
+            object: 'chat.completion.chunk',
+            choices: [
+              {
+                index: 0,
+                delta: { role: 'assistant', tool_calls: [{ index: 0, ...toolCall }] },
+                finish_reason: null,
+              },
+            ],
+          })}\n\n`
+        );
+        response.write(
+          `data: ${JSON.stringify({
+            ...shell,
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+            usage: {
+              prompt_tokens: usage.input,
+              completion_tokens: usage.output,
+              total_tokens: usage.input + usage.output,
+            },
+          })}\n\n`
+        );
+        response.end('data: [DONE]\n\n');
+        return;
+      }
       const text = proof
         ? 'Startup context loaded.'
         : (strictToken ??
@@ -314,7 +559,7 @@ export async function startMockUpstream(
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '0.0.0.0', () => {
+    server.listen(options.port ?? 0, options.host ?? '0.0.0.0', () => {
       server.off('error', reject);
       resolve();
     });
@@ -327,6 +572,12 @@ export async function startMockUpstream(
     dockerBaseUrl: `http://${options.sharedStandNetwork ? '127.0.0.1' : 'host.docker.internal'}:${address.port}`,
     get calls() {
       return Object.freeze([...calls]);
+    },
+    get events() {
+      return Object.freeze(events.map((event) => Object.freeze({ ...event })));
+    },
+    get heldRequestIds() {
+      return Object.freeze([...heldRequestIds]);
     },
     async close() {
       server.closeAllConnections();

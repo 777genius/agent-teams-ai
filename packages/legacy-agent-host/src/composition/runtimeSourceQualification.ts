@@ -6,6 +6,7 @@ import {
   OpenCodeConfigurationError,
 } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { isCanonicalOpenCodeV1Version } from '../runtimeCompatibility.js';
 import {
   readOpenCodeConfiguredModel,
   selectOpenCodeV2ProviderConfiguration,
@@ -38,16 +39,16 @@ export function assertRuntimeSourceNativePolicy(
   const unqualified = (): never => {
     throw new RuntimeSourceAdmissionError('unqualified-version');
   };
-  const [major, minor] = cli.version.split('.').map(Number);
+  const major = Number(cli.version.split('.')[0]);
   if (seed.provider === 'opencode') {
     const generation = seed.nativeGeneration ?? 'v1';
     if (cli.generation !== generation)
       throw new RuntimeSourceAdmissionError('generation-change-unqualified');
-    // Same stable V1 minimum as the existing installer, generation.ts (1.16.0).
+    // Desktop selection and captured V1 sources use the same stable protocol floor.
     // Stable V2 CLI is only a selector; the seed's qualified 2.1.4 engine still executes.
     if (
       generation === 'v1'
-        ? major !== 1 || minor! < 16
+        ? !isCanonicalOpenCodeV1Version(cli.version)
         : major !== 2 || seed.protocolRevision !== '2.1.4' || seed.embedded?.version !== '2.1.4'
     )
       unqualified();

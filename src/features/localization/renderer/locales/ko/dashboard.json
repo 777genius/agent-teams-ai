@@ -290,6 +290,12 @@
     "viewDetails": "더 보기"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "사용량 출처",
+      "all": "전체",
+      "other": "기타",
+      "getTokHistory": "정산이 지연되면 GetTok 기록이 나중에 변경될 수 있습니다. 구독의 사용 가능 한도는 GetTok 카드에 표시됩니다."
+    },
     "title": "사용량",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

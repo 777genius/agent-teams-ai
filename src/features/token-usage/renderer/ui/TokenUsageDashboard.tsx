@@ -31,6 +31,7 @@ import { namedTeamId, teamIdentityLabel } from '../../contracts';
 import { useOpenTokenUsageTask } from '../hooks/useOpenTokenUsageTask';
 import { useOpenTokenUsageTeam } from '../hooks/useOpenTokenUsageTeam';
 import { useTokenUsageSnapshot } from '../hooks/useTokenUsageSnapshot';
+import { useUsageSnapshotRequest } from '../hooks/useUsageSnapshotRequest';
 import {
   createCustomTokenUsageDateRange,
   createDefaultTokenUsageDateRange,
@@ -40,7 +41,6 @@ import {
   tokenUsageDateKeyFromDate,
   tokenUsageDateRangeToCalendarRange,
   type TokenUsageDateRangeValue,
-  tokenUsageSnapshotRequestForDateRange,
 } from '../view-models/tokenUsageDateRange';
 
 import { ActivityHeatmapPanel } from './ActivityHeatmapPanel';
@@ -49,6 +49,7 @@ import { GatewayUsageStatus } from './GatewayUsageStatus';
 import { MetricInfoTooltip } from './MetricInfoTooltip';
 import { ModelUsagePanel } from './ModelUsagePanel';
 import { SummaryMetricsPanel } from './SummaryMetricsPanel';
+import { UsageSourceFilter } from './UsageSourceFilter';
 
 import type {
   TokenUsageBarChartItemViewModel,
@@ -104,13 +105,10 @@ export const TokenUsageDashboard = ({
     }),
     [includeCacheTokens, resolvedLanguage, tokenUsageT]
   );
-  const snapshotRequest = useMemo(() => {
-    const request = tokenUsageSnapshotRequestForDateRange(dateRange) ?? {};
-    if (selectedTeamIds.length > 0) {
-      return { ...request, teamIds: selectedTeamIds };
-    }
-    return Object.keys(request).length > 0 ? request : undefined;
-  }, [dateRange, selectedTeamIds]);
+  const { snapshotRequest, sourceFilter, setSourceFilter } = useUsageSnapshotRequest(
+    dateRange,
+    selectedTeamIds
+  );
   const { snapshot, viewModel, loading, refreshing, error, refresh } = useTokenUsageSnapshot({
     request: snapshotRequest,
     viewModelOptions,
@@ -149,6 +147,7 @@ export const TokenUsageDashboard = ({
         </div>
         <GatewayUsageStatus snapshot={snapshot} locale={resolvedLanguage ?? 'en'} t={tokenUsageT} />
         <div className="usage-toolbar">
+          <UsageSourceFilter value={sourceFilter} onChange={setSourceFilter} />
           <DateRangeSelector value={dateRange} onChange={setDateRange} t={tokenUsageT} />
           <TeamFilterSelector
             options={teamOptions}

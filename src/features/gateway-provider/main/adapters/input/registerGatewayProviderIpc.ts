@@ -16,10 +16,16 @@ function requireString(value: unknown, label: string): string {
   return value;
 }
 
+/** One captured team selection; its original context survives asynchronous credential work. */
+export type GatewayTeamNameResolver = (
+  teamName: string
+) => Promise<{ teamName: string; assertCurrent(): void }>;
+
 export function registerGatewayProviderIpc(
   ipcMain: IpcMain,
-  feature: GatewayProviderFeatureFacade
-): void {
+  feature: GatewayProviderFeatureFacade,
+  resolveTeamName?: GatewayTeamNameResolver
+) {
   const owners = new WeakMap<WebContents, { id: string; pending: Set<Promise<unknown>> }>();
   const ownerFor = (sender: WebContents) => {
     const existing = owners.get(sender);
@@ -72,25 +78,41 @@ export function registerGatewayProviderIpc(
       })
       .then((models) => ({ models }));
   });
-  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.listBindings, (_event, teamName: unknown) => {
-    return feature.listGatewayBindings(
-      typeof teamName === 'string' && teamName.trim() ? teamName : undefined
-    );
+  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.listBindings, async (_event, teamName: unknown) => {
+    if (typeof teamName !== 'string' || !teamName.trim()) return feature.listGatewayBindings();
+    const selected = resolveTeamName ? await resolveTeamName(teamName) : undefined;
+    selected?.assertCurrent();
+    const bindings = await feature.listGatewayBindings(selected?.teamName ?? teamName);
+    selected?.assertCurrent();
+    // The renderer's draft lifetime uses its original selection. The feature
+    // retains canonical ownership and the exact source/receipt underneath it.
+    return bindings.map((binding) => ({ ...binding, teamName }));
   });
   ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.bindMember, async (event, request: unknown) => {
     if (!request || typeof request !== 'object') throw new Error('Invalid binding request.');
     const input = request as Record<string, unknown>;
     try {
       const owner = ownerFor(event.sender);
-      const operation = feature.bindGatewayMember(
-        {
-          teamName: requireString(input.teamName, 'Team name'),
-          memberName: requireString(input.memberName, 'Member name'),
-          profileId: requireString(input.profileId, 'Profile id'),
-          apiKey: requireString(input.apiKey, 'Gateway API key'),
-        },
-        owner.id
-      );
+      const teamName = requireString(input.teamName, 'Team name');
+      const memberName = requireString(input.memberName, 'Member name');
+      const profileId = requireString(input.profileId, 'Profile id');
+      const apiKey = requireString(input.apiKey, 'Gateway API key');
+      const operation = (async () => {
+        const selected = resolveTeamName ? await resolveTeamName(teamName) : undefined;
+        selected?.assertCurrent();
+        const binding = await feature.bindGatewayMember(
+          {
+            teamName: selected?.teamName ?? teamName,
+            memberName,
+            profileId,
+            apiKey,
+          },
+          owner.id,
+          selected?.assertCurrent
+        );
+        selected?.assertCurrent();
+        return { ...binding, teamName };
+      })();
       owner.pending.add(operation);
       try {
         return await operation;
@@ -109,7 +131,7 @@ export function registerGatewayProviderIpc(
     if (receipt !== undefined && (!receipt || typeof receipt !== 'object'))
       throw new Error('Invalid expected gateway binding.');
     const expected = receipt as Record<string, unknown> | undefined;
-    return feature.unbindGatewayMember({
+    const captured = {
       teamName: requireString(input.teamName, 'Team name'),
       memberName: requireString(input.memberName, 'Member name'),
       ...(expected
@@ -120,6 +142,26 @@ export function registerGatewayProviderIpc(
             },
           }
         : {}),
-    });
+    };
+    if (!resolveTeamName) return feature.unbindGatewayMember(captured);
+    return (async () => {
+      const selected = await resolveTeamName(captured.teamName);
+      selected.assertCurrent();
+      await feature.unbindGatewayMember(
+        { ...captured, teamName: selected.teamName },
+        selected.assertCurrent
+      );
+      selected.assertCurrent();
+    })();
   });
+  return async <T>(sender: WebContents, action: (draftOwner: string) => Promise<T>): Promise<T> => {
+    const owner = ownerFor(sender);
+    const operation = action(owner.id);
+    owner.pending.add(operation);
+    try {
+      return await operation;
+    } finally {
+      owner.pending.delete(operation);
+    }
+  };
 }

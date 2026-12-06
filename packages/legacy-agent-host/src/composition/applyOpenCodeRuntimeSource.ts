@@ -17,6 +17,9 @@ export function applyOpenCodeRuntimeSource(
   candidate: RuntimeSourceCandidate
 ): OpenCodeManagementProfile | OpenCodeMemberProfile {
   const profile = structuredClone(raw);
+  // V1 executes the selected CLI itself; V2 keeps the independently qualified engine revision.
+  if ('memberId' in profile && profile.nativeGeneration !== 'v2' && candidate.nativeCli)
+    profile.protocolRevision = candidate.nativeCli.version;
   if (candidate.openCodePreferences)
     profile.managedPreferences = structuredClone(candidate.openCodePreferences);
   if (profile.embedded) profile.embedded = {

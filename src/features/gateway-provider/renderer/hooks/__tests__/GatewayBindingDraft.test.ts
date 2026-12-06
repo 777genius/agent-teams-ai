@@ -80,6 +80,86 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).not.toHaveBeenCalled();
   });
 
+  it.each(['existing', 'saved'] as const)(
+    'does not automatically discard an %s receipt after a picker loses eligibility',
+    async (state) => {
+      const receipt = binding();
+      const { draft, unbind } = setup(['new'], state === 'existing' ? [receipt] : []);
+      await draft.runBinding(async () => receipt);
+      if (state === 'saved') draft.markSaved('team', ['new']);
+      await draft.discardBinding(receipt);
+      expect(unbind).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps the saved source when repeated selection renews only its receipt timestamp', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const repeated = await draft.runBinding(async () => ({
+      ...original,
+      boundAt: '2026-10-21T00:00:00.000Z',
+    }));
+    await draft.discardBinding(repeated);
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('owns a changed source after the participant was saved during this editing session', async () => {
+    const { draft, unbind } = setup();
+    const saved = await draft.runBinding(async () => binding());
+    draft.markSaved('team', ['new']);
+    const replacement = await draft.runBinding(async () => ({
+      ...saved,
+      gatewayUsageRef: 'replacement-for-saved-source',
+      boundAt: '2026-10-21T00:00:00.000Z',
+    }));
+    await draft.discardBinding(replacement);
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: replacement.teamName,
+      memberName: replacement.memberName,
+      expectedBinding: {
+        gatewayUsageRef: replacement.gatewayUsageRef,
+        boundAt: replacement.boundAt,
+      },
+    });
+  });
+
+  it('discards only its exact still-provisional receipt after late picker cancellation', async () => {
+    const { draft, unbind } = setup();
+    const old = await draft.runBinding(async () => binding());
+    const current = await draft.runBinding(async () => ({
+      ...binding(),
+      gatewayUsageRef: 'replacement-usage',
+      boundAt: '2026-10-21T00:00:00.000Z',
+    }));
+    await draft.discardBinding(old);
+    expect(unbind).not.toHaveBeenCalled();
+    await draft.discardBinding(current);
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: 'team',
+      memberName: 'new',
+      expectedBinding: { gatewayUsageRef: current.gatewayUsageRef, boundAt: current.boundAt },
+    });
+  });
+
+  it('preserves a receipt saved after cleanup is requested but before network dispatch', async () => {
+    const { draft, unbind } = setup();
+    const receipt = await draft.runBinding(async () => binding());
+    const cleanup = draft.discardBinding(receipt);
+    draft.markSaved('team', ['new']);
+    await cleanup;
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('retains failed exact cleanup for retry without reporting a canceled receipt as retired', async () => {
+    const { draft, unbind, report } = setup();
+    const receipt = await draft.runBinding(async () => binding());
+    unbind.mockRejectedValueOnce(new Error('fixture retirement unavailable'));
+    await expect(draft.discardBinding(receipt)).rejects.toThrow('still requires cleanup');
+    expect(report).toHaveBeenCalledOnce();
+    await draft.discardBinding(receipt);
+    expect(unbind).toHaveBeenCalledTimes(2);
+  });
+
   it.each([true, false])(
     'waits for an in-flight save after close (success=%s)',
     async (success) => {
@@ -140,6 +220,59 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ memberName: 'removed' })
     );
+  });
+
+  it('waits for an in-flight save before deciding whether to unbind its receipt', async () => {
+    const { draft, unbind } = setup();
+    const receipt = await draft.runBinding(async () => binding());
+    const gate = deferred<void>();
+    const saving = draft.run(async () => {
+      await gate.promise;
+    });
+    const cleanup = draft.discardBinding(receipt);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    gate.resolve();
+    await saving;
+    await cleanup;
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('cleans an unsaved receipt when the overlapping save fails', async () => {
+    const { draft, unbind } = setup();
+    const receipt = await draft.runBinding(async () => binding());
+    const gate = deferred<void>();
+    const saving = draft.run(async () => {
+      await gate.promise;
+      throw new Error('synthetic failed save');
+    });
+    const rejected = expect(saving).rejects.toThrow('synthetic failed save');
+    const cleanup = draft.discardBinding(receipt);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    gate.resolve();
+    await rejected;
+    await cleanup;
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: receipt.teamName,
+      memberName: receipt.memberName,
+      expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+    });
+  });
+
+  it('keeps failed cleanup for team A without blocking team B', async () => {
+    const { draft, unbind } = setup();
+    await draft.runBinding(async () => binding('new', 'team'));
+    unbind.mockRejectedValueOnce(new Error('team A cleanup unavailable'));
+    draft.update({ teamName: 'another', memberNames: ['new'], mode: 'roster' });
+    await vi.waitFor(() => expect(draft.getCleanupState('team').error).toBe('team A cleanup unavailable'));
+    expect(draft.getCleanupState('another').error).toBeNull();
+    expect(draft.getCleanupState('another').pending).toBe(false);
+    await draft.retryCleanup('another');
+    expect(unbind).toHaveBeenCalledTimes(1);
+    await draft.retryCleanup('team');
+    expect(unbind).toHaveBeenCalledTimes(2);
+    expect(draft.getCleanupState('team').error).toBeNull();
   });
 
   it('reports failed cleanup without hiding a save error and retries only its own receipt', async () => {

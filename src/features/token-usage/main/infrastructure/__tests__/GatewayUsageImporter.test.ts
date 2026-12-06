@@ -588,3 +588,313 @@ function previousEvent(day: string, model: string): TokenUsageEventDto {
     createdAt: '2026-06-01T00:00:00.000Z',
   };
 }
+
+describe('GetTok late settlement correction', () => {
+  it.each([1, 3])(
+    'revisits unresolved history with one refresh every %i UTC days across JSON restarts',
+    async (cadenceDays) => {
+      const dir = await mkdtemp(path.join(tmpdir(), 'TEST-usage-moving-history-'));
+      try {
+        const ledgerPath = path.join(dir, 'ledger.json');
+        let now = new Date('2026-06-06T12:00:00.000Z');
+        const rowsByDay = new Map([
+          ['2026-06-01', [modelUsage({ billableUsd: 3 })]],
+          ['2026-06-02', [modelUsage({ billableUsd: 3 })]],
+          ['2026-06-03', [modelUsage({ billableUsd: 1 })]],
+        ]);
+        const gateway = fakeUsage(
+          (day) => rowsByDay.get(day) ?? [],
+          [source({ fundingSource: 'gettok' })]
+        );
+        // Keep the source active so its history boundary moves with UTC. Every
+        // refresh recreates both owners from the actual persisted ledger.
+        const refresh = async () => {
+          const ledger = new JsonTokenUsageLedgerRepository(ledgerPath);
+          const importer = new GatewayUsageImporter({
+            usage: gateway.port,
+            ledger,
+            clock: { now: () => now },
+          });
+          await ledger.commitImportBatch(await importer.importUsage([]));
+          return new JsonTokenUsageLedgerRepository(ledgerPath).readSnapshot();
+        };
+        const nextRefresh = async () => {
+          now = new Date(now.getTime() + cadenceDays * 24 * 60 * 60 * 1000);
+          return refresh();
+        };
+        const initial = await refresh();
+        const first = initial.events.find((event) => event.gatewayDay === '2026-06-01');
+        const second = initial.events.find((event) => event.gatewayDay === '2026-06-02');
+        const lastSuccessfulAt = initial.sourceStates[0].lastSuccessfulAt;
+        expect(initial.sourceStates[0].watermarkDay).toBe('2026-06-04');
+        expect(first?.cost.billableUsd).toBe(3);
+        expect(second?.cost.billableUsd).toBe(3);
+        gateway.readDays.length = 0;
+
+        rowsByDay.set('2026-06-01', []);
+        const missing = await nextRefresh();
+        expect(missing.events.find((event) => event.id === first?.id)).toEqual(first);
+        expect(missing.sourceStates[0]).toMatchObject({
+          degraded: true,
+          degradedReason: 'history_incomplete',
+          lastSuccessfulAt,
+          getTokUnresolvedDays: { '2026-06-01': 'history_incomplete' },
+        });
+
+        rowsByDay.set('2026-06-02', [modelUsage({ billableUsd: 5 })]);
+        const corrected = await nextRefresh();
+        expect(corrected.events.find((event) => event.id === second?.id)?.cost.billableUsd).toBe(5);
+        expect(corrected.events.find((event) => event.id === first?.id)).toEqual(first);
+        expect(corrected.sourceStates[0]).toMatchObject({
+          degraded: true,
+          lastSuccessfulAt,
+          getTokUnresolvedDays: { '2026-06-01': 'history_incomplete' },
+        });
+
+        rowsByDay.set('2026-06-01', [modelUsage({ billableUsd: 5 })]);
+        // The original retained interval ends on June 4. Finish that finite
+        // interval and revisit June 1 even though three more UTC boundaries move.
+        let recovered = corrected;
+        for (let pass = 0; pass < 3; pass += 1) recovered = await nextRefresh();
+        expect(recovered.events.find((event) => event.id === first?.id)?.cost.billableUsd).toBe(5);
+        expect(recovered.events.find((event) => event.id === second?.id)?.cost.billableUsd).toBe(5);
+        expect(recovered.events.map((event) => event.id).sort()).toEqual(
+          initial.events.map((event) => event.id).sort()
+        );
+        expect(recovered.events.every((event) => event.fundingSource === 'gettok')).toBe(true);
+        expect(recovered.sourceStates[0]).toMatchObject({
+          degraded: false,
+          lastSuccessfulAt: now.toISOString(),
+          getTokUnresolvedDays: {},
+        });
+        expect(recovered.sourceStates[0].degradedReason).toBeUndefined();
+        expect(gateway.readDays.filter((day) => day === '2026-06-01')).toHaveLength(2);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it.each([undefined, 'not-a-day', '2026-06-31', '2026-05-31', '2026-07-05'])(
+    'bounds a persisted repair sweep while retaining its cursor (%s)',
+    async (getTokRepairThroughDay) => {
+      const dir = await mkdtemp(path.join(tmpdir(), 'TEST-usage-sweep-bounds-'));
+      try {
+        const ledgerPath = path.join(dir, 'ledger.json');
+        await new JsonTokenUsageLedgerRepository(ledgerPath).commitImportBatch({
+          events: [],
+          sourceStates: [
+            {
+              gatewayUsageRef: REF,
+              teamName: 'alpha',
+              agentName: 'builder',
+              watermarkDay: '2026-07-04',
+              getTokRepairDay: '2026-06-03',
+              getTokRepairThroughDay,
+              degraded: false,
+            },
+          ],
+        });
+        const ledger = new JsonTokenUsageLedgerRepository(ledgerPath);
+        const gateway = fakeUsage(() => [], [source({ fundingSource: 'gettok' })]);
+        const importer = new GatewayUsageImporter({
+          usage: gateway.port,
+          ledger,
+          clock: { now: () => new Date('2026-07-07T12:00:00.000Z') },
+        });
+        await ledger.commitImportBatch(await importer.importUsage([]));
+        const reloaded = await new JsonTokenUsageLedgerRepository(ledgerPath).readSnapshot();
+        expect(gateway.readDays).toEqual(['2026-07-05', '2026-07-06', '2026-07-07', '2026-06-03']);
+        expect(reloaded.sourceStates[0]).toMatchObject({
+          getTokRepairDay: '2026-06-04',
+          getTokRepairThroughDay: '2026-07-04',
+          degraded: false,
+        });
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('rotates retained repairs across restart without hiding unresolved days or starving later corrections', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'TEST-usage-history-repair-'));
+    try {
+      const ledgerPath = path.join(dir, 'ledger.json');
+      let now = new Date('2026-06-06T12:00:00.000Z');
+      let unavailableDay: string | undefined;
+      const rowsByDay = new Map([
+        ['2026-06-01', [modelUsage({ billableUsd: 3 })]],
+        ['2026-06-02', [modelUsage({ billableUsd: 3 })]],
+        ['2026-06-03', [modelUsage({ billableUsd: 1 })]],
+      ]);
+      const gateway = fakeUsage(
+        (day) => {
+          if (day === unavailableDay) throw new Error('synthetic retained day unavailable');
+          return rowsByDay.get(day) ?? [];
+        },
+        [
+          source({
+            fundingSource: 'gettok',
+            hasActiveBinding: false,
+            lastUnboundAt: '2026-06-03T23:00:00.000Z',
+          }),
+        ]
+      );
+      // Recreate both real JSON owners on every pass. Pending history and the
+      // rotating cursor must survive independently of an importer instance.
+      const refresh = async () => {
+        const ledger = new JsonTokenUsageLedgerRepository(ledgerPath);
+        const importer = new GatewayUsageImporter({
+          usage: gateway.port,
+          ledger,
+          clock: { now: () => now },
+        });
+        await ledger.commitImportBatch(await importer.importUsage([]));
+        return ledger.readSnapshot();
+      };
+      const initial = await refresh();
+      const first = initial.events.find((event) => event.gatewayDay === '2026-06-01');
+      const second = initial.events.find((event) => event.gatewayDay === '2026-06-02');
+      expect(first?.cost.billableUsd).toBe(3);
+      expect(second?.cost.billableUsd).toBe(3);
+      const lastSuccessfulAt = initial.sourceStates[0].lastSuccessfulAt;
+      gateway.readDays.length = 0;
+
+      rowsByDay.set('2026-06-01', []);
+      now = new Date('2026-06-06T13:00:00.000Z');
+      const missing = await refresh();
+      expect(missing.sourceStates[0]).toMatchObject({
+        degraded: true,
+        degradedReason: 'history_incomplete',
+        lastSuccessfulAt,
+      });
+
+      rowsByDay.set('2026-06-02', [modelUsage({ billableUsd: 5 })]);
+      now = new Date('2026-06-06T14:00:00.000Z');
+      const corrected = await refresh();
+      expect(corrected.events.find((event) => event.id === second?.id)?.cost.billableUsd).toBe(5);
+      expect(corrected.events.find((event) => event.id === first?.id)).toEqual(first);
+      expect(corrected.sourceStates[0]).toMatchObject({
+        getTokRepairDay: '2026-06-03',
+        degraded: true,
+        degradedReason: 'history_incomplete',
+        lastSuccessfulAt,
+      });
+      expect(corrected.sourceStates[0].getTokUnresolvedDays).toEqual({
+        '2026-06-01': 'history_incomplete',
+      });
+      expect(gateway.readDays).toEqual(['2026-06-01', '2026-06-02']);
+
+      unavailableDay = '2026-06-03';
+      now = new Date('2026-06-06T15:00:00.000Z');
+      const twoMissing = await refresh();
+      expect(twoMissing.sourceStates[0]).toMatchObject({
+        degraded: true,
+        lastSuccessfulAt,
+      });
+      expect(twoMissing.sourceStates[0].getTokUnresolvedDays).toEqual({
+        '2026-06-01': 'history_incomplete',
+        '2026-06-03': 'http_unavailable',
+      });
+      rowsByDay.set('2026-06-01', [modelUsage({ billableUsd: 3 })]);
+      now = new Date('2026-06-06T16:00:00.000Z');
+      const oneMissing = await refresh();
+      expect(oneMissing.sourceStates[0]).toMatchObject({
+        degraded: true,
+        lastSuccessfulAt,
+      });
+      expect(oneMissing.sourceStates[0].getTokUnresolvedDays).toEqual({
+        '2026-06-03': 'http_unavailable',
+      });
+      now = new Date('2026-06-06T17:00:00.000Z');
+      const healthyOtherDay = await refresh();
+      expect(healthyOtherDay.sourceStates[0]).toMatchObject({
+        degraded: true,
+        degradedReason: 'http_unavailable',
+        lastSuccessfulAt,
+      });
+
+      unavailableDay = undefined;
+      rowsByDay.set('2026-06-03', [modelUsage({ billableUsd: 0 })]);
+      now = new Date('2026-06-06T18:00:00.000Z');
+      const recovered = await refresh();
+      expect(recovered.sourceStates[0]).toMatchObject({
+        degraded: false,
+        lastSuccessfulAt: now.toISOString(),
+      });
+      expect(recovered.sourceStates[0].getTokUnresolvedDays).toEqual({});
+      expect(recovered.sourceStates[0].degradedReason).toBeUndefined();
+      expect(recovered.events).toHaveLength(3);
+      expect(recovered.events.find((event) => event.id === first?.id)?.cost.billableUsd).toBe(3);
+      expect(recovered.events.find((event) => event.id === second?.id)?.cost.billableUsd).toBe(5);
+      expect(
+        recovered.events.find((event) => event.gatewayDay === '2026-06-03')?.cost.billableUsd
+      ).toBe(0);
+      expect(gateway.readDays).toEqual([
+        '2026-06-01',
+        '2026-06-02',
+        '2026-06-03',
+        '2026-06-01',
+        '2026-06-02',
+        '2026-06-03',
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('retains an omitted native historical bucket as incomplete and accepts an explicit correction', async () => {
+    const ledger = new MemoryLedger();
+    let rows = [modelUsage({ billableUsd: 3 })];
+    const gateway = fakeUsage(() => rows, [source({ fundingSource: 'gettok' })]);
+    const importer = new GatewayUsageImporter({
+      usage: gateway.port,
+      ledger,
+      clock: { now: () => new Date('2026-06-01T12:00:00Z') },
+    });
+    ledger.commit(await importer.importUsage([]));
+    const original = ledger.events[0];
+    rows = [];
+    ledger.commit(await importer.importUsage([]));
+    expect(ledger.events[0]).toEqual(original);
+    expect(ledger.sourceStates[0]).toMatchObject({
+      degraded: true,
+      degradedReason: 'history_incomplete',
+    });
+    rows = [modelUsage({ billableUsd: 5 })];
+    ledger.commit(await importer.importUsage([]));
+    expect(ledger.events[0].id).toBe(original.id);
+    expect(ledger.events[0].cost.billableUsd).toBe(5);
+    expect(ledger.sourceStates[0].degraded).toBe(false);
+  });
+
+  it('re-reads one retained day per refresh and replaces 3 with 5 after the stabilization horizon', async () => {
+    const ledger = new MemoryLedger();
+    let amount = 3;
+    const gateway = fakeUsage(
+      (day) => [modelUsage({ billableUsd: day === '2026-06-01' ? amount : 0 })],
+      [
+        source({
+          fundingSource: 'gettok',
+          hasActiveBinding: false,
+          lastUnboundAt: '2026-06-01T23:00:00Z',
+        }),
+      ]
+    );
+    const importer = new GatewayUsageImporter({
+      usage: gateway.port,
+      ledger,
+      clock: { now: () => new Date('2026-06-05T12:00:00Z') },
+    });
+    ledger.commit(await importer.importUsage([]));
+    expect(ledger.events[0].cost.billableUsd).toBe(3);
+    expect(ledger.events[0].fundingSource).toBe('gettok');
+    gateway.readDays.length = 0;
+    amount = 5;
+    ledger.commit(await importer.importUsage([]));
+    expect(gateway.readDays).toEqual(['2026-06-01']);
+    expect(ledger.events).toHaveLength(1);
+    expect(ledger.events[0].cost.billableUsd).toBe(5);
+    expect(ledger.sourceStates[0].getTokRepairDay).toBe('2026-06-02');
+  });
+});

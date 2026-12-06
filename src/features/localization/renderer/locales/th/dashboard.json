@@ -290,6 +290,12 @@
     "viewDetails": "ดูรายละเอียด"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "แหล่งที่มาของการใช้งาน",
+      "all": "ทั้งหมด",
+      "other": "อื่น ๆ",
+      "getTokHistory": "ประวัติ GetTok อาจเปลี่ยนแปลงหลังการสรุปยอดที่ล่าช้า โควตาการสมัครสมาชิกที่ใช้ได้จะแสดงในการ์ด GetTok"
+    },
     "title": "การใช้งาน",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

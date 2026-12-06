@@ -290,6 +290,12 @@
     "viewDetails": "Afficher les détails"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Source d’utilisation",
+      "all": "Toutes",
+      "other": "Autres",
+      "getTokHistory": "L’historique GetTok peut changer après un décompte tardif. Le quota disponible de l’abonnement est affiché dans la carte GetTok."
+    },
     "title": "Utilisation",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

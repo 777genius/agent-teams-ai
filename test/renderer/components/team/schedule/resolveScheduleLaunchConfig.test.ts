@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest';
-
 import {
   markScheduleProviderSwitch,
+  markScheduleRuntimeSelection,
   resolveScheduleLaunchConfig,
   type ScheduleRuntimeEdits,
 } from '@renderer/components/team/schedule/resolveScheduleLaunchConfig';
+import { describe, expect, it } from 'vitest';
 
 import type { Schedule, ScheduleLaunchConfig } from '@shared/types';
 
@@ -59,6 +59,24 @@ const resolve = (
 });
 
 describe('safe scheduled runtime configuration', () => {
+  it.each([false, true])(
+    'preserves schedule ownership when selecting a model with explicit provider %s',
+    (explicitProvider) => {
+      const edited = edits();
+      markScheduleRuntimeSelection(edited, explicitProvider);
+      const result = resolve(edited, {
+        ...updatedModel,
+        providerId: 'opencode',
+        fastMode: undefined,
+      });
+      expect(result).toMatchObject({
+        providerId: explicitProvider ? 'opencode' : oldConfig.providerId,
+        model: updatedModel.model,
+        fastMode: explicitProvider ? undefined : oldConfig.fastMode,
+        skipPermissions: oldConfig.skipPermissions,
+      });
+    }
+  );
   it('retains the exact original values on an unrelated schedule edit', () => {
     expect(resolve(edits())).toMatchObject(oldConfig);
   });

@@ -21,6 +21,7 @@ export function executeNativeRuntimeMemberAction(
       launchId: string;
       memberIds: string[];
       assertPreparationCurrent(): void;
+      onPrepared?(entries: readonly MemberEntry[]): void;
     }): Promise<unknown>;
     runtime: RuntimeOwner;
     captureLauncherSource?(entry: MemberEntry): RuntimeLauncherSourceOriginal;

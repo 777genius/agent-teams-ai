@@ -9,6 +9,7 @@ import {
   type OpenCodeGatewayArtifactConfigureInput,
   type OpenCodeGatewayArtifactTarget,
   type ResolvedMemberGatewayConnection,
+  type ResolveMemberGatewayConnectionOptions,
 } from '@features/gateway-provider/main';
 import {
   buildCodexCustomProviderConfigOverrides,
@@ -18,7 +19,10 @@ import { resolveTeamProviderId } from '@main/services/runtime/providerRuntimeEnv
 import { isLeadMember } from '@shared/utils/leadDetection';
 import { createLogger } from '@shared/utils/logger';
 
-import { normalizeTeamMemberProviderId } from './TeamProvisioningMemberSpecs';
+import {
+  getInheritableGatewayModel,
+  normalizeTeamMemberProviderId,
+} from './TeamProvisioningMemberSpecs';
 
 import type { ProviderModelLaunchIdentity, TeamCreateRequest, TeamProviderId } from '@shared/types';
 
@@ -50,7 +54,8 @@ export interface MemberGatewayRuntimeSeams {
   resolveMemberConnection(
     teamName: string,
     memberName: string,
-    model?: string
+    model?: string,
+    options?: ResolveMemberGatewayConnectionOptions
   ): Promise<ResolvedMemberGatewayConnection | null>;
   configureOpenCodeLocalProvider(
     input: OpenCodeGatewayArtifactConfigureInput,
@@ -67,6 +72,7 @@ export interface MemberGatewayRuntimeSeams {
     memberName: string;
     providerId: TeamProviderId;
     gatewayUsageRef?: string;
+    fundingSource?: 'gettok' | 'other';
   }): Promise<string | void>;
   abortUnspawnedLaunch?(id: string): Promise<void>;
   confirmLaunchStopped?(id: string): Promise<void>;
@@ -88,6 +94,7 @@ export interface ResolveMemberGatewayRuntimeArgsInput {
   providerId: TeamProviderId;
   model?: string | null;
   snapshotLaunch?: boolean;
+  connectionOptions?: ResolveMemberGatewayConnectionOptions;
 }
 
 /**
@@ -101,13 +108,15 @@ export async function resolveMemberGatewayRuntimeArgs(
 ): Promise<MemberGatewayRuntimeArgs | null> {
   const teamName = input.teamName?.trim();
   if (!input.seams || !teamName) return null;
+  const model = input.model?.trim();
+  const inheritableModel =
+    input.providerId === 'opencode' && model ? getInheritableGatewayModel(model) : model;
+  const savedGatewayRoute = model !== inheritableModel ? model : undefined;
   const connection = await input.seams.resolveMemberConnection(
     teamName,
     input.memberName,
-    (input.providerId === 'opencode'
-      ? input.model?.replace(/^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//, '')
-      : input.model
-    )?.trim() || undefined
+    inheritableModel?.trim() || undefined,
+    input.connectionOptions
   );
   let launchSnapshotId: string | void;
   const beginLaunch = async () => {
@@ -117,6 +126,7 @@ export async function resolveMemberGatewayRuntimeArgs(
       memberName: input.memberName,
       providerId: input.providerId,
       gatewayUsageRef: connection?.gatewayUsageRef,
+      ...(connection?.fundingSource ? { fundingSource: connection.fundingSource } : {}),
     });
   };
   const abortUnspawnedLaunch = async () => {
@@ -128,6 +138,10 @@ export async function resolveMemberGatewayRuntimeArgs(
       await input.seams!.confirmLaunchStopped?.(launchSnapshotId);
   };
   if (!connection) {
+    if (savedGatewayRoute)
+      throw new Error(
+        'This participant no longer owns the saved gateway route. Select its model again.'
+      );
     // A native launch without a route closes the preceding gateway attribution window.
     return input.snapshotLaunch !== false &&
       input.seams.snapshotLaunch &&
@@ -136,6 +150,8 @@ export async function resolveMemberGatewayRuntimeArgs(
       : null;
   }
   assertGatewayProviderSupported(input.providerId);
+  if (connection.managed && input.providerId !== connection.managed.runtimeId)
+    throw new Error('This GetTok model requires its selected OpenCode runtime.');
 
   if (input.providerId === 'opencode') {
     const artifact = buildOpenCodeGatewayArtifactConfigureInput(connection);
@@ -144,6 +160,13 @@ export async function resolveMemberGatewayRuntimeArgs(
         `Gateway binding for teammate "${input.memberName}" needs a model before its OpenCode provider entry can be configured.`
       );
     }
+    const modelRoute = buildOpenCodeGatewayModelRoute(artifact.input);
+    // A saved route identifies this exact credential source, not only a model
+    // name. Refuse a changed binding before publishing its runtime artifact.
+    if (savedGatewayRoute && savedGatewayRoute !== modelRoute)
+      throw new Error(
+        'This participant no longer owns the saved gateway route. Select its model again.'
+      );
     await input.seams.markRuntimeArtifactActive(connection.gatewayUsageRef);
     let configured: MemberGatewayRuntimeOpenCodeConfigured;
     try {
@@ -161,7 +184,7 @@ export async function resolveMemberGatewayRuntimeArgs(
       confirmStopped,
       envPatch: {},
       gatewayUsageRef: connection.gatewayUsageRef,
-      modelRoute: configured.modelRoute || buildOpenCodeGatewayModelRoute(artifact.input),
+      modelRoute: configured.modelRoute || modelRoute,
     };
   }
 
@@ -332,7 +355,8 @@ export interface MemberGatewayRuntimeSeamsAdapterDeps {
   resolveMemberConnection(
     teamName: string,
     memberName: string,
-    model?: string
+    model?: string,
+    options?: ResolveMemberGatewayConnectionOptions
   ): Promise<ResolvedMemberGatewayConnection | null>;
   configureOpenCodeLocalProvider(
     input: OpenCodeGatewayArtifactConfigureInput,
@@ -362,8 +386,7 @@ export function createMemberGatewayRuntimeSeams(
   deps: MemberGatewayRuntimeSeamsAdapterDeps
 ): MemberGatewayRuntimeSeams {
   return {
-    resolveMemberConnection: (teamName, memberName, model) =>
-      deps.resolveMemberConnection(teamName, memberName, model),
+    resolveMemberConnection: (...args) => deps.resolveMemberConnection(...args),
     configureOpenCodeLocalProvider: (input, target) =>
       deps.configureOpenCodeLocalProvider(input, target),
     snapshotLaunch: (input) => deps.snapshotLaunch?.(input) ?? Promise.resolve(),
@@ -403,6 +426,27 @@ export async function resolveOpenCodeGatewayMemberModels(input: {
     members.push(gateway?.modelRoute ? { ...member, model: gateway.modelRoute } : member);
   }
   return members;
+}
+
+/** The primary OpenCode lead has its own native credential and usage source. */
+export async function resolveOpenCodeGatewayLeadModel(
+  request: { teamName: string; providerId?: TeamProviderId; model?: string },
+  seams: MemberGatewayRuntimeSeams | null
+): Promise<string | undefined> {
+  if (request.providerId !== 'opencode' || !seams) return undefined;
+  const gateway = await resolveMemberGatewayRuntimeArgs({
+    seams,
+    teamName: request.teamName,
+    memberName: 'team-lead',
+    providerId: 'opencode',
+    model: request.model,
+    snapshotLaunch: false,
+    connectionOptions: { managedOnly: true },
+  });
+  if (!gateway) return undefined;
+  if (!gateway.modelRoute)
+    throw new Error('GetTok lead preparation did not produce a model route.');
+  return gateway.modelRoute;
 }
 
 /** Best-effort cleanup only for confirmed spawn failures; preserve the original launch error. */

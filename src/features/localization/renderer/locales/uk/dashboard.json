@@ -300,6 +300,12 @@
     "viewDetails": "Переглянути деталі"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Джерело запитів",
+      "all": "Усі",
+      "other": "Інші",
+      "getTokHistory": "Історія GetTok може змінитися після відкладеного розрахунку. Доступний залишок підписки показано в картці GetTok."
+    },
     "title": "Використання",
     "gateway": {
       "dailyGranularity": "Витрати gateway згруповано за днями UTC.",

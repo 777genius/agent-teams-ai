@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { lstat, readFile } from 'node:fs/promises';
+
+import { sendTurn } from './runtimeProof.mts';
+import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
+import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
+
+import type {
+  BackendCommandReceipt,
+  BackendOperationResult,
+  BackendRuntimeSnapshot,
+} from '../../../src/features/agent-backend/contracts/operations.ts';
+import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
+import type { ElectronAPI } from '../../../src/shared/types/api.ts';
+
+/** The test-only server observer retains public facts from the original handler. */
+export async function readNativeDenialWitness(
+  filename: string,
+  messageId: string,
+  since: number
+): Promise<{ messageId: string; status: 429; code: string; observedAt: string } | null> {
+  let raw: string;
+  try {
+    const metadata = await lstat(filename);
+    assert(metadata.isFile() && metadata.size <= 2048, 'Invalid bounded denial witness');
+    if (process.platform !== 'win32') assert.equal(metadata.mode & 0o077, 0);
+    raw = await readFile(filename, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  let observed: Record<string, unknown>;
+  try {
+    observed = JSON.parse(raw) as Record<string, unknown>;
+  } catch (error) {
+    // The original server publishes after the response; an in-progress write
+    // is unavailable evidence and must never satisfy the current turn.
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+  assert(observed && typeof observed === 'object' && !Array.isArray(observed));
+  assert.deepEqual(Object.keys(observed).sort(), ['code', 'messageId', 'observedAt', 'status']);
+  if (observed.messageId !== messageId) return null;
+  assert.equal(observed.status, 429, 'Only the actual server throttle can witness exhaustion');
+  assert(
+    observed.code === 'USAGE_LIMIT_EXCEEDED' || observed.code === 'NATIVE_ALLOWANCE_UNAVAILABLE',
+    'A generic failure cannot witness a subscription refusal'
+  );
+  assert(
+    typeof observed.observedAt === 'string' && Number.isFinite(Date.parse(observed.observedAt))
+  );
+  if (Date.parse(observed.observedAt) < since) return null;
+  return { messageId, status: 429, code: observed.code, observedAt: observed.observedAt };
+}
+
+/** A nearby session error or an older failed turn cannot witness this dispatch. */
+export function currentHostTurnFailure(
+  messageId: string,
+  receipt: BackendCommandReceipt,
+  runtime: BackendRuntimeSnapshot
+): NonNullable<BackendCommandReceipt['messageDelivery']> | null {
+  assert.equal(receipt.commandId, messageId);
+  assert.equal(receipt.operation, 'message.send');
+  if (receipt.phase !== 'completed' || !receipt.messageDelivery) return null;
+  assert.equal(receipt.messageId, messageId);
+  const selected = receipt.messageDelivery;
+  assert.equal(selected.inputId, receipt.deliveryId);
+  assert.equal(runtime.memberId, selected.memberId);
+  assert.equal(runtime.generation, selected.generation);
+  const inputs = runtime.inputs.filter((input) => input.inputId === selected.inputId);
+  assert(inputs.length <= 1, 'The original Host input must remain unique');
+  assert.notEqual(inputs[0]?.terminal, 'succeeded', 'An exhausted turn cannot succeed');
+  return inputs[0]?.terminal === 'failed' ? selected : null;
+}
+
+/** Fresh owner status must prove exhaustion of the original purchased interval. */
+export async function expectExhaustedPeriod(
+  desktop: DesktopFixture,
+  original: GetTokSnapshot
+): Promise<GetTokSnapshot> {
+  const originalPeriod = original.status?.windows.find((window) => window.kind === 'paid_period');
+  const originalSubscription = original.status?.subscription;
+  assert(originalPeriod && originalSubscription);
+  assert.equal(Number(originalPeriod.limit), 10);
+  return poll('original native paid period is exhausted', async () => {
+    await desktop.page.evaluate(() =>
+      (
+        window as unknown as { electronAPI: ElectronAPI }
+      ).electronAPI.gatewayProvider!.nativeGetTok!.refresh()
+    );
+    const snapshot = await nativeSnapshot(desktop.page);
+    if (
+      snapshot.phase !== 'connected' ||
+      snapshot.stale ||
+      snapshot.refreshing ||
+      snapshot.status?.freshness !== 'current'
+    )
+      return false;
+    assert.equal(snapshot.accountId, original.accountId);
+    assert.equal(snapshot.status.subscription?.id, originalSubscription.id);
+    const period = snapshot.status.windows.find((window) => window.kind === 'paid_period');
+    assert(period && !period.unlimited);
+    assert.equal(period.startsAt, originalPeriod.startsAt);
+    assert.equal(period.endsAt, originalPeriod.endsAt);
+    assert.equal(period.limit, originalPeriod.limit);
+    if (period.used === null || Number(period.used) !== 10) return false;
+    assert.notEqual(period.remaining, null);
+    assert.equal(Number(period.remaining), 0);
+    assert.equal(snapshot.status.available, false);
+    return snapshot;
+  });
+}
+
+/** Exact current-message runtime evidence is required; silence or a generic error never passes. */
+export async function expectAllowanceRefusal(
+  desktop: DesktopFixture,
+  team: string,
+  upstreamCallCount: () => number,
+  denialWitness: string
+): Promise<{ callsBefore: number; callsAfter: number }> {
+  const callsBefore = upstreamCallCount();
+  const handle = { handleId: parseHostTeamSelectionKey(team) };
+  const messageId = randomUUID();
+  const startedAt = Date.now();
+  const sent = await sendTurn(
+    desktop,
+    team,
+    'team-lead',
+    `Output only this exact token: HOST_GETTOK_DENIAL_${messageId}`,
+    messageId
+  );
+  assert(sent.messageId, 'The refused turn must have its own runtime delivery identity');
+  const refusal = await poll(
+    'current Host lead input and original server prove the native allowance refusal',
+    async () => {
+      assert.equal(
+        upstreamCallCount(),
+        callsBefore,
+        'Exhausted native inference must not dispatch upstream or fall back to ordinary funding'
+      );
+      const original = await invoke<BackendOperationResult>(
+        desktop.page,
+        'agentBackend',
+        'invoke',
+        { handle, commandId: sent.messageId, operation: 'command.lookup', payload: {} }
+      );
+      assert(original.ok, 'The original Host command must remain readable');
+      if (!original.value) return false;
+      assert('operation' in original.value && 'phase' in original.value);
+      const receipt = original.value as BackendCommandReceipt;
+      if (!receipt.messageDelivery) return false;
+      const selected = receipt.messageDelivery;
+      const observed = await invoke<BackendOperationResult>(
+        desktop.page,
+        'agentBackend',
+        'invoke',
+        {
+          handle,
+          commandId: randomUUID(),
+          operation: 'runtime.read',
+          payload: { memberId: selected.memberId, expectedGeneration: selected.generation },
+        }
+      );
+      assert(observed.ok && observed.value && 'inputs' in observed.value);
+      const failure = currentHostTurnFailure(sent.messageId!, receipt, observed.value);
+      if (!failure) return false;
+      const matched = await readNativeDenialWitness(denialWitness, messageId, startedAt);
+      if (!matched) return false;
+      // Persist only the allowlisted owner refusal, never raw runtime diagnostics.
+      return {
+        ...matched,
+        messageId: sent.messageId,
+        ...failure,
+        terminal: 'failed',
+      };
+    }
+  );
+  const callsAfter = upstreamCallCount();
+  assert.equal(callsAfter, callsBefore);
+  await desktop.evidence('native-exhaustion-refusal.json', {
+    refusal,
+    callsBefore,
+    callsAfter,
+    observedAt: new Date().toISOString(),
+  });
+  return { callsBefore, callsAfter };
+}

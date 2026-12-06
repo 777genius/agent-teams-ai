@@ -57,7 +57,7 @@ export interface CreateTeamLaunchSubmitResult {
   partialCreated?: true | undefined;
 }
 const timestamp = z.number().int().nonnegative();
-const launchSummarySchema = z
+export const launchSummarySchema = z
   .object({
     launchId: id,
     rosterRevision: id,

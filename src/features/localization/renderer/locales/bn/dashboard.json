@@ -290,6 +290,12 @@
     "viewDetails": "বিস্তারিত দেখুন"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "ব্যবহারের উৎস",
+      "all": "সব",
+      "other": "অন্যান্য",
+      "getTokHistory": "বিলম্বিত নিষ্পত্তির পরে GetTok-এর ইতিহাস পরিবর্তিত হতে পারে। সাবস্ক্রিপশনের উপলব্ধ কোটা GetTok কার্ডে দেখানো হয়।"
+    },
     "title": "ব্যবহার",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

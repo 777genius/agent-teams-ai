@@ -1,10 +1,15 @@
 import type { usePublishOpenCodeProviderScopedStatus } from './useOpenCodeProviderScopedModelAuthority';
+import type { GetTokPickerTarget } from '@features/gateway-provider/renderer';
 import type { TeamProviderId } from '@shared/types';
 import type React from 'react';
 
 export interface TeamModelSelectorProps {
+  getTokRecipient?: GetTokPickerTarget;
+  initiallyInspectGetTok?: boolean;
+  selectionDisabledReason?: string | null;
   providerId: TeamProviderId;
   onProviderChange: (providerId: TeamProviderId) => void;
+  onRuntimeSelectionChange?: (providerId: TeamProviderId, model: string) => void;
   value: string;
   onValueChange: (value: string) => void;
   /** Automatic catalog changes never count as manual user edits. */

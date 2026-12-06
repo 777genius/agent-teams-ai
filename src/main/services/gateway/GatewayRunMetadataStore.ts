@@ -1,8 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
 
+import type { HostTeamOperation } from '@features/agent-backend/main';
 import type { TokenUsageRunDto } from '@features/token-usage/contracts';
 import type { TeamProviderId } from '@shared/types';
 
@@ -12,9 +14,70 @@ export interface GatewayLaunchSnapshot {
   memberName: string;
   providerId: TeamProviderId;
   gatewayUsageRef?: string;
+  fundingSource?: 'gettok' | 'other';
   startedAt: string;
   endedAt?: string;
   runs: TokenUsageRunDto[];
+  host?: GatewayHostCorrelation;
+  hostBindings?: GatewayHostRunBinding[];
+  hostDispatched?: true;
+  hostHandleId?: string;
+  hostCapturedBinding?: GatewayHostRunBinding;
+}
+
+/** Existing Host receipt identity; never a new command or a credential carrier. */
+export interface GatewayHostCorrelation {
+  ownerResourceRef: string;
+  contextId: string;
+  operation: 'creation-probe' | 'member-probe' | 'launch';
+  commandId: string;
+  selectionFingerprint: string;
+  /** Original validated product intent, for an existing Host read after a lost acknowledgement. */
+  original?: HostTeamOperation;
+  memberId?: string;
+  expectedBinding?: GatewayHostRunBinding;
+}
+
+export interface GatewayHostRunBinding {
+  backendId: string;
+  teamId: string;
+  runId: string;
+  memberId: string;
+  generation: string;
+}
+
+export interface GatewayHostRun {
+  binding: GatewayHostRunBinding;
+  startedAt: string;
+  /** False is unknown until the original Host confirms termination. */
+  running: boolean;
+}
+
+export type GatewayHostLaunchInput = Pick<
+  GatewayLaunchSnapshot,
+  'teamName' | 'memberName' | 'providerId' | 'fundingSource' | 'gatewayUsageRef'
+> & { host: GatewayHostCorrelation };
+
+const captureHostBinding = (binding: GatewayHostRunBinding): GatewayHostRunBinding => ({
+  backendId: binding.backendId,
+  teamId: binding.teamId,
+  runId: binding.runId,
+  memberId: binding.memberId,
+  generation: binding.generation,
+});
+
+export function hostGatewayRunId(binding: GatewayHostRunBinding): string {
+  return `gateway-host:${createHash('sha256')
+    .update(
+      JSON.stringify([
+        binding.backendId,
+        binding.teamId,
+        binding.runId,
+        binding.memberId,
+        binding.generation,
+      ])
+    )
+    .digest('hex')}`;
 }
 
 /** App-owned launch intent and native-session associations outlive team discovery files. */
@@ -23,7 +86,19 @@ export class GatewayRunMetadataStore {
 
   constructor(private readonly filePath: string) {}
 
-  snapshotLaunch(input: Omit<GatewayLaunchSnapshot, 'id' | 'startedAt' | 'runs'>): Promise<string> {
+  snapshotLaunch(
+    input: Omit<
+      GatewayLaunchSnapshot,
+      | 'id'
+      | 'startedAt'
+      | 'runs'
+      | 'host'
+      | 'hostBindings'
+      | 'hostDispatched'
+      | 'hostHandleId'
+      | 'hostCapturedBinding'
+    >
+  ): Promise<string> {
     return this.update(async (snapshots) => {
       const id = randomUUID();
       snapshots.push({ ...input, id, startedAt: new Date().toISOString(), runs: [] });
@@ -31,11 +106,278 @@ export class GatewayRunMetadataStore {
     });
   }
 
-  abortUnspawnedLaunch(id: string): Promise<void> {
+  /** The existing creation capture fixes a binding before any native allocation. */
+  recordHostCapture(id: string, binding: GatewayHostRunBinding, handleId: string): Promise<void> {
+    const captured = captureHostBinding(binding);
+    if (!handleId || Object.values(captured).some((value) => typeof value !== 'string' || !value))
+      return Promise.reject(new Error('Invalid Host capture identity.'));
     return this.update(async (snapshots) => {
       const snapshot = snapshots.find((entry) => entry.id === id);
-      if (snapshot?.runs.length === 0 && !snapshot.endedAt)
-        snapshot.endedAt = new Date().toISOString();
+      if (!snapshot?.host || snapshot.host.operation !== 'launch')
+        throw new Error('The original Host gateway launch was not found.');
+      if (
+        (snapshot.hostHandleId && snapshot.hostHandleId !== handleId) ||
+        (snapshot.hostCapturedBinding && !isDeepStrictEqual(snapshot.hostCapturedBinding, captured))
+      )
+        throw new Error('The original Host capture changed.');
+      snapshot.hostHandleId = handleId;
+      snapshot.hostCapturedBinding = captured;
+    });
+  }
+
+  /** Durable before probe/launch dispatch. Replaying an original command preserves its source. */
+  snapshotHostLaunch(input: GatewayHostLaunchInput): Promise<string> {
+    const captured: GatewayHostLaunchInput = {
+      teamName: input.teamName,
+      memberName: input.memberName,
+      providerId: input.providerId,
+      gatewayUsageRef: input.gatewayUsageRef,
+      ...(input.fundingSource === undefined ? {} : { fundingSource: input.fundingSource }),
+      host: {
+        ownerResourceRef: input.host.ownerResourceRef,
+        contextId: input.host.contextId,
+        operation: input.host.operation,
+        commandId: input.host.commandId,
+        selectionFingerprint: input.host.selectionFingerprint,
+        ...(input.host.original
+          ? {
+              original: {
+                ownerResourceRef: input.host.original.ownerResourceRef,
+                contextId: input.host.original.contextId,
+                commandId: input.host.original.commandId,
+                method: input.host.original.method,
+                payload: structuredClone(input.host.original.payload),
+                ...(input.host.original.handle
+                  ? { handle: { handleId: input.host.original.handle.handleId } }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(input.host.memberId ? { memberId: input.host.memberId } : {}),
+        ...(input.host.expectedBinding
+          ? { expectedBinding: captureHostBinding(input.host.expectedBinding) }
+          : {}),
+      },
+    };
+    if (
+      (captured.gatewayUsageRef !== undefined && !captured.gatewayUsageRef) ||
+      !captured.host.selectionFingerprint ||
+      [captured.host.ownerResourceRef, captured.host.contextId, captured.host.commandId].some(
+        (value) => typeof value !== 'string' || !value
+      ) ||
+      (captured.host.original &&
+        (captured.host.original.ownerResourceRef !== captured.host.ownerResourceRef ||
+          captured.host.original.contextId !== captured.host.contextId ||
+          captured.host.original.commandId !== captured.host.commandId))
+    )
+      return Promise.reject(new Error('Invalid Host gateway launch identity.'));
+    return this.update(async (snapshots) => {
+      const prior = snapshots.find(
+        (snapshot) =>
+          snapshot.host?.ownerResourceRef === captured.host.ownerResourceRef &&
+          snapshot.host.contextId === captured.host.contextId &&
+          snapshot.host.operation === captured.host.operation &&
+          snapshot.host.commandId === captured.host.commandId &&
+          snapshot.memberName === captured.memberName
+      );
+      if (prior) {
+        const original: GatewayHostLaunchInput = {
+          teamName: prior.teamName,
+          memberName: prior.memberName,
+          providerId: prior.providerId,
+          gatewayUsageRef: prior.gatewayUsageRef,
+          ...(prior.fundingSource === undefined ? {} : { fundingSource: prior.fundingSource }),
+          host: prior.host!,
+        };
+        const expected = { ...captured };
+        if (expected.fundingSource === undefined) delete expected.fundingSource;
+        if (!isDeepStrictEqual(original, expected))
+          throw new Error('The original Host command has a different gateway source.');
+        return prior.id;
+      }
+      const id = randomUUID();
+      snapshots.push({ ...captured, id, startedAt: new Date().toISOString(), runs: [] });
+      return id;
+    });
+  }
+
+  /** The artifact and original source are durable before the existing Host dispatch. */
+  markHostDispatched(ids: readonly string[]): Promise<void> {
+    return this.update(async (snapshots) => {
+      for (const id of ids) {
+        const snapshot = snapshots.find((entry) => entry.id === id);
+        if (!snapshot?.host) throw new Error('The original Host gateway launch was not found.');
+        if (!snapshot.hostDispatched) {
+          if (snapshot.runs.length) throw new Error('Host runtime was associated before dispatch.');
+          delete snapshot.endedAt;
+          snapshot.hostDispatched = true;
+        }
+      }
+    });
+  }
+
+  /** Associate only exact Host Runtime bindings returned for the original command. */
+  recordHostRuns(id: string, runs: readonly GatewayHostRun[], handleId?: string): Promise<void> {
+    const captured = structuredClone(runs);
+    return this.update(async (snapshots) => {
+      const snapshot = snapshots.find((entry) => entry.id === id);
+      if (!snapshot?.host) throw new Error('The original Host gateway launch was not found.');
+      if (handleId) {
+        if (snapshot.hostHandleId && snapshot.hostHandleId !== handleId)
+          throw new Error('The original Host runtime handle changed.');
+        snapshot.hostHandleId = handleId;
+      }
+      for (const item of captured) {
+        const binding = captureHostBinding(item.binding);
+        if (
+          Object.values(binding).some((value) => typeof value !== 'string' || !value) ||
+          !Number.isFinite(Date.parse(item.startedAt))
+        )
+          throw new Error('Invalid Host gateway runtime identity.');
+        const appRunId = hostGatewayRunId(binding);
+        if (
+          snapshots.some(
+            (entry) => entry.id !== id && entry.runs.some((run) => run.appRunId === appRunId)
+          )
+        )
+          throw new Error('This Host runtime already belongs to its original gateway launch.');
+        const known = snapshot.runs.find((run) => run.appRunId === appRunId);
+        if (known) {
+          if (known.startedAt !== item.startedAt)
+            throw new Error('The original Host runtime start changed.');
+          if (!known.terminationConfirmed) known.status = item.running ? 'running' : 'unknown';
+          continue;
+        }
+        if (snapshot.endedAt)
+          throw new Error('A completed Host gateway launch cannot acquire another runtime.');
+        snapshot.hostBindings ??= [];
+        if (
+          snapshot.hostBindings.some(
+            (original) =>
+              original.backendId !== binding.backendId ||
+              original.teamId !== binding.teamId ||
+              original.memberId !== binding.memberId
+          )
+        )
+          throw new Error('The original Host runtime owner changed.');
+        snapshot.hostBindings.push(binding);
+        snapshot.runs.push({
+          appRunId,
+          teamName: snapshot.teamName,
+          agentName: snapshot.memberName,
+          agentId: binding.memberId,
+          providerId: snapshot.providerId,
+          runtimeKind: snapshot.providerId,
+          gatewayUsageRef: snapshot.gatewayUsageRef,
+          fundingSource: snapshot.fundingSource,
+          commandId: snapshot.host.commandId,
+          startedAt: item.startedAt,
+          status: item.running ? 'running' : 'unknown',
+          source: 'team_launch_state',
+          sources: [
+            {
+              id: `${appRunId}:binding`,
+              appRunId,
+              sourceType: 'runtime_trace',
+              discoveredAt: new Date().toISOString(),
+            },
+          ],
+        });
+      }
+    });
+  }
+
+  /** A stop proves only its original generation, never another participant or a later restart. */
+  confirmHostRunsStopped(id: string, bindings: readonly GatewayHostRunBinding[]): Promise<void> {
+    const selected = new Set(bindings.map(hostGatewayRunId));
+    return this.update(async (snapshots) => {
+      const snapshot = snapshots.find((entry) => entry.id === id);
+      if (!snapshot?.host || snapshot.endedAt) return;
+      const endedAt = new Date().toISOString();
+      for (const run of snapshot.runs) {
+        if (!selected.has(run.appRunId) || run.terminationConfirmed) continue;
+        run.endedAt = endedAt;
+        run.status = 'completed';
+        run.terminationConfirmed = true;
+      }
+      if (snapshot.runs.length && snapshot.runs.every((run) => run.terminationConfirmed))
+        snapshot.endedAt = endedAt;
+    });
+  }
+
+  async readPendingHostLaunches(): Promise<
+    (GatewayLaunchSnapshot & { host: GatewayHostCorrelation })[]
+  > {
+    await this.chain;
+    return (await this.read()).filter(
+      (snapshot): snapshot is GatewayLaunchSnapshot & { host: GatewayHostCorrelation } =>
+        Boolean(snapshot.host) && !snapshot.endedAt
+    );
+  }
+
+  async readHostOperation(
+    ownerResourceRef: string,
+    contextId: string,
+    operation: GatewayHostCorrelation['operation'],
+    commandId: string
+  ): Promise<(GatewayLaunchSnapshot & { host: GatewayHostCorrelation })[]> {
+    await this.chain;
+    return (await this.read()).filter(
+      (snapshot): snapshot is GatewayLaunchSnapshot & { host: GatewayHostCorrelation } =>
+        snapshot.host?.ownerResourceRef === ownerResourceRef &&
+        snapshot.host.contextId === contextId &&
+        snapshot.host.operation === operation &&
+        snapshot.host.commandId === commandId
+    );
+  }
+
+  /** Existing generations keep their original source even under another open/retry command. */
+  async readHostBindingOwners(
+    ownerResourceRef: string,
+    contextId: string,
+    bindings: readonly GatewayHostRunBinding[]
+  ): Promise<(GatewayLaunchSnapshot & { host: GatewayHostCorrelation })[]> {
+    await this.chain;
+    const selected = new Set(bindings.map(hostGatewayRunId));
+    const snapshots = await this.read();
+    return snapshots.filter(
+      (snapshot): snapshot is GatewayLaunchSnapshot & { host: GatewayHostCorrelation } => {
+        const host = snapshot.host;
+        if (host?.ownerResourceRef !== ownerResourceRef || host.contextId !== contextId)
+          return false;
+        const candidates = [...(snapshot.hostBindings ?? [])];
+        if (!snapshot.endedAt && snapshot.hostDispatched) {
+          if (snapshot.hostCapturedBinding) candidates.push(snapshot.hostCapturedBinding);
+          const original =
+            host.original ??
+            snapshots.find(
+              (row) =>
+                row.host?.ownerResourceRef === ownerResourceRef &&
+                row.host.contextId === contextId &&
+                row.host.commandId === host.commandId &&
+                row.host.operation === host.operation &&
+                row.host.original
+            )?.host?.original;
+          if (
+            host.expectedBinding &&
+            ['team.launch.start', 'team.launch.retry', 'runtime.open'].includes(
+              original?.method ?? ''
+            )
+          )
+            candidates.push(host.expectedBinding);
+        }
+        return candidates.some((binding) => selected.has(hostGatewayRunId(binding)));
+      }
+    );
+  }
+
+  abortUnspawnedLaunch(id: string, outcome?: 'not-dispatched'): Promise<void> {
+    return this.update(async (snapshots) => {
+      const snapshot = snapshots.find((entry) => entry.id === id);
+      if (snapshot?.runs.length === 0) {
+        snapshot.endedAt ??= new Date().toISOString();
+        if (outcome === 'not-dispatched') delete snapshot.hostDispatched;
+      }
     });
   }
 
@@ -59,6 +401,7 @@ export class GatewayRunMetadataStore {
       for (const snapshot of snapshots) {
         if (
           snapshot.teamName !== teamName ||
+          snapshot.host ||
           snapshot.providerId === 'opencode' ||
           snapshot.endedAt
         )
@@ -89,12 +432,13 @@ export class GatewayRunMetadataStore {
               (candidate) =>
                 candidate.teamName === run.teamName &&
                 candidate.memberName === run.agentName &&
+                !candidate.host &&
                 candidate.providerId === run.providerId &&
                 candidate.providerId !== 'opencode' &&
                 candidate.startedAt <= run.startedAt
             );
         if (
-          !snapshot?.gatewayUsageRef ||
+          (!snapshot?.gatewayUsageRef && !snapshot?.host) ||
           (snapshot.endedAt && snapshot.endedAt < run.startedAt && !associated)
         )
           return run;
@@ -113,6 +457,7 @@ export class GatewayRunMetadataStore {
           ...confirmed,
           agentId: run.agentId ?? known?.agentId ?? `${snapshot.teamName}:${snapshot.memberName}`,
           gatewayUsageRef: snapshot.gatewayUsageRef,
+          fundingSource: snapshot.fundingSource,
           ...(confirmed.terminationConfirmed
             ? {}
             : {
@@ -129,8 +474,8 @@ export class GatewayRunMetadataStore {
       });
       const discovered = new Set(result.map(sessionIdentity));
       for (const snapshot of snapshots) {
-        if (!snapshot.gatewayUsageRef) continue;
-        if (snapshot.runs.length === 0) {
+        if (!snapshot.gatewayUsageRef && !snapshot.host) continue;
+        if (snapshot.gatewayUsageRef && snapshot.runs.length === 0) {
           result.push({
             appRunId: `gateway-launch:${snapshot.id}`,
             teamName: snapshot.teamName,
@@ -139,6 +484,7 @@ export class GatewayRunMetadataStore {
             providerId: snapshot.providerId,
             runtimeKind: snapshot.providerId,
             gatewayUsageRef: snapshot.gatewayUsageRef,
+            fundingSource: snapshot.fundingSource,
             startedAt: snapshot.startedAt,
             endedAt: snapshot.endedAt,
             terminationConfirmed: snapshot.endedAt ? true : undefined,
@@ -207,6 +553,7 @@ export class GatewayRunMetadataStore {
           providerId: 'opencode',
           runtimeKind: 'opencode',
           gatewayUsageRef: snapshot.gatewayUsageRef,
+          fundingSource: snapshot.fundingSource,
           startedAt: snapshot.startedAt,
           status: member.runtimeAlive ? 'running' : 'unknown',
           source: 'team_launch_state',
@@ -231,7 +578,8 @@ export class GatewayRunMetadataStore {
     return this.update(async (snapshots) => {
       const endedAt = new Date().toISOString();
       for (const snapshot of snapshots) {
-        if (snapshot.teamName !== teamName || snapshot.providerId !== 'opencode') continue;
+        if (snapshot.host || snapshot.teamName !== teamName || snapshot.providerId !== 'opencode')
+          continue;
         for (const member of members) {
           if (!member.stopped || snapshot.memberName !== member.memberName) continue;
           if (snapshot.runs.length === 0 && !member.sessionId && !snapshot.endedAt)

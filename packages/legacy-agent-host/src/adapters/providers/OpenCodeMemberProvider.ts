@@ -36,6 +36,7 @@ import { createTeamMcpTools } from '../../mcp/tools.js';
 import { initialContextDigest } from '../../team-launch/context.js';
 import { managementDigest } from '../../management/identity.js';
 import { selectedOpenCodeManagedLimits } from '../../composition/openCodeManagedPreferences.js';
+import { isCanonicalOpenCodeV1Version } from '../../runtimeCompatibility.js';
 
 import type {
   OpenCodeClient,
@@ -67,11 +68,10 @@ export function createOpenCodeMemberProvider(
   if (
     context.profile.provider !== 'opencode' ||
     context.profile.nativeGeneration === 'v2' ||
-    (context.profile.protocolRevision !== '1.18.35' &&
-      context.profile.protocolRevision !== '1.19.4')
+    !isCanonicalOpenCodeV1Version(context.profile.protocolRevision)
   )
-    throw new Error('V2 cannot run through the OpenCode V1 provider');
-  const v1ProtocolRevision: '1.18.35' | '1.19.4' = context.profile.protocolRevision;
+    throw new Error('Unsupported OpenCode V1 provider version');
+  const v1ProtocolRevision = context.profile.protocolRevision;
   const evidence = context.opencodeEvidence;
   const profile = structuredClone(context.profile);
   const extraArgs = captureOpenCodeExtraArgs(profile.extraArgs);

@@ -17,6 +17,9 @@ export {
 export { registerCapturedReviewWatchHttp } from './adapters/input/registerCapturedReviewWatchHttp';
 export { registerCapturedReviewWatchIpc } from './adapters/input/registerCapturedReviewWatchIpc';
 export { HostSmartScheduleRuntimeAdapter } from './adapters/output/HostSmartScheduleRuntimeAdapter';
+export { projectLaunchConfiguration } from './adapters/output/projectLaunchConfiguration';
+export { projectLaunchRestorations } from './adapters/output/projectLaunchRestorations';
+export { projectTeamLifecycle } from './adapters/output/projectTeamLifecycle';
 export {
   type BackendOwnerBinding,
   type BackendOwnerRef,
@@ -49,6 +52,10 @@ export {
   stoppedLegacyImportCommandId,
 } from './application/createRetainedLegacyLaunchScope';
 export { ForegroundModelChecks } from './application/ForegroundModelChecks';
+export type {
+  HostTeamOperation,
+  HostTeamOperationIntegration,
+} from './application/HostTeamOperations';
 export {
   importStoppedLegacyTeam,
   validateStoppedImportAction,

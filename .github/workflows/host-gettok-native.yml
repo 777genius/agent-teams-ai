@@ -1,0 +1,187 @@
+# Reuse GetTok's pinned native subscription scenario and its real local owners.
+# This entrypoint supplies the current Desktop source and its staged Host Node;
+# fixture orchestration remains in GetTok backend/tools/native-postgres.sh.
+name: Host GetTok native E2E
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/host-gettok-native.yml'
+      - 'src/features/agent-backend/**'
+      - 'src/features/gateway-provider/**'
+      - 'src/features/runtime-provider-management/**'
+      - 'src/features/opencode-compatibility/**'
+      - 'src/main/composition/**'
+      - 'src/main/services/gateway/**'
+      - 'src/main/index.ts'
+      - 'src/main/ipc/agentBackend.ts'
+      - 'src/main/ipc/gateway.ts'
+      - 'src/main/ipc/teams.ts'
+      - 'src/renderer/components/team/**'
+      - 'packages/legacy-agent-host/**'
+      - 'scripts/e2e/gettok-native*'
+      - 'scripts/e2e/gettok-native/**'
+      - 'scripts/e2e/gateway-provider/mockUpstream.ts'
+      - 'scripts/tsconfig/tsconfig.desktop-e2e.json'
+      - 'test/scripts/gettokNative*.test.mts'
+      - 'vendor/gettok/**'
+      - 'vendor/provider-migration/**'
+      - '.node-version'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'legacy-host.lock.json'
+      - 'runtime.lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-gettok-native-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GETTOK_SERVER_REVISION: 8c872e9d719d0db1d1eeb7661f52630317045266
+  GETTOK_DESKTOP_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+  GETTOK_POSTGRES_BIN: /usr/lib/postgresql/18/bin
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # The existing Go fixture locates its consumer at <GetTok>/desktop-fixture.
+      - uses: actions/checkout@v6
+        with:
+          repository: get-tok/get-tok
+          ref: ${{ env.GETTOK_SERVER_REVISION }}
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ env.GETTOK_DESKTOP_REVISION }}
+          path: desktop-fixture
+          persist-credentials: false
+      - name: Verify source identities and add the test-only denial witness
+        run: |
+          test "$(git rev-parse HEAD)" = "$GETTOK_SERVER_REVISION"
+          test "$(git -C desktop-fixture rev-parse HEAD)" = "$GETTOK_DESKTOP_REVISION"
+          git rev-parse HEAD > "$RUNNER_TEMP/native-gettok-source.txt"
+          git -C desktop-fixture rev-parse HEAD > "$RUNNER_TEMP/native-desktop-source.txt"
+          git apply --check desktop-fixture/scripts/e2e/gettok-native/gettok-denial-witness.patch
+          git apply desktop-fixture/scripts/e2e/gettok-native/gettok-denial-witness.patch
+          test "$(git diff --name-only)" = "backend/internal/app/native_subscription_scenario_integration_test.go"
+          sha256sum desktop-fixture/scripts/e2e/gettok-native/gettok-denial-witness.patch > "$RUNNER_TEMP/native-fixture-patch-source.txt"
+      - uses: ./.github/actions/setup-go
+        with:
+          group: test
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: desktop-fixture/.node-version
+      - name: Install actual local service and desktop dependencies
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl --fail --silent --show-error --location https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/tokenrouter-pgdg.list
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends postgresql-18 postgresql-client-18 redis-server dbus-x11 gnome-keyring libsecret-1-0 libglib2.0-bin xvfb libnss3 libgbm1 libgtk-3-0 libasound2t64
+          echo "$GETTOK_POSTGRES_BIN" >> "$GITHUB_PATH"
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: integrations/payments-host/package.json
+      - name: Install and check the payment Service package
+        working-directory: integrations/payments-host
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm foundation:check
+          pnpm foundation:assert-dev-only
+          pnpm foundation:assert-registry
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: integrations/native-client/package.json
+      - name: Qualify the generated and installed native client
+        working-directory: integrations/native-client
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm sdk:check
+          pnpm sdk:pack
+          cmp get-tok-native-client-0.1.0.tgz ../../desktop-fixture/vendor/gettok/get-tok-native-client-0.1.0.tgz
+          sha256sum get-tok-native-client-0.1.0.tgz > "$RUNNER_TEMP/native-client-source.txt"
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - name: Build the actual GetTok browser and install Chromium
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+          make build-frontend
+          pnpm --dir frontend exec playwright install --with-deps chromium
+          node --input-type=module -e 'import { chromium } from "./frontend/node_modules/playwright/index.mjs"; console.log("GETTOK_NATIVE_E2E_BROWSER=" + chromium.executablePath())' >> "$GITHUB_ENV"
+      - name: Check synthetic checkout browser TLS
+        run: |
+          set -o pipefail
+          node frontend/scripts/test-native-checkout-tls.mjs 2>&1 | tee "$RUNNER_TEMP/native-checkout-tls-qualification.log"
+      - name: Build the joined normal application fixture
+        working-directory: backend
+        run: |
+          go test -c -tags=integration,native_subscriptions,embed -o "$RUNNER_TEMP/native-joined.test" ./internal/app
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: desktop-fixture/package.json
+      - name: Install and build this Desktop and its pinned Host interpreter
+        working-directory: desktop-fixture
+        run: |
+          node scripts/ci/install-dependencies-with-retry.mjs
+          node scripts/legacy-agent-host/stage-node.ts > "$RUNNER_TEMP/native-host-node-source.txt"
+          pnpm build
+          node --test test/scripts/gettokNative*.test.mts
+      - name: Prepare browser inputs and source evidence
+        run: |
+          node --input-type=module <<'NODE' >> "$GITHUB_ENV"
+          import path from 'node:path';
+          const root = process.cwd();
+          console.log('GETTOK_NATIVE_E2E_PLAYWRIGHT=' + path.join(root, 'frontend/node_modules/playwright'));
+          NODE
+          echo "GETTOK_NATIVE_E2E_PNPM=$(command -v pnpm)" >> "$GITHUB_ENV"
+          test "$(git rev-parse HEAD)" = "$GETTOK_SERVER_REVISION"
+          test "$(git -C desktop-fixture rev-parse HEAD)" = "$GETTOK_DESKTOP_REVISION"
+      - name: Run the complete journey with genuine secure storage
+        id: native_joined
+        working-directory: backend
+        env:
+          GETTOK_NATIVE_SUBSCRIPTIONS_E2E: 'true'
+          GETTOK_NATIVE_E2E_TMP: ${{ runner.temp }}
+        run: |
+          set -o pipefail
+          xvfb-run -a dbus-run-session -- bash -euo pipefail <<'NATIVE_RUN' 2>&1 | tee "$RUNNER_TEMP/native-joined-qualification.log"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/native-keyring-runtime"
+          export XDG_DATA_HOME="$RUNNER_TEMP/native-keyring-data"
+          export XDG_CURRENT_DESKTOP=GNOME
+          export DESKTOP_SESSION=gnome
+          install -d -m 700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME"
+          printf '%s' 'synthetic-native-keyring-password' | gnome-keyring-daemon --foreground --unlock --components=secrets --control-directory="$XDG_RUNTIME_DIR/keyring" > "$RUNNER_TEMP/native-keyring.log" 2>&1 &
+          native_keyring_pid=$!
+          trap 'kill "$native_keyring_pid" 2>/dev/null || true; wait "$native_keyring_pid" 2>/dev/null || true' EXIT
+          gdbus wait --session --timeout 20 org.freedesktop.secrets
+          tools/native-postgres.sh "$RUNNER_TEMP/native-joined.test" -test.run '^TestNative(InstalledClientGoBoundary|PaymentEvidenceEmbeddedRoutes|SubscriptionFixtureCatalog|SubscriptionDesktopJourney)$' -test.v -test.timeout 25m
+          NATIVE_RUN
+      - name: Observe native runtime after a failed journey
+        if: ${{ failure() && steps.native_joined.outcome == 'failure' }}
+        working-directory: desktop-fixture
+        timeout-minutes: 4
+        run: node scripts/e2e/gettok-native/runtimeDiagnostic.mts "$RUNNER_TEMP"
+      - name: Retain qualification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: host-gettok-native-${{ github.event.pull_request.head.sha || github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/native-*-qualification.log
+            ${{ runner.temp }}/native-*-source.txt
+            ${{ runner.temp }}/gettok-native-desktop-*/evidence/*.json
+            ${{ runner.temp }}/gettok-native-desktop-*/evidence/*.png
+            ${{ runner.temp }}/native-gettok-runtime-diagnostic/evidence/*.json

@@ -646,6 +646,11 @@ export function captureCreatedTeamConversation(options: {
   contextId: string;
   guard: NonNullable<BoundBackendCommand['guard']>;
   requestTimeoutMs: number;
+  creationCapture?: (
+    commandId: string,
+    input: CreateTeamLaunchPreparationInput,
+    result: Awaited<ReturnType<CapturedTeamRegistry['captureCreation']>>
+  ) => Promise<unknown>;
   refreshSources(cwd: string): Promise<void>;
   register(record: TeamRegistryRecord): Promise<void>;
 }) {
@@ -714,6 +719,7 @@ export function captureCreatedTeamConversation(options: {
         if (!retained) throw error;
         return retain(commandId, retained);
       }
+      await options.creationCapture?.(commandId, captured, structuredClone(result));
       await retain(commandId, result);
       const execution = result.execution ?? result.creation.record;
       const handle = { handleId: execution.binding.handleId };

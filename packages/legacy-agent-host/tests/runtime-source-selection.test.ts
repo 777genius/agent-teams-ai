@@ -30,6 +30,7 @@ import {
   assertOriginalRuntimeSourcePredecessor,
 } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { resolveRuntimeSourceRecipe } from '../dist/composition/runtimeRecipe.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { SkillCoordinator } from '../dist/skills/SkillCoordinator.js';
 import { installRuntimeSourceAuthority } from '../dist/composition/readProfile.js';
@@ -2399,6 +2400,65 @@ function installedSourceFixture(t: TestContext) {
     headerPath: join(base.root, '.host-fingerprint-identity.json'),
   };
 }
+
+test('qualified V1 source projections retain the actual CLI version after an owner restart', async (t) => {
+  const f = installedSourceFixture(t);
+  const seed = f.profile.management![0]!;
+  const recipe = runtimeMemberProfileSchema.parse({
+    ...f.profile.runtime!.members[0]!,
+    provider: 'opencode',
+    protocolRevision: '1.19.4',
+    endpoint: 'http://127.0.0.1:19182',
+    environment: {
+      HOME: f.root,
+      PATH: '/usr/bin:/bin',
+      XDG_CONFIG_HOME: f.root,
+      XDG_DATA_HOME: f.root,
+      XDG_CACHE_HOME: f.root,
+    },
+    nativeOptions: { providerId: 'TEST-provider', agent: 'TEST-agent' },
+  });
+  assert.ok(recipe.provider === 'opencode');
+  const candidate: RuntimeSourceCandidate = {
+    sourceKind: 'app-managed',
+    executable: f.replacement,
+    nativeCli: { executable: f.replacement, version: '1.19.5', generation: 'v1' },
+  };
+  const selected = await f.owner.publish(
+    {
+      grant: f.grant,
+      commandId: 'TEST-v1-compatible-update',
+      expectedRevision: (await f.owner.current({ grant: f.grant })).revision,
+      candidate,
+    },
+    () => {}
+  );
+  assert.equal(selected.phase, 'published');
+  assert.equal(selected.selection?.cliVersion, '1.19.5');
+  const resolved = resolveRuntimeSourceRecipe(f.records().records[0]!, seed, recipe);
+  assert.ok(resolved.provider === 'opencode');
+  assert.equal(resolved.protocolRevision, '1.19.5');
+  assert.deepEqual(resolved.executable, f.replacement);
+  assert.equal(recipe.protocolRevision, '1.19.4', 'the captured base recipe stays immutable');
+
+  await f.restart();
+  assert.equal((await f.owner.retained({ grant: f.grant })).length, 2);
+  assert.deepEqual(resolveRuntimeSourceRecipe(f.records().records[0]!, seed, recipe), resolved);
+  await assert.rejects(
+    f.owner.publish(
+      {
+        grant: f.grant,
+        commandId: 'TEST-v1-too-old',
+        expectedRevision: selected.selection!.revision,
+        candidate: { ...candidate, nativeCli: { ...candidate.nativeCli!, version: '1.15.9' } },
+      },
+      () => assert.fail('unsupported V1 cannot admit')
+    ),
+    { reason: 'unqualified-version' }
+  );
+  assert.equal((await f.owner.current({ grant: f.grant })).revision, selected.selection!.revision);
+  assert.equal(f.nativeRuns(), 1, 'cold recovery and unsupported updates do not repeat native work');
+});
 
 test('installed OpenCode source publishes actual paired F/R/C while metadata stays cold', async (t) => {
   const f = installedSourceFixture(t),

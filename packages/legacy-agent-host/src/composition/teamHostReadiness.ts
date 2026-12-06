@@ -4,3 +4,5 @@ export {
   localModelReadinessCaptureViewSchema,
 } from '../team-launch/launchReadiness.js';
 export { parseLiveRosterResponse } from '../team/liveRosterMembership.js';
+export { teamModelProbeSelectionSchema } from './teamLaunchModelProbe.js';
+export { replaceRosterPayloadSchema } from '../team/rosterSchema.js';

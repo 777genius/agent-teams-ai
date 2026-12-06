@@ -1,0 +1,296 @@
+import { useEffect, useRef, useState } from 'react';
+
+import { api } from '@renderer/api';
+
+import { unbindGatewayMember } from '../adapters/gatewayProviderApi';
+
+import { useGetTokConnection } from './useGetTokConnection';
+
+import type { GatewayMemberBindingDto, GetTokModelOption } from '../../contracts';
+import type { GatewayMemberBindingsState } from './useGatewayMemberBindings';
+import type { TeamProviderId } from '@shared/types';
+
+export interface GetTokPickerTarget {
+  memberName: string;
+  bindings: GatewayMemberBindingsState;
+}
+
+/** Source selection and execution runtime are separate; ordinary same-runtime clicks clear funding. */
+export function useGetTokModelPicker(input: {
+  target?: GetTokPickerTarget;
+  initiallyInspectGetTok?: boolean;
+  onSelectionChange?(providerId: TeamProviderId, model: string): void;
+  isRuntimeSelectable?(): boolean;
+  selectionDisabledReason?: string | null;
+}) {
+  const connection = useGetTokConnection();
+  const target = input.target;
+  const binding = target?.bindings.bindings?.find(
+    (item) => item.memberName === target.memberName.trim()
+  );
+  const managed = binding?.managed?.kind === 'gettok';
+  const bindingsReady =
+    !target ||
+    (!target.bindings.pending && !target.bindings.error && target.bindings.bindings !== undefined);
+  const [inspected, setInspected] = useState<boolean | null>(
+    input.initiallyInspectGetTok ? true : null
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  const operation = useRef(false);
+  // A verified unbind may commit before its follow-up read succeeds. Retain only
+  // the pending UI choice, never a second funding or billing receipt.
+  const pendingOrdinary = useRef<{
+    context: string;
+    memberName: string;
+    apply: () => void;
+  } | null>(null);
+  const pendingManaged = useRef<{
+    context: string;
+    receipt: GatewayMemberBindingDto;
+    route: string;
+  } | null>(null);
+  const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
+  const contextRef = useRef(context);
+  contextRef.current = context;
+  const inputRef = useRef(input);
+  inputRef.current = input;
+  useEffect(() => {
+    pendingOrdinary.current = null;
+    pendingManaged.current = null;
+    setInspected(input.initiallyInspectGetTok ? true : null);
+    setError(null);
+  }, [context, input.initiallyInspectGetTok]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const run = async (action: () => Promise<void>) => {
+    if (operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    setError(null);
+    target?.bindings.onBindingPendingChange?.(true);
+    try {
+      await action();
+    } catch {
+      if (mounted.current && contextRef.current === context)
+        setError('GetTok could not update this participant. Retry to recover the same operation.');
+    } finally {
+      target?.bindings.onBindingPendingChange?.(false);
+      operation.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
+  const navigate = async (next: string, selectOrdinary: () => void, commitOrdinary = true) => {
+    if (operation.current) return;
+    if (next === 'gettok') {
+      pendingOrdinary.current = null;
+      setInspected(true);
+      return;
+    }
+    if (commitOrdinary && pendingManaged.current?.context === context) {
+      setError('GetTok model setup needs recovery. Refresh participant funding first.');
+      return;
+    }
+    if (commitOrdinary && inputRef.current.selectionDisabledReason) {
+      setError(inputRef.current.selectionDisabledReason);
+      return;
+    }
+    if (commitOrdinary && !bindingsReady) {
+      setError(
+        'GetTok funding must be checked before changing this participant. Refresh and retry.'
+      );
+      return;
+    }
+    if (!managed || !commitOrdinary) {
+      pendingOrdinary.current = null;
+      setInspected(false);
+      selectOrdinary();
+      return;
+    }
+    pendingOrdinary.current = null;
+    await run(async () => {
+      if (managed && binding && target) {
+        await unbindGatewayMember({
+          teamName: binding.teamName,
+          memberName: binding.memberName,
+          expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
+        });
+        // The remote detach may be committed even if its read fails. Preserve
+        // the exact intended model choice for a subsequent authoritative refresh.
+        pendingOrdinary.current = {
+          context,
+          memberName: binding.memberName,
+          apply: selectOrdinary,
+        };
+        const fresh = await target.bindings.refresh();
+        if (!fresh) throw new Error('GetTok funding read did not confirm detachment.');
+        if (fresh.some((item) => item.memberName === binding.memberName)) {
+          pendingOrdinary.current = null;
+          throw new Error('GetTok funding changed during detachment; refresh before retrying.');
+        }
+        target.bindings.markDetached?.(binding);
+        pendingOrdinary.current = null;
+      }
+      if (!mounted.current || contextRef.current !== context) return;
+      setInspected(false);
+      selectOrdinary();
+    });
+  };
+  const choose = async (model: GetTokModelOption) => {
+    if (inputRef.current.selectionDisabledReason) {
+      setError(inputRef.current.selectionDisabledReason);
+      return;
+    }
+    if (!bindingsReady || input.isRuntimeSelectable?.() === false) {
+      setError('GetTok selection is unavailable until this participant and OpenCode are ready.');
+      return;
+    }
+    if (!input.onSelectionChange) return;
+    pendingOrdinary.current = null;
+    pendingManaged.current = null;
+    await run(async () => {
+      const native = api.gatewayProvider?.nativeGetTok;
+      if (!native || !target?.bindings.teamName || !target.memberName.trim() || !model.available)
+        return;
+      const ensure = () =>
+        native.ensureRecipient({
+          teamName: target.bindings.teamName!,
+          memberName: target.memberName.trim(),
+          modelId: model.id,
+          groupId: model.groupId,
+          subscriptionId: model.subscriptionId,
+          runtimeId: 'opencode',
+        });
+      const ensured = target.bindings.runBinding
+        ? await target.bindings.runBinding(ensure)
+        : await ensure();
+      if (!ensured.managedModelRoute)
+        throw new Error('GetTok did not return the selected participant model route.');
+      // An accepted Main-side binding can outlive a failed follow-up UI read.
+      // Retain only this exact model choice until the next fresh binding read.
+      pendingManaged.current = {
+        context,
+        receipt: ensured,
+        route: ensured.managedModelRoute,
+      };
+      let eligibilityLost = false;
+      try {
+        await target.bindings.refresh();
+      } finally {
+        const current = inputRef.current;
+        if (!mounted.current || contextRef.current !== context) {
+          // Closing the picker does not commit its pending model choice.
+          // The existing draft owner protects saved or superseding receipts.
+          eligibilityLost = true;
+          pendingManaged.current = null;
+          await target.bindings.discardBinding?.(ensured);
+        } else if (
+          current.selectionDisabledReason ||
+          current.isRuntimeSelectable?.() === false ||
+          !current.onSelectionChange
+        ) {
+          eligibilityLost = true;
+          pendingManaged.current = null;
+          // The draft owner alone knows whether this exact receipt is still
+          // provisional. Repeated selection and a concurrent save retain funding.
+          await target.bindings.discardBinding?.(ensured);
+          await current.target?.bindings.refresh();
+          if (mounted.current && contextRef.current === context) {
+            setInspected(true);
+            setError(
+              current.selectionDisabledReason ??
+                'OpenCode is no longer available for this participant. GetTok selection was canceled.'
+            );
+          }
+        }
+      }
+      if (eligibilityLost || !mounted.current || contextRef.current !== context) return;
+      pendingManaged.current = null;
+      inputRef.current.onSelectionChange?.('opencode', ensured.managedModelRoute);
+      setInspected(true);
+    });
+  };
+  return {
+    ...connection,
+    refresh: () =>
+      run(async () => {
+        const [, fresh] = await Promise.all([connection.refresh(), target?.bindings.refresh()]);
+        const managedChoice = pendingManaged.current;
+        if (
+          managedChoice &&
+          managedChoice.context === context &&
+          mounted.current &&
+          contextRef.current === context &&
+          target &&
+          fresh
+        ) {
+          const restored = fresh.find(
+            (item) => item.memberName === managedChoice.receipt.memberName
+          );
+          if (
+            !restored ||
+            restored.gatewayUsageRef !== managedChoice.receipt.gatewayUsageRef ||
+            restored.boundAt !== managedChoice.receipt.boundAt ||
+            restored.managedModelRoute !== managedChoice.route
+          ) {
+            pendingManaged.current = null;
+            throw new Error('Managed recipient changed during model recovery.');
+          }
+          if (
+            !inputRef.current.selectionDisabledReason &&
+            inputRef.current.isRuntimeSelectable?.() !== false &&
+            inputRef.current.onSelectionChange
+          ) {
+            pendingManaged.current = null;
+            inputRef.current.onSelectionChange('opencode', managedChoice.route);
+            setInspected(true);
+          }
+        }
+        const pending = pendingOrdinary.current;
+        if (
+          pending &&
+          pending.context === context &&
+          mounted.current &&
+          contextRef.current === context &&
+          target &&
+          fresh
+        ) {
+          if (fresh.some((item) => item.memberName === pending.memberName)) {
+            pendingOrdinary.current = null;
+            throw new Error('The participant funding changed during recovery.');
+          }
+          if (!inputRef.current.selectionDisabledReason) {
+            pendingOrdinary.current = null;
+            setInspected(false);
+            pending.apply();
+          }
+        }
+      }),
+    signIn: () =>
+      run(async () => {
+        await connection.signIn();
+      }),
+    // Cancellation must remain available while the initial sign-in call is pending.
+    cancel: connection.cancel,
+    active: inspected ?? managed,
+    managed,
+    busy,
+    error,
+    navigate,
+    choose,
+    canChoose: Boolean(
+      bindingsReady &&
+      !input.selectionDisabledReason &&
+      input.onSelectionChange &&
+      target?.bindings.teamName &&
+      target.memberName.trim()
+    ),
+    bindingsReady,
+  };
+}
+export type GetTokModelPicker = ReturnType<typeof useGetTokModelPicker>;

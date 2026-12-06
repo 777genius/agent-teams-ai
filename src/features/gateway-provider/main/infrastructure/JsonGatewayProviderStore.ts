@@ -2,6 +2,8 @@ import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { mkdir, readFile } from 'fs/promises';
 import { dirname } from 'path';
 
+import { readGetTokManagedBinding } from '../../contracts/managedBinding';
+
 import type { GatewayProviderStorePort } from '../../core/application/ports';
 import type { GatewayProviderState } from '../../core/domain';
 
@@ -86,6 +88,7 @@ function normalizeState(value: unknown): GatewayProviderState {
       const firstUsageDay = readString(source?.firstUsageDay);
       const createdAt = readString(source?.createdAt);
       const lastBoundAt = readString(source?.lastBoundAt);
+      const managed = readGetTokManagedBinding(source?.managed);
       if (
         !gatewayUsageRef ||
         !canonicalEndpoint ||
@@ -103,6 +106,13 @@ function normalizeState(value: unknown): GatewayProviderState {
         {
           gatewayUsageRef,
           canonicalEndpoint,
+          managed,
+          fundingSource:
+            source?.fundingSource === 'gettok' && managed
+              ? ('gettok' as const)
+              : source?.fundingSource === 'other'
+                ? ('other' as const)
+                : undefined,
           allowPrivateNetwork: readBoolean(source?.allowPrivateNetwork),
           keyFingerprint,
           secretStorageRef,
@@ -133,12 +143,18 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     return structuredClone(await this.readState());
   }
 
-  async mutate<T>(mutator: (draft: GatewayProviderState) => T | Promise<T>): Promise<T> {
+  async mutate<T>(
+    mutator: (draft: GatewayProviderState) => T | Promise<T>,
+    assertCurrent?: () => void
+  ): Promise<T> {
     const run = this.queue.then(async () => {
+      assertCurrent?.();
       const current = await this.readState();
+      assertCurrent?.();
       const draft = structuredClone(current);
       const result = await mutator(draft);
-      await this.writeState(draft);
+      assertCurrent?.();
+      await this.writeState(draft, assertCurrent);
       return result;
     });
     this.queue = run.catch(() => undefined);
@@ -159,12 +175,13 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     return normalizeState(JSON.parse(raw) as unknown);
   }
 
-  private async writeState(state: GatewayProviderState): Promise<void> {
+  private async writeState(state: GatewayProviderState, assertCurrent?: () => void): Promise<void> {
     const serialized = `${JSON.stringify(state, null, 2)}\n`;
     if (Buffer.byteLength(serialized, 'utf8') > MAX_STORE_BYTES) {
       throw new Error('Gateway provider store exceeds its size limit');
     }
     await mkdir(dirname(this.filePath), { recursive: true });
-    await atomicWriteAsync(this.filePath, serialized, { mode: 0o600 });
+    // The existing atomic writer repeats this guard at publication; a completed rename stays final.
+    await atomicWriteAsync(this.filePath, serialized, { mode: 0o600, assertCurrent });
   }
 }

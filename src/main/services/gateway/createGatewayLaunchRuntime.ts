@@ -1,13 +1,36 @@
 import { toOpenCodeGatewayProviderId } from '@features/gateway-provider/main';
+import { TeamProjectContextRegistry } from '@features/team-project-context/main';
 import { createMemberGatewayRuntimeSeams } from '@main/services/team/provisioning/TeamProvisioningMemberGatewayRuntime';
 import { createLogger } from '@shared/utils/logger';
 
 import { GatewayRunMetadataStore } from './GatewayRunMetadataStore';
+import { createHostGatewayRuntime } from './HostGatewayRuntime';
 
 import type { GatewayProviderFeatureFacade } from '@features/gateway-provider/main';
 import type { OpenCodeLocalProviderConnector } from '@features/runtime-provider-management/main';
 import type { TokenUsageRunDto } from '@features/token-usage/contracts';
 import type { TeamLaunchRuntimeAdapter } from '@main/services/team/runtime';
+
+/** Funding belongs to the authored team; only its proven materialized copy may use it. */
+async function gatewayBindingTeamName(executionTeamName: string): Promise<string> {
+  // Read the active root on each operation, as the existing context launch owner does.
+  const registry = TeamProjectContextRegistry.fromCurrentApp();
+  const owner = await registry.resolveOwnedExecutionAlias(executionTeamName);
+  if (!owner) return executionTeamName;
+  const context = await registry.inspect(owner.logicalTeamName, owner.context.projectPath);
+  if (
+    !context ||
+    context.id !== owner.context.id ||
+    context.executionTeamName !== executionTeamName
+  )
+    throw new Error('Project runtime ownership changed. Retry the launch.');
+  if (context.state === 'reserved') {
+    // A reservation alone is not authority to read credentials. This existing
+    // proof also requires the materialized directory to belong to this profile.
+    await registry.assertReservedStopOwnership(owner.logicalTeamName, executionTeamName);
+  }
+  return owner.logicalTeamName;
+}
 
 /** Cross-feature integration belongs to the app shell, not either feature's policy. */
 export function createGatewayLaunchRuntime(deps: {
@@ -17,17 +40,51 @@ export function createGatewayLaunchRuntime(deps: {
     | 'markRuntimeArtifactActive'
     | 'markRuntimeArtifactRetired'
     | 'listGatewayUsageSources'
+    | 'retireTeamGatewayBindings'
   >;
   connector: Pick<
     OpenCodeLocalProviderConnector,
     'configureGatewayProvider' | 'retireGatewayProvider'
   >;
   onRetirementFailure?: () => void;
+  onRecoveryFailure?: () => void;
   runsPath: string;
+  host?: Pick<
+    Parameters<typeof createHostGatewayRuntime>[0],
+    'captureHost' | 'readOperation' | 'configurationOperation' | 'assertArtifactOwner'
+  > & {
+    connector: Pick<
+      OpenCodeLocalProviderConnector,
+      'configureGatewayProvider' | 'retireGatewayProvider'
+    >;
+  };
 }) {
   const metadata = new GatewayRunMetadataStore(deps.runsPath);
+  const host =
+    deps.host &&
+    createHostGatewayRuntime({
+      ...deps.host,
+      feature: deps.feature,
+      metadata,
+      connector: {
+        async configureGatewayProvider(input, target) {
+          // Main's existing readiness origin reads the canonical artifact. The
+          // selected Host reads its private config; both reference this same source.
+          const original = await deps.connector.configureGatewayProvider(input, target);
+          const captured = await deps.host!.connector.configureGatewayProvider(input, target);
+          if (
+            original.providerId !== captured.providerId ||
+            original.modelRoute !== captured.modelRoute
+          )
+            throw new Error('Host gateway artifact identity changed.');
+          return captured;
+        },
+      },
+      onRecoveryFailure: deps.onRecoveryFailure ?? deps.onRetirementFailure,
+    });
   const seams = createMemberGatewayRuntimeSeams({
-    resolveMemberConnection: (...args) => deps.feature.resolveMemberConnection(...args),
+    resolveMemberConnection: async (teamName, ...args) =>
+      deps.feature.resolveMemberConnection(await gatewayBindingTeamName(teamName), ...args),
     configureOpenCodeLocalProvider: (input, target) =>
       deps.connector.configureGatewayProvider(input, target),
     retireOpenCodeLocalProvider: (target) => deps.connector.retireGatewayProvider(target),
@@ -56,11 +113,16 @@ export function createGatewayLaunchRuntime(deps: {
             memberName: source.memberName,
             gatewayUsageRef: source.gatewayUsageRef,
           };
-          const result = await deps.connector.retireGatewayProvider({
+          const request = {
             ...target,
             providerId: toOpenCodeGatewayProviderId(target),
-          });
-          if (result.retired) await deps.feature.markRuntimeArtifactRetired(source.gatewayUsageRef);
+          };
+          const result = await deps.connector.retireGatewayProvider(request);
+          const captured = deps.host
+            ? await deps.host.connector.retireGatewayProvider(request)
+            : { retired: true };
+          if (result.retired && captured.retired)
+            await deps.feature.markRuntimeArtifactRetired(source.gatewayUsageRef);
         });
       } catch {
         deps.onRetirementFailure?.();
@@ -69,7 +131,19 @@ export function createGatewayLaunchRuntime(deps: {
   }
   return {
     seams,
+    hostOperations: host?.operations,
     hasSourceHistory: (ref: string) => metadata.hasSourceHistory(ref),
+    canRetireSource: async (ref: string) => {
+      await retireStoppedArtifacts();
+      const source = (await deps.feature.listGatewayUsageSources()).find(
+        (item) => item.gatewayUsageRef === ref
+      );
+      return (
+        !source?.hasActiveBinding &&
+        !source?.hasRuntimeArtifact &&
+        !(await metadata.hasUnfinishedRuns(ref))
+      );
+    },
     retireStoppedArtifacts,
     wrapOpenCodeAdapter<T extends TeamLaunchRuntimeAdapter>(adapter: T): T {
       return new Proxy(adapter, {
@@ -77,13 +151,14 @@ export function createGatewayLaunchRuntime(deps: {
           if (property === 'launch')
             return async (input: Parameters<T['launch']>[0]) => {
               const snapshots: string[] = [];
+              const bindingTeamName = await gatewayBindingTeamName(input.teamName);
               const sources = await deps.feature.listGatewayUsageSources();
               let result: Awaited<ReturnType<TeamLaunchRuntimeAdapter['launch']>>;
               try {
                 for (const member of input.expectedMembers) {
                   const source = sources.find(
                     (source) =>
-                      source.teamName === input.teamName &&
+                      source.teamName === bindingTeamName &&
                       source.memberName === member.name &&
                       member.model?.startsWith(
                         `${toOpenCodeGatewayProviderId({ teamName: source.teamName, memberName: source.memberName, gatewayUsageRef: source.gatewayUsageRef })}/`
@@ -96,6 +171,7 @@ export function createGatewayLaunchRuntime(deps: {
                         memberName: member.name,
                         providerId: 'opencode',
                         gatewayUsageRef: source.gatewayUsageRef,
+                        fundingSource: source.fundingSource,
                       })
                     );
                 }
@@ -150,6 +226,7 @@ export function createGatewayLaunchRuntime(deps: {
       });
     },
     async reconcileRuns(runs: readonly TokenUsageRunDto[]): Promise<TokenUsageRunDto[]> {
+      await host?.reconcile();
       const marked = await metadata.reconcileRuns(runs);
       await retireStoppedArtifacts();
       return marked;

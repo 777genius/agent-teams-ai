@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { applyLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
+import { withOpenCodeSelectedProvider } from '../dist/composition/withOpenCodeSelectedProvider.js';
 import { OpenCodeManagementHost } from '../dist/adapters/providers/OpenCodeManagementHost.js';
 import { runOpenCodeModelProbe } from '../dist/adapters/providers/runOpenCodeModelProbe.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
@@ -62,6 +63,74 @@ function capture(f: ReturnType<typeof fixture>, role: 'lead' | 'member', model?:
 }
 const selection = (memberId: string, model: string) => ({
   launchId: 'TEST-launch', rosterRevision: 'TEST-roster', memberId, model,
+});
+
+test('V1 launch and creation probe enable only their selected provider from the same template', t => {
+  const f = fixture(t);
+  assert(f.member.provider === 'opencode');
+  const config = {
+    enabled_providers: [providerId], disabled_providers: ['TEST-disabled'],
+    provider: { [providerId]: { options: { apiKey: '{file:TEST-owned-key}' } } },
+    plugin: [], permission: { '*': 'deny' },
+  };
+  f.member.environment.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
+  const before = structuredClone(f.member);
+  for (const [role, selectedProvider] of [
+    ['lead', 'TEST-managed-lead'], ['member', 'TEST-managed-member'],
+  ] as const) {
+    const alias = `${selectedProvider}/TEST-native/model`;
+    const selected = capture(f, role, alias);
+    assert.equal(selected.provider, 'opencode');
+    if (selected.provider !== 'opencode') throw Error('TEST expected OpenCode');
+    assert.deepEqual(pair(selected), { providerId: selectedProvider, modelId: 'TEST-native/model' });
+    const expected = { ...config, enabled_providers: [providerId, selectedProvider] };
+    assert.deepEqual(JSON.parse(selected.environment.OPENCODE_CONFIG_CONTENT!), expected);
+    // Create's probe recipe retains the original environment and receives the chosen native pair.
+    const probe = teamModelProbeMechanism({
+      ...f.member, nativeOptions: selected.nativeOptions, model: selected.model,
+    });
+    assert.deepEqual(probe.environment, selected.environment);
+    assert.deepEqual(teamModelProbeMechanism(selected).environment, selected.environment);
+    assert.notEqual(selected.configRevision, f.member.configRevision);
+  }
+  const ordinary = applyLaunchConfiguration(f.member, {});
+  assert.deepEqual(ordinary.environment, before.environment);
+  assert.deepEqual(f.member, before, 'one member cannot change the next member template');
+  assert.deepEqual(readdirSync(f.root), [], 'selection does not create configuration or key files');
+});
+
+test('V1 selected-provider policy preserves unrestricted and already-enabled environments', () => {
+  const environments: Record<string, string>[] = [
+    { HOME: '/TEST/home' },
+    { HOME: '/TEST/home', OPENCODE_CONFIG_CONTENT: '{ "provider": {}, "disabled_providers": [] }' },
+    { HOME: '/TEST/home', OPENCODE_CONFIG_CONTENT: '{ "enabled_providers": ["TEST-selected"] }' },
+  ];
+  for (const environment of environments) {
+    const next = withOpenCodeSelectedProvider(environment, 'TEST-selected');
+    assert.deepEqual(next, environment);
+    assert.notEqual(next, environment);
+  }
+});
+
+test('V1 selection refuses explicitly disabled providers and malformed native policy before capture', t => {
+  const f = fixture(t);
+  f.member.environment.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+    enabled_providers: [providerId], disabled_providers: ['TEST-selected'],
+  });
+  const before = structuredClone(f.member);
+  assert.throws(() => applyLaunchConfiguration(f.member, { model: 'TEST-selected/model' }),
+    { reason: 'launch-provider-disabled' });
+  const member = f.member;
+  if (member.provider !== 'opencode') throw Error('TEST expected OpenCode');
+  assert.throws(() => teamModelProbeMechanism({ ...member,
+    nativeOptions: { ...member.nativeOptions, providerId: 'TEST-selected' },
+  }), { reason: 'launch-provider-disabled' });
+  for (const content of ['{', '[]', 'null', '{"enabled_providers":false}',
+    '{"enabled_providers":[1]}', '{"disabled_providers":"TEST-selected"}'])
+    assert.throws(() => withOpenCodeSelectedProvider({ OPENCODE_CONFIG_CONTENT: content }, 'TEST-selected'),
+      { reason: 'launch-provider-policy' });
+  assert.deepEqual(f.member, before);
+  assert.deepEqual(readdirSync(f.root), []);
 });
 
 test('V1 saved capture Default preserves a native provider-prefixed model for lead and inherited member', t => {

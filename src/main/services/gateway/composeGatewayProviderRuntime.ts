@@ -1,17 +1,23 @@
 import { join } from 'node:path';
 
+import { GETTOK_CHANNELS } from '@features/gateway-provider/contracts';
 import {
   type GatewayProviderRuntime,
   setupGatewayProviderRuntime,
+  setupGetTokNativeRuntime,
 } from '@features/gateway-provider/main';
 import { OpenCodeLocalProviderConnector } from '@features/runtime-provider-management/main';
+import { createHostOpenCodeGatewayConnector } from '@main/composition/createHostOpenCodeGatewayConnector';
+import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 import { getTeamsBasePath } from '@main/utils/pathDecoder';
 import { createLogger } from '@shared/utils/logger';
+import { app, shell, webContents } from 'electron';
 
 import { createGatewayLaunchRuntime } from './createGatewayLaunchRuntime';
 import { isGatewayMemberSaved } from './GatewayDraftRoster';
+import { createHostGatewayTeamOwnership } from './HostGatewayTeamOwnership';
 
-import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
+import type { CaptureHostTeamReads, HostTeamOperation } from '@features/agent-backend/main';
 import type { TeamDataService } from '@main/services/team/TeamDataService';
 import type { IpcMain } from 'electron';
 
@@ -21,14 +27,32 @@ export function composeGatewayProviderRuntime(deps: {
   apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>;
   appDataPath: string;
   configuration: Pick<TeamDataService, 'runConfigurationOperation'>;
+  captureHost?: CaptureHostTeamReads;
+  readHostOperation?(operation: HostTeamOperation): Promise<unknown>;
+  assertHostArtifactOwner?(operation: HostTeamOperation, configHome: string): Promise<void> | void;
 }) {
   const logger = createLogger('GatewayBindings');
+  const isLegacyMemberSaved = (team: string, member: string) =>
+    isGatewayMemberSaved(getTeamsBasePath(), team, member);
+  const hostOwnership =
+    deps.captureHost && createHostGatewayTeamOwnership(deps.captureHost, isLegacyMemberSaved);
+  const secureVault = new ApiKeyService(
+    join(deps.appDataPath, 'gateway-provider', 'gettok-secrets'),
+    { requireSecureBackend: true }
+  );
   const gatewayProviderRuntime: GatewayProviderRuntime = setupGatewayProviderRuntime({
     ipcMain: deps.ipcMain,
     storePath: join(deps.appDataPath, 'gateway-provider', 'store.json'),
     apiKeys: deps.apiKeys,
+    managedKeys: secureVault,
+    resolveTeamName: hostOwnership?.resolveTeamName,
+    validateManagedBinding: (binding) => native.validateBinding(binding),
+    readManagedUsageDay: (binding, day) => native.readUsage(binding, day),
     drafts: {
-      isMemberSaved: (team, member) => isGatewayMemberSaved(getTeamsBasePath(), team, member),
+      isMemberSaved: (team, member) =>
+        hostOwnership
+          ? hostOwnership.isMemberSaved(team, member)
+          : isLegacyMemberSaved(team, member),
       hasSourceHistory: (ref) => gatewayLaunchRuntime.hasSourceHistory(ref),
       onRecoveryFailure: () =>
         logger.warn('Gateway draft recovery deferred: saved team evidence is unavailable.'),
@@ -42,11 +66,55 @@ export function composeGatewayProviderRuntime(deps: {
     },
   });
   const gatewayProviderConnector = new OpenCodeLocalProviderConnector();
+  const hostArtifacts =
+    deps.captureHost && deps.readHostOperation
+      ? createHostOpenCodeGatewayConnector(app.getPath('userData'))
+      : undefined;
   const gatewayLaunchRuntime = createGatewayLaunchRuntime({
     feature: gatewayProviderRuntime.feature,
     connector: gatewayProviderConnector,
     runsPath: join(deps.appDataPath, 'gateway-provider', 'runs.json'),
     onRetirementFailure: () => logger.warn('Could not retire an owned gateway artifact.'),
+    onRecoveryFailure: () => logger.warn('Host runtime usage metadata is unavailable.'),
+    ...(deps.captureHost && deps.readHostOperation && hostArtifacts
+      ? {
+          host: {
+            captureHost: deps.captureHost,
+            readOperation: deps.readHostOperation,
+            configurationOperation: (team, operation) =>
+              deps.configuration.runConfigurationOperation(team, operation),
+            assertArtifactOwner: (operation) => {
+              if (!deps.assertHostArtifactOwner)
+                throw new Error('The selected Host gateway artifact owner is unavailable.');
+              return deps.assertHostArtifactOwner(operation, hostArtifacts.configHome);
+            },
+            connector: hostArtifacts.connector,
+          },
+        }
+      : {}),
   });
-  return { gatewayProviderRuntime, gatewayProviderConnector, gatewayLaunchRuntime };
+  const native = setupGetTokNativeRuntime({
+    ipcMain: deps.ipcMain,
+    directory: join(deps.appDataPath, 'gateway-provider'),
+    secureVault,
+    gateway: gatewayProviderRuntime,
+    resolveTeamName: hostOwnership?.resolveTeamName,
+    origin: process.env.AGENT_TEAMS_GETTOK_ORIGIN,
+    canRetireSource: (ref) => gatewayLaunchRuntime.canRetireSource(ref),
+    openExternal: (url) => shell.openExternal(url),
+    publishSnapshot: (snapshot) => {
+      for (const contents of webContents.getAllWebContents())
+        if (!contents.isDestroyed()) contents.send(GETTOK_CHANNELS.changed, snapshot);
+    },
+    onShutdown: (stop) => {
+      app.once('before-quit', stop);
+    },
+  });
+  return {
+    gatewayProviderRuntime,
+    gatewayProviderConnector,
+    gatewayLaunchRuntime,
+    readHostUsageAliases: () =>
+      hostOwnership?.readUsageAliases() ?? Promise.resolve(new Map<string, string>()),
+  };
 }

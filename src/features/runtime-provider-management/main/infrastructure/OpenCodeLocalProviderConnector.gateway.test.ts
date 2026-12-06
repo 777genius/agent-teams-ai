@@ -101,6 +101,29 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
     ).rejects.toMatchObject({ code: 'config-conflict' });
   });
 
+  it.each(['changed', 'missing', 'symlink'] as const)(
+    'refuses immutable source replay when its owned credential is %s',
+    async (state) => {
+      await connector.configureGatewayProvider(input(), target);
+      const original = await fs.readFile(configPath, 'utf8');
+      const stored = credentialPath((await readConfig()).provider[providerId()].options.apiKey);
+      if (state === 'changed') {
+        await fs.writeFile(stored, 'xest-gateway-secret');
+      } else {
+        await fs.unlink(stored);
+        if (state === 'symlink') {
+          const foreign = path.join(home, 'TEST-foreign-key');
+          await fs.writeFile(foreign, 'test-gateway-secret');
+          await fs.symlink(foreign, stored);
+        }
+      }
+      await expect(connector.configureGatewayProvider(input(), target)).rejects.toMatchObject({
+        code: 'config-conflict',
+      });
+      expect(await fs.readFile(configPath, 'utf8')).toBe(original);
+    }
+  );
+
   it('adds a new model route without changing the credential or deleting a live old route', async () => {
     await connector.configureGatewayProvider(input(), target);
     const reference = (await readConfig()).provider[providerId()].options.apiKey;

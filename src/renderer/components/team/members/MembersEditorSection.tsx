@@ -286,7 +286,11 @@ export const MembersEditorSection = ({
     emitMembersChange(members.map((c) => (c.id === memberId ? { ...c, workflowChips } : c)));
   };
 
-  const updateMemberProvider = (memberId: string, providerId: TeamProviderId): void => {
+  const updateMemberProvider = (
+    memberId: string,
+    providerId: TeamProviderId,
+    model?: string
+  ): void => {
     emitMembersChange(
       members.map((c) =>
         c.id === memberId
@@ -294,7 +298,7 @@ export const MembersEditorSection = ({
               const previousProviderId = c.providerId ?? inheritedProviderId ?? defaultProviderId;
               const providerChanged = previousProviderId !== providerId;
               const gatewayBound = gatewayBindings?.boundMemberNames.has(c.name.trim());
-              const nextModel = providerChanged && !gatewayBound ? '' : c.model;
+              const nextModel = model ?? (providerChanged && !gatewayBound ? '' : c.model);
               const nextEffort = providerChanged
                 ? undefined
                 : getCompatibleMemberEffort(providerId, nextModel, c.effort);
@@ -640,6 +644,7 @@ export const MembersEditorSection = ({
                   onWorkflowChange={showWorkflow ? updateMemberWorkflow : undefined}
                   onWorkflowChipsChange={showWorkflow ? updateMemberWorkflowChips : undefined}
                   onProviderChange={updateMemberProvider}
+                  onRuntimeSelectionChange={updateMemberProvider}
                   onModelChange={updateMemberModel}
                   gatewayBindings={gatewayBindings}
                   onEffortChange={updateMemberEffort}
@@ -721,6 +726,7 @@ export const MembersEditorSection = ({
                         onWorkflowChange={showWorkflow ? updateMemberWorkflow : undefined}
                         onWorkflowChipsChange={showWorkflow ? updateMemberWorkflowChips : undefined}
                         onProviderChange={updateMemberProvider}
+                        onRuntimeSelectionChange={updateMemberProvider}
                         onModelChange={updateMemberModel}
                         onEffortChange={updateMemberEffort}
                         onLimitContextChange={onLimitContextChange}

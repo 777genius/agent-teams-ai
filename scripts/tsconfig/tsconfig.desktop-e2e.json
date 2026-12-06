@@ -3,7 +3,8 @@
   "include": [
     "../../scripts/e2e/anthropic-compatible-status/*.ts",
     "../../scripts/e2e/opencode-native-desktop-host.ts",
-    "../../scripts/e2e/opencode-native-windows-full.ts", "../../scripts/e2e/opencode-native-real-task-prompts.ts",
+    "../../scripts/e2e/opencode-native-windows-full.ts",
+    "../../scripts/e2e/opencode-native-real-task-prompts.ts",
     "../../scripts/e2e/opencode-native-windows-preflight.ts",
     "../../scripts/e2e/opencode-native-windows-pins.ts",
     "../../scripts/e2e/opencode-native-test-auth.ts",
@@ -33,8 +34,16 @@
     "../../scripts/e2e/gateway-provider-live-desktop.mts",
     "../../scripts/e2e/gateway-provider-ui-desktop.mts",
     "../../scripts/e2e/gateway-provider/**/*.ts",
+    "../../scripts/e2e/gettok-native-desktop.mts",
+    "../../scripts/e2e/gettok-native-client-go.mts",
+    "../../scripts/e2e/gettok-native/**/*.mts",
     "../../scripts/e2e/pr-monitor-desktop.ts",
-    "../../scripts/e2e/pr-monitor/**/*.ts"
+    "../../scripts/e2e/pr-monitor/**/*.ts",
+    "../../test/scripts/gettokNativeFailure.test.mts",
+    "../../test/scripts/gettokNativeHost.test.mts",
+    "../../test/scripts/gettokNativeLaunchDiagnostics.test.mts",
+    "../../test/scripts/gettokNativeLifecycle.test.mts",
+    "../../test/scripts/gettokNativeEvidence.test.mts"
   ],
   "exclude": ["../../node_modules", "../../dist", "../../dist-electron"]
 }

@@ -1,0 +1,401 @@
+import assert from 'node:assert/strict';
+import test, { type TestContext } from 'node:test';
+import { setImmediate as flush } from 'node:timers/promises';
+import { runInNewContext } from 'node:vm';
+
+import { nativeLaunchDiagnostics } from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
+import { launchOwnedTeam } from '../../scripts/e2e/gettok-native/teamFlow.mts';
+import { serializedFunction } from '../../scripts/e2e/release-updater/serialized-function.mts';
+import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
+
+import type { DesktopFixture, Locator, Page } from '../../scripts/e2e/gettok-native/support.mts';
+
+const team = 'native-gettok-test';
+const physicalTeam = 'owned-project-copy';
+const runId = '11111111-2222-4333-8444-555555555555';
+const secret = 'PRIVATE_PROMPT_CONFIG_AUTH_RECEIPT';
+type Api = Record<string, Record<string, (...args: unknown[]) => unknown>>;
+const hostTeam = hostTeamSelectionKey('logical-owner');
+const hostExecution = hostTeamSelectionKey('project-owner');
+const hostRun = hostTeamRunId('project-owner', 'launch', 'roster');
+
+/** The real launch helper must accept through the existing dialog before observing a run. */
+function hostRenderer(api: Api, submitError?: Error): Page {
+  let accepted = false;
+  const locator = (name: string): Locator =>
+    ({
+      first() {
+        return this;
+      },
+      locator: () => ({ count: async () => 0 }) as unknown as Locator,
+      getByRole: (_role: string, options?: { name?: string | RegExp }) =>
+        locator(String(options?.name)),
+      count: async () => 1,
+      isDisabled: async () => false,
+      waitFor: async () => undefined,
+      click: async () => {
+        if (name !== 'Launch team') return;
+        if (submitError) throw submitError;
+        accepted = true;
+      },
+    }) as unknown as Locator;
+  return {
+    getByRole: (_role: string, options?: { name?: string | RegExp }) =>
+      locator(String(options?.name)),
+    evaluate: async (fn: unknown, input?: { section: string; method: string; args: unknown[] }) => {
+      if (input) return api[input.section]![input.method]!(...input.args);
+      if (typeof fn === 'string' && fn.includes('currentProvisioningRunIdByTeam')) {
+        assert(accepted, 'A Host run can only be observed after the rendered launch intent');
+        return hostRun;
+      }
+      return undefined;
+    },
+  } as unknown as Page;
+}
+
+function renderer(api: Api) {
+  const outputs: unknown[] = [];
+  const foreignHelper = () => {
+    throw new Error('Foreign compiler helper must stay untouched');
+  };
+  const realm = { window: { electronAPI: api }, __name: foreignHelper };
+  const page: Pick<Page, 'evaluate'> = {
+    async evaluate<T, A = undefined>(
+      fn: ((arg: A) => T | Promise<T>) | string,
+      arg?: A
+    ): Promise<T> {
+      const source =
+        typeof fn === 'string' ? fn : `(${serializedFunction(fn)})(${JSON.stringify(arg)})`;
+      // Execute only the repository projection in a foreign realm; no Desktop
+      // or native process starts, and module closures cannot hide raw output.
+      // eslint-disable-next-line sonarjs/code-eval
+      const value: unknown = await runInNewContext(source, realm, { timeout: 1000 });
+      const projected = value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+      outputs.push(projected);
+      assert.equal(realm.__name, foreignHelper);
+      return projected as T;
+    },
+  };
+  return { page, outputs };
+}
+
+function bundle() {
+  const identity = { teamName: physicalTeam, runId };
+  return {
+    ...identity,
+    latestPath: secret,
+    artifactDirectory: secret,
+    manifestPath: secret,
+    classification: {
+      code: 'opencode_runtime_readiness_timeout',
+      confidence: 0.94,
+      evidence: [secret],
+    },
+    bootstrapTransportBreadcrumb: {
+      lastTransportStage: secret,
+      submitRejected: true,
+      retryable: false,
+      noStdinWarning: false,
+      bootstrapSubmitted: true,
+      evidence: [secret],
+    },
+    files: [
+      {
+        label: 'launch-failure-artifacts/latest.json',
+        path: secret,
+        content: JSON.stringify({ ...identity, reason: secret }),
+      },
+      {
+        label: 'launch-failure-artifacts/manifest.json',
+        path: secret,
+        content: JSON.stringify({
+          ...identity,
+          progress: { state: 'ready', error: secret },
+          config: { apiKey: secret },
+          prompt: secret,
+          ownerReceipt: secret,
+        }),
+      },
+      { label: 'launch-state.json', path: secret, content: secret },
+      { label: `runtime/${secret}.stderr.log`, path: secret, content: secret },
+    ],
+  };
+}
+
+async function finishBudget<T>(t: TestContext, start: () => Promise<T>): Promise<T> {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const pending = start();
+  for (const milliseconds of [250, 500, 1000, 1000, 1000, 1250]) {
+    await flush();
+    t.mock.timers.tick(milliseconds);
+  }
+  return pending;
+}
+
+await test('public exact-run projection accepts the physical project pack and exports only finite facts', async () => {
+  const calls: unknown[][] = [];
+  const { page, outputs } = renderer({
+    teams: {
+      getLaunchFailureDiagnostics: (...args) => {
+        calls.push(args);
+        return bundle();
+      },
+    },
+  });
+  const value = await nativeLaunchDiagnostics(page, team, runId);
+  assert.deepEqual(value, {
+    observation: 'available',
+    exactRunMatched: true,
+    classification: 'opencode_runtime_readiness_timeout',
+    confidence: 0.94,
+    submitRejected: true,
+    retryable: false,
+    noStdinWarning: false,
+    bootstrapSubmitted: true,
+  });
+  assert.deepEqual(calls, [[team, runId]]);
+  assert.deepEqual(outputs, [value]);
+  assert(!JSON.stringify(outputs).includes(secret));
+  assert(!JSON.stringify(outputs).includes(physicalTeam));
+  assert(!JSON.stringify(outputs).includes(runId));
+});
+
+await test('unknown classifications, invalid confidence and nonboolean flags stay out of evidence', async () => {
+  for (const classification of [
+    { code: secret, confidence: 0.9 },
+    { code: 'provider_auth', confidence: Number.NaN },
+    { code: 'provider_auth', confidence: 2 },
+  ]) {
+    const value = {
+      ...bundle(),
+      classification,
+      bootstrapTransportBreadcrumb: {
+        submitRejected: secret,
+        retryable: 'false',
+        noStdinWarning: 1,
+        bootstrapSubmitted: null,
+      },
+    };
+    const { page, outputs } = renderer({ teams: { getLaunchFailureDiagnostics: () => value } });
+    const result = await nativeLaunchDiagnostics(page, team, runId);
+    assert.equal(result.observation, 'available');
+    assert.equal(
+      result.classification,
+      classification.code === 'provider_auth' ? 'provider_auth' : null
+    );
+    assert.equal(result.confidence, null);
+    assert.equal(result.submitRejected, null);
+    assert.equal(result.retryable, null);
+    assert.equal(result.noStdinWarning, null);
+    assert.equal(result.bootstrapSubmitted, null);
+    assert(!JSON.stringify(outputs).includes(secret));
+  }
+});
+
+for (const scenario of [
+  'old_latest',
+  'old_manifest',
+  'wrong_team',
+  'absent_manifest',
+  'oversized_manifest',
+] as const) {
+  await test(`exact-run proof rejects ${scenario} even when the API echoes the requested run`, async (t) => {
+    const value = bundle();
+    const identity = { teamName: physicalTeam, runId };
+    if (scenario === 'old_latest')
+      value.files[0]!.content = JSON.stringify({ ...identity, runId: secret });
+    if (scenario === 'old_manifest')
+      value.files[1]!.content = JSON.stringify({ ...identity, runId: secret });
+    if (scenario === 'wrong_team')
+      value.files[1]!.content = JSON.stringify({ ...identity, teamName: secret });
+    if (scenario === 'absent_manifest') value.files.splice(1, 1);
+    if (scenario === 'oversized_manifest') value.files[1]!.content = ' '.repeat(131_073);
+    let calls = 0;
+    const { page, outputs } = renderer({
+      teams: {
+        getLaunchFailureDiagnostics: () => {
+          calls += 1;
+          return value;
+        },
+      },
+    });
+    const result = await finishBudget(t, () => nativeLaunchDiagnostics(page, team, runId));
+    assert.equal(
+      result.observation,
+      scenario === 'absent_manifest' || scenario === 'oversized_manifest'
+        ? 'missing'
+        : 'run_mismatch'
+    );
+    assert.equal(result.exactRunMatched, false);
+    assert.equal(result.classification, null);
+    assert(calls >= 1 && calls <= 8);
+    assert(!JSON.stringify(outputs).includes(secret));
+  });
+}
+
+await test('a completed missing-pack read can retry the same accepted run after the writer commits', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const calls: unknown[][] = [];
+  const { page } = renderer({
+    teams: {
+      getLaunchFailureDiagnostics: (...args) => {
+        calls.push(args);
+        return calls.length === 1 ? { runId, files: [] } : bundle();
+      },
+    },
+  });
+  const pending = nativeLaunchDiagnostics(page, team, runId);
+  await flush();
+  t.mock.timers.tick(250);
+  const result = await pending;
+  assert.equal(result.observation, 'available');
+  assert.equal(result.exactRunMatched, true);
+  assert.deepEqual(calls, [
+    [team, runId],
+    [team, runId],
+  ]);
+});
+
+await test('one shared five-second deadline stops pending IPC without later reads', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  let release: (value: unknown) => void = () => undefined;
+  let calls = 0;
+  const { page } = renderer({
+    teams: {
+      getLaunchFailureDiagnostics: () => {
+        calls += 1;
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      },
+    },
+  });
+  const pending = nativeLaunchDiagnostics(page, team, runId);
+  t.mock.timers.tick(5000);
+  const result = await pending;
+  assert.equal(result.observation, 'timed_out');
+  assert.equal(result.exactRunMatched, false);
+  assert.equal(calls, 1);
+  release(bundle());
+  await flush();
+  t.mock.timers.tick(60_000);
+  await flush();
+  assert.equal(calls, 1);
+});
+
+await test('public API errors and invalid ownership inputs expose only unavailable', async () => {
+  let calls = 0;
+  const { page, outputs } = renderer({
+    teams: {
+      getLaunchFailureDiagnostics: () => {
+        calls += 1;
+        throw new Error(secret);
+      },
+    },
+  });
+  assert.equal((await nativeLaunchDiagnostics(page, team, runId)).observation, 'unavailable');
+  assert.equal(
+    (await nativeLaunchDiagnostics(page, 'another-team', runId)).observation,
+    'unavailable'
+  );
+  assert.equal((await nativeLaunchDiagnostics(page, team, '')).observation, 'unavailable');
+  assert.equal(calls, 1);
+  assert(!JSON.stringify(outputs).includes(secret));
+});
+
+for (const writeFails of [false, true]) {
+  await test(`accepted launch keeps its original failure after ready progress; diagnostic write fails=${writeFails}`, async () => {
+    const original = new Error(secret);
+    const evidence: { name: string; value: unknown }[] = [];
+    const calls: unknown[][] = [];
+    const lead = {
+      memberName: 'team-lead',
+      gatewayUsageRef: 'owned-lead',
+      managed: { modelId: 'gateway/model' },
+      managedModelRoute: 'gateway/model',
+    };
+    let runtimeReads = 0;
+    const page = hostRenderer({
+      gatewayProvider: { listGatewayBindings: () => [lead] },
+      teams: {
+        getSavedRequest: () => ({ model: 'gateway/model', prompt: '' }),
+        getProvisioningStatus: () => ({ state: 'ready' }),
+        getProjectContextView: () => ({
+          mode: 'per_project',
+          state: 'ready',
+          executionTeamName: hostExecution,
+        }),
+        getTeamAgentRuntime: () => {
+          if (runtimeReads++ === 0) return { members: {} };
+          throw original;
+        },
+        getLaunchFailureDiagnostics: (...args) => {
+          calls.push(args);
+          return {
+            teamName: hostTeam,
+            runId: hostRun,
+            source: 'captured-host',
+            observations: [],
+            files: [],
+          };
+        },
+      },
+    });
+    const desktop = {
+      page,
+      dirs: { sandbox: '/TEST-owned-project' },
+      evidence: async (name: string, value: unknown) => {
+        if (name === 'launch-failure-diagnostics.json' && writeFails)
+          throw new Error('private disk error');
+        evidence.push({ name, value });
+      },
+    } as unknown as DesktopFixture;
+    await assert.rejects(
+      () => launchOwnedTeam(desktop, hostTeam, 'saved-draft'),
+      (error) => error === original
+    );
+    assert.deepEqual(calls, [[hostTeam, hostRun]]);
+    assert(evidence.some((row) => row.name === 'runtime-progress.json'));
+    const diagnostic = evidence.find((row) => row.name === 'launch-failure-diagnostics.json');
+    assert.equal(Boolean(diagnostic), !writeFails);
+    assert(!JSON.stringify(diagnostic ?? null).includes(secret));
+  });
+}
+
+await test('a rejected launch before acceptance does not query another latest pack', async () => {
+  const original = new Error(secret);
+  let reads = 0;
+  const page = hostRenderer(
+    {
+      gatewayProvider: {
+        listGatewayBindings: () => [
+          {
+            memberName: 'team-lead',
+            managed: { modelId: 'gateway/model' },
+            managedModelRoute: 'gateway/model',
+          },
+        ],
+      },
+      teams: {
+        getSavedRequest: () => ({ model: 'gateway/model', prompt: '' }),
+        getTeamAgentRuntime: () => ({ members: {} }),
+        getLaunchFailureDiagnostics: () => {
+          reads += 1;
+          return bundle();
+        },
+      },
+    },
+    original
+  );
+  const desktop = {
+    page,
+    dirs: { sandbox: '/TEST-owned-project' },
+    evidence: async () => undefined,
+  } as unknown as DesktopFixture;
+  await assert.rejects(
+    () => launchOwnedTeam(desktop, hostTeam, 'saved-draft'),
+    (error) => error === original
+  );
+  assert.equal(reads, 0);
+});

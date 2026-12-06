@@ -41,6 +41,7 @@ import { Loader2 } from 'lucide-react';
 
 import { createEditTeamHostSubmission } from './editTeamHostSubmission';
 import {
+  applyRemovedMembersToSnapshot,
   buildEditTeamMemberRosterSnapshot,
   buildEditTeamSourceSnapshot,
   getEditTeamConfiguredMember,
@@ -107,20 +108,6 @@ function useEditTeamErrorReset(
     setSaveOutcomeError(null);
     setProjectContextRefused(false);
   };
-}
-
-function applyRemovedMembersToSnapshot(
-  members: readonly ResolvedTeamMember[],
-  removedMemberNames: readonly string[]
-): ResolvedTeamMember[] {
-  if (removedMemberNames.length === 0) {
-    return [...members];
-  }
-  const removedKeys = new Set(removedMemberNames.map((name) => name.trim().toLowerCase()));
-  const removedAt = Date.now();
-  return members.map((member) =>
-    removedKeys.has(member.name.trim().toLowerCase()) ? { ...member, removedAt } : member
-  );
 }
 
 export const EditTeamDialog = ({
@@ -270,7 +257,10 @@ export const EditTeamDialog = ({
 
   const leadPromptChanged =
     currentLeadPrompt !== undefined && leadPrompt.trim() !== currentLeadPrompt.trim();
-  const builtMembers = useMemo(() => buildMembersFromDrafts(members), [members]);
+  const builtMembers = useMemo(
+    () => buildMembersFromDrafts(members, { gatewayBindings }),
+    [members, gatewayBindings]
+  );
   const invalidMemberNamesError = useMemo(
     () =>
       getInvalidMemberNamesError(members, {
@@ -651,6 +641,7 @@ export const EditTeamDialog = ({
                 leadDraft ? (
                   <div className="space-y-2">
                     <MemberDraftRow
+                      gatewayBindings={gatewayBindings}
                       member={leadDraft}
                       index={0}
                       avatarSrc={agentAvatarUrl('team-lead', 32)}

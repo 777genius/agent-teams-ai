@@ -4,6 +4,7 @@ import {
   BackendRoutingError,
   ownerKey,
 } from '../application/backendBinding';
+import { runHostTeamOperation } from '../application/HostTeamOperations';
 import { requestWithLocalModelReadiness } from '../infrastructure/CapturedLocalModelReadiness';
 import { CapturedRosterCommands } from '../infrastructure/CapturedRosterCommands';
 
@@ -39,20 +40,28 @@ export function createDesktopBackendFacade(
     : undefined;
   return new BackendOperationsFacade(
     {
-      request: (handle, command) => {
+      request: async (handle, command) => {
+        const captured = { ...command, payload: structuredClone(command.payload) };
+        const router = await target(handle, captured.guard);
         const definition = context.definitions().find((row) => row.handleId === handle.handleId);
-        return requestWithLocalModelReadiness(
-          () => target(handle, command.guard),
-          handle,
-          command,
-          definition,
+        if (!definition) throw new BackendRoutingError('unavailable');
+        return runHostTeamOperation(
+          context.options.teamOperations?.(),
           {
-            requestTimeoutMs: definition
-              ? context.clients.get(ownerKey(definition.owner))?.client.profile.requestTimeoutMs
-              : undefined,
-            intents: context.options.modelIntents,
-            rosterCommands,
-          }
+            ownerResourceRef: router.ownerDisplayRef(definition.owner),
+            contextId: definition.contextId,
+            handle,
+            commandId: captured.commandId,
+            method: captured.method,
+            payload: captured.payload,
+          },
+          () =>
+            requestWithLocalModelReadiness(async () => router, handle, captured, definition, {
+              requestTimeoutMs: context.clients.get(ownerKey(definition.owner))?.client.profile
+                .requestTimeoutMs,
+              intents: context.options.modelIntents,
+              rosterCommands,
+            })
         );
       },
       requestPair: async (source, destination, command) => {

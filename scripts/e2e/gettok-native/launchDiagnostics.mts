@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { serializedFunction } from '../release-updater/serialized-function.mts';
+import { isHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
+import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import { invoke, poll } from './support.mts';
+
+import type { ElectronAPI } from '../../../src/shared/types/api.ts';
+import type { TeamLaunchFailureDiagnosticsBundle } from '../../../src/shared/types/team.ts';
+import type { DesktopFixture, Page } from './support.mts';
+
+type Classification =
+  | 'workspace_trust_required'
+  | 'transport_rejected'
+  | 'stdin_missing'
+  | 'provider_quota'
+  | 'provider_auth'
+  | 'opencode_runtime_readiness_timeout'
+  | 'process_readiness_timeout'
+  | 'model_no_bootstrap'
+  | 'process_exited'
+  | 'opencode_protocol'
+  | 'unknown';
+
+export interface NativeLaunchDiagnostics {
+  observation: 'available' | 'missing' | 'run_mismatch' | 'unavailable' | 'timed_out';
+  exactRunMatched: boolean;
+  classification: Classification | null;
+  confidence: number | null;
+  submitRejected: boolean | null;
+  retryable: boolean | null;
+  noStdinWarning: boolean | null;
+  bootstrapSubmitted: boolean | null;
+}
+
+function emptyDiagnostics(
+  observation: NativeLaunchDiagnostics['observation']
+): NativeLaunchDiagnostics {
+  return {
+    observation,
+    exactRunMatched: false,
+    classification: null,
+    confidence: null,
+    submitRejected: null,
+    retryable: null,
+    noStdinWarning: null,
+    bootstrapSubmitted: null,
+  };
+}
+
+/** This closure returns only finite facts before the renderer/CDP boundary. */
+async function readInRenderer(input: {
+  teamName: string;
+  runId: string;
+  empty: NativeLaunchDiagnostics;
+}): Promise<NativeLaunchDiagnostics> {
+  const record = (value: unknown): Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const json = (value: unknown): Record<string, unknown> => {
+    if (typeof value !== 'string' || value.length > 131_072) return {};
+    try {
+      return record(JSON.parse(value));
+    } catch {
+      return {};
+    }
+  };
+  const boolean = (value: unknown) => (typeof value === 'boolean' ? value : null);
+  try {
+    const api = (window as unknown as { electronAPI: ElectronAPI }).electronAPI;
+    const bundle = record(await api.teams.getLaunchFailureDiagnostics(input.teamName, input.runId));
+    const files = Array.isArray(bundle.files) ? bundle.files.slice(0, 128).map(record) : [];
+    const latest = json(
+      files.find((file) => file.label === 'launch-failure-artifacts/latest.json')?.content
+    );
+    const manifestFile = files.find(
+      (file) => file.label === 'launch-failure-artifacts/manifest.json'
+    );
+    const manifest = json(manifestFile?.content);
+    if (
+      (typeof latest.runId === 'string' && latest.runId !== input.runId) ||
+      (typeof manifest.runId === 'string' && manifest.runId !== input.runId) ||
+      (typeof manifestFile?.issue === 'string' &&
+        manifestFile.issue.startsWith('latest_run_mismatch:'))
+    )
+      return { ...input.empty, observation: 'run_mismatch' };
+    // The reader echoes the requested runId even when latest.json belongs to
+    // another run. Only the two persisted identities prove the selected pack.
+    if (latest.runId !== input.runId || manifest.runId !== input.runId) return input.empty;
+    if (
+      typeof bundle.teamName !== 'string' ||
+      latest.teamName !== bundle.teamName ||
+      manifest.teamName !== bundle.teamName
+    )
+      return { ...input.empty, observation: 'run_mismatch' };
+    const codes: readonly Classification[] = [
+      'workspace_trust_required',
+      'transport_rejected',
+      'stdin_missing',
+      'provider_quota',
+      'provider_auth',
+      'opencode_runtime_readiness_timeout',
+      'process_readiness_timeout',
+      'model_no_bootstrap',
+      'process_exited',
+      'opencode_protocol',
+      'unknown',
+    ];
+    const classification = record(bundle.classification);
+    const code = codes.find((candidate) => candidate === classification.code) ?? null;
+    const breadcrumb = record(bundle.bootstrapTransportBreadcrumb);
+    return {
+      observation: 'available',
+      exactRunMatched: true,
+      classification: code,
+      confidence:
+        code !== null &&
+        typeof classification.confidence === 'number' &&
+        Number.isFinite(classification.confidence) &&
+        classification.confidence >= 0 &&
+        classification.confidence <= 1
+          ? classification.confidence
+          : null,
+      submitRejected: boolean(breadcrumb.submitRejected),
+      retryable: boolean(breadcrumb.retryable),
+      noStdinWarning: boolean(breadcrumb.noStdinWarning),
+      bootstrapSubmitted: boolean(breadcrumb.bootstrapSubmitted),
+    };
+  } catch {
+    return { ...input.empty, observation: 'unavailable' };
+  }
+}
+
+/** Observe only an accepted launch; a timeout never starts another IPC read. */
+export async function nativeLaunchDiagnostics(
+  page: Pick<Page, 'evaluate'>,
+  teamName: string,
+  runId: string
+): Promise<NativeLaunchDiagnostics> {
+  if (
+    !/^native-gettok-[a-z0-9]{1,32}$/.test(teamName) ||
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(runId)
+  )
+    return emptyDiagnostics('unavailable');
+  const deadline = Date.now() + 5000;
+  const input = { teamName, runId, empty: emptyDiagnostics('missing') };
+  const expression = `(${serializedFunction(readInRenderer)})(${JSON.stringify(input)})`;
+  let last = input.empty;
+  for (let attempt = 0; attempt < 8 && Date.now() < deadline; attempt += 1) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      last = await Promise.race([
+        page.evaluate<NativeLaunchDiagnostics>(expression),
+        new Promise<NativeLaunchDiagnostics>((resolve) => {
+          timer = setTimeout(
+            () => resolve(emptyDiagnostics('timed_out')),
+            Math.max(1, deadline - Date.now())
+          );
+        }),
+      ]);
+    } catch {
+      return emptyDiagnostics('unavailable');
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (last.observation !== 'missing' && last.observation !== 'run_mismatch') return last;
+    // Progress is published before the canonical pack writer completes.
+    const remaining = deadline - Date.now();
+    if (remaining <= 0 || attempt === 7) return last;
+    await new Promise<void>((resolve) =>
+      setTimeout(resolve, Math.min(250 * 2 ** Math.min(attempt, 2), remaining))
+    );
+  }
+  return last;
+}
+
+export async function captureNativeLaunchDiagnostics(
+  desktop: Pick<DesktopFixture, 'page' | 'evidence'>,
+  teamName: string,
+  runId: string
+): Promise<void> {
+  if (isHostTeamSelectionKey(teamName)) {
+    parseHostTeamRunId(runId);
+    // The original Host diagnostic owner already projects and bounds these
+    // observations. Legacy latest.json/manifest files are not Host evidence.
+    const bundle = await poll(
+      'captured Host launch diagnostics',
+      () =>
+        invoke<TeamLaunchFailureDiagnosticsBundle>(
+          desktop.page,
+          'teams',
+          'getLaunchFailureDiagnostics',
+          teamName,
+          runId
+        ),
+      5_000
+    );
+    assert.equal(bundle.source, 'captured-host');
+    assert.equal(bundle.teamName, teamName);
+    assert.equal(bundle.runId, runId);
+    await desktop.evidence('launch-failure-diagnostics.json', bundle);
+    return;
+  }
+  const observation = await nativeLaunchDiagnostics(desktop.page, teamName, runId);
+  await desktop.evidence('launch-failure-diagnostics.json', observation);
+}
