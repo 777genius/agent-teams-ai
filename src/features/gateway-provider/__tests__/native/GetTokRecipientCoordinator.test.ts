@@ -42,7 +42,7 @@ function vault() {
     readValueById: vi.fn(async (id: string) => values.get(id) ?? null),
   };
 }
-async function setup() {
+async function setup(savedMember?: boolean) {
   const f = await fixture();
   fixtures.push(f);
   await f.connect();
@@ -54,6 +54,16 @@ async function setup() {
     managedKeys: managed,
     validateManagedBinding: (receipt) => f.controller.validateBinding(receipt),
     readManagedUsageDay: (receipt, day) => f.controller.readUsage(receipt, day),
+    ...(savedMember === undefined
+      ? {}
+      : {
+          drafts: {
+            isMemberSaved: async () => savedMember,
+            hasSourceHistory: async () => false,
+            configurationOperation: async (_team: string, action: () => Promise<void>) =>
+              action(),
+          },
+        }),
   });
   f.client.models.mockResolvedValue({
     contractVersion: 1,
@@ -323,6 +333,22 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.gateway.listGatewayUsageSources())[0].fundingSource).toBe('gettok');
     expect(JSON.stringify(binding)).not.toContain('synthetic-key');
   });
+  it.each([false, true])(
+    'only marks a managed draft as saved when Main confirms persisted membership (%s)',
+    async (savedMember) => {
+      const f = await setup(savedMember);
+      const binding = await f.coordinator.ensure(request, 'editor-original');
+      const [stored] = await f.gateway.listGatewayBindings();
+      if (savedMember) {
+        expect(binding.managedSaved).toBe(true);
+        expect(stored.managedSaved).toBe(true);
+      } else {
+        expect(binding.managedSaved).toBeUndefined();
+        expect(stored.managedSaved).toBeUndefined();
+      }
+    }
+  );
+
   it('allocates a new fingerprint on model replacement and retains old source ownership through deferred retirement', async () => {
     const f = await setup();
     const first = await f.coordinator.ensure(request);
