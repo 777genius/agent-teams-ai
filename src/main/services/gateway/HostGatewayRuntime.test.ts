@@ -271,7 +271,10 @@ async function fixture() {
       }
     ),
   };
-  const create = () =>
+  const create = (
+    configurationOperation: Parameters<typeof createHostGatewayRuntime>[0]['configurationOperation'] =
+      async (_team, action) => action()
+  ) =>
     createHostGatewayRuntime({
       feature,
       connector,
@@ -279,7 +282,7 @@ async function fixture() {
       captureHost: host.capture,
       readOperation,
       onRecoveryFailure: recoveryFailure,
-      configurationOperation: async (_team, action) => action(),
+      configurationOperation,
       assertArtifactOwner: (op) => {
         expect(op.ownerResourceRef).toBe('TEST-owner');
       },
@@ -1140,6 +1143,56 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     ).rejects.toThrow();
     expect(await unknown.metadata.readPendingHostLaunches()).toHaveLength(3);
   });
+
+  it.each(['throw', 'result'] as const)(
+    'keeps a prior unknown dispatch when an overlapping retry returns no-dispatch (%s)',
+    async (mode) => {
+      const f = await fixture();
+      let tail = Promise.resolve();
+      let entered = 0;
+      let releaseFirst!: () => void;
+      let releaseBoth!: () => void;
+      const firstEntered = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      const both = new Promise<void>((resolve) => {
+        releaseBoth = resolve;
+      });
+      const runtime = f.create(async (_team, action) => {
+        const previous = tail;
+        let release!: () => void;
+        tail = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        if (++entered === 1) releaseFirst();
+        else releaseBoth();
+        await both;
+        await previous;
+        try {
+          return await action();
+        } finally {
+          release();
+        }
+      });
+      const request = f.operation();
+      const first = runtime.operations(request, async () => {
+        throw new BackendRoutingError('unavailable', 'unknown');
+      });
+      const firstOutcome = Promise.allSettled([first]);
+      await firstEntered;
+      const second = runtime.operations(request, async () => {
+        if (mode === 'throw') throw new BackendRoutingError('forbidden', 'not-dispatched');
+        return { ok: false, code: 'hold', outcome: 'not-dispatched' };
+      });
+      const [[initial], [retry]] = await Promise.all([firstOutcome, Promise.allSettled([second])]);
+      expect(initial.status).toBe('rejected');
+      expect(retry.status).toBe(mode === 'throw' ? 'rejected' : 'fulfilled');
+      const pending = await f.metadata.readPendingHostLaunches();
+      expect(pending).toHaveLength(3);
+      expect(pending.every((row) => row.hostDispatched && !row.endedAt)).toBe(true);
+      expect(f.connector.configureGatewayProvider).toHaveBeenCalledTimes(2);
+    }
+  );
 
   it.each(['runtime.open', 'team.launch.retry'] as const)(
     'keeps the original generation and source under a fresh %s command',
