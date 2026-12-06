@@ -27,7 +27,7 @@ export interface GatewayMemberBindingsState {
   boundMemberNames: ReadonlySet<string>;
   pending: boolean;
   error: string | null;
-  refresh(binding?: GatewayMemberBindingDto): Promise<void>;
+  refresh(binding?: GatewayMemberBindingDto): Promise<readonly GatewayMemberBindingDto[] | void>;
   onBindingPendingChange?: (pending: boolean) => void;
   runBinding?(operation: () => Promise<GatewayMemberBindingDto>): Promise<GatewayMemberBindingDto>;
   discardBinding?(binding: GatewayMemberBindingDto): Promise<void>;
@@ -124,7 +124,7 @@ export function useGatewayMemberBindings(
   } | null>(null);
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
-    if (!name) return;
+    if (!name) return [];
     try {
       if (draftMode) await session.retryCleanup(name);
       const cleanupRevision = session.getCleanupState(name).revision;
@@ -138,6 +138,7 @@ export function useGatewayMemberBindings(
           error: null,
           cleanupRevision,
         });
+        return bindings;
       }
     } catch (error) {
       if (sequence.current === request) {

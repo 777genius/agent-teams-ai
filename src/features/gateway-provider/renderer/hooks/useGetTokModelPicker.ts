@@ -99,8 +99,12 @@ export function useGetTokModelPicker(input: {
           memberName: binding.memberName,
           expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
         });
+        // A successful exact-receipt unbind may be a no-op if a newer binding
+        // replaced it. Read the authoritative current member before switching.
+        const fresh = await target.bindings.refresh();
+        if (!fresh || fresh.some((item) => item.memberName === binding.memberName))
+          throw new Error('GetTok funding changed during detachment; refresh before retrying.');
         target.bindings.markDetached?.(binding);
-        await target.bindings.refresh();
       }
       if (!mounted.current || contextRef.current !== context) return;
       setInspected(false);

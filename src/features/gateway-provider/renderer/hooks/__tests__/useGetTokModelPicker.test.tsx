@@ -109,7 +109,7 @@ function createTarget(bindings: GatewayMemberBindingDto[]): GetTokPickerTarget {
       boundMemberNames: new Set(bindings.map((binding) => binding.memberName)),
       pending: false,
       error: null,
-      refresh: vi.fn(async () => undefined),
+      refresh: vi.fn<() => Promise<readonly GatewayMemberBindingDto[] | void>>(async () => []),
       onBindingPendingChange: vi.fn(),
       runBinding: vi.fn(draft.runBinding),
       discardBinding: draft.discardBinding,
@@ -182,6 +182,21 @@ describe('GetTok source selection within the existing picker', () => {
     });
     expect(selectSameRuntime).toHaveBeenCalledTimes(1);
     expect(latest.active).toBe(false);
+  });
+  it('does not commit an ordinary model when a newer managed receipt survives the exact unbind', async () => {
+    const newer = {
+      ...receipt,
+      gatewayUsageRef: 'newer-ref',
+      boundAt: '2026-12-06T00:00:01Z',
+    };
+    vi.mocked(target.bindings.refresh).mockResolvedValueOnce([newer]);
+    await render();
+    const selectOrdinary = vi.fn();
+    await act(() => latest.navigate('opencode', selectOrdinary));
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(selectOrdinary).not.toHaveBeenCalled();
+    expect(target.bindings.markDetached).not.toHaveBeenCalled();
+    expect(latest.error).toContain('Retry');
   });
   it('uses the existing draft owner and only sends a model selection, never endpoint or key data', async () => {
     await render();
