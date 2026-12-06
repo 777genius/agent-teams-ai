@@ -155,6 +155,7 @@ describe('GetTok native connection custody', () => {
       });
       expect(local.currentGrantId).toBeUndefined();
       expect(local.recipients['binding-1'].phase).toBe('revoked');
+      expect(local.enrollment).toBeUndefined();
     });
     expect(f.secrets.has('grant-1')).toBe(false);
   });

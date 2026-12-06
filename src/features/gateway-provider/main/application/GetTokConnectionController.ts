@@ -249,7 +249,10 @@ export class GetTokConnectionController {
               if (stored.currentGrantId === grantId) delete stored.currentGrantId;
               for (const recipient of Object.values(stored.recipients))
                 if (recipient.grantId === grantId) recipient.phase = 'revoked';
+              // This known remote refusal has no unresolved enrollment to recover.
+              delete stored.enrollment;
             }, { terminal: true });
+            exchanging = false;
             await this.deps.credentials.clear(token.connection.grantId);
           } catch {
             /* Retain the known cleanup obligation if remote custody is uncertain. */
