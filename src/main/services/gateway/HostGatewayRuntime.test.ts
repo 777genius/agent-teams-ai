@@ -2,6 +2,10 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import {
+  createTeamLaunchCaptureResultSchema,
+  createTeamLaunchPreparationInputSchema,
+} from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 import { BackendRoutingError } from '@features/agent-backend/main';
 import {
   buildOpenCodeGatewayModelRoute,
@@ -10,6 +14,9 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { capturedHostTeamReadsFixture } from '../../../../test/features/agent-backend/fixtures/capturedHostTeamReadsFixture';
+import { BackendOwnerRouter } from '../../../features/agent-backend/main/application/BackendOwnerRouter';
+import { withTeamCreationOperations } from '../../../features/agent-backend/main/application/HostTeamOperations';
+import { captureCreatedTeamConversation } from '../../../features/agent-backend/main/infrastructure/CapturedLocalModelReadiness';
 
 import { GatewayRunMetadataStore } from './GatewayRunMetadataStore';
 import { createHostGatewayRuntime } from './HostGatewayRuntime';
@@ -1393,53 +1400,102 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     }
   );
 
-  it('retains the creation capture before allocation and recovers a lost submit reply', async () => {
-    const f = await fixture(),
-      request = f.operation(),
-      capture = f.creation();
-    const captured = {
-      ...capture,
-      partialCreated: true,
-      launch: {
-        ...capture.launch,
-        startedAtMs: null,
-        ready: 0,
-        status: 'pending',
-        members: capture.launch.members.map((member) => ({
-          ...member,
-          attempt: {
-            ...member.attempt,
-            claimed: false,
-            status: 'not-started',
-            reason: 'not-started',
-            nativeReady: false,
-            usable: false,
-            controlAvailable: false,
-            noAllocation: true,
-            everReady: false,
-          },
-        })),
-      },
-    };
-    await expect(
-      f.runtime.operations(request, async () => {
-        await f.runtime.operations(
-          { ...request, method: 'team.creation.capture' },
-          async () => captured
+  it.each(['capture', 'submit'] as const)(
+    'retains the original creation capture after a lost %s reply',
+    async (lost) => {
+      const f = await fixture(),
+        request = f.operation(),
+        capture = f.creation();
+      const captured = {
+        ...capture,
+        partialCreated: true,
+        launch: {
+          ...capture.launch,
+          startedAtMs: null,
+          ready: 0,
+          status: 'pending',
+          members: capture.launch.members.map((member) => ({
+            ...member,
+            attempt: {
+              ...member.attempt,
+              claimed: false,
+              status: 'not-started',
+              reason: 'not-started',
+              nativeReady: false,
+              usable: false,
+              controlAvailable: false,
+              noAllocation: true,
+              everReady: false,
+            },
+          })),
+        },
+      };
+      if (lost === 'capture') {
+        const original = createTeamLaunchPreparationInputSchema.parse(request.payload);
+        const recovered = createTeamLaunchCaptureResultSchema.parse(captured);
+        const client = {
+          prepareCreation: vi.fn(),
+          captureCreation: vi.fn().mockRejectedValue(new Error('TEST lost capture ACK')),
+          lookupCreation: vi.fn().mockResolvedValue(recovered),
+          submitCreation: vi.fn(),
+        };
+        const register = vi.fn(async () => undefined);
+        const guard = { isCurrent: () => true };
+        const router = new BackendOwnerRouter({
+          read: async () => null,
+          create: async () => false,
+        });
+        const port = withTeamCreationOperations(
+          (creationCapture) =>
+            captureCreatedTeamConversation({
+              client,
+              router,
+              owner: { ownerId: 'TEST-owner', revision: 'TEST-revision' },
+              contextId: request.contextId,
+              guard,
+              requestTimeoutMs: 10_000,
+              refreshSources: async () => undefined,
+              register,
+              creationCapture,
+            }),
+          { ownerResourceRef: request.ownerResourceRef, contextId: request.contextId },
+          () => f.runtime.operations
         );
+        const result = await port.submit(request.commandId, original);
+        expect(result).toEqual(recovered);
+        expect(client.captureCreation).toHaveBeenCalledOnce();
+        expect(client.lookupCreation).toHaveBeenCalledExactlyOnceWith(
+          request.commandId,
+          original,
+          guard
+        );
+        expect(client.submitCreation).not.toHaveBeenCalled();
+        expect(register).toHaveBeenCalledExactlyOnceWith(recovered.creation.record);
         const rows = await f.metadata.readPendingHostLaunches();
+        expect(rows).toHaveLength(3);
         expect(rows.every((row) => row.hostCapturedBinding && row.runs.length === 0)).toBe(true);
-        throw new Error('TEST lost submit ACK');
-      })
-    ).rejects.toThrow('lost submit ACK');
-    f.expire();
-    const checks = f.validate.mock.calls.length;
-    await f.create().reconcile();
-    expect(f.validate).toHaveBeenCalledTimes(checks);
-    expect((await f.metadata.reconcileRuns([])).map((run) => run.agentId)).toEqual([
-      'lead',
-      'alice',
-      'ordinary',
-    ]);
-  });
+        return;
+      }
+      await expect(
+        f.runtime.operations(request, async () => {
+          await f.runtime.operations(
+            { ...request, method: 'team.creation.capture' },
+            async () => captured
+          );
+          const rows = await f.metadata.readPendingHostLaunches();
+          expect(rows.every((row) => row.hostCapturedBinding && row.runs.length === 0)).toBe(true);
+          throw new Error('TEST lost submit ACK');
+        })
+      ).rejects.toThrow('lost submit ACK');
+      f.expire();
+      const checks = f.validate.mock.calls.length;
+      await f.create().reconcile();
+      expect(f.validate).toHaveBeenCalledTimes(checks);
+      expect((await f.metadata.reconcileRuns([])).map((run) => run.agentId)).toEqual([
+        'lead',
+        'alice',
+        'ordinary',
+      ]);
+    }
+  );
 });

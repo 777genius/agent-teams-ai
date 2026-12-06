@@ -645,7 +645,10 @@ export async function requestWithLocalModelReadiness(
 
 /** One captured Create conversation; recovered partial results never continue native work. */
 export function captureCreatedTeamConversation(options: {
-  client: CapturedTeamRegistry;
+  client: Pick<
+    CapturedTeamRegistry,
+    'prepareCreation' | 'captureCreation' | 'lookupCreation' | 'submitCreation'
+  >;
   router: BackendOwnerRouter;
   owner: BackendOwnerRef;
   contextId: string;
@@ -722,7 +725,13 @@ export function captureCreatedTeamConversation(options: {
       } catch (error) {
         const retained = await options.client.lookupCreation(commandId, captured, options.guard);
         if (!retained) throw error;
-        return retain(commandId, retained);
+        const recovered = await retain(commandId, retained);
+        if (recovered.partialCreated === true)
+          await options.creationCapture?.(commandId, captured, {
+            ...structuredClone(recovered),
+            partialCreated: true,
+          });
+        return recovered;
       }
       await options.creationCapture?.(commandId, captured, structuredClone(result));
       await retain(commandId, result);

@@ -370,6 +370,21 @@ describe('native recipient lifecycle through the gateway owner', () => {
     }
   );
 
+  it('returns the committed saved status when replacing a previously saved receipt', async () => {
+    const f = await setup(false);
+    // A direct saved binding already owns this participant even when a later
+    // draft roster observation cannot find it yet.
+    const first = await f.coordinator.ensure(request);
+    expect(first.managedSaved).toBe(true);
+    const next = await f.coordinator.ensure(
+      { ...request, modelId: 'second-model' },
+      'editor-original'
+    );
+    const [stored] = await f.gateway.listGatewayBindings(request.teamName);
+    expect(next.managedSaved).toBe(true);
+    expect(stored).toEqual(next);
+  });
+
   it('allocates a new fingerprint on model replacement and retains old source ownership through deferred retirement', async () => {
     const f = await setup();
     const first = await f.coordinator.ensure(request);
