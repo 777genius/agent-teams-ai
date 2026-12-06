@@ -14,7 +14,10 @@ import {
   openSubscriptionCard,
 } from './gettok-native/browserFlow.mts';
 import { expectAllowanceRefusal, expectExhaustedPeriod } from './gettok-native/exhaustionProof.mts';
-import { observeNativeControlPlane } from './gettok-native/runtimeDiagnostic.mts';
+import {
+  observeNativeControlPlane,
+  observeNativeLifecycle,
+} from './gettok-native/runtimeDiagnostic.mts';
 import {
   assertNoSecretFields,
   assertQualifiedRequests,
@@ -52,7 +55,7 @@ async function run(): Promise<void> {
   const desktop = await createDesktopFixture(fixture);
   const team = `native-gettok-${Date.now().toString(36)}`;
   const day = new Date().toISOString().slice(0, 10);
-  let running = false;
+  let teamNeedsCleanup = false;
   let upstream: Awaited<ReturnType<typeof startMockUpstream>> | undefined;
   const completed: string[] = [];
   let stage = 'upstream-listener';
@@ -102,8 +105,10 @@ async function run(): Promise<void> {
     completed.push('gettok-first-lead-teammate-sync-and-same-runtime-detach');
 
     stage = 'saved-team-first-launch';
+    // An accepted partial launch can fail before launchOwnedTeam returns.
+    // Retain ordinary team cleanup for every attempt on this owned fixture.
+    teamNeedsCleanup = true;
     const executionTeam = await launchOwnedTeam(desktop, team, 'saved-draft');
-    running = true;
     stage = 'joined-scenario';
     await sendTurn(
       desktop,
@@ -200,7 +205,7 @@ async function run(): Promise<void> {
     completed.push('actual-read-tool-and-response-fidelity');
     await assertSourcePartitions(desktop, team, executionTeam, second, ordinaryMember);
     await invoke(desktop.page, 'teams', 'stop', team);
-    running = false;
+    teamNeedsCleanup = false;
     await detachPaidMemberThroughUi(desktop, fixture, team);
     const retained = await expectBucket(
       desktop,
@@ -236,12 +241,12 @@ async function run(): Promise<void> {
     );
     const ordinaryStart = Date.now();
     stage = 'restart-team-launch';
+    teamNeedsCleanup = true;
     assert.equal(
       await launchOwnedTeam(desktop, team, 'existing-team'),
       executionTeam,
       'Relaunch must reuse the same owned project execution context'
     );
-    running = true;
     stage = 'joined-scenario';
     await sendTurn(
       desktop,
@@ -289,7 +294,7 @@ async function run(): Promise<void> {
     const cancellationEventStart = upstream.events.length;
     const stopRequestedAt = new Date().toISOString();
     await invoke(desktop.page, 'teams', 'stop', team);
-    running = false;
+    teamNeedsCleanup = false;
     await held;
     const cancelled = await poll('actual runtime stop propagates upstream cancellation', async () =>
       upstream!.events
@@ -304,12 +309,12 @@ async function run(): Promise<void> {
     completed.push('actual-runtime-cancellation');
 
     stage = 'exhaustion-team-launch';
+    teamNeedsCleanup = true;
     assert.equal(
       await launchOwnedTeam(desktop, team, 'existing-team'),
       executionTeam,
       'Relaunch must reuse the same owned project execution context'
     );
-    running = true;
     stage = 'joined-scenario';
     await sendTurn(
       desktop,
@@ -328,7 +333,7 @@ async function run(): Promise<void> {
       () => upstream!.calls.length
     );
     await invoke(desktop.page, 'teams', 'stop', team);
-    running = false;
+    teamNeedsCleanup = false;
     assert.equal(upstream.calls.length, refusal.callsBefore);
     assert.equal(
       (await expectBucket(desktop, team, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
@@ -390,13 +395,17 @@ async function run(): Promise<void> {
         phase: 'observer_failed',
       })),
     });
+    await desktop.evidence('runtime-lifecycle-after-failure.json', {
+      phase: 'before-desktop-stop',
+      observation: await observeNativeLifecycle(desktop.dirs.data),
+    });
     console.error(
       `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
     );
     process.exitCode = 1;
   } finally {
     try {
-      if (running)
+      if (teamNeedsCleanup)
         await poll(
           'owned team cleanup',
           async () => {

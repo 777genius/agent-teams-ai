@@ -127,12 +127,19 @@ vi.mock('node:fs/promises', async importOriginal => {
   };
 });
 
+function fixtureOwner(root: string, profileId: string, hostEntrySha256 = 'b'.repeat(64)) {
+  return { ownerId: 'TEST-owner', revision: 'TEST-revision', storageRoot: root,
+    profileId, protocolVersion: 1, buildId: 'TEST-build',
+    nodeSha256: 'a'.repeat(64), hostEntrySha256 };
+}
+
 it('Main admits each finite process-backed provider without requiring a Claude member', () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-windows-selection-')));
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   const path = join(root, 'profile.json');
-  const selected = (members: unknown[] | undefined, management: unknown[] = []): SelectedHostProfile => {
+  const selected = (members: unknown[] | undefined, management: unknown[] = [], includeOwner = true): SelectedHostProfile => {
     const bytes = JSON.stringify({ processCustody: { kind: 'main-windows-v1' },
+      ...(includeOwner ? { owner: fixtureOwner(root, 'TEST-profile') } : {}),
       ...(members ? { runtime: { members, providerTemplates: [] } } : {}), management });
     writeFileSync(path, bytes);
     return { profileId: 'TEST-profile', nodeExecutable: process.execPath, nodeVersion: process.version,
@@ -158,6 +165,7 @@ it('Main admits each finite process-backed provider without requiring a Claude m
       { ...member('codex'), provider: { toString: () => 'codex' } }]) {
       expect(() => captureMainWindowsCustody(selected([unsupported]))).toThrow('Captured Main custody unavailable');
     }
+    expect(() => captureMainWindowsCustody(selected([member('codex')], [], false))).toThrow();
     const captured = selected([member('codex')]);
     writeFileSync(path, '{}');
     expect(() => captureMainWindowsCustody(captured)).toThrow('Invalid host profile');
@@ -183,7 +191,8 @@ for (const outcome of ['intact', 'changed-tail', 'replaced-during-read', 'read-e
     const broker = { path: selectedBroker, sha256: digest(brokerBytes), arch: process.arch as 'x64' | 'arm64',
       protocol: 1 as const, capability: 'service-scopes-v1' as const };
     const path = join(root, 'profile.json');
-    const bytes = JSON.stringify({ processCustody: { kind: 'main-windows-v1' }, runtime: { members: [{
+    const bytes = JSON.stringify({ processCustody: { kind: 'main-windows-v1' },
+      owner: fixtureOwner(root, 'TEST-stream'), runtime: { members: [{
       provider: 'codex', cwd: 'C:\\TEST\\workspace', environment: {},
       executable: { path: selectedProvider, sha256: executableSha256 }, windowsBroker: broker,
     }] } });
@@ -303,7 +312,8 @@ function environmentFixture() {
   });
   const capture = (members: RuntimeMemberProfile[], custom = false) => {
     const path = join(root, 'profile.json');
-    const bytes = JSON.stringify({ processCustody: { kind: 'main-windows-v1' }, runtime: { members } });
+    const bytes = JSON.stringify({ processCustody: { kind: 'main-windows-v1' },
+      owner: fixtureOwner(root, 'TEST-environment', hash(hostBytes)), runtime: { members } });
     writeFileSync(path, bytes);
     const entry = custom ? file('C:\\TEST\\unused-wrapper', 'wrapper.js', hostBytes) : hostEntry;
     const profile: SelectedHostProfile = { profileId: 'TEST-environment', nodeExecutable: process.execPath,
