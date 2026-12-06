@@ -57,6 +57,8 @@ Native history omissions never manufacture a zero. Prior model/day buckets remai
 
 The independent R10 harness review also found that a raw Playwright error could escape to the parent CI log. Joined failures now emit only a constant failure code and controlled phase markers. Outer setup/cleanup errors likewise emit a constant, with exit status 1. The actual harness subprocess test feeds malformed private synthetic input containing a password and callback code/state and confirms none appears in output. This failure-path test does not qualify the successful joined runtime chain.
 
+A later renderer review found that the model picker's operation lock also blocked Cancel while the initial sign-in request was pending. Cancel now reaches the existing main-owned cancellation handler directly. A mounted regression holds sign-in unresolved, invokes Cancel and verifies delivery before sign-in completes; the affected picker/freshness suites pass eight tests (`gettok-native-cancel-tests.txt`). The same head still needs the full canonical CI and joined runtime gates.
+
 ## Gate commands
 
 Use the repository's pinned Node and pnpm versions. A clean frozen installation is required before interpreting a full release gate.

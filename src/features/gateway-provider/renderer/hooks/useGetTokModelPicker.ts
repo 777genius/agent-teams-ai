@@ -118,10 +118,8 @@ export function useGetTokModelPicker(input: {
       run(async () => {
         await connection.signIn();
       }),
-    cancel: () =>
-      run(async () => {
-        await connection.cancel();
-      }),
+    // Cancellation must remain available while the initial sign-in call is pending.
+    cancel: connection.cancel,
     active: inspected ?? managed,
     managed,
     busy,

@@ -8,7 +8,11 @@ import { type GetTokPickerTarget, useGetTokModelPicker } from '../useGetTokModel
 
 import type { GatewayMemberBindingDto, GetTokModelOption } from '../../../contracts';
 
-const mocks = vi.hoisted(() => ({ ensureRecipient: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  ensureRecipient: vi.fn(),
+  signIn: vi.fn<() => Promise<void>>(),
+  cancel: vi.fn<() => Promise<void>>(),
+}));
 vi.mock('@renderer/api', () => ({ api: { gatewayProvider: { nativeGetTok: mocks } } }));
 vi.mock('../../adapters/gatewayProviderApi', () => ({
   unbindGatewayMember: vi.fn(async () => undefined),
@@ -17,8 +21,8 @@ vi.mock('../useGetTokConnection', () => ({
   useGetTokConnection: () => ({
     supported: true,
     snapshot: { phase: 'connected' },
-    signIn: async () => undefined,
-    cancel: async () => undefined,
+    signIn: mocks.signIn,
+    cancel: mocks.cancel,
   }),
 }));
 const receipt: GatewayMemberBindingDto = {
@@ -83,12 +87,35 @@ beforeEach(() => {
     },
   };
   mocks.ensureRecipient.mockResolvedValue(receipt);
+  mocks.signIn.mockResolvedValue(undefined);
+  mocks.cancel.mockResolvedValue(undefined);
 });
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
 });
 describe('GetTok source selection within the existing picker', () => {
+  it('cancels a pending sign-in without waiting for the picker operation lock', async () => {
+    let finishSignIn!: () => void;
+    mocks.signIn.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishSignIn = resolve;
+      })
+    );
+    await render();
+    let signIn!: Promise<void>;
+    await act(() => {
+      signIn = latest.signIn();
+    });
+    expect(latest.busy).toBe(true);
+    await act(() => latest.cancel());
+    expect(mocks.cancel).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finishSignIn();
+      await signIn;
+    });
+    expect(latest.busy).toBe(false);
+  });
   it('recovers the saved managed source when reopened without altering runtime identity', async () => {
     await render();
     expect(latest.active).toBe(true);
