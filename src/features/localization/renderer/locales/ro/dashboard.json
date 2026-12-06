@@ -290,6 +290,12 @@
     "viewDetails": "Vezi detalii"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Sursa utilizării",
+      "all": "Toate",
+      "other": "Altele",
+      "getTokHistory": "Istoricul GetTok se poate modifica după o decontare întârziată. Cota disponibilă a abonamentului este afișată pe cardul GetTok."
+    },
     "title": "Utilizare",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

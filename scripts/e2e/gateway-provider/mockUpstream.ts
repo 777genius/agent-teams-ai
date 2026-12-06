@@ -7,6 +7,7 @@ const MODELS = ['claude-sonnet-4-5', 'gpt-5-codex', 'gpt-5.1'];
 const BOOTSTRAP_MARKER = '<agent_teams_native_app_managed_bootstrap_check>';
 
 export interface MockUpstreamCall {
+  readonly requestId: string;
   readonly at: string;
   readonly path: string;
   readonly model: string;
@@ -27,7 +28,10 @@ export interface MockUpstream {
   readonly events: readonly {
     kind: 'tool_call' | 'tool_result' | 'hold_started' | 'cancelled';
     at: string;
+    requestId: string;
+    toolCallId?: string;
   }[];
+  readonly heldRequestIds: readonly string[];
   close(): Promise<void>;
 }
 
@@ -250,6 +254,8 @@ export async function startMockUpstream(
 ): Promise<MockUpstream> {
   const calls: MockUpstreamCall[] = [];
   const events: MockUpstream['events'][number][] = [];
+  const heldRequestIds = new Set<string>();
+  const issuedReadCalls = new Set<string>();
   const server = createServer((request, response) => {
     void (async () => {
       const path = new URL(request.url ?? '/', 'http://mock.invalid').pathname;
@@ -295,8 +301,10 @@ export async function startMockUpstream(
       const strictToken = /Output only this exact token: (STRICT_LAUNCH_[A-Za-z0-9_-]+)/.exec(
         prompt
       )?.[1];
+      const requestId = randomUUID();
       calls.push(
         Object.freeze({
+          requestId,
           at: new Date().toISOString(),
           path,
           model,
@@ -323,15 +331,17 @@ export async function startMockUpstream(
         path === '/v1/chat/completions' &&
         prompt.includes('NATIVE_GETTOK_HOLD')
       ) {
-        events.push({ kind: 'hold_started', at: new Date().toISOString() });
+        heldRequestIds.add(requestId);
+        events.push({ kind: 'hold_started', at: new Date().toISOString(), requestId });
         const timer = setTimeout(
           () => chat(response, model, 'NATIVE_HOLD_FINISHED', usage, body.stream === true),
           60_000
         );
         response.once('close', () => {
           clearTimeout(timer);
+          heldRequestIds.delete(requestId);
           if (!response.writableEnded)
-            events.push({ kind: 'cancelled', at: new Date().toISOString() });
+            events.push({ kind: 'cancelled', at: new Date().toISOString(), requestId });
         });
         return;
       }
@@ -342,13 +352,25 @@ export async function startMockUpstream(
       ) {
         const messages = Array.isArray(body.messages) ? body.messages.map(record) : [];
         const lastUser = messages.findLastIndex((item) => item.role === 'user');
-        const result = messages.slice(lastUser + 1).find((item) => item.role === 'tool');
-        if (result) {
+        const results = messages.slice(lastUser + 1).filter((item) => item.role === 'tool');
+        const result = results.find(
+          (item) => typeof item.tool_call_id === 'string' && issuedReadCalls.has(item.tool_call_id)
+        );
+        if (results.length) {
+          if (!result)
+            return json(response, 400, {
+              error: { message: 'Expected the issued fixture read tool call identity' },
+            });
           if (!contentText(result.content).includes('Disposable native GetTok Desktop fixture'))
             return json(response, 400, {
               error: { message: 'Expected the actual fixture read tool result' },
             });
-          events.push({ kind: 'tool_result', at: new Date().toISOString() });
+          events.push({
+            kind: 'tool_result',
+            at: new Date().toISOString(),
+            requestId,
+            toolCallId: result.tool_call_id as string,
+          });
           return chat(response, model, 'NATIVE_TOOL_RESULT_OK', usage, body.stream === true);
         }
         const functions = Array.isArray(body.tools)
@@ -361,7 +383,6 @@ export async function startMockUpstream(
           return json(response, 400, {
             error: { message: 'Actual OpenCode read tool is required' },
           });
-        events.push({ kind: 'tool_call', at: new Date().toISOString() });
         const toolCall = {
           id: `call_${randomUUID()}`,
           type: 'function',
@@ -370,6 +391,15 @@ export async function startMockUpstream(
             arguments: JSON.stringify({ filePath: options.nativeReadOnlyToolPath }),
           },
         };
+        // A matching heading from an unrelated tool cannot qualify the read.
+        // Retain the identity actually sent to the runtime for its continuation.
+        issuedReadCalls.add(toolCall.id);
+        events.push({
+          kind: 'tool_call',
+          at: new Date().toISOString(),
+          requestId,
+          toolCallId: toolCall.id,
+        });
         const shell = {
           id: `chatcmpl-${randomUUID()}`,
           created: Math.floor(Date.now() / 1000),
@@ -456,6 +486,9 @@ export async function startMockUpstream(
     },
     get events() {
       return Object.freeze(events.map((event) => Object.freeze({ ...event })));
+    },
+    get heldRequestIds() {
+      return Object.freeze([...heldRequestIds]);
     },
     async close() {
       server.closeAllConnections();

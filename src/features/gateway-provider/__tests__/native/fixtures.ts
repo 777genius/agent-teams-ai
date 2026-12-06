@@ -112,15 +112,19 @@ export async function fixture() {
     refresh: vi.fn(async (_refreshToken: string) => token()),
     connection: vi.fn(async () => token().connection),
     status: vi.fn(async (_accessToken: string) => status()),
-    models: vi.fn(async (_accessToken: string): Promise<NativeModels> => ({
-      contractVersion: 1,
-      observedAt: '2026-12-06T00:00:00Z',
-      models: [],
-    })),
-    revoke: vi.fn(async (_accessToken: string): Promise<NativeRevocation> => ({
-      revoked: true,
-      cleanupPending: false,
-    })),
+    models: vi.fn(
+      async (_accessToken: string): Promise<NativeModels> => ({
+        contractVersion: 1,
+        observedAt: '2026-12-06T00:00:00Z',
+        models: [],
+      })
+    ),
+    revoke: vi.fn(
+      async (_accessToken: string): Promise<NativeRevocation> => ({
+        revoked: true,
+        cleanupPending: false,
+      })
+    ),
     ensureRecipient: vi.fn<ReturnType<typeof createNativeClient>['ensureRecipient']>(),
     revokeRecipient: vi.fn<ReturnType<typeof createNativeClient>['revokeRecipient']>(),
     usage: vi.fn<ReturnType<typeof createNativeClient>['usage']>(),

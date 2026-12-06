@@ -57,7 +57,25 @@ export async function expectBucket(
     return event;
   });
 }
-export async function assertSourcePartitions(desktop: DesktopFixture, team: string): Promise<void> {
+export async function assertSourcePartitions(
+  desktop: DesktopFixture,
+  team: string,
+  nativeBucket: TokenUsageEventDto,
+  ordinaryMember: string
+): Promise<void> {
+  const ordinaryRun = await expectOrdinaryRun(desktop, team, ordinaryMember, 0);
+  const ledger = await readLedger(desktop);
+  const nativeRunIds = new Set(
+    Object.values(ledger.runs)
+      .filter(
+        (run) =>
+          run.teamName === team &&
+          run.gatewayUsageRef === nativeBucket.gatewayUsageRef &&
+          run.fundingSource === 'gettok'
+      )
+      .map((run) => run.appRunId)
+  );
+  assert(nativeBucket.gatewayUsageRef && nativeRunIds.size > 0);
   const snapshots: Record<string, TokenUsageAnalyticsSnapshotDto> = {};
   for (const sourceFilter of ['all', 'gettok', 'other'])
     snapshots[sourceFilter] = await invoke(desktop.page, 'tokenUsage', 'getSnapshot', {
@@ -80,6 +98,28 @@ export async function assertSourcePartitions(desktop: DesktopFixture, team: stri
     );
   assert(snapshots.gettok.summary.runCount > 0, 'Native funded runtime history exists');
   assert(snapshots.other.summary.runCount > 0, 'Ordinary runtime history exists independently');
+  // Additive totals alone also pass when the two source responses are swapped.
+  // Identify known launch records and the exact paid bucket in their own views.
+  for (const source of ['all', 'gettok'])
+    assert(snapshots[source].recentRuns.some((run) => nativeRunIds.has(run.appRunId)));
+  const participantCost = (source: string) =>
+    snapshots[source].byAgent
+      .filter((item) => item.teamName === team && item.agentName === nativeBucket.agentName)
+      .reduce((sum, item) => sum + item.summary.billableCostUsd, 0);
+  assert.equal(
+    participantCost('gettok'),
+    nativeBucket.cost.billableUsd,
+    'The known funded participant contributes its exact retained paid bucket'
+  );
+  assert(
+    Math.abs(participantCost('all') - participantCost('other') - nativeBucket.cost.billableUsd) <
+      1e-7,
+    'The retained native bucket contributes only to All and GetTok'
+  );
+  for (const source of ['all', 'other'])
+    assert(snapshots[source].recentRuns.some((run) => run.appRunId === ordinaryRun.appRunId));
+  assert(!snapshots.gettok.recentRuns.some((run) => run.appRunId === ordinaryRun.appRunId));
+  assert(!snapshots.other.recentRuns.some((run) => nativeRunIds.has(run.appRunId)));
   await desktop.evidence('usage-source-partitions.json', snapshots);
   const page = desktop.page;
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
@@ -88,7 +128,19 @@ export async function assertSourcePartitions(desktop: DesktopFixture, team: stri
   for (const name of ['All', 'GetTok', 'Other']) {
     const tab = filters.getByRole('tab', { name, exact: true });
     await tab.click();
-    assert.equal(await tab.getAttribute('aria-selected'), 'true');
+    const expected = snapshots[name.toLowerCase()].summary;
+    await poll(`rendered ${name} source metrics`, async () => {
+      if ((await tab.getAttribute('aria-selected')) !== 'true') return false;
+      const billed = await page
+        .locator('[data-metric="billing"] .usage-metric-value')
+        .textContent();
+      const runs = await page.locator('[data-metric="runs"] .usage-metric-value').textContent();
+      if (!billed || !runs || !/\d/.test(billed) || !/\d/.test(runs)) return false;
+      return (
+        Math.abs(Number(billed.replace(/[^\d.-]/g, '')) - expected.billableCostUsd) < 0.005 &&
+        Number(runs.replace(/[^\d.-]/g, '')) === expected.runCount
+      );
+    });
     await page.screenshot({
       path: path.join(desktop.dirs.evidence, `usage-filter-${name.toLowerCase()}.png`),
       fullPage: true,

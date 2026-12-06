@@ -171,7 +171,9 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
           );
         if (missingNativeHistory) degradedReason = 'history_incomplete';
         events.push(...buildDayEvents(attributedSource, day, usage, previousEvents, nowIso));
-        if (source.fundingSource === 'gettok' && day < startDay)
+        // Retain the existing durable repair cursor at an unresolved historical
+        // day; a later day's success cannot make that missing history healthy.
+        if (source.fundingSource === 'gettok' && day < startDay && !missingNativeHistory)
           getTokRepairDay = addUtcDays(day, 1);
         if (
           !missingNativeHistory &&

@@ -27,6 +27,9 @@ export function useDialogMemberModelScope(
       ...openCodeScope,
       gatewayBoundMemberNames: gatewayBindings.boundMemberNames,
       gatewayBindingsPending: gatewayBindings.pending,
+      getTokLeadModel: gatewayBindings.bindings?.find(
+        (binding) => binding.memberName === 'team-lead' && binding.managed?.kind === 'gettok'
+      )?.managed?.modelId,
     }),
     [openCodeScope, gatewayBindings]
   );

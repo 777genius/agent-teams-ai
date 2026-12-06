@@ -1,0 +1,202 @@
+import { EventEmitter } from 'node:events';
+
+import { createNativeClient } from '@get-tok/native-client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { GETTOK_CHANNELS } from '../../contracts';
+import { registerGatewayProviderIpc } from '../../main/adapters/input/registerGatewayProviderIpc';
+import { GetTokConnectionController } from '../../main/application/GetTokConnectionController';
+import { GetTokRecipientCoordinator } from '../../main/application/GetTokRecipientCoordinator';
+import { setupGetTokNativeRuntime } from '../../main/composition/setupGetTokNativeRuntime';
+import { getTokCredentialStore } from '../../main/infrastructure/getTokCredentialStore';
+import { getTokLoopbackCallback } from '../../main/infrastructure/getTokLoopbackCallback';
+
+import { deferred, fixture, status } from './fixtures';
+
+import type { GatewayProviderFeatureFacade } from '../../main/composition/createGatewayProviderFeature';
+import type { GatewayProviderRuntime } from '../../main/composition/setupGatewayProviderRuntime';
+import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
+import type { IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
+
+vi.mock('@get-tok/native-client', async (original) => ({
+  ...(await original<typeof import('@get-tok/native-client')>()),
+  createNativeClient: vi.fn(),
+}));
+vi.mock('../../main/infrastructure/getTokCredentialStore', () => ({
+  getTokCredentialStore: vi.fn(),
+}));
+vi.mock('../../main/infrastructure/getTokLoopbackCallback', () => ({
+  getTokLoopbackCallback: vi.fn(),
+}));
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
+
+async function setup(options: { restore?: Promise<void>; failRefresh?: boolean } = {}) {
+  const f = await fixture();
+  f.secrets.set('grant-1', f.token());
+  await f.store.mutate((local) => {
+    local.currentGrantId = 'grant-1';
+    local.connections['grant-1'] = { accountId: '1', revision: 1 };
+  });
+  vi.mocked(createNativeClient).mockReturnValue(f.client);
+  vi.mocked(getTokCredentialStore).mockReturnValue(f.credentials);
+  vi.mocked(getTokLoopbackCallback).mockImplementation(f.callback);
+  if (options.restore) {
+    const start = GetTokConnectionController.prototype.start;
+    vi.spyOn(GetTokConnectionController.prototype, 'start').mockImplementationOnce(async function (
+      this: GetTokConnectionController
+    ) {
+      await options.restore;
+      await start.call(this);
+    });
+  }
+  if (options.failRefresh)
+    vi.spyOn(GetTokConnectionController.prototype, 'refresh').mockRejectedValueOnce(
+      new Error('synthetic restore read failure')
+    );
+  const handlers = new Map<string, (event: IpcMainInvokeEvent, value?: unknown) => unknown>();
+  const ipcMain = {
+    handle: vi.fn(
+      (channel: string, handler: (event: IpcMainInvokeEvent, value?: unknown) => unknown) => {
+        handlers.set(channel, handler);
+      }
+    ),
+  } as unknown as IpcMain;
+  const sender = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false,
+  }) as unknown as WebContents;
+  const openExternal = vi.fn(async () => undefined);
+  const recoverDrafts = vi.fn(async () => undefined);
+  const feature = {
+    listGatewayBindings: vi.fn(async () => []),
+    listGatewayUsageSources: vi.fn(async () => []),
+    recoverGatewayDraftBindings: recoverDrafts,
+  } as unknown as GatewayProviderFeatureFacade;
+  const withDraftOwner = registerGatewayProviderIpc(ipcMain, feature);
+  const runtime = setupGetTokNativeRuntime({
+    ipcMain,
+    directory: f.directory,
+    secureVault: {} as ApiKeyService,
+    gateway: { feature, withDraftOwner } as GatewayProviderRuntime,
+    origin: 'https://gettok.example',
+    canRetireSource: async () => true,
+    openExternal,
+    publishSnapshot: f.publish,
+    onShutdown: () => undefined,
+  });
+  const invoke = (channel: string, value?: unknown) =>
+    handlers.get(channel)!({ sender } as IpcMainInvokeEvent, value);
+  if (!options.restore) await invoke(GETTOK_CHANNELS.snapshot);
+  cleanups.push(async () => {
+    runtime.stop();
+    for (const callback of f.callbacks) callback.reject(new Error('fixture shutdown'));
+    await invoke(GETTOK_CHANNELS.snapshot);
+    await f.close();
+  });
+  return { ...f, invoke, sender, openExternal, recoverDrafts, withDraftOwner };
+}
+
+describe('GetTok initiating renderer ownership', () => {
+  it('cancels the initiating document when it reloads while restore is pending', async () => {
+    const restored = deferred<void>();
+    const f = await setup({ restore: restored.promise });
+    const signIn = f.invoke(GETTOK_CHANNELS.signIn);
+    f.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    restored.resolve();
+    await signIn;
+    expect(f.client.begin).not.toHaveBeenCalled();
+    expect(f.openExternal).not.toHaveBeenCalled();
+    expect(f.sender.listenerCount('did-start-navigation')).toBe(0);
+    expect(await f.invoke(GETTOK_CHANNELS.snapshot)).toMatchObject({
+      phase: 'connected',
+      accountId: '1',
+    });
+  });
+
+  it('retains the initiating draft owner across restore and cleans it after document loss', async () => {
+    const restored = deferred<void>();
+    const f = await setup({ restore: restored.promise });
+    const ensure = vi
+      .spyOn(GetTokRecipientCoordinator.prototype, 'ensure')
+      .mockRejectedValueOnce(new Error('synthetic recipient outcome'));
+    const recipient = Promise.resolve(
+      f.invoke(GETTOK_CHANNELS.recipient, {
+        teamName: 'alpha',
+        memberName: 'alice',
+        modelId: 'native-only',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode',
+      })
+    );
+    void recipient.catch(() => undefined);
+    f.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    const successorOwner = await f.withDraftOwner(f.sender, async (owner) => owner);
+    restored.resolve();
+    await expect(recipient).rejects.toThrow('synthetic recipient outcome');
+    const initiatingOwner = ensure.mock.calls[0][1];
+    expect(initiatingOwner).not.toBe(successorOwner);
+    await vi.waitFor(() => expect(f.recoverDrafts).toHaveBeenCalledWith(initiatingOwner));
+    expect(f.recoverDrafts).not.toHaveBeenCalledWith(successorOwner);
+    f.sender.emit('destroyed');
+  });
+
+  it('publishes restore failure after the last connected snapshot in the same sequence', async () => {
+    const f = await setup({ failRefresh: true });
+    const published = f.publish.mock.calls.map(([snapshot]) => snapshot);
+    expect(published[0]).toMatchObject({ phase: 'connected' });
+    expect(published.at(-1)).toMatchObject({ phase: 'unavailable', stale: true });
+    expect(published.at(-1).sequence).toBeGreaterThan(published[0].sequence);
+    expect(await f.invoke(GETTOK_CHANNELS.snapshot)).toEqual(published.at(-1));
+  });
+
+  it('retains ownership across a status refresh during keychain preflight and cancels on reload', async () => {
+    const f = await setup();
+    const keychain = deferred<boolean>();
+    vi.mocked(f.credentials.available).mockReturnValueOnce(keychain.promise);
+    const signIn = f.invoke(GETTOK_CHANNELS.signIn);
+    await vi.waitFor(() => expect(f.credentials.available).toHaveBeenCalledTimes(1));
+    await f.invoke(GETTOK_CHANNELS.refresh);
+    expect(f.sender.listenerCount('did-start-navigation')).toBe(1);
+    keychain.resolve(true);
+    await signIn;
+    expect(f.openExternal).toHaveBeenCalledTimes(1);
+    expect(f.sender.listenerCount('did-start-navigation')).toBe(1);
+    f.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    expect(vi.mocked(getTokLoopbackCallback).mock.calls[0][0].signal.aborted).toBe(true);
+    f.callbacks[0].resolve('synthetic-late-approval');
+    await vi.waitFor(async () => {
+      expect(await f.invoke(GETTOK_CHANNELS.snapshot)).toMatchObject({
+        phase: 'connected',
+        accountId: '1',
+      });
+    });
+    expect(f.sender.listenerCount('did-start-navigation')).toBe(0);
+    expect(f.client.exchange).not.toHaveBeenCalled();
+    expect((await f.store.read()).currentGrantId).toBe('grant-1');
+  });
+
+  it('releases the renderer only when the approved account switch reaches its terminal state', async () => {
+    const f = await setup();
+    f.client.exchange.mockResolvedValueOnce(f.token('2', 'grant-2'));
+    f.client.status.mockResolvedValue(status('2', 'grant-2'));
+    await f.invoke(GETTOK_CHANNELS.signIn);
+    expect(f.sender.listenerCount('destroyed')).toBe(1);
+    f.callbacks[0].resolve('synthetic-approval');
+    await vi.waitFor(async () => {
+      expect(await f.invoke(GETTOK_CHANNELS.snapshot)).toMatchObject({
+        phase: 'connected',
+        accountId: '2',
+      });
+      expect(f.sender.listenerCount('destroyed')).toBe(0);
+    });
+    expect(f.sender.listenerCount('render-process-gone')).toBe(0);
+    expect(f.sender.listenerCount('did-start-navigation')).toBe(0);
+    expect((await f.store.read()).currentGrantId).toBe('grant-2');
+  });
+});

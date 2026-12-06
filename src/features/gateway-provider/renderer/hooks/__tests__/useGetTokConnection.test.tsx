@@ -3,11 +3,12 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { GetTokSubscriptionStatus } from '../../ui/GetTokSubscriptionStatus';
 import { useGetTokConnection } from '../useGetTokConnection';
 
 import type { GetTokSnapshot } from '../../../contracts';
 
-const mocks = vi.hoisted(() => ({ getSnapshot: vi.fn(), onChanged: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getSnapshot: vi.fn(), onChanged: vi.fn(), refresh: vi.fn() }));
 vi.mock('@renderer/api', () => ({ api: { gatewayProvider: { nativeGetTok: mocks } } }));
 
 let root: Root | undefined;
@@ -25,8 +26,18 @@ const healthy = (value = sequence): GetTokSnapshot => ({
   message: null,
 });
 function Harness() {
-  current = useGetTokConnection().snapshot;
-  return null;
+  const connection = useGetTokConnection();
+  current = connection.snapshot;
+  return (
+    <GetTokSubscriptionStatus
+      snapshot={current}
+      onSignIn={connection.signIn}
+      onCancel={connection.cancel}
+      onDisconnect={connection.disconnect}
+      onRefresh={connection.refresh}
+      onPortal={connection.openPortal}
+    />
+  );
 }
 async function mount() {
   root = createRoot(container);
@@ -56,6 +67,7 @@ beforeEach(() => {
   container = document.createElement('div');
   mocks.onChanged.mockReturnValue(() => undefined);
   mocks.getSnapshot.mockResolvedValue(healthy());
+  mocks.refresh.mockResolvedValue(undefined);
 });
 afterEach(async () => {
   await unmount();
@@ -63,6 +75,20 @@ afterEach(async () => {
 });
 
 describe('shared native GetTok renderer snapshot freshness', () => {
+  it('offers a manual snapshot retry after the first IPC read fails while still mounted', async () => {
+    mocks.getSnapshot.mockRejectedValueOnce(new Error('synthetic first IPC read failure'));
+    await mount();
+    expect(current).toMatchObject({ phase: 'unavailable', stale: true });
+    const refresh = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Refresh GetTok subscription"]'
+    );
+    expect(refresh).not.toBeNull();
+    await act(async () => refresh!.click());
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.getSnapshot).toHaveBeenCalledTimes(2);
+    expect(current).toEqual(healthy());
+  });
+
   it('marks retained positive-sequence data stale after a current remount read fails, then recovers on a healthy event', async () => {
     await mount();
     expect(current).toEqual(healthy());

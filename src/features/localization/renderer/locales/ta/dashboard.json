@@ -290,6 +290,12 @@
     "viewDetails": "விவரங்களைக் காண்"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "பயன்பாட்டு மூலம்",
+      "all": "அனைத்தும்",
+      "other": "மற்றவை",
+      "getTokHistory": "தாமதமான கணக்குத் தீர்வுக்குப் பிறகு GetTok வரலாறு மாறலாம். சந்தாவில் பயன்படுத்தக்கூடிய ஒதுக்கீடு GetTok அட்டையில் காட்டப்படும்."
+    },
     "title": "பயன்பாடு",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

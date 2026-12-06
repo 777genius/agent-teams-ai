@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { stopOwnedGroup } from '../task-folders/shutdown.ts';
+
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
 
@@ -72,9 +74,24 @@ export async function poll<T>(
 ): Promise<T> {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    const value = await read();
-    if (value) return value;
-    await delay(200);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      // An unresponsive renderer read must also exhaust the polling budget.
+      // Closing the owned browser during cleanup releases a timed-out CDP read.
+      const value = await Promise.race([
+        read(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`Timed out: ${label}`)),
+            Math.max(1, deadline - Date.now())
+          );
+        }),
+      ]);
+      if (value) return value;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    await delay(Math.min(200, Math.max(0, deadline - Date.now())));
   }
   throw new Error(`Timed out: ${label}`);
 }
@@ -157,6 +174,112 @@ export function nativeSnapshot(page: Page): Promise<GetTokSnapshot> {
     ).electronAPI.gatewayProvider!.nativeGetTok!.getSnapshot()
   );
 }
+/** Keep startup evidence finite and public even when child output contains private inputs. */
+export function nativeStartupDiagnostic(input: {
+  stage: string;
+  logs: string;
+  exitCode: number | null | undefined;
+  signal: string | null | undefined;
+  spawnErrorCode: unknown;
+}) {
+  const stages = [
+    'spawn',
+    'cdp-wait',
+    'cdp-connect',
+    'renderer-preload',
+    'secure-storage',
+    'ready',
+  ];
+  const stage = stages.includes(input.stage) ? input.stage : 'unknown';
+  const spawnCodes = ['ENOENT', 'EACCES', 'ENOEXEC', 'EAGAIN', 'ENOMEM'];
+  const spawnCode =
+    input.spawnErrorCode == null
+      ? null
+      : typeof input.spawnErrorCode === 'string' && spawnCodes.includes(input.spawnErrorCode)
+        ? input.spawnErrorCode
+        : 'OTHER';
+  const signals = [
+    'SIGTERM',
+    'SIGKILL',
+    'SIGABRT',
+    'SIGSEGV',
+    'SIGTRAP',
+    'SIGILL',
+    'SIGBUS',
+    'SIGHUP',
+    'SIGINT',
+  ];
+  const signal =
+    input.signal == null ? null : signals.includes(input.signal) ? input.signal : 'OTHER';
+  const exitCode =
+    typeof input.exitCode === 'number' &&
+    Number.isInteger(input.exitCode) &&
+    input.exitCode >= 0 &&
+    input.exitCode <= 255
+      ? input.exitCode
+      : null;
+  const markers = {
+    runtimeResolved: /Runtime version:/.test(input.logs),
+    terminalRuntimeDownload: /Downloading terminal-platform-runtime-/.test(input.logs),
+    terminalRuntimeReady: /(?:Using staged|Staged) terminal-platform runtime /.test(input.logs),
+    electronInstallAttempted: /Electron installation is incomplete, running installer:/.test(
+      input.logs
+    ),
+    electronInstallFailure:
+      /Electron installer failed with exit code|Electron binary is missing after install:|Electron version is missing or does not match/.test(
+        input.logs
+      ),
+    mainBuilt: /electron main process built successfully/.test(input.logs),
+    preloadBuilt: /electron preload scripts built successfully/.test(input.logs),
+    rendererServerReady: /dev server running for the electron renderer process at:/.test(
+      input.logs
+    ),
+    moduleResolutionFailure: /\b(?:MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND|ERR_REQUIRE_ESM)\b/.test(
+      input.logs
+    ),
+    addressInUse: /\bEADDRINUSE\b/.test(input.logs),
+    dependencyFailure: /ERR_PNPM_/.test(input.logs),
+    displayFailure:
+      /Missing X server|Unable to open X display|cannot open display|The platform failed to initialize/i.test(
+        input.logs
+      ),
+    sandboxFailure:
+      /No usable sandbox|Running as root without --no-sandbox|SUID sandbox helper binary|Failed to move to new namespace/i.test(
+        input.logs
+      ),
+    libraryFailure: /error while loading shared libraries/i.test(input.logs),
+    debugEndpointReported: /DevTools listening on ws:\/\/127\.0\.0\.1:\d+\//.test(input.logs),
+  };
+  // These are observed classes, not a claim that a wrapper's exit proves its cause.
+  const failures: [boolean, string][] = [
+    [Boolean(spawnCode), 'process-spawn'],
+    [markers.electronInstallFailure, 'electron-install'],
+    [markers.displayFailure, 'display'],
+    [markers.sandboxFailure, 'sandbox'],
+    [markers.libraryFailure, 'shared-library'],
+    [markers.moduleResolutionFailure, 'module-resolution'],
+    [markers.addressInUse, 'address-in-use'],
+    [markers.dependencyFailure, 'package-manager'],
+    [exitCode !== null || Boolean(signal), 'process-exit'],
+    [stage === 'cdp-wait', 'debug-endpoint'],
+    [stage === 'cdp-connect', 'debug-connection'],
+    [stage === 'renderer-preload', 'renderer-preload'],
+    [stage === 'secure-storage', 'secure-storage'],
+  ];
+  const failureClass =
+    stage === 'ready' ? 'none' : (failures.find(([present]) => present)?.[1] ?? 'unknown');
+  return {
+    schemaVersion: 1,
+    owner: 'scripts/e2e/gettok-native/support.mts:start',
+    stage,
+    failureClass,
+    exitCode,
+    signal,
+    spawnCode,
+    markers,
+  };
+}
+
 export async function createDesktopFixture(fixture: NativeFixture) {
   const root = await mkdtemp(
     path.join(process.env.GETTOK_NATIVE_E2E_TMP ?? os.tmpdir(), 'gettok-native-desktop-')
@@ -288,24 +411,25 @@ export async function createDesktopFixture(fixture: NativeFixture) {
   let logs = '';
   let launchNumber = 0;
   const stop = async () => {
-    await browser?.close().catch(() => undefined);
+    const ownedBrowser = browser;
     browser = undefined;
     page = undefined;
-    if (app?.pid && app.exitCode === null) {
-      try {
-        process.kill(-app.pid, 'SIGTERM');
-      } catch {
-        /* already stopped */
-      }
+    if (ownedBrowser) {
+      const closing = ownedBrowser.close();
+      // CDP disconnection is best effort; the existing process-group owner
+      // below still proves native termination before the profile can reopen.
+      await poll('owned browser disconnect', () => closing.then(() => true), 5000).catch(
+        () => undefined
+      );
     }
-    if (app && app.exitCode === null)
-      await Promise.race([new Promise<void>((r) => app!.once('exit', () => r())), delay(8000)]);
-    if (app?.pid && app.exitCode === null) {
-      try {
-        process.kill(-app.pid, 'SIGKILL');
-      } catch {
-        /* already stopped */
-      }
+    if (app?.pid) {
+      // A pnpm exit does not imply Electron exited. This existing helper waits
+      // for all live members after TERM/KILL, including a surviving descendant.
+      await stopOwnedGroup(app.pid);
+      await evidence(`desktop-stop-${launchNumber}.json`, {
+        processGroup: app.pid,
+        groupExited: true,
+      });
     }
     await writeFile(path.join(dirs.evidence, `desktop-${launchNumber}.log`), redact(logs), {
       mode: 0o600,
@@ -313,29 +437,34 @@ export async function createDesktopFixture(fixture: NativeFixture) {
     app = undefined;
   };
   const start = async () => {
+    assert(!app, 'The previous owned Desktop must terminate before reopening its profile');
     launchNumber++;
     logs = '';
     const pnpm = process.env.GETTOK_NATIVE_E2E_PNPM ?? 'pnpm';
-    app = spawn(pnpm, ['dev:mcp', ...(process.platform === 'linux' ? ['--noSandbox'] : [])], {
-      cwd: repo,
-      env,
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    for (const stream of [app.stdout, app.stderr])
-      stream?.on('data', (chunk: Buffer) => {
-        logs += chunk.toString();
-      });
-    app.on('error', (error) => {
-      logs += String(error);
-    });
+    let stage = 'spawn';
+    let spawnErrorCode: unknown;
     try {
+      app = spawn(pnpm, ['dev:mcp', ...(process.platform === 'linux' ? ['--noSandbox'] : [])], {
+        cwd: repo,
+        env,
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      for (const stream of [app.stdout, app.stderr])
+        stream?.on('data', (chunk: Buffer) => {
+          logs += chunk.toString();
+        });
+      app.on('error', (error: NodeJS.ErrnoException) => {
+        spawnErrorCode = error.code ?? 'OTHER';
+      });
+      stage = 'cdp-wait';
       const port = await poll(
         'owned Electron CDP endpoint',
         async () => {
+          assert(!spawnErrorCode, 'Owned Desktop process could not start');
           assert(
-            app?.exitCode === null,
-            `Desktop exited ${app?.exitCode}: ${redact(logs.slice(-3000))}`
+            app?.exitCode === null && app.signalCode === null,
+            'Owned Desktop process exited before its debug endpoint'
           );
           return (
             Number(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(logs)?.[1]) || false
@@ -343,7 +472,9 @@ export async function createDesktopFixture(fixture: NativeFixture) {
         },
         240_000
       );
+      stage = 'cdp-connect';
       browser = await playwright().chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+      stage = 'renderer-preload';
       page = await poll('actual renderer preload', async () => {
         for (const candidate of browser!.contexts().flatMap((context) => context.pages()))
           if (
@@ -356,6 +487,7 @@ export async function createDesktopFixture(fixture: NativeFixture) {
             return candidate;
         return false;
       });
+      stage = 'secure-storage';
       const storage = await invoke<{ encryptionMethod: string; backend: string }>(
         page,
         'apiKeys',
@@ -367,8 +499,19 @@ export async function createDesktopFixture(fixture: NativeFixture) {
           !['basic_text', 'unknown'].includes(storage.backend),
         'Real OS secure storage is required; no plaintext or local AES substitute qualifies'
       );
+      stage = 'ready';
       return page;
     } finally {
+      await evidence(
+        `desktop-start-${launchNumber}.json`,
+        nativeStartupDiagnostic({
+          stage,
+          logs,
+          exitCode: app?.exitCode,
+          signal: app?.signalCode,
+          spawnErrorCode,
+        })
+      );
       await writeFile(path.join(dirs.evidence, 'desktop.log'), redact(logs), { mode: 0o600 });
     }
   };

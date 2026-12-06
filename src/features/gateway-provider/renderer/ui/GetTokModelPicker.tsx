@@ -50,11 +50,15 @@ export function GetTokModelPane({
       />
       {connected ? (
         <>
-          {!picker.canChoose && (
+          {!picker.bindingsReady ? (
+            <p role="status" className="text-xs">
+              Participant funding must be checked before selecting a model. Refresh and retry.
+            </p>
+          ) : !picker.canChoose ? (
             <p role="status" className="text-xs">
               Name this team and participant before selecting a model.
             </p>
-          )}
+          ) : null}
           {disabledReason && (
             <p role="status" className="text-xs">
               {disabledReason}
@@ -68,7 +72,7 @@ export function GetTokModelPane({
           <div className="grid gap-2 sm:grid-cols-2">
             {snapshot.models.map((model) => (
               <button
-                key={`${model.groupId}:${model.id}`}
+                key={`${model.groupId}:${model.subscriptionId}:${model.id}`}
                 type="button"
                 data-testid="gettok-model-option"
                 data-model-id={model.id}

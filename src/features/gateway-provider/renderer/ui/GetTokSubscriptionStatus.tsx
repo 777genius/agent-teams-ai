@@ -90,7 +90,7 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
       data-testid="gettok-subscription-card"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0" aria-live="polite" aria-atomic="true">
           <h3 className="truncate text-sm font-semibold">{view.title}</h3>
           <p className="mt-1 text-sm text-text-secondary">{view.detail}</p>
           {snapshot.accountId && (
@@ -148,7 +148,7 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
               </Button>
             </>
           )}
-          {connected && (
+          {(connected || snapshot.phase === 'unavailable') && (
             <Button
               size="icon"
               variant="ghost"

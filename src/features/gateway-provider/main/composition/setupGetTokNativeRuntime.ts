@@ -69,10 +69,7 @@ export function setupGetTokNativeRuntime(options: {
     message: 'GetTok is not configured in this build.',
   };
   let releaseAuthOwner: (() => void) | undefined;
-  const publish = (snapshot: GetTokSnapshot) => {
-    if (snapshot.phase !== 'authorizing') releaseAuthOwner?.();
-    options.publishSnapshot(snapshot);
-  };
+  const publish = options.publishSnapshot;
   let controller: GetTokConnectionController | undefined;
   let recipients: GetTokRecipientCoordinator | undefined;
   let ready: Promise<void> = Promise.resolve();
@@ -88,6 +85,9 @@ export function setupGetTokNativeRuntime(options: {
         credentials: getTokCredentialStore(options.secureVault),
         openExternal: options.openExternal,
         publish,
+        // Status reads can complete while keychain preflight still owns sign-in.
+        // Only the controller's terminal attempt event may release that renderer.
+        onSignInSettled: () => releaseAuthOwner?.(),
         onRefresh: () => recipients?.retireUnused() ?? Promise.resolve(),
       });
       recipients = new GetTokRecipientCoordinator({
@@ -100,6 +100,7 @@ export function setupGetTokNativeRuntime(options: {
       });
       ready = controller.start().catch(() => {
         unavailable.message = 'Could not restore GetTok. Check secure storage and restart the app.';
+        unavailable.sequence = controller!.snapshot().sequence + 1;
         controller?.stop();
         controller = undefined;
         recipients = undefined;
@@ -118,17 +119,18 @@ export function setupGetTokNativeRuntime(options: {
     await ready;
     return controller?.snapshot() ?? unavailable;
   });
-  const ownAttempt = (sender: WebContents, connection: GetTokConnectionController) => {
-    if (releaseAuthOwner) return;
+  const ownAttempt = (sender: WebContents) => {
+    if (releaseAuthOwner) return releaseAuthOwner;
     const release = () => {
       sender.removeListener('destroyed', close);
       sender.removeListener('render-process-gone', close);
       sender.removeListener('did-start-navigation', navigate);
-      releaseAuthOwner = undefined;
+      if (releaseAuthOwner === release) releaseAuthOwner = undefined;
     };
     const close = () => {
       release();
-      connection.cancelSignIn();
+      // A renderer disappearing after the commit decision cannot rewind that commit.
+      void controller?.cancelSignIn().catch(() => undefined);
     };
     const navigate = (details: { isMainFrame: boolean; isSameDocument: boolean }) => {
       if (details.isMainFrame && !details.isSameDocument) close();
@@ -137,15 +139,19 @@ export function setupGetTokNativeRuntime(options: {
     sender.once('destroyed', close);
     sender.once('render-process-gone', close);
     sender.on('did-start-navigation', navigate);
+    return release;
   };
   options.ipcMain.handle(GETTOK_CHANNELS.signIn, async (event) => {
-    const connection = await requireController();
     if (event.sender.isDestroyed()) return;
-    ownAttempt(event.sender, connection);
+    // Capture the requesting document before restore yields to navigation or reload.
+    const owner = ownAttempt(event.sender);
     try {
+      const connection = await requireController();
+      if (releaseAuthOwner !== owner || event.sender.isDestroyed()) return;
       await connection.signIn();
-    } finally {
-      if (connection.snapshot().phase !== 'authorizing') releaseAuthOwner?.();
+    } catch (error) {
+      if (releaseAuthOwner === owner) owner();
+      throw error;
     }
   });
   options.ipcMain.handle(GETTOK_CHANNELS.cancel, async () =>
@@ -161,11 +167,14 @@ export function setupGetTokNativeRuntime(options: {
     (await requireController()).openPortal()
   );
   options.ipcMain.handle(GETTOK_CHANNELS.recipient, async (event, value: unknown) => {
-    await requireController();
+    if (event.sender.isDestroyed()) throw new Error('The GetTok participant document closed.');
     const request = recipientRequest(value);
-    return options.gateway.withDraftOwner(event.sender, (owner) =>
-      recipients!.ensure(request, owner)
-    );
+    // The existing draft owner retains this pending operation through restore and
+    // retires its receipt if this document closes before the operation finishes.
+    return options.gateway.withDraftOwner(event.sender, async (owner) => {
+      await requireController();
+      return recipients!.ensure(request, owner);
+    });
   });
   options.onShutdown(() => {
     releaseAuthOwner?.();

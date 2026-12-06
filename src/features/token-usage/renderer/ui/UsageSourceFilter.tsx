@@ -1,3 +1,4 @@
+import { useAppTranslation } from '@features/localization/renderer';
 import { Tabs, TabsList, TabsTrigger } from '@renderer/components/ui/tabs';
 
 import { validateTokenUsageSourceFilter } from '../../contracts';
@@ -11,20 +12,18 @@ export function UsageSourceFilter({
   value: TokenUsageSourceFilter;
   onChange(value: TokenUsageSourceFilter): void;
 }) {
+  const { t } = useAppTranslation('dashboard');
   return (
     <div className="flex flex-wrap items-center gap-3">
       <Tabs value={value} onValueChange={(next) => onChange(validateTokenUsageSourceFilter(next)!)}>
-        <TabsList aria-label="Usage source">
-          <TabsTrigger value="all">All</TabsTrigger>
+        <TabsList aria-label={t('tokenUsage.sourceFilter.label')}>
+          <TabsTrigger value="all">{t('tokenUsage.sourceFilter.all')}</TabsTrigger>
           <TabsTrigger value="gettok">GetTok</TabsTrigger>
-          <TabsTrigger value="other">Other</TabsTrigger>
+          <TabsTrigger value="other">{t('tokenUsage.sourceFilter.other')}</TabsTrigger>
         </TabsList>
       </Tabs>
       {value === 'gettok' && (
-        <p className="text-xs text-text-muted">
-          GetTok history can change after delayed settlement. Subscription allowance is shown in the
-          GetTok card.
-        </p>
+        <p className="text-xs text-text-muted">{t('tokenUsage.sourceFilter.getTokHistory')}</p>
       )}
     </div>
   );

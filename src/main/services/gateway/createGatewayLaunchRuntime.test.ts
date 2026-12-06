@@ -2,13 +2,18 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { toOpenCodeGatewayProviderId } from '@features/gateway-provider/main';
+import {
+  createGatewayProviderFeature,
+  toOpenCodeGatewayProviderId,
+} from '@features/gateway-provider/main';
+import { resolveOpenCodeGatewayLeadModel } from '@main/services/team/provisioning/TeamProvisioningMemberGatewayRuntime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createGatewayLaunchRuntime } from './createGatewayLaunchRuntime';
 import { GatewayRunMetadataStore } from './GatewayRunMetadataStore';
 
 import type { TeamLaunchRuntimeAdapter } from '@main/services/team/runtime';
+import type { ApiKeyEntry, ApiKeySaveRequest } from '@shared/types/extensions/apikey';
 
 let directory: string | undefined;
 afterEach(async () => {
@@ -48,6 +53,107 @@ async function setup() {
   const store = new GatewayRunMetadataStore(runsPath);
   return { source, feature, connector, runtime, input, store };
 }
+
+async function setupLead(managed: boolean) {
+  directory = await mkdtemp(path.join(os.tmpdir(), 'TEST-gateway-lead-resolution-'));
+  const values = new Map<string, string>();
+  const keys = {
+    save: async (input: ApiKeySaveRequest): Promise<ApiKeyEntry> => {
+      const id = `synthetic-key-${values.size + 1}`;
+      values.set(id, input.value);
+      return {
+        id,
+        name: input.name,
+        envVarName: input.envVarName,
+        maskedValue: '***',
+        scope: input.scope,
+        createdAt: new Date().toISOString(),
+      };
+    },
+    readValueById: vi.fn(async (id: string) => values.get(id) ?? null),
+  };
+  const feature = createGatewayProviderFeature({
+    storePath: path.join(directory, 'gateway.json'),
+    apiKeys: keys,
+    managedKeys: keys,
+    validateManagedBinding: async () => undefined,
+  });
+  const profile = await feature.saveGatewayProfile({
+    displayName: 'Synthetic lead',
+    baseUrl: 'https://gateway.test',
+  });
+  const request = {
+    teamName: 'sandbox',
+    memberName: 'team-lead',
+    profileId: profile.id,
+    apiKey: 'synthetic-lead-secret',
+  };
+  const binding = managed
+    ? await feature.bindManagedGetTokMember(request, {
+        kind: 'gettok',
+        accountId: '1',
+        grantId: 'synthetic-grant',
+        bindingId: 'synthetic-binding',
+        keyId: '1',
+        revision: 1,
+        runtimeId: 'opencode',
+        modelId: 'gpt-5',
+      })
+    : await feature.bindGatewayMember(request);
+  const connector = {
+    configureGatewayProvider: vi.fn(),
+    retireGatewayProvider: vi.fn(async () => ({ retired: true })),
+  };
+  const runtime = createGatewayLaunchRuntime({
+    feature,
+    connector,
+    runsPath: path.join(directory, 'runs.json'),
+  });
+  keys.readValueById.mockClear();
+  return { feature, runtime, connector, binding, keys, values };
+}
+
+describe('ordinary and managed OpenCode lead resolution', () => {
+  it('ignores an ordinary deleted key for plain lead preparation while preserving member and stale-route failures', async () => {
+    const { feature, runtime, connector, binding, keys, values } = await setupLead(false);
+    values.clear();
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        { teamName: 'sandbox', providerId: 'opencode', model: 'gpt-5' },
+        runtime.seams
+      )
+    ).resolves.toBeUndefined();
+    expect(keys.readValueById).not.toHaveBeenCalled();
+    await expect(
+      feature.resolveMemberConnection('sandbox', 'team-lead', 'gpt-5')
+    ).rejects.toMatchObject({ reason: 'credential_missing' });
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        {
+          teamName: 'sandbox',
+          providerId: 'opencode',
+          model: `${toOpenCodeGatewayProviderId(binding)}/gpt-5`,
+        },
+        runtime.seams
+      )
+    ).rejects.toThrow('no longer owns');
+    expect(keys.readValueById).toHaveBeenCalledOnce();
+    expect(connector.configureGatewayProvider).not.toHaveBeenCalled();
+  });
+
+  it('still rejects a missing managed lead credential before publishing any runtime artifact', async () => {
+    const { runtime, connector, keys, values } = await setupLead(true);
+    values.clear();
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        { teamName: 'sandbox', providerId: 'opencode', model: 'gpt-5' },
+        runtime.seams
+      )
+    ).rejects.toMatchObject({ reason: 'credential_missing' });
+    expect(keys.readValueById).toHaveBeenCalledOnce();
+    expect(connector.configureGatewayProvider).not.toHaveBeenCalled();
+  });
+});
 
 describe('OpenCode gateway launch attempts', () => {
   it('retires stopped artifacts without usage refresh while retaining unfinished launches', async () => {

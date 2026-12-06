@@ -67,7 +67,12 @@ export class JsonGetTokConnectionStore {
       const result = await change(state);
       const body = JSON.stringify(state);
       if (Buffer.byteLength(body) > 1024 * 1024) throw new Error('GetTok state exceeds its limit.');
-      await atomicWriteAsync(this.file, body, { mode: 0o600, directoryMode: 0o700 });
+      await atomicWriteAsync(this.file, body, {
+        mode: 0o600,
+        directoryMode: 0o700,
+        durability: 'strict',
+        syncDirectory: true,
+      });
       return result;
     });
     this.queue = work.catch(() => undefined);

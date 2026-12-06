@@ -1,0 +1,319 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import test from 'node:test';
+
+import { startMockUpstream } from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
+import { assertSharedStatus } from '../../scripts/e2e/gettok-native/browserFlow.mts';
+import { expectOutput } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
+import {
+  delay,
+  nativeStartupDiagnostic,
+  poll,
+  type DesktopFixture,
+} from '../../scripts/e2e/gettok-native/support.mts';
+import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
+
+await test('startup diagnostics preserve only finite public classes when every input contains private data', () => {
+  const secret = 'SYNTHETIC_PRIVATE_STARTUP_SENTINEL';
+  const callback = `http://127.0.0.1:48123/gettok/callback?code=${secret}&state=${secret}`;
+  const diagnostic = nativeStartupDiagnostic({
+    stage: 'cdp-wait',
+    logs: `ERR_PNPM_ELIFECYCLE\nMissing X server\nBearer ${secret}\n${callback}`.repeat(1024),
+    exitCode: 1,
+    signal: null,
+    spawnErrorCode: null,
+  });
+  assert.equal(diagnostic.failureClass, 'display');
+  assert.equal(diagnostic.stage, 'cdp-wait');
+  assert.equal(diagnostic.exitCode, 1);
+  const unknown = nativeStartupDiagnostic({
+    stage: secret,
+    logs: `${callback}\n${secret}`,
+    exitCode: Number.NaN,
+    signal: secret,
+    spawnErrorCode: { code: secret, message: callback },
+  });
+  assert.equal(unknown.stage, 'unknown');
+  assert.equal(unknown.exitCode, null);
+  assert.equal(unknown.signal, 'OTHER');
+  assert.equal(unknown.spawnCode, 'OTHER');
+  for (const result of [diagnostic, unknown]) {
+    assert.deepEqual(Object.keys(result).sort(), [
+      'exitCode',
+      'failureClass',
+      'markers',
+      'owner',
+      'schemaVersion',
+      'signal',
+      'spawnCode',
+      'stage',
+    ]);
+    assert(Object.values(result.markers).every((value) => typeof value === 'boolean'));
+    const serialized = JSON.stringify(result);
+    assert(serialized.length < 4096);
+    assert(!serialized.includes(secret));
+    assert(!serialized.includes(callback));
+    assert(!serialized.includes('http://'));
+    assert(!serialized.includes('Bearer'));
+  }
+});
+
+await test('strict runtime evidence waits for exact assistant output, excluding quoted errors and thinking', async () => {
+  const token = 'STRICT_LAUNCH_NATIVE_LEAD';
+  let reads = 0;
+  let observedAt = 0;
+  const desktop = {
+    page: {
+      evaluate: async () => {
+        reads += 1;
+        if (reads === 1) return [{ lastOutputPreview: `Error quoting ${token}` }];
+        if (reads === 2) return [{ recentPreviews: [{ kind: 'thinking', text: token }] }];
+        return [{ recentPreviews: [{ kind: 'output', text: `  ${token}\n` }] }];
+      },
+    },
+    evidence: async () => {
+      observedAt = reads;
+    },
+  } as unknown as DesktopFixture;
+  await expectOutput(desktop, 'synthetic-team', 'team-lead', token);
+  assert.equal(observedAt, 3);
+});
+
+for (const scenario of ['numeric-boundary', 'publication-between-reads'] as const) {
+  await test(`shared status waits for one complete paid-period value: ${scenario}`, async () => {
+    let reads = 0;
+    const remaining = () => (scenario === 'publication-between-reads' && reads > 1 ? '2' : '3');
+    const displayed = () =>
+      scenario === 'publication-between-reads' ? '2' : reads === 1 ? '13' : '3';
+    const periodLine = () => `Paid period: ${displayed()} / 10 USD · until fixture-date`;
+    const detail = () => `${displayed()} USD remaining · paid until fixture-date`;
+    const paragraph = { first: () => paragraph, textContent: async () => detail() };
+    const card = {
+      count: async () => 1,
+      first: () => card,
+      locator: () => paragraph,
+      textContent: async () => `Fixture plan ${detail()}`,
+    };
+    const indicator = {
+      count: async () => 1,
+      getAttribute: async () => `GetTok subscription: Fixture plan\n${periodLine()}`,
+      focus: async () => undefined,
+    };
+    const desktop = {
+      dirs: { evidence: '/synthetic-evidence' },
+      page: {
+        locator: (selector: string) => (selector.includes('indicator') ? indicator : card),
+        evaluate: async () => {
+          reads += 1;
+          return {
+            status: {
+              windows: [
+                {
+                  kind: 'paid_period',
+                  unlimited: false,
+                  remaining: remaining(),
+                  limit: '10',
+                  unit: 'USD',
+                },
+              ],
+            },
+          };
+        },
+        getByRole: () => ({
+          waitFor: async () => undefined,
+          textContent: async () => periodLine(),
+        }),
+        screenshot: async () => Buffer.alloc(0),
+        keyboard: { press: async () => undefined },
+      },
+    } as unknown as DesktopFixture;
+    await assertSharedStatus(desktop);
+    assert.equal(reads, 2);
+  });
+}
+
+await test(
+  'native evidence polling bounds an unresponsive in-flight read',
+  { timeout: 2000 },
+  async () => {
+    let rejectRead: (error: Error) => void = () => undefined;
+    const pending = new Promise<never>((_, reject) => {
+      rejectRead = reject;
+    });
+    const started = Date.now();
+    try {
+      await assert.rejects(
+        poll('unresponsive synthetic read', () => pending, 25),
+        /Timed out/
+      );
+      assert(Date.now() - started < 1000);
+    } finally {
+      rejectRead(new Error('Late synthetic read rejection'));
+    }
+    await delay(0);
+  }
+);
+
+await test('native read evidence requires the issued tool call identity', async () => {
+  const upstream = await startMockUpstream({
+    host: '127.0.0.1',
+    nativeReadOnlyToolPath: '/synthetic/README.md',
+  });
+  try {
+    const user = { role: 'user', content: 'NATIVE_GETTOK_TOOL_READ' };
+    const request = async (messages: unknown[]) =>
+      fetch(upstream.baseUrl + '/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer synthetic-owned-test',
+        },
+        body: JSON.stringify({
+          model: 'gpt-5.1',
+          messages,
+          tools: [{ type: 'function', function: { name: 'read', parameters: { type: 'object' } } }],
+        }),
+      });
+    const issued = await request([user]);
+    assert.equal(issued.status, 200);
+    const first = (await issued.json()) as {
+      choices: { message: { tool_calls: { id: string }[] } }[];
+    };
+    const assistant = first.choices[0].message;
+    const toolCallId = assistant.tool_calls[0].id;
+    const content = '# Disposable native GetTok Desktop fixture';
+    const unrelated = await request([
+      user,
+      assistant,
+      { role: 'tool', tool_call_id: 'call_unissued', content },
+    ]);
+    assert.equal(unrelated.status, 400);
+    await unrelated.arrayBuffer();
+    assert(!upstream.events.some((event) => event.kind === 'tool_result'));
+    const matched = await request([
+      user,
+      assistant,
+      { role: 'tool', tool_call_id: toolCallId, content },
+    ]);
+    assert.equal(matched.status, 200);
+    assert.match(await matched.text(), /NATIVE_TOOL_RESULT_OK/);
+    assert(
+      upstream.events.some(
+        (event) => event.kind === 'tool_result' && event.toolCallId === toolCallId
+      )
+    );
+  } finally {
+    await upstream.close();
+  }
+});
+
+await test('native cancellation evidence distinguishes a new held request from an older cancellation', async () => {
+  const upstream = await startMockUpstream({
+    host: '127.0.0.1',
+    nativeReadOnlyToolPath: '/synthetic/README.md',
+  });
+  const first = new AbortController();
+  const second = new AbortController();
+  const pending: Promise<unknown>[] = [];
+  const begin = (controller: AbortController) => {
+    const response = fetch(upstream.baseUrl + '/v1/chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'gpt-5.1',
+        messages: [{ role: 'user', content: 'NATIVE_GETTOK_HOLD' }],
+      }),
+    }).catch(() => undefined);
+    pending.push(response);
+    return response;
+  };
+  try {
+    const firstResponse = begin(first);
+    const firstHold = await poll(
+      'first owned hold',
+      async () => upstream.events.find((event) => event.kind === 'hold_started'),
+      2000
+    );
+    assert(upstream.heldRequestIds.includes(firstHold.requestId));
+    first.abort();
+    await firstResponse;
+    await poll(
+      'first owned cancellation',
+      async () =>
+        upstream.events.find(
+          (event) => event.kind === 'cancelled' && event.requestId === firstHold.requestId
+        ),
+      2000
+    );
+
+    const secondResponse = begin(second);
+    const secondHold = await poll(
+      'second owned hold',
+      async () =>
+        upstream.events.find(
+          (event) => event.kind === 'hold_started' && event.requestId !== firstHold.requestId
+        ),
+      2000
+    );
+    assert(upstream.events.some((event) => event.kind === 'cancelled'));
+    assert(upstream.heldRequestIds.includes(secondHold.requestId));
+    assert(
+      !upstream.events.some(
+        (event) => event.kind === 'cancelled' && event.requestId === secondHold.requestId
+      )
+    );
+    const beforeStop = upstream.events.length;
+    second.abort();
+    await secondResponse;
+    await poll(
+      'second owned cancellation after stop',
+      async () =>
+        upstream.events
+          .slice(beforeStop)
+          .find((event) => event.kind === 'cancelled' && event.requestId === secondHold.requestId),
+      2000
+    );
+    assert(!upstream.heldRequestIds.includes(secondHold.requestId));
+  } finally {
+    first.abort();
+    second.abort();
+    await upstream.close();
+    await Promise.allSettled(pending);
+  }
+});
+
+await test(
+  'existing owned-group cleanup waits for a surviving descendant after its wrapper exits',
+  {
+    timeout: 20_000,
+    skip: process.platform === 'win32',
+  },
+  async () => {
+    const childSource =
+      "process.on('SIGTERM', () => {}); console.log('READY'); setInterval(() => {}, 1000);";
+    const wrapperSource = `
+    const { spawn } = require('node:child_process');
+    const child = spawn(process.execPath, ['-e', ${JSON.stringify(childSource)}], { stdio: ['ignore', 'pipe', 'ignore'] });
+    child.stdout.once('data', () => { process.stdout.write('READY'); process.exit(0); });
+  `;
+    const wrapper = spawn(process.execPath, ['-e', wrapperSource], {
+      detached: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const group = wrapper.pid;
+    assert(group);
+    let ready = false;
+    wrapper.stdout.on('data', () => {
+      ready = true;
+    });
+    try {
+      await poll('owned wrapper has exited', async () => ready && wrapper.exitCode === 0, 2000);
+      assert((await groupProcesses(group)).some((item) => item.pid !== group));
+      await stopOwnedGroup(group);
+      assert.equal((await groupProcesses(group)).length, 0);
+    } finally {
+      await stopOwnedGroup(group);
+    }
+  }
+);

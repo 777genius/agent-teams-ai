@@ -13,7 +13,10 @@ import type {
 } from '../../contracts/index';
 import type { GatewayModelUsage, GatewayUsageSourceInfo } from '../../core/application/usage';
 import type { GatewayProviderServiceDeps } from '../application/GatewayProviderService';
-import type { ResolvedMemberGatewayConnection } from '../application/GatewayProviderService';
+import type {
+  ResolvedMemberGatewayConnection,
+  ResolveMemberGatewayConnectionOptions,
+} from '../application/GatewayProviderService';
 import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 
 export interface GatewayProviderFeatureFacade {
@@ -38,7 +41,8 @@ export interface GatewayProviderFeatureFacade {
   resolveMemberConnection(
     teamName: string,
     memberName: string,
-    model?: string
+    model?: string,
+    options?: ResolveMemberGatewayConnectionOptions
   ): Promise<ResolvedMemberGatewayConnection | null>;
   markRuntimeArtifactActive(gatewayUsageRef: string): Promise<void>;
   markRuntimeArtifactRetired(gatewayUsageRef: string): Promise<void>;
@@ -77,8 +81,7 @@ export function createGatewayProviderFeature(deps: {
     unbindGatewayMember: (request) => service.unbindMember(request),
     recoverGatewayDraftBindings: (owner) => service.recoverDraftBindings(owner),
     retireTeamGatewayBindings: (teamName) => service.unbindTeam(teamName),
-    resolveMemberConnection: (teamName, memberName, model) =>
-      service.resolveMemberConnection(teamName, memberName, model),
+    resolveMemberConnection: (...args) => service.resolveMemberConnection(...args),
     markRuntimeArtifactActive: (ref) => service.markRuntimeArtifactActive(ref),
     markRuntimeArtifactRetired: (ref) => service.markRuntimeArtifactRetired(ref),
     listGatewayUsageSources: () => service.listUsageSources(),

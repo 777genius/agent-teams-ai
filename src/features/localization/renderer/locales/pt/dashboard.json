@@ -290,6 +290,12 @@
     "viewDetails": "Ver detalhes"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Origem do uso",
+      "all": "Todos",
+      "other": "Outros",
+      "getTokHistory": "O histórico do GetTok pode mudar após uma liquidação tardia. A cota disponível da assinatura é exibida no cartão GetTok."
+    },
     "title": "Uso",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

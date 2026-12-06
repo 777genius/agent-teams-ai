@@ -878,6 +878,7 @@ export interface TeamModelSelectorProps {
   initiallyInspectGetTok?: boolean;
   providerId: TeamProviderId;
   onProviderChange: (providerId: TeamProviderId) => void;
+  onRuntimeSelectionChange?: (providerId: TeamProviderId, model: string) => void;
   value: string;
   onValueChange: (value: string) => void;
   /** Automatic catalog changes never count as manual user edits. */
@@ -906,8 +907,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   initiallyInspectGetTok,
   providerId,
   onProviderChange,
+  onRuntimeSelectionChange,
   value,
-  onValueChange,
+  onValueChange: onOrdinaryValueChange,
   onNormalizedValueChange,
   preserveSelectedModel: preserveOrdinaryModel = false,
   limitContext = false,
@@ -929,10 +931,14 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   const getTok = useGetTokModelPicker({
     target: getTokRecipient,
     initiallyInspectGetTok,
-    onProviderChange,
-    onModelChange: onValueChange,
+    onSelectionChange: onRuntimeSelectionChange,
+    isRuntimeSelectable: () => multimodelEnabled && isProviderSelectable('opencode'),
   });
-  const preserveSelectedModel = preserveOrdinaryModel || getTok.managed || getTok.active;
+  const preserveSelectedModel =
+    preserveOrdinaryModel || getTok.managed || getTok.active || !getTok.bindingsReady;
+  const onValueChange = (nextModel: string): void => {
+    void getTok.navigate('ordinary', () => onOrdinaryValueChange(nextModel));
+  };
   const creationPageActive = useContext(CreateTeamPageActivityContext);
   const multimodelEnabled = useStore((s) => s.appConfig?.general?.multimodelEnabled ?? true);
   const selectedProviderId =
@@ -3196,7 +3202,11 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
             {getTok.active ? (
               <GetTokModelPane
                 picker={getTok}
-                disabledReason={providerDisabledReasonById?.opencode}
+                disabledReason={
+                  !multimodelEnabled
+                    ? t('modelSelector.multimodelRequired')
+                    : getProviderDisabledReason('opencode')
+                }
               />
             ) : (
               <div className="flex min-h-0 min-w-0 flex-col bg-[var(--color-surface-sidebar)]">
@@ -3237,8 +3247,11 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                           retryOpenCodeRuntimeStatus();
                           return;
                         }
-                        setInspectedProviderId(null);
-                        onProviderChange('opencode');
+                        if (!isProviderSelectable('opencode')) return;
+                        void getTok.navigate('opencode', () => {
+                          setInspectedProviderId(null);
+                          onProviderChange('opencode');
+                        });
                       }}
                     />
                   ) : null}

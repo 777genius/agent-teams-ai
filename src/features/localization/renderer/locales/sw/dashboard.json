@@ -290,6 +290,12 @@
     "viewDetails": "Tazama maelezo"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Chanzo cha matumizi",
+      "all": "Vyote",
+      "other": "Vingine",
+      "getTokHistory": "Historia ya GetTok inaweza kubadilika baada ya malipo kuhesabiwa kwa kuchelewa. Kiwango kinachopatikana cha usajili kinaonyeshwa kwenye kadi ya GetTok."
+    },
     "title": "Matumizi",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

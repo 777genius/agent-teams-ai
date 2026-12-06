@@ -102,9 +102,9 @@ export async function expectOutput(
     );
     return logs.some(
       (log) =>
-        log.lastOutputPreview?.includes(token) ||
+        log.lastOutputPreview?.trim() === token ||
         log.recentPreviews?.some(
-          (preview) => preview.kind === 'output' && preview.text.includes(token)
+          (preview) => preview.kind === 'output' && preview.text.trim() === token
         )
     );
   });

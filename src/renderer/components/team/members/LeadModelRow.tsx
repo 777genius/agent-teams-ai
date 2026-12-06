@@ -57,6 +57,7 @@ interface LeadModelRowProps {
   effort?: EffortLevel;
   limitContext: boolean;
   onProviderChange: (providerId: TeamProviderId) => void;
+  onRuntimeSelectionChange?: (providerId: TeamProviderId, model: string) => void;
   onModelChange: (model: string) => void;
   onEffortChange: (effort: string) => void;
   onEffortAutoReset?: () => void;
@@ -88,6 +89,7 @@ export const LeadModelRow = ({
   effort,
   limitContext,
   onProviderChange,
+  onRuntimeSelectionChange,
   onModelChange,
   onEffortChange,
   onEffortAutoReset,
@@ -316,6 +318,7 @@ export const LeadModelRow = ({
             }
             providerId={providerId}
             onProviderChange={onProviderChange}
+            onRuntimeSelectionChange={onRuntimeSelectionChange}
             value={model}
             limitContext={limitContext}
             onValueChange={onModelChange}

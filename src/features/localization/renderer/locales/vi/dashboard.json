@@ -290,6 +290,12 @@
     "viewDetails": "Xem chi tiết"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Nguồn sử dụng",
+      "all": "Tất cả",
+      "other": "Khác",
+      "getTokHistory": "Lịch sử GetTok có thể thay đổi sau khi quyết toán chậm. Hạn mức đăng ký còn lại được hiển thị trong thẻ GetTok."
+    },
     "title": "Mức dùng",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

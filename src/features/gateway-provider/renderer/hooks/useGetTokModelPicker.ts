@@ -19,8 +19,8 @@ export interface GetTokPickerTarget {
 export function useGetTokModelPicker(input: {
   target?: GetTokPickerTarget;
   initiallyInspectGetTok?: boolean;
-  onProviderChange(value: TeamProviderId): void;
-  onModelChange(value: string): void;
+  onSelectionChange?(providerId: TeamProviderId, model: string): void;
+  isRuntimeSelectable?(): boolean;
 }) {
   const connection = useGetTokConnection();
   const target = input.target;
@@ -28,6 +28,9 @@ export function useGetTokModelPicker(input: {
     (item) => item.memberName === target.memberName.trim()
   );
   const managed = binding?.managed?.kind === 'gettok';
+  const bindingsReady =
+    !target ||
+    (!target.bindings.pending && !target.bindings.error && target.bindings.bindings !== undefined);
   const [inspected, setInspected] = useState<boolean | null>(
     input.initiallyInspectGetTok ? true : null
   );
@@ -38,6 +41,8 @@ export function useGetTokModelPicker(input: {
   const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
   const contextRef = useRef(context);
   contextRef.current = context;
+  const inputRef = useRef(input);
+  inputRef.current = input;
   useEffect(() => {
     setInspected(input.initiallyInspectGetTok ? true : null);
     setError(null);
@@ -57,7 +62,7 @@ export function useGetTokModelPicker(input: {
     try {
       await action();
     } catch {
-      if (mounted.current)
+      if (mounted.current && contextRef.current === context)
         setError('GetTok could not update this participant. Retry to recover the same operation.');
     } finally {
       target?.bindings.onBindingPendingChange?.(false);
@@ -69,6 +74,12 @@ export function useGetTokModelPicker(input: {
     if (operation.current) return;
     if (next === 'gettok') {
       setInspected(true);
+      return;
+    }
+    if (commitOrdinary && !bindingsReady) {
+      setError(
+        'GetTok funding must be checked before changing this participant. Refresh and retry.'
+      );
       return;
     }
     if (!managed || !commitOrdinary) {
@@ -90,8 +101,13 @@ export function useGetTokModelPicker(input: {
       selectOrdinary();
     });
   };
-  const choose = (model: GetTokModelOption) =>
-    run(async () => {
+  const choose = async (model: GetTokModelOption) => {
+    if (!bindingsReady || input.isRuntimeSelectable?.() === false) {
+      setError('GetTok selection is unavailable until this participant and OpenCode are ready.');
+      return;
+    }
+    if (!input.onSelectionChange) return;
+    await run(async () => {
       const native = api.gatewayProvider?.nativeGetTok;
       if (!native || !target?.bindings.teamName || !target.memberName.trim() || !model.available)
         return;
@@ -104,16 +120,48 @@ export function useGetTokModelPicker(input: {
           subscriptionId: model.subscriptionId,
           runtimeId: 'opencode',
         });
-      if (target.bindings.runBinding) await target.bindings.runBinding(ensure);
-      else await ensure();
-      await target.bindings.refresh();
-      if (!mounted.current || contextRef.current !== context) return;
-      input.onProviderChange('opencode');
-      input.onModelChange(model.id);
+      const ensured = target.bindings.runBinding
+        ? await target.bindings.runBinding(ensure)
+        : await ensure();
+      let eligibilityLost = false;
+      try {
+        await target.bindings.refresh();
+      } finally {
+        const current = inputRef.current;
+        if (
+          mounted.current &&
+          contextRef.current === context &&
+          (current.isRuntimeSelectable?.() === false || !current.onSelectionChange)
+        ) {
+          eligibilityLost = true;
+          await unbindGatewayMember({
+            teamName: ensured.teamName,
+            memberName: ensured.memberName,
+            expectedBinding: {
+              gatewayUsageRef: ensured.gatewayUsageRef,
+              boundAt: ensured.boundAt,
+            },
+          });
+          await current.target?.bindings.refresh();
+          if (mounted.current && contextRef.current === context) {
+            setInspected(true);
+            setError(
+              'OpenCode is no longer available for this participant. GetTok selection was canceled.'
+            );
+          }
+        }
+      }
+      if (eligibilityLost || !mounted.current || contextRef.current !== context) return;
+      inputRef.current.onSelectionChange?.('opencode', model.id);
       setInspected(true);
     });
+  };
   return {
     ...connection,
+    refresh: () =>
+      run(async () => {
+        await Promise.all([connection.refresh(), target?.bindings.refresh()]);
+      }),
     signIn: () =>
       run(async () => {
         await connection.signIn();
@@ -126,7 +174,13 @@ export function useGetTokModelPicker(input: {
     error,
     navigate,
     choose,
-    canChoose: Boolean(target?.bindings.teamName && target.memberName.trim()),
+    canChoose: Boolean(
+      bindingsReady &&
+      input.onSelectionChange &&
+      target?.bindings.teamName &&
+      target.memberName.trim()
+    ),
+    bindingsReady,
   };
 }
 export type GetTokModelPicker = ReturnType<typeof useGetTokModelPicker>;

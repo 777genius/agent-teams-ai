@@ -290,6 +290,12 @@
     "viewDetails": "Tingnan ang mga detalye"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Pinagmulan ng paggamit",
+      "all": "Lahat",
+      "other": "Iba pa",
+      "getTokHistory": "Maaaring magbago ang kasaysayan ng GetTok matapos ang naantalang pagsasara ng singil. Makikita sa GetTok card ang natitirang quota ng subscription."
+    },
     "title": "Paggamit",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

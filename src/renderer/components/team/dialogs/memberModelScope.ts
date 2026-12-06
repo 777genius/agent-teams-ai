@@ -30,6 +30,7 @@ type OpenCodeProviderScopedStatusBySourceId = ReadonlyMap<
 interface OpenCodeLocalModelScope {
   gatewayBoundMemberNames?: ReadonlySet<string>;
   gatewayBindingsPending?: boolean;
+  getTokLeadModel?: string;
   openCodeLocalProviderIds?: ReadonlySet<string>;
   openCodeLocalProviderLookupAuthoritative?: boolean;
 }
@@ -145,7 +146,17 @@ export function getDialogTeamModelValidationError(
     return error && !isKnownOpenCodeLocalModel(providerId, model, input) ? error : null;
   };
 
-  if (!input.runtimeProviderLoadingById.get(input.selectedProviderId)) {
+  if (input.getTokLeadModel && !input.gatewayBindingsPending) {
+    if (
+      input.selectedProviderId !== 'opencode' ||
+      input.selectedModel?.trim() !== input.getTokLeadModel
+    ) {
+      return 'Select the GetTok model bound to this lead before launching.';
+    }
+  } else if (
+    !input.gatewayBindingsPending &&
+    !input.runtimeProviderLoadingById.get(input.selectedProviderId)
+  ) {
     const leadError = getSelectionError(input.selectedProviderId, input.selectedModel);
     if (leadError) {
       return leadError;

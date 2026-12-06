@@ -22,7 +22,10 @@ export {
   CODEX_GATEWAY_API_KEY_ENV_VAR,
   toOpenCodeGatewayProviderId,
 } from './adapters/output/GatewayRuntimeMappings';
-export type { ResolvedMemberGatewayConnection } from './application/GatewayProviderService';
+export type {
+  ResolvedMemberGatewayConnection,
+  ResolveMemberGatewayConnectionOptions,
+} from './application/GatewayProviderService';
 export type { GatewayProviderFeatureFacade } from './composition/createGatewayProviderFeature';
 export { createGatewayProviderFeature } from './composition/createGatewayProviderFeature';
 export type {

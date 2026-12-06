@@ -1,3 +1,5 @@
+import { SnapshotFilterValidationError } from './teamIdentity';
+
 import type { TokenUsageFundingSource, TokenUsageSourceFilter } from './dto';
 
 /** Historical classification is an observed fact, never inferred from today's account or URL. */
@@ -8,7 +10,7 @@ export function readTokenUsageFundingSource(value: unknown): TokenUsageFundingSo
 export function validateTokenUsageSourceFilter(value: unknown): TokenUsageSourceFilter | undefined {
   if (value === undefined) return undefined;
   if (value === 'all' || value === 'gettok' || value === 'other') return value;
-  throw new Error('Invalid usage source filter.');
+  throw new SnapshotFilterValidationError('Invalid usage source filter.');
 }
 
 export function matchesTokenUsageFundingSource(

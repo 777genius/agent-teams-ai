@@ -6,7 +6,10 @@ import { getTokLoopbackCallback } from '../infrastructure/getTokLoopbackCallback
 
 import type { GetTokManagedBinding, GetTokSnapshot } from '../../contracts';
 import type { GetTokCredentialStore } from '../infrastructure/getTokCredentialStore';
-import type { JsonGetTokConnectionStore } from '../infrastructure/JsonGetTokConnectionStore';
+import type {
+  GetTokLocalState,
+  JsonGetTokConnectionStore,
+} from '../infrastructure/JsonGetTokConnectionStore';
 import type { createNativeClient, NativeTokenResult } from '@get-tok/native-client';
 
 interface Dependencies {
@@ -16,6 +19,7 @@ interface Dependencies {
   credentials: GetTokCredentialStore;
   openExternal(url: string): Promise<void>;
   publish(snapshot: GetTokSnapshot): void;
+  onSignInSettled?(): void;
   onRefresh?(): Promise<void>;
   callback?: typeof getTokLoopbackCallback;
   now?: () => number;
@@ -34,7 +38,8 @@ export class GetTokConnectionController {
     message: null,
   };
   private attempt?: AbortController;
-  private attemptRecovery = false;
+  private committingAttempt?: AbortController;
+  private attemptPriorPhase?: GetTokSnapshot['phase'];
   private signInWork?: Promise<void>;
   private attemptTimer?: ReturnType<typeof setTimeout>;
   private refreshWork?: Promise<void>;
@@ -87,13 +92,14 @@ export class GetTokConnectionController {
     this.timer.unref();
   }
   stop(): void {
-    this.cancelSignIn();
+    void this.cancelSignIn().catch(() => undefined);
     if (this.timer) clearInterval(this.timer);
   }
   signIn(): Promise<void> {
     if (this.signInWork) return this.signInWork;
     this.signInWork = this.beginSignIn().finally(() => {
       this.signInWork = undefined;
+      if (!this.attempt) this.deps.onSignInSettled?.();
     });
     return this.signInWork;
   }
@@ -115,12 +121,16 @@ export class GetTokConnectionController {
       !local.currentGrantId &&
       Object.values(local.connections).some((item) => item.revocationPending);
     const attempt = new AbortController();
+    const priorPhase = this.view.phase;
     this.attempt = attempt;
-    this.attemptRecovery = recoveringRevocation;
+    this.attemptPriorPhase = priorPhase;
     const generation = ++this.generation;
     const state = randomBytes(32).toString('base64url');
     const verifier = randomBytes(48).toString('base64url');
-    this.attemptTimer = setTimeout(() => this.cancelSignIn(), 5 * 60_000);
+    this.attemptTimer = setTimeout(() => {
+      // A deadline cannot undo selection once its durable commit has already started.
+      void this.cancelSignIn().catch(() => undefined);
+    }, 5 * 60_000);
     this.publish({ phase: 'authorizing', message: null });
     try {
       const callback = await (this.deps.callback ?? getTokLoopbackCallback)({
@@ -135,6 +145,7 @@ export class GetTokConnectionController {
         verifier,
         installationId: local.installationId,
         recoveringRevocation,
+        priorPhase,
       }).catch(() => {
         if (this.generation === generation)
           this.publish({
@@ -163,7 +174,8 @@ export class GetTokConnectionController {
         throw new Error('Invalid GetTok authorization origin.');
       await this.deps.openExternal(url.toString());
     } catch {
-      this.cancelSignIn();
+      if (this.attempt !== attempt || this.committingAttempt === attempt) return;
+      await this.cancelSignIn();
       this.publish({ message: 'Could not open GetTok sign-in. Please try again.' });
     }
   }
@@ -174,6 +186,7 @@ export class GetTokConnectionController {
     verifier: string;
     installationId: string;
     recoveringRevocation: boolean;
+    priorPhase: GetTokSnapshot['phase'];
   }) {
     const { callback, attempt, generation } = input;
     let exchanging = false;
@@ -217,8 +230,13 @@ export class GetTokConnectionController {
           }
           throw new Error('Secure GetTok credential storage failed.');
         }
-        const cancelled = attempt.signal.aborted || this.generation !== generation;
-        await this.deps.store.mutate((stored) => {
+        let cancelled = true;
+        const restored = await this.deps.store.mutate((stored) => {
+          // The store may wait for another write or its disk read before invoking us.
+          // Decide cancellation here, then claim the commit without yielding: a later
+          // Cancel must not acknowledge withdrawal of an already committing selection.
+          cancelled = attempt.signal.aborted || this.generation !== generation;
+          if (!cancelled) this.committingAttempt = attempt;
           const retainCurrent = stored.currentGrantId === token.connection.grantId;
           // The native owner serializes one active grant for this exact account/installation.
           // A fresh same-account replacement ID proves earlier grants deny admission;
@@ -247,8 +265,12 @@ export class GetTokConnectionController {
             stored.currentGrantId = token.connection.grantId;
           if (input.recoveringRevocation && retainCurrent) delete stored.currentGrantId;
           delete stored.enrollment;
+          return this.restoredConnection(stored, input.priorPhase);
         });
-        if (cancelled) return;
+        if (cancelled) {
+          if (!this.attempt) this.publish({ ...restored, stale: true, message: null });
+          return;
+        }
         this.publish({
           phase: input.recoveringRevocation ? 'revocation_pending' : 'connected',
           accountId: input.recoveringRevocation ? undefined : token.connection.accountId,
@@ -271,13 +293,7 @@ export class GetTokConnectionController {
       if (this.generation === generation || exchanging) {
         const current = await this.deps.store.read();
         this.publish({
-          phase: current.enrollment
-            ? 'reauth_required'
-            : Object.values(current.connections).some((item) => item.revocationPending)
-              ? 'revocation_pending'
-              : current.currentGrantId
-                ? 'connected'
-                : 'disconnected',
+          ...this.restoredConnection(current, input.priorPhase),
           stale: true,
           message: exchanging
             ? 'The sign-in result could not be confirmed. Sign in again to recover it.'
@@ -288,24 +304,54 @@ export class GetTokConnectionController {
       callback.close();
       if (this.attempt === attempt) {
         this.attempt = undefined;
-        this.attemptRecovery = false;
+        this.attemptPriorPhase = undefined;
         if (this.attemptTimer) clearTimeout(this.attemptTimer);
+        this.deps.onSignInSettled?.();
       }
+      if (this.committingAttempt === attempt) this.committingAttempt = undefined;
       if (input.recoveringRevocation || attempt.signal.aborted) await this.refresh();
     }
   }
-  cancelSignIn(): void {
-    ++this.generation;
-    if (!this.attempt) return;
-    const recovering = this.attemptRecovery;
-    this.attempt.abort();
+  /** Cancellation wins before the synchronous selection decision; a claimed commit must finish. */
+  async cancelSignIn(): Promise<void> {
+    const attempt = this.attempt;
+    if (attempt && this.committingAttempt === attempt)
+      throw new Error('GetTok sign-in is already completing. Wait for its result.');
+    const generation = ++this.generation;
+    if (!attempt) {
+      this.deps.onSignInSettled?.();
+      return;
+    }
+    const priorPhase = this.attemptPriorPhase;
+    attempt.abort();
     this.attempt = undefined;
-    this.attemptRecovery = false;
+    this.attemptPriorPhase = undefined;
     if (this.attemptTimer) clearTimeout(this.attemptTimer);
-    this.publish({
-      phase: recovering ? 'revocation_pending' : this.view.accountId ? 'connected' : 'disconnected',
-      message: null,
-    });
+    this.deps.onSignInSettled?.();
+    const current = await this.deps.store.read();
+    if (this.generation === generation)
+      this.publish({ ...this.restoredConnection(current, priorPhase), message: null });
+  }
+  /** Restore eligibility from durable custody, preserving an earlier server-required sign-in. */
+  private restoredConnection(
+    local: GetTokLocalState,
+    priorPhase?: GetTokSnapshot['phase']
+  ): Pick<GetTokSnapshot, 'phase' | 'accountId'> {
+    const current = local.currentGrantId ? local.connections[local.currentGrantId] : undefined;
+    const usable = current && !current.revoked && !current.revocationPending;
+    const refreshUnknown =
+      current?.refreshUnknown && !this.tokenRefreshes.has(local.currentGrantId!);
+    return {
+      phase:
+        local.enrollment || (usable && (refreshUnknown || priorPhase === 'reauth_required'))
+          ? 'reauth_required'
+          : usable
+            ? 'connected'
+            : Object.values(local.connections).some((connection) => connection.revocationPending)
+              ? 'revocation_pending'
+              : 'disconnected',
+      accountId: usable ? current.accountId : undefined,
+    };
   }
   private assertToken(token: NativeTokenResult, installationId: string) {
     if (
@@ -394,7 +440,8 @@ export class GetTokConnectionController {
     return { token, grantId: local.currentGrantId, generation };
   }
   async assertCurrent(grantId: string, generation: number) {
-    if (generation !== this.generation || (await this.deps.store.read()).currentGrantId !== grantId)
+    const local = await this.deps.store.read();
+    if (generation !== this.generation || local.currentGrantId !== grantId)
       throw new Error('GetTok account changed during setup.');
   }
   refresh(): Promise<void> {
@@ -416,6 +463,15 @@ export class GetTokConnectionController {
     await this.reconcileRevocation();
     const local = await this.deps.store.read();
     const grantId = local.currentGrantId;
+    if (
+      grantId &&
+      local.connections[grantId]?.refreshUnknown &&
+      !this.tokenRefreshes.has(grantId) &&
+      !this.attempt
+    ) {
+      this.publish({ phase: 'reauth_required', stale: true });
+      return;
+    }
     if (!grantId || this.view.phase === 'reauth_required' || this.view.phase === 'authorizing')
       return;
     const generation = this.generation;
@@ -482,6 +538,7 @@ export class GetTokConnectionController {
       connection?.accountId !== binding.accountId ||
       connection.revoked ||
       connection.revocationPending ||
+      (connection.refreshUnknown && !this.tokenRefreshes.has(binding.grantId)) ||
       this.view.phase !== 'connected'
     )
       throw new Error(
@@ -520,7 +577,7 @@ export class GetTokConnectionController {
     await this.deps.openExternal(new URL('/subscriptions', this.deps.resource).toString());
   }
   async disconnect(): Promise<void> {
-    this.cancelSignIn();
+    await this.cancelSignIn();
     ++this.generation;
     await this.serialize(async () => {
       await this.deps.store.mutate((stored) => {

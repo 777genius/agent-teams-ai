@@ -309,7 +309,8 @@ describe('app-owned OpenCode gateway members', () => {
     expect(seams.resolveMemberConnection).toHaveBeenCalledExactlyOnceWith(
       'team-a',
       'builder',
-      'gpt-5'
+      'gpt-5',
+      undefined
     );
     expect(seams.configureOpenCodeLocalProvider).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -462,7 +463,12 @@ describe('native GetTok recipient runtime', () => {
       { teamName: 'team-a', providerId: 'opencode', model: 'gpt-5' },
       seams
     );
-    expect(seams.resolveMemberConnection).toHaveBeenCalledWith('team-a', 'team-lead', 'gpt-5');
+    expect(seams.resolveMemberConnection).toHaveBeenCalledExactlyOnceWith(
+      'team-a',
+      'team-lead',
+      'gpt-5',
+      { managedOnly: true }
+    );
     expect(seams.configureOpenCodeLocalProvider).toHaveBeenCalledWith(
       expect.objectContaining({
         runtimeId: 'opencode',

@@ -123,6 +123,7 @@ export class GetTokRecipientCoordinator {
         result.modelId !== request.modelId ||
         result.runtimeId !== request.runtimeId ||
         result.groupId !== request.groupId ||
+        result.subscriptionId !== request.subscriptionId ||
         new URL(endpoint).origin !== this.deps.resource
       )
         throw new Error('GetTok returned an incompatible participant binding.');
@@ -173,67 +174,89 @@ export class GetTokRecipientCoordinator {
       const local = await this.deps.store.read();
       const bindings = await this.deps.gateway.listGatewayBindings();
       const sources = await this.deps.gateway.listGatewayUsageSources();
+      const failures: unknown[] = [];
       for (const [key, operation] of Object.entries(local.recipients)) {
         if (operation.phase === 'revoked') continue;
-        const ownedBinding = bindings.find(
-          (item) => item.managed?.bindingId === operation.bindingId
-        );
-        if (ownedBinding) {
-          if (operation.phase === 'pending')
-            await this.deps.store.mutate((stored) => {
-              Object.assign(stored.recipients[key], {
-                phase: 'bound',
-                gatewayUsageRef: ownedBinding.gatewayUsageRef,
-                revision: ownedBinding.managed!.revision,
-                keyId: ownedBinding.managed!.keyId,
-              });
-            });
-          continue;
-        }
-        const source = sources.find((item) => item.managed?.bindingId === operation.bindingId);
-        const ref = operation.gatewayUsageRef ?? source?.gatewayUsageRef;
-        if (ref && !(await this.deps.canRetireSource(ref))) continue;
-        const token = await this.deps.connection.token(operation.grantId);
-        if (operation.phase === 'pending' && operation.revision === undefined) {
-          // Resolve a lost response with its original receipt before abandoned-draft cleanup.
-          const result = await this.deps.client.ensureRecipient(
-            token.accessToken,
-            operation.bindingId,
-            {
-              operationId: operation.operationId,
-              expectedRevision: operation.expectedRevision,
-              subscriptionId: operation.request.subscriptionId,
-              groupId: operation.request.groupId,
-              modelId: operation.request.modelId,
-              runtimeId: operation.request.runtimeId,
-            }
+        try {
+          const ownedBinding = bindings.find(
+            (item) => item.managed?.bindingId === operation.bindingId
           );
-          if (result.bindingId !== operation.bindingId)
-            throw new Error('GetTok cleanup ownership changed.');
-          await this.deps.store.mutate((stored) => {
-            stored.recipients[key].revision = result.revision;
-            stored.recipients[key].keyId = result.keyId;
-          });
-        }
-        const pending = await this.deps.store.mutate((stored) => {
-          const current = stored.recipients[key];
-          if (current.phase !== 'revoking') {
-            if (!current.revision) throw new Error('GetTok cleanup revision is unknown.');
-            current.phase = 'revoking';
-            current.operationId = randomUUID();
-            current.expectedRevision = current.revision;
+          if (ownedBinding) {
+            if (operation.phase === 'pending')
+              await this.deps.store.mutate((stored) => {
+                const current = stored.recipients[key];
+                if (current?.operationId !== operation.operationId || current.phase !== 'pending')
+                  return;
+                Object.assign(current, {
+                  phase: 'bound',
+                  gatewayUsageRef: ownedBinding.gatewayUsageRef,
+                  revision: ownedBinding.managed!.revision,
+                  keyId: ownedBinding.managed!.keyId,
+                });
+              });
+            continue;
           }
-          return structuredClone(current);
-        });
-        await this.deps.client.revokeRecipient(token.accessToken, pending.bindingId, {
-          operationId: pending.operationId,
-          expectedRevision: pending.expectedRevision,
-        });
-        await this.deps.store.mutate((stored) => {
-          if (stored.recipients[key].operationId === pending.operationId)
-            stored.recipients[key].phase = 'revoked';
-        });
+          const source = sources.find((item) => item.managed?.bindingId === operation.bindingId);
+          const ref = operation.gatewayUsageRef ?? source?.gatewayUsageRef;
+          if (ref && !(await this.deps.canRetireSource(ref))) continue;
+          const token = await this.deps.connection.token(operation.grantId);
+          if (operation.phase === 'pending' && operation.revision === undefined) {
+            // Resolve a lost response with its original receipt before abandoned-draft cleanup.
+            const result = await this.deps.client.ensureRecipient(
+              token.accessToken,
+              operation.bindingId,
+              {
+                operationId: operation.operationId,
+                expectedRevision: operation.expectedRevision,
+                subscriptionId: operation.request.subscriptionId,
+                groupId: operation.request.groupId,
+                modelId: operation.request.modelId,
+                runtimeId: operation.request.runtimeId,
+              }
+            );
+            if (result.bindingId !== operation.bindingId)
+              throw new Error('GetTok cleanup ownership changed.');
+            const recovered = await this.deps.store.mutate((stored) => {
+              const current = stored.recipients[key];
+              if (current?.operationId !== operation.operationId || current.phase !== 'pending')
+                return false;
+              current.revision = result.revision;
+              current.keyId = result.keyId;
+              return true;
+            });
+            if (!recovered) continue;
+          }
+          const pending = await this.deps.store.mutate((stored) => {
+            const current = stored.recipients[key];
+            // Disconnect can complete while token acquisition or create recovery is in flight.
+            if (current?.operationId !== operation.operationId || current.phase === 'revoked')
+              return null;
+            if (current.phase !== 'revoking') {
+              if (!current.revision) throw new Error('GetTok cleanup revision is unknown.');
+              current.phase = 'revoking';
+              current.operationId = randomUUID();
+              current.expectedRevision = current.revision;
+            }
+            return structuredClone(current);
+          });
+          if (!pending) continue;
+          await this.deps.client.revokeRecipient(token.accessToken, pending.bindingId, {
+            operationId: pending.operationId,
+            expectedRevision: pending.expectedRevision,
+          });
+          await this.deps.store.mutate((stored) => {
+            const current = stored.recipients[key];
+            if (current?.operationId === pending.operationId && current.phase === 'revoking')
+              current.phase = 'revoked';
+          });
+        } catch (error) {
+          // Retain this receipt for retry without starving independent abandoned recipients.
+          failures.push(error);
+        }
       }
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1)
+        throw new AggregateError(failures, 'GetTok participant cleanup could not finish.');
     });
   }
 }

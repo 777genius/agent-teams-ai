@@ -1,3 +1,4 @@
+import { getInheritableGatewayModel } from './TeamProvisioningMemberSpecs';
 import {
   materializeOpenCodeRuntimeAdapterDefaults,
   type OpenCodeRuntimeDefaultsPorts,
@@ -55,7 +56,7 @@ export async function prepareOpenCodeRuntimeAdapterLaunch<
     params.request.providerId === 'opencode' && params.request.model
       ? {
           ...params.request,
-          model: params.request.model.replace(/^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//, ''),
+          model: getInheritableGatewayModel(params.request.model),
         }
       : params.request;
   const materialized = await materializeOpenCodeRuntimeAdapterDefaults(

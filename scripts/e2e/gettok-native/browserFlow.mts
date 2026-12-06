@@ -116,24 +116,25 @@ export async function authorizeDesktop(
 export async function assertSharedStatus(desktop: DesktopFixture): Promise<void> {
   const page = desktop.page;
   await openSubscriptionCard(page);
-  const snapshot = await nativeSnapshot(page);
-  const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
-  assert(
-    period && !period.unlimited && period.remaining !== null && period.limit !== null,
-    'Metered paid fixture window is required'
-  );
   const indicator = page.locator('[data-testid="gettok-subscription-indicator"]');
   assert.equal(await indicator.count(), 1, 'Exactly one global subscription indicator');
-  const label = await indicator.getAttribute('aria-label');
-  assert(
-    label?.includes(`${period.remaining} / ${period.limit} ${period.unit}`),
-    'Indicator denominator must be the native paid period'
-  );
   const card = page.locator('[data-testid="gettok-subscription-card"]:visible').first();
-  assert(
-    (await card.textContent())?.includes(`${period.remaining} ${period.unit} remaining`),
-    'Card and indicator read the same native snapshot'
-  );
+  await poll('both surfaces display the same complete native paid-period values', async () => {
+    const snapshot = await nativeSnapshot(page);
+    const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
+    if (!period || period.unlimited || period.remaining === null || period.limit === null)
+      return false;
+    const [label, detail] = await Promise.all([
+      indicator.getAttribute('aria-label'),
+      card.locator('p').first().textContent(),
+    ]);
+    const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
+    return Boolean(
+      paidLine?.startsWith(
+        `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until `
+      ) && detail?.trim().startsWith(`${period.remaining} ${period.unit} remaining · paid until `)
+    );
+  });
   await indicator.focus();
   await page.getByRole('tooltip').waitFor();
   assert(

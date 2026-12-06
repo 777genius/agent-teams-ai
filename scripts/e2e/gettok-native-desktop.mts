@@ -4,7 +4,7 @@
  * Nothing here creates native grants/keys or changes usage/billing records.
  */
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 
 import { startMockUpstream } from './gateway-provider/mockUpstream.ts';
@@ -54,6 +54,7 @@ async function run(): Promise<void> {
   let running = false;
   let upstream: Awaited<ReturnType<typeof startMockUpstream>> | undefined;
   const completed: string[] = [];
+  let stage = 'upstream-listener';
 
   try {
     upstream = await startMockUpstream({
@@ -71,18 +72,25 @@ async function run(): Promise<void> {
         output: 0,
       }),
     });
-    await configureOrdinaryRuntime(
-      desktop,
-      fixture,
-      upstream.baseUrl,
-      randomBytes(32).toString('hex')
-    );
+    const ordinaryCredential = randomBytes(32).toString('hex');
+    const ordinaryFingerprint = createHash('sha256')
+      .update(`Bearer ${ordinaryCredential}`)
+      .digest('hex')
+      .slice(0, 12);
+    stage = 'ordinary-runtime-fixture';
+    await configureOrdinaryRuntime(desktop, fixture, upstream.baseUrl, ordinaryCredential);
+    stage = 'desktop-start';
     await desktop.start();
+    stage = 'opencode-install';
     await installActualOpenCode(desktop);
+    stage = 'browser-authorization';
     await authorizeDesktop(desktop, fixture);
+    stage = 'native-status';
     const originalPaidStatus = await nativeSnapshot(desktop.page);
+    stage = 'shared-status';
     await assertSharedStatus(desktop);
     completed.push('actual-browser-pkce-and-shared-status');
+    stage = 'joined-scenario';
 
     const owned = await prepareTeamThroughUi(desktop, fixture, team);
     assertNoSecretFields(owned);
@@ -105,6 +113,7 @@ async function run(): Promise<void> {
       (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_LEAD'
     );
     assertQualifiedRequests(nativeRequests, nativeMaximumOutputTokens);
+    assert(nativeRequests.every((call) => call.authFingerprint !== ordinaryFingerprint));
     await sendTurn(
       desktop,
       team,
@@ -112,10 +121,11 @@ async function run(): Promise<void> {
       'Output only this exact token: STRICT_LAUNCH_NATIVE_ORDINARY'
     );
     await expectOutput(desktop, team, ordinaryMember, 'STRICT_LAUNCH_NATIVE_ORDINARY');
-    assertQualifiedRequests(
-      upstream.calls.filter((call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_ORDINARY'),
-      8_192
+    const ordinaryRequests = upstream.calls.filter(
+      (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_ORDINARY'
     );
+    assertQualifiedRequests(ordinaryRequests, 8_192);
+    assert(ordinaryRequests.every((call) => call.authFingerprint === ordinaryFingerprint));
     await desktop.evidence('qualified-request-profile.json', {
       runtimeVersion: '1.19.5',
       maximumOutputTokens: nativeMaximumOutputTokens,
@@ -165,18 +175,23 @@ async function run(): Promise<void> {
     await desktop.evidence('native-authoritative-three-to-five.json', { first, second });
     completed.push('actual-lead-and-teammate-dispatch-and-cumulative-three-to-five');
 
+    const toolEventStart = upstream.events.length;
     await sendTurn(
       desktop,
       team,
       managedMember,
       'NATIVE_GETTOK_TOOL_READ. Read the fixture README using the actual read tool, then reply.'
     );
-    await poll('actual OpenCode read result returned to native inference', async () =>
-      upstream!.events.some((event) => event.kind === 'tool_result')
-    );
+    await poll('actual OpenCode read result returned to native inference', async () => {
+      const events = upstream!.events.slice(toolEventStart);
+      const issued = events.find((event) => event.kind === 'tool_call');
+      return events.some(
+        (event) => event.kind === 'tool_result' && event.toolCallId === issued?.toolCallId
+      );
+    });
     await expectOutput(desktop, team, managedMember, 'NATIVE_TOOL_RESULT_OK');
     completed.push('actual-read-tool-and-response-fidelity');
-    await assertSourcePartitions(desktop, team);
+    await assertSourcePartitions(desktop, team, second, ordinaryMember);
     await invoke(desktop.page, 'teams', 'stop', team);
     running = false;
     await detachPaidMemberThroughUi(desktop, fixture, team);
@@ -192,11 +207,14 @@ async function run(): Promise<void> {
     completed.push('retained-history-after-saved-editor-detach');
 
     await desktop.stop();
+    stage = 'desktop-restart';
     await desktop.start();
+    stage = 'restore-native-connection';
     await poll('restart decrypts and refreshes the existing native connection', async () => {
       const state = await nativeSnapshot(desktop.page);
       return state.phase === 'connected' && state.accountId === fixture.userId && !state.stale;
     });
+    stage = 'joined-scenario';
     assert.deepEqual(
       await assertSecureCustody(desktop),
       identity,
@@ -219,10 +237,19 @@ async function run(): Promise<void> {
       'Output only this exact token: STRICT_LAUNCH_NATIVE_DETACHED'
     );
     await expectOutput(desktop, team, managedMember, 'STRICT_LAUNCH_NATIVE_DETACHED');
-    await desktop.evidence(
-      'same-runtime-ordinary-relaunch.json',
-      await expectOrdinaryRun(desktop, team, managedMember, ordinaryStart)
+    const detachedRequests = upstream.calls.filter(
+      (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_DETACHED'
     );
+    assertQualifiedRequests(detachedRequests, 8_192);
+    assert(
+      detachedRequests.every((call) => call.authFingerprint === ordinaryFingerprint),
+      'The detached turn must actually use the ordinary credential on the wire'
+    );
+    await desktop.evidence('same-runtime-ordinary-relaunch.json', {
+      run: await expectOrdinaryRun(desktop, team, managedMember, ordinaryStart),
+      requests: detachedRequests,
+      expectedAuthFingerprint: ordinaryFingerprint,
+    });
     await sendTurn(
       desktop,
       team,
@@ -232,24 +259,35 @@ async function run(): Promise<void> {
     await expectOutput(desktop, team, 'team-lead', 'STRICT_LAUNCH_NATIVE_RESTART');
     completed.push('real-secure-restart-and-next-ordinary-runtime-launch');
 
-    const holdsBefore = upstream.events.filter((event) => event.kind === 'hold_started').length;
+    const holdEventStart = upstream.events.length;
     const held = sendTurn(
       desktop,
       team,
       'team-lead',
       'NATIVE_GETTOK_HOLD. Wait for the fixture response.'
     ).catch(() => undefined);
-    await poll(
-      'cancellable request reached actual upstream',
-      async () =>
-        upstream!.events.filter((event) => event.kind === 'hold_started').length > holdsBefore
+    const heldRequest = await poll('cancellable request reached actual upstream', async () =>
+      upstream!.events.slice(holdEventStart).find((event) => event.kind === 'hold_started')
     );
+    assert(
+      upstream.heldRequestIds.includes(heldRequest.requestId),
+      'The exact held request must still be pending when team stop is requested'
+    );
+    const cancellationEventStart = upstream.events.length;
+    const stopRequestedAt = new Date().toISOString();
     await invoke(desktop.page, 'teams', 'stop', team);
     running = false;
     await held;
-    await poll('actual runtime stop propagates upstream cancellation', async () =>
-      upstream!.events.some((event) => event.kind === 'cancelled')
+    const cancelled = await poll('actual runtime stop propagates upstream cancellation', async () =>
+      upstream!.events
+        .slice(cancellationEventStart)
+        .find((event) => event.kind === 'cancelled' && event.requestId === heldRequest.requestId)
     );
+    await desktop.evidence('native-runtime-cancellation.json', {
+      heldRequest,
+      stopRequestedAt,
+      cancelled,
+    });
     completed.push('actual-runtime-cancellation');
 
     await launchOwnedTeam(desktop, team);
@@ -277,7 +315,7 @@ async function run(): Promise<void> {
     // The canceled lead request may keep its analytics range incomplete. Fresh
     // paid-period status and the parent's native SQL witness prove settled cost 10.
     completed.push('actual-paid-period-exhaustion-and-explicit-runtime-refusal');
-    await assertSourcePartitions(desktop, team);
+    await assertSourcePartitions(desktop, team, second, ordinaryMember);
     await assertSharedStatus(desktop);
     await openSubscriptionCard(desktop.page);
     await desktop.page
@@ -308,6 +346,7 @@ async function run(): Promise<void> {
     await desktop.evidence('failed.json', {
       passed: false,
       team,
+      stage,
       completed,
       error: 'NATIVE_GETTOK_JOINED_SCENARIO_FAILED',
     });
@@ -316,9 +355,24 @@ async function run(): Promise<void> {
     );
     process.exitCode = 1;
   } finally {
-    if (running) await invoke(desktop.page, 'teams', 'stop', team).catch(() => undefined);
-    await desktop.stop();
-    await upstream?.close();
+    try {
+      if (running)
+        await poll(
+          'owned team cleanup',
+          async () => {
+            await invoke(desktop.page, 'teams', 'stop', team);
+            return true;
+          },
+          30_000
+        ).catch(() => undefined);
+    } finally {
+      // A failed Desktop log write must not strand the owned upstream listener.
+      try {
+        await desktop.stop();
+      } finally {
+        await upstream?.close();
+      }
+    }
   }
 }
 

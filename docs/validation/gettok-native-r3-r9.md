@@ -70,19 +70,19 @@ newer success and verify that it does not regress the new state.
 
 ## Reviewed ownership and retained invariants
 
-| Invariant | Source observation |
-| --- | --- |
-| Fixed native resource and one authorization attempt | Main composition owns the origin; saved custody is rejected for another or unknown origin. The controller coalesces initiation, generates state and S256 verifier, binds an IPv4 loopback listener before opening the system browser and cancels attempts on owner-window loss. |
-| Exact callback correlation | The listener checks method, host, path/origin, one exact state, issuer, one code and no code/error mixture. It consumes one response and rejects canceled attempts. |
-| Main-only custody | The native grant and managed inference secrets use a separate instance of the existing secure API-key owner with secure-backend enforcement. Preload exposes sanitized status and commands, without a token-read command. Nonsecret JSON retains mutation and cleanup receipts. |
-| Late/cross-account results cannot select authority | Generation checks prevent late authorization or recipient results from selecting another account. Account switching retains old grant revocation obligations. Binding launch validation requires the currently selected matching account/grant; the native server remains authoritative per request. |
-| Recipient lost-response recovery | Exact binding, operation and revision are written before ensure/revoke. Repeated operations reuse their original identities. Main validates model/runtime/group and same-origin endpoint before passing the credential to the existing gateway owner. |
-| Per-recipient runtime ownership | Existing gateway fingerprints and usage sources remain per lead/teammate. OpenCode remains the execution runtime; a managed binding refuses another runtime/model, and an unbound participant cannot silently reuse an old private model route. |
-| Historical funding is observed and immutable | New gateway sources, launch snapshots, events and runs retain gettok/other provenance. Repository merges refuse contradictory known provenance, preserve known provenance across an update without it, and leave legacy unknown classification in Other. |
-| Usage filters are presentation only | Source filtering reaches snapshot projection with the complete ledger; it is not a budget setting, importer selector or current allowance query. Runless gateway aggregates are filtered by retained provenance. |
-| Cumulative corrections replace the same bucket | Gateway source/day/model determines event identity. Native retained history revisits one old day per source/refresh; 3→5 is a replacement. Omitted native model rows retain prior data as incomplete rather than inventing zero. |
-| Current allowance stays separate from history | Subscription status is a separate native read model with exact named paid-period bounds. The ring uses one matching paid window and decimal arithmetic; daily/weekly restrictions stay separate. Stale/partial status is identified, subject to R9-01 above. |
-| Normal failures preserve custody | Failed revoke retains the same retry obligation; missing analytics throws into degraded source state. Missing or altered managed credentials block launch. Existing gateway runtime/draft/history owners remain in use. |
+| Invariant                                           | Source observation                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fixed native resource and one authorization attempt | Main composition owns the origin; saved custody is rejected for another or unknown origin. The controller coalesces initiation, generates state and S256 verifier, binds an IPv4 loopback listener before opening the system browser and cancels attempts on owner-window loss.                      |
+| Exact callback correlation                          | The listener checks method, host, path/origin, one exact state, issuer, one code and no code/error mixture. It consumes one response and rejects canceled attempts.                                                                                                                                  |
+| Main-only custody                                   | The native grant and managed inference secrets use a separate instance of the existing secure API-key owner with secure-backend enforcement. Preload exposes sanitized status and commands, without a token-read command. Nonsecret JSON retains mutation and cleanup receipts.                      |
+| Late/cross-account results cannot select authority  | Generation checks prevent late authorization or recipient results from selecting another account. Account switching retains old grant revocation obligations. Binding launch validation requires the currently selected matching account/grant; the native server remains authoritative per request. |
+| Recipient lost-response recovery                    | Exact binding, operation and revision are written before ensure/revoke. Repeated operations reuse their original identities. Main validates model/runtime/group and same-origin endpoint before passing the credential to the existing gateway owner.                                                |
+| Per-recipient runtime ownership                     | Existing gateway fingerprints and usage sources remain per lead/teammate. OpenCode remains the execution runtime; a managed binding refuses another runtime/model, and an unbound participant cannot silently reuse an old private model route.                                                      |
+| Historical funding is observed and immutable        | New gateway sources, launch snapshots, events and runs retain gettok/other provenance. Repository merges refuse contradictory known provenance, preserve known provenance across an update without it, and leave legacy unknown classification in Other.                                             |
+| Usage filters are presentation only                 | Source filtering reaches snapshot projection with the complete ledger; it is not a budget setting, importer selector or current allowance query. Runless gateway aggregates are filtered by retained provenance.                                                                                     |
+| Cumulative corrections replace the same bucket      | Gateway source/day/model determines event identity. Native retained history revisits one old day per source/refresh; 3→5 is a replacement. Omitted native model rows retain prior data as incomplete rather than inventing zero.                                                                     |
+| Current allowance stays separate from history       | Subscription status is a separate native read model with exact named paid-period bounds. The ring uses one matching paid window and decimal arithmetic; daily/weekly restrictions stay separate. Stale/partial status is identified, subject to R9-01 above.                                         |
+| Normal failures preserve custody                    | Failed revoke retains the same retry obligation; missing analytics throws into degraded source state. Missing or altered managed credentials block launch. Existing gateway runtime/draft/history owners remain in use.                                                                              |
 
 The reviewer read the relevant controller, recipient, callback, custody,
 composition, gateway runtime, usage importer/ledger/projection and presentation
@@ -116,10 +116,211 @@ inference remain joined-runtime acceptance requirements. No unresolved finding
 from this independent source review is being relabeled as a full end-to-end
 qualification.
 
-| Rechecked file | SHA-256 |
-| --- | --- |
-| `src/features/gateway-provider/main/application/GetTokConnectionController.ts` | `52482c05642e27a9cad21b5280c2a5480f33ec0197931333850ee0d994aa6ba7` |
-| `src/features/gateway-provider/renderer/hooks/useGetTokConnection.ts` | `6fd7e97f35131c5872fc083367c899fb25a44c75d3c43cabc945773bdae91240` |
-| `src/features/gateway-provider/__tests__/native/GetTokConnectionController.test.ts` | `a279b75236e0b32b5e7ef746f7583c8ed167ff080df9386ec7b2f16b251163fd` |
-| `src/features/gateway-provider/__tests__/native/fixtures.ts` | `ed3f566c7ac3866533e8ae642d6126882f7ee8267be281dc4310900dff90c49d` |
+| Rechecked file                                                                        | SHA-256                                                            |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `src/features/gateway-provider/main/application/GetTokConnectionController.ts`        | `52482c05642e27a9cad21b5280c2a5480f33ec0197931333850ee0d994aa6ba7` |
+| `src/features/gateway-provider/renderer/hooks/useGetTokConnection.ts`                 | `6fd7e97f35131c5872fc083367c899fb25a44c75d3c43cabc945773bdae91240` |
+| `src/features/gateway-provider/__tests__/native/GetTokConnectionController.test.ts`   | `a279b75236e0b32b5e7ef746f7583c8ed167ff080df9386ec7b2f16b251163fd` |
+| `src/features/gateway-provider/__tests__/native/fixtures.ts`                          | `ed3f566c7ac3866533e8ae642d6126882f7ee8267be281dc4310900dff90c49d` |
 | `src/features/gateway-provider/renderer/hooks/__tests__/useGetTokConnection.test.tsx` | `3de8f1a23f1e9cddb65da2a7118e5fe91a23e7aa86bf8f8f2ba01ee5a0cec068` |
+
+## PR1362 inline review follow-up on cc9f9dc
+
+The following automated inline claims were checked against Desktop
+`cc9f9dcf8236cf2c0e162128bd7ca4bbcb1d1313` before correction. They were treated
+as review leads, not as proof. The Desktop owner authored the UI corrections
+and nearest regressions; the root reviewer separately inspected the UI diff.
+The root also independently read the authentication and recipient/store
+production and regression files. The Desktop owner separately reread the
+recipient/store correction. Those reviews do not replace the joined runtime.
+
+### Picker, selection and runtime preparation
+
+| Inline finding | Confirmed correction                                                                                                                                                                             | Nearest executable regression                                                                                                                                                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `4814864954`   | GetTok remains inspectable, but choosing/enrolling requires the actual multi-model setting and OpenCode eligibility.                                                                             | `TeamModelSelectorDisabledState.test.ts`: both multi-model-disabled and provider-disabled models are disabled and dispatch neither enrollment nor selection. The picker hook independently rejects unavailable runtime choices.                                                            |
+| `4814919964`   | The Create lead commits provider, model and version-1 draft intent as one selection. The existing model/provider owners share one local transaction and retain their ordinary/default semantics. | `LaunchTeamDialog.test.ts`: mounted real Create dialogs select from Anthropic and from OpenCode, make one complete version-1 write, remount with the same pair, then submit that pair to the existing config owner. `LeadModelRow.test.tsx` proves the atomic callback reaches that owner. |
+| `4814983255`   | Pending or failed binding reads cannot authorize an ordinary or GetTok mutation. Inspection remains available; Refresh retries the existing binding read as well as connection status.           | `useGetTokModelPicker.test.tsx`: pending/error cases perform no ensure, detach or selection before read recovery; after recovery the ordinary selection detaches the exact managed receipt first.                                                                                          |
+| `4814983258`   | A missing lead model can inherit the raw model from a teammate, never the teammate's private gateway route. Each participant retains its own credential route.                                   | `TeamProvisioningOpenCodeRuntimeAdapterPreparation.test.ts`: both ordinary and independently managed leads receive the raw inherited model for resolution, the metered teammate retains its route, and a blank ordinary teammate receives only the raw model. Inputs remain unchanged.     |
+| `4814983261`   | The readiness panel's Use OpenCode action goes through the same managed-source transition; runtime Retry remains an independent diagnostic action.                                               | `TeamModelSelectorDisabledState.test.ts`: after readiness recovers, the managed case must unbind the exact receipt and refresh before invoking the ordinary provider callback.                                                                                                             |
+| `4814983266`   | The existing member provider update accepts the selected model in the same array replacement, so a second captured-array write cannot restore the old provider.                                  | `MembersEditorSection.test.tsx`: native selection from Anthropic and OpenCode emits one complete pair, keeps another member unchanged and preserves/resets Fast mode under the existing provider rules.                                                                                    |
+| `4815147563`   | An authoritative managed lead model is validated against its exact binding rather than the unrelated ordinary model catalog. A different provider or model still blocks.                         | `memberModelScope.test.ts`: the same native-only model is rejected without authority, accepted with the matching managed receipt, and rejected for mismatched provider/model.                                                                                                              |
+| `4815163565`   | Purchased MaxAccepted is documented as two outstanding admissions per payer, shared across its keys and workers. USD132 is outstanding exposure, not a two-request lifetime limit.               | Documentation checked against the native paid-terms owner. The allowance, observed token limits and joined exhaustion sequence are unchanged.                                                                                                                                              |
+
+The root review identified a further in-flight form race: a successful ensure
+could finish after OpenCode or multi-model eligibility changed. Completion now
+reads the current picker inputs. A lost eligibility result cannot invoke the
+captured selection callback; it detaches only the exact returned receipt and
+refreshes the binding owner. Deferred mounted tests change the rendered
+predicate while either ensure or binding refresh is unresolved. They require
+no selection, exact receipt cleanup and a usable cancellation explanation.
+
+The source-size guard initially rejected the added lead callbacks and unrelated
+formatter expansion in LaunchTeamDialog. The correction consolidates the
+existing selection setters and member provider update, and places shared
+schedule edit marking in its existing schedule owner. It removes only the
+temporary partial-format workaround. The existing launch helper now also owns
+the pure runtime-change warning presentation, leaving room for full-file
+formatting under the frozen Launch cap. No cap, exclusion or gate was weakened.
+
+### Authentication, recipient and store review
+
+| Inline finding             | Correction and nearest evidence                                                                                                                                                                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `4814983231`               | Cancellation while the authorization receipt is waiting cannot select a grant. Once the owner has claimed commit, cancellation is explicitly rejected rather than reported as a successful cancellation. Deferred regression cases cover both sides. |
+| `4814983233`               | Durable reauthentication state survives cancel and decline; it cannot be restored as an ordinary usable grant. Restart/recovery regressions cover the saved state.                                                                                   |
+| `4814983252`               | An unrelated status refresh does not release the renderer's authorization owner. Composition lifetime tests retain owner cancellation for actual window loss.                                                                                        |
+| `4814983239`               | The returned subscription must equal the requested subscription before credentials reach the binding owner. The pending operation remains retryable under the same identity.                                                                         |
+| `4814983247`, `4814983249` | A failed old-grant or receipt cleanup does not starve independent later receipts. Live/bound recipients remain protected; failed revokes retain their original retry operation.                                                                      |
+| `4814983250`               | Lost-create recovery fences the exact operation and phase. A completed disconnect or replacement operation cannot be regressed into revoking/bound state by the old completion.                                                                      |
+| `4814983253`               | Nonsecret receipt writes require file and parent-directory synchronization. Real injected EIO at either boundary prevents remote disconnect and preserves secure custody for retry.                                                                  |
+
+The authentication owner reported 23 passing focused cases and its native
+TypeScript7 projection. The recipient/store owner reported 11 passing focused
+cases and the same native projection. Their preceding regression cases failed
+on the prior implementation. The earlier fast-lint process exit137 was a
+resource failure and is not a lint pass.
+
+### Verification scope
+
+The UI owner's completed scoped runs covered the complete changed member,
+lead-row, validation, runtime-preparation and mounted selector/dialog files.
+An initial test preload fixture changed unrelated local-provider detection;
+it was narrowed to the separately tested native-connection hook, and the full
+99-case selector file then passed. No production behavior or test assertion was
+weakened. The final selection consolidation and both in-flight eligibility regressions
+passed in a 164-case rerun (121 dialog, 25 member, 10 picker, 8 schedule-owner
+cases). Together with the unchanged successful 18 lead-row, 10 model-scope,
+5 runtime-preparation and 99 selector cases, the UI scope has 296 passing
+cases across eight files. These are scoped runs, not the complete repository
+suite. The source-size guard passed without changing its policy: Create3103,
+Launch3237 and Members791 physical lines; respective existing limits are
+3109, 3238 and 800.
+
+The retained local dependencies print a patchedDependencies synchronization
+warning. These runs do not establish a clean installation. Exact cc9f9dc
+already passed the clean frozen Desktop install, full unchanged
+`typecheck:workspace` and build in GetTok native run47610251882/job145958040608.
+The new combined Desktop head still requires its canonical gates and a new
+exact-pair joined run. Its own mandatory Desktop workflow remains a separate
+requirement; a queued workflow is not a pass. Genuine keychain restart,
+real OpenCode lead/teammate dispatch and paid exhaustion remain joined-runtime
+requirements.
+
+### Additional non-inline UI review claims
+
+Review `6208216409` also contained eighteen non-inline comments. These were
+triaged separately from the twenty-three inline IDs above. The Desktop owner
+confirmed four UI defects in the frozen source and corrected them in the
+existing component owners:
+
+| Claim                                                                 | Correction and nearest regression                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A participant's failed operation could appear on the next participant | The picker error path checks the captured participant context. Deferred mounted cases preserve a current participant's failure and discard the same failure after switching targets.                                                                                                                   |
+| The edited lead lacked its GetTok label                               | The row uses the original participant identity for the binding label while retaining the visible name. The mounted row presents `lead`, looks up `team-lead`, and includes GetTok in both visible and accessible model labels.                                                                         |
+| Successful allowance changes were not announced                       | The stable subscription detail block is polite and atomic; actions remain outside it. A mounted update changes the paid remainder from USD7 to USD5 in that same region without invoking an action.                                                                                                    |
+| Usage source controls ignored the selected language                   | Four keys in the existing dashboard namespace cover the accessible name, All, Other and the retained-history explanation. Every configured locale receives them. A real mounted en-to-ru change verifies translated labels and explanation, while the control values stay `all`, `gettok` and `other`. |
+
+The option-key claim was not reproduced with the current native catalog owner,
+which returns one selected subscription. Including `subscriptionId` in the
+existing key prevents a collision permitted by the public catalog contract;
+this is recorded as a contract correction, not as an observed runtime failure.
+
+All four affected test files passed together: 44 cases, zero skipped, including
+the five new regression cases. Scoped formatting and the unchanged source-size
+guard passed before the launch presentation extraction. The normal `i18n:types`
+command regenerated the existing declaration artifact. Its small additional
+ordering and text-literal changes reflect the current English catalog;
+generated declarations were not edited by hand.
+
+There are thirty configured locales in this source tree. The normal
+`i18n:validate` entrypoint could not start its tsx IPC socket in this environment
+(`EPERM`). Running the unchanged validator through Node's tsx import produced
+6161 catalog-completeness errors. An independent replay of that same canonical
+validation function over Git HEAD and the working catalogs proved the exact
+same 6161-issue set, with zero new issues and none for the four source-filter
+keys. The unrelated baseline catalogs were not changed to mask this result;
+the full localization gate is not reported as passing.
+
+### Remaining non-inline claims: review6208216409
+
+These thirteen claims were checked against Desktop
+`cc9f9dcf8236cf2c0e162128bd7ca4bbcb1d1313`. The root independently reviewed
+the authentication and payments reviewers' corrections and regressions.
+The Desktop reviewer also reviewed Usage; the authentication reviewer also
+reviewed lead resolution. All confirmed defects below are corrected in source;
+the final published combination still needs canonical CI and joined runtime.
+
+| Claim                                                        | Correction and nearest evidence                                                                                                                                                                      |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in attached document ownership after restore            | Attach before awaiting restore and check afterward. A delayed-restore reload starts neither authorization nor browser.                                                                               |
+| Recipient ownership began after restore                      | Put the wait inside the existing draft owner. The real composition test retires the original document's work and preserves its successor.                                                            |
+| Status generation changed during the final store read        | Check generation after the await. A deferred full refresh cannot replace a new authorizing state with the previous account's connected state.                                                        |
+| Restore failure reset snapshot sequence                      | Advance the existing stream. The startup regression observes a strictly newer unavailable snapshot after connected.                                                                                  |
+| Initial IPC failure indefinitely disabled sign-in            | The unavailable card offers manual Refresh, which rereads the authoritative snapshot. A mounted failure recovers without a later push or remount.                                                    |
+| Account-switch test observed an intermediate snapshot        | Wait for the terminal cleanup message before changing revoke behavior or checking its receipt.                                                                                                       |
+| Another day's successful repair hid missing history          | Pin the existing persisted repair cursor until that day is complete. A real JSON-ledger restart retains USD3 and lastSuccessfulAt, accepts the same bucket's USD5 correction, then resumes rotation. |
+| Invalid source filter returned HTTP200 and false zero totals | Throw the existing SnapshotFilterValidationError. Real HTTP composition rejects invalid, empty, uppercase and repeated values with400; valid filters retain their totals.                            |
+| Ordinary lead depended on an unrelated gateway key           | Resolve managed-only before reading credentials, through the existing owner, exactly once. Real feature/main-adapter tests retain ordinary member, missing managed key and stale-route refusals.     |
+| Whitespace catalog ID bound but could not launch             | Not reproduced: GetTok NativePaidTerms.Validate rejects TrimSpace mismatch, and nativeClientResources.Models validates before publishing IDs. Exact native IDs remain unchanged.                     |
+| Runtime evidence accepted a quoted error token               | Require the complete trimmed assistant output; preserve output-kind validation. The regression excludes both quoted errors and thinking previews.                                                    |
+| Paid-period evidence accepted numeric substrings             | Compare the complete named paid-period line and card detail values with literal unit boundaries. Displayed13 cannot qualify native3.                                                                 |
+| Shared-status evidence mixed publications                    | Resample the native snapshot and both surfaces inside one bounded convergence wait. The regression changes publication between reads.                                                                |
+
+Five new authentication regressions first failed; all31 cases across controller,
+real composition and mounted snapshot files then passed. Both Usage regressions
+first failed, then all24 cases in the complete importer and HTTP files passed.
+The lead baseline failed ordinary-key and double-lookup checks, while missing
+managed-key refusal already passed; all37 cases across its three owner files
+then passed. These retained local dependencies print a metadata warning; no
+clean-install or full-repository pass is inferred from these scoped runs.
+
+The root authored the three evidence corrections, independently accepted by
+the authentication reviewer. All three new regressions failed before correction.
+The combined Node evidence scope then passed nine tests with zero skips,
+including actual HTTP tool identity, distinct held-request cancellation,
+surviving process-group cleanup, bounded polling and private-input protection.
+These are evidence-owner tests, not actual Electron/OpenCode qualification.
+
+### Actual joined follow-up and remaining gates
+
+GetTok run47615483163/job145974534713 pinned this Desktop base exactly. Clean
+installation, unchanged full workspace TypeScript7 and build passed. The real
+browser confirmed checkout HTTP200 and Active; native SQL found the paid-cycle
+grant and captured the original payment identity. The Desktop harness then
+exited1 before a secure-storage receipt was retained. Actual Electron readiness,
+sign-in, inference and exhaustion remain unqualified. Artifact SHA256:
+`72e5de44a9b18a5b2a03a67241174a3b8f25683d0bccda5f338365153fe6fec0`.
+
+Startup evidence now records literal stages, bounded exit values, fixed failure
+classes and boolean markers in JSON. It emits no raw child output, error text,
+private input or callback URL. A sentinel regression checks every diagnostic
+input and a finite public result. This improves the next witness; it does not
+claim the startup cause is fixed.
+
+The exact-base Notification Channels job145957268156 found one native fixture
+formatting failure. Canonical formatting corrected only its wrapping. Combined
+local runtime-artifact, source-size and provisioning guards passed. A full
+workspace typecheck ended with resource exit137 and is not a pass. The genuine
+focused UI projection passed with canonical renderer/localization declarations;
+its one incomplete Set type was corrected without changing test behavior.
+Final combined formatting, strict types, canonical CI and joined results must
+be recorded against the published revisions. These reviews are not GitHub approval.
+
+### Frozen pre-publication verification
+
+The final combined source passed canonical Prettier on all 117 production-source
+paths changed by the complete PR, and on the changed evidence scripts and review
+documents. The two actual Node evidence files passed all nine cases without
+skips after the startup classifiers were frozen. The unchanged runtime-artifact,
+source-size and provisioning-architecture guards passed. Fast ESLint checked
+all 58 changed TypeScript/JavaScript paths: zero errors and 37 warnings, with no
+rule changes. The final mounted UI run passed all 165 cases without skips.
+These scoped results do not replace the mandatory full repository qualification
+or the actual joined run on the next published source.
+
+The final genuine TS7 projections also passed with zero diagnostics for the
+10 changed ordinary-lead/main and Usage files and for the complete changed
+Desktop evidence import graph. Both inherit their canonical compiler options
+and declarations. The broader workspace attempt remains recorded as exit137;
+the final unchanged CI command must still pass on the published commit.

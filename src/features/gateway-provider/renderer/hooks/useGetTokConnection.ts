@@ -77,7 +77,14 @@ export function useGetTokConnection() {
     signIn: () => native?.signIn(),
     cancel: () => native?.cancelSignIn(),
     disconnect: () => native?.disconnect(),
-    refresh: () => native?.refresh(),
+    refresh: async () => {
+      if (!native) return;
+      const generation = subscriptionGeneration;
+      await native.refresh();
+      if (generation !== subscriptionGeneration || !listeners.size) return;
+      const next = await native.getSnapshot();
+      if (generation === subscriptionGeneration && listeners.size) publish(next);
+    },
     openPortal: () => native?.openPortal(),
   };
 }

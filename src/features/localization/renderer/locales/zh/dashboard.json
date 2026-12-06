@@ -290,6 +290,12 @@
     "viewDetails": "查看详情"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "用量来源",
+      "all": "全部",
+      "other": "其他",
+      "getTokHistory": "延迟结算后，GetTok 历史记录可能发生变化。订阅可用额度显示在 GetTok 卡片中。"
+    },
     "title": "用量",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

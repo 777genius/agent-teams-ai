@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   ensureRecipient: vi.fn(),
   signIn: vi.fn<() => Promise<void>>(),
   cancel: vi.fn<() => Promise<void>>(),
+  refresh: vi.fn<() => Promise<void>>(),
 }));
 vi.mock('@renderer/api', () => ({ api: { gatewayProvider: { nativeGetTok: mocks } } }));
 vi.mock('../../adapters/gatewayProviderApi', () => ({
@@ -23,6 +24,7 @@ vi.mock('../useGetTokConnection', () => ({
     snapshot: { phase: 'connected' },
     signIn: mocks.signIn,
     cancel: mocks.cancel,
+    refresh: mocks.refresh,
   }),
 }));
 const receipt: GatewayMemberBindingDto = {
@@ -57,19 +59,24 @@ let root: Root;
 let container: HTMLDivElement;
 let latest: ReturnType<typeof useGetTokModelPicker>;
 let target: GetTokPickerTarget;
-const provider = vi.fn();
-const selectModel = vi.fn();
-function Harness({ target }: { target: GetTokPickerTarget }) {
-  latest = useGetTokModelPicker({ target, onProviderChange: provider, onModelChange: selectModel });
+const selectRuntime = vi.fn();
+let runtimeSelectable: boolean;
+function Harness({ target, selectable }: { target: GetTokPickerTarget; selectable: boolean }) {
+  latest = useGetTokModelPicker({
+    target,
+    onSelectionChange: selectRuntime,
+    isRuntimeSelectable: () => selectable,
+  });
   return null;
 }
 async function render() {
   await act(async () => {
-    root.render(<Harness target={target} />);
+    root.render(<Harness target={target} selectable={runtimeSelectable} />);
   });
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  runtimeSelectable = true;
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   container = document.createElement('div');
   root = createRoot(container);
@@ -89,6 +96,7 @@ beforeEach(() => {
   mocks.ensureRecipient.mockResolvedValue(receipt);
   mocks.signIn.mockResolvedValue(undefined);
   mocks.cancel.mockResolvedValue(undefined);
+  mocks.refresh.mockResolvedValue(undefined);
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -120,7 +128,7 @@ describe('GetTok source selection within the existing picker', () => {
     await render();
     expect(latest.active).toBe(true);
     expect(latest.managed).toBe(true);
-    expect(provider).not.toHaveBeenCalled();
+    expect(selectRuntime).not.toHaveBeenCalled();
     expect(mocks.ensureRecipient).not.toHaveBeenCalled();
   });
   it('inspection does not remove funding; selecting ordinary OpenCode removes it even when engine is unchanged', async () => {
@@ -153,9 +161,97 @@ describe('GetTok source selection within the existing picker', () => {
       subscriptionId: '10',
       runtimeId: 'opencode',
     });
-    expect(provider).toHaveBeenCalledWith('opencode');
-    expect(selectModel).toHaveBeenCalledWith('fixture-model');
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', 'fixture-model');
   });
+  it('does not enroll a managed recipient when the real runtime selection is unavailable', async () => {
+    runtimeSelectable = false;
+    await render();
+    await act(() => latest.choose(model));
+    expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(latest.error).toContain('OpenCode');
+  });
+  it.each(['ensure', 'refresh'] as const)(
+    'retires the exact new receipt when runtime eligibility changes during %s',
+    async (phase) => {
+      let finish!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      if (phase === 'ensure')
+        mocks.ensureRecipient.mockImplementationOnce(async () => {
+          await pending;
+          return receipt;
+        });
+      else vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => pending);
+      await render();
+      let choosing!: Promise<void>;
+      await act(() => {
+        choosing = latest.choose(model);
+      });
+      await vi.waitFor(() =>
+        expect(
+          phase === 'ensure' ? mocks.ensureRecipient : target.bindings.refresh
+        ).toHaveBeenCalledOnce()
+      );
+      runtimeSelectable = false;
+      await render();
+      await act(async () => {
+        finish();
+        await choosing;
+      });
+      expect(selectRuntime).not.toHaveBeenCalled();
+      expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+        teamName: receipt.teamName,
+        memberName: receipt.memberName,
+        expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+      });
+      expect(latest.error).toContain('no longer available');
+      expect(latest.busy).toBe(false);
+    }
+  );
+  it.each(['pending', 'failed'] as const)(
+    'blocks committed changes until %s funding authority is refreshed, while allowing inspection',
+    async (state) => {
+      target.bindings = {
+        ...target.bindings,
+        bindings: [],
+        boundMemberNames: new Set(),
+        pending: state === 'pending',
+        error: state === 'failed' ? 'Fixture binding read failed' : null,
+      };
+      await render();
+      const inspect = vi.fn();
+      await act(() => latest.navigate('codex', inspect, false));
+      expect(inspect).toHaveBeenCalledOnce();
+      const ordinary = vi.fn();
+      await act(() => latest.navigate('opencode', ordinary));
+      await act(() => latest.choose(model));
+      expect(ordinary).not.toHaveBeenCalled();
+      expect(selectRuntime).not.toHaveBeenCalled();
+      expect(unbindGatewayMember).not.toHaveBeenCalled();
+      expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+      await act(() => latest.refresh());
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(target.bindings.refresh).toHaveBeenCalledOnce();
+      target.bindings = {
+        ...target.bindings,
+        bindings: [receipt],
+        boundMemberNames: new Set(['team-lead']),
+        pending: false,
+        error: null,
+      };
+      await render();
+      await act(() => latest.navigate('opencode', ordinary));
+      expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+        teamName: 'alpha',
+        memberName: 'team-lead',
+        expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+      });
+      expect(target.bindings.refresh).toHaveBeenCalledTimes(2);
+      expect(ordinary).toHaveBeenCalledOnce();
+    }
+  );
   it('does not commit a rejected ordinary transition', async () => {
     vi.mocked(unbindGatewayMember).mockRejectedValueOnce(new Error('fixture conflict'));
     await render();
@@ -165,4 +261,35 @@ describe('GetTok source selection within the existing picker', () => {
     expect(latest.managed).toBe(true);
     expect(latest.error).toContain('Retry');
   });
+  it.each([false, true])(
+    'keeps a rejected participant operation scoped to its original target (changed=%s)',
+    async (changed) => {
+      let reject!: (error: Error) => void;
+      mocks.ensureRecipient.mockReturnValueOnce(
+        new Promise<GatewayMemberBindingDto>((_resolve, fail) => {
+          reject = fail;
+        })
+      );
+      await render();
+      let choosing!: Promise<void>;
+      await act(() => {
+        choosing = latest.choose(model);
+      });
+      expect(mocks.ensureRecipient).toHaveBeenCalledWith(
+        expect.objectContaining({ teamName: 'alpha', memberName: 'team-lead' })
+      );
+      if (changed) {
+        target = { ...target, memberName: 'bob' };
+        await render();
+      }
+      await act(async () => {
+        reject(new Error('Fixture participant setup failed'));
+        await choosing;
+      });
+      expect(selectRuntime).not.toHaveBeenCalled();
+      expect(latest.busy).toBe(false);
+      if (changed) expect(latest.error).toBeNull();
+      else expect(latest.error).toContain('Retry');
+    }
+  );
 });

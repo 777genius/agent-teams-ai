@@ -292,6 +292,54 @@ describe('MemberDraftRow', () => {
     });
   });
 
+  it('labels a managed lead by canonical identity while preserving its display name', () => {
+    const { host, root } = renderMemberDraftRow({
+      member: createMemberDraft({
+        id: 'lead:team-lead',
+        name: 'lead',
+        originalName: 'team-lead',
+        providerId: 'opencode',
+        model: 'fixture-model',
+      }),
+      lockIdentity: true,
+      lockProviderModel: true,
+      gatewayBindings: {
+        teamName: 'alpha',
+        bindings: [
+          {
+            teamName: 'alpha',
+            memberName: 'team-lead',
+            profileId: 'gettok',
+            profileDisplayName: 'GetTok',
+            gatewayUsageRef: 'usage-lead',
+            boundAt: '2026-12-06T00:00:00Z',
+            credentialStatus: 'ready',
+            managed: {
+              kind: 'gettok',
+              accountId: '1',
+              grantId: 'grant-1',
+              bindingId: 'binding-lead',
+              keyId: '100',
+              revision: 1,
+              runtimeId: 'opencode',
+              modelId: 'fixture-model',
+            },
+          },
+        ],
+        boundMemberNames: new Set(['team-lead']),
+        pending: false,
+        error: null,
+        refresh: async () => undefined,
+      },
+    });
+    const trigger = host.querySelector('button[aria-label^="GetTok · "]');
+    expect(trigger?.textContent).toContain('GetTok · fixture-model');
+    expect(trigger?.getAttribute('aria-label')).toContain('fixture-model');
+    expect(host.querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe('lead');
+    expect(host.textContent).not.toContain('team-lead');
+    act(() => root.unmount());
+  });
+
   it('does not show the sync tooltip copy when model controls are unlocked', () => {
     const { host, root } = renderMemberDraftRow({
       lockProviderModel: false,

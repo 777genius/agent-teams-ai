@@ -43,6 +43,10 @@ export interface ResolvedMemberGatewayConnection {
   memberName: string;
 }
 
+export interface ResolveMemberGatewayConnectionOptions {
+  managedOnly?: boolean;
+}
+
 export interface GatewayProviderServiceDeps {
   store: GatewayProviderStorePort;
   credentials: Pick<GatewayCredentialStore, 'ensure' | 'readExact' | 'status'>;
@@ -529,7 +533,8 @@ export class GatewayProviderService {
   async resolveMemberConnection(
     teamName: string,
     memberName: string,
-    model?: string
+    model?: string,
+    options?: ResolveMemberGatewayConnectionOptions
   ): Promise<ResolvedMemberGatewayConnection | null> {
     const state = await this.store.read();
     const binding = state.bindings.find(
@@ -546,6 +551,8 @@ export class GatewayProviderService {
     if (!source) {
       throw new GatewayValidationError('Gateway usage source for this teammate was not found.');
     }
+    // Native lead preparation must not read unrelated ordinary gateway secrets.
+    if (options?.managedOnly && !source.managed) return null;
     if (source.managed) {
       if (!this.deps.validateManagedBinding) throw new Error('GetTok is unavailable.');
       await this.deps.validateManagedBinding(source.managed);

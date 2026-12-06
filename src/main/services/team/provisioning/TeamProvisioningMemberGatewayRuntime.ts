@@ -9,6 +9,7 @@ import {
   type OpenCodeGatewayArtifactConfigureInput,
   type OpenCodeGatewayArtifactTarget,
   type ResolvedMemberGatewayConnection,
+  type ResolveMemberGatewayConnectionOptions,
 } from '@features/gateway-provider/main';
 import {
   buildCodexCustomProviderConfigOverrides,
@@ -50,7 +51,8 @@ export interface MemberGatewayRuntimeSeams {
   resolveMemberConnection(
     teamName: string,
     memberName: string,
-    model?: string
+    model?: string,
+    options?: ResolveMemberGatewayConnectionOptions
   ): Promise<ResolvedMemberGatewayConnection | null>;
   configureOpenCodeLocalProvider(
     input: OpenCodeGatewayArtifactConfigureInput,
@@ -89,6 +91,7 @@ export interface ResolveMemberGatewayRuntimeArgsInput {
   providerId: TeamProviderId;
   model?: string | null;
   snapshotLaunch?: boolean;
+  connectionOptions?: ResolveMemberGatewayConnectionOptions;
 }
 
 /**
@@ -108,7 +111,8 @@ export async function resolveMemberGatewayRuntimeArgs(
     (input.providerId === 'opencode'
       ? input.model?.replace(/^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//, '')
       : input.model
-    )?.trim() || undefined
+    )?.trim() || undefined,
+    input.connectionOptions
   );
   let launchSnapshotId: string | void;
   const beginLaunch = async () => {
@@ -343,7 +347,8 @@ export interface MemberGatewayRuntimeSeamsAdapterDeps {
   resolveMemberConnection(
     teamName: string,
     memberName: string,
-    model?: string
+    model?: string,
+    options?: ResolveMemberGatewayConnectionOptions
   ): Promise<ResolvedMemberGatewayConnection | null>;
   configureOpenCodeLocalProvider(
     input: OpenCodeGatewayArtifactConfigureInput,
@@ -373,8 +378,7 @@ export function createMemberGatewayRuntimeSeams(
   deps: MemberGatewayRuntimeSeamsAdapterDeps
 ): MemberGatewayRuntimeSeams {
   return {
-    resolveMemberConnection: (teamName, memberName, model) =>
-      deps.resolveMemberConnection(teamName, memberName, model),
+    resolveMemberConnection: (...args) => deps.resolveMemberConnection(...args),
     configureOpenCodeLocalProvider: (input, target) =>
       deps.configureOpenCodeLocalProvider(input, target),
     snapshotLaunch: (input) => deps.snapshotLaunch?.(input) ?? Promise.resolve(),
@@ -422,22 +426,17 @@ export async function resolveOpenCodeGatewayLeadModel(
   seams: MemberGatewayRuntimeSeams | null
 ): Promise<string | undefined> {
   if (request.providerId !== 'opencode' || !seams) return undefined;
-  const rawModel = request.model?.replace(/^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//, '');
-  const connection = await seams.resolveMemberConnection(request.teamName, 'team-lead', rawModel);
-  if (!connection?.managed) {
-    if (/^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//.test(request.model ?? ''))
-      throw new Error('The lead no longer owns the saved GetTok route. Select its model again.');
-    return undefined;
-  }
   const gateway = await resolveMemberGatewayRuntimeArgs({
     seams,
     teamName: request.teamName,
     memberName: 'team-lead',
     providerId: 'opencode',
-    model: rawModel,
+    model: request.model,
     snapshotLaunch: false,
+    connectionOptions: { managedOnly: true },
   });
-  if (!gateway?.modelRoute)
+  if (!gateway) return undefined;
+  if (!gateway.modelRoute)
     throw new Error('GetTok lead preparation did not produce a model route.');
   return gateway.modelRoute;
 }

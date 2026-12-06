@@ -83,6 +83,34 @@ const providerStatusById = new Map<TeamProviderId, CliProviderStatus>([
 const providerLoadingById = new Map<TeamProviderId, boolean>();
 
 describe('getDialogTeamModelValidationError', () => {
+  it('uses the authoritative managed lead model without requiring an ordinary catalog entry', () => {
+    const input = {
+      selectedProviderId: 'opencode' as const,
+      selectedModel: 'native-only',
+      members: [],
+      validateMembers: true,
+      runtimeProviderStatusById: providerStatusById,
+      runtimeProviderLoadingById: providerLoadingById,
+      gatewayBindingsPending: false,
+    };
+    expect(getDialogTeamModelValidationError(input)).toContain('not available');
+    expect(
+      getDialogTeamModelValidationError({ ...input, getTokLeadModel: 'native-only' })
+    ).toBeNull();
+    expect(
+      getDialogTeamModelValidationError({
+        ...input,
+        getTokLeadModel: 'different-native-model',
+      })
+    ).toContain('bound to this lead');
+    expect(
+      getDialogTeamModelValidationError({
+        ...input,
+        selectedProviderId: 'anthropic',
+        getTokLeadModel: 'native-only',
+      })
+    ).toContain('bound to this lead');
+  });
   it.each(['cursor-acp/auto', 'kiro/auto'])(
     'blocks unsupported extension-bound model %s without scheduling it for preflight',
     (modelId) => {

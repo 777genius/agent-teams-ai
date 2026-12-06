@@ -290,6 +290,12 @@
     "viewDetails": "詳細を見る"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "使用量のソース",
+      "all": "すべて",
+      "other": "その他",
+      "getTokHistory": "精算の遅延により、GetTok の履歴が後から変わることがあります。サブスクリプションの利用可能枠は GetTok カードに表示されます。"
+    },
     "title": "使用量",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",
