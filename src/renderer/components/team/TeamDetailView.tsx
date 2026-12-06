@@ -3375,7 +3375,7 @@ export const TeamDetailView = memo(function TeamDetailView({
               {canEditDefinition && addMemberDialogOpen && (
                 <AddMemberDialog
                   open={addMemberDialogOpen}
-                  teamName={teamName}
+                  teamName={isHostTeamSelectionKey(logicalTeamName) ? logicalTeamName : teamName}
                   displayName={logicalTeamName ? data.config.name : undefined}
                   existingNames={membersWithLiveBranches.map((m) => m.name)}
                   existingMembers={membersWithLiveBranches}

@@ -120,11 +120,18 @@ async function selectOrdinary(
   member: string
 ): Promise<void> {
   const previous = (await bindings(page, team)).find((binding) => binding.memberName === member);
-  assert(previous?.managed?.kind === 'gettok', 'The participant must have managed funding before switching');
+  assert(
+    previous?.managed?.kind === 'gettok',
+    'The participant must have managed funding before switching'
+  );
   await openModel(row);
   await row.locator('[data-testid="team-model-selector-provider-nav-local-models"]').click();
   const inspected = (await bindings(page, team)).find((binding) => binding.memberName === member);
-  assert.equal(inspected?.gatewayUsageRef, previous.gatewayUsageRef, 'Inspection must preserve funding');
+  assert.equal(
+    inspected?.gatewayUsageRef,
+    previous.gatewayUsageRef,
+    'Inspection must preserve funding'
+  );
   assert.equal(inspected?.boundAt, previous.boundAt);
   await row
     .locator('[data-testid="gettok-ordinary-provider-activation"]')
@@ -313,6 +320,64 @@ export async function prepareTeamThroughUi(
   });
   return { authoredName: team, selection, bindings: savedBindings };
 }
+/** The first launch must reopen the same saved-only Host owner, not create a new one. */
+export async function assertColdSavedTeam(
+  desktop: DesktopFixture,
+  owner: NativeHostTeam & { bindings: GatewayMemberBindingDto[] }
+): Promise<void> {
+  const page = desktop.page;
+  const connection = await poll('original saved-only Host owner after Desktop restart', async () => {
+    const catalog = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
+    if (catalog.state !== 'ready' || catalog.unavailableOwners?.length) return false;
+    return catalog.bindings.find(
+      (binding) =>
+        !binding.projectContext && hostTeamSelectionKey(binding.handle.handleId) === owner.selection
+    );
+  });
+  const snapshot = await invoke<BackendOperationResult>(page, 'agentBackend', 'invoke', {
+    handle: connection.handle,
+    commandId: randomUUID(),
+    operation: 'team.snapshot',
+    payload: {},
+  });
+  assert(snapshot.ok && snapshot.value && 'teamName' in snapshot.value);
+  assert.equal(snapshot.value.teamName, owner.authoredName);
+  assert(
+    'runtimeNeverLaunched' in snapshot.value && snapshot.value.runtimeNeverLaunched === true,
+    'The reopened saved team must still have no runtime allocation'
+  );
+  const identity = (binding: GatewayMemberBindingDto) =>
+    JSON.stringify([
+      binding.memberName,
+      binding.gatewayUsageRef,
+      binding.boundAt,
+      binding.managed?.keyId,
+      binding.managedModelRoute,
+    ]);
+  const restored = await bindings(page, owner.selection);
+  assert.deepEqual(restored.map(identity).sort(), owner.bindings.map(identity).sort());
+  const saved = await invoke<TeamCreateRequest | null>(
+    page,
+    'teams',
+    'getSavedRequest',
+    owner.selection
+  );
+  assert(saved && saved.providerId === 'opencode');
+  for (const binding of restored) {
+    const model =
+      binding.memberName === 'team-lead'
+        ? saved.model
+        : saved.members.find((member) => member.name === binding.memberName)?.model;
+    assert(model === binding.managedModelRoute || model === binding.managed?.modelId);
+  }
+  await desktop.evidence('host-saved-team-cold-reopen.json', {
+    selection: owner.selection,
+    runtimeNeverLaunched: true,
+    exactFundingRetained: true,
+    exactSavedModelsRetained: true,
+  });
+}
+
 /** Materialize the saved draft once; later launches must not replay its one-time work. */
 export async function launchOwnedTeam(
   desktop: DesktopFixture,

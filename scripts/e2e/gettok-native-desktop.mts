@@ -37,6 +37,7 @@ import {
   poll,
 } from './gettok-native/support.mts';
 import {
+  assertColdSavedTeam,
   bindings,
   configureOrdinaryRuntime,
   detachPaidMemberThroughUi,
@@ -112,6 +113,23 @@ async function run(): Promise<void> {
     assert(lead?.managed && member?.managed);
     const identity = await assertSecureCustody(desktop);
     completed.push('gettok-first-lead-teammate-sync-and-same-runtime-detach');
+
+    stage = 'saved-only-desktop-restart';
+    const savedOnlyCalls = upstream.calls.length;
+    await desktop.stop();
+    await desktop.start();
+    await poll('saved-only restart restores the native connection', async () => {
+      const state = await nativeSnapshot(desktop.page);
+      return state.phase === 'connected' && state.accountId === fixture.userId && !state.stale;
+    });
+    assert.deepEqual(await assertSecureCustody(desktop), identity);
+    await assertColdSavedTeam(desktop, owner);
+    assert.equal(
+      upstream.calls.length,
+      savedOnlyCalls,
+      'Saved-only restart must not dispatch inference'
+    );
+    completed.push('saved-only-cold-reopen-retains-exact-funding-without-inference');
 
     stage = 'saved-team-first-launch';
     // An accepted partial launch can fail before launchOwnedTeam returns.
