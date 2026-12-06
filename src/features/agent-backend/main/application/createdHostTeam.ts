@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
 
 import { hostTeamSelectionKey } from '../../contracts';
@@ -55,11 +56,11 @@ function preparation(
 }
 
 /**
- * Budget of one Host start request, just below the protocol cap of 100 s. The first request also fixes the
- * readiness epoch that an OpenCode group's proof lives in ("anchored before aggregate preparation, never
- * renewed"), so it is the largest value the protocol accepts.
+ * Budget of one Host start request. The first request also fixes the readiness epoch that every provider
+ * group's proof lives in ("anchored before aggregate preparation, never renewed"); the groups run one after
+ * another, so it is the largest epoch the protocol accepts (READINESS_EPOCH_MAX_MS), not one group's share.
  */
-const GROUP_BUDGET_MS = 99_000;
+const GROUP_BUDGET_MS = READINESS_EPOCH_MAX_MS - 1_000;
 /** Sanity cap for the whole sequential flow over every provider group. */
 const OVERALL_BUDGET_MS = 6 * 60_000;
 

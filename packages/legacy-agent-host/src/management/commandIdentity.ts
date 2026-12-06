@@ -1,4 +1,5 @@
 import { modelSelectionSchema } from '../modelSelection.js';
+import { READINESS_EPOCH_MAX_MS } from './readinessEpoch.js';
 import { modelProbeLimitsSchema } from './modelLimits.js';
 import { runtimeSourceRefusalSchema } from './runtimeSourceVerification.js';
 import { openCodeV2CredentialProgressSchema } from './openCodeV2CredentialRecord.js';
@@ -483,7 +484,7 @@ export type ReadinessSourceReference = z.infer<typeof readinessSourceReferenceSc
 export const localModelReadinessPreparationSchema = z
   .object({
     origin: localModelReadinessOriginSchema,
-    remainingMs: z.number().int().min(1).max(100000),
+    remainingMs: z.number().int().min(1).max(READINESS_EPOCH_MAX_MS),
   })
   .strict();
 export type LocalModelReadinessPreparation = z.infer<typeof localModelReadinessPreparationSchema>;

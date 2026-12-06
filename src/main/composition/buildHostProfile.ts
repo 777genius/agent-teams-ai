@@ -78,7 +78,7 @@ function managementProfileId(facts: HostProfileFacts, provider: ProviderKey): st
  * another, so the window must outlast the slowest group plus the groups after it; every provider gets the
  * same one so a Create or Launch with several providers does not lose its first proof before the last ends.
  */
-const MODEL_PROBE_WINDOW_MS = 120_000;
+const MODEL_PROBE_WINDOW_MS = 180_000;
 
 const limits = {
   queuedInputs: 8,

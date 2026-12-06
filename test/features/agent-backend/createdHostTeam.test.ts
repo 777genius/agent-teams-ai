@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -137,7 +138,7 @@ describe('captured Create application boundary', () => {
     expect(target.submit).not.toHaveBeenCalled();
     expect(JSON.stringify(checked)).not.toContain('profileId');
   });
-  it('gives every provider group its own request budget so three sequential groups can outlast one shared clock', async () => {
+  it('gives every provider group a request budget up to the readiness epoch so three slow groups outlast the old 100 s clock', async () => {
     vi.useFakeTimers({ toFake: ['performance', 'Date'] });
     try {
       const groups = ['team-lead', 'alice', 'bob'];
@@ -147,17 +148,17 @@ describe('captured Create application boundary', () => {
       const view = () => ({
         preparationId: 'TEST-preparation',
         draftDigest: 'a'.repeat(64),
-        ready: started === groups.length && performance.now() - startedAt >= 40_000,
+        ready: started === groups.length && performance.now() - startedAt >= 80_000,
         probes: groups.map((memberName, index) => {
           const done =
-            index < started - 1 || (index === started - 1 && performance.now() - startedAt >= 40_000);
+            index < started - 1 || (index === started - 1 && performance.now() - startedAt >= 80_000);
           return {
             memberName,
             commandId: `TEST-probe-${index}`,
             model: 'TEST-model',
             phase: index >= started ? ('not-started' as const) : done ? ('completed' as const) : ('running' as const),
             ok: done,
-            expiresAt: Date.now() + 120_000,
+            expiresAt: Date.now() + 180_000,
           };
         }),
       });
@@ -186,13 +187,13 @@ describe('captured Create application boundary', () => {
           vi.advanceTimersByTime(5_000);
         },
       });
-      // 3 groups x 40 s = 120 s of flow: it timed out at the old shared 90 s clock.
+      // 3 groups x 80 s = 240 s of flow: it timed out at the old 90-100 s clock.
       expect(checked.ready).toBe(true);
       expect(started).toBe(3);
       expect(budgets).toHaveLength(3);
       for (const budget of budgets) {
-        expect(budget).toBeLessThanOrEqual(100_000);
-        expect(budget).toBeGreaterThan(90_000);
+        expect(budget).toBeLessThanOrEqual(READINESS_EPOCH_MAX_MS);
+        expect(budget).toBeGreaterThan(READINESS_EPOCH_MAX_MS - 10_000);
       }
     } finally {
       vi.useRealTimers();
