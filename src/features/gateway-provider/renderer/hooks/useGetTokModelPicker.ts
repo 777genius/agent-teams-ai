@@ -6,7 +6,7 @@ import { unbindGatewayMember } from '../adapters/gatewayProviderApi';
 
 import { useGetTokConnection } from './useGetTokConnection';
 
-import type { GetTokModelOption } from '../../contracts';
+import type { GatewayMemberBindingDto, GetTokModelOption } from '../../contracts';
 import type { GatewayMemberBindingsState } from './useGatewayMemberBindings';
 import type { TeamProviderId } from '@shared/types';
 
@@ -46,6 +46,11 @@ export function useGetTokModelPicker(input: {
     memberName: string;
     apply: () => void;
   } | null>(null);
+  const pendingManaged = useRef<{
+    context: string;
+    receipt: GatewayMemberBindingDto;
+    route: string;
+  } | null>(null);
   const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
   const contextRef = useRef(context);
   contextRef.current = context;
@@ -53,6 +58,7 @@ export function useGetTokModelPicker(input: {
   inputRef.current = input;
   useEffect(() => {
     pendingOrdinary.current = null;
+    pendingManaged.current = null;
     setInspected(input.initiallyInspectGetTok ? true : null);
     setError(null);
   }, [context, input.initiallyInspectGetTok]);
@@ -142,6 +148,7 @@ export function useGetTokModelPicker(input: {
     }
     if (!input.onSelectionChange) return;
     pendingOrdinary.current = null;
+    pendingManaged.current = null;
     await run(async () => {
       const native = api.gatewayProvider?.nativeGetTok;
       if (!native || !target?.bindings.teamName || !target.memberName.trim() || !model.available)
@@ -158,6 +165,15 @@ export function useGetTokModelPicker(input: {
       const ensured = target.bindings.runBinding
         ? await target.bindings.runBinding(ensure)
         : await ensure();
+      if (!ensured.managedModelRoute)
+        throw new Error('GetTok did not return the selected participant model route.');
+      // An accepted Main-side binding can outlive a failed follow-up UI read.
+      // Retain only this exact model choice until the next fresh binding read.
+      pendingManaged.current = {
+        context,
+        receipt: ensured,
+        route: ensured.managedModelRoute,
+      };
       let eligibilityLost = false;
       try {
         await target.bindings.refresh();
@@ -167,6 +183,7 @@ export function useGetTokModelPicker(input: {
           // Closing the picker does not commit its pending model choice.
           // The existing draft owner protects saved or superseding receipts.
           eligibilityLost = true;
+          pendingManaged.current = null;
           await target.bindings.discardBinding?.(ensured);
         } else if (
           current.selectionDisabledReason ||
@@ -174,6 +191,7 @@ export function useGetTokModelPicker(input: {
           !current.onSelectionChange
         ) {
           eligibilityLost = true;
+          pendingManaged.current = null;
           // The draft owner alone knows whether this exact receipt is still
           // provisional. Repeated selection and a concurrent save retain funding.
           await target.bindings.discardBinding?.(ensured);
@@ -188,8 +206,7 @@ export function useGetTokModelPicker(input: {
         }
       }
       if (eligibilityLost || !mounted.current || contextRef.current !== context) return;
-      if (!ensured.managedModelRoute)
-        throw new Error('GetTok did not return the selected participant model route.');
+      pendingManaged.current = null;
       inputRef.current.onSelectionChange?.('opencode', ensured.managedModelRoute);
       setInspected(true);
     });
@@ -199,6 +216,37 @@ export function useGetTokModelPicker(input: {
     refresh: () =>
       run(async () => {
         const [, fresh] = await Promise.all([connection.refresh(), target?.bindings.refresh()]);
+        const managedChoice = pendingManaged.current;
+        if (
+          managedChoice &&
+          managedChoice.context === context &&
+          mounted.current &&
+          contextRef.current === context &&
+          target &&
+          fresh
+        ) {
+          const restored = fresh.find(
+            (item) => item.memberName === managedChoice.receipt.memberName
+          );
+          if (
+            !restored ||
+            restored.gatewayUsageRef !== managedChoice.receipt.gatewayUsageRef ||
+            restored.boundAt !== managedChoice.receipt.boundAt ||
+            restored.managedModelRoute !== managedChoice.route
+          ) {
+            pendingManaged.current = null;
+            throw new Error('Managed recipient changed during model recovery.');
+          }
+          if (
+            !inputRef.current.selectionDisabledReason &&
+            inputRef.current.isRuntimeSelectable?.() !== false &&
+            inputRef.current.onSelectionChange
+          ) {
+            pendingManaged.current = null;
+            inputRef.current.onSelectionChange('opencode', managedChoice.route);
+            setInspected(true);
+          }
+        }
         const pending = pendingOrdinary.current;
         if (
           pending &&

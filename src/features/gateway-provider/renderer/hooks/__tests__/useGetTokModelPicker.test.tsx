@@ -245,6 +245,19 @@ describe('GetTok source selection within the existing picker', () => {
     });
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });
+  it('recovers the exact GetTok model after its accepted binding read fails', async () => {
+    target = createTarget([]);
+    vi.mocked(target.bindings.refresh)
+      .mockRejectedValueOnce(new Error('synthetic post-bind read failure'))
+      .mockResolvedValueOnce([receipt]);
+    await render();
+    await act(() => latest.choose(model));
+    expect(mocks.ensureRecipient).toHaveBeenCalledTimes(1);
+    expect(selectRuntime).not.toHaveBeenCalled();
+    await act(() => latest.refresh());
+    expect(mocks.ensureRecipient).toHaveBeenCalledTimes(1);
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+  });
   it('does not enroll a managed recipient when the real runtime selection is unavailable', async () => {
     runtimeSelectable = false;
     await render();
