@@ -269,6 +269,33 @@ describe('GetTok source selection within the existing picker', () => {
       expect(latest.busy).toBe(false);
     }
   );
+  it('discards a provisional recipient after the picker unmounts before committing its model', async () => {
+    target = createTarget([]);
+    let release!: () => void;
+    mocks.ensureRecipient.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return receipt;
+    });
+    await render();
+    let choosing!: Promise<void>;
+    await act(() => {
+      choosing = latest.choose(model);
+    });
+    await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
+    await act(async () => root.render(null));
+    await act(async () => {
+      release();
+      await choosing;
+    });
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+      teamName: receipt.teamName,
+      memberName: receipt.memberName,
+      expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+    });
+  });
   it('preserves a provisional receipt saved before late eligibility loss', async () => {
     target = createTarget([]);
     let finish!: () => void;

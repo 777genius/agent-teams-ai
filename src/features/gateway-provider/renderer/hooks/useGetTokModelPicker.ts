@@ -142,10 +142,13 @@ export function useGetTokModelPicker(input: {
         await target.bindings.refresh();
       } finally {
         const current = inputRef.current;
-        if (
-          mounted.current &&
-          contextRef.current === context &&
-          (current.selectionDisabledReason ||
+        if (!mounted.current || contextRef.current !== context) {
+          // Closing the picker does not commit its pending model choice.
+          // The existing draft owner protects saved or superseding receipts.
+          eligibilityLost = true;
+          await target.bindings.discardBinding?.(ensured);
+        } else if (
+          current.selectionDisabledReason ||
             current.isRuntimeSelectable?.() === false ||
             !current.onSelectionChange)
         ) {
