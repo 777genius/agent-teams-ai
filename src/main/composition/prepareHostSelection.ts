@@ -159,7 +159,7 @@ export function readUserCodexModel(codexHome: string): string | null {
     const trimmed = line.trim();
     if (trimmed.startsWith('[')) break; // Top-level keys end at the first table.
     const match = /^model\s*=\s*(?:"([^"\\\n]+)"|'([^'\n]+)')\s*(?:#.*)?$/.exec(trimmed);
-    if (match) return (match[1] ?? match[2])!.trim() || null;
+    if (match) return (match[1] ?? match[2]).trim() || null;
   }
   return null;
 }
@@ -315,7 +315,7 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
             'XDG_CACHE_HOME',
             'npm_config_cache',
           ])
-            mkdirSync(dirs[key]!, { recursive: true, mode: 0o700 });
+            mkdirSync(dirs[key], { recursive: true, mode: 0o700 });
           canonicalizeDirectories(dirs, [
             'HOME',
             'XDG_CONFIG_HOME',
