@@ -22,6 +22,45 @@ Source `5174af04…` removes only that import and uses Node’s existing global 
 
 Desktop `757a53cf…` consumed the cohort pinned to `5174af04c4074d8e8a96f9ac989990049f622f96`, artifact commit `66253b683c224843127e64ee9f527c4ee20b35c4`, tree `4b2590f8d4fd6f18c76530c253ea442482c73922`. All three archive identities, SHA-256 digests and Git blob identities were independently verified against the immutable manifest and SHA256SUMS. All three archives are byte-identical to the preceding verified `e4558adc…` publication; the intervening corrections affect Producer tooling only. Core and GitHub archive bytes remain unchanged from Desktop's previous cohort; the React archive SHA-256 is `b9c51d2bd85af190edcb087e3c8f2b0b17d8f54ee3cf6d495410f88372080df6`. The packed tooltip helper matches the reviewed compiled source after excluding only its source-map comment. Desktop's pinned pnpm 11.22.0 genuinely regenerated the lock for these exact archive bytes in one bounded attempt; the only lock change is the React archive's SHA-512 integrity. Package versions, dependency declarations, workspace policies and all unrelated lock content remain unchanged. The actual native and packaged results for that import are recorded below and do not qualify a successor cohort.
 
+## Inspected Desktop evidence — 11361684
+
+Desktop `113616841160b4f23e2539ef6d7717bed4fb6c45`, tree
+`25e71b8b914cee628d9eb77567ae56c53272562f`, retained Producer source
+`656e1bde6b723aafa5c347319e58ab444b3c568d` and the genuine root lock recorded below.
+Its [native run 47634999773](https://github.com/777genius/agent-teams-ai/actions/runs/47634999773)
+completed with a failed final gate. Actual CLI and Device Flow/real keychain receipts
+passed 26 and 28 checks respectively; E18 current → rollback → recovery passed.
+The paired receipt is `passed: false` with zero completed checks. No paired PNG,
+comparison gallery or retained rendering-policy receipt was produced, so the
+67/40/2/1 visual matrix was not reached.
+
+The complete native log identifies an `EEXIST` exception while a generated main
+chunk attempts to create `visual-rendering.json` again. Rollup's `output.banner`
+runs in imported chunks as well as the entry module. The reviewed correction
+records successful rendering/window initialization once in that browser process,
+after the exclusive receipt write and readiness subscription succeed. Repeated
+chunks validate their fixture identity and current text policy; the original
+window remains single even after readiness or its eventual close. First-init late,
+conflicting and unapplied settings, and an existing receipt file, still fail.
+Regressions execute the actual generated banner repeatedly in one VM and retain
+the failure of an unsuccessful first receipt write. Actual successor native and
+packaged evidence remains required; acceptance counts, thresholds and masks are unchanged.
+
+The [sanitized artifact 15982552749](https://github.com/777genius/agent-teams-ai/actions/runs/47634999773/artifacts/15982552749)
+is 7,954,711 bytes with SHA-256
+`2483822ba35b626e8a457484dac28cff74a58ea0d0a5f709ab585805c9210f29`.
+It contains 112 members and 75 PNGs from the completed journeys, with no paired gallery.
+The exact full log SHA-256 is
+`4aa1d9fba75857c3f0f43f8771298f2a40f96867c584bd8f90c709fb7d725fbe`.
+
+For this failed native head, [CodeQL 47634999651](https://github.com/777genius/agent-teams-ai/actions/runs/47634999651)
+completed both language analyses and processed uploads. A fresh authenticated PR
+alert view, bracketed by unchanged head/base/merge metadata, showed zero Open and
+five Closed alerts. Closed is the observed UI label, not a claim that every closed
+alert is fixed. [Dependency Review 47634999620](https://github.com/777genius/agent-teams-ai/actions/runs/47634999620)
+passed the unchanged changed-dependency policy. Neither result clears the separate
+Landing workspace audit or qualifies a later source commit.
+
 ## Inspected Desktop evidence — 8fe54d27
 
 The first normal attempt of [native run 47623436292](https://github.com/777genius/agent-teams-ai/actions/runs/47623436292) completed **FAILURE** at Desktop `8fe54d271ab066a5884e4946b097b3f957eb9498`, tree `a0a687733aa2470b6055f1511c09dcee47d2a794`, using Producer `656e1bde6b723aafa5c347319e58ab444b3c568d` and the genuine root lock recorded below. The actual CLI and Device receipts report 26 and 28 successful checks, including the system keychain; the actual E18 current → rollback → recovery result is successful. The final native gate explicitly records CLI/Device/rollback success and visual failure. The failed paired receipt retains its three completed prerequisite checks and does not claim the three E10 completion checks.

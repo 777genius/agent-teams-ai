@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 import { buildInflightRows, groupInflightRows, type InflightSnapshot } from '@pr-monitor/core';
 import type { FixtureCdp } from './cdp.ts';
 import { compareScreenshots, decodeScreenshot, encodeScreenshot } from './visual-pixels.ts';
@@ -16,9 +16,11 @@ import { originalWindowBanner } from './visual-original.ts';
 import { renderVisualGallery } from './visual-parity.ts';
 import { supplementalSnapshot, SUPPLEMENTAL_LOCAL_PR } from './visual-supplemental.ts';
 
-test('independent original window is presented after app readiness and releases its owned handle', async () => {
+test('repeated chunk banners configure rendering once and own one original window across readiness', async () => {
   let appReady = false;
   const switches = new Set<string>();
+  const switchAppends: string[] = [];
+  let readySubscriptions = 0;
   const renderingWrites: { path: string; text: string; options: unknown }[] = [];
   let markReady: (() => void) | undefined;
   const ready = new Promise<void>((resolve) => {
@@ -46,6 +48,10 @@ test('independent original window is presented after app readiness and releases 
         return {
           writeFileSync(path: string, text: string, options: unknown) {
             assert.equal(appReady, false, 'The native rendering receipt must precede readiness');
+            if (renderingWrites.some((write) => write.path === path))
+              throw Object.assign(new Error('Exclusive rendering receipt already exists'), {
+                code: 'EEXIST',
+              });
             renderingWrites.push({ path, text, options: JSON.parse(JSON.stringify(options)) });
           },
         };
@@ -58,11 +64,13 @@ test('independent original window is presented after app readiness and releases 
             appendSwitch(name: string) {
               assert.equal(appReady, false);
               assert.equal(windows.length, 0, 'Text rasterization must precede both windows');
+              switchAppends.push(name);
               switches.add(name);
             },
           },
           whenReady() {
             assert.equal(switches.has('disable-lcd-text'), true);
+            readySubscriptions++;
             return ready;
           },
         },
@@ -72,7 +80,18 @@ test('independent original window is presented after app readiness and releases 
   };
   const url = 'http://127.0.0.1:31415/TEST-original/';
   const renderingPath = '/TEST-owned-root/visual-rendering.json';
-  const started: unknown = runInNewContext(originalWindowBanner(url, renderingPath), context);
+  const sharedProcess = createContext(context);
+  const banner = originalWindowBanner(url, renderingPath);
+  runInContext(banner, sharedProcess);
+  runInContext(banner, sharedProcess);
+  assert.throws(
+    () => runInContext(originalWindowBanner(`${url}changed/`, renderingPath), sharedProcess),
+    /bootstrap configuration changed/
+  );
+  assert.throws(
+    () => runInContext(originalWindowBanner(url, `${renderingPath}.changed`), sharedProcess),
+    /bootstrap configuration changed/
+  );
   assert.equal(windows.length, 0, 'Native windows must wait for app readiness');
   assert.equal(renderingWrites.length, 1);
   assert.equal(renderingWrites[0]!.path, renderingPath);
@@ -87,7 +106,8 @@ test('independent original window is presented after app readiness and releases 
   assert(markReady);
   appReady = true;
   markReady();
-  await started;
+  await ready;
+  runInContext(banner, sharedProcess);
   assert.equal(windows.length, 1);
   const original = windows[0]!;
   assert.equal(original.visible, true, 'A hidden native surface cannot qualify paired captures');
@@ -95,6 +115,16 @@ test('independent original window is presented after app readiness and releases 
   assert.equal(Reflect.get(context, '__prMonitorOriginalFixtureWindow'), original);
   original.emit('closed');
   assert.equal(Reflect.has(context, '__prMonitorOriginalFixtureWindow'), false);
+  runInContext(banner, sharedProcess);
+  assert.equal(windows.length, 1, 'A later chunk must not recreate the closed fixture window');
+  assert.equal(renderingWrites.length, 1);
+  assert.equal(readySubscriptions, 1);
+  assert.deepEqual(switchAppends, ['disable-lcd-text']);
+  switches.delete('disable-lcd-text');
+  assert.throws(() => runInContext(banner, sharedProcess), /policy changed after initialization/);
+  switches.add('disable-lcd-text');
+  switches.add('enable-lcd-text');
+  assert.throws(() => runInContext(banner, sharedProcess), /policy changed after initialization/);
 });
 
 test('paired text rendering rejects late, conflicting, and unapplied native configuration', () => {
@@ -133,6 +163,47 @@ test('paired text rendering rejects late, conflicting, and unapplied native conf
     assert.equal(appended.length, scenario.appends);
     assert(appended.every((name) => name === 'disable-lcd-text'));
   }
+});
+
+test('a failed exclusive rendering receipt never records successful process initialization', () => {
+  const failure = Object.assign(new Error('Rendering receipt already exists'), { code: 'EEXIST' });
+  const switches = new Set<string>();
+  let writes = 0;
+  const sharedProcess = createContext({
+    process: { type: 'browser', pid: 4242 },
+    require(name: string) {
+      if (name === 'node:worker_threads') return { isMainThread: true };
+      if (name === 'node:fs')
+        return {
+          writeFileSync(_path: string, _text: string, options: { flag: string }) {
+            assert.equal(options.flag, 'wx');
+            writes++;
+            throw failure;
+          },
+        };
+      assert.equal(name, 'electron');
+      return {
+        app: {
+          isReady: () => false,
+          commandLine: {
+            hasSwitch: (name: string) => switches.has(name),
+            appendSwitch: (name: string) => switches.add(name),
+          },
+          whenReady: () => assert.fail('A failed receipt must not schedule a window'),
+        },
+      };
+    },
+  });
+  const banner = originalWindowBanner(
+    'http://127.0.0.1:31415/TEST-original/',
+    '/TEST-rendering.json'
+  );
+  for (let attempt = 0; attempt < 2; attempt++)
+    assert.throws(
+      () => runInContext(banner, sharedProcess),
+      (error) => error === failure
+    );
+  assert.equal(writes, 2);
 });
 
 test('surface capture retains its exact pane clip and identifies a failing independent endpoint', async () => {

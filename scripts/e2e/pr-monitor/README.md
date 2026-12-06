@@ -96,9 +96,13 @@ row; their measured before/after offsets are saved in `vertical-viewports.json`.
 Both images use the same Electron build, board dimensions, UTC/en-US, DPR 1,
 fixed board clock, reduced motion and exact font bytes. The visual-only main-process
 banner also requests grayscale text with Chromium's `disable-lcd-text` switch
-before app readiness, so compositor layers cannot select LCD text for only one
-board. Late setup, a conflicting `enable-lcd-text` switch or an unapplied switch
-fails before creating the original window. The actual shared main process writes
+before app readiness to keep text rasterization consistent across both boards.
+Rollup repeats the banner in imported chunks, so successful initialization is
+recorded once in the shared main process. Later chunks verify the same original
+URL, receipt path, process and current switch policy without creating another
+receipt or window. Late first setup, a conflicting `enable-lcd-text` switch or an
+unapplied switch fails before creating the original window. A failed exclusive
+write does not record successful initialization. The actual shared main process writes
 an exclusive rendering receipt; the paired runner validates it and retains its
 exact bytes as `rendering-policy.json`. The receipt records the requested setting
 and timing; the resulting native PNGs still determine visual acceptance.
