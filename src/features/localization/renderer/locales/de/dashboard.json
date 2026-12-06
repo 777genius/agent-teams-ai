@@ -290,6 +290,12 @@
     "viewDetails": "Details anzeigen"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Nutzungsquelle",
+      "all": "Alle",
+      "other": "Andere",
+      "getTokHistory": "Der GetTok-Verlauf kann sich nach einer verzögerten Abrechnung ändern. Das verfügbare Abonnementkontingent wird auf der GetTok-Karte angezeigt."
+    },
     "title": "Nutzung",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

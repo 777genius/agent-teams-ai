@@ -9,10 +9,14 @@ import type {
   GatewayProfileDto,
   GatewayProfileSaveRequest,
   GatewayUnbindMemberRequest,
+  GetTokManagedBinding,
 } from '../../contracts/index';
 import type { GatewayModelUsage, GatewayUsageSourceInfo } from '../../core/application/usage';
 import type { GatewayProviderServiceDeps } from '../application/GatewayProviderService';
-import type { ResolvedMemberGatewayConnection } from '../application/GatewayProviderService';
+import type {
+  ResolvedMemberGatewayConnection,
+  ResolveMemberGatewayConnectionOptions,
+} from '../application/GatewayProviderService';
 import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 
 export interface GatewayProviderFeatureFacade {
@@ -25,13 +29,20 @@ export interface GatewayProviderFeatureFacade {
     request: GatewayBindMemberRequest,
     draftOwner?: string
   ): Promise<GatewayMemberBindingDto>;
+  bindManagedGetTokMember(
+    request: GatewayBindMemberRequest,
+    managed: GetTokManagedBinding,
+    draftOwner?: string,
+    expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null
+  ): Promise<GatewayMemberBindingDto>;
   recoverGatewayDraftBindings(owner?: string): Promise<void>;
   unbindGatewayMember(request: GatewayUnbindMemberRequest): Promise<void>;
   retireTeamGatewayBindings(teamName: string): Promise<void>;
   resolveMemberConnection(
     teamName: string,
     memberName: string,
-    model?: string
+    model?: string,
+    options?: ResolveMemberGatewayConnectionOptions
   ): Promise<ResolvedMemberGatewayConnection | null>;
   markRuntimeArtifactActive(gatewayUsageRef: string): Promise<void>;
   markRuntimeArtifactRetired(gatewayUsageRef: string): Promise<void>;
@@ -42,15 +53,20 @@ export interface GatewayProviderFeatureFacade {
 export function createGatewayProviderFeature(deps: {
   storePath: string;
   apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>;
+  managedKeys?: Pick<ApiKeyService, 'save' | 'readValueById'>;
+  validateManagedBinding?: GatewayProviderServiceDeps['validateManagedBinding'];
+  readManagedUsageDay?: GatewayProviderServiceDeps['readManagedUsageDay'];
   onBindingsChanged?: () => void;
   drafts?: GatewayProviderServiceDeps['drafts'];
 }): GatewayProviderFeatureFacade {
   const service = new GatewayProviderService({
     store: new JsonGatewayProviderStore(deps.storePath),
-    credentials: new GatewayCredentialStore(deps.apiKeys),
+    credentials: new GatewayCredentialStore(deps.apiKeys, deps.managedKeys),
     clock: { now: () => new Date() },
     onBindingsChanged: deps.onBindingsChanged,
     drafts: deps.drafts,
+    validateManagedBinding: deps.validateManagedBinding,
+    readManagedUsageDay: deps.readManagedUsageDay,
   });
 
   return {
@@ -60,11 +76,12 @@ export function createGatewayProviderFeature(deps: {
     probeGatewayModels: (request) => service.probeModels(request),
     listGatewayBindings: (teamName) => service.listBindings(teamName),
     bindGatewayMember: (request, owner) => service.bindMember(request, owner),
+    bindManagedGetTokMember: (request, managed, owner, expectedBinding) =>
+      service.bindMember(request, owner, managed, expectedBinding),
     unbindGatewayMember: (request) => service.unbindMember(request),
     recoverGatewayDraftBindings: (owner) => service.recoverDraftBindings(owner),
     retireTeamGatewayBindings: (teamName) => service.unbindTeam(teamName),
-    resolveMemberConnection: (teamName, memberName, model) =>
-      service.resolveMemberConnection(teamName, memberName, model),
+    resolveMemberConnection: (...args) => service.resolveMemberConnection(...args),
     markRuntimeArtifactActive: (ref) => service.markRuntimeArtifactActive(ref),
     markRuntimeArtifactRetired: (ref) => service.markRuntimeArtifactRetired(ref),
     listGatewayUsageSources: () => service.listUsageSources(),

@@ -12,6 +12,7 @@ export interface GatewayLaunchSnapshot {
   memberName: string;
   providerId: TeamProviderId;
   gatewayUsageRef?: string;
+  fundingSource?: 'gettok' | 'other';
   startedAt: string;
   endedAt?: string;
   runs: TokenUsageRunDto[];
@@ -113,6 +114,7 @@ export class GatewayRunMetadataStore {
           ...confirmed,
           agentId: run.agentId ?? known?.agentId ?? `${snapshot.teamName}:${snapshot.memberName}`,
           gatewayUsageRef: snapshot.gatewayUsageRef,
+          fundingSource: snapshot.fundingSource,
           ...(confirmed.terminationConfirmed
             ? {}
             : {
@@ -139,6 +141,7 @@ export class GatewayRunMetadataStore {
             providerId: snapshot.providerId,
             runtimeKind: snapshot.providerId,
             gatewayUsageRef: snapshot.gatewayUsageRef,
+            fundingSource: snapshot.fundingSource,
             startedAt: snapshot.startedAt,
             endedAt: snapshot.endedAt,
             terminationConfirmed: snapshot.endedAt ? true : undefined,
@@ -207,6 +210,7 @@ export class GatewayRunMetadataStore {
           providerId: 'opencode',
           runtimeKind: 'opencode',
           gatewayUsageRef: snapshot.gatewayUsageRef,
+          fundingSource: snapshot.fundingSource,
           startedAt: snapshot.startedAt,
           status: member.runtimeAlive ? 'running' : 'unknown',
           source: 'team_launch_state',

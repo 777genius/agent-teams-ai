@@ -135,19 +135,69 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
     const events: TokenUsageEventDto[] = [];
     let degradedReason: TokenUsageGatewayDegradedReason | undefined;
     let cursor = watermark;
+    let getTokRepairDay = previousState?.getTokRepairDay ?? source.firstUsageDay;
+    let getTokRepairThroughDay = previousState?.getTokRepairThroughDay;
+    const getTokUnresolvedDays: Record<string, TokenUsageGatewayDegradedReason> = {
+      ...previousState?.getTokUnresolvedDays,
+    };
+    const days: string[] = [];
+    for (let day = startDay; day <= endDay; day = addUtcDays(day, 1)) days.push(day);
+    const repairEnd = minDay(addUtcDays(startDay, -1), endDay);
+    if (source.fundingSource === 'gettok' && source.firstUsageDay <= repairEnd) {
+      // Older ledgers keep their cursor and acquire a finite end on the next
+      // historical read. Invalid persisted bounds cannot extend beyond history.
+      if (
+        !isUtcDay(getTokRepairThroughDay) ||
+        getTokRepairThroughDay < source.firstUsageDay ||
+        getTokRepairThroughDay > repairEnd
+      )
+        getTokRepairThroughDay = repairEnd;
+      if (
+        !isUtcDay(getTokRepairDay) ||
+        getTokRepairDay < source.firstUsageDay ||
+        getTokRepairDay > getTokRepairThroughDay
+      ) {
+        getTokRepairDay = source.firstUsageDay;
+        getTokRepairThroughDay = repairEnd;
+      }
+      // One historical read per refresh finishes a fixed sweep before including
+      // newer UTC days, so infrequent refreshes still revisit earlier failures.
+      days.push(getTokRepairDay);
+    } else {
+      getTokRepairThroughDay = undefined;
+    }
 
-    if (startDay <= endDay) {
-      for (let day = startDay; day <= endDay; day = addUtcDays(day, 1)) {
+    if (days.length > 0) {
+      for (const day of days) {
+        // A failed old day retains its own durable reason while the bounded
+        // cursor advances, so unrelated delayed settlements still get repaired.
+        if (source.fundingSource === 'gettok' && day < startDay)
+          getTokRepairDay = addUtcDays(day, 1);
         let usage: TokenUsageGatewayModelUsage[];
         try {
           usage = await this.deps.usage.readUsageDay(source.gatewayUsageRef, day);
         } catch (error) {
           degradedReason = readCredentialReason(error) ?? 'http_unavailable';
+          if (source.fundingSource === 'gettok') getTokUnresolvedDays[day] = degradedReason;
           this.deps.logger?.warn('Failed to read gateway usage day', error);
           continue;
         }
+        const missingNativeHistory =
+          source.fundingSource === 'gettok' &&
+          previousEvents.some(
+            (previous) =>
+              previous.gatewayDay === day &&
+              previous.model &&
+              !usage.some((current) => current.model === previous.model)
+          );
+        if (missingNativeHistory) degradedReason = 'history_incomplete';
+        if (source.fundingSource === 'gettok') {
+          if (missingNativeHistory) getTokUnresolvedDays[day] = 'history_incomplete';
+          else delete getTokUnresolvedDays[day];
+        }
         events.push(...buildDayEvents(attributedSource, day, usage, previousEvents, nowIso));
         if (
+          !missingNativeHistory &&
           now.getTime() >= dayEndMs(day) + STABILIZATION_WINDOW_MS &&
           (cursor === undefined ? day === source.firstUsageDay : day === addUtcDays(cursor, 1))
         ) {
@@ -162,6 +212,8 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
       if (previous.agentId !== agentId && !refreshedIds.has(previous.id))
         events.push({ ...previous, agentId, createdAt: nowIso });
     }
+    if (source.fundingSource === 'gettok')
+      degradedReason ??= Object.values(getTokUnresolvedDays)[0];
     const degraded = degradedReason !== undefined;
     return {
       events,
@@ -171,6 +223,9 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
         agentName: source.memberName,
         agentId,
         watermarkDay: cursor,
+        ...(source.fundingSource === 'gettok'
+          ? { getTokRepairDay, getTokRepairThroughDay, getTokUnresolvedDays }
+          : {}),
         lastUsedAt,
         finalUsageDay,
         degraded,
@@ -196,6 +251,9 @@ function buildDayEvents(
   }
   for (const previous of previousEvents) {
     if (previous.gatewayDay !== day || !previous.model || seen.has(previous.model)) continue;
+    // Native retained history cannot infer zero from an omitted model. An owner
+    // may explicitly return a zero row; absence remains incomplete custody.
+    if (source.fundingSource === 'gettok') continue;
     events.push(zeroOutEvent({ ...previous, agentId: source.agentId }, nowIso));
   }
   return events;
@@ -236,6 +294,7 @@ function toGatewayEvent(
     usageSourceKind: 'gateway_exact',
     gatewayUsageRef: source.gatewayUsageRef,
     gatewayDay: day,
+    fundingSource: source.fundingSource,
     requestCount: stat.requests,
     occurredAt: `${day}T00:00:00.000Z`,
     createdAt: nowIso,
@@ -288,6 +347,12 @@ function latestIso(values: readonly (string | undefined)[]): string | undefined 
 
 function utcDay(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+function isUtcDay(value: string | undefined): value is string {
+  if (value === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const timestamp = Date.parse(`${value}T00:00:00.000Z`);
+  return Number.isFinite(timestamp) && utcDay(new Date(timestamp)) === value;
 }
 
 function dayEndMs(day: string): number {

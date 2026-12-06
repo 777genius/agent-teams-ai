@@ -311,6 +311,12 @@
     "viewDetails": "Подробнее"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Источник запросов",
+      "all": "Все",
+      "other": "Другие",
+      "getTokHistory": "История GetTok может измениться после отложенного расчёта. Доступный остаток по подписке показан в карточке GetTok."
+    },
     "title": "Использование",
     "gateway": {
       "dailyGranularity": "Расходы gateway сгруппированы по дням UTC.",

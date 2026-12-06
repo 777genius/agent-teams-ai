@@ -2,6 +2,8 @@ import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { mkdir, readFile } from 'fs/promises';
 import { dirname } from 'path';
 
+import { readGetTokManagedBinding } from '../../contracts/managedBinding';
+
 import type { GatewayProviderStorePort } from '../../core/application/ports';
 import type { GatewayProviderState } from '../../core/domain';
 
@@ -86,6 +88,7 @@ function normalizeState(value: unknown): GatewayProviderState {
       const firstUsageDay = readString(source?.firstUsageDay);
       const createdAt = readString(source?.createdAt);
       const lastBoundAt = readString(source?.lastBoundAt);
+      const managed = readGetTokManagedBinding(source?.managed);
       if (
         !gatewayUsageRef ||
         !canonicalEndpoint ||
@@ -103,6 +106,13 @@ function normalizeState(value: unknown): GatewayProviderState {
         {
           gatewayUsageRef,
           canonicalEndpoint,
+          managed,
+          fundingSource:
+            source?.fundingSource === 'gettok' && managed
+              ? ('gettok' as const)
+              : source?.fundingSource === 'other'
+                ? ('other' as const)
+                : undefined,
           allowPrivateNetwork: readBoolean(source?.allowPrivateNetwork),
           keyFingerprint,
           secretStorageRef,

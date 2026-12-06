@@ -729,63 +729,55 @@ export const CreateTeamDialog = ({
     );
     return new Map<TeamProviderId, string | null>(entries);
   }, [projectScopedCliStatus?.providers]);
-  const setSelectedModel = useCallback(
-    (value: string): void => {
-      const normalizedValue = normalizeExplicitTeamModelForUi(selectedProviderId, value);
+  const setLeadSelection = useCallback(
+    (providerId: TeamProviderId, model: string | undefined, explicitProvider = false): void => {
+      const nextProvider = explicitProvider
+        ? normalizeLeadProviderForMode(providerId, multimodelEnabled)
+        : providerId;
+      if (explicitProvider && model !== undefined && nextProvider !== providerId) return;
+      const nextModel =
+        model === undefined
+          ? runtimeSelectionVersion === 1
+            ? ''
+            : getStoredTeamModel(nextProvider)
+          : normalizeExplicitTeamModelForUi(nextProvider, model);
       const nextEffort = getAvailableTeamEffortValue({
-        providerId: selectedProviderId,
-        model: normalizedValue,
-        limitContext: effectiveAnthropicRuntimeLimitContext,
-        providerStatus: runtimeProviderStatusById.get(selectedProviderId),
+        providerId: nextProvider,
+        model: nextModel,
+        limitContext: nextProvider === 'anthropic' ? limitContext : false,
+        providerStatus: runtimeProviderStatusById.get(nextProvider),
         value: selectedEffort,
       });
-      setSelectedModelRaw(normalizedValue);
-      if (runtimeSelectionVersion === 1 && !runtimeSelectionUnresolved)
-        setRuntimeSelection(1, selectedProviderId, normalizedValue);
-      setStoredCreateTeamModel(selectedProviderId, normalizedValue);
+      if (explicitProvider) {
+        setSelectedProviderIdRaw(nextProvider);
+        setStoredCreateTeamProvider(nextProvider);
+      }
+      setSelectedModelRaw(nextModel);
+      if (runtimeSelectionVersion === 1 && (explicitProvider || !runtimeSelectionUnresolved))
+        setRuntimeSelection(1, nextProvider, model === undefined ? undefined : nextModel);
+      if (model !== undefined) setStoredCreateTeamModel(nextProvider, nextModel);
       if (nextEffort !== selectedEffort) {
         setSelectedEffortRaw(nextEffort);
         setStoredCreateTeamEffort(nextEffort);
       }
     },
     [
-      effectiveAnthropicRuntimeLimitContext,
+      multimodelEnabled,
+      limitContext,
       runtimeProviderStatusById,
       selectedEffort,
-      selectedProviderId,
       runtimeSelectionVersion,
       runtimeSelectionUnresolved,
       setRuntimeSelection,
     ]
   );
+  const setSelectedModel = useCallback(
+    (model: string): void => setLeadSelection(selectedProviderId, model),
+    [selectedProviderId, setLeadSelection]
+  );
   const setSelectedProviderId = useCallback(
-    (value: TeamProviderId): void => {
-      const normalizedValue = normalizeLeadProviderForMode(value, multimodelEnabled);
-      if (runtimeSelectionVersion === 1) setRuntimeSelection(1, normalizedValue);
-      const nextModel = runtimeSelectionVersion === 1 ? '' : getStoredTeamModel(normalizedValue);
-      const nextEffort = getAvailableTeamEffortValue({
-        providerId: normalizedValue,
-        model: nextModel,
-        limitContext: normalizedValue === 'anthropic' ? limitContext : false,
-        providerStatus: runtimeProviderStatusById.get(normalizedValue),
-        value: selectedEffort,
-      });
-      setSelectedProviderIdRaw(normalizedValue);
-      setStoredCreateTeamProvider(normalizedValue);
-      setSelectedModelRaw(nextModel);
-      if (nextEffort !== selectedEffort) {
-        setSelectedEffortRaw(nextEffort);
-        setStoredCreateTeamEffort(nextEffort);
-      }
-    },
-    [
-      runtimeSelectionVersion,
-      setRuntimeSelection,
-      limitContext,
-      multimodelEnabled,
-      runtimeProviderStatusById,
-      selectedEffort,
-    ]
+    (providerId: TeamProviderId): void => setLeadSelection(providerId, undefined, true),
+    [setLeadSelection]
   );
   const runtimeProviderLoadingById = useMemo(
     () =>
@@ -1467,6 +1459,7 @@ export const CreateTeamDialog = ({
         ? []
         : buildMembersFromDrafts(effectiveMemberDrafts, {
             inheritedProviderId: runtimeSelectionUnresolved ? undefined : selectedProviderId,
+            gatewayBindings,
           }),
       cwd: effectiveCwd,
       prompt: prompt.trim() || undefined,
@@ -1499,6 +1492,7 @@ export const CreateTeamDialog = ({
       teamColor,
       soloTeam,
       effectiveMemberDrafts,
+      gatewayBindings,
       effectiveCwd,
       prompt,
       selectedProviderId,
@@ -2807,6 +2801,9 @@ export const CreateTeamDialog = ({
                 onManageProviders={invalidatePrepareProvider}
                 providerReadyById={providerReadyById}
                 onProviderChange={setSelectedProviderId}
+                onRuntimeSelectionChange={(providerId, model) =>
+                  setLeadSelection(providerId, model, true)
+                }
                 onModelChange={setSelectedModel}
                 onEffortChange={setSelectedEffort}
                 onLimitContextChange={setLimitContext}

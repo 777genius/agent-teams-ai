@@ -10,6 +10,7 @@ import {
   type TokenUsageSnapshotRequest,
   validateBudgetUpdate,
   validateTeamIds,
+  validateTokenUsageSourceFilter,
 } from '../../../../contracts';
 
 import type { TokenUsageFeatureFacade } from '../../../composition/createTokenUsageFeature';
@@ -122,6 +123,7 @@ function readSnapshotRequest(query: unknown): TokenUsageSnapshotRequest | undefi
   const record =
     query !== null && typeof query === 'object' ? (query as Record<string, unknown>) : {};
   const request: TokenUsageSnapshotRequest = {};
+  request.sourceFilter = validateTokenUsageSourceFilter(record.sourceFilter);
   if (record.teamIds !== undefined) {
     const teamIds = Array.isArray(record.teamIds) ? record.teamIds : [record.teamIds];
     validateTeamIds(teamIds);

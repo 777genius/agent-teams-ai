@@ -290,6 +290,12 @@
     "viewDetails": "مشاهده جزئیات"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "منبع مصرف",
+      "all": "همه",
+      "other": "سایر",
+      "getTokHistory": "تاریخچهٔ GetTok ممکن است پس از تسویهٔ با تأخیر تغییر کند. سهمیهٔ قابل استفادهٔ اشتراک در کارت GetTok نمایش داده می‌شود."
+    },
     "title": "مصرف",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

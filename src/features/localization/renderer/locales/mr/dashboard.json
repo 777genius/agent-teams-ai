@@ -290,6 +290,12 @@
     "viewDetails": "तपशील पाहा"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "वापराचा स्रोत",
+      "all": "सर्व",
+      "other": "इतर",
+      "getTokHistory": "उशिरा हिशेब पूर्ण झाल्यानंतर GetTok इतिहास बदलू शकतो. सदस्यत्वाचा उपलब्ध कोटा GetTok कार्डमध्ये दाखवला जातो."
+    },
     "title": "वापर",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

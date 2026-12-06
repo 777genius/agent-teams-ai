@@ -4,8 +4,11 @@ import {
 } from '@features/gateway-provider/contracts';
 import { ipcRenderer } from 'electron';
 
+import { createGetTokBridge } from './createGetTokBridge';
+
 export function createGatewayProviderBridge(): GatewayProviderApi {
   return {
+    nativeGetTok: createGetTokBridge(),
     listGatewayProfiles: () => ipcRenderer.invoke(GATEWAY_PROVIDER_CHANNELS.listProfiles),
     saveGatewayProfile: (request) =>
       ipcRenderer.invoke(GATEWAY_PROVIDER_CHANNELS.saveProfile, request),

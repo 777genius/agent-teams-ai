@@ -812,6 +812,27 @@ describe('buildTokenUsageSnapshot gateway aggregates', () => {
     });
   }
 
+  it('filters run-less retained gateway history by immutable funding source, keeping legacy in Other', () => {
+    const events = [
+      gatewayEvent({ id: 'gettok', fundingSource: 'gettok' }),
+      gatewayEvent({ id: 'other', fundingSource: 'other', gatewayUsageRef: 'other-ref' }),
+      gatewayEvent({ id: 'legacy', gatewayUsageRef: 'legacy-ref' }),
+    ];
+    const project = (sourceFilter: 'all' | 'gettok' | 'other') =>
+      buildTokenUsageSnapshot({
+        runs: [],
+        events,
+        request: { sourceFilter },
+        nowIso: NOW,
+      });
+    expect(project('all').summary.totalTokens).toBe(300);
+    expect(project('gettok').summary.totalTokens).toBe(100);
+    expect(project('gettok').summary.runCount).toBe(0);
+    expect(project('other').summary.totalTokens).toBe(200);
+    expect(project('gettok').byAgent[0].summary.totalTokens).toBe(100);
+    expect(events.map((item) => item.fundingSource)).toEqual(['gettok', 'other', undefined]);
+  });
+
   it('stops counting persisted local events after reconciliation marks a gateway run', () => {
     const local = event();
     expect(

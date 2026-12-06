@@ -290,6 +290,12 @@
     "viewDetails": "వివరాలను చూడండి"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "వినియోగ మూలం",
+      "all": "అన్నీ",
+      "other": "ఇతర",
+      "getTokHistory": "ఆలస్యంగా లెక్కలు తేలిన తర్వాత GetTok చరిత్ర మారవచ్చు. సభ్యత్వంలో అందుబాటులో ఉన్న కోటా GetTok కార్డులో చూపబడుతుంది."
+    },
     "title": "వినియోగం",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

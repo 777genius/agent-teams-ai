@@ -5,6 +5,8 @@ import { getTeamColorSet } from '@renderer/constants/teamColors';
 import { resolveTeamLeadColorName } from '@shared/utils/teamMemberColors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@renderer/api', () => ({ api: { gatewayProvider: {} } }));
+
 vi.mock('@features/runtime-provider-management/renderer', () => ({
   OpenCodeLocalModelLimitsCard: () => React.createElement('div', null, 'local-model-limits-card'),
   ProviderBrandIcon: ({ provider }: { provider: { providerId: string } }) =>
@@ -70,9 +72,11 @@ vi.mock('@renderer/components/team/dialogs/TeamModelSelector', () => ({
   TeamModelSelector: ({
     onProviderChange,
     onValueChange,
+    onRuntimeSelectionChange,
   }: {
     onProviderChange: (providerId: string) => void;
     onValueChange: (model: string) => void;
+    onRuntimeSelectionChange?: (providerId: string, model: string) => void;
   }) =>
     React.createElement(
       'div',
@@ -86,6 +90,11 @@ vi.mock('@renderer/components/team/dialogs/TeamModelSelector', () => ({
         'button',
         { type: 'button', onClick: () => onValueChange('gpt-5.6-sol') },
         'choose-model'
+      ),
+      React.createElement(
+        'button',
+        { type: 'button', onClick: () => onRuntimeSelectionChange?.('opencode', 'native-only') },
+        'choose-gettok'
       )
     ),
 }));
@@ -223,6 +232,29 @@ describe('LeadModelRow', () => {
     openCodeDefaultRoute.route = null;
     runtimeDefaultStatus.current = null;
     runtimeDefaultStatus.byProject = {};
+  });
+
+  it('forwards the complete GetTok selection as one lead operation', () => {
+    const onProviderChange = vi.fn();
+    const onModelChange = vi.fn();
+    const onRuntimeSelectionChange = vi.fn();
+    const { host, root } = renderLeadModelRow({
+      onProviderChange,
+      onModelChange,
+      onRuntimeSelectionChange,
+    });
+    act(() =>
+      host.querySelector<HTMLButtonElement>('[aria-label="anthropic provider, opus"]')!.click()
+    );
+    const choice = Array.from(host.querySelectorAll('button')).find(
+      (button) => button.textContent === 'choose-gettok'
+    );
+    expect(choice).toBeDefined();
+    act(() => choice!.click());
+    expect(onRuntimeSelectionChange).toHaveBeenCalledExactlyOnceWith('opencode', 'native-only');
+    expect(onProviderChange).not.toHaveBeenCalled();
+    expect(onModelChange).not.toHaveBeenCalled();
+    act(() => root.unmount());
   });
 
   it('shows the runtime-confirmed Anthropic Default with its full accessible id', () => {
