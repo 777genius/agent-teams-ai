@@ -591,7 +591,7 @@ export async function executeCapturedRuntimeControl(
         runtimeDigest({ launchId: entry.binding.runId, memberId: entry.profile.memberId })
       );
       const [stopped, preparations] = await Promise.allSettled([
-        options.runtime.stopSession(entry.binding, assertAuthority),
+        options.runtime.stopSession(entry.binding, assertAuthority, commandId),
         cancellation,
       ]);
       if ('profileIdentity' in entry) await options.closeEndpoint(entry);
@@ -599,7 +599,7 @@ export async function executeCapturedRuntimeControl(
         throw new RuntimeOwnerError('hold');
       record = stopped.value;
     } else {
-      record = await options.runtime.stopSession(entry.binding, assertAuthority);
+      record = await options.runtime.stopSession(entry.binding, assertAuthority, commandId);
       if ('profileIdentity' in entry) await options.closeEndpoint(entry);
     }
   } else if (operation === 'reconcile') record = options.runtime.reconcileSession(entry.binding);

@@ -312,7 +312,7 @@ test('checking-only launch revalidates a real selection published by its post-re
   f.definition.members[0]!.runtimeGeneration = 1;
   f.make();
   const ports = originalLaunchPorts(f), original = ports.options.assertOriginal;
-  let owner: TeamLaunchOwner | undefined, publish = false, published = false;
+  let publish = false, published = false;
   const input = { commandId: 'TEST-late-original-selection', sourceRosterRevision: f.definition.rosterRevision,
     members: [{ memberId: 'A', configuration: { model: 'TEST-selected' }, configurationDigest: 'b'.repeat(64),
       baseConfigurationDigest: 'a'.repeat(64), configRevision: 'TEST-selected-revision' }] };
@@ -323,7 +323,7 @@ test('checking-only launch revalidates a real selection published by its post-re
     assert.ok(owner);
     published = owner.prepare(input);
   };
-  owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);
+  const owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);
   owner.readModelProbeSelection('read');
   const read = f.store.read.bind(f.store);
   let armed = true;
@@ -1682,4 +1682,21 @@ test('current owner refresh still persists actual stopped readiness transition',
   assert.equal(attempt.usable, false);
   assert.equal(attempt.nativeReady, false);
   assert.equal(attempt.controlAvailable, false);
+});
+
+test('only exact prior-ready explicit Stop with released custody projects its affirmative stop reason', async (t) => {
+  const f = await setup(t, ['A']), current = f.make('host-1');
+  current.launch.start('TEST-ready-before-ui-stop');
+  await settle(current.launch);
+  await current.runtime.stopSession(binding('A'), undefined, 'TEST-ui-stop');
+  current.launch.refresh();
+  assert.equal(current.launch.read().members[0]!.attempt.reason, 'explicit-stop');
+  assert.equal(f.make('host-2').launch.read().members[0]!.attempt.reason, 'explicit-stop');
+  f.runtimeStore.fenced(binding('A'), tx => {
+    const record = tx.get()!;
+    delete record.explicitStop;
+    tx.put(record);
+  });
+  assert.equal(current.launch.read().members[0]!.attempt.reason, 'stopped',
+    'historical or automatic closure without the explicit intent stays conservative');
 });

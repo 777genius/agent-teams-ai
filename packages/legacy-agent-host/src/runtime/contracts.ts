@@ -85,6 +85,8 @@ export interface RuntimeSessionRecord {
   sessionRef?: string;
   control?: { inputId: string; operationRef: string; phase: 'pending' | 'unknown' };
   closeClaimed?: boolean;
+  /** Explicit control intent observed while this exact member was healthy; never cleanup provenance. */
+  explicitStop?: { commandId: string; bindingDigest: string };
   checkpoints?: CheckpointAttempt[];
   activitySequence?: number;
   /** Derived text publication hint, outside input/config/checkpoint fingerprints. */
