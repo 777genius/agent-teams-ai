@@ -192,10 +192,11 @@ export function useGetTokModelPicker(input: {
         });
       // Main commits replacement of an existing managed source. Once accepted,
       // Renderer cannot safely "cancel" by deleting the only active binding.
-      const replacedManaged = managed && Boolean(binding?.managedModelRoute);
       const ensured = target.bindings.runBinding
         ? await target.bindings.runBinding(ensure)
         : await ensure();
+      const replacedManaged =
+        managed && Boolean(binding?.managedModelRoute) && ensured.managedSaved === true;
       if (!ensured.managedModelRoute)
         throw new Error('GetTok did not return the selected participant model route.');
       // An accepted Main-side binding can outlive a failed follow-up UI read.

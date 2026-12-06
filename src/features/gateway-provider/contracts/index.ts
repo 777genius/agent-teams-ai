@@ -46,6 +46,8 @@ export interface GatewayMemberBindingDto {
   managed?: GetTokManagedBinding;
   /** Exact managed OpenCode route for this binding; no credential is included. */
   managedModelRoute?: string;
+  /** Main confirmed this managed binding belongs to a saved member. */
+  managedSaved?: true;
   teamName: string;
   memberName: string;
   profileId: string;

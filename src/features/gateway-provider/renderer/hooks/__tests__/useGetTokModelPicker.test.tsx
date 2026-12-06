@@ -419,6 +419,7 @@ describe('GetTok source selection within the existing picker', () => {
         ...receipt,
         gatewayUsageRef: 'new-source-after-' + transition,
         boundAt: '2026-12-06T00:00:01Z',
+        ...(transition === 'replacement' ? { managedSaved: true as const } : {}),
         managed: {
           ...receipt.managed!,
           bindingId: 'new-binding-after-' + transition,
@@ -469,6 +470,7 @@ describe('GetTok source selection within the existing picker', () => {
       gatewayUsageRef: 'next-managed-source',
       boundAt: '2026-12-06T00:00:01Z',
       managedModelRoute: 'gateway-next/second-model',
+      managedSaved: true,
       managed: { ...receipt.managed!, bindingId: 'next-binding', modelId: 'second-model' },
     };
     mocks.ensureRecipient.mockResolvedValueOnce(nextReceipt);

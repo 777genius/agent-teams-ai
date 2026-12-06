@@ -430,6 +430,7 @@ export class GatewayProviderService {
         credentialStatus: 'ready' as GatewayCredentialStatus,
         managed: source.managed,
         managedModelRoute: getManagedModelRoute(source),
+        ...(managed && saved ? { managedSaved: true as const } : {}),
       };
     };
     return this.store.mutate(bind, assertCurrent);

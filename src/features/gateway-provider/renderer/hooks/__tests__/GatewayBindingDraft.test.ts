@@ -92,6 +92,32 @@ describe('gateway binding draft ownership', () => {
     }
   );
 
+  it('keeps a Main-confirmed saved managed replacement across editor close', async () => {
+    const previous = { ...binding(), managedModelRoute: 'gateway-old/first' };
+    const { draft, unbind } = setup(['new'], [previous]);
+    const committed = {
+      ...binding(),
+      gatewayUsageRef: 'gateway-new-source',
+      boundAt: '2026-12-06T00:00:01Z',
+      managedModelRoute: 'gateway-new/second',
+      managedSaved: true as const,
+      managed: {
+        kind: 'gettok' as const,
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'new-binding',
+        keyId: '100',
+        revision: 1,
+        runtimeId: 'opencode' as const,
+        modelId: 'second',
+      },
+    };
+    await draft.runBinding(async () => committed);
+    draft.discard();
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
   it('keeps the saved source when repeated selection renews only its receipt timestamp', async () => {
     const original = binding();
     const { draft, unbind } = setup(['new'], [original]);

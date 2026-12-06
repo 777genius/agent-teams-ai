@@ -141,6 +141,15 @@ export function createGatewayBindingDraft(
     publishCleanup();
   };
   const register = (binding: Binding, receiptGeneration = generation): void => {
+    // Main owns saved-member authority. Do not queue its committed replacement
+    // for cleanup on editor close or after a failed UI acknowledgement.
+    if (binding.managed?.kind === 'gettok' && binding.managedSaved === true) {
+      const baseline = initial.get(binding.teamName) ?? new Map<string, Binding | undefined>();
+      baseline.set(binding.memberName, binding);
+      initial.set(binding.teamName, baseline);
+      owned.delete(key(binding));
+      return;
+    }
     const baseline = initial.get(binding.teamName);
     if (baseline && baseline.get(binding.memberName)?.gatewayUsageRef !== binding.gatewayUsageRef) {
       owned.set(key(binding), binding);
