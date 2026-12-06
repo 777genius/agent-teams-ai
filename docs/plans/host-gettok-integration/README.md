@@ -38,14 +38,14 @@ breaking protocol не становится поддержанным из-за �
 
 ## 2. Обследованный baseline и приоритет источников
 
-| Источник | Обследованный SHA / роль |
-| --- | --- |
-| [Desktop #982](https://github.com/777genius/agent-teams-ai/pull/982) | `1bead1734ec6d8e274d3b72a2486d93d7c72bff9`; родитель стека |
-| [Desktop GetTok #1362](https://github.com/777genius/agent-teams-ai/pull/1362) | `76d2cdbdf9c1decbb4cebacb9915c6384ef6347d`; отдельная sibling-зависимость |
-| [Platform #78](https://github.com/agent-teams-ai/agent-teams-platform/pull/78) | `51a25eb6bbd2cb921ed421c2609947a60271272f`; native subscription scope |
-| [GetTok #13](https://github.com/get-tok/get-tok/pull/13) | серверный владелец; точный SHA фиксируется вместе с Desktop перед E2E |
-| [Feature standard](../../FEATURE_ARCHITECTURE_STANDARD.md) | нормативные process boundaries и public entrypoints |
-| [Provisioning standard](../../team-management/team-provisioning-target-architecture.md) | композиция, узкие порты, один владелец состояния |
+| Источник                                                                                | Обследованный SHA / роль                                                  |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [Desktop #982](https://github.com/777genius/agent-teams-ai/pull/982)                    | `1bead1734ec6d8e274d3b72a2486d93d7c72bff9`; родитель стека                |
+| [Desktop GetTok #1362](https://github.com/777genius/agent-teams-ai/pull/1362)           | `76d2cdbdf9c1decbb4cebacb9915c6384ef6347d`; отдельная sibling-зависимость |
+| [Platform #78](https://github.com/agent-teams-ai/agent-teams-platform/pull/78)          | `51a25eb6bbd2cb921ed421c2609947a60271272f`; native subscription scope     |
+| [GetTok #13](https://github.com/get-tok/get-tok/pull/13)                                | серверный владелец; точный SHA фиксируется вместе с Desktop перед E2E     |
+| [Feature standard](../../FEATURE_ARCHITECTURE_STANDARD.md)                              | нормативные process boundaries и public entrypoints                       |
+| [Provisioning standard](../../team-management/team-provisioning-target-architecture.md) | композиция, узкие порты, один владелец состояния                          |
 
 SHA — свидетельство обследования, не требование держать старый parent.
 На обследованном #982 fallback ещё присутствует. Сообщённое владельцем его удаление
@@ -58,16 +58,16 @@ subscription flow. Новая [native GetTok реализация](https://githu
 
 ## 3. Подтверждённые точки повторного использования
 
-| Факт | Минимальная работа |
-| --- | --- |
-| Host Create/Create-config обходят прежний provisioning | Подключить GetTok к Host preparation |
-| Gateway connection/recipient/credential owners уже отделены | Использовать их public API |
-| Host registry хранит исходные names и immutable IDs | Проверить existing binding через registry |
-| Gateway recovery читает старые файлы roster | Подключить Host reader к существующему порту |
-| Старый OpenCode helper пишет global provider artifact | Отделить нейтральный route mapping от применения Host config |
-| Usage сохраняет launch-time source и session association | Добавить фактические Host session/generation |
-| Общая compatibility feature принимает широкий stable V1 | Устранить более узкие дублирующие enums/allowlists |
-| V2 разделяет native CLI и qualified engine | Сохранить runtime-owned contract и platform qualification |
+| Факт                                                        | Минимальная работа                                           |
+| ----------------------------------------------------------- | ------------------------------------------------------------ |
+| Host Create/Create-config обходят прежний provisioning      | Подключить GetTok к Host preparation                         |
+| Gateway connection/recipient/credential owners уже отделены | Использовать их public API                                   |
+| Host registry хранит исходные names и immutable IDs         | Проверить existing binding через registry                    |
+| Gateway recovery читает старые файлы roster                 | Подключить Host reader к существующему порту                 |
+| Старый OpenCode helper пишет global provider artifact       | Отделить нейтральный route mapping от применения Host config |
+| Usage сохраняет launch-time source и session association    | Добавить фактические Host session/generation                 |
+| Общая compatibility feature принимает широкий stable V1     | Устранить более узкие дублирующие enums/allowlists           |
+| V2 разделяет native CLI и qualified engine                  | Сохранить runtime-owned contract и platform qualification    |
 
 Источники:
 
@@ -84,17 +84,17 @@ subscription flow. Новая [native GetTok реализация](https://githu
 
 ## 4. Один владелец каждой ответственности
 
-| Ответственность | Сохраняемый владелец | Допустимая адаптация |
-| --- | --- | --- |
-| Login, grant, каталог, quota, settlement | GetTok / существующий native client | Существующий server contract |
-| Connection, recipient receipt, managed key, binding | Gateway/GetTok feature | Входная identity и вызов при Host preparation |
-| Saved Team/Member и execution identity | Host registry/roster/project context | Reader в существующий gateway-порт |
-| Version/generation support | Существующий compatibility/runtime contract | Одна политика вместо дублирующих списков |
-| Config/account capture и model readiness | Host provider preparation | Маршрут до capture/proof |
-| Launch/replay/restart/stop/removal | Host lifecycle/provider implementations | Факты для gateway metadata |
-| История расхода | Existing Token Usage и gateway metadata/importer | Host session association |
-| Wiring разных features | Desktop app shell | Малые адаптеры через public entrypoints |
-| Picker/card/header indicator | Существующий GetTok renderer/UI | Host identity без нового setup flow |
+| Ответственность                                     | Сохраняемый владелец                             | Допустимая адаптация                          |
+| --------------------------------------------------- | ------------------------------------------------ | --------------------------------------------- |
+| Login, grant, каталог, quota, settlement            | GetTok / существующий native client              | Существующий server contract                  |
+| Connection, recipient receipt, managed key, binding | Gateway/GetTok feature                           | Входная identity и вызов при Host preparation |
+| Saved Team/Member и execution identity              | Host registry/roster/project context             | Reader в существующий gateway-порт            |
+| Version/generation support                          | Существующий compatibility/runtime contract      | Одна политика вместо дублирующих списков      |
+| Config/account capture и model readiness            | Host provider preparation                        | Маршрут до capture/proof                      |
+| Launch/replay/restart/stop/removal                  | Host lifecycle/provider implementations          | Факты для gateway metadata                    |
+| История расхода                                     | Existing Token Usage и gateway metadata/importer | Host session association                      |
+| Wiring разных features                              | Desktop app shell                                | Малые адаптеры через public entrypoints       |
+| Picker/card/header indicator                        | Существующий GetTok renderer/UI                  | Host identity без нового setup flow           |
 
 Host package не импортирует Electron feature internals. App shell не deep-imports
 чужой feature. Новый порт появляется только при необходимой границе;
@@ -103,20 +103,33 @@ Host package не импортирует Electron feature internals. App shell �
 
 Временная подготовка переносит только проверенную исходную team/member identity,
 execution context, runtime/model, binding/source и credential reference.
-Command/launch/generation/session добавляются лишь после их фактического создания.
+До первого возможного dispatch existing metadata/receipt связывает source с уже
+созданной исходной Host command/admission identity. Replay этой команды использует
+ту же association, а не второй случайный snapshot. Фактические launch/generation/
+session дополняются после создания и восстанавливаются по исходной команде при
+потерянном ACK; сопоставление по времени или имени не является доказательством.
 Новая постоянная «универсальная launch database» не нужна.
 Секрет остаётся в существующей private custody; публичный roster/renderer/receipt
 не становятся хранилищем ключа.
+
+Reference из Electron Main vault сам по себе не является доступным Host credential
+или authority. До реализации в карте owners фиксируется конкретный private
+preparation/capture entrypoint: existing GetTok/Main owner разрешает точный ключ,
+existing Host/native configuration custody owner принимает его до capture.
+Публичные registry/management/launch DTO и replay receipts содержат только
+non-secret identity/reference. Если актуальный parent не предоставляет нужную
+границу, это узкий явно записанный contract gap, а не разрешение на новый vault,
+secret-bearing public DTO или импорт Electron service в Host.
 
 ## 5. Совместимость без patch allowlists
 
 ### Три разных понятия
 
-| Понятие | Назначение |
-| --- | --- |
-| Фактическая версия и binary identity | Диагностика, source capture, fingerprint, checkpoint/replay |
-| Generation / protocol contract адаптера | Формат config, запросов/ответов и lifecycle |
-| Точный engine/artifact qualification pin | Воспроизводимая поставка, платформа и E2E evidence |
+| Понятие                                  | Назначение                                                  |
+| ---------------------------------------- | ----------------------------------------------------------- |
+| Фактическая версия и binary identity     | Диагностика, source capture, fingerprint, checkpoint/replay |
+| Generation / protocol contract адаптера  | Формат config, запросов/ответов и lifecycle                 |
+| Точный engine/artifact qualification pin | Воспроизводимая поставка, платформа и E2E evidence          |
 
 Убираем дублирующий продуктовый gate «только две конкретные patch-версии».
 Точные версии остаются в fingerprint, runtime lock, archive hash и E2E receipt.
@@ -142,30 +155,46 @@ qualified engine из опубликованного runtime contract.
 2. Использовать существующие parser/classification и runtime contract.
 3. Исправить representation фактической версии, где patch enum ошибочно подменяет
    compatibility policy; сохранить strict syntax/generation validation.
-4. Предпочесть существующий Host policy/public export. Если общей чистой проверки
-   пока нет, выделить только её в public subpath существующего пакета и переиспользовать
-   в Desktop/Host. Не создавать новый package, semver parser или negotiation service.
-   Точное направление импортов фиксируется review перед кодом.
-5. Передать factory реальную измеренную версию; сохранить config/account/source,
-   platform и model readiness proofs.
+4. Целевое размещение общей чистой generation/eligibility проверки — public subpath
+   существующего Host package, например `./runtime-compatibility`. Desktop
+   `opencode-compatibility` facade потребляет/reexports его; Host
+   `runtimeSourceQualification` остаётся authority проверки captured bytes/proofs.
+   App shell связывает V2 policy с существующими runtime.lock/artifact/platform
+   inputs, Host проверяет полученную captured selection своим текущим механизмом.
+   Перенести только нужную pure policy/parser, без нового package/parser/service.
+   Если свежий parent уже предоставил эквивалентный export, переиспользовать его.
+5. Для V1 передать factory фактическую измеренную native CLI version. Для V2
+   `nativeCli.version` сохраняет версию selector CLI, а `protocolRevision`/
+   `embedded.version` — реальный qualified executing engine. Не подменять engine
+   версией CLI. Сохранить config/account/source/platform/model readiness proofs.
 6. Оставить тестовые бинарники и executing engine pinned для воспроизводимости.
 
 Это не добавление 1.19.5 в новый Set и не замена enum на любую строку.
 Range выбирает кандидата; existing contract/readiness допускают конкретный запуск.
+Встроенная проверка public provider factory остаётся contract assertion,
+а не второй редактируемой продуктовой allowlist.
 
-| Состояние | Поведение |
-| --- | --- |
-| Совместимый stable V1, обязательные proofs есть | Тот же Host route без patch whitelist |
-| V2 в опубликованном range, есть подходящий qualified engine/platform artifact | Существующий V2 owner/contract |
-| Модель/connection не готовы | Явная причина и действие для исправления выбора |
-| Неизвестная generation, prerelease, missing capability | Отказ конкретному runtime; без legacy fallback |
-| Binary/config/account/model изменились после capture | Штатное новое разрешение; старый proof не переиспользовать |
-| Подписка недействительна/исчерпана | Серверный отказ; без wallet/ordinary-provider fallback |
+| Состояние                                                                     | Поведение                                                  |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Совместимый stable V1, обязательные proofs есть                               | Тот же Host route без patch whitelist                      |
+| V2 в опубликованном range, есть подходящий qualified engine/platform artifact | Существующий V2 owner/contract                             |
+| Модель/connection не готовы                                                   | Явная причина и действие для исправления выбора            |
+| Неизвестная generation, prerelease, missing capability                        | Отказ конкретному runtime; без legacy fallback             |
+| Binary/config/account/model изменились после capture                          | Штатное новое разрешение; старый proof не переиспользовать |
+| Подписка недействительна/исчерпана                                            | Серверный отказ; без wallet/ordinary-provider fallback     |
 
 Общая CLI compatibility не доказывает пригодность оплаченного GetTok dispatch.
 Сохраняются purchased request bounds, поддерживаемый wire protocol и assertions
 реального запроса из native subscription profile.
 Version probe не отправляет скрытый платный inference.
+Если model-readiness probe выполняет inference, до отправки к нему применяются
+те же existing admission/source/request bounds; он не получает особый бесплатный
+или неучтённый путь.
+
+Совместимость нового patch для нового запуска не разрешает повторно использовать
+checkpoint/config proof другой actual version или source. Existing compatibility
+digest и restore policy должны явно принять retained checkpoint либо вернуть
+штатный отказ; общий version range не заменяет эту проверку.
 
 В этой работе не расширяется Codex/Claude/Gemini protocol policy. Их permissive
 string type сам по себе не доказывает совместимость. Для OpenCode используется
@@ -196,26 +225,29 @@ member namespaces и сохранении custody. Предпочтителен 
 
 ### Lifecycle
 
-| Событие | Требуемый результат |
-| --- | --- |
-| Create / saved-only | Один binding на recipient; roster остаётся у Host |
-| Launch / live add | Собственный route/key каждого GetTok participant; source до dispatch |
-| Повтор command / неизвестный ACK | Исходное намерение и receipt, без второго платного запуска |
-| Новый restart/relaunch | Новая текущая проверка; выбранная модель и принадлежность сохранены |
-| Cancel до запуска | Закрыть только заведомо не начавшуюся попытку |
-| Cancel/Stop после возможного запуска | Unknown до подтверждения runtime owner |
-| Обычный Stop | Завершить исполнение; сохранить binding saved participant |
-| Detach / removal | Свой binding; key retirement через existing recipient owner после завершения использования |
-| Recovery | Saved Host roster защищает binding; unreadable отличается от absent |
-| Disconnect / смена connection | Существующие owner operations и receipts |
+| Событие                              | Требуемый результат                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Create / saved-only                  | Один binding на recipient; roster остаётся у Host                                          |
+| Launch / live add                    | Собственный route/key каждого GetTok participant; source до dispatch                       |
+| Повтор command / неизвестный ACK     | Исходное намерение и receipt, без второго платного запуска                                 |
+| Новый restart/relaunch               | Новая текущая проверка; выбранная модель и принадлежность сохранены                        |
+| Cancel до запуска                    | Закрыть только заведомо не начавшуюся попытку                                              |
+| Cancel/Stop после возможного запуска | Unknown до подтверждения runtime owner                                                     |
+| Обычный Stop                         | Завершить исполнение; сохранить binding saved participant                                  |
+| Detach / removal                     | Свой binding; key retirement через existing recipient owner после завершения использования |
+| Recovery                             | Saved Host roster защищает binding; unreadable отличается от absent                        |
+| Disconnect / смена connection        | Существующие owner operations и receipts                                                   |
 
 Recovery и roster mutation используют существующую сериализацию.
 Не добавлять TTL удаления binding или новый global lock/reconciliation service.
 
 ### Usage
 
-До dispatch сохранить `gatewayUsageRef`, funding source и исходную принадлежность.
-Фактическую Host session/generation связать через existing metadata owner.
+До dispatch сохранить `gatewayUsageRef`, funding source, исходную принадлежность
+и correlation с исходной Host command/admission в existing metadata owner.
+Тот же command повторно использует association. После ACK добавить фактические
+Host session/generation; после crash/lost ACK восстановить их через ledger/result
+той же Host-команды, без второго snapshot или платного dispatch.
 Correction bucket 3 → 5 заменяет значение, а не даёт 8.
 CLI estimate не суммируется второй раз с gateway facts.
 
@@ -258,28 +290,27 @@ drivers, сложная миграция пользователей и все н
 Добавленные/существенно изменённые рукописные строки; vendor, generated, lockfiles
 и механический перенос не считаются новой реализацией.
 
-| Часть | Production LOC | Tests LOC |
-| --- | ---: | ---: |
-| Identity/roster/saved recovery | 250–450 | 250–450 |
-| Connection/model/private config preparation | 400–800 | 250–450 |
-| Lifecycle/retirement/Usage | 350–700 | 350–650 |
-| Composition/UI-boundary | 200–350 | 150–250 |
-| Сведение OpenCode compatibility к существующему контракту | 300–700 | 300–600 |
-| **Всего** | **1 500–3 000** | **1 300–2 400** |
-| **Весь добавочный объём** | **2 800–5 400 вместе с тестами** | |
+| Часть                                                     |                   Production LOC |       Tests LOC |
+| --------------------------------------------------------- | -------------------------------: | --------------: |
+| Identity/roster/saved recovery                            |                          250–450 |         250–450 |
+| Connection/model/private config preparation               |                          400–800 |         250–450 |
+| Lifecycle/retirement/Usage                                |                          350–700 |         350–650 |
+| Composition/UI-boundary                                   |                          200–350 |         150–250 |
+| Сведение OpenCode compatibility к существующему контракту |                          300–700 |         300–600 |
+| **Всего**                                                 |                  **1 500–3 000** | **1 300–2 400** |
+| **Весь добавочный объём**                                 | **2 800–5 400 вместе с тестами** |                 |
 
 Прежний bridge-only ориентир: 1 200–2 300 production + 1 000–1 800 tests.
 Последняя строка учитывает новое уточнение владельца о version policy.
 Повторное использование compatibility owner может уменьшить этот резерв.
 
-| Оценка | Значение |
-| --- | --- |
-| Сложность архитектурной адаптации | 6/10 |
-| Полный lifecycle + E2E | 7/10 |
-| Уверенность в общем LOC | 6/10; version-policy части отдельно 5/10 до свежего parent |
-| Уверенность в разделении owners | 8/10 по source review |
+| Оценка                             | Значение                                                         |
+| ---------------------------------- | ---------------------------------------------------------------- |
+| Сложность архитектурной адаптации  | 6/10                                                             |
+| Полный lifecycle + E2E             | 7/10                                                             |
+| Уверенность в общем LOC            | 6/10; version-policy части отдельно 5/10 до свежего parent       |
+| Уверенность в разделении owners    | 8/10 по source review                                            |
 | Ожидаемая надёжность после приёмки | 8/10 как инженерная цель; текущая совместная цепочка не измерена |
 
 Новый protocol/engine при доказанной необходимости оценивается отдельно, а не
 добавляется молча в bridge. Баллы не являются PASS или процентом готовности.
-

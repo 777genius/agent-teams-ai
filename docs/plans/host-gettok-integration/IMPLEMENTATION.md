@@ -43,9 +43,15 @@
 
 Перед реализацией проверить ancestry:
 
-- Sibling уже в parent/main: использовать оттуда, не переносить второй раз.
-- Sibling отдельный: merge проверенного SHA только в свою implementation/integration
-  ветку от свежего #982.
+- Результат sibling уже в выбранном integration HEAD: использовать его без
+  повторного переноса. Проверять merge/squash commit и фактическое дерево owners;
+  отсутствие исходного sibling HEAD в ancestry после squash не означает отсутствие
+  реализации.
+- #1362 merged в main, но ещё не включён в parent: включить содержащий его main
+  обычным merge в свою integration-ветку либо взять свежий #982, уже включающий
+  эти изменения. Наличие кода только в main не равно наличию в кандидате от #982.
+- Sibling ещё открыт и отсутствует в кандидате: merge проверенного SHA только
+  в свою implementation/integration ветку от свежего #982.
 - Не копировать service files и не cherry-pick фрагменты owners без их recovery.
 - В PR отделять inherited dependency diff от собственного bridge.
 - После включения зависимостей в parent/main обновить свою ветку/base и проверить
@@ -72,6 +78,9 @@
 
 Для каждой указать producer/consumer, public entrypoint и факт проверки identity.
 Не добавлять persisted field, если registry/receipt уже даёт этот факт.
+Для Main → Host credential/config delivery назвать конкретный existing private
+entrypoint и custody owner по свежему parent. Одна ссылка на Main vault эту границу
+не реализует; недостающий entrypoint фиксируется как узкий contract gap до кода.
 
 ### A3. Последовательные раунды review
 
@@ -105,7 +114,11 @@
 - Проверить все version consumers, включая management schema/provider factory.
 - Reuse `opencode-compatibility`, Host source qualification и public provider contract.
 - Сохранить отдельные V1/V2 generations.
-- Передавать actual version через profile/management/factory/receipts.
+- V1 factory получает actual native CLI version. V2 хранит actual selector CLI
+  отдельно от qualified engine `protocolRevision`/`embedded.version`.
+- Общая pure policy — public subpath existing Host package; Desktop facade
+  использует его, app shell связывает runtime-lock/platform inputs. Host source
+  qualification остаётся authority, импорт Electron feature в Host не появляется.
 - Убрать patch enums лишь там, где они сужают уже допускаемый contract.
 - Сохранить qualified V2 engine/platform, manifest/hash/source verification.
 - Не расширять Codex/Claude/Gemini policy в рамках OpenCode/GetTok.
@@ -118,6 +131,9 @@
 
 - Existing `resolveMemberConnection` для точного участника.
 - Сохранить managed owner/model проверки и private credential custody.
+- Реализовать зафиксированную в A2 private Main → Host preparation/capture границу.
+  Не передавать raw key в публичные launch/management DTO, не импортировать
+  Electron keychain service в Host и не создавать второй credential store.
 - Отделить нейтральный route mapping от global-writer input, где это необходимо.
 - Передать окончательный route/config до Host capture/readiness.
 - Сохранить отдельные lead/member keys и обычные routes смешанной команды.
@@ -128,8 +144,12 @@
 
 ### B4. Lifecycle и Usage
 
-- До dispatch фиксировать launch-time source в existing metadata.
-- После запуска связать фактические command/generation/session.
+- До первого dispatch связать source с исходной Host command/admission identity
+  через existing metadata/receipt. Повтор команды использует ту же association
+  и не вызывает ещё один случайный `snapshotLaunch`.
+- После принятия команды дополнить association фактическими launch/generation/
+  session. Потерянный ответ восстанавливать по ledger/result исходной Host-команды,
+  без сопоставления по времени и без повторного dispatch.
 - Unknown launch/stop сохраняет reconciliation obligation у existing owner.
 - Stop сохраняет binding для restart.
 - Detach/removal затрагивает свой participant; retirement выполняет existing coordinator.
@@ -143,22 +163,22 @@
 Пути — по обследованным SHA. При перемещении capability обновить карту перед кодом.
 Это не разрешение переписывать каждый перечисленный файл.
 
-| Область / файлы | Работа | Пересечение с #982 |
-| --- | --- | --- |
-| `src/main/services/gateway/composeGatewayProviderRuntime.ts` | Host roster/config callbacks | App-shell composition |
-| `src/main/services/gateway/GatewayDraftRoster.ts` | Reader выбранного owner через порт | Не execution fallback |
-| `src/main/services/gateway/createGatewayLaunchRuntime.ts` | Host preparation/lifecycle вместо только старого adapter | Shared wiring |
-| `src/main/services/gateway/GatewayRunMetadataStore.ts` | Host session association | Existing metadata owner |
-| `src/features/gateway-provider/main/application/GatewayProviderService.ts` | Reuse resolver; минимальное расширение порта при необходимости | Низкое |
-| `src/features/gateway-provider/main/application/GetTokRecipientCoordinator.ts` | Reuse receipts/recovery/retirement | Переписывание не предполагается |
-| `src/features/gateway-provider/main/adapters/output/GatewayRuntimeMappings.ts` | Чистый route отдельно от global writer | Ограниченное |
-| `src/features/agent-backend/main/application/createConfiguredHostTeam.ts`, `createdHostTeam.ts` | Shared capture и registry identity | Сначала свежий parent |
-| `src/main/composition/resolveDefaultHostSelection.ts`, `prepareHostSelection.ts`, `buildHostProfile.ts` | Existing startup и version consumer | Активный owner #982; не переписывать fallback/custody |
-| `src/features/opencode-compatibility/` | Public policy/parser reuse | Один источник семантики |
-| `packages/legacy-agent-host/src/composition/runtimeProfile.ts`, `runtimeSourceQualification.ts`, `src/management/profile.ts` внутри Host | Strict representation и единый admission | Минимальный coherent patch |
-| Host `OpenCodeMemberProvider` / public provider factory | Actual version через готовый API | Не driver rewrite |
-| Host config/readiness/lifecycle internals | Existing API; только доказанный узкий gap | Владелец #982 |
-| GetTok picker / Token Usage importer | Identity и association | Без нового UI/ledger |
+| Область / файлы                                                                                                                          | Работа                                                         | Пересечение с #982                                    |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------- |
+| `src/main/services/gateway/composeGatewayProviderRuntime.ts`                                                                             | Host roster/config callbacks                                   | App-shell composition                                 |
+| `src/main/services/gateway/GatewayDraftRoster.ts`                                                                                        | Reader выбранного owner через порт                             | Не execution fallback                                 |
+| `src/main/services/gateway/createGatewayLaunchRuntime.ts`                                                                                | Host preparation/lifecycle вместо только старого adapter       | Shared wiring                                         |
+| `src/main/services/gateway/GatewayRunMetadataStore.ts`                                                                                   | Host session association                                       | Existing metadata owner                               |
+| `src/features/gateway-provider/main/application/GatewayProviderService.ts`                                                               | Reuse resolver; минимальное расширение порта при необходимости | Низкое                                                |
+| `src/features/gateway-provider/main/application/GetTokRecipientCoordinator.ts`                                                           | Reuse receipts/recovery/retirement                             | Переписывание не предполагается                       |
+| `src/features/gateway-provider/main/adapters/output/GatewayRuntimeMappings.ts`                                                           | Чистый route отдельно от global writer                         | Ограниченное                                          |
+| `src/features/agent-backend/main/application/createConfiguredHostTeam.ts`, `createdHostTeam.ts`                                          | Shared capture и registry identity                             | Сначала свежий parent                                 |
+| `src/main/composition/resolveDefaultHostSelection.ts`, `prepareHostSelection.ts`, `buildHostProfile.ts`                                  | Existing startup и version consumer                            | Активный owner #982; не переписывать fallback/custody |
+| `src/features/opencode-compatibility/`                                                                                                   | Public policy/parser reuse                                     | Один источник семантики                               |
+| `packages/legacy-agent-host/src/composition/runtimeProfile.ts`, `runtimeSourceQualification.ts`, `src/management/profile.ts` внутри Host | Strict representation и единый admission                       | Минимальный coherent patch                            |
+| Host `OpenCodeMemberProvider` / public provider factory                                                                                  | Actual version через готовый API                               | Не driver rewrite                                     |
+| Host config/readiness/lifecycle internals                                                                                                | Existing API; только доказанный узкий gap                      | Владелец #982                                         |
+| GetTok picker / Token Usage importer                                                                                                     | Identity и association                                         | Без нового UI/ledger                                  |
 
 `HostGatewayRosterAdapter` — возможное имя, не обязательный новый class.
 Если достаточно callback, использовать callback. Полный список изменяемых файлов
@@ -172,10 +192,12 @@
 Целевые детерминированные scenarios:
 
 - Version: совместимый non-enumerated patch, minimum, prerelease, unknown generation,
-  неподходящий engine/platform и binary/config change.
+  неподходящий engine/platform, binary/config change и retained checkpoint при
+  изменившейся actual version/source.
 - Identity: draft → saved → launch, per-project alias, чужой owner, удалённый member.
 - Lifecycle: replay/lost ACK, cancel до/после dispatch, unknown stop, stop/restart,
-  detach одного participant.
+  detach одного participant; crash после принятия Host command и до Desktop ACK
+  сохраняет одну association и не запускает преждевременный retirement.
 - Usage: retained source, bucket correction, отсутствие double counting.
 - Architecture: public imports, один state/execution owner, отсутствие key leakage.
 
@@ -200,20 +222,20 @@
 Зафиксировать Desktop integration SHA, GetTok SHA, runtime/engine/platform artifacts.
 Harness доказывает фактический Host path; успех старого launcher не принимается.
 
-| ID | Сценарий | Результат |
-| --- | --- | --- |
-| E1 | GetTok lead + teammate | Два managed key, правильные routes |
-| E2 | Mixed team | Обычный participant сохраняет свой funding/provider |
-| E3 | Saved-only → app restart → Launch | Модель/binding сохранены; до Launch нет inference |
-| E4 | Stop → Restart/Relaunch | Binding переиспользован; новая попытка с точной identity |
-| E5 | Add / cancel / remove | Только свой member/attempt; unknown не объявлен stopped |
-| E6 | Recovery / lost ACK | Исходный receipt восстановлен; saved Host binding сохранён |
-| E7 | Per-project launch | Исходный funding owner и правильный execution context |
-| E8 | Usage / correction / detach | 3 → 5, retained history, нет дубля |
-| E9 | Quota exhausted / invalid subscription | Серверный отказ новому dispatch; нет upstream/wallet fallback |
-| E10 | Compatible patch / incompatible control | Нет patch allowlist; неизвестный contract не запускается |
-| E11 | Catalog / removed model | Server-owned каталог, без автоматической подмены |
-| E12 | OS custody / request bounds | Существующие keychain и actual request-profile assertions |
+| ID  | Сценарий                                                             | Результат                                                                                            |
+| --- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| E1  | GetTok lead + teammate                                               | Два managed key, правильные routes                                                                   |
+| E2  | Mixed team                                                           | Обычный participant сохраняет свой funding/provider                                                  |
+| E3  | Saved-only → app restart → Launch                                    | Модель/binding сохранены; до Launch нет inference                                                    |
+| E4  | Stop → Restart/Relaunch                                              | Binding переиспользован; новая попытка с точной identity                                             |
+| E5  | Add / cancel / remove                                                | Только свой member/attempt; unknown не объявлен stopped                                              |
+| E6  | Host принял launch, Desktop потерял ACK/перезапустился               | Та же попытка и одна source association; saved binding сохранён, нет второго dispatch                |
+| E7  | Per-project launch                                                   | Исходный funding owner и правильный execution context                                                |
+| E8  | Usage / correction / detach                                          | 3 → 5, retained history, нет дубля                                                                   |
+| E9  | Quota exhausted / invalid subscription                               | Серверный отказ новому dispatch; нет upstream/wallet fallback                                        |
+| E10 | Compatible patch / incompatible control / retained checkpoint        | Нет patch allowlist; новый patch не разрешает чужой checkpoint/source proof                          |
+| E11 | Catalog / removed model                                              | Server-owned каталог, без автоматической подмены                                                     |
+| E12 | OS custody / request bounds, включая compatible non-enumerated patch | Keychain и actual model/protocol/input/output assertions; inference probes проходят тот же admission |
 
 Первым после этапа C может выполняться E1; он не закрывает E2–E12.
 Начать с одной согласованной платформы. Другие платформы квалифицировать existing
@@ -236,4 +258,3 @@ Queued/running/skipped/killed/old-SHA не являются PASS. Ожидани
 
 Текущий docs PR завершается опубликованным планом, фактическим review журналом,
 проверкой формата/ссылок и подтверждением изменения только Markdown.
-
