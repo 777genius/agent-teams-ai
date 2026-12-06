@@ -192,13 +192,10 @@ export const LeadModelRow = ({
     if (nativeGetTok && syncModelsWithTeammates) onSyncModelsWithTeammatesChange(false);
   }, [nativeGetTok, syncModelsWithTeammates, onSyncModelsWithTeammatesChange]);
 
+  const syncDisabledExplanation =
+    'GetTok requires a separate model and funding for each participant.';
   const syncModelControl = (
-    <div
-      className="flex min-w-0 items-center gap-2"
-      title={
-        nativeGetTok ? 'GetTok requires a separate model and funding for each participant.' : undefined
-      }
-    >
+    <div className="flex min-w-0 items-center gap-2">
       <Checkbox
         id="sync-models-with-lead"
         checked={syncModelsWithTeammates && !nativeGetTok}
@@ -213,6 +210,20 @@ export const LeadModelRow = ({
       >
         {t('members.leadModel.syncWithTeammates')}
       </Label>
+      {nativeGetTok ? (
+        <TooltipProvider delayDuration={300}>
+          <Tooltip>
+            <TooltipTrigger
+              type="button"
+              aria-label={syncDisabledExplanation}
+              className="shrink-0 rounded text-text-secondary focus-visible:outline focus-visible:outline-2"
+            >
+              <Info className="size-3.5" aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent className="max-w-64">{syncDisabledExplanation}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      ) : null}
     </div>
   );
 

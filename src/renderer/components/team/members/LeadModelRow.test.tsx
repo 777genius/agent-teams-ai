@@ -301,6 +301,14 @@ describe('LeadModelRow', () => {
     const sync = host.querySelector<HTMLInputElement>('#sync-models-with-lead');
     expect(sync?.checked).toBe(false);
     expect(sync?.disabled).toBe(true);
+    const help = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="GetTok requires a separate model and funding for each participant."]'
+    );
+    expect(help).not.toBeNull();
+    expect(help?.closest('[title]')).toBeNull();
+    act(() => help?.focus());
+    expect(document.activeElement).toBe(help);
+    expect(help?.getAttribute('data-state')).not.toBe('closed');
     expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledExactlyOnceWith(false);
     act(() => sync?.click());
     expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledExactlyOnceWith(false);
