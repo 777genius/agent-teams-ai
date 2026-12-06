@@ -380,10 +380,14 @@ export class GatewayRunMetadataStore {
     );
   }
 
-  abortUnspawnedLaunch(id: string, outcome?: 'not-dispatched'): Promise<void> {
+  abortUnspawnedLaunch(
+    id: string,
+    outcome?: 'not-dispatched' | 'undispatched-only'
+  ): Promise<void> {
     return this.update(async (snapshots) => {
       const snapshot = snapshots.find((entry) => entry.id === id);
       if (snapshot?.runs.length === 0) {
+        if (outcome === 'undispatched-only' && snapshot.hostDispatched) return;
         snapshot.endedAt ??= new Date().toISOString();
         if (outcome === 'not-dispatched') delete snapshot.hostDispatched;
       }
