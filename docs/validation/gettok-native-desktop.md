@@ -55,6 +55,8 @@ A failed current renderer read preserves prior data but marks it stale. Publicat
 
 Native history omissions never manufacture a zero. Prior model/day buckets remain with incomplete-source status; an authoritative later row replaces the same cumulative bucket from 3 to 5. The native owner independently detects retained settlements missing their analytics rows. Both independent R3/R9 findings were re-reviewed and closed at these code/test boundaries; actual OS custody and joined execution remain separate gates.
 
+The independent R10 harness review also found that a raw Playwright error could escape to the parent CI log. Joined failures now emit only a constant failure code and controlled phase markers. Outer setup/cleanup errors likewise emit a constant, with exit status 1. The actual harness subprocess test feeds malformed private synthetic input containing a password and callback code/state and confirms none appears in output. This failure-path test does not qualify the successful joined runtime chain.
+
 ## Gate commands
 
 Use the repository's pinned Node and pnpm versions. A clean frozen installation is required before interpreting a full release gate.
@@ -68,6 +70,7 @@ pnpm exec vitest run --maxWorkers=1 src/features/gateway-provider/__tests__/nati
 pnpm exec vitest run --maxWorkers=1 src/main/services/team/provisioning/__tests__/TeamProvisioningMemberGatewayRuntime.test.ts src/main/services/team/provisioning/__tests__/TeamProvisioningOpenCodeRuntimeAdapterPreparation.test.ts src/features/gateway-provider/__tests__/GatewayProviderService.test.ts src/features/gateway-provider/__tests__/GatewayDraftRecovery.test.ts
 pnpm lint:ci:files <changed TypeScript files>
 pnpm build
+node --test test/scripts/gettokNativeFailure.test.mts
 ```
 
 On a memory-constrained runner, serialize the native compiler (`GOMAXPROCS=1`, an appropriate `GOMEMLIMIT`) with other Go compilation. Resource exhaustion is a failed gate, not a reason to replace the canonical compiler or skip it silently.
