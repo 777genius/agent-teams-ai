@@ -317,6 +317,7 @@ export class GatewayProviderService {
         throw new GatewayValidationError('GetTok gateway endpoint changed during setup.');
 
       let source = state.sources.find((candidate) => candidate.keyFingerprint === fingerprint);
+      const previousSourceTime = Date.parse(source?.lastBoundAt ?? '');
       if (source && source.canonicalEndpoint !== baseUrl) {
         throw new GatewayValidationError(
           'This key is already bound to another gateway endpoint. Use a new key for this profile.'
@@ -375,7 +376,6 @@ export class GatewayProviderService {
         source.agentId ??= `${teamName}:${memberName}`;
         source.secretStorageRef = storageRef;
         source.hasActiveBinding = true;
-        source.lastBoundAt = nowIso;
         delete source.lastUnboundAt;
       }
 
@@ -394,12 +394,14 @@ export class GatewayProviderService {
 
       const previous = state.bindings[bindingIndex];
       const provisional = !saved && (!previous || Boolean(previous.draftOwner));
-      // Receipts must differ even when a draft rebind happens in the same clock tick.
-      const previousTime = Date.parse(previous?.boundAt ?? '');
-      const receiptDate = new Date(
-        Math.max(now.getTime(), Number.isFinite(previousTime) ? previousTime + 1 : now.getTime())
+      // The retained source also carries the previous receipt after an unbind.
+      // Ignore invalid or overflowing legacy timestamps, never reuse a valid receipt.
+      const priorTimes = [Date.parse(previous?.boundAt ?? ''), previousSourceTime].filter(
+        (time) => Number.isFinite(new Date(time + 1).getTime())
       );
-      const boundAt = Number.isFinite(receiptDate.getTime()) ? receiptDate.toISOString() : nowIso;
+      const boundAt = new Date(
+        Math.max(now.getTime(), ...priorTimes.map((time) => time + 1))
+      ).toISOString();
       const binding = {
         ...(provisional ? { draftOwner } : {}),
         teamName,
@@ -433,7 +435,7 @@ export class GatewayProviderService {
         credentialStatus: 'ready' as GatewayCredentialStatus,
         managed: source.managed,
         managedModelRoute: getManagedModelRoute(source),
-        ...(managed && saved && (!draftOwner || Boolean(this.drafts))
+        ...(source.managed && !binding.draftOwner && !source.draftOnly
           ? { managedSaved: true as const }
           : {}),
       };

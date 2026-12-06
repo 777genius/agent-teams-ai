@@ -455,7 +455,7 @@ describe('gateway draft recovery', () => {
         state.bindings[0].boundAt = boundAt;
       });
       const replacement = await bind(service, 'alice', 'document');
-      expect(replacement.boundAt).toBe('2026-10-21T00:00:00.000Z');
+      expect(replacement.boundAt).toBe('2026-10-21T00:00:00.001Z');
       await service.unbindMember({
         teamName: 'sandbox',
         memberName: 'alice',

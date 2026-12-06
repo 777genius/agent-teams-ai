@@ -10,6 +10,7 @@ on:
       - '.github/workflows/host-gettok-native.yml'
       - 'src/features/agent-backend/**'
       - 'src/features/gateway-provider/**'
+      - 'src/features/token-usage/**'
       - 'src/features/runtime-provider-management/**'
       - 'src/features/opencode-compatibility/**'
       - 'src/main/composition/**'

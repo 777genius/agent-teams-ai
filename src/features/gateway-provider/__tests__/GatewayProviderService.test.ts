@@ -114,6 +114,27 @@ describe('GatewayProviderService', () => {
     expect(await service.resolveMemberConnection('survivor', 'alice')).not.toBeNull();
   });
 
+  it('never reuses a same-source receipt after unbind and rebind in the same clock tick', async () => {
+    const { service } = await createService();
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    const input = {
+      teamName: 'team',
+      memberName: 'alice',
+      profileId: profile.id,
+      apiKey: 'same-synthetic-key',
+    };
+    const first = await service.bindMember(input);
+    await service.unbindMember({ ...input, expectedBinding: first });
+    const renewed = await service.bindMember(input);
+    expect(renewed.gatewayUsageRef).toBe(first.gatewayUsageRef);
+    expect(Date.parse(renewed.boundAt)).toBeGreaterThan(Date.parse(first.boundAt));
+    await service.retireMemberBindings('team', [first], () => undefined);
+    expect(await service.listBindings('team')).toEqual([renewed]);
+  });
+
   it('retires a confirmed member receipt without removing a newer binding or its neighbors', async () => {
     const { service, store } = await createService();
     const profile = await service.saveProfile({

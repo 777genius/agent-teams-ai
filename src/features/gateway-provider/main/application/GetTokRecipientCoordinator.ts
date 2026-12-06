@@ -9,7 +9,7 @@ import type {
   JsonGetTokConnectionStore,
 } from '../infrastructure/JsonGetTokConnectionStore';
 import type { GetTokConnectionController } from './GetTokConnectionController';
-import type { createNativeClient } from '@get-tok/native-client';
+import type { createNativeClient, NativeRecipientResult } from '@get-tok/native-client';
 
 interface Dependencies {
   resource: string;
@@ -28,6 +28,26 @@ function sameRequest(left: GetTokRecipientRequest, right: GetTokRecipientRequest
     left.subscriptionId === right.subscriptionId &&
     left.runtimeId === right.runtimeId
   );
+}
+
+/** Verify both foreground and lost-response replay before retaining remote authority. */
+function verifiedRecipientEndpoint(
+  result: NativeRecipientResult,
+  operation: GetTokRecipientOperation,
+  resource: string
+): string {
+  const endpoint = normalizeGatewayBaseUrl({ baseUrl: result.endpoint });
+  const { request } = operation;
+  if (
+    result.bindingId !== operation.bindingId ||
+    result.modelId !== request.modelId ||
+    result.runtimeId !== request.runtimeId ||
+    result.groupId !== request.groupId ||
+    result.subscriptionId !== request.subscriptionId ||
+    new URL(endpoint).origin !== resource
+  )
+    throw new Error('GetTok returned an incompatible participant binding.');
+  return endpoint;
 }
 
 /** Reuses gateway ownership; the durable record is an operation receipt, never another allowance. */
@@ -62,7 +82,7 @@ export class GetTokRecipientCoordinator {
           (item) => item.bindingId === currentBinding?.bindingId && item.phase === 'bound'
         );
       if (
-        prior?.phase === 'revoking' ||
+        candidates.some((item) => item.phase === 'revoking') ||
         (prior?.phase === 'pending' && !sameRequest(prior.request, request))
       )
         throw new Error(
@@ -117,16 +137,7 @@ export class GetTokRecipientCoordinator {
       );
       // Reject a foreign response before recording any revision used by retirement.
       // A compatible remote commit must still be retained if Main loses its context.
-      const endpoint = normalizeGatewayBaseUrl({ baseUrl: result.endpoint });
-      if (
-        result.bindingId !== operation.bindingId ||
-        result.modelId !== request.modelId ||
-        result.runtimeId !== request.runtimeId ||
-        result.groupId !== request.groupId ||
-        result.subscriptionId !== request.subscriptionId ||
-        new URL(endpoint).origin !== this.deps.resource
-      )
-        throw new Error('GetTok returned an incompatible participant binding.');
+      const endpoint = verifiedRecipientEndpoint(result, operation, this.deps.resource);
       await this.deps.store.mutate((stored) => {
         const pending = stored.recipients[key];
         if (
@@ -240,8 +251,7 @@ export class GetTokRecipientCoordinator {
                 runtimeId: operation.request.runtimeId,
               }
             );
-            if (result.bindingId !== operation.bindingId)
-              throw new Error('GetTok cleanup ownership changed.');
+            verifiedRecipientEndpoint(result, operation, this.deps.resource);
             const recovered = await this.deps.store.mutate((stored) => {
               const current = stored.recipients[key];
               if (current?.operationId !== operation.operationId || current.phase !== 'pending')

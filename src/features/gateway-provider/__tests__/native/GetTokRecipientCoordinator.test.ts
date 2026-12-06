@@ -396,6 +396,58 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.store.read()).recipients[first.managed!.bindingId].phase).toBe('revoked');
     expect((await f.gateway.listGatewayUsageSources()).length).toBe(2);
   });
+  it('holds new allocation for an unresolved withdrawal, not an independent participant', async () => {
+    const f = await setup();
+    const first = await f.coordinator.ensure(request);
+    await f.gateway.unbindGatewayMember({
+      teamName: request.teamName,
+      memberName: request.memberName,
+    });
+    f.client.revokeRecipient.mockRejectedValueOnce(new Error('synthetic lost revoke response'));
+    await expect(f.coordinator.retireUnused()).rejects.toThrow('lost revoke');
+    await expect(
+      f.coordinator.ensure({ ...request, modelId: 'second-model' })
+    ).rejects.toThrow('Finish the pending');
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
+    expect((await f.store.read()).recipients[first.managed!.bindingId].phase).toBe('revoking');
+    await f.coordinator.ensure({ ...request, memberName: 'independent-worker' });
+    await f.coordinator.retireUnused();
+    const next = await f.coordinator.ensure({ ...request, modelId: 'second-model' });
+    expect(next.managed?.bindingId).not.toBe(first.managed?.bindingId);
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(3);
+    expect(f.client.revokeRecipient.mock.calls[0]).toEqual(f.client.revokeRecipient.mock.calls[1]);
+  });
+
+  it.each([
+    { subscriptionId: '11' },
+    { groupId: '2' },
+    { modelId: 'foreign-model' },
+    { runtimeId: 'codex' },
+    { endpoint: 'https://foreign.example/v1' },
+    { bindingId: 'foreign-binding' },
+  ] as const)('rejects incompatible lost-create cleanup receipts: %j', async (mismatch) => {
+    const f = await setup();
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+      await f.ensure(args[0], args[1], args[2]);
+      throw new Error('synthetic lost create response');
+    });
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('lost create');
+    const before = (await f.store.read()).recipients;
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => ({
+      ...(await f.ensure(args[0], args[1], args[2])),
+      ...mismatch,
+      revision: 42,
+      keyId: 'foreign-key',
+    }) as NativeRecipientResult);
+    await expect(f.coordinator.retireUnused()).rejects.toThrow('incompatible participant');
+    expect((await f.store.read()).recipients).toEqual(before);
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+    await f.coordinator.retireUnused();
+    expect(Object.values((await f.store.read()).recipients)[0].phase).toBe('revoked');
+    expect(f.client.ensureRecipient.mock.calls[0]).toEqual(f.client.ensureRecipient.mock.calls[2]);
+    expect(f.client.revokeRecipient.mock.calls[0][2].expectedRevision).toBe(1);
+  });
+
   it('reconciles an abandoned unknown create before revoking it without binding another participant', async () => {
     const f = await setup();
     f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
