@@ -109,14 +109,16 @@ async function run(): Promise<void> {
     // Retain ordinary team cleanup for every attempt on this owned fixture.
     teamNeedsCleanup = true;
     const executionTeam = await launchOwnedTeam(desktop, team, 'saved-draft');
-    stage = 'joined-scenario';
+    stage = 'native-lead-send';
     await sendTurn(
       desktop,
       executionTeam,
       'team-lead',
       'Output only this exact token: STRICT_LAUNCH_NATIVE_LEAD'
     );
+    stage = 'native-lead-output';
     await expectOutput(desktop, executionTeam, 'team-lead', 'STRICT_LAUNCH_NATIVE_LEAD');
+    stage = 'native-lead-request-profile';
     const nativeRequests = upstream.calls.filter(
       (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_LEAD'
     );

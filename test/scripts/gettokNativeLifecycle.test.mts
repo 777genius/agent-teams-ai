@@ -6,9 +6,65 @@ import path from 'node:path';
 import test from 'node:test';
 import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
 import { observeNativeLifecycle } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
+
+/**
+ * gettokNativeLifecycle.test.mts verifies finite native lifecycle evidence and
+ * owned fixture reads. Synthetic private sentinels must never cross the summary
+ * boundary, and malformed or unrelated filesystem entries must remain unavailable
+ * to the evidence collector.
+ */
 const stamp = '2026-12-06T13:45:11.255Z';
 const line = (message: string, extra = '', run = 'private-run') =>
   `timestamp=${stamp} level=INFO run=${run} message=${JSON.stringify(message)} ${extra}`.trim();
+
+// Native SDK errors include private headers and request contents. Diagnostics
+// must preserve only the finite failure class and numeric request measurements.
+await test('native error facts omit credentials, URLs, messages and request payloads', () => {
+  const secret = 'PRIVATE_NATIVE_ERROR_SENTINEL';
+  const request = {
+    model: secret,
+    messages: [{ role: 'user', content: secret }],
+    max_completion_tokens: 32000,
+    tools: [{ type: 'function', function: { name: secret } }],
+  };
+  const error = {
+    error: {
+      name: 'AI_APICallError',
+      statusCode: 400,
+      url: `http://127.0.0.1/private?token=${secret}`,
+      requestBodyValues: request,
+      responseBody: JSON.stringify({
+        error: { code: 'NATIVE_REQUEST_UNSUPPORTED', message: secret },
+      }),
+      headers: { authorization: `Bearer ${secret}` },
+    },
+  };
+  const source = line('stream error', `error=${JSON.stringify(JSON.stringify(error))}`).replace(
+    'level=INFO',
+    'level=ERROR'
+  );
+  const event = nativeLifecycleSummary(source).events[0];
+  assert.equal(event.errorClass, 'AI_APICallError');
+  assert.equal(event.httpStatus, 400);
+  assert.equal(event.admissionCode, 'NATIVE_REQUEST_UNSUPPORTED');
+  assert.equal(event.requestValuesBytes, Buffer.byteLength(JSON.stringify(request)));
+  assert.equal(event.maxCompletionTokens, 32000);
+  assert.equal(event.maxTokens, null);
+  assert.equal(event.toolCount, 1);
+  const serialized = JSON.stringify(event);
+  for (const privateValue of [secret, '127.0.0.1', 'Bearer', 'authorization', 'responseBody'])
+    assert(!serialized.includes(privateValue));
+  const unknown = nativeLifecycleSummary(
+    line('stream error', `error=${JSON.stringify(secret + ' statusCode=999')}`).replace(
+      'level=INFO',
+      'level=ERROR'
+    )
+  ).events[0];
+  assert.equal(unknown.errorClass, null);
+  assert.equal(unknown.httpStatus, null);
+  assert.equal(unknown.admissionCode, null);
+  assert.equal(unknown.requestValuesBytes, null);
+});
 
 await test('logfmt lifecycle projects milestones and ordinals without private data', () => {
   const secret = 'PRIVATE_PATH_CREDENTIAL_PROMPT_SENTINEL';

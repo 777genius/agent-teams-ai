@@ -1,5 +1,43 @@
-/** Finite milestones from pinned OpenCode 1.19.5 logfmt; never raw log data. */
+/**
+ * nativeLifecycle.mts projects OpenCode logfmt into bounded lifecycle evidence.
+ * Native errors can contain request headers, response bodies, and prompts, so
+ * diagnostics select fixed error names and admission codes instead of copying
+ * messages. Numeric HTTP status observations describe the failed request without
+ * retaining its URL or payload. These observations help locate a failure and
+ * never prove successful completion or authorize a runtime operation.
+ *
+ * Run and session identities become local ordinals so events can be correlated
+ * within one receipt. Input, event counts, and identity maps remain bounded;
+ * malformed records are omitted while truncation and ignored counts remain
+ * visible to readers interpreting an incomplete log.
+ */
 type Fields = Record<string, string>;
+// Only these fixed native error names and GetTok admission codes may enter receipts.
+const errorClasses = [
+  'AI_APICallError',
+  'AI_RetryError',
+  'AI_NoSuchModelError',
+  'AI_UnsupportedFunctionalityError',
+  'AI_InvalidPromptError',
+  'AI_InvalidArgumentError',
+  'AI_LoadAPIKeyError',
+  'AI_UnsupportedModelVersionError',
+  'AI_TypeValidationError',
+  'ProviderModelNotFoundError',
+  'ZodError',
+  'APIError',
+  'TypeError',
+  'AbortError',
+] as const;
+const admissionCodes = [
+  'NATIVE_CONNECTION_REQUIRED',
+  'NATIVE_GRANT_UNAVAILABLE',
+  'NATIVE_PROFILE_UNSUPPORTED',
+  'NATIVE_PERIOD_UNAVAILABLE',
+  'NATIVE_ALLOWANCE_UNAVAILABLE',
+  'NATIVE_REQUEST_UNSUPPORTED',
+  'USAGE_LIMIT_EXCEEDED',
+] as const;
 const labels = {
   'creating instance': 'instance_create',
   'reloading instance': 'instance_reload',
@@ -27,6 +65,60 @@ interface Event {
   session: number | null;
   runtime: 'native' | 'ai-sdk' | null;
   step: number | null;
+  errorClass: (typeof errorClasses)[number] | null; // Fixed native error name.
+  httpStatus: number | null; // Observed HTTP status code.
+  admissionCode: (typeof admissionCodes)[number] | null; // Fixed GetTok refusal code.
+  requestValuesBytes: number | null; // Serialized SDK request bytes.
+  maxCompletionTokens: number | null; // SDK total completion limit.
+  maxTokens: number | null; // SDK legacy output limit.
+  toolCount: number | null; // SDK request tool count.
+}
+
+/**
+ * nativeFailureFields selects finite diagnostic facts from one private error.
+ * Unknown names and messages produce null fields; callers must retain the
+ * original error only inside the owned fixture.
+ */
+function nativeFailureFields(value: string | undefined) {
+  const source = value ?? '';
+  const status = /(?:statusCode|status|HTTP)[ "':=]+([1-5]\d{2})(?=\D|$)/.exec(source);
+  const words = new Set(source.split(/\W+/));
+  let requestValuesBytes: number | null = null;
+  let maxCompletionTokens: number | null = null;
+  let maxTokens: number | null = null;
+  let toolCount: number | null = null;
+  try {
+    const parsed = JSON.parse(source) as {
+      error?: { requestBodyValues?: Record<string, unknown> };
+      requestBodyValues?: Record<string, unknown>;
+    } | null;
+    const error = parsed?.error ?? parsed;
+    const request = error?.requestBodyValues;
+    if (request && typeof request === 'object' && !Array.isArray(request)) {
+      requestValuesBytes = Buffer.byteLength(JSON.stringify(request), 'utf8');
+      maxCompletionTokens =
+        typeof request.max_completion_tokens === 'number' &&
+        Number.isSafeInteger(request.max_completion_tokens)
+          ? request.max_completion_tokens
+          : null;
+      maxTokens =
+        typeof request.max_tokens === 'number' && Number.isSafeInteger(request.max_tokens)
+          ? request.max_tokens
+          : null;
+      toolCount = Array.isArray(request.tools) ? request.tools.length : null;
+    }
+  } catch {
+    // Native logfmt may render an unstructured error; retain its finite labels without inventing missing request measurements.
+  }
+  return {
+    errorClass: errorClasses.find((name) => words.has(name)) ?? null,
+    httpStatus: status ? Number(status[1]) : null,
+    admissionCode: admissionCodes.find((code) => words.has(code)) ?? null,
+    requestValuesBytes,
+    maxCompletionTokens,
+    maxTokens,
+    toolCount,
+  };
 }
 
 function fields(line: string): Fields | null {
@@ -68,7 +160,15 @@ function milestone(data: Fields): Milestone | null {
   if (['cancel', 'exiting loop'].includes(label) && !hasSession) return null;
   return Object.hasOwn(labels, label) ? labels[label as keyof typeof labels] : null;
 }
-/** Missing milestones do not prove inactivity: the native logger batches writes. */
+/**
+ * nativeLifecycleSummary returns finite milestones and error facts for an owned
+ * native log. Missing milestones do not prove inactivity because the native
+ * logger batches writes. Run and session ordinals correlate only records in
+ * this summary; they cannot identify or control a process. Malformed lines and
+ * records beyond the evidence bounds are omitted, with counts exposing the
+ * resulting gaps. Error details remain diagnostic observations rather than
+ * acceptance or completion evidence.
+ */
 export function nativeLifecycleSummary(source: string) {
   const events: Event[] = [];
   const runs = new Map<string, number>(),
@@ -119,6 +219,7 @@ export function nativeLifecycleSummary(source: string) {
           ? (data['llm.runtime'] as Event['runtime'])
           : null,
       step: event === 'session_loop' ? step : null,
+      ...nativeFailureFields(level === 'ERROR' ? data.error : undefined),
     });
   }
   return {
