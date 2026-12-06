@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { invoke, nativeSnapshot, poll, withDeadline, type DesktopFixture } from './support.mts';
+import {invoke, nativeSnapshot, poll, withDeadline, type DesktopFixture, invokeBounded} from './support.mts';
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 import {

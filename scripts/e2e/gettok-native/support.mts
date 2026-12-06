@@ -185,6 +185,30 @@ export async function invoke<T>(
     { section, method, args }
   );
 }
+ 
+export async function invokeBounded<T>(
+  page: Page,
+  namespace: string,
+  method: string,
+  payload?: unknown,
+  timeoutMs = 30_000,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      invoke<T>(page, namespace, method, payload),
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Timed out after ${timeoutMs}ms waiting for ${namespace}.${method}.`)),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export function nativeSnapshot(page: Page): Promise<GetTokSnapshot> {
   return page.evaluate(() =>
     (
