@@ -1,3 +1,4 @@
+import { READINESS_EPOCH_MAX_MS } from '../management/readinessEpoch.js';
 import { boundProductCommandReceipt } from '../team/boundProductCommandReceipt.js';
 import { parseMessagesPageQuery } from './parseMessagesPageQuery.js';
 import type { createHostProjectContextComposition } from './createHostProjectContextComposition.js';
@@ -55,7 +56,7 @@ export const creationEnvelopeSchema = z
 export const creationPreparationEnvelopeSchema = creationEnvelopeSchema
   .extend({
     localModelReadinessOrigin: localModelReadinessPreparationSchema.optional(),
-    localModelReadinessRemainingMs: z.number().int().min(1).max(100000).optional(),
+    localModelReadinessRemainingMs: z.number().int().min(1).max(READINESS_EPOCH_MAX_MS).optional(),
     localModelReadinessCapture: localModelReadinessCaptureSchema.optional(),
   })
   .strict();

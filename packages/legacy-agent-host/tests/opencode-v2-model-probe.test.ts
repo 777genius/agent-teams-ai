@@ -93,7 +93,7 @@ for (const provider of ['opencode', 'claude', 'codex'] as const) {
       });
       const identity = captureOpenCodeTestFingerprintIdentity(root);
       const derived = providerManagementProfileSchema.parse(await teamModelProbeProfile(profile, identity, () => {}));
-      assert.equal(derived.timeoutMs, expected); assert.equal(derived.modelProbeTimeoutMs, 90000);
+      assert.equal(derived.timeoutMs, expected); assert.equal(derived.modelProbeTimeoutMs, 180000); // validity window of an ordinary group outlasts a slower later group
       assert.match(derived.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
       assert.deepEqual(await teamModelProbeProfile(structuredClone(profile), identity, () => {}), derived);
       assert.equal(derived.configRevision, derived.profileId);

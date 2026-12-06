@@ -100,6 +100,10 @@
       "types": "./dist/runtime/identity.d.ts",
       "import": "./dist/runtime/identity.js"
     },
+    "./management/readiness-epoch": {
+      "types": "./dist/management/readinessEpoch.d.ts",
+      "import": "./dist/management/readinessEpoch.js"
+    },
     "./team-registry/create-launch-contracts": {
       "types": "./dist/team-registry/createLaunchContracts.d.ts",
       "import": "./dist/team-registry/createLaunchContracts.js"

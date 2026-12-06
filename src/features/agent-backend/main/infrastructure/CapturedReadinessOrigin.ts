@@ -3,6 +3,7 @@ import { constants, promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse as parsePath, resolve, sep } from 'node:path';
 
+import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import {
   createOpenCodeGlobalConfigEnvironmentResolver,
   isPrivateNetworkRuntimeLocalProviderUrl,
@@ -65,7 +66,7 @@ export function readinessRemaining(
   outcome: 'not-dispatched' | 'unknown' = 'not-dispatched'
 ): number {
   const value = Math.floor(context.remainingMs());
-  if (!Number.isSafeInteger(value) || value <= 0 || value > 100000)
+  if (!Number.isSafeInteger(value) || value <= 0 || value > READINESS_EPOCH_MAX_MS)
     throw new BackendRoutingError('hold', outcome);
   return value;
 }
@@ -233,7 +234,7 @@ function providers(raw: string | null): { invalid: boolean; providers: Scope['pr
     }
     return (node.children ?? []).every((child) => valid(child, depth + 1));
   };
-  if (!tree || tree.type !== 'object' || errors.length || !valid(tree, 0))
+  if (tree?.type !== 'object' || errors.length || !valid(tree, 0))
     return { invalid: true, providers: [] };
   const data: unknown = getNodeValue(tree);
   if (!object(data) || (data.provider !== undefined && !object(data.provider)))
@@ -400,7 +401,7 @@ export async function captureLocalModelReadinessOrigin(options: {
     )
       return held();
     const original = captured.get(selected.configPath);
-    if (selected.raw !== null && (!original || original.raw !== selected.raw)) return held();
+    if (selected.raw !== null && original?.raw !== selected.raw) return held();
     return { selectedPath: selected.configPath, sources, ...providers(selected.raw) };
   };
   const workspaces: LocalModelReadinessOrigin['workspaces'] = [];
