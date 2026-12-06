@@ -28,9 +28,7 @@ export function createGatewayBindingDraft(
   const removing = new Map<string, Promise<void>>();
   const cleanupRequested = new Set<Binding>();
   let cleanupRevision = 0;
-  let cleanupError: string | null = null;
-  let cleanupErrorTeam: string | null = null;
-  let cleanupObserver: ((state: CleanupState) => void) | undefined;
+      let cleanupObserver: ((state: CleanupState) => void) | undefined;
   let context: Context | null = null;
   let pendingOperations = 0;
   let pendingSaves = 0;
