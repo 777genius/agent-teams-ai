@@ -103,6 +103,15 @@ export async function qualifyVisualParity(input: {
     const embeddedView = await embedded.scrollToTop();
     verticalViewports.push({ transition, original: originalView, embedded: embeddedView });
   };
+  const leaveDetailTrigger = async () => {
+    await both(async (board) => {
+      await board.neutralPointer();
+      await board.cdp.waitFor(
+        `!Array.from(document.querySelectorAll('[role="tooltip"]')).some(tip=>{const r=tip.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(tip).visibility==='visible';})`,
+        'pointer departure dismisses the title tooltip before the detail comparison'
+      );
+    });
+  };
   const capture = async (name: string) => {
     assert(!results.some((result) => result.name === name), 'Duplicate visual capture: ' + name);
     await both((board) => board.settle());
@@ -587,6 +596,7 @@ export async function qualifyVisualParity(input: {
         'the failed supplemental row has an agent fixing its exact branch'
       )
     );
+    await prepareTooltipFamilyBaseline(boards, output, 'supplemental');
     const agentFixing = await qualifyTooltipFamily(boards, capture, '43-row-detail-agent-fixing', {
       expression: (board) =>
         board.element(`[data-pr="${SUPPLEMENTAL_AGENT_FIXING_PR}"] .detail-line`),
@@ -603,6 +613,7 @@ export async function qualifyVisualParity(input: {
         'local worktree and waiting bb detail'
       )
     );
+    await leaveDetailTrigger();
     await capture('36-supplemental-local-waiting-bb-detail');
     tooltipInteractions.push(
       await qualifyTooltipFamily(boards, capture, '37-agent-quote', {
@@ -641,6 +652,7 @@ export async function qualifyVisualParity(input: {
         'closed-unmerged detail'
       )
     );
+    await leaveDetailTrigger();
     await capture('40-supplemental-closed-without-merge');
     await both((board) => board.click(board.element('.panel [aria-label="Close"]')));
     await both((board) => board.click(quiet(board)));

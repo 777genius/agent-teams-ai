@@ -33,6 +33,7 @@ export interface TooltipFamilyReceipt {
   embeddedText: string;
   contentAdaptation?: string;
   tabSteps: number[];
+  focusReentryTabSteps?: number[];
   timelinePans?: (TimelinePan | null)[];
   keyboardAndHoverUnclipped: boolean;
   escapeRetainedFocus: boolean;
@@ -227,7 +228,8 @@ export interface TooltipTarget {
 /** Start both Tab routes at the same real control, after the overflow-hidden Next live strip. */
 export async function prepareTooltipFamilyBaseline(
   boards: VisualBoard[],
-  output: string
+  output: string,
+  phase: 'original' | 'supplemental' = 'original'
 ): Promise<void> {
   assert.equal(boards.length, 2);
   const observations = [];
@@ -262,8 +264,13 @@ export async function prepareTooltipFamilyBaseline(
     observations.push({ before, after });
   }
   await writeFile(
-    path.join(output, 'tooltip-family-baseline.json'),
-    JSON.stringify({ original: observations[0], embedded: observations[1] }, null, 2)
+    path.join(
+      output,
+      phase === 'original'
+        ? 'tooltip-family-baseline.json'
+        : 'tooltip-family-baseline-supplemental.json'
+    ),
+    JSON.stringify({ phase, original: observations[0], embedded: observations[1] }, null, 2)
   );
 }
 
@@ -276,6 +283,7 @@ export async function qualifyTooltipFamily(
 ): Promise<TooltipFamilyReceipt> {
   const keyboardText: string[] = [];
   const tabSteps: number[] = [];
+  const focusReentryTabSteps: number[] = [];
   const timelinePans: (TimelinePan | null)[] = [];
   for (const board of boards) {
     const expression = target.expression(board);
@@ -284,9 +292,17 @@ export async function qualifyTooltipFamily(
     timelinePans.push(await board.revealTimelineTarget(expression));
     // Focus can scroll the panel or timeline, and React Aria closes a tooltip whose
     // ancestor scrolls; the pinned original and the embedded board both do this.
-    // Leave and re-enter with the same real keys once the viewport is stable.
-    await board.key('Tab', 8);
-    await board.key('Tab');
+    // The first board control has no preceding board target. Shift+Tab there
+    // wraps the standalone window to its last row, but reaches host chrome in
+    // the embedded window. Keep the proven reverse route for timeline markers
+    // so the next marker cannot pan the current one back under the sticky gutter.
+    if (name === '32-needs-summary') {
+      focusReentryTabSteps.push(await board.keyboardFocus(expression));
+    } else {
+      await board.key('Tab', 8);
+      await board.key('Tab');
+      focusReentryTabSteps.push(2);
+    }
     await board.assertTimelineTargetVisible(expression);
     assert.equal(
       await board.cdp.evaluate(`document.activeElement===(${expression})`),
@@ -330,6 +346,7 @@ export async function qualifyTooltipFamily(
     embeddedText: keyboardText[1]!,
     ...(contentAdaptation ? { contentAdaptation } : {}),
     tabSteps,
+    focusReentryTabSteps,
     ...(timelinePans.some(Boolean) ? { timelinePans } : {}),
     keyboardAndHoverUnclipped: true,
     escapeRetainedFocus: true,
