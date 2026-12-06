@@ -250,3 +250,12 @@ as well, with `Provider management command held` from `runtimeSourceGrantAuthori
 derivation count mismatch (6 !== 4). The held path goes through `captureOriginalFingerprintIdentity`, the file
 identity check that relies on Linux-only primitives (see the PR252 notes). Classified as an environment issue on
 macOS; not verified on Linux, so confirm on a Linux CI run.
+
+## Create preflight with a slow provider group: state after the per-group epoch change (D9)
+
+- Merged by this change: one `READINESS_EPOCH_MAX_MS` (240 s) for the Host schemas and the Desktop Create budget; a Claude/Codex/OpenCode V1 group's proof is valid for 180 s (`teamModelProbeMechanism`), the OpenCode V2 allowance stays 90 s.
+- Live evidence (Claude lead + Codex + OpenCode `openai/gpt-6.2-astra`, Sync model with teammates OFF): Claude proof done at +10 s, Codex at +41 s, both with 180 s windows. The OpenCode group is cancelled at exactly 90 s after its own admission (cold `opencode serve`: admission + start + model call does not fit the V2 90 s outer allowance), so the form never reaches Ready on a cold server.
+- Still missing: the same run on a WARM OpenCode server (start the app, let one OpenCode check finish, then Create), a reply from every member, Stop + Relaunch, and Claude + 2 OpenCode models.
+- Next real change if the warm run also fails: the 90 s V2 allowance (`prepareTeamModelIdentity.ts`, guarded by `opencode-v2-model-probe.test.ts` "never increases") or the cold-start cost itself (admission 11-37 s).
+- Run later: `pnpm stage:legacy-host-node`, then `AGENT_TEAMS_ELECTRON_USER_DATA_DIR=<dir> XDG_DATA_HOME=<sandbox with a symlink to auth.json> pnpm dev:mcp --remoteDebuggingPort <port>`; paste the members JSON into Create, switch "Sync model with teammates" OFF, click Create, and read `userData/agent-backend/host/store/management-commands` for provider/phase/expiresAt of each group.
+- Side finding: a Host process (`legacy-agent-host/dist/cli.js`) stayed at ~94% CPU for 20 minutes after the cancelled OpenCode probe, while the renderer was idle (9%); look for a poll/retry loop after a cancelled V2 probe before the next live run.
