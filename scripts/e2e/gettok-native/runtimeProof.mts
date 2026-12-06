@@ -15,7 +15,7 @@ export const nativeMaximumInputBytes = 65_536;
 
 export function assertQualifiedRequests(
   calls: readonly MockUpstreamCall[],
-  expectedOutput?: number
+  expected: { outputTokens?: number; outputControl?: 'max_completion_tokens' } = {}
 ): void {
   assert(calls.length > 0, 'The actual runtime must reach the synthetic upstream');
   for (const call of calls) {
@@ -27,11 +27,17 @@ export function assertQualifiedRequests(
         call.requestedMaxOutputTokens <= nativeMaximumOutputTokens,
       'Every actual inference request must remain within purchased output bounds'
     );
-    if (expectedOutput !== undefined)
+    if (expected.outputTokens !== undefined)
       assert.equal(
         call.requestedMaxOutputTokens,
-        expectedOutput,
+        expected.outputTokens,
         'The owning runtime request limit must match the purchased profile without clamping'
+      );
+    if (expected.outputControl)
+      assert.deepEqual(
+        call.outputTokenControls,
+        [expected.outputControl],
+        'Native inference must retain one total-completion limit on the final upstream request'
       );
     assert(
       call.requestBytes <= nativeMaximumInputBytes,

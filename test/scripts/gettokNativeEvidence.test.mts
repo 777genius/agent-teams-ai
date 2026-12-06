@@ -8,8 +8,12 @@ import test from 'node:test';
 
 import { startMockUpstream } from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
 import { assertSharedStatus } from '../../scripts/e2e/gettok-native/browserFlow.mts';
-import { expectOutput } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import {
+  assertQualifiedRequests,
+  expectOutput,
+} from '../../scripts/e2e/gettok-native/runtimeProof.mts';
+import {
+  nativeProcessDiagnostic,
   nativeRuntimeDiagnosticSummary,
   observeNativeControlPlane,
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
@@ -21,6 +25,40 @@ import {
   type DesktopFixture,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
+
+await test('process diagnostics require the exact birth and discard private or unbounded fields', () => {
+  const secret = 'PRIVATE_PROCESS_COMM_PATH_AND_WAIT';
+  const fields = Array.from({ length: 20 }, () => '0');
+  fields[0] = 'R';
+  fields[11] = '123';
+  fields[12] = '45';
+  fields[17] = '6';
+  fields[19] = '789';
+  const stat = () => `1234 (${secret}) ${fields.join(' ')}\n`;
+  assert.deepEqual(nativeProcessDiagnostic(stat(), '789', 'pipe_write\n'), {
+    state: 'R',
+    userTicks: 123,
+    systemTicks: 45,
+    threads: 6,
+    wait: 'pipe_write',
+  });
+  assert.equal(nativeProcessDiagnostic(stat(), '790', 'pipe_write'), null);
+  assert.equal(nativeProcessDiagnostic('malformed', '789', secret), null);
+  assert.equal(nativeProcessDiagnostic(stat().repeat(100), '789', secret), null);
+  fields[0] = secret;
+  fields[11] = '9007199254740992';
+  fields[12] = '-1';
+  fields[17] = secret;
+  const projected = nativeProcessDiagnostic(stat(), '789', secret);
+  assert.deepEqual(projected, {
+    state: 'other',
+    userTicks: null,
+    systemTicks: null,
+    threads: null,
+    wait: 'other',
+  });
+  assert(!JSON.stringify(projected).includes(secret));
+});
 
 await test('runtime diagnostic projects finite codes without private CLI config or exception strings', () => {
   const privateValue = 'PRIVATE_NATIVE_DIAGNOSTIC_SENTINEL';
@@ -116,6 +154,22 @@ await test(
         '/session/status',
       ]);
       assert(observed.hosts[0].nativeAlive && observed.hosts[0].nativeAliveAfter);
+      for (const observation of [
+        observed.hosts[0].nativeProcess,
+        observed.hosts[0].custodianProcess,
+      ]) {
+        assert(observation);
+        assert.deepEqual(Object.keys(observation).sort(), [
+          'state',
+          'systemTicks',
+          'threads',
+          'userTicks',
+          'wait',
+        ]);
+        for (const counter of [observation.userTicks, observation.systemTicks, observation.threads])
+          assert(typeof counter === 'number' && Number.isSafeInteger(counter) && counter >= 0);
+        assert(observation.threads! > 0);
+      }
       assert(
         observed.hosts[0].endpoints.every(
           (endpoint) => endpoint.status === 401 && endpoint.code === 'unauthenticated_response'
@@ -132,6 +186,18 @@ await test(
       const stale = await observeNativeControlPlane(data);
       assert.equal(stale.hosts[0].nativeAlive, false);
       assert.equal(stale.hosts[0].endpoints.length, 0);
+      assert.equal(stale.hosts[0].nativeProcess, null);
+      assert.equal(stale.hosts[0].custodianProcess, null);
+      await save({
+        phase: 'published',
+        profileRoot: profile,
+        reference: { ...reference, custodianBirth: '0' },
+      });
+      const staleCustodian = await observeNativeControlPlane(data);
+      assert.equal(staleCustodian.hosts[0].custodianAlive, false);
+      assert.equal(staleCustodian.hosts[0].endpoints.length, 0);
+      assert.equal(staleCustodian.hosts[0].nativeProcess, null);
+      assert.equal(staleCustodian.hosts[0].custodianProcess, null);
       await save({
         phase: 'published',
         profileRoot: profile,
@@ -356,6 +422,42 @@ await test(
     await delay(0);
   }
 );
+
+await test('native request qualification checks the actual single total-completion control', async () => {
+  const upstream = await startMockUpstream({ host: '127.0.0.1' });
+  try {
+    for (const controls of [
+      { max_completion_tokens: 8192 },
+      { max_tokens: 8192 },
+      {},
+      { max_tokens: 8192, max_completion_tokens: 8192 },
+    ]) {
+      const response = await fetch(upstream.baseUrl + '/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gpt-5.1',
+          messages: [{ role: 'user', content: 'Output only the single word PONG.' }],
+          ...controls,
+        }),
+      });
+      assert.equal(response.status, 200);
+      await response.arrayBuffer();
+      const call = upstream.calls.at(-1);
+      assert(call);
+      assert.deepEqual([...call.outputTokenControls].sort(), Object.keys(controls).sort());
+      const qualify = () =>
+        assertQualifiedRequests([call], {
+          outputTokens: 8192,
+          outputControl: 'max_completion_tokens',
+        });
+      if (Object.keys(controls).length === 1 && 'max_completion_tokens' in controls) qualify();
+      else assert.throws(qualify, /purchased output bounds|one total-completion limit/);
+    }
+  } finally {
+    await upstream.close();
+  }
+});
 
 await test('native read evidence requires the issued tool call identity', async () => {
   const upstream = await startMockUpstream({

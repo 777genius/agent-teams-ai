@@ -115,7 +115,10 @@ async function run(): Promise<void> {
     const nativeRequests = upstream.calls.filter(
       (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_LEAD'
     );
-    assertQualifiedRequests(nativeRequests, nativeMaximumOutputTokens);
+    assertQualifiedRequests(nativeRequests, {
+      outputTokens: nativeMaximumOutputTokens,
+      outputControl: 'max_completion_tokens',
+    });
     assert(nativeRequests.every((call) => call.authFingerprint !== ordinaryFingerprint));
     await sendTurn(
       desktop,
@@ -127,11 +130,12 @@ async function run(): Promise<void> {
     const ordinaryRequests = upstream.calls.filter(
       (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_ORDINARY'
     );
-    assertQualifiedRequests(ordinaryRequests, 8_192);
+    assertQualifiedRequests(ordinaryRequests, { outputTokens: 8_192 });
     assert(ordinaryRequests.every((call) => call.authFingerprint === ordinaryFingerprint));
     await desktop.evidence('qualified-request-profile.json', {
       runtimeVersion: '1.19.5',
       maximumOutputTokens: nativeMaximumOutputTokens,
+      outputTokenControl: 'max_completion_tokens',
       maximumInputBytes: nativeMaximumInputBytes,
       inputUsdPerToken: '0.001',
       outputUsdPerToken: '0',
@@ -249,7 +253,7 @@ async function run(): Promise<void> {
     const detachedRequests = upstream.calls.filter(
       (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_DETACHED'
     );
-    assertQualifiedRequests(detachedRequests, 8_192);
+    assertQualifiedRequests(detachedRequests, { outputTokens: 8_192 });
     assert(
       detachedRequests.every((call) => call.authFingerprint === ordinaryFingerprint),
       'The detached turn must actually use the ordinary credential on the wire'
@@ -353,6 +357,10 @@ async function run(): Promise<void> {
     );
     completed.push('acknowledged-disconnect-retains-history');
     assertQualifiedRequests(upstream.calls);
+    assertQualifiedRequests(
+      upstream.calls.filter((call) => call.authFingerprint !== ordinaryFingerprint),
+      { outputControl: 'max_completion_tokens' }
+    );
     await desktop.evidence('passed.json', {
       passed: true,
       team,

@@ -178,6 +178,96 @@ async function sameLiveProcess(pid: number, birth: string): Promise<boolean> {
   }
 }
 
+const processStates = ['R', 'S', 'D', 'T', 't', 'Z', 'X', 'x', 'K', 'W', 'P', 'I'] as const;
+const waitChannels = [
+  '0',
+  'ep_poll',
+  'do_epoll_wait',
+  'futex_wait_queue',
+  'futex_wait_queue_me',
+  'unix_stream_sendmsg',
+  'pipe_write',
+  'wait_woken',
+  'hrtimer_nanosleep',
+  'do_wait',
+  'do_sys_poll',
+] as const;
+interface NativeProcessObservation {
+  state: (typeof processStates)[number] | 'other';
+  userTicks: number | null;
+  systemTicks: number | null;
+  threads: number | null;
+  wait: (typeof waitChannels)[number] | 'other';
+}
+/** Project only fixed process facts; command names and arbitrary wait strings stay private. */
+export function nativeProcessDiagnostic(
+  stat: string,
+  birth: string,
+  wait: string
+): NativeProcessObservation | null {
+  if (stat.length > 4096 || !/^[0-9]+ \(/.test(stat) || !stat.includes(') ')) return null;
+  const fields = stat
+    .slice(stat.lastIndexOf(') ') + 2)
+    .trim()
+    .split(/\s+/);
+  if (!/^[0-9]{1,20}$/.test(birth) || fields[19] !== birth) return null;
+  const counter = (field: string | undefined) => {
+    const value = typeof field === 'string' && /^[0-9]{1,20}$/.test(field) ? Number(field) : NaN;
+    return Number.isSafeInteger(value) ? value : null;
+  };
+  const state = fields[0],
+    channel = wait.trim();
+  return {
+    state: processStates.includes(state as (typeof processStates)[number])
+      ? (state as (typeof processStates)[number])
+      : 'other',
+    userTicks: counter(fields[11]),
+    systemTicks: counter(fields[12]),
+    threads: counter(fields[17]),
+    wait: waitChannels.includes(channel as (typeof waitChannels)[number])
+      ? (channel as (typeof waitChannels)[number])
+      : 'other',
+  };
+}
+/** Retain this /proc directory across reads so PID reuse cannot redirect diagnostics. */
+async function observeNativeProcess(
+  pid: number,
+  birth: string,
+  deadline: number
+): Promise<NativeProcessObservation | null> {
+  if (Date.now() >= deadline) return null;
+  let directory: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    directory = await open(
+      '/proc/' + pid,
+      constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
+    );
+    if ((await directory.stat()).uid !== process.getuid?.()) return null;
+    const proc = '/proc/self/fd/' + directory.fd;
+    const read = async (name: 'stat' | 'wchan', maximum: number) => {
+      if (Date.now() >= deadline) throw new DiagnosticFault('observation_deadline');
+      const file = await open(proc + '/' + name, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        const bytes = Buffer.alloc(maximum + 1);
+        const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+        if (bytesRead > maximum) throw new DiagnosticFault('receipt_invalid');
+        return bytes.subarray(0, bytesRead).toString('utf8');
+      } finally {
+        await file.close();
+      }
+    };
+    if (!nativeProcessDiagnostic(await read('stat', 4096), birth, '')) return null;
+    const wait = await read('wchan', 128);
+    const stat = await read('stat', 4096);
+    return Date.now() < deadline ? nativeProcessDiagnostic(stat, birth, wait) : null;
+  } catch {
+    // Unavailable process facts cannot change liveness, readiness or cleanup authority.
+    return null;
+  } finally {
+    await directory?.close();
+  }
+}
+
 interface EndpointObservation {
   endpoint: (typeof endpoints)[number];
   status: number | null;
@@ -197,6 +287,8 @@ export interface NativeControlPlaneObservation {
     custodianAlive: boolean;
     nativeAliveAfter: boolean;
     custodianAliveAfter: boolean;
+    nativeProcess: NativeProcessObservation | null;
+    custodianProcess: NativeProcessObservation | null;
     endpoints: EndpointObservation[];
   }[];
 }
@@ -266,6 +358,13 @@ export async function observeNativeControlPlane(
         candidates.map(async (candidate) => {
           const { receipt, nativeAlive, custodianAlive } = candidate,
             ref = receipt.reference;
+          const [nativeProcess, custodianProcess] =
+            selected.has(candidate) && ref
+              ? await Promise.all([
+                  observeNativeProcess(ref.nativePid, ref.nativeBirth, deadline),
+                  observeNativeProcess(ref.custodianPid, ref.custodianBirth, deadline),
+                ])
+              : [null, null];
           const observed =
             selected.has(candidate) && ref
               ? await Promise.all(
@@ -279,6 +378,8 @@ export async function observeNativeControlPlane(
             nativeAliveAfter: !!ref && (await sameLiveProcess(ref.nativePid, ref.nativeBirth)),
             custodianAliveAfter:
               !!ref && (await sameLiveProcess(ref.custodianPid, ref.custodianBirth)),
+            nativeProcess,
+            custodianProcess,
             endpoints: observed,
           };
         })

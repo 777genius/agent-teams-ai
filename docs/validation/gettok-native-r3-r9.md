@@ -844,3 +844,59 @@ uses a separate direct synthetic provider with an 8192-token output limit; the
 paid scenario retains its original GetTok route and purchased request profile.
 Actual execution through native custody, the complete joined outcome and required
 final-head CI remain pending the next published pair.
+
+### Total completion bounds and native process observations
+
+Native qualification run 47645878766 tested GetTok
+`018fff761d1ed8dc9f4b6ffe0963498b3b9fee90` with Desktop
+`5a586d7612e2d5f29b894179ea6e4fb118e082a4`. All preparation steps passed,
+including the clean frozen Desktop install, strict workspace TS7 and build.
+The joined journey failed after 240.60 s, before paid lead/member turns. The
+installed-client boundary and both embedded callback cases passed separately.
+The uploaded artifact 15987085671 has 24 entries and ZIP SHA256
+`d98426317489aa7cc7bfcb3a9290f899c125f8751e4ce21d3129a7a733f40952`.
+GetTok's separate normal CI 47645878736 passed all eight jobs. These results
+do not qualify the joined journey or Desktop's still-pending required gates.
+
+The primary trace reports that the request does not match the purchased text
+profile, and no supported request reached the synthetic upstream. Separate
+direct probes using the exact OpenCode 1.19.5 binary and actual MCP source
+observed `reasoning_effort: medium` with `max_tokens: 32000` for the managed
+model. An explicitly bounded direct profile sent 8192 instead. These wire-shape
+observations identify an incompatibility with GetTok's previous allowlist;
+the original CI request body was not retained and is not reconstructed here.
+
+The updated Desktop oracle requires every native request reaching the final
+upstream to carry exactly one `max_completion_tokens` field. The first managed
+request must retain its selected 32000-token bound, while ordinary and detached
+direct requests retain their explicit 8192-token bound. A missing limit, a legacy
+limit or simultaneous limit fields cannot satisfy the native oracle. This
+observes the provider-facing request after GetTok transformations without
+retaining request bodies, reasoning content or credentials. The financial,
+Usage, cancellation and final SQL assertions remain unchanged.
+
+The fresh failure-only runtime diagnostic from the same CI run still failed
+with `native_request_timeout`. One direct synthetic upstream request was
+observed. The unauthenticated control plane initially responded with 401,
+then timed out while the original native and custodian processes remained
+present. Cleanup confirmed that both retained process identities exited.
+Further direct-engine probes did not reproduce this hang, so no runtime root
+cause or repair is claimed.
+
+The diagnostic now samples process state, user/system CPU ticks, thread count
+and a closed vocabulary of wait channels before its HTTP observations. Reads
+are bounded, anchored to an opened process directory and accepted only for
+the original owner and birth identity. Unknown state or wait text becomes a
+fixed `other` value; command names, PIDs, paths and arbitrary process text are
+not exported. The observation deadline and native custody checks are unchanged.
+These samples describe the start of each HTTP observation, not the whole
+interval or proof of runtime authority.
+
+The final focused failure/evidence suite passed 17 cases with zero skips in
+10.279 s. It includes real HTTP output-limit observations and process snapshot
+privacy, malformed-counter and stale-birth cases. The full harness import graph
+passed genuine strict native TS7; formatting, fast lint, the unchanged source-size
+guard and diff checks passed. Independent review accepted both the final-wire
+oracle and the process observations. These local checks use retained dependencies;
+actual native custody execution, the complete financial journey and all final-head
+repository gates still require the next published pair.

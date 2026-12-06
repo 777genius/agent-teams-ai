@@ -16,6 +16,11 @@ export interface MockUpstreamCall {
   readonly outputTokens: number;
   readonly requestBytes: number;
   readonly requestedMaxOutputTokens: number | null;
+  readonly outputTokenControls: readonly (
+    | 'max_tokens'
+    | 'max_completion_tokens'
+    | 'max_output_tokens'
+  )[];
   readonly expectedResponse?: string;
   readonly bootstrapProof: boolean;
 }
@@ -322,6 +327,11 @@ export async function startMockUpstream(
                   body.max_completion_tokens ??
                   body.max_output_tokens) as number)
               : null,
+          // Retain control names separately: equal numeric values do not prove
+          // that a reasoning model received a total-completion token limit.
+          outputTokenControls: (
+            ['max_tokens', 'max_completion_tokens', 'max_output_tokens'] as const
+          ).filter((field) => Object.hasOwn(body, field)),
           ...(strictToken ? { expectedResponse: strictToken } : {}),
           bootstrapProof: proof,
         })
