@@ -163,7 +163,9 @@ export function createHostGatewayRuntime(deps: {
     const ownership = createHostGatewayTeamOwnership(async () => reads);
     const resolved = await ownership.resolveTeamName(selection);
     const teamName = resolved.teamName;
-    const saved = await reads.savedConfiguration(hostTeamSelectionKey(logical.handle.handleId));
+    const saved = await reads.observeSavedConfiguration(
+      hostTeamSelectionKey(logical.handle.handleId)
+    );
     const current = () => {
       reads.assertCurrent();
       saved.assertCurrent();

@@ -67,6 +67,15 @@ export class BackendOperationsFacade {
     }
   }
 
+  /** Main-owned observation only: never reenter or reconcile the roster command ledger. */
+  observeRoster(
+    handle: Extract<BackendOperationRequest, { operation: 'team.roster.read' }>['handle'],
+    commandId: string,
+    guard: BackendRequestGuard
+  ): Promise<BackendOperationResult> {
+    return this.dispatch({ handle, commandId, operation: 'team.roster.read', payload: {} }, guard);
+  }
+
   private async dispatch(
     request: BackendOperationRequest,
     guard?: BackendRequestGuard,

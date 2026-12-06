@@ -138,15 +138,27 @@ export class CapturedHostTeamReads {
     current.assertCurrent();
   }
 
-  private async readConfiguration(selection: string) {
+  /** Gateway preparation can run inside a roster write; observe the committed Host state only. */
+  observeSavedConfiguration(
+    selection: string
+  ): ReturnType<CapturedHostTeamReads['readConfiguration']> {
+    return this.readConfiguration(selection, true);
+  }
+
+  private async readConfiguration(selection: string, observeOnly = false) {
     const connection = this.connection(selection);
     const read = async (operation: 'team.roster.read' | 'team.lifecycle.read') => {
-      const result = await this.invoke({
-        handle: connection.handle,
-        commandId: randomUUID(),
-        operation,
-        payload: {},
-      });
+      const commandId = randomUUID();
+      const result =
+        observeOnly && operation === 'team.roster.read'
+          ? await this.scope.feature.facade.observeRoster(connection.handle, commandId, {
+              isCurrent: () => {
+                this.assertCurrent();
+                return true;
+              },
+            })
+          : await this.invoke({ handle: connection.handle, commandId, operation, payload: {} });
+      this.assertCurrent();
       if (!result.ok) throw new Error('Host saved configuration unavailable');
       return result.value;
     };

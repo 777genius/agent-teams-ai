@@ -14,13 +14,14 @@ import { captureHostTeamReads } from '../../../../src/features/agent-backend/mai
 import type { BackendConnectionSnapshot } from '../../../../src/features/agent-backend/contracts/connections';
 import type { BackendOwnerRouter } from '../../../../src/features/agent-backend/main/application/BackendOwnerRouter';
 import type { CapturedHostReadScope } from '../../../../src/features/agent-backend/main/application/CapturedHostTeamReads';
+import type { CapturedRosterCommands } from '../../../../src/features/agent-backend/main/infrastructure/CapturedRosterCommands';
 import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 
 type Connection = BackendConnectionSnapshot['bindings'][number];
 type OwnerOptions = Parameters<typeof createFilesystemTeamOwner>[0];
 
 /** Real filesystem Team owners and Main projections, with only the private transport in process. */
-export function capturedHostTeamReadsFixture() {
+export function capturedHostTeamReadsFixture(rosterCommands?: CapturedRosterCommands) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-captured-host-reads-')));
   const teams = new Map<string, ReturnType<typeof addTeam>>();
   let current = true;
@@ -66,7 +67,7 @@ export function capturedHostTeamReadsFixture() {
       return JSON.parse(JSON.stringify({ ok: true, value })) as JsonValue;
     }),
   };
-  const facade = new BackendOperationsFacade(router);
+  const facade = new BackendOperationsFacade(router, rosterCommands);
   const feature: CapturedHostReadScope['feature'] = {
     initialize: vi.fn(async () => undefined),
     discoverBindings: vi.fn(async () => structuredClone(snapshot)),

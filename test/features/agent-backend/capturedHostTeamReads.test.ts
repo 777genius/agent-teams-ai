@@ -2,14 +2,16 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { CapturedRosterCommands } from '../../../src/features/agent-backend/main/infrastructure/CapturedRosterCommands';
 
 import { capturedHostTeamReadsFixture } from './fixtures/capturedHostTeamReadsFixture';
 
 const fixtures: ReturnType<typeof capturedHostTeamReadsFixture>[] = [];
 afterEach(() => fixtures.splice(0).forEach(f => f.dispose()));
-function fixture() {
-  const f = capturedHostTeamReadsFixture();
+function fixture(rosterCommands?: CapturedRosterCommands) {
+  const f = capturedHostTeamReadsFixture(rosterCommands);
   fixtures.push(f);
   return f;
 }
@@ -53,6 +55,34 @@ it('reads authored configuration without any task, message, runtime or session o
     'team.lifecycle.read', 'team.roster.read', 'team.roster.read', 'team.lifecycle.read',
   ]);
   expect(result.revision).toMatch(/^[a-f0-9]{64}$/);
+});
+
+it('observes the same committed roster without reentering its already-held command fence', async () => {
+  const commands = new CapturedRosterCommands(() => null);
+  const entered = vi.spyOn(commands, 'invoke');
+  const f = fixture(commands);
+  const team = f.addTeam();
+  const host = (await f.capture())!;
+  const result = await commands.invoke(
+    {
+      handle: team.connection.handle,
+      commandId: 'TEST-outer-roster-operation',
+      operation: 'team.roster.read',
+      payload: {},
+    },
+    undefined,
+    async () => {
+      const observed = await host.observeSavedConfiguration(team.key);
+      expect(observed.configuration.members.map(row => row.name)).toEqual(['team-lead', 'alice']);
+      return { ok: true, value: observed.configuration };
+    }
+  );
+  expect(result.ok).toBe(true);
+  expect(entered).toHaveBeenCalledTimes(1);
+  const normal = await host.savedConfiguration(team.key);
+  expect(normal.configuration).toEqual(result.ok && result.value);
+  // Regular app reads still enter the existing command owner and recovery fence.
+  expect(entered).toHaveBeenCalledTimes(3);
 });
 
 it('refuses an authored configuration changed between its original read and confirmation', async () => {

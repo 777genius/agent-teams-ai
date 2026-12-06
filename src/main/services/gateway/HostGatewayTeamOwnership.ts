@@ -10,7 +10,7 @@ type HostReads = Pick<
   | 'connection'
   | 'logicalConnection'
   | 'product'
-  | 'savedConfiguration'
+  | 'observeSavedConfiguration'
 >;
 
 /** Translate existing Host ownership into the gateway's authored team/member names. */
@@ -104,7 +104,7 @@ export function createHostGatewayTeamOwnership(
       if (!team) return false;
       // Registry members are the immutable creation intent. Only this existing
       // fenced reader knows the current roster after additions and removals.
-      const saved = await reads.savedConfiguration(team.selection);
+      const saved = await reads.observeSavedConfiguration(team.selection);
       saved.assertCurrent();
       const member = memberName.trim().toLowerCase();
       return saved.configuration.members.some((row) => row.name.toLowerCase() === member);
