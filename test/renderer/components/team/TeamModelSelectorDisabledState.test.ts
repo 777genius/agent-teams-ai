@@ -5137,7 +5137,7 @@ describe('TeamModelSelector disabled Codex models', () => {
       const root = createRoot(host);
       const onProviderChange = vi.fn();
       const unbind = vi.fn(async () => undefined);
-      const refresh = vi.fn(async () => undefined);
+      const refresh = vi.fn(async (): Promise<GatewayMemberBindingDto[]> => []);
       const receipt: GatewayMemberBindingDto = {
         teamName: 'alpha',
         memberName: 'team-lead',
