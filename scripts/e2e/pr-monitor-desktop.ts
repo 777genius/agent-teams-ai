@@ -455,7 +455,7 @@ if(!id.replaceAll('\\\\','/').endsWith('/renderer/store/index.ts'))return;
 const marker="if (import.meta.env.DEV && typeof window !== 'undefined')";
 if(!source.includes(marker))throw new Error('Owned fixture navigation bridge changed');
 return source.replace(marker,"if (typeof window !== 'undefined')");}};
-export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlugin(path.join(root, 'context-fixture'))},${nativeReadReceiptPlugin(auditPath)},${nativeExternalLinkReceiptPlugin(externalLinkAudit)},...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture + '\n' + productionMetadataBanner({ statePath, auditPath }) + (originalServer ? originalWindowBanner(originalServer.url) : ''))}}}}},renderer:{...base.renderer,plugins:[fixtureStore,${originalFixture && originalServer ? visualRendererPlugin(originalFixture.demoPath, originalServer.url) + ',' : ''}...(base.renderer.plugins??[])],server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
+export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlugin(path.join(root, 'context-fixture'))},${nativeReadReceiptPlugin(auditPath)},${nativeExternalLinkReceiptPlugin(externalLinkAudit)},...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture + '\n' + productionMetadataBanner({ statePath, auditPath }) + (originalServer ? originalWindowBanner(originalServer.url, path.join(root, 'visual-rendering.json')) : ''))}}}}},renderer:{...base.renderer,plugins:[fixtureStore,${originalFixture && originalServer ? visualRendererPlugin(originalFixture.demoPath, originalServer.url) + ',' : ''}...(base.renderer.plugins??[])],server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
   );
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -716,6 +716,7 @@ async function run() {
         fixture: originalFixture,
         server: originalServer,
         output,
+        renderingReceiptPath: path.join(root, 'visual-rendering.json'),
         reopenEmbedded: async () => {
           // A renderer reload returns to the Desktop dashboard. Re-enter the
           // same project through its real team action before checking the

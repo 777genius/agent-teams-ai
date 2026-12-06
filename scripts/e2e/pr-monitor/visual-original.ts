@@ -252,9 +252,16 @@ export async function serveOriginalFixture(fixture: OriginalFixture): Promise<Or
   };
 }
 
-export function originalWindowBanner(url: string): string {
+export function originalWindowBanner(url: string, renderingReceiptPath: string): string {
   return `\nif(process.type==='browser' && require('node:worker_threads').isMainThread){
     const {app,BrowserWindow}=require('electron');
+    // Both windows must use the same text rasterization across compositor layers.
+    if(app.isReady())throw new Error('Paired text rendering must be configured before app readiness');
+    if(app.commandLine.hasSwitch('enable-lcd-text'))throw new Error('Paired text rendering conflicts with enable-lcd-text');
+    app.commandLine.appendSwitch('disable-lcd-text');
+    const rendering={requestedTextAntialiasing:'grayscale',chromiumSwitch:'disable-lcd-text',switchPresent:app.commandLine.hasSwitch('disable-lcd-text'),appliedBeforeReady:!app.isReady(),sharedBrowserProcessId:process.pid};
+    if(!rendering.switchPresent||!rendering.appliedBeforeReady)throw new Error('Paired text rendering switch was not applied before app readiness');
+    require('node:fs').writeFileSync(${JSON.stringify(renderingReceiptPath)},JSON.stringify(rendering,null,2),{encoding:'utf8',flag:'wx',mode:0o600});
     // CDP surface screenshots need a presented native surface, even when a hidden renderer can animate.
     app.whenReady().then(()=>{const original=new BrowserWindow({show:true,width:1440,height:1000,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,backgroundThrottling:false}});globalThis.__prMonitorOriginalFixtureWindow=original;original.on('closed',()=>{delete globalThis.__prMonitorOriginalFixtureWindow;});original.loadURL(${JSON.stringify(url)});});
   }\n`;

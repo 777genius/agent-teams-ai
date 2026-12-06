@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { connectFixtureCdp, type FixtureCdp } from './cdp.ts';
@@ -68,12 +68,27 @@ export async function qualifyVisualParity(input: {
   fixture: OriginalFixture;
   server: OriginalServer;
   output: string;
+  renderingReceiptPath: string;
   reopenEmbedded(): Promise<void>;
 }): Promise<string[]> {
   const { fixture, server } = input;
   const output = path.join(input.output, 'visual');
   await mkdir(output, { recursive: true });
   await writeOriginalReceipt(output, fixture);
+  const renderingBytes = await readFile(input.renderingReceiptPath, 'utf8');
+  const rendering: unknown = JSON.parse(renderingBytes);
+  assert(
+    isRecord(rendering) &&
+      rendering.requestedTextAntialiasing === 'grayscale' &&
+      rendering.chromiumSwitch === 'disable-lcd-text' &&
+      rendering.switchPresent === true &&
+      rendering.appliedBeforeReady === true &&
+      typeof rendering.sharedBrowserProcessId === 'number' &&
+      Number.isSafeInteger(rendering.sharedBrowserProcessId) &&
+      rendering.sharedBrowserProcessId > 0,
+    'Paired captures require the actual shared Electron main-process rendering receipt'
+  );
+  await writeFile(path.join(output, 'rendering-policy.json'), renderingBytes);
   const list: unknown = await (await fetch(`http://127.0.0.1:${input.cdpPort}/json/list`)).json();
   assert(Array.isArray(list));
   const target: unknown = list.find(

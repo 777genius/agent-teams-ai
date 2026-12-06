@@ -17,6 +17,9 @@ import { renderVisualGallery } from './visual-parity.ts';
 import { supplementalSnapshot, SUPPLEMENTAL_LOCAL_PR } from './visual-supplemental.ts';
 
 test('independent original window is presented after app readiness and releases its owned handle', async () => {
+  let appReady = false;
+  const switches = new Set<string>();
+  const renderingWrites: { path: string; text: string; options: unknown }[] = [];
   let markReady: (() => void) | undefined;
   const ready = new Promise<void>((resolve) => {
     markReady = resolve;
@@ -36,17 +39,53 @@ test('independent original window is presented after app readiness and releases 
     }
   }
   const context = {
-    process: { type: 'browser' },
+    process: { type: 'browser', pid: 4242 },
     require(name: string) {
       if (name === 'node:worker_threads') return { isMainThread: true };
+      if (name === 'node:fs')
+        return {
+          writeFileSync(path: string, text: string, options: unknown) {
+            assert.equal(appReady, false, 'The native rendering receipt must precede readiness');
+            renderingWrites.push({ path, text, options: JSON.parse(JSON.stringify(options)) });
+          },
+        };
       assert.equal(name, 'electron');
-      return { app: { whenReady: () => ready }, BrowserWindow: OwnedWindow };
+      return {
+        app: {
+          isReady: () => appReady,
+          commandLine: {
+            hasSwitch: (name: string) => switches.has(name),
+            appendSwitch(name: string) {
+              assert.equal(appReady, false);
+              assert.equal(windows.length, 0, 'Text rasterization must precede both windows');
+              switches.add(name);
+            },
+          },
+          whenReady() {
+            assert.equal(switches.has('disable-lcd-text'), true);
+            return ready;
+          },
+        },
+        BrowserWindow: OwnedWindow,
+      };
     },
   };
   const url = 'http://127.0.0.1:31415/TEST-original/';
-  const started: unknown = runInNewContext(originalWindowBanner(url), context);
+  const renderingPath = '/TEST-owned-root/visual-rendering.json';
+  const started: unknown = runInNewContext(originalWindowBanner(url, renderingPath), context);
   assert.equal(windows.length, 0, 'Native windows must wait for app readiness');
+  assert.equal(renderingWrites.length, 1);
+  assert.equal(renderingWrites[0]!.path, renderingPath);
+  assert.deepEqual(renderingWrites[0]!.options, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+  assert.deepEqual(JSON.parse(renderingWrites[0]!.text), {
+    requestedTextAntialiasing: 'grayscale',
+    chromiumSwitch: 'disable-lcd-text',
+    switchPresent: true,
+    appliedBeforeReady: true,
+    sharedBrowserProcessId: 4242,
+  });
   assert(markReady);
+  appReady = true;
   markReady();
   await started;
   assert.equal(windows.length, 1);
@@ -56,6 +95,44 @@ test('independent original window is presented after app readiness and releases 
   assert.equal(Reflect.get(context, '__prMonitorOriginalFixtureWindow'), original);
   original.emit('closed');
   assert.equal(Reflect.has(context, '__prMonitorOriginalFixtureWindow'), false);
+});
+
+test('paired text rendering rejects late, conflicting, and unapplied native configuration', () => {
+  for (const scenario of [
+    { ready: true, conflict: false, present: true, error: /before app readiness/, appends: 0 },
+    { ready: false, conflict: true, present: true, error: /conflicts/, appends: 0 },
+    { ready: false, conflict: false, present: false, error: /was not applied/, appends: 1 },
+  ]) {
+    const appended: string[] = [];
+    const context = {
+      process: { type: 'browser', pid: 4242 },
+      require(name: string) {
+        if (name === 'node:worker_threads') return { isMainThread: true };
+        assert.equal(name, 'electron', 'Invalid configuration must not write a receipt');
+        return {
+          app: {
+            isReady: () => scenario.ready,
+            commandLine: {
+              hasSwitch: (name: string) =>
+                name === 'enable-lcd-text' ? scenario.conflict : scenario.present,
+              appendSwitch: (name: string) => appended.push(name),
+            },
+            whenReady: () => assert.fail('Invalid configuration must not schedule a window'),
+          },
+        };
+      },
+    };
+    assert.throws(
+      () =>
+        runInNewContext(
+          originalWindowBanner('http://127.0.0.1:31415/TEST-original/', '/TEST-rendering.json'),
+          context
+        ),
+      scenario.error
+    );
+    assert.equal(appended.length, scenario.appends);
+    assert(appended.every((name) => name === 'disable-lcd-text'));
+  }
 });
 
 test('surface capture retains its exact pane clip and identifies a failing independent endpoint', async () => {
