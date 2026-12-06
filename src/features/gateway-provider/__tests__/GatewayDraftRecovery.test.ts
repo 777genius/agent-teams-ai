@@ -1,11 +1,15 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { isGatewayMemberSaved } from '@main/services/gateway/GatewayDraftRoster';
 import { GatewayRunMetadataStore } from '@main/services/gateway/GatewayRunMetadataStore';
+import { createDraftTeamConfig } from '@main/services/team/createDraftTeamConfig';
 import { TeamDataService } from '@main/services/team/TeamDataService';
+import { TeamMembersMetaStore } from '@main/services/team/TeamMembersMetaStore';
+import { TeamMetaStore } from '@main/services/team/TeamMetaStore';
 import { TeamProvisioningService } from '@main/services/team/TeamProvisioningService';
+import * as pathDecoder from '@main/utils/pathDecoder';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GatewayCredentialStore } from '../main/adapters/output/GatewayCredentialStore';
@@ -69,7 +73,145 @@ async function fixture() {
   return { ...first, restart, profile, bind, dir, apiKeys, storePath, drafts, recoveryFailures };
 }
 
+/** Save through the ordinary owner without materializing a runtime or inventing a lead row. */
+async function saveConfigOnlyDraft(dir: string): Promise<void> {
+  const teams = vi.spyOn(pathDecoder, 'getTeamsBasePath').mockReturnValue(dir);
+  const tasks = vi.spyOn(pathDecoder, 'getTasksBasePath').mockReturnValue(join(dir, 'tasks'));
+  try {
+    await createDraftTeamConfig(
+      {
+        teamName: 'sandbox',
+        projectContextMode: 'shared',
+        runtimeSelectionVersion: 1,
+        cwd: join(dir, 'project'),
+        providerId: 'opencode',
+        model: 'gpt-5.1',
+        members: [{ name: 'metered', providerId: 'opencode', model: 'gpt-5.1' }],
+      },
+      { teamMetaStore: new TeamMetaStore(), membersMetaStore: new TeamMembersMetaStore() }
+    );
+  } finally {
+    teams.mockRestore();
+    tasks.mockRestore();
+  }
+}
+
 describe('gateway draft recovery', () => {
+  it.each(['document-close', 'restart'] as const)(
+    'retains the implicit lead of a committed config-only draft after %s',
+    async (transition) => {
+      const { service, restart, bind, dir, history } = await fixture();
+      try {
+        const lead = await bind(service, 'team-lead', 'saved-document', 'lead-key');
+        const member = await bind(service, 'metered', 'saved-document', 'member-key');
+        await saveConfigOnlyDraft(dir);
+        await expect(readFile(join(dir, 'sandbox', 'config.json'))).rejects.toMatchObject({
+          code: 'ENOENT',
+        });
+        const roster = JSON.parse(
+          await readFile(join(dir, 'sandbox', 'members.meta.json'), 'utf8')
+        ) as { members: { name: string }[] };
+        expect(roster.members.map((entry) => entry.name)).toEqual(['metered']);
+        expect(await history.hasSourceHistory(lead.gatewayUsageRef)).toBe(false);
+        const recovered = restart();
+        const owner = transition === 'restart' ? recovered.service : service;
+        await owner.recoverDraftBindings(
+          transition === 'document-close' ? 'saved-document' : undefined
+        );
+        expect((await owner.listBindings()).map((entry) => entry.memberName).sort()).toEqual([
+          'metered',
+          'team-lead',
+        ]);
+        const state = await recovered.store.read();
+        expect(state.bindings.every((binding) => !binding.draftOwner)).toBe(true);
+        expect(state.sources).toHaveLength(2);
+        expect(
+          state.sources.every((source) => !source.draftOnly && !source.hasRuntimeArtifact)
+        ).toBe(true);
+        await expect(owner.resolveMemberConnection('sandbox', 'team-lead')).resolves.toMatchObject({
+          gatewayUsageRef: lead.gatewayUsageRef,
+          apiKey: 'lead-key',
+        });
+        await expect(owner.resolveMemberConnection('sandbox', 'metered')).resolves.toMatchObject({
+          gatewayUsageRef: member.gatewayUsageRef,
+          apiKey: 'member-key',
+        });
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it.each([
+    'missing-definition',
+    'missing-roster',
+    'trashed',
+    'removed-lead',
+    'materialized-without-lead',
+  ] as const)('does not infer saved lead authority from a %s definition', async (state) => {
+    const { service, restart, bind, dir } = await fixture();
+    try {
+      await bind(service, 'team-lead', 'saved-document');
+      await saveConfigOnlyDraft(dir);
+      const metaPath = join(dir, 'sandbox', 'team.meta.json');
+      const rosterPath = join(dir, 'sandbox', 'members.meta.json');
+      if (state === 'missing-definition') await rm(metaPath);
+      if (state === 'missing-roster') await rm(rosterPath);
+      if (state === 'trashed') {
+        const meta = JSON.parse(await readFile(metaPath, 'utf8')) as Record<string, unknown>;
+        await writeFile(
+          metaPath,
+          JSON.stringify({ ...meta, deletedAt: '2026-10-21T00:00:00.000Z' })
+        );
+      }
+      if (state === 'removed-lead') {
+        const roster = JSON.parse(await readFile(rosterPath, 'utf8')) as { members: unknown[] };
+        roster.members.push({
+          name: 'team-lead',
+          agentType: 'team-lead',
+          joinedAt: 1,
+          removedAt: 2,
+        });
+        await writeFile(rosterPath, JSON.stringify(roster));
+      }
+      if (state === 'materialized-without-lead')
+        await writeFile(
+          join(dir, 'sandbox', 'config.json'),
+          JSON.stringify({ members: [{ name: 'metered' }] })
+        );
+      const recovered = restart();
+      await recovered.service.recoverDraftBindings();
+      expect(await recovered.service.listBindings()).toEqual([]);
+      expect(await recovered.service.listUsageSources()).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['truncated', 'invalid-known-field'] as const)(
+    'keeps the lead recovery pending when config-only metadata is %s',
+    async (state) => {
+      const { service, restart, bind, dir, recoveryFailures } = await fixture();
+      try {
+        const lead = await bind(service, 'team-lead', 'saved-document');
+        await saveConfigOnlyDraft(dir);
+        const metaPath = join(dir, 'sandbox', 'team.meta.json');
+        const meta = JSON.parse(await readFile(metaPath, 'utf8')) as Record<string, unknown>;
+        await writeFile(
+          metaPath,
+          state === 'truncated' ? '{incomplete' : JSON.stringify({ ...meta, createdAt: 'invalid' })
+        );
+        const recovered = restart();
+        await recovered.service.recoverDraftBindings();
+        expect(await recovered.service.listBindings()).toEqual([lead]);
+        expect((await recovered.store.read()).bindings[0].draftOwner).toBe('saved-document');
+        expect(recoveryFailures).toEqual(['sandbox']);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
   it('reclaims crashed unsaved drafts and replaced keys after a store restart', async () => {
     const { service, restart, bind, profile } = await fixture();
     await bind(service, 'alice', 'dead-renderer', 'first-key');

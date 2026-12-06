@@ -92,6 +92,37 @@ describe('gateway binding draft ownership', () => {
     }
   );
 
+  it('keeps the saved source when repeated selection renews only its receipt timestamp', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const repeated = await draft.runBinding(async () => ({
+      ...original,
+      boundAt: '2026-10-21T00:00:00.000Z',
+    }));
+    await draft.discardBinding(repeated);
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('owns a changed source after the participant was saved during this editing session', async () => {
+    const { draft, unbind } = setup();
+    const saved = await draft.runBinding(async () => binding());
+    draft.markSaved('team', ['new']);
+    const replacement = await draft.runBinding(async () => ({
+      ...saved,
+      gatewayUsageRef: 'replacement-for-saved-source',
+      boundAt: '2026-10-21T00:00:00.000Z',
+    }));
+    await draft.discardBinding(replacement);
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: replacement.teamName,
+      memberName: replacement.memberName,
+      expectedBinding: {
+        gatewayUsageRef: replacement.gatewayUsageRef,
+        boundAt: replacement.boundAt,
+      },
+    });
+  });
+
   it('discards only its exact still-provisional receipt after late picker cancellation', async () => {
     const { draft, unbind } = setup();
     const old = await draft.runBinding(async () => binding());

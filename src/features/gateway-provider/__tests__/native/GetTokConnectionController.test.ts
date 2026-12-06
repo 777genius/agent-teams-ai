@@ -13,6 +13,23 @@ async function setup() {
   fixtures.push(f);
   return f;
 }
+function observeCallbackCompletion(f: Awaited<ReturnType<typeof setup>>) {
+  const callback = f.callback.getMockImplementation()!;
+  const completed: Promise<void>[] = [];
+  f.callback.mockImplementation(async () => {
+    const original = await callback();
+    const closed = deferred<void>();
+    completed.push(closed.promise);
+    return {
+      ...original,
+      close: () => {
+        original.close();
+        closed.resolve();
+      },
+    };
+  });
+  return completed;
+}
 
 describe('GetTok native connection custody', () => {
   it.each([undefined, 'https://another-service.example'])(
@@ -446,6 +463,153 @@ describe('GetTok native connection custody', () => {
     await f.controller.cancelSignIn();
     f.callbacks[1].reject(new Error('synthetic successor canceled'));
     expect(f.client.exchange).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not dispatch a queued withdrawal after the same grant is selected again', async () => {
+    const f = await setup();
+    const completed = observeCallbackCompletion(f);
+    await f.connect();
+    f.secrets.set('grant-3', f.token('3', 'grant-3'));
+    await f.store.mutate((local) => {
+      local.connections = {
+        'grant-3': { accountId: '3', revision: 1, revocationPending: true },
+        ...local.connections,
+      };
+    });
+    const thirdWithdrawal = deferred<{ revoked: true; cleanupPending: boolean }>();
+    f.client.revoke.mockImplementation(async (access) =>
+      access === 'fixture-access-grant-3'
+        ? thirdWithdrawal.promise
+        : { revoked: true, cleanupPending: false }
+    );
+    const reselected = {
+      ...f.token(),
+      accessToken: 'fixture-access-grant-1-reselected',
+      connection: { ...f.token().connection, revision: 2 },
+    };
+    f.client.exchange
+      .mockResolvedValueOnce(f.token('2', 'grant-2'))
+      .mockResolvedValueOnce(reselected);
+    f.client.status.mockImplementation(async (access) =>
+      access === 'fixture-access-grant-2' ? status('2', 'grant-2') : status()
+    );
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-switch-to-second');
+    await vi.waitFor(() => expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-3'));
+    try {
+      expect((await f.store.read()).currentGrantId).toBe('grant-2');
+      await f.controller.signIn();
+      f.callbacks[1].resolve('synthetic-return-to-first');
+      await vi.waitFor(async () => {
+        const local = await f.store.read();
+        expect(local.currentGrantId).toBe('grant-1');
+        expect(local.connections['grant-1'].revision).toBe(2);
+      });
+      expect(f.client.revoke).not.toHaveBeenCalledWith(reselected.accessToken);
+    } finally {
+      thirdWithdrawal.resolve({ revoked: true, cleanupPending: false });
+      await Promise.all(completed);
+      await f.controller.refresh();
+    }
+    const current = await f.store.read();
+    expect(current.currentGrantId).toBe('grant-1');
+    expect(current.connections['grant-1']).toMatchObject({ accountId: '1', revision: 2 });
+    expect(current.connections['grant-1'].revoked).not.toBe(true);
+    expect(f.secrets.get('grant-1')).toEqual(reselected);
+    expect(f.client.revoke).not.toHaveBeenCalledWith(reselected.accessToken);
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+  });
+
+  it('fences a grant with withdrawal in flight while another account remains selectable', async () => {
+    const f = await setup();
+    const completed = observeCallbackCompletion(f);
+    await f.connect();
+    const withdrawal = deferred<{ revoked: true; cleanupPending: boolean }>();
+    f.client.revoke.mockReturnValueOnce(withdrawal.promise);
+    const reissued = {
+      ...f.token(),
+      accessToken: 'fixture-access-grant-1-during-withdrawal',
+      connection: { ...f.token().connection, revision: 2 },
+    };
+    f.client.exchange
+      .mockResolvedValueOnce(f.token('2', 'grant-2'))
+      .mockResolvedValueOnce(reissued)
+      .mockResolvedValueOnce(f.token('3', 'grant-3'));
+    f.client.status.mockImplementation(async (access) =>
+      access === 'fixture-access-grant-3' ? status('3', 'grant-3') : status('2', 'grant-2')
+    );
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-switch-to-second');
+    await vi.waitFor(() => expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-1'));
+    try {
+      await f.controller.signIn();
+      f.callbacks[1].resolve('synthetic-return-during-withdrawal');
+      await vi.waitFor(() => expect(f.credentials.save).toHaveBeenCalledWith(reissued));
+      await vi.waitFor(async () => expect((await f.store.read()).enrollment).toBeUndefined());
+      expect((await f.store.read()).currentGrantId).toBe('grant-2');
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
+      await f.controller.signIn();
+      f.callbacks[2].resolve('synthetic-select-unrelated-third');
+      await vi.waitFor(async () => expect((await f.store.read()).currentGrantId).toBe('grant-3'));
+    } finally {
+      withdrawal.resolve({ revoked: true, cleanupPending: false });
+      await Promise.all(completed);
+      await f.controller.refresh();
+    }
+    const current = await f.store.read();
+    expect(current.currentGrantId).toBe('grant-3');
+    expect(current.connections['grant-1'].revoked).toBe(true);
+    expect(f.client.revoke).not.toHaveBeenCalledWith('fixture-access-grant-3');
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '3' });
+  });
+
+  it('cannot restore an old sign-in view when a successor starts during cleanup error handling', async () => {
+    const f = await setup();
+    const completions = observeCallbackCompletion(f);
+    await f.connect();
+    const cleanup = deferred<{ revoked: true; cleanupPending: boolean }>();
+    f.client.revoke.mockReturnValueOnce(cleanup.promise);
+    f.client.exchange.mockResolvedValueOnce(f.token('2', 'grant-2'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-switch-code');
+    await vi.waitFor(() => expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-1'));
+    const restoring = deferred<void>();
+    const release = deferred<void>();
+    const read = f.store.read.bind(f.store);
+    const reads = vi
+      .spyOn(f.store, 'read')
+      .mockRejectedValueOnce(new Error('synthetic cleanup read failure'))
+      .mockImplementationOnce(async () => {
+        const local = await read();
+        restoring.resolve();
+        await release.promise;
+        return local;
+      });
+    cleanup.resolve({ revoked: true, cleanupPending: false });
+    // A completed exchange may finish cleanup without restoring any sign-in
+    // view. If it does read to restore one, hold that actual captured receipt.
+    const captured = await Promise.race([
+      restoring.promise.then(() => true),
+      completions[0].then(() => false),
+    ]);
+    if (!captured) reads.mockRestore();
+    try {
+      await f.controller.signIn();
+      expect(f.controller.snapshot().phase).toBe('authorizing');
+    } finally {
+      release.resolve();
+      await completions[0];
+    }
+    try {
+      expect(f.controller.snapshot().phase).toBe('authorizing');
+      expect(f.controller.snapshot().message).toBeNull();
+      expect((await f.store.read()).currentGrantId).toBe('grant-2');
+    } finally {
+      await f.controller.cancelSignIn();
+      f.callbacks[1].reject(new Error('synthetic successor canceled'));
+      await Promise.all(completions);
+      await f.controller.refresh();
+    }
   });
 
   it.each(['cancel', 'decline'] as const)(

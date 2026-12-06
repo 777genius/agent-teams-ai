@@ -3,8 +3,9 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { unbindGatewayMember } from '../../adapters/gatewayProviderApi';
+import { listGatewayBindings, unbindGatewayMember } from '../../adapters/gatewayProviderApi';
 import { createGatewayBindingDraft } from '../GatewayBindingDraft';
+import { useGatewayMemberBindings } from '../useGatewayMemberBindings';
 import { type GetTokPickerTarget, useGetTokModelPicker } from '../useGetTokModelPicker';
 
 import type { GatewayMemberBindingDto, GetTokModelOption } from '../../../contracts';
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@renderer/api', () => ({ api: { gatewayProvider: { nativeGetTok: mocks } } }));
 vi.mock('../../adapters/gatewayProviderApi', () => ({
+  listGatewayBindings: vi.fn(),
   unbindGatewayMember: vi.fn(async () => undefined),
 }));
 vi.mock('../useGetTokConnection', () => ({
@@ -64,6 +66,7 @@ let draft: ReturnType<typeof createGatewayBindingDraft>;
 const selectRuntime = vi.fn();
 let runtimeSelectable: boolean;
 let selectionDisabledReason: string | null;
+let ownedBindings: ReturnType<typeof useGatewayMemberBindings>;
 function Harness({ target, selectable }: { target: GetTokPickerTarget; selectable: boolean }) {
   latest = useGetTokModelPicker({
     target,
@@ -77,6 +80,21 @@ async function render() {
   await act(async () => {
     root.render(<Harness target={target} selectable={runtimeSelectable} />);
   });
+}
+function OwnedHarness() {
+  ownedBindings = useGatewayMemberBindings('alpha', {
+    memberNames: ['team-lead'],
+    mode: 'roster',
+  });
+  latest = useGetTokModelPicker({
+    target: { memberName: 'team-lead', bindings: ownedBindings },
+    onSelectionChange: selectRuntime,
+    isRuntimeSelectable: () => runtimeSelectable,
+  });
+  return null;
+}
+async function renderOwned() {
+  await act(async () => root.render(<OwnedHarness />));
 }
 function createTarget(bindings: GatewayMemberBindingDto[]): GetTokPickerTarget {
   draft = createGatewayBindingDraft(unbindGatewayMember, vi.fn());
@@ -94,11 +112,14 @@ function createTarget(bindings: GatewayMemberBindingDto[]): GetTokPickerTarget {
       onBindingPendingChange: vi.fn(),
       runBinding: vi.fn(draft.runBinding),
       discardBinding: draft.discardBinding,
+      markDetached: draft.markDetached,
     },
   };
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(listGatewayBindings).mockReset().mockResolvedValue([]);
+  vi.mocked(unbindGatewayMember).mockReset().mockResolvedValue(undefined);
   runtimeSelectable = true;
   selectionDisabledReason = null;
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -253,6 +274,129 @@ describe('GetTok source selection within the existing picker', () => {
     });
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(unbindGatewayMember).not.toHaveBeenCalled();
+  });
+  it.each(['replacement', 'ordinary-detach'] as const)(
+    'retires the new source of a saved participant after %s loses eligibility',
+    async (transition) => {
+      await render();
+      if (transition === 'ordinary-detach') {
+        const ordinary = vi.fn();
+        await act(() => latest.navigate('opencode', ordinary));
+        expect(ordinary).toHaveBeenCalledOnce();
+        target.bindings = { ...target.bindings, bindings: [], boundMemberNames: new Set() };
+        draft.observe('alpha', []);
+        await render();
+      }
+      const nextModel = transition === 'replacement' ? 'replacement-model' : model.id;
+      const nextReceipt: GatewayMemberBindingDto = {
+        ...receipt,
+        gatewayUsageRef: 'new-source-after-' + transition,
+        boundAt: '2026-12-06T00:00:01Z',
+        managed: {
+          ...receipt.managed!,
+          bindingId: 'new-binding-after-' + transition,
+          keyId: '101',
+          modelId: nextModel,
+        },
+      };
+      let finish!: () => void;
+      mocks.ensureRecipient.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return nextReceipt;
+      });
+      let choosing!: Promise<void>;
+      await act(() => {
+        choosing = latest.choose({ ...model, id: nextModel });
+      });
+      await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
+      runtimeSelectable = false;
+      await render();
+      await act(async () => {
+        finish();
+        await choosing;
+      });
+      expect(selectRuntime).not.toHaveBeenCalled();
+      expect(unbindGatewayMember).toHaveBeenLastCalledWith({
+        teamName: nextReceipt.teamName,
+        memberName: nextReceipt.memberName,
+        expectedBinding: {
+          gatewayUsageRef: nextReceipt.gatewayUsageRef,
+          boundAt: nextReceipt.boundAt,
+        },
+      });
+      expect(unbindGatewayMember).toHaveBeenCalledTimes(transition === 'replacement' ? 1 : 2);
+      expect(latest.error).toContain('no longer available');
+    }
+  );
+  it('retries failed cancellation cleanup from Refresh before allowing either funding choice', async () => {
+    let currentBindings: GatewayMemberBindingDto[] = [];
+    vi.mocked(listGatewayBindings).mockImplementation(async () => currentBindings);
+    let finish!: () => void;
+    mocks.ensureRecipient.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      currentBindings = [receipt];
+      return receipt;
+    });
+    vi.mocked(unbindGatewayMember)
+      .mockRejectedValueOnce(new Error('Fixture cleanup unavailable'))
+      .mockRejectedValueOnce(new Error('Fixture cleanup still unavailable'))
+      .mockImplementation(async () => {
+        currentBindings = [];
+      });
+    await renderOwned();
+    expect(latest.bindingsReady).toBe(true);
+    let choosing!: Promise<void>;
+    await act(() => {
+      choosing = latest.choose(model);
+    });
+    await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
+    runtimeSelectable = false;
+    await renderOwned();
+    await act(async () => {
+      finish();
+      await choosing;
+    });
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+      '[GatewayBindingDraft]',
+      'Could not discard a draft gateway binding: Error: Fixture cleanup unavailable'
+    );
+    vi.mocked(console.warn).mockClear();
+    expect(ownedBindings.error).toBe('Fixture cleanup unavailable');
+    expect(latest.bindingsReady).toBe(false);
+    runtimeSelectable = true;
+    await renderOwned();
+    const ordinary = vi.fn();
+    await act(() => latest.navigate('opencode', ordinary));
+    await act(() => latest.choose(model));
+    expect(ordinary).not.toHaveBeenCalled();
+    expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
+
+    await act(() => latest.refresh());
+    expect(unbindGatewayMember).toHaveBeenCalledTimes(2);
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+      '[GatewayBindingDraft]',
+      'Could not discard a draft gateway binding: Error: Fixture cleanup still unavailable'
+    );
+    vi.mocked(console.warn).mockClear();
+    expect(ownedBindings.error).not.toBeNull();
+    expect(latest.bindingsReady).toBe(false);
+    expect(currentBindings).toEqual([receipt]);
+
+    await act(() => latest.refresh());
+    expect(unbindGatewayMember).toHaveBeenCalledTimes(3);
+    expect(currentBindings).toEqual([]);
+    expect(ownedBindings.error).toBeNull();
+    expect(latest.bindingsReady).toBe(true);
+    expect(latest.canChoose).toBe(true);
+    await act(() => latest.navigate('opencode', ordinary));
+    expect(ordinary).toHaveBeenCalledOnce();
+    await act(() => latest.choose(model));
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', model.id);
   });
   it('blocks both funding enrollment and ordinary detach while the participant is locked', async () => {
     selectionDisabledReason = 'The teammate is synced with the lead model.';

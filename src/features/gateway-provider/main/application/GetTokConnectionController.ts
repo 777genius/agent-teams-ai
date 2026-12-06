@@ -47,6 +47,7 @@ export class GetTokConnectionController {
   private refreshWork?: Promise<void>;
   private refreshAgain = false;
   private revocationWork?: Promise<void>;
+  private revokingGrants = new Set<string>();
   private writes: Promise<unknown> = Promise.resolve();
   private tokenRefreshes = new Map<string, Promise<NativeTokenResult>>();
   private timer?: ReturnType<typeof setInterval>;
@@ -78,6 +79,9 @@ export class GetTokConnectionController {
       if (stored.enrollment) stored.enrollment.phase = 'unknown';
     });
     const local = await this.deps.store.read();
+    // A retained withdrawal may already have reached the server before restart.
+    for (const [grantId, connection] of Object.entries(local.connections))
+      if (connection.revocationPending) this.revokingGrants.add(grantId);
     if (Object.values(local.connections).some((item) => item.revocationPending))
       this.publish({ phase: 'revocation_pending', message: 'Finishing the previous disconnect' });
     else if (local.currentGrantId || local.enrollment) {
@@ -203,6 +207,7 @@ export class GetTokConnectionController {
   }) {
     const { callback, attempt, generation } = input;
     let exchanging = false;
+    let custodyCommitted = false;
     try {
       const code = await callback.result;
       const mayExchange = await this.serialize(async () => {
@@ -245,18 +250,21 @@ export class GetTokConnectionController {
           throw new Error('Secure GetTok credential storage failed.');
         }
         let cancelled = true;
+        let withdrawn = false;
         const restored = await this.deps.store.mutate((stored) => {
           // The store may wait for another write or its disk read before invoking us.
           // Decide cancellation here, then claim the commit without yielding: a later
           // Cancel must not acknowledge withdrawal of an already committing selection.
-          cancelled = attempt.signal.aborted || this.generation !== generation;
+          const revoked = stored.connections[token.connection.grantId]?.revoked === true;
+          withdrawn = revoked || this.revokingGrants.has(token.connection.grantId);
+          cancelled = withdrawn || attempt.signal.aborted || this.generation !== generation;
           if (!cancelled) this.committingAttempt = attempt;
           const retainCurrent = stored.currentGrantId === token.connection.grantId;
           // The native owner serializes one active grant for this exact account/installation.
           // A fresh same-account replacement ID proves earlier grants deny admission;
           // it does not claim that asynchronous physical key cleanup has completed.
           for (const [previousGrantId, previous] of Object.entries(stored.connections)) {
-            if (previousGrantId === token.connection.grantId) continue;
+            if (withdrawn || previousGrantId === token.connection.grantId) continue;
             if (previous.accountId !== token.connection.accountId) {
               // Successful switching withdraws this installation's retained old
               // grants. Cancellation never disconnects the selected old account.
@@ -273,19 +281,32 @@ export class GetTokConnectionController {
           stored.connections[token.connection.grantId] = {
             accountId: token.connection.accountId,
             revision: token.connection.revision,
-            revocationPending: input.recoveringRevocation || (cancelled && !retainCurrent),
+            ...(revoked ? { revoked: true } : {}),
+            revocationPending:
+              !revoked &&
+              (withdrawn || input.recoveringRevocation || (cancelled && !retainCurrent)),
           };
           if (!cancelled && !input.recoveringRevocation)
             stored.currentGrantId = token.connection.grantId;
-          if (input.recoveringRevocation && retainCurrent) delete stored.currentGrantId;
+          if ((withdrawn || input.recoveringRevocation) && retainCurrent)
+            delete stored.currentGrantId;
           delete stored.enrollment;
           return this.restoredConnection(stored, input.priorPhase);
         });
         // Custody is confirmed now; a later cleanup failure cannot turn this
         // completed exchange, or a successor browser attempt, into unknown authority.
         exchanging = false;
+        custodyCommitted = true;
         if (cancelled) {
-          if (!this.attempt) this.publish({ ...restored, stale: true, message: null });
+          if (withdrawn) this.settleAttempt(attempt);
+          if (!this.attempt)
+            this.publish({
+              ...restored,
+              stale: true,
+              message: withdrawn
+                ? 'This GetTok connection is disconnecting. Sign in again after cleanup finishes.'
+                : null,
+            });
           return;
         }
         // Selection is durably complete. Cleanup of a former account must not
@@ -303,6 +324,11 @@ export class GetTokConnectionController {
       await this.reconcileRevocation();
       if (!attempt.signal.aborted && this.generation === generation) await this.refresh();
     } catch {
+      if (custodyCommitted) {
+        if (this.generation === generation && !this.attempt)
+          this.publish({ stale: true, message: 'GetTok cleanup is pending. Refresh to retry.' });
+        return;
+      }
       if (exchanging) {
         await this.deps.store.mutate((stored) => {
           if (stored.enrollment) stored.enrollment.phase = 'unknown';
@@ -312,13 +338,17 @@ export class GetTokConnectionController {
       }
       if (this.generation === generation || exchanging) {
         const current = await this.deps.store.read();
-        this.publish({
-          ...this.restoredConnection(current, input.priorPhase),
-          stale: true,
-          message: exchanging
-            ? 'The sign-in result could not be confirmed. Sign in again to recover it.'
-            : 'Sign-in did not finish. Please try again.',
-        });
+        if (
+          (this.generation === generation || exchanging) &&
+          (!this.attempt || this.attempt === attempt)
+        )
+          this.publish({
+            ...this.restoredConnection(current, input.priorPhase),
+            stale: true,
+            message: exchanging
+              ? 'The sign-in result could not be confirmed. Sign in again to recover it.'
+              : 'Sign-in did not finish. Please try again.',
+          });
       }
     } finally {
       callback.close();
@@ -364,9 +394,21 @@ export class GetTokConnectionController {
       const current = await this.deps.store.read();
       if (this.cancellation === cancellation && this.generation === cancellation.generation)
         this.publish({ ...this.restoredConnection(current, priorPhase), message: null });
-    })().finally(() => {
-      if (this.cancellation === cancellation) this.cancellation = undefined;
-    });
+    })()
+      .catch((error: unknown) => {
+        if (this.cancellation === cancellation && this.generation === cancellation.generation)
+          this.publish({
+            phase: 'unavailable',
+            stale: true,
+            refreshing: false,
+            message:
+              'Could not confirm GetTok cancellation. Check local storage and refresh before trying again.',
+          });
+        throw error;
+      })
+      .finally(() => {
+        if (this.cancellation === cancellation) this.cancellation = undefined;
+      });
     return cancellation.work;
   }
   /** Restore eligibility from durable custody, preserving an earlier server-required sign-in. */
@@ -630,8 +672,8 @@ export class GetTokConnectionController {
         stale: true,
         message: null,
       });
-      await this.reconcileRevocation();
     });
+    await this.reconcileRevocation();
   }
   private reconcileRevocation(): Promise<void> {
     if (this.revocationWork) return this.revocationWork;
@@ -642,27 +684,44 @@ export class GetTokConnectionController {
   }
   private async reconcileRevocationNow(): Promise<void> {
     const local = await this.deps.store.read();
-    for (const [grantId, connection] of Object.entries(local.connections)) {
-      if (connection.revoked) {
-        try {
-          await this.deps.credentials.clear(grantId);
-        } catch {
-          /* Retry local secure cleanup on refresh. */
-        }
-        continue;
-      }
-      if (!connection.revocationPending) continue;
+    for (const [grantId, candidate] of Object.entries(local.connections)) {
+      if (!candidate.revoked && !candidate.revocationPending) continue;
       try {
-        const token = await this.deps.credentials.read(grantId);
+        // Claim only this grant alongside selection and custody commits. The
+        // remote request runs outside the queue so unrelated accounts can proceed.
+        const token = await this.serialize(async () => {
+          const current = (await this.deps.store.read()).connections[grantId];
+          if (current?.revoked) {
+            await this.deps.credentials.clear(grantId);
+            this.revokingGrants.delete(grantId);
+            return;
+          }
+          if (!current?.revocationPending) return;
+          const credential = await this.deps.credentials.read(grantId);
+          if (
+            !credential ||
+            credential.connection.grantId !== grantId ||
+            credential.connection.accountId !== current.accountId
+          )
+            return;
+          this.revokingGrants.add(grantId);
+          return credential;
+        });
         if (!token) continue;
         await this.deps.client.revoke(token.accessToken);
-        await this.deps.store.mutate((stored) => {
-          stored.connections[grantId] = { ...connection, revoked: true, revocationPending: false };
-          if (stored.currentGrantId === grantId) delete stored.currentGrantId;
-          for (const recipient of Object.values(stored.recipients))
-            if (recipient.grantId === grantId) recipient.phase = 'revoked';
+        await this.serialize(async () => {
+          await this.deps.store.mutate((stored) => {
+            const current = stored.connections[grantId];
+            if (!current) return;
+            current.revoked = true;
+            current.revocationPending = false;
+            if (stored.currentGrantId === grantId) delete stored.currentGrantId;
+            for (const recipient of Object.values(stored.recipients))
+              if (recipient.grantId === grantId) recipient.phase = 'revoked';
+          });
+          await this.deps.credentials.clear(grantId);
+          this.revokingGrants.delete(grantId);
         });
-        await this.deps.credentials.clear(grantId);
       } catch {
         /* Durable obligation survives network loss and restart. */
       }

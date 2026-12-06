@@ -479,9 +479,10 @@ The scenario then failed before any team runtime was provisioned; inference,
 Usage progression, process restart, exhaustion and final financial SQL were not
 reached. The parent Go case failed, so this is not a joined pass.
 
-The harness saved a config-only draft and requested bootstrapOnly on its first
-launch. The existing launch owner correctly returned “Finish team setup first”
-before creating a run. The harness now requires an empty saved work prompt and
+Source inspection established that the harness saved a config-only draft and
+requested bootstrapOnly on its first launch, reaching the existing owner's
+“Finish team setup first” refusal before creating a run. The private exception
+was not retained in the bounded artifact. The harness now requires an empty saved work prompt and
 uses ordinary launch once, letting the existing owner materialize the draft.
 Both later launches retain bootstrapOnly. Separate finite request/acceptance
 receipts and stage names identify this boundary without exposing private inputs
@@ -506,3 +507,112 @@ New c532 review6209581250 comments concerning authentication cleanup, draft
 ownership and infrequent historical Usage repair are undergoing independent
 validation and correction. This runtime follow-up does not claim their closure
 or final acceptance of the implementation.
+
+## Authentication, draft custody and moving Usage follow-up
+
+Review 6209581250 on c532 supplied eight inline comments containing nine
+distinct claims. Each was checked against the actual owner and its ordering
+contracts. The following corrections use existing owners and public feature
+boundaries; no additional service, IPC endpoint, SDK change or weaker guard was
+introduced.
+
+| Comment                 | Confirmed boundary and correction                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 4815955525, withdrawal  | A queued withdrawal could use an obsolete grant receipt, and a same-grant exchange could become selected while revocation was already dispatched. The existing selection queue rereads the receipt; a per-grant fence spans remote revocation and uncertainty. A same-grant exchange retains custody without selecting a revoking grant; unrelated grants remain selectable.         |
+| 4815955525, publication | Post-custody cleanup failure could republish the preceding sign-in state over a successor's authorizing view. Publication separates pre-commit recovery from post-custody cleanup and rechecks current ownership after a recovery read.                                                                                                                                              |
+| 4815955529              | Cancel could leave authorizing visible when durable confirmation failed. The existing owner now exposes recoverable unavailability while retaining the storage error and durability guard. Unconfirmed remote revocation is not dispatched.                                                                                                                                          |
+| 4815955533              | A fresh JSON owner rewrote its earlier read while confirming durability and could overwrite another owner's newer state. Confirmation now syncs the existing file and directory without rewriting it. Missing installation identity uses the existing exclusive atomic-create primitive and reads back the winner. This does not claim general cross-process mutation serialization. |
+| 4815955540              | Saved funding was identified by member name, allowing a replacement source to inherit saved status. The existing draft tracks the saved source identity; same-source timestamp renewal retains saved status, while a replacement remains provisional.                                                                                                                                |
+| 4815955552              | Successful ordinary detach left the former managed source in the saved baseline. Exact detach completion updates that baseline before any later enrollment.                                                                                                                                                                                                                          |
+| 4815955548              | A failed provisional cleanup could be forgotten or hidden after a successful query/remount. The draft retains the exact cleanup obligation and error, Refresh retries it, and the current mounted observer receives pending/error/revision updates. Query success alone cannot discharge cleanup.                                                                                    |
+| 4815955538              | The literal claimed backend removal-after-save ordering was not reproduced: both operations use the same team identity/configuration lock. A related real renderer remove/re-add path could submit stale funding before cleanup settled. The existing binding operation now refuses that save, and the dialogs stay pending through cleanup and a fresh binding query.               |
+| 4815955558              | A historical Usage cursor chasing a moving UTC endpoint could never wrap at infrequent refresh cadence. The existing importer persists one fixed sweep endpoint, renews it only on wrap, and still issues at most one historical request per refresh. Real JSON restart cases cover daily and every-third-day refreshes.                                                             |
+
+The authentication regressions first produced six clean assertion failures on
+unchanged production source. The final three complete authentication, JSON
+store and real-composition files passed 44 cases with zero skips. Draft/picker
+regressions first produced seven invariant failures; the final five complete
+files, including actual MemberDraftRow behavior, passed 95 cases with zero skips.
+Two real JSON Usage cadence regressions first retained 3 instead of the required 5;
+the final importer and JSON-repository files passed 43 cases with zero skips.
+Omitted Usage is still not inferred to be zero, and exact event/source identity,
+retained history, unresolved reasons and freshness remain preserved.
+
+All fourteen changed files passed canonical formatting, genuine focused strict
+TypeScript 7 checks and the existing fast ESLint configuration. Authentication
+retained one existing warning and draft/picker retained three; Usage had no
+diagnostics. The unchanged source-size guard and diff checks passed. Root
+recomputed all fourteen final source hashes; the other owner reviewers checked
+the final source and observed test receipts. These are independent source
+reviews and retained-dependency preflights, not formal GitHub approvals or a
+clean final-head qualification.
+
+### Actual 6f57/446d execution
+
+GetTok [47631235197](https://github.com/get-tok/get-tok/actions/runs/47631235197)
+pinned Desktop `446d58154653b961eb4035f5f7d6de842b48ed18`. All 23 preceding
+steps passed, including source and installed Payments SDK recovery, native-client
+archive comparison, both embedded-route cases, clean frozen Desktop installation,
+the unchanged full workspace TS7 check and the build. A18 passed in 1.39 s using
+the documented launcher's authorized PostgreSQL selection. Its prior Docker
+selection is no longer needed by that actual path.
+
+The saved-draft first launch was accepted, proving the preceding first-launch
+contract correction executed. Actual Desktop/keychain/browser/shared-status and
+the mixed-provider picker segment completed. The primary OpenCode readiness
+bridge then rejected its selectedModel as not provider-qualified; the launch
+rolled back without a usable lead. Secondary bootstrap proofs do not establish
+primary readiness or a successful paid inference. The parent Go journey failed
+in 363.98 s. The 20-entry artifact 15980592318 has SHA256
+`cefa84b2fea70712a47dfa9d1b56282d55e955828f6016164d49e93033f6299c`;
+the retained runtime-progress record has SHA256
+`b94aad02f642acdf5103403e32e6ed5f853fe721c078e648e6e8a6c48b1f9c5b`.
+Tools, cancellation, cumulative Usage, Desktop restart, exhaustion and final
+financial SQL were not reached. There is no joined pass for this pair.
+
+All eight normal GetTok jobs passed in
+[47631235225](https://github.com/get-tok/get-tok/actions/runs/47631235225).
+The tested merge fcdf0315cbad97b7469abf90e8dd6e09d592f2b5 has the same
+tree 755bedd94c0a3a95691f3c156584e24ec38842c6 as published 6f57. Unfiltered,
+uncached integration passed for app 503.773 s, identity/postgres 263.423 s and
+tests/integration/migrations 74.319 s, including the ordinary mandatory witnesses. Fork inventory,
+Security, Protocol Lab and Shared Identity also passed. Desktop Full
+qualification and selected packaged jobs remained queued at the latest review.
+The next corrected pair still requires the complete actual joined journey and
+all mandatory final-head repository checks.
+
+### Saved draft recovery and primary diagnostics
+
+Independent investigation found a separate saved-draft recovery defect. The
+ordinary config-only save writes team metadata and teammate rows, while its
+implicit team-lead has neither a member row nor a runtime config yet. Destructive
+gateway recovery therefore mistook that committed lead for an abandoned draft
+after document closure or a fresh service startup. The existing roster reader
+now recognizes the implicit lead only when valid member metadata exists, runtime
+config is absent, no lead tombstone exists, and the existing TeamMetaStore
+confirms a readable, non-trashed definition. Its canonical metadataFileExists and
+strict getMeta methods distinguish missing data from unreadable data; uncertain
+custody remains pending.
+
+The regression saves through actual createDraftTeamConfig and real metadata
+stores without inventing a lead row or launch history. Four baseline cases
+failed: document-close and restart lost the saved lead, and two damaged metadata
+cases deleted uncertain custody. Five negative cases already passed. The final
+two complete recovery and IPC files passed 29 cases with zero skips. Both paths
+passed canonical formatting, genuine strict TS7 without diagnostics, fast ESLint
+without diagnostics and diff checks. Root and the Desktop reviewer independently
+accepted the final two hashes. This fixes owner-close/restart; same-document
+navigation does not trigger main recovery, so this is not established as the
+cause of the first-launch failure above.
+
+Temporary diagnostics on unchanged production source exercised both the actual
+composed preparation and the complete createTeam, persistence and aggregate path.
+For an extant managed binding, the primary adapter input contained the exact
+qualified lead route. The runtime boundary was intercepted after capture; this
+does not claim actual CLI success. The original owner test file was restored.
+The existing joined harness now rereads actual bindings after save and records
+finite binding-identity/model comparisons before and after launch acceptance.
+It requires the exact selected lead/member sources and the persisted qualified
+lead route, while preserving original launch inputs, readiness and financial
+assertions. The actual first-launch cause remains unresolved until the next
+published-pair execution supplies this evidence.

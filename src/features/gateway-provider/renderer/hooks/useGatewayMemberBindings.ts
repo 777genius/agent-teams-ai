@@ -31,6 +31,7 @@ export interface GatewayMemberBindingsState {
   onBindingPendingChange?: (pending: boolean) => void;
   runBinding?(operation: () => Promise<GatewayMemberBindingDto>): Promise<GatewayMemberBindingDto>;
   discardBinding?(binding: GatewayMemberBindingDto): Promise<void>;
+  markDetached?(binding: GatewayMemberBindingDto): void;
 }
 
 /** Dialog-local gateway facts and draft ownership; main revalidates credentials on launch. */
@@ -50,7 +51,6 @@ export function useGatewayMemberBindings(
   const name = teamName?.trim() ?? '';
   const retainedOwnerKey = draft?.retainedOwnerKey;
   const mounted = useRef(true);
-  const [draftError, setDraftError] = useState<string | null>(null);
   const [bindingRequests, setBindingRequests] = useState(0);
   const onBindingPendingChange = useCallback((pending: boolean) => {
     if (mounted.current) setBindingRequests((count) => Math.max(0, count + (pending ? 1 : -1)));
@@ -64,12 +64,13 @@ export function useGatewayMemberBindings(
         createLogger('GatewayBindingDraft').warn(
           `Could not discard a draft gateway binding: ${String(error)}`
         );
-        if (mounted.current) setDraftError(error instanceof Error ? error.message : String(error));
       });
     if (retainedOwnerKey && !existing)
       retainedDraftSessions.set(retainedOwnerKey, draftSession.current);
   }
   const session = draftSession.current;
+  const [cleanupState, setCleanupState] = useState(session.getCleanupState);
+  useEffect(() => session.observeCleanup(setCleanupState), [session]);
   const run = useCallback(
     async <T>(operation: () => T | Promise<T>, confirmedNames?: readonly string[]): Promise<T> => {
       onBindingPendingChange(true);
@@ -116,11 +117,14 @@ export function useGatewayMemberBindings(
     names: ReadonlySet<string>;
     bindings: GatewayMemberBindingDto[];
     error: string | null;
+    cleanupRevision: number;
   } | null>(null);
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     if (!name) return;
     try {
+      if (draftMode) await session.retryCleanup();
+      const cleanupRevision = session.getCleanupState().revision;
       const bindings = await listGatewayBindings(name);
       if (sequence.current === request) {
         if (draftMode) session.observe(name, bindings);
@@ -129,6 +133,7 @@ export function useGatewayMemberBindings(
           names: new Set(bindings.map((binding) => binding.memberName)),
           bindings,
           error: null,
+          cleanupRevision,
         });
       }
     } catch (error) {
@@ -138,6 +143,7 @@ export function useGatewayMemberBindings(
           names: NO_MEMBERS,
           bindings: [],
           error: error instanceof Error ? error.message : String(error),
+          cleanupRevision: session.getCleanupState().revision,
         });
       }
       throw error;
@@ -149,18 +155,26 @@ export function useGatewayMemberBindings(
     return () => {
       sequence.current += 1;
     };
-  }, [refresh, name]);
+  }, [refresh, name, cleanupState.revision]);
   const current = state?.teamName === name ? state : null;
   return useMemo(
     () => ({
       teamName: name,
       bindings: current?.bindings ?? [],
       boundMemberNames: current?.names ?? NO_MEMBERS,
-      pending: Boolean(name) && (!current || Boolean(current.error) || bindingRequests > 0),
-      error: current?.error ?? draftError,
+      pending:
+        Boolean(name) &&
+        (!current ||
+          Boolean(current.error) ||
+          bindingRequests > 0 ||
+          cleanupState.pending ||
+          Boolean(cleanupState.error) ||
+          current.cleanupRevision !== cleanupState.revision),
+      error: current?.error ?? cleanupState.error,
       run,
       runBinding: session.runBinding,
       discardBinding: session.discardBinding,
+      markDetached: session.markDetached,
       onBindingPendingChange,
       markSaved: (names: readonly string[]) =>
         session.markSaved(
@@ -183,7 +197,7 @@ export function useGatewayMemberBindings(
       current,
       name,
       refresh,
-      draftError,
+      cleanupState,
       session,
       draftMode,
       retainedOwnerKey,

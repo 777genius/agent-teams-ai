@@ -106,6 +106,7 @@ function normalizeSourceState(value: unknown): TokenUsageGatewaySourceStateDto |
     agentId: readString(record?.agentId),
     watermarkDay: readString(record?.watermarkDay),
     getTokRepairDay: readString(record?.getTokRepairDay),
+    getTokRepairThroughDay: readUtcDay(record?.getTokRepairThroughDay),
     getTokUnresolvedDays,
     lastUsedAt: readString(record?.lastUsedAt),
     finalUsageDay: readString(record?.finalUsageDay),

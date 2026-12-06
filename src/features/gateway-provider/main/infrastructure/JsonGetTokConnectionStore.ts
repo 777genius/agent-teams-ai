@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
-import { atomicWriteAsync } from '@main/utils/atomicWrite';
+import { atomicCreateAsync, atomicWriteAsync, syncDirectoryDurably } from '@main/utils/atomicWrite';
+import { syncFile } from '@main/utils/durableFileSync';
 
 import type { GetTokRecipientRequest } from '../../contracts';
 
@@ -63,7 +65,7 @@ export class JsonGetTokConnectionStore {
       const state = await this.load();
       // A fresh owner cannot infer crash durability from a visible pathname.
       // Failed writes likewise require confirmation before receipts are exposed.
-      if (this.confirmationRequired) await this.persist(state);
+      if (this.confirmationRequired) return this.confirm(state);
       return state;
     });
     this.queue = work.catch(() => undefined);
@@ -92,6 +94,27 @@ export class JsonGetTokConnectionStore {
       syncDirectory: true,
     });
     this.confirmationRequired = false;
+  }
+  /** Confirm visible custody without republishing a snapshot over another owner. */
+  private async confirm(initial: GetTokLocalState): Promise<GetTokLocalState> {
+    try {
+      await stat(this.file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
+      try {
+        await atomicCreateAsync(this.file, JSON.stringify(initial), { mode: 0o600 });
+      } catch (createError) {
+        if ((createError as NodeJS.ErrnoException).code !== 'EEXIST') throw createError;
+      }
+    }
+    // A concurrent first initializer may have won. Read its installation, then
+    // require the same strict file/directory synchronization as receipt writes.
+    const current = await this.load();
+    await syncFile(this.file, true);
+    await syncDirectoryDurably(dirname(this.file));
+    this.confirmationRequired = false;
+    return current;
   }
   private async load(): Promise<GetTokLocalState> {
     try {

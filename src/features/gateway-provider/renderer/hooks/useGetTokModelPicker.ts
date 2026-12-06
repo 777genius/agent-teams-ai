@@ -99,6 +99,7 @@ export function useGetTokModelPicker(input: {
           memberName: binding.memberName,
           expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
         });
+        target.bindings.markDetached?.(binding);
         await target.bindings.refresh();
       }
       if (!mounted.current || contextRef.current !== context) return;

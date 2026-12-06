@@ -15,6 +15,128 @@ afterEach(async () => {
 });
 
 describe('GetTok receipt durability before remote mutations', () => {
+  it('leaves authorization recoverable when cancellation cannot confirm a failed exchange receipt', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    const completed = deferred<void>();
+    const callback = f.callback.getMockImplementation()!;
+    f.callback.mockImplementationOnce(async () => ({
+      ...(await callback()),
+      close: () => {
+        completed.resolve();
+        return undefined;
+      },
+    }));
+    await f.controller.signIn();
+    const failure = Object.assign(new Error('synthetic canceled enrollment directory failure'), {
+      code: 'EIO',
+    });
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    let unavailable = true;
+    const open = fs.open.bind(fs);
+    vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
+      const handle = await open(path, flags, mode);
+      if (String(path) === f.directory) {
+        const sync = handle.sync.bind(handle);
+        vi.spyOn(handle, 'sync').mockImplementation(async () => {
+          if (unavailable) {
+            entered.resolve();
+            await release.promise;
+            throw failure;
+          }
+          await sync();
+        });
+      }
+      return handle;
+    });
+    f.callbacks[0].resolve('synthetic-never-dispatched-canceled-code');
+    await entered.promise;
+    const canceled = f.controller.cancelSignIn();
+    release.resolve();
+    await expect(canceled).rejects.toBe(failure);
+    try {
+      expect(f.controller.snapshot().phase).not.toBe('authorizing');
+      expect(f.client.exchange).not.toHaveBeenCalled();
+      expect(f.client.revoke).not.toHaveBeenCalled();
+    } finally {
+      unavailable = false;
+      await completed.promise;
+      await f.controller.refresh().catch(() => undefined);
+    }
+    await f.controller.refresh();
+    await f.controller.signIn();
+    expect(f.controller.snapshot().phase).toBe('authorizing');
+    expect(f.client.begin).toHaveBeenCalledTimes(2);
+    await f.controller.cancelSignIn();
+    f.callbacks[1].reject(new Error('synthetic recovered browser canceled'));
+    expect((await f.store.read()).currentGrantId).toBe('grant-1');
+    expect(f.client.exchange).not.toHaveBeenCalled();
+  });
+
+  it('does not overwrite another owner receipt while confirming a fresh store read', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    const file = join(f.directory, 'connection.json');
+    const fresh = new JsonGetTokConnectionStore(file);
+    const loader = fresh as unknown as { load(): ReturnType<typeof fresh.read> };
+    const load = loader.load.bind(fresh);
+    const captured = deferred<void>();
+    const release = deferred<void>();
+    vi.spyOn(loader, 'load').mockImplementationOnce(async () => {
+      const local = await load();
+      captured.resolve();
+      await release.promise;
+      return local;
+    });
+    const confirming = fresh.read();
+    await captured.promise;
+    try {
+      await f.store.mutate((local) => {
+        local.connections['grant-1'].revision = 2;
+        local.connections['grant-1'].revocationPending = true;
+        delete local.currentGrantId;
+      });
+    } finally {
+      release.resolve();
+    }
+    await confirming;
+    const committed = JSON.parse(await fs.readFile(file, 'utf8'));
+    expect(committed.currentGrantId).toBeUndefined();
+    expect(committed.connections['grant-1']).toEqual({
+      accountId: '1',
+      revision: 2,
+      revocationPending: true,
+    });
+    expect((await fresh.read()).connections['grant-1'].revision).toBe(2);
+  });
+
+  it('keeps the winning durable installation when two fresh readers initialize one missing file', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    const file = join(f.directory, 'new-profile', 'connection.json');
+    const first = new JsonGetTokConnectionStore(file);
+    const second = new JsonGetTokConnectionStore(file);
+    const loader = first as unknown as { load(): ReturnType<typeof first.read> };
+    const load = loader.load.bind(first);
+    const captured = deferred<void>();
+    const release = deferred<void>();
+    vi.spyOn(loader, 'load').mockImplementationOnce(async () => {
+      const local = await load();
+      captured.resolve();
+      await release.promise;
+      return local;
+    });
+    const initial = first.read();
+    await captured.promise;
+    const winner = await second.read().finally(() => release.resolve());
+    expect((await initial).installationId).toBe(winner.installationId);
+    expect(JSON.parse(await fs.readFile(file, 'utf8')).installationId).toBe(winner.installationId);
+    expect((await first.read()).installationId).toBe(winner.installationId);
+  });
+
   it('recovers a failed pre-exchange receipt without restarting or dispatching its code', async () => {
     const f = await fixture();
     fixtures.push(f);

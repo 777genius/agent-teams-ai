@@ -208,7 +208,31 @@ export async function prepareTeamThroughUi(
   await create.getByRole('button', { name: 'Create', exact: true }).click();
   await create.waitFor({ state: 'hidden', timeout: 60_000 });
   const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  const savedBindings = await bindings(page, team);
+  const savedFunding = current.map((expected) => {
+    const actual = savedBindings.find((binding) => binding.memberName === expected.memberName);
+    return {
+      member: expected.memberName,
+      present: Boolean(actual),
+      sameSource: actual?.gatewayUsageRef === expected.gatewayUsageRef,
+      sameKey: actual?.managed?.keyId === expected.managed?.keyId,
+    };
+  });
+  await desktop.evidence('ui-saved-managed-recipients.json', {
+    bindings: savedFunding,
+    leadModelMatchesSelection: saved?.model === lead.managed?.modelId,
+    leadModelMatchesRoute: saved?.model === lead.managedModelRoute,
+  });
+  assert.equal(savedBindings.length, current.length, 'Saving must preserve the selected funding');
+  assert(
+    savedFunding.every((binding) => binding.present && binding.sameSource && binding.sameKey),
+    'Saving must preserve the exact lead and teammate funding sources'
+  );
   assert(saved && saved.providerId === 'opencode', 'The actual saved lead engine is OpenCode');
+  assert(
+    saved.model === lead.managed?.modelId || saved.model === lead.managedModelRoute,
+    'The saved lead model must still belong to the selected native binding'
+  );
   assert.equal(
     saved.members.find((item) => item.name === ordinaryMember)?.model,
     `${ordinaryProvider}/${fixture.modelId}`
@@ -223,12 +247,20 @@ export async function launchOwnedTeam(
 ): Promise<void> {
   const page = desktop.page;
   assert(mode === 'saved-draft' || mode === 'existing-team');
+  const lead = (await bindings(page, team)).find((binding) => binding.memberName === 'team-lead');
+  const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  const receipt = mode === 'saved-draft' ? 'runtime-first-launch.json' : 'runtime-relaunch.json';
+  await desktop.evidence(receipt, {
+    mode,
+    stage: 'request',
+    leadBindingPresent: Boolean(lead?.managed),
+    leadModelMatchesSelection: Boolean(saved?.model && saved.model === lead?.managed?.modelId),
+    leadModelMatchesRoute: Boolean(saved?.model && saved.model === lead?.managedModelRoute),
+  });
+  assert(lead?.managed && lead.managedModelRoute, 'The saved native lead must retain its binding');
   if (mode === 'saved-draft') {
-    const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
     assert(saved && !saved.prompt?.trim(), 'The synthetic saved draft must have no work prompt');
   }
-  const receipt = mode === 'saved-draft' ? 'runtime-first-launch.json' : 'runtime-relaunch.json';
-  await desktop.evidence(receipt, { mode, stage: 'request' });
   const launched = await invoke<{ runId: string }>(page, 'teams', 'launchTeam', {
     teamName: team,
     cwd: desktop.dirs.sandbox,
@@ -238,7 +270,24 @@ export async function launchOwnedTeam(
     allowExperimentalLocalModels: true,
   });
   assert(typeof launched.runId === 'string' && launched.runId.length > 0);
-  await desktop.evidence(receipt, { mode, stage: 'accepted' });
+  const prepared = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  const preparedLead = (await bindings(page, team)).find(
+    (binding) => binding.memberName === 'team-lead'
+  );
+  await desktop.evidence(receipt, {
+    mode,
+    stage: 'accepted',
+    leadBindingPresent: Boolean(preparedLead?.managed),
+    sameLeadSource: preparedLead?.gatewayUsageRef === lead.gatewayUsageRef,
+    leadModelMatchesSelection: prepared?.model === lead.managed.modelId,
+    leadModelMatchesRoute: prepared?.model === lead.managedModelRoute,
+  });
+  assert.equal(preparedLead?.gatewayUsageRef, lead.gatewayUsageRef);
+  assert.equal(
+    prepared?.model,
+    lead.managedModelRoute,
+    'Accepted native lead preparation must persist the current qualified route'
+  );
   await poll(
     'actual OpenCode team readiness',
     async () => {

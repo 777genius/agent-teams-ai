@@ -136,6 +136,7 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
     let degradedReason: TokenUsageGatewayDegradedReason | undefined;
     let cursor = watermark;
     let getTokRepairDay = previousState?.getTokRepairDay ?? source.firstUsageDay;
+    let getTokRepairThroughDay = previousState?.getTokRepairThroughDay;
     const getTokUnresolvedDays: Record<string, TokenUsageGatewayDegradedReason> = {
       ...previousState?.getTokUnresolvedDays,
     };
@@ -143,15 +144,27 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
     for (let day = startDay; day <= endDay; day = addUtcDays(day, 1)) days.push(day);
     const repairEnd = minDay(addUtcDays(startDay, -1), endDay);
     if (source.fundingSource === 'gettok' && source.firstUsageDay <= repairEnd) {
+      // Older ledgers keep their cursor and acquire a finite end on the next
+      // historical read. Invalid persisted bounds cannot extend beyond history.
       if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(getTokRepairDay) ||
-        getTokRepairDay < source.firstUsageDay ||
-        getTokRepairDay > repairEnd
+        !isUtcDay(getTokRepairThroughDay) ||
+        getTokRepairThroughDay < source.firstUsageDay ||
+        getTokRepairThroughDay > repairEnd
       )
+        getTokRepairThroughDay = repairEnd;
+      if (
+        !isUtcDay(getTokRepairDay) ||
+        getTokRepairDay < source.firstUsageDay ||
+        getTokRepairDay > getTokRepairThroughDay
+      ) {
         getTokRepairDay = source.firstUsageDay;
-      // One old day per source/refresh is bounded and rotates through all retained
-      // history, including keys whose runtime and inference permission were retired.
+        getTokRepairThroughDay = repairEnd;
+      }
+      // One historical read per refresh finishes a fixed sweep before including
+      // newer UTC days, so infrequent refreshes still revisit earlier failures.
       days.push(getTokRepairDay);
+    } else {
+      getTokRepairThroughDay = undefined;
     }
 
     if (days.length > 0) {
@@ -210,7 +223,9 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
         agentName: source.memberName,
         agentId,
         watermarkDay: cursor,
-        ...(source.fundingSource === 'gettok' ? { getTokRepairDay, getTokUnresolvedDays } : {}),
+        ...(source.fundingSource === 'gettok'
+          ? { getTokRepairDay, getTokRepairThroughDay, getTokUnresolvedDays }
+          : {}),
         lastUsedAt,
         finalUsageDay,
         degraded,
@@ -332,6 +347,12 @@ function latestIso(values: readonly (string | undefined)[]): string | undefined 
 
 function utcDay(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+function isUtcDay(value: string | undefined): value is string {
+  if (value === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const timestamp = Date.parse(`${value}T00:00:00.000Z`);
+  return Number.isFinite(timestamp) && utcDay(new Date(timestamp)) === value;
 }
 
 function dayEndMs(day: string): number {
