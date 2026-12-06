@@ -307,14 +307,20 @@ async function run(): Promise<void> {
     );
     const cancellationEventStart = upstream.events.length;
     const stopRequestedAt = new Date().toISOString();
-    await invoke(desktop.page, 'teams', 'stop', team);
-    teamNeedsCleanup = false;
-    await held;
+    await poll('native team stop command settlement', async () => {
+      await invoke(desktop.page, 'teams', 'stop', team);
+      return true;
+    });
+    await poll('held native turn settles after team stop', async () => {
+      await held;
+      return true;
+    });
     const cancelled = await poll('actual runtime stop propagates upstream cancellation', async () =>
       upstream!.events
         .slice(cancellationEventStart)
         .find((event) => event.kind === 'cancelled' && event.requestId === heldRequest.requestId)
     );
+    teamNeedsCleanup = false;
     await desktop.evidence('native-runtime-cancellation.json', {
       heldRequest,
       stopRequestedAt,
