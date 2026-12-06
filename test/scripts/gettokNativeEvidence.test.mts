@@ -390,17 +390,63 @@ await test('startup diagnostics preserve only finite public classes when every i
   }
 });
 
-await test('strict runtime evidence waits for exact assistant output, excluding quoted errors and thinking', async () => {
+// OpenCode sessions have no Claude JSONL summary. Only exact assistant text
+// from the selected public UI stream may establish this turn's output.
+await test('strict runtime evidence requires bound public OpenCode UI assistant chunks', async () => {
   const token = 'STRICT_LAUNCH_NATIVE_LEAD';
   let reads = 0;
   let observedAt = 0;
+  let legacyReads = 0;
   const desktop = {
     page: {
-      evaluate: async () => {
+      evaluate: async (
+        _fn: unknown,
+        input: { section: string; method: string; args: unknown[] }
+      ) => {
+        if (input.section === 'teams' && input.method === 'getMemberLogs') {
+          legacyReads += 1;
+          return [{ lastOutputPreview: token }];
+        }
+        if (input.section === 'teams' && input.method === 'getTeamAgentRuntime') {
+          return {
+            teamName: 'synthetic-team',
+            runId: reads === 5 ? 'foreign-run' : 'actual-run',
+            members: { 'team-lead': { providerId: 'opencode', runtimeSessionId: 'ses_current' } },
+          };
+        }
+        assert.equal(input.section, 'memberLogStream');
+        assert.equal(input.method, 'getMemberLogStream');
+        assert.deepEqual(input.args, [
+          'synthetic-team',
+          'team-lead',
+          { laneId: 'primary', forceRefresh: true },
+        ]);
         reads += 1;
-        if (reads === 1) return [{ lastOutputPreview: `Error quoting ${token}` }];
-        if (reads === 2) return [{ recentPreviews: [{ kind: 'thinking', text: token }] }];
-        return [{ recentPreviews: [{ kind: 'output', text: `  ${token}\n` }] }];
+        const response = {
+          type: 'assistant',
+          role: 'assistant',
+          sessionId: 'ses_current',
+          isMeta: false,
+          level: 'info',
+          content: [{ type: 'text', text: token }],
+        };
+        const segment = {
+          actor: { memberName: 'team-lead', sessionId: 'ses_current' },
+          source: { provider: 'opencode_runtime', laneId: 'primary', sessionId: 'ses_current' },
+          chunks: [{ chunkType: 'ai', responses: [response] }],
+        };
+        if (reads === 1) segment.source.provider = 'claude_transcript';
+        if (reads === 2) segment.actor.memberName = 'metered';
+        if (reads === 3) segment.source.sessionId = 'ses_foreign';
+        if (reads === 4) segment.source.laneId = 'secondary:opencode:metered';
+        if (reads === 6) response.role = 'user';
+        if (reads === 7) response.level = 'error';
+        if (reads === 8) response.content = [{ type: 'thinking', text: token }];
+        if (reads === 9) response.content = [{ type: 'text', text: `Error quoting ${token}` }];
+        if (reads === 10) response.isMeta = true;
+        if (reads === 11) response.sessionId = 'ses_foreign';
+        if (reads === 12) response.content = [{ type: 'text', text: `  ${token}\n` }];
+        return { segments: [segment] };
       },
     },
     evidence: async () => {
@@ -408,7 +454,8 @@ await test('strict runtime evidence waits for exact assistant output, excluding 
     },
   } as unknown as DesktopFixture;
   await expectOutput(desktop, 'synthetic-team', 'team-lead', token);
-  assert.equal(observedAt, 3);
+  assert.equal(legacyReads, 0, 'Claude summaries cannot prove an OpenCode turn');
+  assert.equal(observedAt, 12);
 });
 
 for (const scenario of [
