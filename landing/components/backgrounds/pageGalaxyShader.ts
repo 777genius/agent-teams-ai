@@ -195,4 +195,3 @@ void main() {
     outColor = vec4(mix(uBackground, col, uOpacity), 1.0);
   }
 }`;
-
