@@ -32,6 +32,7 @@ import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
 import { createLogger } from '@shared/utils/logger';
 import { shell } from 'electron';
 
+import { createAvailableHostBackupCallbacks } from '../composition/createAvailableHostBackupCallbacks';
 import { createDesktopHostSchedules } from '../composition/createDesktopHostSchedules';
 import { createDesktopProviderStatusPort } from '../composition/createDesktopProviderStatusPort';
 import { createDesktopStoppedTeamOperations } from '../composition/createDesktopStoppedTeamOperations';
@@ -50,6 +51,7 @@ import { registerDesktopStoppedTeamIpc } from './registerDesktopStoppedTeamIpc';
 import type { NativeExtensionCapture } from '../services/extensions/runtime/CapturedNativeExtensions';
 import type { CapturedSkillsCapture } from '../services/extensions/skills/CapturedSkillsCollection';
 import type { LegacySourceWriteAdmissionPolicy } from '@agent-teams/legacy-agent-host/lifecycle';
+import type { HostUnavailableReason } from '@features/agent-backend/contracts';
 import type {
   CapturedReviewWatch,
   CapturedRuntimeSources,
@@ -80,10 +82,11 @@ interface BackendShellOptions {
   /** Captured main-process environment, never renderer arguments. */
   env: Readonly<Record<string, string | undefined>>;
   /**
-   * Descriptor Main generated from the app's own resolved runtimes. Null keeps the legacy path for the
-   * whole session. An explicit descriptor in `env` still wins, so test launches stay in control.
+   * Descriptor Main generated from the app's own resolved runtimes. A missing descriptor keeps Host
+   * launch unavailable. An explicit descriptor in `env` still wins for controlled test launches.
    */
   hostSelection?: { path: string; sha256: string } | null;
+  hostUnavailableReason?: HostUnavailableReason;
   publishHttpNativePromptSuggestion?: (candidate: NativeNextPromptCandidate) => void;
   /** Per-provider opt-ins captured from trusted Main config before first Host spawn. */
   nativeNextPromptProviders?: readonly NativeNextPromptProvider[];
@@ -202,8 +205,12 @@ export function configureDesktopHostBackup(owner: {
   const teamsRoot = getTeamsBasePath();
   if (original?.selected)
     owner.configureSelectedHostBackup({
-      startup: () => runDesktopHostBackup('reconcile'),
-      tick: () => runDesktopHostBackup('snapshot'),
+      ...createAvailableHostBackupCallbacks(
+        original.feature,
+        () => original.captureSelection().contextId,
+        () => active === original,
+        runDesktopHostBackup
+      ),
       sourceWriteAdmission: createLegacySourceWriteAdmissionPolicy({
         teamsRoot,
         selectedHost: true,
@@ -581,10 +588,14 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
       : pathToFileURL(options.rendererIndexPath).href;
   const path = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH ?? options.hostSelection?.path;
   const sha256 = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 ?? options.hostSelection?.sha256;
+  const selected = Boolean(path || sha256) || env.AGENT_TEAMS_BACKEND !== 'legacy';
   initializeLinuxChildLaunch(env);
   const feature = new DesktopBackendFeature({
     // Partial/invalid configuration must fail closed, not select another backend.
     descriptor: path || sha256 ? { path: path ?? '', sha256: sha256 ?? '' } : null,
+    ...(selected && !path && !sha256
+      ? { unavailableReason: options.hostUnavailableReason ?? ('selection-failed' as const) }
+      : {}),
     bindingDirectory: join(options.userDataPath, 'agent-backend', 'bindings'),
     reviewFlowDefaultsDirectory: getClaudeBasePath(),
     modelIntents: new FileTeamModelProbeIntents(
@@ -752,7 +763,7 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
     feature,
     captureSelection: options.captureActiveSelection,
     captureSender: captureContext,
-    selected: Boolean(path || sha256),
+    selected,
     userDataPath: options.userDataPath,
     savedTeamChecks: new ForegroundModelChecks(),
     removeHandlers: () => {

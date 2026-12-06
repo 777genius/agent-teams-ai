@@ -25,7 +25,8 @@ export interface HostProfileFacts {
   cwd: string;
   /** Context ids allowed to create teams through the Host (the app's active contexts). */
   contextIds: readonly string[];
-  claude: {
+  /** Present only when a pinned Claude executable was resolved. */
+  claude?: {
     executable: PinnedFile;
     sdkRevision: string;
     environment: Readonly<Record<string, string>>;
@@ -55,6 +56,13 @@ export interface HostProfileFacts {
     model: string;
     accountBinding: string;
   };
+}
+
+/** A generated Host must have an actual provider; do not synthesize a placeholder Claude recipe. */
+function requireProvider(facts: HostProfileFacts) {
+  const provider = facts.claude ?? facts.codex ?? facts.opencode;
+  if (!provider) throw new Error('No supported Host provider is available');
+  return provider;
 }
 
 const TEMPLATE_ID = 'template';
@@ -91,6 +99,7 @@ const limits = {
 
 /** The Claude recipe a Create/Launch preflight starts from; its ids are placeholders by contract. */
 function claudeTemplate(facts: HostProfileFacts) {
+  const claude = facts.claude!;
   return {
     provider: 'claude' as const,
     teamId: TEMPLATE_ID,
@@ -101,10 +110,10 @@ function claudeTemplate(facts: HostProfileFacts) {
     configRevision: revision(facts, 'claude', 'session'),
     configNamespace: 'native-default' as const,
     cwd: facts.cwd,
-    model: facts.claude.model,
-    accountBinding: facts.claude.accountBinding,
-    executable: { ...facts.claude.executable },
-    environment: { ...facts.claude.environment },
+    model: claude.model,
+    accountBinding: claude.accountBinding,
+    executable: { ...claude.executable },
+    environment: { ...claude.environment },
     nativeTools: [] as string[],
     autoAllowedTools: [] as string[],
     limits: { ...limits },
@@ -112,16 +121,17 @@ function claudeTemplate(facts: HostProfileFacts) {
 }
 
 function claudeManagement(facts: HostProfileFacts) {
+  const claude = facts.claude!;
   return {
     provider: 'claude' as const,
-    sdkRevision: facts.claude.sdkRevision,
+    sdkRevision: claude.sdkRevision,
     profileId: managementProfileId(facts, 'claude'),
     configRevision: revision(facts, 'claude', 'management'),
     configNamespace: 'native-default' as const,
-    accountBinding: facts.claude.accountBinding,
+    accountBinding: claude.accountBinding,
     cwd: facts.cwd,
-    executable: { ...facts.claude.executable },
-    environment: { ...facts.claude.environment },
+    executable: { ...claude.executable },
+    environment: { ...claude.environment },
     settingSources: [] as string[],
     timeoutMs: 15_000,
     modelProbeTimeoutMs: MODEL_PROBE_WINDOW_MS,
@@ -208,6 +218,7 @@ function openCodeManagement(facts: HostProfileFacts) {
 
 /** Team Host profile: empty roster (teams are created from the UI) with one template per provider. */
 export function buildHostProfile(facts: HostProfileFacts) {
+  requireProvider(facts);
   return {
     schemaVersion: 1 as const,
     owner: {
@@ -226,13 +237,13 @@ export function buildHostProfile(facts: HostProfileFacts) {
     runtime: {
       members: [] as never[],
       providerTemplates: [
-        claudeTemplate(facts),
+        ...(facts.claude ? [claudeTemplate(facts)] : []),
         ...(facts.codex ? [codexTemplate(facts)] : []),
         ...(facts.opencode ? [openCodeTemplate(facts)] : []),
       ],
     },
     management: [
-      claudeManagement(facts),
+      ...(facts.claude ? [claudeManagement(facts)] : []),
       ...(facts.codex ? [codexManagement(facts)] : []),
       ...(facts.opencode ? [openCodeManagement(facts)] : []),
     ],
@@ -241,6 +252,7 @@ export function buildHostProfile(facts: HostProfileFacts) {
 
 /** Desktop descriptor for the written profile file. The profile hash is the only link between them. */
 export function buildHostDescriptor(facts: HostProfileFacts, profileFile: PinnedFile) {
+  const provider = requireProvider(facts);
   const owner = { ownerId: facts.ownerId, revision: facts.ownerRevision };
   return {
     schemaVersion: 1 as const,
@@ -265,8 +277,8 @@ export function buildHostDescriptor(facts: HostProfileFacts, profileFile: Pinned
           expectedBuildId: facts.buildId,
           cwd: facts.cwd,
           env: {
-            HOME: facts.claude.environment.HOME ?? facts.cwd,
-            TMPDIR: facts.claude.environment.TMPDIR ?? facts.cwd,
+            HOME: provider.environment.HOME ?? facts.cwd,
+            TMPDIR: provider.environment.TMPDIR ?? facts.cwd,
             PATH: `${facts.node.path.replace(/\/[^/]+$/, '')}:/usr/bin:/bin`,
             LEGACY_AGENT_HOST_PROFILE_PATH: profileFile.path,
             LEGACY_AGENT_HOST_PROFILE_SHA256: profileFile.sha256,
@@ -283,7 +295,7 @@ export function buildHostDescriptor(facts: HostProfileFacts, profileFile: Pinned
     management: facts.contextIds.flatMap((contextId) =>
       (
         [
-          'claude',
+          ...(facts.claude ? ['claude'] : []),
           ...(facts.codex ? ['codex'] : []),
           ...(facts.opencode ? ['opencode'] : []),
         ] as const

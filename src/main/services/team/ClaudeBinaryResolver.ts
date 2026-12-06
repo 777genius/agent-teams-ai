@@ -5,6 +5,8 @@ import { getShellPreferredHome, resolveInteractiveShellEnvBestEffort } from '@ma
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { resolveBuiltinClaudeBinary } from '../infrastructure/builtinClaudeBinary';
+
 import { getDoctorInvokedCandidates } from './ClaudeDoctorProbe';
 import { getConfiguredCliFlavor } from './cliFlavor';
 
@@ -263,10 +265,12 @@ export class ClaudeBinaryResolver {
       path.join(getShellPreferredHome(), '.local', 'bin'),
       path.join(getClaudeBasePath(), 'local', 'node_modules', '.bin'),
     ];
-    return resolveFromCandidateList([
+    const standalone = await resolveFromCandidateList([
       ...dirs.flatMap((dir) => names.map((name) => path.join(dir, name))),
       ...(await collectNvmCandidates()),
     ]);
+    if (standalone) return standalone;
+    return (await resolveBuiltinClaudeBinary())?.path ?? null;
   }
 
   /**

@@ -15,7 +15,8 @@ export interface HostSelectionInputs {
   userDataPath: string;
   nodePath: string;
   hostEntryPath: string;
-  claudePath: string;
+  /** Optional pinned Claude CLI; unrelated providers do not require it. */
+  claudePath?: string;
   /** Optional pinned Codex CLI; Codex gets its own home (CODEX_HOME defaults to ~/.codex). */
   codexPath?: string;
   /** Optional pinned OpenCode CLI (native executable); it runs with the user's own OpenCode directories. */
@@ -263,6 +264,8 @@ function pin(path: string): PinnedFile {
  * Integrity pins are computed from the exact files the Host will run; nothing is taken from PATH.
  */
 export function prepareHostSelection(input: HostSelectionInputs): { path: string; sha256: string } {
+  if (!input.claudePath && !input.codexPath && !input.opencodePath)
+    throw new Error('No supported Host provider is available');
   const root = join(input.userDataPath, 'agent-backend', 'host');
   mkdirSync(join(root, 'store'), { recursive: true, mode: 0o700 });
   mkdirSync(join(root, 'tmp'), { recursive: true, mode: 0o700 });
@@ -346,17 +349,21 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
           },
         }
       : {}),
-    claude: {
-      executable: pin(input.claudePath),
-      sdkRevision: '0.3.305',
-      environment: claudeHostEnvironment({
-        home,
-        tmp: join(root, 'tmp'),
-        path: `${dirname(node.path)}:/usr/bin:/bin`,
-      }),
-      model: input.model ?? 'claude-sonnet-4-6',
-      accountBinding: 'desktop-claude-account',
-    },
+    ...(input.claudePath
+      ? {
+          claude: {
+            executable: pin(input.claudePath),
+            sdkRevision: '0.3.305',
+            environment: claudeHostEnvironment({
+              home,
+              tmp: join(root, 'tmp'),
+              path: `${dirname(node.path)}:/usr/bin:/bin`,
+            }),
+            model: input.model ?? 'claude-sonnet-4-6',
+            accountBinding: 'desktop-claude-account',
+          },
+        }
+      : {}),
   };
   const profileBytes = JSON.stringify(buildHostProfile(facts));
   const profilePath = join(root, 'host-profile.json');
