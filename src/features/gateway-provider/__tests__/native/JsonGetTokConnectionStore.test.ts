@@ -15,6 +15,57 @@ afterEach(async () => {
 });
 
 describe('GetTok receipt durability before remote mutations', () => {
+  it('reserves enough room to disconnect after many retained participant receipts', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    const makeReceipt = (index: number) => ({
+      bindingId: `binding-${index}`,
+      operationId: `operation-${index}`,
+      expectedRevision: 0,
+      accountId: '1',
+      grantId: 'grant-1',
+      request: {
+        teamName: 'alpha',
+        memberName: `lead-${index}`,
+        modelId: 'test-model',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode' as const,
+      },
+      phase: 'bound' as const,
+      revision: 1,
+      keyId: '100',
+    });
+    await f.store.mutate((state) => {
+      for (let index = 0; index < 3140; index++)
+        state.recipients[`binding-${index}`] = makeReceipt(index);
+    });
+    const filename = join(f.directory, 'connection.json');
+    const bytes = Buffer.byteLength(await fs.readFile(filename));
+    expect(bytes).toBeGreaterThan(970_000);
+    expect(bytes).toBeLessThan(1024 * 1024 - 64 * 1024);
+    await expect(
+      f.store.mutate((state) => {
+        for (let index = 3140; index < 3170; index++)
+          state.recipients[`binding-${index}`] = makeReceipt(index);
+      })
+    ).rejects.toThrow('GetTok state exceeds its limit.');
+    // Closing one grant can lengthen all of its terminal receipt states.
+    // That bounded, already-authorized withdrawal must still reach the server.
+    await f.controller.disconnect();
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBeUndefined();
+    expect(local.connections['grant-1']).toMatchObject({
+      revoked: true,
+      revocationPending: false,
+    });
+    expect(local.recipients['binding-3139'].phase).toBe('revoked');
+    expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
+    expect(f.secrets.size).toBe(0);
+    expect(Buffer.byteLength(await fs.readFile(filename))).toBeLessThanOrEqual(1024 * 1024);
+  });
+
   it('leaves authorization recoverable when cancellation cannot confirm a failed exchange receipt', async () => {
     const f = await fixture();
     fixtures.push(f);
