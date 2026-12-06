@@ -16,7 +16,13 @@ function fixture() {
   const host = capturedHostTeamReadsFixture();
   cleanup.push(host.dispose);
   const capture = vi.fn(host.capture);
-  return { ...host, capture, gateway: createHostGatewayTeamOwnership(capture) };
+  const legacyMemberSaved = vi.fn(async () => false);
+  return {
+    ...host,
+    capture,
+    legacyMemberSaved,
+    gateway: createHostGatewayTeamOwnership(capture, legacyMemberSaved),
+  };
 }
 
 describe('gateway ownership through the existing captured Host readers', () => {
@@ -28,6 +34,39 @@ describe('gateway ownership through the existing captured Host readers', () => {
     expect(f.router.request).not.toHaveBeenCalled();
     f.revokeContext();
     expect(() => selected.assertCurrent()).toThrow('context changed');
+  });
+
+  it('preserves legacy names and saved membership only when the Host is unconfigured', async () => {
+    const legacyMemberSaved = vi.fn(
+      async (team: string, member: string) => team === 'legacy-team' && member === 'alice'
+    );
+    const gateway = createHostGatewayTeamOwnership(async () => undefined, legacyMemberSaved);
+    const selected = await gateway.resolveTeamName('legacy-team');
+    expect(selected.teamName).toBe('legacy-team');
+    expect(() => selected.assertCurrent()).not.toThrow();
+    expect(await gateway.isMemberSaved('legacy-team', 'alice')).toBe(true);
+    expect(await gateway.isMemberSaved('legacy-team', 'bob')).toBe(false);
+    expect(legacyMemberSaved.mock.calls).toEqual([
+      ['legacy-team', 'alice'],
+      ['legacy-team', 'bob'],
+    ]);
+    await expect(gateway.resolveTeamName('host-team:unknown')).rejects.toThrow(
+      'ownership is unavailable'
+    );
+    await expect(gateway.isMemberSaved('host-team:unknown', 'alice')).rejects.toThrow(
+      'ownership is unavailable'
+    );
+    expect(legacyMemberSaved).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not fall back if capturing the configured Host fails', async () => {
+    const legacyMemberSaved = vi.fn(async () => true);
+    const gateway = createHostGatewayTeamOwnership(async () => {
+      throw new Error('Host source context changed');
+    }, legacyMemberSaved);
+    await expect(gateway.resolveTeamName('legacy-team')).rejects.toThrow('context changed');
+    await expect(gateway.isMemberSaved('legacy-team', 'alice')).rejects.toThrow('context changed');
+    expect(legacyMemberSaved).not.toHaveBeenCalled();
   });
 
   it('resolves the authored name independently of a displayed label', async () => {
@@ -110,9 +149,12 @@ describe('gateway ownership through the existing captured Host readers', () => {
       },
     });
     expect(await f.gateway.readUsageAliases()).toEqual(new Map([['authored-team', logical.key]]));
-    expect(await createHostGatewayTeamOwnership(async () => undefined).readUsageAliases()).toEqual(
-      new Map()
-    );
+    expect(
+      await createHostGatewayTeamOwnership(
+        async () => undefined,
+        f.legacyMemberSaved
+      ).readUsageAliases()
+    ).toEqual(new Map());
     f.revokeContext();
     await expect(f.gateway.readUsageAliases()).rejects.toThrow('context changed');
   });
@@ -147,13 +189,12 @@ describe('gateway ownership through the existing captured Host readers', () => {
       'ownership is unavailable'
     );
     await expect(f.gateway.readUsageAliases()).rejects.toThrow('ownership is unavailable');
+    await expect(f.gateway.resolveTeamName('sandbox')).rejects.toThrow('ownership is unavailable');
     f.setSnapshot(complete);
     f.afterRead((method) => {
       if (method === 'team.roster.read') f.revokeContext();
     });
     await expect(f.gateway.isMemberSaved('sandbox', 'alice')).rejects.toThrow('context changed');
-    await expect(
-      createHostGatewayTeamOwnership(async () => undefined).isMemberSaved('sandbox', 'alice')
-    ).rejects.toThrow('ownership is unavailable');
+    expect(f.legacyMemberSaved).not.toHaveBeenCalled();
   });
 });

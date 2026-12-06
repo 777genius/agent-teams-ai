@@ -32,7 +32,10 @@ export function composeGatewayProviderRuntime(deps: {
   assertHostArtifactOwner?(operation: HostTeamOperation, configHome: string): Promise<void> | void;
 }) {
   const logger = createLogger('GatewayBindings');
-  const hostOwnership = deps.captureHost && createHostGatewayTeamOwnership(deps.captureHost);
+  const isLegacyMemberSaved = (team: string, member: string) =>
+    isGatewayMemberSaved(getTeamsBasePath(), team, member);
+  const hostOwnership =
+    deps.captureHost && createHostGatewayTeamOwnership(deps.captureHost, isLegacyMemberSaved);
   const secureVault = new ApiKeyService(
     join(deps.appDataPath, 'gateway-provider', 'gettok-secrets'),
     { requireSecureBackend: true }
@@ -49,7 +52,7 @@ export function composeGatewayProviderRuntime(deps: {
       isMemberSaved: (team, member) =>
         hostOwnership
           ? hostOwnership.isMemberSaved(team, member)
-          : isGatewayMemberSaved(getTeamsBasePath(), team, member),
+          : isLegacyMemberSaved(team, member),
       hasSourceHistory: (ref) => gatewayLaunchRuntime.hasSourceHistory(ref),
       onRecoveryFailure: () =>
         logger.warn('Gateway draft recovery deferred: saved team evidence is unavailable.'),
