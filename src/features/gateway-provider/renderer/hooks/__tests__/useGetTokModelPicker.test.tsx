@@ -67,6 +67,7 @@ let draft: ReturnType<typeof createGatewayBindingDraft>;
 const selectRuntime = vi.fn();
 let runtimeSelectable: boolean;
 let selectionDisabledReason: string | null;
+let savedModel: string | undefined;
 let ownedBindings: ReturnType<typeof useGatewayMemberBindings>;
 function Harness({ target, selectable }: { target: GetTokPickerTarget; selectable: boolean }) {
   latest = useGetTokModelPicker({
@@ -74,6 +75,7 @@ function Harness({ target, selectable }: { target: GetTokPickerTarget; selectabl
     onSelectionChange: selectRuntime,
     isRuntimeSelectable: () => selectable,
     selectionDisabledReason,
+    selectedModel: savedModel,
   });
   return null;
 }
@@ -123,6 +125,7 @@ beforeEach(() => {
   vi.mocked(unbindGatewayMember).mockReset().mockResolvedValue(undefined);
   runtimeSelectable = true;
   selectionDisabledReason = null;
+  savedModel = undefined;
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   container = document.createElement('div');
   root = createRoot(container);
@@ -274,6 +277,25 @@ describe('GetTok source selection within the existing picker', () => {
     await act(() => latest.refresh());
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });
+  it('reconciles the authored model from Main after a cold managed replacement reopen', async () => {
+    savedModel = 'gateway-old/first-model';
+    const replaced: GatewayMemberBindingDto = {
+      ...receipt,
+      gatewayUsageRef: 'replaced-usage-ref',
+      managedModelRoute: 'gateway-new/second-model',
+      boundAt: '2026-12-06T00:00:01Z',
+      managed: { ...receipt.managed!, bindingId: 'second-binding', modelId: 'second-model' },
+    };
+    target = createTarget([replaced]);
+    await render();
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith(
+      'opencode',
+      replaced.managedModelRoute
+    );
+    expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+  });
+
   it('does not enroll a managed recipient when the real runtime selection is unavailable', async () => {
     runtimeSelectable = false;
     await render();
