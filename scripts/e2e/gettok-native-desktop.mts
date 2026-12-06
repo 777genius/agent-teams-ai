@@ -13,6 +13,7 @@ import {
   authorizeDesktop,
   openSubscriptionCard,
 } from './gettok-native/browserFlow.mts';
+import { expectAllowanceRefusal, expectExhaustedPeriod } from './gettok-native/exhaustionProof.mts';
 import {
   assertNoSecretFields,
   assertQualifiedRequests,
@@ -64,7 +65,9 @@ async function run(): Promise<void> {
           ? 3000
           : prompt.includes('NATIVE_GETTOK_COST_2')
             ? 2000
-            : 0,
+            : prompt.includes('NATIVE_GETTOK_COST_5')
+              ? 5000
+              : 0,
         output: 0,
       }),
     });
@@ -77,6 +80,7 @@ async function run(): Promise<void> {
     await desktop.start();
     await installActualOpenCode(desktop);
     await authorizeDesktop(desktop, fixture);
+    const originalPaidStatus = await nativeSnapshot(desktop.page);
     await assertSharedStatus(desktop);
     completed.push('actual-browser-pkce-and-shared-status');
 
@@ -247,6 +251,32 @@ async function run(): Promise<void> {
       upstream!.events.some((event) => event.kind === 'cancelled')
     );
     completed.push('actual-runtime-cancellation');
+
+    await launchOwnedTeam(desktop, team);
+    running = true;
+    await sendTurn(
+      desktop,
+      team,
+      'team-lead',
+      'NATIVE_GETTOK_COST_5. Output only this exact token: STRICT_LAUNCH_NATIVE_COST_FIVE'
+    );
+    await expectOutput(desktop, team, 'team-lead', 'STRICT_LAUNCH_NATIVE_COST_FIVE');
+    await desktop.evidence(
+      'native-exhausted-original-period.json',
+      await expectExhaustedPeriod(desktop, originalPaidStatus)
+    );
+    const refusal = await expectAllowanceRefusal(desktop, team, () => upstream!.calls.length);
+    await invoke(desktop.page, 'teams', 'stop', team);
+    running = false;
+    assert.equal(upstream.calls.length, refusal.callsBefore);
+    assert.equal(
+      (await expectBucket(desktop, team, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
+      second.id,
+      'Exhaustion must retain the retired teammate source without rewriting its cost'
+    );
+    // The canceled lead request may keep its analytics range incomplete. Fresh
+    // paid-period status and the parent's native SQL witness prove settled cost 10.
+    completed.push('actual-paid-period-exhaustion-and-explicit-runtime-refusal');
     await assertSourcePartitions(desktop, team);
     await assertSharedStatus(desktop);
     await openSubscriptionCard(desktop.page);
