@@ -123,7 +123,8 @@
       "create": "Erstellung",
       "creating": "Erschafft...",
       "openExisting": "Open Existing Team",
-      "skipPreflightAndCreate": "Vorflug überspringen und erstellen"
+      "skipPreflightAndCreate": "Vorflug überspringen und erstellen",
+      "queued": "Wird nach den Prüfungen erstellt..."
     },
     "conflict": {
       "description": "Zwei Teams im gleichen Verzeichnis zu führen ist riskant - sie können gegen die Bearbeitung der gleichen Dateien. Betrachten Sie die Verwendung eines anderen Verzeichnisses oder eines Git-Worktree zur Isolierung.",
@@ -1454,7 +1455,9 @@
       "relaunching": "Relaunching...",
       "saveChanges": "Änderungen speichern",
       "saving": "Sparen...",
-      "skipPreflightAndLaunch": "Vorprüfung überspringen und starten"
+      "skipPreflightAndLaunch": "Vorprüfung überspringen und starten",
+      "queuedLaunch": "Wird nach den Prüfungen gestartet...",
+      "queuedRelaunch": "Wird nach den Prüfungen neu gestartet..."
     },
     "workspaceTrust": {
       "description": "Beim Start des Teams können Projektbefehle und MCP-Server ausgeführt werden."
@@ -3322,5 +3325,9 @@
     "retryLaunch": "Erneut starten",
     "recoveryProject": "Prüfe den unvollständigen Start im Projekt „{{project}}“, bevor du dieses Team bearbeitest.",
     "openProject": "Projekt öffnen"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Das Formular wurde geändert, daher wurde die wartende Aktion abgebrochen. Zum Fortfahren erneut klicken.",
+    "timeout": "Die Prüfungen dauerten zu lange, daher wurde die wartende Aktion abgebrochen. Zum Wiederholen erneut klicken."
   }
 }

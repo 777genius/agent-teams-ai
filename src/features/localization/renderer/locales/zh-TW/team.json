@@ -145,7 +145,8 @@
       "creating": "正在建立…",
       "openExisting": "開啟現有團隊",
       "skipPreflightAndCreate": "跳過預檢並建立",
-      "backToTeams": "返回團隊"
+      "backToTeams": "返回團隊",
+      "queued": "檢查通過後建立..."
     },
     "conflict": {
       "description": "在同一目錄中執行兩個團隊有風險：它們可能在編輯相同檔案時發生衝突。請考慮使用不同的目錄，或用 Git worktree 隔離。",
@@ -1652,7 +1653,9 @@
       "relaunching": "重新啟動…",
       "saveChanges": "儲存變更",
       "saving": "儲存…",
-      "skipPreflightAndLaunch": "跳過預檢並啟動"
+      "skipPreflightAndLaunch": "跳過預檢並啟動",
+      "queuedLaunch": "檢查通過後啟動...",
+      "queuedRelaunch": "檢查通過後重新啟動..."
     },
     "billing": {
       "prefix": "自 2026 年 6 月 15 日起，Anthropic 帳單",
@@ -3774,5 +3777,9 @@
       "saving": "Saving…",
       "title": "Edit template"
     }
+  },
+  "queuedSubmit": {
+    "draftChanged": "表單已變更，因此已取消等待中的操作。請再按一次以繼續。",
+    "timeout": "檢查耗時過長，因此已取消等待中的操作。請再按一次以重試。"
   }
 }

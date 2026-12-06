@@ -185,6 +185,7 @@ import { useOpenCodeProviderScopedDialogModelState } from './useOpenCodeProvider
 import { useProjectScopedRuntimeProviderStatuses } from './useProjectScopedRuntimeProviderStatuses';
 import { useProviderModelChecks } from './useProviderModelChecks';
 import { useProvisioningPreparePresentationState } from './useProvisioningPreparePresentationState';
+import { useQueuedSubmit } from './useQueuedSubmit';
 import {
   getWorktreeGitBlockingMessage,
   getWorktreeGitControlDisabledReason,
@@ -194,6 +195,7 @@ import {
 
 import type { LaunchTeamDialogProps } from './LaunchTeamDialog.types';
 import type { ProjectPathProject } from './projectPathProjects';
+import type { QueuedSubmitState } from './useQueuedSubmit';
 import type { MemberDraft } from '@renderer/components/team/members/membersEditorTypes';
 import type { MentionSuggestion } from '@renderer/types/mention';
 import type {
@@ -2525,6 +2527,76 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     isEditing,
     t
   );
+  // Same disabled condition as before, split into "only checks are still running" (a click queues the
+  // launch for this exact draft) and a definitive block (a click is not possible).
+  const launchQueueable = isLaunchMode && !resume.selected;
+  const launchDefinitelyBlocked =
+    gatewayBindings.pending ||
+    (runtimeSelectionUnresolved && !isTeamSchedule) ||
+    ownerHydrationPending ||
+    !resumeSource.canFreshPreflight ||
+    isSubmitting ||
+    launchInFlight ||
+    validationErrors.length > 0 ||
+    (!!modelValidationError && !hostVerifiedSelection) ||
+    hasInvalidLaunchMemberNames ||
+    hasDuplicateLaunchMemberNames ||
+    prepareBlocksLaunch ||
+    teammateRuntimeCompatibility.blocksSubmission;
+  const launchSubmitState: QueuedSubmitState = !launchQueueable
+    ? isDisabled
+      ? 'blocked'
+      : 'ready'
+    : launchDefinitelyBlocked
+      ? 'blocked'
+      : !isDisabled && prepareState !== 'idle'
+        ? 'ready'
+        : 'pending';
+  const queuedLaunch = useQueuedSubmit({
+    enabled: open && launchQueueable,
+    draftKey: JSON.stringify([
+      effectiveTeamName,
+      effectiveCwd,
+      membersDrafts,
+      selectedProviderId,
+      selectedModel,
+      selectedEffort,
+      selectedFastMode,
+      skipPermissions,
+      relaunchInheritedSync,
+      promptDraft.value,
+      worktreeEnabled,
+      worktreeName,
+      customArgs,
+      allowExperimentalLocalModels,
+    ]),
+    state: launchSubmitState,
+    submit: handleSubmit,
+    onCancel: (reason) =>
+      setLocalError(
+        reason === 'blocked'
+          ? (effectivePrepare.message ?? t('launch.prepare.failed'))
+          : reason === 'timeout'
+            ? t('queuedSubmit.timeout')
+            : t('queuedSubmit.draftChanged')
+      ),
+  });
+  const handleSubmitClick = (): void => {
+    if (queuedLaunch.queued) {
+      queuedLaunch.cancel();
+      return;
+    }
+    if (launchSubmitState !== 'pending') {
+      handleSubmit();
+      return;
+    }
+    setLocalError(null);
+    queuedLaunch.request();
+  };
+  const queuedLaunchLabel =
+    props.mode === 'relaunch'
+      ? t('launch.actions.queuedRelaunch')
+      : t('launch.actions.queuedLaunch');
 
   const dialogDescription = isLaunchMode ? (
     isRelaunch ? (
@@ -3178,7 +3250,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
             <WorkspaceTrustLaunchControl
               status={workspaceTrustStatus}
               isLaunchMode={isLaunchMode}
-              disabled={isDisabled || gatewayBindings.pending}
+              disabled={launchSubmitState === 'blocked' && (isDisabled || gatewayBindings.pending)}
               describedBy={
                 isLaunchMode &&
                 prepareState !== 'idle' &&
@@ -3187,8 +3259,12 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                   ? LAUNCH_AUTHORITY_BLOCKER_ID
                   : undefined
               }
-              busy={isSubmitting || (resume.selected ? resume.controls.loading : launchInFlight)}
-              submittingLabel={submittingLabel}
+              busy={
+                isSubmitting ||
+                queuedLaunch.queued ||
+                (resume.selected ? resume.controls.loading : launchInFlight)
+              }
+              submittingLabel={queuedLaunch.queued ? queuedLaunchLabel : submittingLabel}
               submitLabel={
                 resume.selected
                   ? resume.label
@@ -3196,7 +3272,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                     ? t('launch.actions.skipPreflightAndLaunch')
                     : submitLabel
               }
-              onClick={handleSubmit}
+              onClick={handleSubmitClick}
             />
           </DialogFooter>
         </DialogContent>

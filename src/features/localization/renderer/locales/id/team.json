@@ -123,7 +123,8 @@
       "create": "Buat",
       "creating": "Membuat...",
       "openExisting": "Buka Tim Yang Telah Ada",
-      "skipPreflightAndCreate": "Lewati sebelum penerbangan dan buat"
+      "skipPreflightAndCreate": "Lewati sebelum penerbangan dan buat",
+      "queued": "Dibuat setelah pemeriksaan lolos..."
     },
     "conflict": {
       "description": "Menjalankan dua tim dalam direktori yang sama berisiko - mereka mungkin konflik menyunting file yang sama. Pertimbangkan menggunakan direktori berbeda atau pohon kerja git untuk isolasi.",
@@ -1454,7 +1455,9 @@
       "relaunching": "Relaunching...",
       "saveChanges": "Simpan Perubahan",
       "saving": "Menyimpan...",
-      "skipPreflightAndLaunch": "Lewati pemeriksaan awal dan mulai"
+      "skipPreflightAndLaunch": "Lewati pemeriksaan awal dan mulai",
+      "queuedLaunch": "Dijalankan setelah pemeriksaan lolos...",
+      "queuedRelaunch": "Dijalankan ulang setelah pemeriksaan lolos..."
     },
     "workspaceTrust": {
       "description": "Perintah proyek dan server MCP dapat berjalan saat tim dimulai."
@@ -3322,5 +3325,9 @@
     "retryLaunch": "Coba luncurkan lagi",
     "recoveryProject": "Periksa peluncuran yang belum selesai di proyek “{{project}}” sebelum mengedit tim ini.",
     "openProject": "Buka proyek"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Formulir berubah, jadi tindakan yang menunggu dibatalkan. Klik lagi untuk melanjutkan.",
+    "timeout": "Pemeriksaan terlalu lama, jadi tindakan yang menunggu dibatalkan. Klik lagi untuk mencoba ulang."
   }
 }

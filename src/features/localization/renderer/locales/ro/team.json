@@ -123,7 +123,8 @@
       "create": "Creează",
       "creating": "Se creează...",
       "openExisting": "Deschide o echipă existentă",
-      "skipPreflightAndCreate": "Omite verificarea preliminară și creează"
+      "skipPreflightAndCreate": "Omite verificarea preliminară și creează",
+      "queued": "Se creează după verificări..."
     },
     "conflict": {
       "description": "Rularea a două echipe în același director este riscantă - pot intra în conflict editând aceleași fișiere. Ia în considerare folosirea unui director diferit sau a unui git worktree pentru izolare.",
@@ -1454,7 +1455,9 @@
       "relaunching": "Se relansează...",
       "saveChanges": "Salvează modificările",
       "saving": "Se salvează...",
-      "skipPreflightAndLaunch": "Omite verificarea și lansează"
+      "skipPreflightAndLaunch": "Omite verificarea și lansează",
+      "queuedLaunch": "Se pornește după verificări...",
+      "queuedRelaunch": "Se repornește după verificări..."
     },
     "workspaceTrust": {
       "description": "La pornirea echipei se pot executa comenzi ale proiectului și servere MCP."
@@ -3322,5 +3325,9 @@
     "retryLaunch": "Reîncearcă pornirea",
     "recoveryProject": "Verifică pornirea neterminată din proiectul „{{project}}” înainte de a edita această echipă.",
     "openProject": "Deschide proiectul"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Formularul s-a schimbat, deci acțiunea în așteptare a fost anulată. Apasă din nou pentru a continua.",
+    "timeout": "Verificările au durat prea mult, deci acțiunea în așteptare a fost anulată. Apasă din nou pentru a reîncerca."
   }
 }
