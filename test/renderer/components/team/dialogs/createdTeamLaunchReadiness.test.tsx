@@ -215,15 +215,18 @@ describe('original Create launch flow scoped evidence', () => {
         vi.advanceTimersByTime(500);
       });
       expect(f.output()).not.toBe(original);
-      expect(guard().blockers(true).map((blocker) => blocker.providerId)).toEqual(['codex']);
-      const remaining = f.output();
+      // The earliest current proof lapsed on an unchanged draft: the form starts one new preparation
+      // (bounded renewals), so the old proofs no longer count for ANY provider until it is verified again.
+      expect(guard().blockers(true).map((blocker) => blocker.providerId)).toEqual(['anthropic', 'codex']);
+      expect(f.output().context.preparationId).not.toBe(original.context.preparationId);
+      expect(f.output().draftSignature).not.toBe(original.draftSignature);
+      const renewed = f.output();
       await act(async () => {
         vi.advanceTimersByTime(59_000);
       });
-      expect(f.output()).not.toBe(remaining);
+      // No valid proof is left, so nothing renews again by itself, and the hook never issues a probe.
+      expect(f.output().context.preparationId).toBe(renewed.context.preparationId);
       expect(guard().blockers(true).map((blocker) => blocker.providerId)).toEqual(['anthropic', 'codex']);
-      expect(f.output().context.preparationId).toBe(original.context.preparationId);
-      expect(f.output().draftSignature).toBe(original.draftSignature);
       expect(f.run).toHaveBeenCalledTimes(1);
     }
   );
@@ -239,7 +242,8 @@ describe('original Create launch flow scoped evidence', () => {
       vi.advanceTimersByTime(60_001);
     });
     expect(f.output().readiness).toBeUndefined();
-    expect(f.output().context.preparationId).toBe(previous);
+    // The lapsed proof on an unchanged draft starts a new preparation; it grants nothing until verified.
+    expect(f.output().context.preparationId).not.toBe(previous);
     expect(f.output().blocksSubmission).toBe(true);
     expect(f.run).toHaveBeenCalledTimes(1);
     let resolve!: (value: unknown) => void;

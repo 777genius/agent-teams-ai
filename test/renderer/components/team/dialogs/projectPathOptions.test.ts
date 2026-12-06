@@ -2,6 +2,7 @@ import {
   buildProjectPathOptions,
   isDeletedProjectPathSelection,
   isLaunchPreflightProjectSelectionReady,
+  isLaunchProjectMissing,
   isSelectableProjectPathProject,
   resolvePreferredProjectPathSelection,
 } from '@renderer/components/team/dialogs/projectPathOptions';
@@ -354,5 +355,41 @@ describe('isLaunchPreflightProjectSelectionReady', () => {
         projectsLoading: true,
       })
     ).toBe(true);
+  });
+});
+
+describe('isLaunchProjectMissing', () => {
+  const base = {
+    effectiveCwd: '',
+    cwdMode: 'project' as const,
+    projectsLoading: false,
+    defaultProjectPath: null,
+    appliedDefaultProjectPath: null,
+  };
+  it('is final when the loaded list has no project and no default is waiting', () => {
+    expect(isLaunchProjectMissing(base)).toBe(true);
+  });
+  it('is not final while the project list is still loading', () => {
+    expect(isLaunchProjectMissing({ ...base, projectsLoading: true })).toBe(false);
+  });
+  it('is not final while a navigation default has not been applied yet', () => {
+    expect(isLaunchProjectMissing({ ...base, defaultProjectPath: '/Users/test/project' })).toBe(
+      false
+    );
+  });
+  it('is final once the default was applied and the selection is empty again', () => {
+    expect(
+      isLaunchProjectMissing({
+        ...base,
+        defaultProjectPath: '/Users/test/project',
+        appliedDefaultProjectPath: '/Users/test/project',
+      })
+    ).toBe(true);
+  });
+  it('is final for an empty custom folder, and never when a folder is chosen', () => {
+    expect(isLaunchProjectMissing({ ...base, cwdMode: 'custom', projectsLoading: true })).toBe(
+      true
+    );
+    expect(isLaunchProjectMissing({ ...base, effectiveCwd: '/Users/test/project' })).toBe(false);
   });
 });
