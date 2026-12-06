@@ -55,12 +55,35 @@ export function createDesktopBackendFacade(
             method: captured.method,
             payload: captured.payload,
           },
-          () =>
+          (observeRoster) =>
             requestWithLocalModelReadiness(async () => router, handle, captured, definition, {
               requestTimeoutMs: context.clients.get(ownerKey(definition.owner))?.client.profile
                 .requestTimeoutMs,
               intents: context.options.modelIntents,
               rosterCommands,
+              ...(observeRoster
+                ? {
+                    observeLiveRosterCapture: async ({ liveRosterCapture, projectDefinition }) => {
+                      assertBackendRequestGuard(captured.guard);
+                      const matches = context.definitions().filter(
+                        (row) =>
+                          row.contextId === definition.contextId &&
+                          ownerKey(row.owner) === ownerKey(definition.owner) &&
+                          row.scope.teamId === liveRosterCapture.teamId &&
+                          (projectDefinition
+                            ? row.projectContext?.logicalHandleId === handle.handleId
+                            : row.handleId === handle.handleId)
+                      );
+                      if (matches.length !== 1 || context.sealed || context.router !== router)
+                        throw new BackendRoutingError('hold', 'unknown');
+                      const execution = { handleId: matches[0].handleId };
+                      if (!context.authorizeHandle(definition.contextId, execution))
+                        throw new BackendRoutingError('forbidden', 'unknown');
+                      await observeRoster(liveRosterCapture, execution);
+                      assertBackendRequestGuard(captured.guard, 'unknown');
+                    },
+                  }
+                : {}),
             })
         );
       },

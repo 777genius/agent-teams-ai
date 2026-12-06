@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 
 import { modelSelectionSchema } from '@agent-teams/legacy-agent-host/team/contracts';
 import {
-  replaceRosterPayloadSchema,
   teamModelProbeSelectionSchema,
 } from '@agent-teams/legacy-agent-host/team-host/readiness';
 import {
@@ -16,7 +15,6 @@ import { hostTeamSelectionKey, readMemberActionView } from '@features/agent-back
 import {
   BackendRoutingError,
   HostClientError,
-  projectLaunchConfiguration,
   projectLaunchRestorations,
   projectTeamLifecycle,
 } from '@features/agent-backend/main';
@@ -24,14 +22,19 @@ import {
   buildOpenCodeGatewayArtifactConfigureInput,
   buildOpenCodeGatewayModelRoute,
 } from '@features/gateway-provider/main';
-import { parseOpenCodeQualifiedModelRef } from '@shared/utils/opencodeModelRef';
 import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
 import { hostGatewayRunId } from './GatewayRunMetadataStore';
-import { configuredHostGatewayMembers as configuredMembers } from './HostGatewayModelSelection';
 import {
-  confirmedHostRosterRevision,
+  configuredHostGatewayMembers as configuredMembers,
+  gatewayModel,
+} from './HostGatewayModelSelection';
+import {
   createHostGatewayTeamOwnership,
+  createRosterCaptureObserver,
+  observeHostRosterLaunch,
+  readHostLaunchConfiguration,
+  selectHostRosterMembers,
   withHostRosterBindingRetirement,
 } from './HostGatewayTeamOwnership';
 
@@ -70,10 +73,6 @@ const valueOf = (value: unknown): unknown =>
   record(value) && value.ok === true ? value.value : undefined;
 const digest = (value: unknown): string =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const gatewayModel = (model: string | undefined) => {
-  const route = parseOpenCodeQualifiedModelRef(model);
-  return route?.sourceId.startsWith('gateway-') ? route : null;
-};
 const operationKind = (method: string): GatewayHostCorrelation['operation'] =>
   method.startsWith('team.creation.probe.') || method === 'team.creation.prepare'
     ? 'creation-probe'
@@ -124,20 +123,7 @@ export function createHostGatewayRuntime(deps: {
       operationKind(operation.method),
       operation.commandId
     );
-  const readConfiguration = async (operation: HostTeamOperation) => {
-    if (!operation.handle) throw new Error('The original Host team handle is unavailable.');
-    const payload = record(operation.payload) ? operation.payload : {};
-    const raw = await deps.readOperation({
-      ...operation,
-      method: 'team.launch.configuration.read',
-      payload: typeof payload.launchId === 'string' ? { launchId: payload.launchId } : {},
-    });
-    const value = valueOf(raw);
-    if (value === null) return null;
-    const view = projectLaunchConfiguration(value);
-    if (!record(value)) throw new Error('Host launch configuration is unavailable.');
-    return { view, launch: launchSummarySchema.parse(value.launch) };
-  };
+  const readConfiguration = readHostLaunchConfiguration(deps.readOperation);
 
   async function selectedMembers(operation: HostTeamOperation) {
     if (!operation.handle) {
@@ -205,23 +191,14 @@ export function createHostGatewayRuntime(deps: {
         },
       ];
     } else if (operation.method === 'team.roster.replace') {
-      const captured = await readConfiguration(operation);
-      savedOnly = !captured || captured.launch.startedAtMs === null;
-      const replacement = replaceRosterPayloadSchema.parse(operation.payload);
-      const next = configuredMembers(
-        replacement.savedSettings ?? saved.configuration.savedSettings!,
-        replacement.members.map(({ name, ...settings }) => ({
-          name,
-          settings,
-          memberId: members.find((member) => member.name === name)?.memberId,
-        }))
-      );
-      next[0].memberId = members[0].memberId;
-      // A removal or unrelated edit must not reopen/revalidate the other members' funding.
-      members = next.filter((member) => {
-        const prior = members.find((candidate) => candidate.name === member.name);
-        return !prior || member.provider !== prior.provider || member.model !== prior.model;
-      });
+      ({ members, savedOnly } = await selectHostRosterMembers(
+        reads,
+        operation,
+        members,
+        saved.configuration.savedSettings!,
+        readConfiguration,
+        deps.readOperation
+      ));
     } else if (operation.method !== 'team.launch.capture') {
       const captured = await readConfiguration(operation);
       if (!captured) throw new Error('The original Host launch is unavailable.');
@@ -307,9 +284,9 @@ export function createHostGatewayRuntime(deps: {
     rows: readonly Snapshot[],
     recovery = false
   ) {
-    const roster = operation.method === 'team.roster.replace';
-    const revision = roster ? confirmedHostRosterRevision(result, operation.commandId) : undefined;
-    if (!rows.length || (roster && !revision)) return;
+    if (operation.method === 'team.roster.replace')
+      return observeHostRosterLaunch(operation, result, rows, deps, readConfiguration);
+    if (!rows.length) return;
     let handleId = operation.handle?.handleId;
     let launch: ReturnType<typeof launchSummarySchema.parse> | undefined;
     let names: { memberId: string; name: string }[] = [];
@@ -333,7 +310,7 @@ export function createHostGatewayRuntime(deps: {
     } else {
       const value = valueOf(result),
         parsed = launchSummarySchema.safeParse(value);
-      if (!roster && parsed.success) launch = parsed.data;
+      if (parsed.success) launch = parsed.data;
       else if (operation.method === 'runtime.restore') {
         const input = record(operation.payload) ? operation.payload : {};
         const expected = rows[0]?.host.expectedBinding;
@@ -372,9 +349,8 @@ export function createHostGatewayRuntime(deps: {
           return;
         selectedGeneration = action.selectedGeneration;
         launch = (await readConfiguration(operation))?.launch;
-      } else if (operation.method === 'runtime.open' || roster) {
+      } else if (operation.method === 'runtime.open') {
         const captured = await readConfiguration(operation);
-        if (roster && captured?.launch.rosterRevision !== revision) return;
         launch = captured?.launch;
         names =
           captured?.view.members.map((member) => ({
@@ -755,7 +731,18 @@ export function createHostGatewayRuntime(deps: {
           ids.length = 0;
         let result;
         try {
-          result = await dispatch();
+          result =
+            operation.method === 'team.roster.replace'
+              ? await dispatch(
+                  createRosterCaptureObserver(
+                    selected.members,
+                    () => originalRows(operation),
+                    metadata,
+                    selected.current,
+                    deps.onRecoveryFailure
+                  )
+                )
+              : await dispatch();
         } catch (error) {
           if (
             !prior.some((row) => row.hostDispatched) &&

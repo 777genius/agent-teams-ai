@@ -62,6 +62,9 @@ interface ReadinessRouting {
   requestTimeoutMs?: number;
   intents?: TeamModelProbeIntents;
   rosterCommands?: Pick<CapturedRosterCommands, 'readOriginalIntent'>;
+  observeLiveRosterCapture?(
+    response: Extract<ReturnType<typeof parseLiveRosterResponse>, { liveRosterCapture: unknown }>
+  ): Promise<void>;
 }
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -431,6 +434,8 @@ export async function requestWithLocalModelReadiness(
           capture.expectedRevision !== payload.expectedRevision
     )
       return held();
+    await routing.observeLiveRosterCapture?.(response);
+    current();
     let origin: CapturedReadinessOrigin | undefined;
     if (capture.target.provider === 'opencode') {
       const inputs = captureReadinessInputs();

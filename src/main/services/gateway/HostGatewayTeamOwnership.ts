@@ -1,13 +1,27 @@
 import { replaceRosterPayloadSchema } from '@agent-teams/legacy-agent-host/team-host/readiness';
+import { launchSummarySchema } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { projectLaunchConfiguration } from '@features/agent-backend/main';
 import {
   buildOpenCodeGatewayModelRoute,
   toOpenCodeGatewayProviderId,
 } from '@features/gateway-provider/main';
 
+import { hostGatewayRunId } from './GatewayRunMetadataStore';
+import { configuredHostGatewayMembers, gatewayModel } from './HostGatewayModelSelection';
+
+import type {
+  GatewayHostCorrelation,
+  GatewayLaunchSnapshot,
+  GatewayRunMetadataStore,
+} from './GatewayRunMetadataStore';
+import type { HostGatewayMember } from './HostGatewayModelSelection';
+import type { TeamSavedSettings } from '@agent-teams/legacy-agent-host/team/contracts';
 import type {
   CapturedHostTeamReads,
   CaptureHostTeamReads,
+  HostRosterCaptureObserver,
+  HostTeamOperation,
   HostTeamOperationIntegration,
 } from '@features/agent-backend/main';
 import type { GatewayProviderFeatureFacade } from '@features/gateway-provider/main';
@@ -254,4 +268,233 @@ export function withHostRosterBindingRetirement(
     await retire?.(result).catch(() => deps.onRecoveryFailure?.());
     return result;
   };
+}
+
+type RosterLaunchRead = (operation: HostTeamOperation) => Promise<{
+  view: ReturnType<typeof projectLaunchConfiguration>;
+  launch: ReturnType<typeof launchSummarySchema.parse>;
+} | null>;
+type RosterSnapshot = GatewayLaunchSnapshot & { host: GatewayHostCorrelation };
+type OriginalOperationRead = (operation: HostTeamOperation) => Promise<unknown>;
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** Read the original Host launch; no implicit execution fallback. */
+export function readHostLaunchConfiguration(readOperation: OriginalOperationRead): RosterLaunchRead {
+  return async (operation) => {
+    if (!operation.handle) throw new Error('The original Host team handle is unavailable.');
+    const payload = record(operation.payload) ? operation.payload : {};
+    const raw = await readOperation({
+      ...operation,
+      method: 'team.launch.configuration.read',
+      payload: typeof payload.launchId === 'string' ? { launchId: payload.launchId } : {},
+    });
+    const value = record(raw) && raw.ok === true ? raw.value : undefined;
+    if (value === null) return null;
+    const view = projectLaunchConfiguration(value);
+    if (!record(value)) throw new Error('Host launch configuration is unavailable.');
+    return { view, launch: launchSummarySchema.parse(value.launch) };
+  };
+}
+
+/** The original logical roster can fan out to a live, already-authorized project execution. */
+export async function hasLiveProjectRoster(
+  reads: CapturedHostTeamReads,
+  operation: HostTeamOperation,
+  readLaunch: RosterLaunchRead,
+  readOperation: OriginalOperationRead
+): Promise<boolean> {
+  if (!operation.handle) return false;
+  for (const child of reads.bindings) {
+    if (child.projectContext?.logicalHandleId !== operation.handle.handleId) continue;
+    const logical = reads.logicalConnection(child);
+    if (logical.ownerResourceRef !== operation.ownerResourceRef)
+      throw new Error('The original Host project owner changed.');
+    const target = { ...operation, handle: child.handle };
+    const captured = await readLaunch(target);
+    if (!captured || captured.launch.startedAtMs === null) continue;
+    const lead = captured.view.members.find((member) => member.role === 'lead');
+    const binding = captured.launch.members.find(
+      (member) => member.memberId === lead?.memberId
+    )?.binding;
+    if (!binding) continue;
+    const raw = await readOperation({
+      ...target,
+      method: 'runtime.read',
+      payload: { memberId: binding.memberId, expectedGeneration: binding.generation },
+    });
+    reads.assertCurrent();
+    const value = record(raw) && raw.ok === true ? raw.value : undefined;
+    if (
+      !record(value) ||
+      value.memberId !== binding.memberId ||
+      value.generation !== binding.generation
+    )
+      throw new Error('The original Host project runtime is unavailable.');
+    if (value.phase === 'closed' && value.custody === 'released' && value.attached === false)
+      continue;
+    if (
+      value.phase === 'allocated' &&
+      value.custody === 'owned' &&
+      value.attached === true &&
+      value.sealed === false
+    )
+      return true;
+    throw new Error('The original Host project runtime state is uncertain.');
+  }
+  reads.assertCurrent();
+  return false;
+}
+
+/** The saved roster is the funding owner; only a live execution needs pre-capture preparation. */
+export async function selectHostRosterMembers(
+  reads: CapturedHostTeamReads,
+  operation: HostTeamOperation,
+  previous: readonly HostGatewayMember[],
+  saved: TeamSavedSettings,
+  readLaunch: RosterLaunchRead,
+  readOperation: OriginalOperationRead
+): Promise<{ members: HostGatewayMember[]; savedOnly: boolean }> {
+  if (!operation.handle) throw new Error('The original Host team handle is unavailable.');
+  const connection = reads.connection(hostTeamSelectionKey(operation.handle.handleId));
+  const captured = await readLaunch(operation);
+  let savedOnly = !captured || captured.launch.startedAtMs === null;
+  const replacement = replaceRosterPayloadSchema.parse(operation.payload);
+  const next = configuredHostGatewayMembers(
+    replacement.savedSettings ?? saved,
+    replacement.members.map(({ name, ...settings }) => ({
+      name,
+      settings,
+      memberId: previous.find((member) => member.name === name)?.memberId,
+    }))
+  );
+  next[0].memberId = previous[0].memberId;
+  const members = next.filter((member) => {
+    const prior = previous.find((row) => row.name === member.name);
+    return !prior || member.provider !== prior.provider || member.model !== prior.model;
+  });
+  // A saved-only logical owner can have an active project child. Ordinary saved
+  // edits do not revalidate other members' subscription or allocate new work.
+  if (
+    savedOnly &&
+    !connection.projectContext &&
+    members.some((member) => gatewayModel(member.model))
+  )
+    savedOnly = !(await hasLiveProjectRoster(reads, operation, readLaunch, readOperation));
+  return { members, savedOnly };
+}
+
+/** Keep the already captured generation in the original metadata before any continuation. */
+export function createRosterCaptureObserver(
+  members: readonly HostGatewayMember[],
+  readRows: () => Promise<RosterSnapshot[]>,
+  metadata: Pick<GatewayRunMetadataStore, 'recordHostCapture'>,
+  current: () => void,
+  onRecoveryFailure?: () => void
+): HostRosterCaptureObserver {
+  return async (capture, execution) => {
+    const route = capture.target.modelProviderId
+      ? buildOpenCodeGatewayModelRoute({
+          providerId: capture.target.modelProviderId,
+          defaultModelId: capture.target.modelId,
+        })
+      : undefined;
+    const member = members.find((row) => row.name === capture.target.name);
+    const gateway =
+      capture.target.provider === 'opencode' &&
+      capture.target.modelProviderId?.startsWith('gateway-');
+    let required = Boolean(gateway || gatewayModel(member?.model));
+    try {
+      const rows = await readRows();
+      const row = rows.find(
+        (item) => item.memberName === capture.target.name && item.hostDispatched && !item.endedAt
+      );
+      const binding = capture.runtimeBinding;
+      required ||= Boolean(row?.gatewayUsageRef);
+      if (
+        required &&
+        (!gateway ||
+          !member ||
+          member.provider !== 'opencode' ||
+          member.model !== route ||
+          !row?.gatewayUsageRef ||
+          toOpenCodeGatewayProviderId({
+            teamName: row.teamName,
+            memberName: row.memberName,
+            gatewayUsageRef: row.gatewayUsageRef,
+          }) !== capture.target.modelProviderId ||
+          !binding)
+      )
+        throw new Error('The original Host roster capture has no prepared gateway source.');
+      if (!row || !binding) return;
+      if (
+        binding.teamId !== capture.teamId ||
+        binding.runId !== capture.launchId ||
+        binding.memberId !== capture.target.memberId
+      )
+        throw new Error('The original Host roster generation changed.');
+      current();
+      await metadata.recordHostCapture(row.id, binding, execution.handleId);
+      current();
+    } catch (error) {
+      if (required) throw error;
+      onRecoveryFailure?.();
+    }
+  };
+}
+
+/** Original roster completion and captured execution binding, never a name-only match. */
+export async function observeHostRosterLaunch(
+  operation: HostTeamOperation,
+  result: unknown,
+  rows: readonly RosterSnapshot[],
+  deps: {
+    captureHost: CaptureHostTeamReads;
+    metadata: Pick<GatewayRunMetadataStore, 'recordHostRuns'>;
+  },
+  readLaunch: RosterLaunchRead
+): Promise<void> {
+  const revision = confirmedHostRosterRevision(result, operation.commandId);
+  if (!revision || !operation.handle || !rows.some((row) => row.hostCapturedBinding)) return;
+  const reads = await deps.captureHost();
+  if (!reads || reads.contextId !== operation.contextId || reads.unavailableOwners.length) return;
+  const original = reads.connection(hostTeamSelectionKey(operation.handle.handleId));
+  if (original.ownerResourceRef !== operation.ownerResourceRef) return;
+  const saved = await reads.observeSavedConfiguration(hostTeamSelectionKey(original.handle.handleId));
+  if (saved.configuration.revision !== revision) return;
+  for (const row of rows) {
+    const expected = row.hostCapturedBinding;
+    if (row.endedAt || !expected || !row.hostHandleId) continue;
+    const execution = reads.connection(hostTeamSelectionKey(row.hostHandleId));
+    if (
+      reads.logicalConnection(execution).handle.handleId !==
+      reads.logicalConnection(original).handle.handleId
+    )
+      continue;
+    const captured = await readLaunch({
+      ...operation,
+      handle: execution.handle,
+      payload: { launchId: expected.runId },
+    });
+    const member = captured?.launch.members.find((value) => value.memberId === expected.memberId);
+    if (
+      !member?.binding ||
+      hostGatewayRunId(member.binding) !== hostGatewayRunId(expected) ||
+      (!member.attempt.claimed && !member.attempt.everReady)
+    )
+      continue;
+    saved.assertCurrent();
+    await deps.metadata.recordHostRuns(
+      row.id,
+      [
+        {
+          binding: expected,
+          startedAt: new Date(member.attempt.startedAtMs).toISOString(),
+          running: member.attempt.nativeReady,
+        },
+      ],
+      execution.handle.handleId
+    );
+  }
 }

@@ -14,7 +14,7 @@ import { capturedHostTeamReadsFixture } from '../../../../test/features/agent-ba
 import { GatewayRunMetadataStore } from './GatewayRunMetadataStore';
 import { createHostGatewayRuntime } from './HostGatewayRuntime';
 
-import type { HostTeamOperation } from '@features/agent-backend/main';
+import type { HostRosterCaptureObserver, HostTeamOperation } from '@features/agent-backend/main';
 import type { OpenCodeLocalProviderConnector } from '@features/runtime-provider-management/main';
 import type { ApiKeyEntry, ApiKeySaveRequest } from '@shared/types/extensions/apikey';
 
@@ -742,6 +742,234 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         })
       );
       expect(f.validate).toHaveBeenCalledTimes(checks + (mode === 'lost-ack-rebound' ? 1 : 0));
+    }
+  );
+
+  it.each(['ack', 'lost-ack', 'different-generation', 'stopped'] as const)(
+    'prepares only the owned live project roster and retains its exact capture (%s)',
+    async (mode) => {
+      const f = await fixture();
+      const bob = await f.bind('bob');
+      const baseline = f.team.human.readRoster();
+      const savedSettings = {
+        ...baseline.savedSettings!,
+        providerId: 'anthropic' as const,
+        model: f.models.ordinary,
+        projectContextMode: 'per_project' as const,
+        syncModelsWithLead: false,
+      };
+      const authoredMembers = [
+        { name: 'alice', providerId: 'opencode' as const, model: f.models.alice },
+        { name: 'ordinary', providerId: 'anthropic' as const, model: f.models.ordinary },
+      ];
+      f.team.human.replaceRoster({
+        commandId: 'TEST-mixed-project-definition',
+        expectedRevision: baseline.revision,
+        savedSettings,
+        members: authoredMembers,
+      });
+      const child = f.host.addTeam({
+        name: 'sandbox-project',
+        projectContext: {
+          logicalHandleId: f.team.connection.handle.handleId,
+          projectPath: f.host.root,
+          workContextId: 'TEST-project-execution',
+        },
+        savedSettings,
+        members: f.team.human.readRoster().members.map(({ memberId, name, role, settings }) => ({
+          memberId,
+          name,
+          role,
+          ...(settings ? { settings } : {}),
+        })),
+      });
+      const replacement = {
+        expectedRevision: f.team.human.readRoster().revision,
+        members: [
+          ...authoredMembers,
+          { name: 'bob', providerId: 'opencode' as const, model: bob.managedModelRoute! },
+        ],
+      };
+      const request: HostTeamOperation = {
+        ...f.operation(),
+        method: 'team.roster.replace',
+        commandId: 'TEST-project-live-add',
+        handle: f.team.connection.handle,
+        payload: replacement,
+      };
+      const initial = f.launch();
+      const childLaunch = {
+        ...initial,
+        rosterRevision: child.human.readRoster().revision,
+        members: initial.members.map((member) => ({
+          ...member,
+          binding: { ...member.binding, teamId: child.binding.teamId },
+        })),
+      };
+      const viewMembers = [
+        {
+          memberId: 'lead',
+          label: 'team-lead',
+          role: 'lead' as const,
+          selected: {
+            provider: 'claude',
+            workspace: f.host.root,
+            model: f.models.ordinary,
+            capabilities: ['model'],
+          },
+        },
+        {
+          memberId: 'alice',
+          label: 'alice',
+          role: 'member' as const,
+          selected: {
+            provider: 'opencode',
+            workspace: f.host.root,
+            model: f.models.alice,
+            capabilities: ['model'],
+          },
+        },
+        {
+          memberId: 'ordinary',
+          label: 'ordinary',
+          role: 'member' as const,
+          selected: {
+            provider: 'claude',
+            workspace: f.host.root,
+            model: f.models.ordinary,
+            capabilities: ['model'],
+          },
+        },
+      ];
+      let originalReceipt: ReturnType<typeof f.team.human.replaceRoster> | undefined;
+      let capturedBinding: ReturnType<typeof f.binding> | undefined;
+      let lookupAvailable = mode !== 'lost-ack';
+      f.readOperation.mockImplementation(async (operation) => {
+        if (operation.method === 'team.launch.configuration.read') {
+          if (operation.handle?.handleId === request.handle?.handleId)
+            return { ok: true, value: null };
+          expect(operation.handle).toEqual(child.connection.handle);
+          return { ok: true, value: { launch: childLaunch, members: viewMembers } };
+        }
+        if (operation.method === 'runtime.read') {
+          expect(operation.handle).toEqual(child.connection.handle);
+          const payload = operation.payload as { memberId: string; expectedGeneration: string };
+          return {
+            ok: true,
+            value: {
+              memberId: payload.memberId,
+              generation: payload.expectedGeneration,
+              phase: mode === 'stopped' ? 'closed' : 'allocated',
+              custody: mode === 'stopped' ? 'released' : 'owned',
+              attached: mode !== 'stopped',
+              sealed: mode === 'stopped',
+            },
+          };
+        }
+        return lookupAvailable && originalReceipt
+          ? { ok: true, value: originalReceipt }
+          : { ok: false, code: 'hold', outcome: 'unknown' };
+      });
+      if (mode === 'stopped') f.expire();
+      const dispatch = vi.fn(async (observe?: HostRosterCaptureObserver) => {
+        originalReceipt = f.team.human.replaceRoster({
+          ...replacement,
+          commandId: request.commandId,
+        });
+        const childReceipt = child.human.replaceRoster({
+          ...replacement,
+          expectedRevision: childLaunch.rosterRevision,
+          commandId: 'TEST-child-live-add',
+        });
+        childLaunch.rosterRevision = childReceipt.revision;
+        if (mode === 'stopped') return { ok: true, value: originalReceipt };
+        expect(f.connector.configureGatewayProvider).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ apiKey: 'TEST-secret-bob' }),
+          expect.anything()
+        );
+        const memberId = child.human.readRoster().members.find((member) => member.name === 'bob')!
+          .memberId;
+        const modelProviderId = bob.managedModelRoute!.split('/')[0];
+        capturedBinding = {
+          ...f.binding(memberId, 'TEST-live-original-generation'),
+          teamId: child.binding.teamId,
+        };
+        expect(observe).toBeDefined();
+        await observe!(
+          {
+            schemaVersion: 1,
+            commandId: 'TEST-child-live-add',
+            teamId: child.binding.teamId,
+            requestDigest: 'a'.repeat(64),
+            expectedRevision: 'b'.repeat(64),
+            launchId: childLaunch.launchId,
+            sourceCaptureDigest: 'c'.repeat(64),
+            captureDigest: 'd'.repeat(64),
+            runtimeBinding: capturedBinding,
+            target: {
+              memberId,
+              name: 'bob',
+              provider: 'opencode',
+              modelProviderId,
+              modelId: bob.managed!.modelId,
+              workspace: f.host.root,
+              optionsDigest: 'e'.repeat(64),
+              configurationDigest: 'f'.repeat(64),
+            },
+          },
+          child.connection.handle
+        );
+        const beforeContinuation = await f.metadata.readPendingHostLaunches();
+        expect(beforeContinuation).toHaveLength(1);
+        expect(beforeContinuation[0]).toMatchObject({
+          gatewayUsageRef: bob.gatewayUsageRef,
+          hostCapturedBinding: capturedBinding,
+          hostHandleId: child.connection.handle.handleId,
+          runs: [],
+        });
+        childLaunch.members.push({
+          ...initial.members[0],
+          memberId,
+          binding: {
+            ...capturedBinding,
+            generation:
+              mode === 'different-generation' ? 'TEST-later-generation' : capturedBinding.generation,
+          },
+        });
+        childLaunch.ready++;
+        childLaunch.expected++;
+        viewMembers.push({
+          memberId,
+          label: 'bob',
+          role: 'member',
+          selected: {
+            provider: 'opencode',
+            workspace: f.host.root,
+            model: bob.managedModelRoute!,
+            capabilities: ['model'],
+          },
+        });
+        return mode === 'lost-ack'
+          ? { ok: false, code: 'hold', outcome: 'unknown' }
+          : { ok: true, value: originalReceipt };
+      });
+      await f.runtime.operations(request, dispatch);
+      expect(dispatch).toHaveBeenCalledOnce();
+      if (mode === 'stopped') {
+        expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+        expect(await f.metadata.readPendingHostLaunches()).toEqual([]);
+        return;
+      }
+      if (mode === 'lost-ack') {
+        expect((await f.metadata.readPendingHostLaunches())[0].runs).toEqual([]);
+        lookupAvailable = true;
+        await f.create().reconcile();
+      }
+      const rows = await f.metadata.readPendingHostLaunches();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].hostCapturedBinding).toEqual(capturedBinding);
+      if (mode === 'different-generation') expect(rows[0].runs).toEqual([]);
+      else expect(rows[0].hostBindings).toEqual([capturedBinding]);
     }
   );
 

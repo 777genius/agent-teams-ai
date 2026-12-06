@@ -53,6 +53,7 @@ export {
 } from './application/createRetainedLegacyLaunchScope';
 export { ForegroundModelChecks } from './application/ForegroundModelChecks';
 export type {
+  HostRosterCaptureObserver,
   HostTeamOperation,
   HostTeamOperationIntegration,
 } from './application/HostTeamOperations';

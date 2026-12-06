@@ -185,6 +185,11 @@ export const liveRosterCaptureViewSchema = z
     launchId: id,
     sourceCaptureDigest: hash,
     captureDigest: hash,
+    // Private Main continuation evidence, already committed by the launch owner.
+    runtimeBinding: z
+      .object({ backendId: id, teamId: id, runId: id, memberId: id, generation: id })
+      .strict()
+      .optional(),
     target: z
       .object({
         memberId,
@@ -209,6 +214,13 @@ export const liveRosterCaptureViewSchema = z
     value.target.provider === 'opencode'
       ? value.target.modelProviderId !== null
       : value.target.modelProviderId === null
+  )
+  .refine(
+    (value) =>
+      !value.runtimeBinding ||
+      (value.runtimeBinding.teamId === value.teamId &&
+        value.runtimeBinding.runId === value.launchId &&
+        value.runtimeBinding.memberId === value.target.memberId)
   );
 export type LiveRosterCaptureView = z.infer<typeof liveRosterCaptureViewSchema>;
 

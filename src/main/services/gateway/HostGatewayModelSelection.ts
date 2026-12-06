@@ -1,3 +1,5 @@
+import { parseOpenCodeQualifiedModelRef } from '@shared/utils/opencodeModelRef';
+
 import type { GatewayHostRunBinding } from './GatewayRunMetadataStore';
 import type {
   TeamMemberSettings,
@@ -10,6 +12,11 @@ export interface HostGatewayMember {
   provider?: string;
   model?: string;
   expectedBinding?: GatewayHostRunBinding;
+}
+
+export function gatewayModel(model: string | undefined) {
+  const route = parseOpenCodeQualifiedModelRef(model);
+  return route?.sourceId.startsWith('gateway-') ? route : null;
 }
 
 /** Saved application selections before Host capture; native profiles remain owned by Host. */

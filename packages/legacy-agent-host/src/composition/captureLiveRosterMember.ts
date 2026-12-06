@@ -500,6 +500,7 @@ export async function captureLiveRosterMember(options: {
     launchId: intent.launchId,
     sourceCaptureDigest: intent.sourceCaptureDigest,
     captureDigest: runtimeDigest(capture),
+    runtimeBinding: compiled.expected.binding ?? held(),
     target: {
       memberId: member.memberId,
       name: member.name,
