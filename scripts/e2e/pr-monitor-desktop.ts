@@ -606,8 +606,20 @@ async function launchApp() {
     await cdp.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*'] });
   }
   await cdp.waitFor(
-    'window.electronAPI?.prMonitor && window.__agentTeamsDevStore',
+    'window.electronAPI?.prMonitor && window.electronAPI?.startup && window.__agentTeamsDevStore',
     'real preload and dev store',
+    90_000
+  );
+  // The preload can be visible before the repository IPC handlers are wired.
+  // Await the real startup response, not the truthiness of a renderer Promise.
+  await until(
+    async () => {
+      const status = await evaluate('window.electronAPI.startup.getStatus()');
+      assert(isRecord(status) && typeof status.ready === 'boolean', 'Invalid startup status');
+      assert(!status.error && status.phase !== 'failed', 'Owned Electron startup failed');
+      return status.ready;
+    },
+    'owned Electron services ready',
     90_000
   );
   return child.pid;
