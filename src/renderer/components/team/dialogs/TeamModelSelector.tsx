@@ -2815,6 +2815,13 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
       </button>
     );
   };
+  const resetModelTabFilters = (): void => {
+    setModelQuery('');
+    setRecommendedOnly(false);
+    setFreeOnly(false);
+    setNewOnly(false);
+    setOpenCodeSourceFilterOpen(false);
+  };
   const activeProviderTabId = isLocalModelsTabActive
     ? OPENCODE_LOCAL_MODELS_TAB_ID
     : effectiveProviderId === 'opencode' && selectedOpenCodeSourceTab
@@ -2837,11 +2844,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                 if (nextValue === OPENCODE_LOCAL_MODELS_TAB_ID) {
                   setSelectedOpenCodeSourceIds(new Set());
                   setSelectedOpenCodeRouteTags(new Set(['local']));
-                  setModelQuery('');
-                  setRecommendedOnly(false);
-                  setFreeOnly(false);
-                  setNewOnly(false);
-                  setOpenCodeSourceFilterOpen(false);
+                  resetModelTabFilters();
                   if (isProviderSelectable('opencode')) {
                     setInspectedProviderId(inspectManaged ? 'opencode' : null);
                     if (!inspectManaged && selectedProviderId !== 'opencode') {
@@ -2857,11 +2860,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   if (!isOpenCodeSourceTabLoadable(openCodeSourceTab)) return;
                   setSelectedOpenCodeSourceIds(new Set([openCodeSourceTab.sourceId]));
                   setSelectedOpenCodeRouteTags(new Set());
-                  setModelQuery('');
-                  setRecommendedOnly(false);
-                  setFreeOnly(false);
-                  setNewOnly(false);
-                  setOpenCodeSourceFilterOpen(false);
+                  resetModelTabFilters();
                   if (isProviderSelectable('opencode')) {
                     setInspectedProviderId(inspectManaged ? 'opencode' : null);
                     if (!inspectManaged && selectedProviderId !== 'opencode') {
@@ -2877,11 +2876,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   nextValue === 'opencode' ? new Set(['opencode']) : new Set()
                 );
                 setSelectedOpenCodeRouteTags(new Set());
-                setModelQuery('');
-                setRecommendedOnly(false);
-                setFreeOnly(false);
-                setNewOnly(false);
-                setOpenCodeSourceFilterOpen(false);
+                resetModelTabFilters();
                 if (isInspectingInactiveProvider && nextValue === selectedProviderId) {
                   setInspectedProviderId(null);
                   return;
