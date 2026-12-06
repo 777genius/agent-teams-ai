@@ -2901,7 +2901,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                     ? isProviderSelectable('opencode')
                     : isTeamProviderId(nextValue) && isProviderSelectable(nextValue))
             );
-          }
+          }}
         >
           <div className="grid min-h-[320px] grid-cols-[minmax(188px,204px)_minmax(0,1fr)] overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
             <TabsList
