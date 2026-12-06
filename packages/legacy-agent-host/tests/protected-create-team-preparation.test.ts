@@ -480,6 +480,9 @@ test('a Create READ of the same draft reuses its START capture instead of a new 
   assert.equal(f.counts().headerReads, reads, 'unchanged draft needs no new Header capture');
   assert.equal(second.draftDigest, first.draftDigest);
   assert.equal(second.probes[0]!.commandId, first.probes[0]!.commandId);
+  // The next model group advances through its own START of the same preparation.
+  await f.coordinator.prepare('start', f.input);
+  assert.equal(f.counts().headerReads, reads, 'a repeated START reuses the same capture');
   await f.settle();
 });
 

@@ -210,8 +210,10 @@ export async function prepareCreateTeamModels(
   assertOriginal(): void;
 }> {
   const assertSubmissionCurrent = submissionCurrent ?? (() => {});
-  // Only a plain preflight read (no submission) may reuse the capture its own START already prepared.
-  const reusableRead = action === 'read' && submissionCurrent === undefined;
+  // A preflight START or read (never a submission) may reuse the capture this Host already prepared
+  // for the same preparation: each model group advances through its own START, and every one of
+  // them would otherwise repeat the whole protected capture.
+  const reusablePreflight = submissionCurrent === undefined;
   const admittedAt = Date.now(),
     input = this.input(raw),
     owner = this.options.management.probes;
@@ -295,7 +297,7 @@ export async function prepareCreateTeamModels(
     }
   }
   const reusedCapture =
-    needsProtected && reusableRead
+    needsProtected && reusablePreflight
       ? this.captures?.peek(input.preparationId, input, templates)
       : undefined;
   const draftOriginal =
@@ -352,8 +354,7 @@ export async function prepareCreateTeamModels(
         this.options.prepareTemplates
       );
       captured = protectedCapture;
-      if (action === 'start' || reusableRead)
-        this.captures?.put(input.preparationId, input, templates, protectedCapture);
+      if (reusablePreflight) this.captures?.put(input.preparationId, input, templates, protectedCapture);
     }
     assertPreparation();
     if (legacy) {

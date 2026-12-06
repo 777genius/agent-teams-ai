@@ -1,7 +1,7 @@
 import { managementValuesEqual } from '../management/identity.js';
 
 /**
- * Observational Create reads may reuse the protected draft capture that the same Host incarnation
+ * Preflight Create calls (START and read) may reuse the protected draft capture that the same Host incarnation
  * already prepared for the same preparation. The entry is only a locator for that exact capture:
  * a hit still requires the identical parsed input and Runtime templates, and the caller re-runs the
  * capture's own `assertCurrent()` (source material, Header and original templates) before using it.
