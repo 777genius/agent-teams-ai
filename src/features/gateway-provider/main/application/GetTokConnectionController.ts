@@ -457,6 +457,7 @@ export class GetTokConnectionController {
     if (Date.parse(current.expiresAt) > this.now() + 30_000) return current;
     const generation = this.generation;
     const work = this.serialize(async () => {
+      let mayHaveDispatched = false;
       try {
         const latest = await this.deps.credentials.read(grantId);
         const state = await this.deps.store.read();
@@ -476,6 +477,7 @@ export class GetTokConnectionController {
             throw new Error('GetTok connection changed during refresh.');
           pending.refreshUnknown = true;
         });
+        mayHaveDispatched = true;
         const next = await this.deps.client.refresh(latest.refreshToken);
         this.assertToken(next, current.connection.installationId);
         if (
@@ -493,6 +495,10 @@ export class GetTokConnectionController {
         });
         return next;
       } catch {
+        // A queued secure-store read can fail before any one-use token was
+        // dispatched. Keep it retryable; never manufacture consumption.
+        if (!mayHaveDispatched)
+          throw new Error('GetTok refresh could not start. Retry the connection.');
         await this.deps.store.mutate((stored) => {
           if (stored.connections[grantId]) stored.connections[grantId].refreshUnknown = true;
         });
