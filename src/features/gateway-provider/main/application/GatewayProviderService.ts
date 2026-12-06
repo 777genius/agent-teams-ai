@@ -210,7 +210,9 @@ export class GatewayProviderService {
           credentialStatus,
           managed: source?.managed,
           managedModelRoute: getManagedModelRoute(source),
-          ...(source?.managed && !binding.draftOwner ? { managedSaved: true as const } : {}),
+          ...(source?.managed && !binding.draftOwner && !source.draftOnly
+            ? { managedSaved: true as const }
+            : {}),
         };
       })
     );
@@ -431,7 +433,9 @@ export class GatewayProviderService {
         credentialStatus: 'ready' as GatewayCredentialStatus,
         managed: source.managed,
         managedModelRoute: getManagedModelRoute(source),
-        ...(managed && saved ? { managedSaved: true as const } : {}),
+        ...(managed && saved && (!draftOwner || this.drafts)
+          ? { managedSaved: true as const }
+          : {}),
       };
     };
     return this.store.mutate(bind, assertCurrent);

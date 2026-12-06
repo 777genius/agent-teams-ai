@@ -57,6 +57,7 @@ export function useGetTokModelPicker(input: {
   contextRef.current = context;
   const inputRef = useRef(input);
   inputRef.current = input;
+  const appliedReconciliation = useRef<string | null>(null);
   const ownedRoute = binding?.managed?.kind === 'gettok' ? binding.managedModelRoute : undefined;
   useEffect(() => {
     // Restore the authored model from Main's accepted managed source on cold
@@ -70,9 +71,17 @@ export function useGetTokModelPicker(input: {
       input.onSelectionChange &&
       !input.selectionDisabledReason &&
       input.isRuntimeSelectable?.() !== false
-    )
-      input.onSelectionChange('opencode', ownedRoute);
+    ) {
+      const identity = JSON.stringify([context, ownedRoute, input.selectedModel]);
+      if (appliedReconciliation.current !== identity) {
+        appliedReconciliation.current = identity;
+        input.onSelectionChange('opencode', ownedRoute);
+      }
+    } else if (input.selectedModel === ownedRoute) {
+      appliedReconciliation.current = null;
+    }
   }, [
+    context,
     ownedRoute,
     bindingsReady,
     input.selectedModel,
