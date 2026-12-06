@@ -10,7 +10,11 @@ import {
   type Page,
 } from './support.mts';
 import type { GatewayMemberBindingDto } from '../../../src/features/gateway-provider/contracts/index.ts';
-import type { TeamCreateRequest } from '../../../src/shared/types/team.ts';
+import type { TeamProjectContextView } from '../../../src/features/team-project-context/contracts/index.ts';
+import type {
+  TeamAgentRuntimeSnapshot,
+  TeamCreateRequest,
+} from '../../../src/shared/types/team.ts';
 export const ordinaryProvider = 'native-e2e-ordinary';
 export const managedMember = 'metered';
 export const ordinaryMember = 'ordinary';
@@ -208,6 +212,7 @@ export async function prepareTeamThroughUi(
   await create.getByRole('button', { name: 'Create', exact: true }).click();
   await create.waitFor({ state: 'hidden', timeout: 60_000 });
   const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  const savedMember = saved?.members.find((item) => item.name === managedMember);
   const savedBindings = await bindings(page, team);
   const savedFunding = current.map((expected) => {
     const actual = savedBindings.find((binding) => binding.memberName === expected.memberName);
@@ -222,6 +227,8 @@ export async function prepareTeamThroughUi(
     bindings: savedFunding,
     leadModelMatchesSelection: saved?.model === lead.managed?.modelId,
     leadModelMatchesRoute: saved?.model === lead.managedModelRoute,
+    memberModelMatchesSelection: savedMember?.model === member.managed?.modelId,
+    memberProviderMatchesSelection: savedMember?.providerId === member.managed?.runtimeId,
   });
   assert.equal(savedBindings.length, current.length, 'Saving must preserve the selected funding');
   assert(
@@ -232,6 +239,12 @@ export async function prepareTeamThroughUi(
   assert(
     saved.model === lead.managed?.modelId || saved.model === lead.managedModelRoute,
     'The saved lead model must still belong to the selected native binding'
+  );
+  assert.equal(savedMember?.providerId, 'opencode');
+  assert.equal(
+    savedMember?.model,
+    member.managed!.modelId,
+    'Saving the funded teammate must preserve the explicitly selected native model'
   );
   assert.equal(
     saved.members.find((item) => item.name === ordinaryMember)?.model,
@@ -244,10 +257,11 @@ export async function launchOwnedTeam(
   desktop: DesktopFixture,
   team: string,
   mode: 'saved-draft' | 'existing-team'
-): Promise<void> {
+): Promise<string> {
   const page = desktop.page;
   assert(mode === 'saved-draft' || mode === 'existing-team');
-  const lead = (await bindings(page, team)).find((binding) => binding.memberName === 'team-lead');
+  const selectedBindings = await bindings(page, team);
+  const lead = selectedBindings.find((binding) => binding.memberName === 'team-lead');
   const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
   const receipt = mode === 'saved-draft' ? 'runtime-first-launch.json' : 'runtime-relaunch.json';
   await desktop.evidence(receipt, {
@@ -283,11 +297,6 @@ export async function launchOwnedTeam(
     leadModelMatchesRoute: prepared?.model === lead.managedModelRoute,
   });
   assert.equal(preparedLead?.gatewayUsageRef, lead.gatewayUsageRef);
-  assert.equal(
-    prepared?.model,
-    lead.managedModelRoute,
-    'Accepted native lead preparation must persist the current qualified route'
-  );
   await poll(
     'actual OpenCode team readiness',
     async () => {
@@ -306,10 +315,60 @@ export async function launchOwnedTeam(
     },
     240_000
   );
-  await desktop.evidence(
-    'actual-team-runtime.json',
-    await invoke(page, 'teams', 'getTeamAgentRuntime', team)
+  const context = await poll('owned project execution context', async () => {
+    const view = await invoke<TeamProjectContextView>(
+      page,
+      'teams',
+      'getProjectContextView',
+      team,
+      desktop.dirs.sandbox
+    );
+    assert.equal(view.mode, 'per_project', 'The actual default project history mode is required');
+    return view.state === 'ready' ? view : false;
+  });
+  assert.notEqual(context.executionTeamName, team);
+  const currentBindings = await bindings(page, team);
+  const sameLeadSource =
+    currentBindings.find((binding) => binding.memberName === 'team-lead')?.gatewayUsageRef ===
+    lead.gatewayUsageRef;
+  assert.deepEqual(
+    currentBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
+    selectedBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
+    'Preparing the project copy must preserve every logical participant funding source'
   );
+  // Saved models are authored intent. The public live snapshot observes the
+  // qualified route actually prepared for this execution and its session.
+  const runtime = await poll('qualified funded runtime observations', async () => {
+    const snapshot = await invoke<TeamAgentRuntimeSnapshot>(
+      page,
+      'teams',
+      'getTeamAgentRuntime',
+      context.executionTeamName
+    );
+    await desktop.evidence('actual-team-runtime.json', snapshot);
+    return snapshot.teamName === context.executionTeamName &&
+      snapshot.runId === launched.runId &&
+      currentBindings.every((binding) => {
+        const member = snapshot.members[binding.memberName];
+        return (
+          member?.providerId === 'opencode' &&
+          member.runtimeModel === binding.managedModelRoute &&
+          Boolean(member.runtimeSessionId)
+        );
+      })
+      ? snapshot
+      : false;
+  });
+  await desktop.evidence('runtime-project-context.json', {
+    mode,
+    state: context.state,
+    contextMode: context.mode,
+    distinctExecutionTeam: context.executionTeamName !== team,
+    sameRun: runtime.runId === launched.runId,
+    leadModelMatchesRoute: runtime.members['team-lead']?.runtimeModel === lead.managedModelRoute,
+    sameLeadSource,
+  });
+  return context.executionTeamName;
 }
 export async function detachPaidMemberThroughUi(
   desktop: DesktopFixture,

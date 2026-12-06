@@ -616,3 +616,118 @@ It requires the exact selected lead/member sources and the persisted qualified
 lead route, while preserving original launch inputs, readiness and financial
 assertions. The actual first-launch cause remains unresolved until the next
 published-pair execution supplies this evidence.
+
+## Per-project execution and native participant model follow-up
+
+The preceding temporary primary diagnostics used shared history. The actual
+Create form defaults to per-project history, where the existing context owner
+materializes a separate execution team. Gateway bindings and cumulative native
+Usage belong to the authored logical team. Exact-name gateway resolution
+therefore missed both funded participants when preparing that physical copy.
+The ordinary fixture default hid the teammate selection loss, while the lead's
+raw model reached the strict provider-qualified readiness boundary. This is a
+source-level explanation of the preceding failure; its private request bytes
+were not retained.
+
+A regression using real TeamDataService config-only creation,
+TeamProjectContextRegistry and TeamProjectContextDraftMaterializer reproduced
+three failures on unchanged production: the lead route was absent, the metered
+member retained an unqualified model, and the physical OpenCode session had no
+funding-source snapshot. Seven other cases passed. The app-shell gateway owner
+now resolves an execution alias only through the existing profile-owned context
+registry and rechecks its current materialized ownership. Resolved credentials,
+provider artifact route and source remain those of the logical participant;
+launch metadata keeps the physical team and actual session identity. No binding
+or key is copied into the execution team.
+
+A separate serializer regression reproduced two failures and 33 passing cases
+on unchanged production: an explicitly selected raw GetTok model was discarded
+by generic provider inference. The existing member serializer and its four
+Create/Launch/Add/Edit callers now preserve that model only for the current
+same-team, same-member GetTok receipt with the matching explicit OpenCode runtime
+and model. Ordinary, inherited, pending, failed and foreign selections retain
+their existing validation.
+
+The preceding harness's canonical-route assertion on the logical definition
+after launch acceptance was invalid in per-project mode. The corrected harness
+keeps the original real readiness check, resolves the verified ready execution
+team through getProjectContextView, and checks each funded participant's current
+qualified runtime model and materialized session through getTeamAgentRuntime.
+The snapshot must identify the exact physical team and accepted parent run.
+Saved member models preserve authored intent; an existing-team relaunch can also
+restore the authored lead model, so neither saved metadata field is used as a
+runtime route witness. Actual send, response, cancellation/refusal and session observations use
+that execution identity; funding, logical stop and retained native buckets keep
+the authored team's identity. Relaunch must return the same owned context.
+Saved teammate model/runtime observations also make the serialization loss
+explicit before launch.
+
+Per-project Usage requires a logical aggregate scope: selecting only the
+physical team hides its source-owned paid bucket, while selecting only the
+logical team hides runtime sessions. The existing analytics owner expands a
+logical filter with registry-proven execution aliases from retained history;
+the team's Usage action selects that logical scope. The original source/model/day
+bucket is included once, with physical runs preserved and All/GetTok/Other
+partitioning unchanged. Costs are not assigned to a latest project or divided
+without native evidence. Verification and actual published-pair execution are
+recorded below when complete.
+
+### Actual 724e / f0ad joined observation
+
+Native run [47635561437](https://github.com/get-tok/get-tok/actions/runs/47635561437)
+tested Desktop `f0ad704356cd01d8c1e7e1cda96f87e8e440ddfc` against
+GetTok `724e918879d1680cc6218ada69f05f24ec86ca2e`. All 23 preceding
+steps passed, including clean frozen Desktop install, full unchanged workspace
+TS7/build and the source/installed payment SDK recovery cases (four cases each,
+zero skips). Within the journey step, A18 passed in 1.52 s and both embedded-route
+cases passed before the parent journey.
+
+The parent journey failed in 364.54 s. The actual saved and accepted-launch
+receipts preserve the exact lead/member source and key identities. The logical
+lead model still matches its raw selection and does not match its qualified
+execution route. That invalid harness assertion failed before the readiness
+poll, so this attempt provides no new primary-readiness observation. No runtime
+progress, paid user turn, tool, cancellation, Usage, restart, exhaustion or final
+financial SQL witness was emitted. The owned Desktop process group exited.
+The corrected physical-context assertion above is justified by these actual
+receipts; the complete journey must still pass after publication.
+
+Artifact 15982008715 has 20 verified entries and ZIP SHA256
+`128ddd80fa8b09a39466c47bab2c644169fc89cb9fc5c1d5a0a06faf91dff461`.
+Its accepted-launch receipt SHA256 is
+`b9df5fac91086b4e81c8051cd0e5656be16809d99be9ff384eaeed97b30adefc`;
+its saved-binding receipt SHA256 is
+`132f9012c7035e5084f2d4efa504d9fc9ab6b2a0a31c907d01a6473644960bd7`.
+Source pins match this exact pair, runtime 0.0.161 and the unchanged native
+client archive. This failed attempt is not counted as a joined pass.
+
+### Focused verification of the per-project corrections
+
+The final complete nearest-file runs passed 16 gateway launch-owner cases,
+35 member serializer cases and 15 analytics-owner cases, all without skips.
+Each new defect first failed on unchanged production source. The gateway owner
+and analytics owner/test projections passed genuine strict native TS7 without
+diagnostics. The six serializer/caller roots passed their genuine strict
+projection; a later test-only cleanup replaced ten pre-existing any casts with
+the actual input type and also passed a separate strict test projection.
+No runtime fixture values or assertions changed in that type cleanup.
+
+Canonical formatting, existing fast ESLint and unchanged file-size guards
+passed for all three owner deltas. The serializer callers retain eight prior
+hook warnings; TeamDetailView retains three. The latter action change was
+format/lint/size checked and keeps the original line count; full workspace
+type qualification remains a CI gate. A Usage test type import was reordered
+after its successful test/type run; its production source stayed unchanged.
+Root and independent reviewers checked these owner changes and exact final
+source hashes. These checks use the retained local dependency tree and do not
+claim clean installation, actual CLI execution or a complete joined pass.
+
+Pre-publication review also rejected a proposed assertion that physical saved
+member metadata must contain runtime routes. That existing persistence owner
+preserves caller intent, and relaunch can restore the raw lead model as well.
+The final harness reads current runtimeModel and materialized session identity
+from the public runtime snapshot, requires the exact verified physical team
+and accepted parent run, and retains subsequent real wire/auth/cost checks.
+No persistence or readiness contract was changed to accommodate the harness.
+The complete next published-pair journey and mandatory final-head CI remain
+required; queued, skipped and failed results are not passes.

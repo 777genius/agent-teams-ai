@@ -2142,6 +2142,7 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
         if (isLaunchMode) {
           const nextMembers = buildMembersFromDrafts(effectiveMemberDrafts, {
             inheritedProviderId: selectedProviderId,
+            gatewayBindings,
           });
           const launchRequest: TeamLaunchRequest = {
             runtimeSelectionVersion,

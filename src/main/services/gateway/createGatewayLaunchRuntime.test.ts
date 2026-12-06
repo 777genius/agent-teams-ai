@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -6,17 +6,31 @@ import {
   createGatewayProviderFeature,
   toOpenCodeGatewayProviderId,
 } from '@features/gateway-provider/main';
-import { resolveOpenCodeGatewayLeadModel } from '@main/services/team/provisioning/TeamProvisioningMemberGatewayRuntime';
+import {
+  TeamProjectContextDraftMaterializer,
+  TeamProjectContextRegistry,
+  TeamProjectContextRuntimeResolver,
+} from '@features/team-project-context/main';
+import {
+  resolveOpenCodeGatewayLeadModel,
+  resolveOpenCodeGatewayMemberModels,
+} from '@main/services/team/provisioning/TeamProvisioningMemberGatewayRuntime';
+import { claimTeamForThisProfile } from '@main/services/team/provisioning/TeamProvisioningProfileOwnership';
+import { TeamDataService } from '@main/services/team/TeamDataService';
+import { TeamMetaStore } from '@main/services/team/TeamMetaStore';
+import * as pathDecoder from '@main/utils/pathDecoder';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createGatewayLaunchRuntime } from './createGatewayLaunchRuntime';
 import { GatewayRunMetadataStore } from './GatewayRunMetadataStore';
 
 import type { TeamLaunchRuntimeAdapter } from '@main/services/team/runtime';
+import type { TeamCreateRequest } from '@shared/types';
 import type { ApiKeyEntry, ApiKeySaveRequest } from '@shared/types/extensions/apikey';
 
 let directory: string | undefined;
 afterEach(async () => {
+  vi.restoreAllMocks();
   if (directory) await rm(directory, { recursive: true, force: true });
 });
 async function setup() {
@@ -112,6 +126,239 @@ async function setupLead(managed: boolean) {
   keys.readValueById.mockClear();
   return { feature, runtime, connector, binding, keys, values };
 }
+
+async function setupProjectLead() {
+  const fixture = await setupLead(true);
+  const root = directory!;
+  const teamsBasePath = path.join(root, 'teams');
+  const projectPath = path.join(root, 'project');
+  vi.spyOn(pathDecoder, 'getTeamsBasePath').mockReturnValue(teamsBasePath);
+  vi.spyOn(pathDecoder, 'getTasksBasePath').mockReturnValue(path.join(root, 'tasks'));
+  vi.spyOn(pathDecoder, 'getClaudeBasePath').mockReturnValue(root);
+  vi.spyOn(pathDecoder, 'getAppDataBasePath').mockReturnValue(path.join(root, 'app'));
+  await mkdir(projectPath);
+  const data = new TeamDataService();
+  const request: TeamCreateRequest = {
+    teamName: 'sandbox',
+    projectContextMode: 'per_project',
+    runtimeSelectionVersion: 1,
+    cwd: projectPath,
+    providerId: 'opencode',
+    model: 'gpt-5',
+    syncModelsWithLead: false,
+    members: [{ name: 'metered', providerId: 'opencode', model: 'gpt-5' }],
+  };
+  await data.createTeamConfig(request);
+  const memberBinding = await fixture.feature.bindManagedGetTokMember(
+    {
+      teamName: request.teamName,
+      memberName: 'metered',
+      profileId: fixture.binding.profileId,
+      apiKey: 'synthetic-metered-secret',
+    },
+    { ...fixture.binding.managed!, bindingId: 'synthetic-metered-binding', keyId: '2' }
+  );
+  const registry = TeamProjectContextRegistry.fromCurrentApp();
+  const materializer = new TeamProjectContextDraftMaterializer(
+    new TeamProjectContextRuntimeResolver(new TeamMetaStore(), registry),
+    {
+      getSavedRequest: (team) => data.getSavedRequest(team),
+      createTeamConfig: (draft, options) => data.createTeamConfig(draft, options),
+      assertOwnedAlias: async () => {
+        throw new Error('This fixture creates its first physical draft');
+      },
+      replaceMembers: async () => {
+        throw new Error('This fixture creates its first physical draft');
+      },
+      assertStoppedForRosterSync: async () => undefined,
+      updateDisplayMetadata: async () => undefined,
+      launchSettings: { save: async () => undefined },
+      projectReviewFlow: async () => undefined,
+    }
+  );
+  const context = await materializer.ensureProjectDraft({
+    logicalTeamName: request.teamName,
+    projectPath,
+  });
+  const saved = await data.getSavedRequest(context.executionTeamName);
+  expect(saved).toMatchObject({
+    teamName: context.executionTeamName,
+    projectContextMode: 'shared',
+    model: request.model,
+    members: request.members,
+  });
+  fixture.connector.configureGatewayProvider.mockImplementation(
+    async (input: { providerId: string; defaultModelId: string }) => ({
+      providerId: input.providerId,
+      modelRoute: `${input.providerId}/${input.defaultModelId}`,
+    })
+  );
+  fixture.keys.readValueById.mockClear();
+  return {
+    ...fixture,
+    memberBinding,
+    context,
+    saved: saved!,
+    registry,
+    teamsBasePath,
+    data,
+    materializer,
+  };
+}
+
+describe('owned per-project gateway launches', () => {
+  it.each(['team-lead', 'metered'] as const)(
+    'retains the exact logical %s funding after real physical draft materialization',
+    async (memberName) => {
+      const f = await setupProjectLead();
+      const binding = memberName === 'team-lead' ? f.binding : f.memberBinding;
+      const model =
+        memberName === 'team-lead'
+          ? await resolveOpenCodeGatewayLeadModel(f.saved, f.runtime.seams)
+          : (
+              await resolveOpenCodeGatewayMemberModels({
+                seams: f.runtime.seams,
+                teamName: f.saved.teamName,
+                leadProviderId: f.saved.providerId,
+                members: f.saved.members,
+              })
+            )[0]?.model;
+      expect(model).toBe(binding.managedModelRoute);
+      expect(f.connector.configureGatewayProvider).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerId: toOpenCodeGatewayProviderId(binding),
+          apiKey: memberName === 'team-lead' ? 'synthetic-lead-secret' : 'synthetic-metered-secret',
+          setAsDefault: false,
+        }),
+        { teamName: 'sandbox', memberName, gatewayUsageRef: binding.gatewayUsageRef }
+      );
+      expect(await f.feature.listGatewayBindings(f.saved.teamName)).toEqual([]);
+      expect(
+        (await f.feature.listGatewayBindings('sandbox')).map((item) => item.gatewayUsageRef)
+      ).toEqual([f.binding.gatewayUsageRef, f.memberBinding.gatewayUsageRef]);
+    }
+  );
+
+  it('reuses the same source-derived route after readiness and rejects its later replacement', async () => {
+    const f = await setupProjectLead();
+    await writeFile(
+      path.join(f.teamsBasePath, f.saved.teamName, 'config.json'),
+      JSON.stringify({ name: f.saved.teamName })
+    );
+    await f.registry.confirmReady('sandbox', f.saved.cwd, f.saved.teamName);
+    const request = { ...f.saved, model: f.binding.managedModelRoute };
+    expect(await resolveOpenCodeGatewayLeadModel(request, f.runtime.seams)).toBe(
+      f.binding.managedModelRoute
+    );
+    const replacement = await f.feature.bindManagedGetTokMember(
+      {
+        teamName: 'sandbox',
+        memberName: 'team-lead',
+        profileId: f.binding.profileId,
+        apiKey: 'synthetic-new-logical-key',
+      },
+      { ...f.binding.managed!, bindingId: 'synthetic-new-logical-binding', keyId: '3' }
+    );
+    f.connector.configureGatewayProvider.mockClear();
+    await expect(resolveOpenCodeGatewayLeadModel(request, f.runtime.seams)).rejects.toThrow(
+      'no longer owns'
+    );
+    expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+    expect(await resolveOpenCodeGatewayLeadModel(f.saved, f.runtime.seams)).toBe(
+      replacement.managedModelRoute
+    );
+  });
+
+  it.each(['missing-copy', 'foreign-copy', 'deleted-logical'] as const)(
+    'refuses %s authority before reading any credential or publishing an artifact',
+    async (state) => {
+      const f = await setupProjectLead();
+      if (state === 'missing-copy') {
+        await rm(path.join(f.teamsBasePath, f.saved.teamName), { recursive: true });
+      } else if (state === 'foreign-copy') {
+        await claimTeamForThisProfile({
+          teamsBasePath: f.teamsBasePath,
+          teamName: f.saved.teamName,
+          reason: 'create',
+          profileScope: 'different-synthetic-profile',
+        });
+      } else {
+        await f.registry.beginSoftDelete('sandbox');
+      }
+      await expect(resolveOpenCodeGatewayLeadModel(f.saved, f.runtime.seams)).rejects.toThrow();
+      expect(f.keys.readValueById).not.toHaveBeenCalled();
+      expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+    }
+  );
+
+  it('does not borrow a key from another logical team or from an alias-shaped name', async () => {
+    const f = await setupProjectLead();
+    await f.data.createTeamConfig({
+      ...f.saved,
+      teamName: 'unrelated-team',
+      projectContextMode: 'per_project',
+    });
+    const unrelated = await f.materializer.ensureProjectDraft({
+      logicalTeamName: 'unrelated-team',
+      projectPath: f.saved.cwd,
+    });
+    for (const teamName of [unrelated.executionTeamName, 'ptc-sandbox']) {
+      expect(
+        await resolveOpenCodeGatewayLeadModel({ ...f.saved, teamName }, f.runtime.seams)
+      ).toBeUndefined();
+    }
+    expect(f.keys.readValueById).not.toHaveBeenCalled();
+    expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+  });
+
+  it('does not reuse a context proof after the active team storage root changes', async () => {
+    const f = await setupProjectLead();
+    expect(await resolveOpenCodeGatewayLeadModel(f.saved, f.runtime.seams)).toBe(
+      f.binding.managedModelRoute
+    );
+    f.keys.readValueById.mockClear();
+    f.connector.configureGatewayProvider.mockClear();
+    const otherRoot = path.join(directory!, 'other-root');
+    vi.mocked(pathDecoder.getTeamsBasePath).mockReturnValue(path.join(otherRoot, 'teams'));
+    vi.mocked(pathDecoder.getTasksBasePath).mockReturnValue(path.join(otherRoot, 'tasks'));
+    vi.mocked(pathDecoder.getClaudeBasePath).mockReturnValue(otherRoot);
+    expect(await resolveOpenCodeGatewayLeadModel(f.saved, f.runtime.seams)).toBeUndefined();
+    expect(f.keys.readValueById).not.toHaveBeenCalled();
+    expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+  });
+
+  it('records the physical runtime session against the same logical funding source', async () => {
+    const f = await setupProjectLead();
+    await f.feature.markRuntimeArtifactActive(f.binding.gatewayUsageRef);
+    const launch = vi.fn(async () => ({
+      members: {
+        'team-lead': {
+          memberName: 'team-lead',
+          sessionId: 'synthetic-session',
+          runtimeAlive: true,
+        },
+      },
+    }));
+    const adapter = f.runtime.wrapOpenCodeAdapter({
+      launch,
+    } as unknown as TeamLaunchRuntimeAdapter);
+    await adapter.launch({
+      teamName: f.saved.teamName,
+      expectedMembers: [{ name: 'team-lead', model: f.binding.managedModelRoute }],
+    } as Parameters<TeamLaunchRuntimeAdapter['launch']>[0]);
+    expect(launch).toHaveBeenCalledOnce();
+    const runs = await f.runtime.reconcileRuns([]);
+    expect(runs).toEqual([
+      expect.objectContaining({
+        teamName: f.saved.teamName,
+        agentName: 'team-lead',
+        gatewayUsageRef: f.binding.gatewayUsageRef,
+        fundingSource: 'gettok',
+        sources: [expect.objectContaining({ nativeSessionId: 'synthetic-session' })],
+      }),
+    ]);
+  });
+});
 
 describe('ordinary and managed OpenCode lead resolution', () => {
   it('refuses a saved lead route after the binding changes to another source with the same model', async () => {

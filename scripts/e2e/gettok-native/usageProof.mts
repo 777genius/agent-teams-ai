@@ -44,6 +44,7 @@ export async function expectBucket(
     );
     const event = events[0];
     if (!event || Math.abs(event.cost.billableUsd - cost) > 1e-8) return false;
+    assert.equal(event.teamName, team, 'The paid bucket retains its logical funding owner');
     assert.equal(event.fundingSource, 'gettok');
     assert(
       Object.values(ledger.runs).some(
@@ -60,16 +61,17 @@ export async function expectBucket(
 export async function assertSourcePartitions(
   desktop: DesktopFixture,
   team: string,
+  executionTeam: string,
   nativeBucket: TokenUsageEventDto,
   ordinaryMember: string
 ): Promise<void> {
-  const ordinaryRun = await expectOrdinaryRun(desktop, team, ordinaryMember, 0);
+  const ordinaryRun = await expectOrdinaryRun(desktop, executionTeam, ordinaryMember, 0);
   const ledger = await readLedger(desktop);
   const nativeRunIds = new Set(
     Object.values(ledger.runs)
       .filter(
         (run) =>
-          run.teamName === team &&
+          run.teamName === executionTeam &&
           run.gatewayUsageRef === nativeBucket.gatewayUsageRef &&
           run.fundingSource === 'gettok'
       )
@@ -122,6 +124,9 @@ export async function assertSourcePartitions(
   assert(!snapshots.other.recentRuns.some((run) => nativeRunIds.has(run.appRunId)));
   await desktop.evidence('usage-source-partitions.json', snapshots);
   const page = desktop.page;
+  await page.evaluate(
+    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+  );
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('button', { name: 'Usage', exact: true }).click();
   const filters = page.getByRole('tablist', { name: 'Usage source', exact: true });

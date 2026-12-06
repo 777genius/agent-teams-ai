@@ -1,4 +1,5 @@
 import { toOpenCodeGatewayProviderId } from '@features/gateway-provider/main';
+import { TeamProjectContextRegistry } from '@features/team-project-context/main';
 import { createMemberGatewayRuntimeSeams } from '@main/services/team/provisioning/TeamProvisioningMemberGatewayRuntime';
 import { createLogger } from '@shared/utils/logger';
 
@@ -8,6 +9,27 @@ import type { GatewayProviderFeatureFacade } from '@features/gateway-provider/ma
 import type { OpenCodeLocalProviderConnector } from '@features/runtime-provider-management/main';
 import type { TokenUsageRunDto } from '@features/token-usage/contracts';
 import type { TeamLaunchRuntimeAdapter } from '@main/services/team/runtime';
+
+/** Funding belongs to the authored team; only its proven materialized copy may use it. */
+async function gatewayBindingTeamName(executionTeamName: string): Promise<string> {
+  // Read the active root on each operation, as the existing context launch owner does.
+  const registry = TeamProjectContextRegistry.fromCurrentApp();
+  const owner = await registry.resolveOwnedExecutionAlias(executionTeamName);
+  if (!owner) return executionTeamName;
+  const context = await registry.inspect(owner.logicalTeamName, owner.context.projectPath);
+  if (
+    !context ||
+    context.id !== owner.context.id ||
+    context.executionTeamName !== executionTeamName
+  )
+    throw new Error('Project runtime ownership changed. Retry the launch.');
+  if (context.state === 'reserved') {
+    // A reservation alone is not authority to read credentials. This existing
+    // proof also requires the materialized directory to belong to this profile.
+    await registry.assertReservedStopOwnership(owner.logicalTeamName, executionTeamName);
+  }
+  return owner.logicalTeamName;
+}
 
 /** Cross-feature integration belongs to the app shell, not either feature's policy. */
 export function createGatewayLaunchRuntime(deps: {
@@ -27,7 +49,8 @@ export function createGatewayLaunchRuntime(deps: {
 }) {
   const metadata = new GatewayRunMetadataStore(deps.runsPath);
   const seams = createMemberGatewayRuntimeSeams({
-    resolveMemberConnection: (...args) => deps.feature.resolveMemberConnection(...args),
+    resolveMemberConnection: async (teamName, ...args) =>
+      deps.feature.resolveMemberConnection(await gatewayBindingTeamName(teamName), ...args),
     configureOpenCodeLocalProvider: (input, target) =>
       deps.connector.configureGatewayProvider(input, target),
     retireOpenCodeLocalProvider: (target) => deps.connector.retireGatewayProvider(target),
@@ -88,13 +111,14 @@ export function createGatewayLaunchRuntime(deps: {
           if (property === 'launch')
             return async (input: Parameters<T['launch']>[0]) => {
               const snapshots: string[] = [];
+              const bindingTeamName = await gatewayBindingTeamName(input.teamName);
               const sources = await deps.feature.listGatewayUsageSources();
               let result: Awaited<ReturnType<TeamLaunchRuntimeAdapter['launch']>>;
               try {
                 for (const member of input.expectedMembers) {
                   const source = sources.find(
                     (source) =>
-                      source.teamName === input.teamName &&
+                      source.teamName === bindingTeamName &&
                       source.memberName === member.name &&
                       member.model?.startsWith(
                         `${toOpenCodeGatewayProviderId({ teamName: source.teamName, memberName: source.memberName, gatewayUsageRef: source.gatewayUsageRef })}/`

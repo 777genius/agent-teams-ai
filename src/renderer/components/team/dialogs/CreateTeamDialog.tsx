@@ -1806,6 +1806,7 @@ export const CreateTeamDialog = ({
         ? []
         : buildMembersFromDrafts(effectiveMemberDrafts, {
             inheritedProviderId: runtimeSelectionUnresolved ? undefined : selectedProviderId,
+            gatewayBindings,
           }),
       cwd: effectiveCwd,
       prompt: prompt.trim() || undefined,
@@ -1838,6 +1839,7 @@ export const CreateTeamDialog = ({
       teamColor,
       soloTeam,
       effectiveMemberDrafts,
+      gatewayBindings,
       effectiveCwd,
       prompt,
       selectedProviderId,

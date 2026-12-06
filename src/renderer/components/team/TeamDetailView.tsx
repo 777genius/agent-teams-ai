@@ -1299,16 +1299,16 @@ export const TeamDetailView = memo(function TeamDetailView({
     const state = useStore.getState();
     const existingUsageTab = state.getAllPaneTabs().find((tab) => tab.type === 'token-usage');
     if (existingUsageTab) {
-      state.setTokenUsageTeamFilter(existingUsageTab.id, teamName);
+      state.setTokenUsageTeamFilter(existingUsageTab.id, logicalTeamName ?? teamName);
       state.setActiveTab(existingUsageTab.id);
       return;
     }
     state.openTab({
       type: 'token-usage',
       label: 'Usage',
-      teamName,
+      teamName: logicalTeamName ?? teamName,
     });
-  }, [teamName]);
+  }, [logicalTeamName, teamName]);
   const visualizeButtonStyle = useMemo<CSSProperties>(
     () =>
       isLight

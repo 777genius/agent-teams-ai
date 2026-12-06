@@ -277,7 +277,10 @@ export const EditTeamDialog = ({
 
   const leadPromptChanged =
     currentLeadPrompt !== undefined && leadPrompt.trim() !== currentLeadPrompt.trim();
-  const builtMembers = useMemo(() => buildMembersFromDrafts(members), [members]);
+  const builtMembers = useMemo(
+    () => buildMembersFromDrafts(members, { gatewayBindings }),
+    [members, gatewayBindings]
+  );
   const invalidMemberNamesError = useMemo(
     () =>
       getInvalidMemberNamesError(members, {

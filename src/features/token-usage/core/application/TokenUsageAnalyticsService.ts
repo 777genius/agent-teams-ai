@@ -5,6 +5,7 @@ import {
   validateTokenUsageSourceFilter,
 } from '../../contracts';
 import { budgetPeriod, buildBudgetStatus, buildTokenUsageSnapshot } from '../domain';
+import { buildTeamFilter } from '../domain/snapshotTeamFilter';
 
 import { SerialQueue } from './SerialQueue';
 
@@ -48,6 +49,7 @@ export interface TokenUsageAnalyticsServiceDeps {
   publisher?: TokenUsageRealtimePublisherPort;
   taskAttributionSource?: TokenUsageTaskAttributionSourcePort;
   gatewayUsage?: TokenUsageGatewayUsagePort;
+  /** Proven project ownership also expands logical analytics scopes without rewriting history. */
   budgetTeamNameAliases?: (
     names: readonly string[]
   ) => Promise<TokenUsageBudgetTeamAliasResolution>;
@@ -83,7 +85,15 @@ export class TokenUsageAnalyticsService implements TokenUsageAnalyticsServicePor
     return this.queue.run(async () => {
       const ledger = await this.deps.ledger.readSnapshot();
       const health = await this.gatewayHealth(ledger.sourceStates);
-      return this.analytics(ledger, await this.listTaskAttributions(), request, health);
+      const scope = await this.snapshotScope(ledger, request);
+      const snapshot = this.analytics(
+        ledger,
+        await this.listTaskAttributions(),
+        scope.request,
+        health
+      );
+      snapshot.degraded ||= scope.degraded;
+      return snapshot;
     });
   }
 
@@ -331,6 +341,42 @@ export class TokenUsageAnalyticsService implements TokenUsageAnalyticsServicePor
       this.deps.logger?.warn('Failed to evaluate budget notifications', error);
     }
     return status;
+  }
+  private async snapshotScope(
+    ledger: Ledger,
+    request: TokenUsageSnapshotRequest | undefined
+  ): Promise<{ request: TokenUsageSnapshotRequest | undefined; degraded: boolean }> {
+    const selected = buildTeamFilter(request);
+    const resolveAliases = this.deps.budgetTeamNameAliases;
+    if (!selected || !resolveAliases) return { request, degraded: false };
+    const selectedNames = [...selected].map(rawTeamName).filter((name) => name !== undefined);
+    if (selectedNames.length === 0) return { request, degraded: false };
+    const names = [
+      ...new Set(
+        [
+          ...selectedNames,
+          ...ledger.runs.map((run) => run.teamName),
+          ...ledger.events.map((event) => event.teamName),
+        ].filter((name) => name !== undefined)
+      ),
+    ];
+    try {
+      const resolution = await resolveAliases(names);
+      const expanded = new Set(selected);
+      for (const [physical, logical] of resolution.aliases) {
+        if (selected.has(teamIdForName(logical))) expanded.add(teamIdForName(physical));
+      }
+      // One daily gateway bucket can span several copies. Expand the read
+      // scope only; keep physical sessions and the immutable logical source.
+      return {
+        request: { ...request, teamIds: [...expanded] },
+        // An unproven copy may belong to this scope; never claim completeness.
+        degraded: resolution.unresolvedNames.length > 0,
+      };
+    } catch (error) {
+      this.deps.logger?.warn('Failed to resolve token usage project ownership', error);
+      return { request, degraded: true };
+    }
   }
   private analytics(
     ledger: Ledger,
