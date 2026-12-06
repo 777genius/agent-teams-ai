@@ -87,6 +87,7 @@ import {
 } from 'lucide-react';
 
 import { CodexModelCatalogFallbackNotice } from './CodexModelCatalogFallbackNotice';
+import { GetTokOrdinaryProviderActivation } from './GetTokOrdinaryProviderActivation';
 import { CreateTeamPageActivityContext } from './createTeamPageActivityContext';
 import { OpenCodeAuthRequiredModelsNotice } from './OpenCodeAuthRequiredModelsNotice';
 import { useOpenCodeDefaultMaterialization } from './openCodeDefaultMaterialization';
@@ -169,6 +170,7 @@ export {
   getTeamModelLabel,
   getTeamProviderLabel,
 } from './teamModelSummary';
+import { CURATED_OPENCODE_PROVIDER_TABS } from './teamModelSelectorStatic';
 
 import type { TeamModelSelectorProps } from './TeamModelSelector.types';
 import type { CliProviderStatus, TeamProviderId } from '@shared/types';
@@ -259,15 +261,6 @@ const PROVIDERS: ProviderDef[] = [
   { id: 'codex', label: 'Codex', comingSoon: false },
   { id: 'opencode', label: 'OpenCode', comingSoon: false },
 ];
-const CURATED_OPENCODE_PROVIDER_TABS = [
-  { sourceId: 'cursor-acp', label: 'Cursor' },
-  { sourceId: 'github-copilot', label: 'GitHub Copilot' },
-  { sourceId: 'xai', label: 'SuperGrok' },
-  { sourceId: 'kiro', label: 'Kiro' },
-  { sourceId: 'kimi-for-coding', label: 'Kimi' },
-  { sourceId: 'zai-coding-plan', label: 'Z.AI' },
-  { sourceId: 'minimax-coding-plan', label: 'MiniMax' },
-] as const;
 const OPEN_CODE_ROUTE_FILTER_TAG_ORDER: readonly OpenCodeRouteFilterTag[] = [
   'local',
   'configured',
@@ -3168,6 +3161,13 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       {activeProviderNotice}
                     </div>
                   ) : null}
+                  <GetTokOrdinaryProviderActivation
+                    provider={getTok.managed && isInspectingInactiveProvider ? effectiveProviderId : null}
+                    disabled={!activeProviderSelectable || getTok.busy || !getTok.bindingsReady || Boolean(selectionDisabledReason)}
+                    onActivate={() =>
+                      void getTok.navigate(effectiveProviderId, () => onProviderChange(effectiveProviderId))
+                    }
+                  />
                   {activeProviderStatusPanel ? (
                     <ProviderStatusPanel
                       panel={activeProviderStatusPanel}
