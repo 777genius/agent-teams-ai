@@ -24,6 +24,7 @@ export {
   nativeLocalReadinessPurpose,
 } from './commandRecords.js';
 export type { ModelProbeInput, NativeModelProbePurpose } from './commandRecords.js';
+import { PURPOSE_PROBE_MAX_MS } from './readinessEpoch.js';
 import { managementDigest, managementValuesEqual } from './identity.js';
 import {
   AcceptedOpenCodeV2FileKey,
@@ -432,7 +433,7 @@ export class ModelProbeOwner {
       if (
         !Number.isSafeInteger(native.timeoutMs) ||
         native.timeoutMs < 1 ||
-        native.timeoutMs > (purpose ? 90000 : 180000)
+        native.timeoutMs > PURPOSE_PROBE_MAX_MS
       )
         throw new ManagementCommandError('invalid');
       const saved: StoredModelProbe = {
