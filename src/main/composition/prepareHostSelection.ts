@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -276,10 +276,8 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
   mkdirSync(join(root, 'tmp'), { recursive: true, mode: 0o700 });
   const home = realpathSync(input.homeDir ?? homedir());
   const configuredCodexHome = process.env.CODEX_HOME || join(home, '.codex');
-  const codexHome =
-    input.codexPath && existsSync(configuredCodexHome)
-      ? realpathSync(configuredCodexHome)
-      : configuredCodexHome;
+  if (input.codexPath) mkdirSync(configuredCodexHome, { recursive: true, mode: 0o700 });
+  const codexHome = input.codexPath ? realpathSync(configuredCodexHome) : configuredCodexHome;
   const node = pin(input.nodePath);
   const version = execFileSync(node.path, ['--version'], { env: {}, encoding: 'utf8' }).trim();
   const facts: HostProfileFacts = {

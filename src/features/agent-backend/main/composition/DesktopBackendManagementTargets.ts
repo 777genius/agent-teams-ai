@@ -128,12 +128,12 @@ export class DesktopBackendManagementTargets {
     await this.context.initialize();
     assertBackendRequestGuard(guard);
     const descriptor = this.context.descriptor;
-    const matches = descriptor?.management?.filter(
-      (entry) =>
-        entry.contextId === contextId &&
-        entry.projectPath === path &&
-        entry.runtimeId === 'opencode'
+    const rows = descriptor?.management?.filter(
+      (entry) => entry.contextId === contextId && entry.runtimeId === 'opencode'
     );
+    // Match discovery's global-only fallback, without relaxing exact project routing.
+    const selectedPath = rows?.some((entry) => entry.projectPath !== null) ? path : null;
+    const matches = rows?.filter((entry) => entry.projectPath === selectedPath);
     if (!descriptor || matches?.length !== 1) throw new BackendRoutingError('hold');
     const selected = matches[0]!;
     const owner = this.context.clients.get(ownerKey(selected.owner));

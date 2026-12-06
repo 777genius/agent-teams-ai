@@ -32,6 +32,7 @@ import { readinessOriginDigest } from '../../../src/features/agent-backend/main/
 import { CapturedTeamRegistry } from '../../../src/features/agent-backend/main/infrastructure/CapturedTeamRegistry';
 import { loadRetainedDesktopBackendDescriptor } from '../../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
 import { captureHostProfile } from '../../../src/features/agent-backend/main/infrastructure/selectedHostProfile';
+import { createCapturedRuntimeProviderManagementClient } from '../../../src/features/runtime-provider-management/main';
 import { JsonLocalProviderPrivateNetworkApprovalStore } from '../../../src/features/runtime-provider-management/main/readiness';
 import { setAppDataBasePath } from '../../../src/main/utils/pathDecoder';
 import { clearShellEnvCache } from '../../../src/main/utils/shellEnv';
@@ -48,6 +49,7 @@ import type {
   SelectedHostProfile,
 } from '../../../src/features/agent-backend/main';
 import type { LocalModelReadinessContext } from '../../../src/features/agent-backend/main/infrastructure/CapturedLocalModelReadiness';
+import type { CapturedRuntimeProviderManagementDependencies } from '../../../src/features/runtime-provider-management/main';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 
 const roots: string[] = [];
@@ -447,6 +449,77 @@ it('captures global and exact project provider scopes without Team handles or de
     loadDesktopBackendDescriptor(await selected({ ...descriptor, management: [binding, binding] }))
   ).rejects.toMatchObject({ code: 'hold' });
 });
+
+it.each([false, true])(
+  'identifies OAuth through the same provider route as discovery (project rows: %s)',
+  async (projectScoped) => {
+    const setup = { ...(await capturedDescriptorFiles()), bindingDirectory: await root() };
+    const projectPath = await root();
+    const otherPath = await root();
+    const binding = {
+      runtimeId: 'opencode' as const,
+      owner: { ownerId: 'B', revision: 'v1' },
+      contextId: 'auth-context',
+      projectPath: null,
+      profileId: 'TEST-management-B',
+      configRevision: 'TEST-config-B',
+    };
+    const desktop = feature({
+      descriptor: await selected({
+        ...setup.descriptor,
+        handles: [],
+        management: [
+          binding,
+          ...(projectScoped ? [{ ...binding, projectPath }] : []),
+          { ...binding, contextId: 'other-context', projectPath: otherPath },
+        ],
+      }),
+      bindingDirectory: setup.bindingDirectory,
+    });
+    let current = true;
+    const ports: {
+      scope: CapturedRuntimeProviderManagementDependencies['captureOAuthScope'];
+    } = { scope: undefined };
+    desktop.createProviderManagementClient({
+      createClient: (deps) => {
+        ports.scope = deps.captureOAuthScope;
+        return createCapturedRuntimeProviderManagementClient(deps);
+      },
+      createIntents: () => {
+        throw new Error('Unexpected OAuth intent store');
+      },
+      captureContext: (isCurrent) => ({
+        contextId: 'auth-context',
+        guard: { isCurrent: () => current && (isCurrent?.() ?? true) },
+      }),
+    });
+    const scope = ports.scope;
+    if (!scope) throw new Error('Missing captured OAuth scope');
+    const route = await scope(projectPath).identify();
+    const global = await scope(null).identify();
+    const actual = await route.capture();
+    const discovery = await desktop.captureProviderManagement('auth-context', projectPath);
+    expect(actual.targetId).toBe(discovery.targetId);
+    const globalTarget = await global.capture();
+    if (projectScoped) {
+      expect(actual.targetId).not.toBe(globalTarget.targetId);
+      await expect(scope(otherPath).identify()).rejects.toMatchObject({ code: 'hold' });
+    } else {
+      expect(actual.targetId).toBe(globalTarget.targetId);
+      expect((await (await scope(otherPath).identify()).capture()).targetId).toBe(globalTarget.targetId);
+    }
+    current = false;
+    expect(() => route.assertCurrent()).toThrow();
+    current = true;
+    await expect(route.capture()).rejects.toMatchObject({ code: 'hold' });
+    await expect(access(join(setup.descriptor.owners[0].storageRoot, 'started'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(access(join(setup.descriptor.owners[1].storageRoot, 'management-effects'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  }
+);
 
 it('routes paired facade sends through the original captured owner with both immutable bindings', async () => {
   const setup = await fixture();

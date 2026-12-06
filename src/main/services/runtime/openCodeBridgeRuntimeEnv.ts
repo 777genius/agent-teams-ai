@@ -83,6 +83,14 @@ export async function ensureOpenCodeBridgeRuntimeBinaryEnv({
   onOverrideRejected,
   onWarning,
 }: EnsureOpenCodeBridgeRuntimeBinaryEnvOptions): Promise<void> {
+  // OpenCode's in-process dependency audit can block its HTTP readiness. Match
+  // the Host policy per child: default off, preserving any explicit casing so
+  // Windows never receives a second spelling beside the user's audit choice.
+  for (const env of [targetEnv, bridgeEnv]) {
+    if (!Object.keys(env).some((key) => key.toUpperCase() === 'NPM_CONFIG_AUDIT')) {
+      env.npm_config_audit = 'false';
+    }
+  }
   targetEnv[OPENCODE_V2_SUPPORT_ROOT_ENV] = getOpenCodeV2SupportRoot();
   bridgeEnv[OPENCODE_V2_SUPPORT_ROOT_ENV] = targetEnv[OPENCODE_V2_SUPPORT_ROOT_ENV];
   const applyBinary = async (env: NodeJS.ProcessEnv, binaryPath: string | null): Promise<void> => {
