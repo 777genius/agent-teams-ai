@@ -1,4 +1,9 @@
-import { rawTeamName, teamIdForName, validateTeamIds } from '../../contracts';
+import {
+  rawTeamName,
+  teamIdForName,
+  validateTeamIds,
+  validateTokenUsageSourceFilter,
+} from '../../contracts';
 import { budgetPeriod, buildBudgetStatus, buildTokenUsageSnapshot } from '../domain';
 
 import { SerialQueue } from './SerialQueue';
@@ -73,6 +78,7 @@ export class TokenUsageAnalyticsService implements TokenUsageAnalyticsServicePor
   }
 
   getSnapshot(request?: TokenUsageSnapshotRequest): Promise<TokenUsageAnalyticsSnapshotDto> {
+    validateTokenUsageSourceFilter(request?.sourceFilter);
     validateTeamIds(request?.teamIds);
     return this.queue.run(async () => {
       const ledger = await this.deps.ledger.readSnapshot();
@@ -84,6 +90,7 @@ export class TokenUsageAnalyticsService implements TokenUsageAnalyticsServicePor
   async refreshSnapshot(
     request?: TokenUsageSnapshotRequest
   ): Promise<TokenUsageAnalyticsSnapshotDto> {
+    validateTokenUsageSourceFilter(request?.sourceFilter);
     validateTeamIds(request?.teamIds);
     if (!this.refreshInFlight) {
       this.refreshInFlight = this.queue.run(() => this.refresh());

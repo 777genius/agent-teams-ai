@@ -6,6 +6,7 @@
 
 import { useEffect, useId, useMemo, useState } from 'react';
 
+import { GetTokSubscriptionIndicator } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { useAttentionInbox } from '@features/user-attention/renderer';
 import { isElectronMode } from '@renderer/api';
@@ -145,6 +146,7 @@ export const TabBarActions = (): React.JSX.Element => {
       )}
 
       {/* Notifications bell icon */}
+      <GetTokSubscriptionIndicator />
       <Tooltip>
         <TooltipTrigger asChild>
           <button

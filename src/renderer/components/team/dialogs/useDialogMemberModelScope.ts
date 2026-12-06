@@ -14,7 +14,10 @@ export function useDialogMemberModelScope(
   }
 ) {
   const gatewayBindings = useGatewayMemberBindings(input.enabled ? input.teamName : undefined, {
-    memberNames: input.members.filter((member) => !member.removedAt).map((member) => member.name),
+    memberNames: [
+      'team-lead',
+      ...input.members.filter((member) => !member.removedAt).map((member) => member.name),
+    ],
     mode: 'roster',
     retainedOwnerKey: input.retainedGatewayOwnerKey,
   });

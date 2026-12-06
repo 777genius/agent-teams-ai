@@ -366,3 +366,34 @@ describe('JsonTokenUsageLedgerRepository', () => {
     }
   });
 });
+
+describe('retained funding classification', () => {
+  it('survives aggregate replacement, ordinary reconciliation and repository restart', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'token-source-test-'));
+    try {
+      const file = path.join(directory, 'ledger.json');
+      const ledger = new JsonTokenUsageLedgerRepository(file);
+      await ledger.upsertRuns([run({ fundingSource: 'gettok' })]);
+      await ledger.upsertEvents([
+        event({ fundingSource: 'gettok', cost: { estimatedUsd: 3, source: 'gateway' } }),
+      ]);
+      await ledger.upsertRuns([run({})]);
+      await ledger.upsertEvents([event({ cost: { estimatedUsd: 5, source: 'gateway' } })]);
+      const retained = await new JsonTokenUsageLedgerRepository(file).readSnapshot();
+      expect(retained.runs[0].fundingSource).toBe('gettok');
+      expect(retained.events[0].fundingSource).toBe('gettok');
+      expect(retained.events[0].cost.estimatedUsd).toBe(5);
+      expect(retained.events).toHaveLength(1);
+      const before = await readFile(file, 'utf8');
+      await expect(ledger.upsertEvents([event({ fundingSource: 'other' })])).rejects.toThrow(
+        /cannot change/i
+      );
+      await expect(ledger.upsertRuns([run({ fundingSource: 'other' })])).rejects.toThrow(
+        /cannot change/i
+      );
+      expect(await readFile(file, 'utf8')).toBe(before);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});

@@ -19,7 +19,7 @@ function requireString(value: unknown, label: string): string {
 export function registerGatewayProviderIpc(
   ipcMain: IpcMain,
   feature: GatewayProviderFeatureFacade
-): void {
+) {
   const owners = new WeakMap<WebContents, { id: string; pending: Set<Promise<unknown>> }>();
   const ownerFor = (sender: WebContents) => {
     const existing = owners.get(sender);
@@ -122,4 +122,14 @@ export function registerGatewayProviderIpc(
         : {}),
     });
   });
+  return async <T>(sender: WebContents, action: (draftOwner: string) => Promise<T>): Promise<T> => {
+    const owner = ownerFor(sender);
+    const operation = action(owner.id);
+    owner.pending.add(operation);
+    try {
+      return await operation;
+    } finally {
+      owner.pending.delete(operation);
+    }
+  };
 }

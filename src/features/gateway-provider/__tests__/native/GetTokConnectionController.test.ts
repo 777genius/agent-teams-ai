@@ -1,0 +1,287 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { deferred, fixture, status } from './fixtures';
+
+import type { NativeStatus, NativeTokenResult } from '@get-tok/native-client';
+
+const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
+afterEach(async () => {
+  for (const f of fixtures.splice(0)) await f.close();
+});
+async function setup() {
+  const f = await fixture();
+  fixtures.push(f);
+  return f;
+}
+
+describe('GetTok native connection custody', () => {
+  it.each([undefined, 'https://another-service.example'])(
+    'refuses saved credentials without the same confirmed origin (%s)',
+    async (resource) => {
+      const f = await setup();
+      f.secrets.set('grant-1', f.token());
+      await f.store.mutate((local) => {
+        local.resource = resource;
+        local.currentGrantId = 'grant-1';
+        local.connections['grant-1'] = { accountId: '1', revision: 1 };
+      });
+      await expect(f.controller.start()).rejects.toThrow('service origin');
+      expect(f.credentials.read).not.toHaveBeenCalled();
+      expect(f.client.status).not.toHaveBeenCalled();
+      expect(f.client.refresh).not.toHaveBeenCalled();
+      expect(f.secrets.get('grant-1')).toEqual(f.token());
+    }
+  );
+
+  it('owns one browser attempt and publishes only sanitized account/status data', async () => {
+    const f = await setup();
+    await f.controller.start();
+    await Promise.all([f.controller.signIn(), f.controller.signIn()]);
+    expect(f.client.begin).toHaveBeenCalledTimes(1);
+    const begin = vi.mocked(f.client.begin).mock.calls[0] as unknown as [
+      { state: string; codeChallenge: string },
+    ];
+    expect(begin[0].state.length).toBeGreaterThan(32);
+    expect(begin[0].codeChallenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    f.callbacks[0].resolve('synthetic-code');
+    await vi.waitFor(() => expect(f.controller.snapshot().phase).toBe('connected'));
+    expect((await f.store.read()).currentGrantId).toBe('grant-1');
+    expect(JSON.stringify(f.publish.mock.calls)).not.toContain('fixture-access');
+    expect(JSON.stringify(f.publish.mock.calls)).not.toContain('fixture-refresh');
+    expect(f.controller.snapshot().models).toEqual([]);
+  });
+
+  it('does not let periodic refresh dismiss an active browser authorization', async () => {
+    const f = await setup();
+    await f.controller.start();
+    await f.controller.signIn();
+    await f.controller.refresh();
+    expect(f.controller.snapshot().phase).toBe('authorizing');
+    f.controller.cancelSignIn();
+    f.callbacks[0].reject(new Error('cancelled fixture'));
+  });
+
+  it('retains uncertainty across restart and never retries a consumed refresh token', async () => {
+    const f = await setup();
+    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+    f.client.refresh.mockRejectedValueOnce(new Error('synthetic transport loss'));
+    await f.connect(expired);
+    expect(f.controller.snapshot().phase).toBe('reauth_required');
+    expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBe(true);
+    await Promise.all([f.controller.refresh(), f.controller.refresh()]);
+    await expect(f.controller.token('grant-1')).rejects.toThrow('sign-in');
+    expect(f.client.refresh).toHaveBeenCalledTimes(1);
+    expect(f.secrets.get('grant-1')?.refreshToken).toBe(expired.refreshToken);
+  });
+
+  it('persists refresh uncertainty before dispatch so a restart cannot replay an unresolved rotation', async () => {
+    const f = await setup();
+    await f.connect();
+    f.secrets.set('grant-1', { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' });
+    const response = deferred<NativeTokenResult>();
+    f.client.refresh.mockReturnValueOnce(response.promise);
+    const interrupted = f.controller.token('grant-1');
+    void interrupted.catch(() => undefined);
+    await vi.waitFor(() => expect(f.client.refresh).toHaveBeenCalledTimes(1));
+    expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBe(true);
+    f.controller.stop();
+    const restarted = f.createController();
+    try {
+      await restarted.start();
+      expect(restarted.snapshot().phase).toBe('reauth_required');
+      await expect(restarted.token('grant-1')).rejects.toThrow('sign-in');
+      expect(f.client.refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      restarted.stop();
+      response.reject(new Error('simulated process loss before rotated custody'));
+      await expect(interrupted).rejects.toThrow('sign-in');
+    }
+  });
+
+  it('shares an in-process refresh and clears its durable uncertainty only after saving rotated custody', async () => {
+    const f = await setup();
+    await f.connect();
+    f.secrets.set('grant-1', { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' });
+    const response = deferred<NativeTokenResult>();
+    f.client.refresh.mockReturnValueOnce(response.promise);
+    const first = f.controller.token('grant-1');
+    await vi.waitFor(() => expect(f.client.refresh).toHaveBeenCalledTimes(1));
+    const second = f.controller.token('grant-1');
+    const rotated = { ...f.token(), refreshToken: 'fixture-rotated-refresh' };
+    response.resolve(rotated);
+    expect(await first).toEqual(rotated);
+    expect(await second).toEqual(rotated);
+    expect(f.client.refresh).toHaveBeenCalledTimes(1);
+    expect(f.secrets.get('grant-1')).toEqual(rotated);
+    expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+  });
+
+  it('persists disconnect before remote work and retries a lost revoke acknowledgement', async () => {
+    const f = await setup();
+    await f.connect();
+    f.client.revoke.mockRejectedValueOnce(new Error('ack lost'));
+    await f.controller.disconnect();
+    expect(f.controller.snapshot().phase).toBe('revocation_pending');
+    expect((await f.store.read()).currentGrantId).toBeUndefined();
+    expect((await f.store.read()).connections['grant-1'].revocationPending).toBe(true);
+    await expect(f.controller.current()).rejects.toThrow('Sign in');
+    await f.controller.refresh();
+    expect(f.client.revoke).toHaveBeenCalledTimes(2);
+    expect(f.client.revoke.mock.calls[0]).toEqual(f.client.revoke.mock.calls[1]);
+    expect(f.controller.snapshot().phase).toBe('disconnected');
+    expect(f.secrets.size).toBe(0);
+  });
+
+  it.each(['grant-1', 'grant-replacement'])(
+    'recovers missing secure custody through same-account approval (%s) before finishing disconnect',
+    async (returnedGrant) => {
+      const f = await setup();
+      await f.store.mutate((local) => {
+        local.connections['grant-1'] = { accountId: '1', revision: 1, revocationPending: true };
+      });
+      await f.controller.start();
+      expect(f.controller.snapshot().phase).toBe('revocation_pending');
+      f.client.exchange.mockResolvedValue(f.token('1', returnedGrant));
+      await f.controller.signIn();
+      f.callbacks[0].resolve('synthetic-recovery-code');
+      await vi.waitFor(() => expect(f.controller.snapshot().phase).toBe('disconnected'));
+      const local = await f.store.read();
+      expect(local.connections['grant-1']).toMatchObject({
+        revoked: true,
+        revocationPending: false,
+      });
+      expect(local.currentGrantId).toBeUndefined();
+      expect(f.client.revoke).toHaveBeenCalledWith(`fixture-access-${returnedGrant}`);
+      expect(f.secrets.size).toBe(0);
+    }
+  );
+
+  it('does not treat cross-account recovery approval as evidence for a pending grant', async () => {
+    const f = await setup();
+    await f.store.mutate((local) => {
+      local.connections['grant-1'] = { accountId: '1', revision: 1, revocationPending: true };
+    });
+    await f.controller.start();
+    f.client.exchange.mockResolvedValue(f.token('2', 'wrong-account-grant'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-code');
+    await vi.waitFor(() =>
+      expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-wrong-account-grant')
+    );
+    await vi.waitFor(() => expect(f.controller.snapshot().phase).toBe('revocation_pending'));
+    expect((await f.store.read()).connections['grant-1']).toMatchObject({
+      revocationPending: true,
+    });
+    expect((await f.store.read()).currentGrantId).toBeUndefined();
+  });
+
+  it('a cancelled late exchange cannot replace the selected account and is revoked', async () => {
+    const f = await setup();
+    await f.connect();
+    const pending = deferred<NativeTokenResult>();
+    f.client.exchange.mockImplementationOnce(() => pending.promise);
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-code');
+    await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+    f.controller.cancelSignIn();
+    pending.resolve(f.token('2', 'grant-2'));
+    await vi.waitFor(() => expect(f.client.revoke).toHaveBeenCalledTimes(1));
+    expect((await f.store.read()).currentGrantId).toBe('grant-1');
+    expect(f.controller.snapshot().accountId).toBe('1');
+    expect(f.controller.snapshot().phase).toBe('connected');
+    await vi.waitFor(() => expect(f.secrets.has('grant-2')).toBe(false));
+  });
+
+  it('coalesces refreshes while issuing a fresh status read after an account switch', async () => {
+    const f = await setup();
+    await f.connect();
+    const oldStatus = deferred<NativeStatus>();
+    f.client.status
+      .mockImplementationOnce(() => oldStatus.promise)
+      .mockResolvedValue(status('2', 'grant-2'));
+    const refresh = f.controller.refresh();
+    await vi.waitFor(() => expect(f.client.status).toHaveBeenCalledTimes(2));
+    f.client.exchange.mockResolvedValue(f.token('2', 'grant-2'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-code');
+    await vi.waitFor(async () => expect((await f.store.read()).currentGrantId).toBe('grant-2'));
+    oldStatus.resolve(status());
+    await refresh;
+    await vi.waitFor(() =>
+      expect(f.controller.snapshot().status?.subscription?.planName).toBe('Synthetic plan')
+    );
+    expect(f.controller.snapshot().accountId).toBe('2');
+    expect(f.controller.snapshot().stale).toBe(false);
+  });
+
+  it('withdraws the former account grant on switch and retains a lost-ACK cleanup obligation', async () => {
+    const f = await setup();
+    await f.connect();
+    f.client.revoke.mockRejectedValue(new Error('synthetic lost revoke acknowledgement'));
+    f.client.exchange.mockResolvedValue(f.token('2', 'grant-2'));
+    f.client.status.mockResolvedValue(status('2', 'grant-2'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-switch-code');
+    await vi.waitFor(() => expect(f.controller.snapshot().accountId).toBe('2'));
+    await vi.waitFor(() => expect(f.controller.snapshot().refreshing).toBe(false));
+    const pending = await f.store.read();
+    expect(pending.currentGrantId).toBe('grant-2');
+    expect(pending.connections['grant-1'].revocationPending).toBe(true);
+    expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-1');
+    expect(f.controller.snapshot().message).toContain('still disconnecting');
+    f.client.revoke.mockResolvedValue({ revoked: true, cleanupPending: false });
+    await f.controller.refresh();
+    expect((await f.store.read()).connections['grant-1'].revoked).toBe(true);
+    expect(f.secrets.has('grant-1')).toBe(false);
+    expect(f.controller.snapshot().accountId).toBe('2');
+  });
+
+  it('clears a canceled same-account replacement whose owner receipt withdrew the old grant', async () => {
+    const f = await setup();
+    await f.connect();
+    const pending = deferred<NativeTokenResult>();
+    f.client.exchange.mockImplementationOnce(() => pending.promise);
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-code');
+    await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+    f.controller.cancelSignIn();
+    pending.resolve(f.token('1', 'grant-replacement'));
+    await vi.waitFor(() => expect(f.controller.snapshot().phase).toBe('disconnected'));
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBeUndefined();
+    expect(local.connections['grant-1'].revoked).toBe(true);
+    expect(local.connections['grant-replacement'].revoked).toBe(true);
+    expect(f.secrets.size).toBe(0);
+  });
+
+  it('reads retained usage with its immutable key selector after same-account reconnection', async () => {
+    const f = await setup();
+    await f.connect(f.token('1', 'grant-new'));
+    await f.store.mutate((state) => {
+      state.connections['grant-old'] = { accountId: '1', revision: 1, revoked: true };
+    });
+    f.client.usage.mockResolvedValue({
+      analyticsStatus: 'available',
+      timezone: 'UTC',
+      model_stats: [],
+    });
+    await f.controller.readUsage(
+      {
+        kind: 'gettok',
+        accountId: '1',
+        grantId: 'grant-old',
+        bindingId: 'binding-old',
+        keyId: '100',
+        revision: 1,
+        runtimeId: 'opencode',
+        modelId: 'fixture-model',
+      },
+      '2026-12-01'
+    );
+    expect(f.client.usage).toHaveBeenCalledWith('fixture-access-grant-new', 'binding-old', {
+      startDate: '2026-12-01',
+      endDate: '2026-12-01',
+      keyId: '100',
+    });
+  });
+});

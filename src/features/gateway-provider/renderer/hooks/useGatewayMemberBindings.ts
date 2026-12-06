@@ -22,6 +22,8 @@ export function discardRetainedGatewayBindingDraft(ownerKey: string): void {
 }
 
 export interface GatewayMemberBindingsState {
+  teamName?: string;
+  bindings?: readonly GatewayMemberBindingDto[];
   boundMemberNames: ReadonlySet<string>;
   pending: boolean;
   error: string | null;
@@ -71,17 +73,25 @@ export function useGatewayMemberBindings(
     async <T>(operation: () => T | Promise<T>, confirmedNames?: readonly string[]): Promise<T> => {
       onBindingPendingChange(true);
       try {
-        return await session.run(operation, confirmedNames);
+        return await session.run(
+          operation,
+          confirmedNames && draft?.mode === 'roster'
+            ? [...confirmedNames, 'team-lead']
+            : confirmedNames
+        );
       } finally {
         onBindingPendingChange(false);
       }
     },
-    [session, onBindingPendingChange]
+    [session, onBindingPendingChange, draft?.mode]
   );
   const draftMode = draft?.mode;
-  const memberNamesKey = JSON.stringify(
-    draft?.memberNames.map((member) => member.trim()).filter(Boolean) ?? []
-  );
+  const memberNamesKey = JSON.stringify([
+    ...new Set([
+      ...(draft?.memberNames.map((member) => member.trim()).filter(Boolean) ?? []),
+      ...(draftMode === 'roster' ? ['team-lead'] : []),
+    ]),
+  ]);
   useEffect(() => {
     // A retained creation form has not hydrated its name on the first render.
     // Do not retire the previous receipt before the saved draft is restored.
@@ -103,6 +113,7 @@ export function useGatewayMemberBindings(
   const [state, setState] = useState<{
     teamName: string;
     names: ReadonlySet<string>;
+    bindings: GatewayMemberBindingDto[];
     error: string | null;
   } | null>(null);
   const refresh = useCallback(async () => {
@@ -115,6 +126,7 @@ export function useGatewayMemberBindings(
         setState({
           teamName: name,
           names: new Set(bindings.map((binding) => binding.memberName)),
+          bindings,
           error: null,
         });
       }
@@ -123,6 +135,7 @@ export function useGatewayMemberBindings(
         setState({
           teamName: name,
           names: NO_MEMBERS,
+          bindings: [],
           error: error instanceof Error ? error.message : String(error),
         });
       }
@@ -139,6 +152,8 @@ export function useGatewayMemberBindings(
   const current = state?.teamName === name ? state : null;
   return useMemo(
     () => ({
+      teamName: name,
+      bindings: current?.bindings ?? [],
       boundMemberNames: current?.names ?? NO_MEMBERS,
       pending: Boolean(name) && (!current || Boolean(current.error) || bindingRequests > 0),
       error: current?.error ?? draftError,
@@ -146,7 +161,11 @@ export function useGatewayMemberBindings(
       runBinding: session.runBinding,
       onBindingPendingChange,
       markSaved: (names: readonly string[]) =>
-        session.markSaved(name, names, draftMode === 'roster'),
+        session.markSaved(
+          name,
+          draftMode === 'roster' ? [...names, 'team-lead'] : names,
+          draftMode === 'roster'
+        ),
       releaseRetained: () => {
         if (retainedOwnerKey && retainedDraftSessions.get(retainedOwnerKey) === session)
           retainedDraftSessions.delete(retainedOwnerKey);

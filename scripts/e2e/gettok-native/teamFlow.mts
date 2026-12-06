@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  invoke,
+  poll,
+  type DesktopFixture,
+  type Locator,
+  type NativeFixture,
+  type Page,
+} from './support.mts';
+import type { GatewayMemberBindingDto } from '../../../src/features/gateway-provider/contracts/index.ts';
+import type { TeamCreateRequest } from '../../../src/shared/types/team.ts';
+export const ordinaryProvider = 'native-e2e-ordinary';
+export const managedMember = 'metered';
+export const ordinaryMember = 'ordinary';
+export async function configureOrdinaryRuntime(
+  desktop: DesktopFixture,
+  fixture: NativeFixture,
+  upstream: string,
+  credential: string
+): Promise<void> {
+  desktop.secrets.push(credential);
+  const configDir = path.join(desktop.dirs.home, '.config', 'opencode');
+  await mkdir(configDir, { recursive: true, mode: 0o700 });
+  await writeFile(
+    path.join(configDir, 'opencode.json'),
+    JSON.stringify({
+      $schema: 'https://opencode.ai/config.json',
+      model: `${ordinaryProvider}/${fixture.modelId}`,
+      small_model: `${ordinaryProvider}/${fixture.modelId}`,
+      provider: {
+        [ordinaryProvider]: {
+          npm: '@ai-sdk/openai-compatible',
+          name: 'Native fixture ordinary',
+          options: { baseURL: upstream + '/v1', apiKey: credential },
+          models: {
+            [fixture.modelId]: {
+              name: 'Native fixture ordinary ' + fixture.modelId,
+              limit: { context: 131072, output: 8192 },
+              cost: { input: 1000, output: 0 },
+              tool_call: true,
+            },
+          },
+        },
+      },
+    }),
+    { mode: 0o600 }
+  );
+  await writeFile(
+    path.join(desktop.dirs.claude, 'agent-teams-config.json'),
+    JSON.stringify({
+      general: { appLocale: 'en', agentLanguage: 'en', theme: 'dark', defaultTab: 'dashboard' },
+    }),
+    { mode: 0o600 }
+  );
+}
+export function bindings(page: Page, team: string): Promise<GatewayMemberBindingDto[]> {
+  return invoke(page, 'gatewayProvider', 'listGatewayBindings', team);
+}
+async function openModel(row: Locator): Promise<void> {
+  if (!(await row.locator('[data-testid="team-model-selector-provider-tabs"]').count()))
+    await row.getByRole('button', { name: /provider,/i }).click();
+}
+async function chooseGetTok(
+  page: Page,
+  row: Locator,
+  fixture: NativeFixture,
+  team: string,
+  member: string
+): Promise<GatewayMemberBindingDto> {
+  const unresolved = row.getByRole('combobox', { name: 'Choose team provider', exact: true });
+  if (await unresolved.count()) {
+    await unresolved.click();
+    assert(
+      (await page.getByRole('option').first().textContent())?.includes('GetTok'),
+      'GetTok must be first for an unresolved lead'
+    );
+    await page.getByRole('option', { name: 'GetTok', exact: true }).click();
+  } else await openModel(row);
+  const tabs = row.locator('[data-testid="team-model-selector-provider-tabs"]');
+  assert(
+    (await tabs.getByRole('tab').first().textContent())?.includes('GetTok'),
+    'GetTok must be first in the existing provider list'
+  );
+  await row.locator('[data-testid="team-model-selector-provider-nav-gettok"]').click();
+  const option = row.locator(
+    `[data-testid="gettok-model-option"][data-model-id=${JSON.stringify(fixture.modelId)}][data-group-id=${JSON.stringify(fixture.groupId)}]`
+  );
+  await poll('eligible native model enabled', async () => !(await option.isDisabled()));
+  await option.click();
+  return poll(`managed ${member} receipt`, async () =>
+    (await bindings(page, team)).find(
+      (binding) => binding.memberName === member && binding.managed?.modelId === fixture.modelId
+    )
+  );
+}
+async function selectOrdinary(
+  page: Page,
+  row: Locator,
+  fixture: NativeFixture,
+  team: string,
+  member: string
+): Promise<void> {
+  await openModel(row);
+  await row.locator('[data-testid="team-model-selector-provider-nav-local-models"]').click();
+  await poll(
+    'same-runtime ordinary selection clears only its funding',
+    async () => !(await bindings(page, team)).some((binding) => binding.memberName === member)
+  );
+  const model = row.locator(
+    `[data-testid="team-model-selector-model-option"][data-model-id=${JSON.stringify(`${ordinaryProvider}/${fixture.modelId}`)}]`
+  );
+  await model.waitFor({ timeout: 60_000 });
+  assert.equal(
+    await model.getAttribute('aria-disabled'),
+    'false',
+    'The ordinary fixture model must actually be eligible'
+  );
+  await model.click();
+}
+export async function prepareTeamThroughUi(
+  desktop: DesktopFixture,
+  fixture: NativeFixture,
+  team: string
+): Promise<GatewayMemberBindingDto[]> {
+  const page = desktop.page;
+  // View navigation only. Connection/model mutations use actual rendered controls.
+  await page.evaluate(
+    `window.__agentTeamsDevStore.getState().openTeamsTab(${JSON.stringify(desktop.dirs.sandbox)})`
+  );
+  await page
+    .getByRole('button', { name: /^(Create Team|Continue creating)$/ })
+    .first()
+    .click();
+  const create = page.locator('[data-testid="create-team-page"]');
+  await poll(
+    'initialized creation form',
+    async () => (await create.locator('#team-name').inputValue()).length > 0
+  );
+  await create.locator('#team-name').fill(team);
+  const sync = create.locator('#sync-models-with-lead');
+  if ((await sync.getAttribute('aria-checked')) === 'true') await sync.click();
+  const lead = await chooseGetTok(
+    page,
+    create.locator('[data-role="lead-row"]'),
+    fixture,
+    team,
+    'team-lead'
+  );
+  for (
+    let attempt = 0;
+    attempt < 20 && (await create.locator('[data-role="member-row"]').count()) > 2;
+    attempt++
+  )
+    await create
+      .locator('[data-role="member-row"]')
+      .nth(2)
+      .getByRole('button', { name: /^Remove / })
+      .click();
+  for (
+    let attempt = 0;
+    attempt < 2 && (await create.locator('[data-role="member-row"]').count()) < 2;
+    attempt++
+  )
+    await create.getByRole('button', { name: 'Add member', exact: true }).click();
+  assert.equal(
+    await create.locator('[data-role="member-row"]').count(),
+    2,
+    'Fixture needs exactly two visible teammates'
+  );
+  const metered = create.locator('[data-role="member-row"]').nth(0);
+  const ordinary = create.locator('[data-role="member-row"]').nth(1);
+  await metered.getByRole('textbox').first().fill(managedMember);
+  await ordinary.getByRole('textbox').first().fill(ordinaryMember);
+  await sync.click();
+  assert.deepEqual(
+    (await bindings(page, team)).map((binding) => binding.memberName),
+    ['team-lead'],
+    'Model sync must never allocate or copy lead funding'
+  );
+  await sync.click();
+  const member = await chooseGetTok(page, metered, fixture, team, managedMember);
+  assert.notEqual(
+    member.managed!.keyId,
+    lead.managed!.keyId,
+    'Actual lead and teammate use separate native keys'
+  );
+  assert.notEqual(
+    member.gatewayUsageRef,
+    lead.gatewayUsageRef,
+    'Each immutable fingerprint has a separate retained source'
+  );
+  await chooseGetTok(page, ordinary, fixture, team, ordinaryMember);
+  await selectOrdinary(page, ordinary, fixture, team, ordinaryMember);
+  const current = await bindings(page, team);
+  assert.deepEqual(
+    current.map((binding) => binding.memberName).sort(),
+    ['team-lead', managedMember].sort()
+  );
+  await desktop.evidence('ui-distinct-managed-recipients.json', current);
+  await page.screenshot({
+    path: path.join(desktop.dirs.evidence, 'ui-lead-member-ordinary.png'),
+    fullPage: true,
+  });
+  const launch = create.locator('#launch-team');
+  if ((await launch.getAttribute('aria-checked')) === 'true') await launch.click();
+  await create.getByRole('button', { name: 'Create', exact: true }).click();
+  await create.waitFor({ state: 'hidden', timeout: 60_000 });
+  const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  assert(saved && saved.providerId === 'opencode', 'The actual saved lead engine is OpenCode');
+  assert.equal(
+    saved.members.find((item) => item.name === ordinaryMember)?.model,
+    `${ordinaryProvider}/${fixture.modelId}`
+  );
+  return current;
+}
+export async function launchOwnedTeam(desktop: DesktopFixture, team: string): Promise<void> {
+  const page = desktop.page;
+  const launched = await invoke<{ runId: string }>(page, 'teams', 'launchTeam', {
+    teamName: team,
+    cwd: desktop.dirs.sandbox,
+    bootstrapOnly: true,
+    allowExperimentalLocalModels: true,
+  });
+  await poll(
+    'actual OpenCode team readiness',
+    async () => {
+      const progress = await invoke<{ state: string; error?: string; message?: string }>(
+        page,
+        'teams',
+        'getProvisioningStatus',
+        launched.runId
+      );
+      await desktop.evidence('runtime-progress.json', progress);
+      assert(
+        !['failed', 'cancelled', 'disconnected'].includes(progress.state),
+        `Runtime ${progress.state}: ${progress.error ?? progress.message ?? ''}`
+      );
+      return progress.state === 'ready';
+    },
+    240_000
+  );
+  await desktop.evidence(
+    'actual-team-runtime.json',
+    await invoke(page, 'teams', 'getTeamAgentRuntime', team)
+  );
+}
+export async function detachPaidMemberThroughUi(
+  desktop: DesktopFixture,
+  fixture: NativeFixture,
+  team: string
+): Promise<void> {
+  const page = desktop.page;
+  await page.evaluate(
+    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+  );
+  await page.getByRole('button', { name: 'Edit team', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const rows = dialog.locator('[data-role="member-row"]');
+  let target: Locator | undefined;
+  for (let index = 0; index < (await rows.count()); index++) {
+    const row = rows.nth(index),
+      name = row.getByRole('textbox').first();
+    if ((await name.count()) && (await name.inputValue()) === managedMember) {
+      target = row;
+      break;
+    }
+  }
+  assert(target, 'Saved participant editor must expose the metered member');
+  await selectOrdinary(page, target, fixture, team, managedMember);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  assert.equal(
+    saved?.members.find((member) => member.name === managedMember)?.providerId,
+    'opencode'
+  );
+  assert.equal(
+    saved?.members.find((member) => member.name === managedMember)?.model,
+    `${ordinaryProvider}/${fixture.modelId}`
+  );
+  assert(
+    (await bindings(page, team)).some((binding) => binding.memberName === 'team-lead'),
+    'Other participant funding remains owned'
+  );
+}

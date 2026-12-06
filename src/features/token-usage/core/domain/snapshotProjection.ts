@@ -1,3 +1,5 @@
+import { matchesTokenUsageFundingSource } from '../../contracts';
+
 import { keepOnlyMappedUsageEvents } from './attributionPolicy';
 import { runProjectKey, runTeamKey } from './budgetScopeKeys';
 import {
@@ -120,6 +122,7 @@ function filterRuns(
 ): TokenUsageRunDto[] {
   const teamFilter = buildTeamFilter(request);
   return runs.filter((run) => {
+    if (!matchesTokenUsageFundingSource(run.fundingSource, request?.sourceFilter)) return false;
     if (teamFilter && !matchesTeamFilter(run.teamName, teamFilter)) return false;
     if (request?.agentId && run.agentId !== request.agentId) return false;
     if (request?.commandId && run.commandId !== request.commandId) return false;
@@ -142,6 +145,13 @@ function filterEvents(
   const runById = new Map(runs.map((run) => [run.appRunId, run]));
   return events.filter((event) => {
     const run = runById.get(event.appRunId);
+    if (
+      !matchesTokenUsageFundingSource(
+        event.fundingSource ?? run?.fundingSource,
+        request?.sourceFilter
+      )
+    )
+      return false;
     if (teamFilter) {
       if (run) {
         if (!matchesTeamFilter(run.teamName, teamFilter)) return false;

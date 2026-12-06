@@ -4,6 +4,8 @@ import {
   isUnusableNetworkHostname,
 } from '@shared/utils/networkHost';
 
+import type { GetTokManagedBinding } from '../../contracts';
+
 export class GatewayValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -32,6 +34,8 @@ export interface MemberGatewayBinding {
 }
 
 export interface GatewayUsageSource {
+  fundingSource?: 'gettok' | 'other';
+  managed?: GetTokManagedBinding;
   gatewayUsageRef: string;
   canonicalEndpoint: string;
   allowPrivateNetwork: boolean;

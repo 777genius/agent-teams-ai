@@ -135,9 +135,24 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
     const events: TokenUsageEventDto[] = [];
     let degradedReason: TokenUsageGatewayDegradedReason | undefined;
     let cursor = watermark;
+    let getTokRepairDay = previousState?.getTokRepairDay ?? source.firstUsageDay;
+    const days: string[] = [];
+    for (let day = startDay; day <= endDay; day = addUtcDays(day, 1)) days.push(day);
+    const repairEnd = minDay(addUtcDays(startDay, -1), endDay);
+    if (source.fundingSource === 'gettok' && source.firstUsageDay <= repairEnd) {
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(getTokRepairDay) ||
+        getTokRepairDay < source.firstUsageDay ||
+        getTokRepairDay > repairEnd
+      )
+        getTokRepairDay = source.firstUsageDay;
+      // One old day per source/refresh is bounded and rotates through all retained
+      // history, including keys whose runtime and inference permission were retired.
+      days.push(getTokRepairDay);
+    }
 
-    if (startDay <= endDay) {
-      for (let day = startDay; day <= endDay; day = addUtcDays(day, 1)) {
+    if (days.length > 0) {
+      for (const day of days) {
         let usage: TokenUsageGatewayModelUsage[];
         try {
           usage = await this.deps.usage.readUsageDay(source.gatewayUsageRef, day);
@@ -146,8 +161,20 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
           this.deps.logger?.warn('Failed to read gateway usage day', error);
           continue;
         }
+        const missingNativeHistory =
+          source.fundingSource === 'gettok' &&
+          previousEvents.some(
+            (previous) =>
+              previous.gatewayDay === day &&
+              previous.model &&
+              !usage.some((current) => current.model === previous.model)
+          );
+        if (missingNativeHistory) degradedReason = 'history_incomplete';
         events.push(...buildDayEvents(attributedSource, day, usage, previousEvents, nowIso));
+        if (source.fundingSource === 'gettok' && day < startDay)
+          getTokRepairDay = addUtcDays(day, 1);
         if (
+          !missingNativeHistory &&
           now.getTime() >= dayEndMs(day) + STABILIZATION_WINDOW_MS &&
           (cursor === undefined ? day === source.firstUsageDay : day === addUtcDays(cursor, 1))
         ) {
@@ -171,6 +198,7 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
         agentName: source.memberName,
         agentId,
         watermarkDay: cursor,
+        ...(source.fundingSource === 'gettok' ? { getTokRepairDay } : {}),
         lastUsedAt,
         finalUsageDay,
         degraded,
@@ -196,6 +224,9 @@ function buildDayEvents(
   }
   for (const previous of previousEvents) {
     if (previous.gatewayDay !== day || !previous.model || seen.has(previous.model)) continue;
+    // Native retained history cannot infer zero from an omitted model. An owner
+    // may explicitly return a zero row; absence remains incomplete custody.
+    if (source.fundingSource === 'gettok') continue;
     events.push(zeroOutEvent({ ...previous, agentId: source.agentId }, nowIso));
   }
   return events;
@@ -236,6 +267,7 @@ function toGatewayEvent(
     usageSourceKind: 'gateway_exact',
     gatewayUsageRef: source.gatewayUsageRef,
     gatewayDay: day,
+    fundingSource: source.fundingSource,
     requestCount: stat.requests,
     occurredAt: `${day}T00:00:00.000Z`,
     createdAt: nowIso,

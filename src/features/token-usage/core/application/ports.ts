@@ -49,6 +49,7 @@ export interface TokenUsageImporterPort {
 }
 
 export interface TokenUsageGatewayUsageSource {
+  fundingSource?: 'gettok' | 'other';
   gatewayUsageRef: string;
   teamName: string;
   memberName: string;

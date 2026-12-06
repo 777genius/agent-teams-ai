@@ -644,6 +644,7 @@ export const EditTeamDialog = ({
                 leadDraft ? (
                   <div className="space-y-2">
                     <MemberDraftRow
+                      gatewayBindings={gatewayBindings}
                       member={leadDraft}
                       index={0}
                       avatarSrc={agentAvatarUrl('team-lead', 32)}

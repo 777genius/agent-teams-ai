@@ -70,6 +70,17 @@ export function createGatewayLaunchRuntime(deps: {
   return {
     seams,
     hasSourceHistory: (ref: string) => metadata.hasSourceHistory(ref),
+    canRetireSource: async (ref: string) => {
+      await retireStoppedArtifacts();
+      const source = (await deps.feature.listGatewayUsageSources()).find(
+        (item) => item.gatewayUsageRef === ref
+      );
+      return (
+        !source?.hasActiveBinding &&
+        !source?.hasRuntimeArtifact &&
+        !(await metadata.hasUnfinishedRuns(ref))
+      );
+    },
     retireStoppedArtifacts,
     wrapOpenCodeAdapter<T extends TeamLaunchRuntimeAdapter>(adapter: T): T {
       return new Proxy(adapter, {
@@ -96,6 +107,7 @@ export function createGatewayLaunchRuntime(deps: {
                         memberName: member.name,
                         providerId: 'opencode',
                         gatewayUsageRef: source.gatewayUsageRef,
+                        fundingSource: source.fundingSource,
                       })
                     );
                 }

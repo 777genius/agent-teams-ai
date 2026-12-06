@@ -1,0 +1,134 @@
+import { useEffect, useRef, useState } from 'react';
+
+import { api } from '@renderer/api';
+
+import { unbindGatewayMember } from '../adapters/gatewayProviderApi';
+
+import { useGetTokConnection } from './useGetTokConnection';
+
+import type { GetTokModelOption } from '../../contracts';
+import type { GatewayMemberBindingsState } from './useGatewayMemberBindings';
+import type { TeamProviderId } from '@shared/types';
+
+export interface GetTokPickerTarget {
+  memberName: string;
+  bindings: GatewayMemberBindingsState;
+}
+
+/** Source selection and execution runtime are separate; ordinary same-runtime clicks clear funding. */
+export function useGetTokModelPicker(input: {
+  target?: GetTokPickerTarget;
+  initiallyInspectGetTok?: boolean;
+  onProviderChange(value: TeamProviderId): void;
+  onModelChange(value: string): void;
+}) {
+  const connection = useGetTokConnection();
+  const target = input.target;
+  const binding = target?.bindings.bindings?.find(
+    (item) => item.memberName === target.memberName.trim()
+  );
+  const managed = binding?.managed?.kind === 'gettok';
+  const [inspected, setInspected] = useState<boolean | null>(
+    input.initiallyInspectGetTok ? true : null
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  const operation = useRef(false);
+  const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
+  const contextRef = useRef(context);
+  contextRef.current = context;
+  useEffect(() => {
+    setInspected(input.initiallyInspectGetTok ? true : null);
+    setError(null);
+  }, [context, input.initiallyInspectGetTok]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const run = async (action: () => Promise<void>) => {
+    if (operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    setError(null);
+    target?.bindings.onBindingPendingChange?.(true);
+    try {
+      await action();
+    } catch {
+      if (mounted.current)
+        setError('GetTok could not update this participant. Retry to recover the same operation.');
+    } finally {
+      target?.bindings.onBindingPendingChange?.(false);
+      operation.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
+  const navigate = async (next: string, selectOrdinary: () => void, commitOrdinary = true) => {
+    if (operation.current) return;
+    if (next === 'gettok') {
+      setInspected(true);
+      return;
+    }
+    if (!managed || !commitOrdinary) {
+      setInspected(false);
+      selectOrdinary();
+      return;
+    }
+    await run(async () => {
+      if (managed && binding && target) {
+        await unbindGatewayMember({
+          teamName: binding.teamName,
+          memberName: binding.memberName,
+          expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
+        });
+        await target.bindings.refresh();
+      }
+      if (!mounted.current || contextRef.current !== context) return;
+      setInspected(false);
+      selectOrdinary();
+    });
+  };
+  const choose = (model: GetTokModelOption) =>
+    run(async () => {
+      const native = api.gatewayProvider?.nativeGetTok;
+      if (!native || !target?.bindings.teamName || !target.memberName.trim() || !model.available)
+        return;
+      const ensure = () =>
+        native.ensureRecipient({
+          teamName: target.bindings.teamName!,
+          memberName: target.memberName.trim(),
+          modelId: model.id,
+          groupId: model.groupId,
+          subscriptionId: model.subscriptionId,
+          runtimeId: 'opencode',
+        });
+      if (target.bindings.runBinding) await target.bindings.runBinding(ensure);
+      else await ensure();
+      await target.bindings.refresh();
+      if (!mounted.current || contextRef.current !== context) return;
+      input.onProviderChange('opencode');
+      input.onModelChange(model.id);
+      setInspected(true);
+    });
+  return {
+    ...connection,
+    signIn: () =>
+      run(async () => {
+        await connection.signIn();
+      }),
+    cancel: () =>
+      run(async () => {
+        await connection.cancel();
+      }),
+    active: inspected ?? managed,
+    managed,
+    busy,
+    error,
+    navigate,
+    choose,
+    canChoose: Boolean(target?.bindings.teamName && target.memberName.trim()),
+  };
+}
+export type GetTokModelPicker = ReturnType<typeof useGetTokModelPicker>;

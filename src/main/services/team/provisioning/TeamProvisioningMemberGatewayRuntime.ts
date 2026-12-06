@@ -67,6 +67,7 @@ export interface MemberGatewayRuntimeSeams {
     memberName: string;
     providerId: TeamProviderId;
     gatewayUsageRef?: string;
+    fundingSource?: 'gettok' | 'other';
   }): Promise<string | void>;
   abortUnspawnedLaunch?(id: string): Promise<void>;
   confirmLaunchStopped?(id: string): Promise<void>;
@@ -117,6 +118,7 @@ export async function resolveMemberGatewayRuntimeArgs(
       memberName: input.memberName,
       providerId: input.providerId,
       gatewayUsageRef: connection?.gatewayUsageRef,
+      ...(connection?.fundingSource ? { fundingSource: connection.fundingSource } : {}),
     });
   };
   const abortUnspawnedLaunch = async () => {
@@ -128,6 +130,13 @@ export async function resolveMemberGatewayRuntimeArgs(
       await input.seams!.confirmLaunchStopped?.(launchSnapshotId);
   };
   if (!connection) {
+    if (
+      input.providerId === 'opencode' &&
+      /^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//.test(input.model ?? '')
+    )
+      throw new Error(
+        'This participant no longer owns the saved gateway route. Select its model again.'
+      );
     // A native launch without a route closes the preceding gateway attribution window.
     return input.snapshotLaunch !== false &&
       input.seams.snapshotLaunch &&
@@ -136,6 +145,8 @@ export async function resolveMemberGatewayRuntimeArgs(
       : null;
   }
   assertGatewayProviderSupported(input.providerId);
+  if (connection.managed && input.providerId !== connection.managed.runtimeId)
+    throw new Error('This GetTok model requires its selected OpenCode runtime.');
 
   if (input.providerId === 'opencode') {
     const artifact = buildOpenCodeGatewayArtifactConfigureInput(connection);
@@ -403,6 +414,32 @@ export async function resolveOpenCodeGatewayMemberModels(input: {
     members.push(gateway?.modelRoute ? { ...member, model: gateway.modelRoute } : member);
   }
   return members;
+}
+
+/** The primary OpenCode lead has its own native credential and usage source. */
+export async function resolveOpenCodeGatewayLeadModel(
+  request: { teamName: string; providerId?: TeamProviderId; model?: string },
+  seams: MemberGatewayRuntimeSeams | null
+): Promise<string | undefined> {
+  if (request.providerId !== 'opencode' || !seams) return undefined;
+  const rawModel = request.model?.replace(/^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//, '');
+  const connection = await seams.resolveMemberConnection(request.teamName, 'team-lead', rawModel);
+  if (!connection?.managed) {
+    if (/^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//.test(request.model ?? ''))
+      throw new Error('The lead no longer owns the saved GetTok route. Select its model again.');
+    return undefined;
+  }
+  const gateway = await resolveMemberGatewayRuntimeArgs({
+    seams,
+    teamName: request.teamName,
+    memberName: 'team-lead',
+    providerId: 'opencode',
+    model: rawModel,
+    snapshotLaunch: false,
+  });
+  if (!gateway?.modelRoute)
+    throw new Error('GetTok lead preparation did not produce a model route.');
+  return gateway.modelRoute;
 }
 
 /** Best-effort cleanup only for confirmed spawn failures; preserve the original launch error. */

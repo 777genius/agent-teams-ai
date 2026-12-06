@@ -588,3 +588,60 @@ function previousEvent(day: string, model: string): TokenUsageEventDto {
     createdAt: '2026-06-01T00:00:00.000Z',
   };
 }
+
+describe('GetTok late settlement correction', () => {
+  it('retains an omitted native historical bucket as incomplete and accepts an explicit correction', async () => {
+    const ledger = new MemoryLedger();
+    let rows = [modelUsage({ billableUsd: 3 })];
+    const gateway = fakeUsage(() => rows, [source({ fundingSource: 'gettok' })]);
+    const importer = new GatewayUsageImporter({
+      usage: gateway.port,
+      ledger,
+      clock: { now: () => new Date('2026-06-01T12:00:00Z') },
+    });
+    ledger.commit(await importer.importUsage([]));
+    const original = ledger.events[0];
+    rows = [];
+    ledger.commit(await importer.importUsage([]));
+    expect(ledger.events[0]).toEqual(original);
+    expect(ledger.sourceStates[0]).toMatchObject({
+      degraded: true,
+      degradedReason: 'history_incomplete',
+    });
+    rows = [modelUsage({ billableUsd: 5 })];
+    ledger.commit(await importer.importUsage([]));
+    expect(ledger.events[0].id).toBe(original.id);
+    expect(ledger.events[0].cost.billableUsd).toBe(5);
+    expect(ledger.sourceStates[0].degraded).toBe(false);
+  });
+
+  it('re-reads one retained day per refresh and replaces 3 with 5 after the stabilization horizon', async () => {
+    const ledger = new MemoryLedger();
+    let amount = 3;
+    const gateway = fakeUsage(
+      (day) => [modelUsage({ billableUsd: day === '2026-06-01' ? amount : 0 })],
+      [
+        source({
+          fundingSource: 'gettok',
+          hasActiveBinding: false,
+          lastUnboundAt: '2026-06-01T23:00:00Z',
+        }),
+      ]
+    );
+    const importer = new GatewayUsageImporter({
+      usage: gateway.port,
+      ledger,
+      clock: { now: () => new Date('2026-06-05T12:00:00Z') },
+    });
+    ledger.commit(await importer.importUsage([]));
+    expect(ledger.events[0].cost.billableUsd).toBe(3);
+    expect(ledger.events[0].fundingSource).toBe('gettok');
+    gateway.readDays.length = 0;
+    amount = 5;
+    ledger.commit(await importer.importUsage([]));
+    expect(gateway.readDays).toEqual(['2026-06-01']);
+    expect(ledger.events).toHaveLength(1);
+    expect(ledger.events[0].cost.billableUsd).toBe(5);
+    expect(ledger.sourceStates[0].getTokRepairDay).toBe('2026-06-02');
+  });
+});

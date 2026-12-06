@@ -13,6 +13,7 @@ import {
   MemberGatewaySpawnCompatibilityError,
   resolveGatewayMemberLaunchIdentity,
   resolveMemberGatewayRuntimeArgs,
+  resolveOpenCodeGatewayLeadModel,
   resolveOpenCodeGatewayMemberModels,
 } from '../TeamProvisioningMemberGatewayRuntime';
 
@@ -433,5 +434,66 @@ describe('unspawned launch rollback', () => {
     const abortUnspawnedLaunch = vi.fn();
     await cleanupUnspawnedGatewayLaunch({ abortUnspawnedLaunch }, [], true);
     expect(abortUnspawnedLaunch).not.toHaveBeenCalled();
+  });
+});
+
+describe('native GetTok recipient runtime', () => {
+  const managed = {
+    kind: 'gettok' as const,
+    accountId: '1',
+    grantId: 'grant',
+    bindingId: 'binding-lead',
+    keyId: '100',
+    revision: 1,
+    runtimeId: 'opencode' as const,
+    modelId: 'gpt-5',
+  };
+  it('uses the lead own credential in the real OpenCode artifact owner', async () => {
+    const seams = seamsWithConnection(
+      connection({
+        memberName: 'team-lead',
+        managed,
+        fundingSource: 'gettok',
+        spec: { ...connection().spec, model: 'gpt-5' },
+        apiKey: 'synthetic-lead-credential',
+      })
+    );
+    await resolveOpenCodeGatewayLeadModel(
+      { teamName: 'team-a', providerId: 'opencode', model: 'gpt-5' },
+      seams
+    );
+    expect(seams.resolveMemberConnection).toHaveBeenCalledWith('team-a', 'team-lead', 'gpt-5');
+    expect(seams.configureOpenCodeLocalProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runtimeId: 'opencode',
+        apiKey: 'synthetic-lead-credential',
+        setAsDefault: false,
+      }),
+      expect.objectContaining({ memberName: 'team-lead', gatewayUsageRef: 'usage-ref-1' })
+    );
+  });
+  it('rejects a managed key on an unqualified runtime before writing an artifact', async () => {
+    const seams = seamsWithConnection(connection({ managed, fundingSource: 'gettok' }));
+    await expect(
+      resolveMemberGatewayRuntimeArgs({
+        seams,
+        teamName: 'team-a',
+        memberName: 'builder',
+        providerId: 'codex',
+        model: 'gpt-5',
+      })
+    ).rejects.toThrow('OpenCode runtime');
+    expect(seams.configureOpenCodeLocalProvider).not.toHaveBeenCalled();
+  });
+  it('cannot launch a stale credential-bearing route after the participant was unbound', async () => {
+    await expect(
+      resolveMemberGatewayRuntimeArgs({
+        seams: seamsWithConnection(null),
+        teamName: 'team-a',
+        memberName: 'ordinary',
+        providerId: 'opencode',
+        model: 'gateway-team-a-lead-0123456789ab/gpt-5',
+      })
+    ).rejects.toThrow('no longer owns');
   });
 });

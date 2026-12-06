@@ -30,3 +30,4 @@ export type {
   GatewayProviderUsageAdapter,
 } from './composition/setupGatewayProviderRuntime';
 export { setupGatewayProviderRuntime } from './composition/setupGatewayProviderRuntime';
+export { setupGetTokNativeRuntime } from './composition/setupGetTokNativeRuntime';

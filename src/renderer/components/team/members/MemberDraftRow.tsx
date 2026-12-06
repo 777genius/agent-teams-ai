@@ -449,7 +449,7 @@ export const MemberDraftRow = ({
                         'h-8 w-full justify-start gap-1 overflow-hidden text-left',
                         modelTone.getModelTriggerToneClass(hasModelIssue, hasModelAdvisory)
                       )}
-                      aria-label={modelButtonAriaLabel}
+                      aria-label={`${gatewayBindings?.bindings?.some((item) => item.memberName === member.name.trim() && item.managed) ? 'GetTok · ' : ''}${modelButtonAriaLabel}`}
                       aria-describedby={modelButtonDescribedBy}
                       disabled={modelButtonDisabled}
                       onClick={() => setModelExpanded((prev) => !prev)}
@@ -465,7 +465,14 @@ export const MemberDraftRow = ({
                           model={effectiveModel ?? ''}
                         />
                       )}
-                      <span className="min-w-0 flex-1 truncate">{modelButtonText}</span>
+                      <span className="min-w-0 flex-1 truncate">
+                        {gatewayBindings?.bindings?.some(
+                          (item) => item.memberName === member.name.trim() && item.managed
+                        )
+                          ? 'GetTok · '
+                          : ''}
+                        {modelButtonText}
+                      </span>
                       {hasModelIssue ? (
                         <AlertTriangle className="size-3.5 shrink-0 text-red-700 dark:text-red-300" />
                       ) : null}
@@ -725,6 +732,11 @@ export const MemberDraftRow = ({
           ) : (
             <>
               <TeamModelSelector
+                getTokRecipient={
+                  gatewayBindings
+                    ? { memberName: member.name, bindings: gatewayBindings }
+                    : undefined
+                }
                 providerId={effectiveProviderId}
                 onProviderChange={(providerId) => {
                   if (lockProviderModel) return;

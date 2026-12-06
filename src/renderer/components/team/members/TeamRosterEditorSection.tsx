@@ -225,6 +225,7 @@ const TeamRosterEditorSectionImpl = ({
         headerExtra={
           <div className="space-y-3">
             <LeadModelRow
+              gatewayBindings={gatewayBindings}
               projectPath={projectPath}
               runtimeSelectionUnresolved={runtimeSelectionUnresolved}
               providerId={providerId}
