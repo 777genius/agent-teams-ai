@@ -1,27 +1,44 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 import { Button } from '@renderer/components/ui/button';
+import { useStore } from '@renderer/store';
+import {
+  captureContextScopedRequestEpoch,
+  isContextScopedRequestEpochCurrent,
+  subscribeContextScopedRequestEpoch,
+} from '@renderer/store/utils/contextScopedRequestEpoch';
 
 import type { HostUnavailableReason } from '@features/agent-backend/contracts';
 
 /** Explains startup failures without asking users to install internal app components. */
 export function HostRuntimeSetupNotice({
   refreshKey,
+  runtimeHealthFailed = false,
 }: {
   refreshKey: string;
+  runtimeHealthFailed?: boolean;
 }): React.JSX.Element | null {
   const { t } = useAppTranslation('dashboard');
-  const [reason, setReason] = useState<HostUnavailableReason>();
+  const contextId = useStore((state) => state.activeContextId);
+  const switching = useStore((state) => state.isContextSwitching);
+  const epoch = useSyncExternalStore(
+    subscribeContextScopedRequestEpoch,
+    captureContextScopedRequestEpoch
+  );
+  const [observedReason, setReason] = useState<HostUnavailableReason>();
+  const [health, setHealth] = useState<{ contextId: string; epoch: number; failed: boolean }>();
   const [restarting, setRestarting] = useState(false);
   const [restartFailed, setRestartFailed] = useState(false);
   useEffect(() => {
     let current = true;
     setReason(undefined);
+    if (switching) return;
     void api.agentBackend?.getConnections().then(
       (snapshot) => {
-        if (current) setReason(snapshot.unavailableReason);
+        if (current && isContextScopedRequestEpochCurrent(epoch))
+          setReason(snapshot.unavailableReason);
       },
       () => {
         /* A failed read is not evidence of a missing component. */
@@ -30,7 +47,37 @@ export function HostRuntimeSetupNotice({
     return () => {
       current = false;
     };
-  }, [refreshKey]);
+  }, [refreshKey, contextId, switching, epoch]);
+  useEffect(() => {
+    let current = true;
+    setHealth(undefined);
+    if (switching || !runtimeHealthFailed || !api.cliInstaller) return;
+    // The global CLI snapshot can outlive its context. Confirm only its health
+    // warning through a fresh scoped read; defer all provider/auth discovery.
+    void api.cliInstaller.getStatus({ providerStatusMode: 'defer' }).then(
+      (status) => {
+        if (current && isContextScopedRequestEpochCurrent(epoch))
+          setHealth({
+            contextId,
+            epoch,
+            failed:
+              !status.installed &&
+              !status.supportsSelfUpdate &&
+              !status.binaryPath &&
+              Boolean(status.launchError),
+          });
+      },
+      () => {
+        /* An unavailable health read cannot affirm a startup failure. */
+      }
+    );
+    return () => {
+      current = false;
+    };
+  }, [runtimeHealthFailed, contextId, switching, epoch]);
+  const currentHealthFailed =
+    health?.contextId === contextId && health.epoch === epoch && health.failed;
+  const reason = observedReason ?? (currentHealthFailed ? 'initialization-failed' : undefined);
   if (!reason) return null;
   const missingComponent =
     reason === 'node-missing' ||

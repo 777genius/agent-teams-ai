@@ -136,8 +136,10 @@ describe('builtin Claude from the exact Host dependency closure', () => {
 
   it('rejects missing or non-executable binaries without searching unrelated package directories', async () => {
     const f = fixture();
-    chmodSync(f.binary, 0o600);
-    expect(await resolveBuiltinClaudeBinary(f.location)).toBeNull();
+    if (process.platform !== 'win32') {
+      chmodSync(f.binary, 0o600);
+      expect(await resolveBuiltinClaudeBinary(f.location)).toBeNull();
+    }
     rmSync(f.native, { recursive: true });
     const decoy = join(root, 'legacy-agent-host', 'host', 'packages', 'decoy');
     info(decoy, { name: f.nativeName, version: VERSION, os: ['darwin'], cpu: ['arm64'] });

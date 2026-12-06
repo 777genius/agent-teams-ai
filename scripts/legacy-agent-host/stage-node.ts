@@ -87,9 +87,15 @@ async function acquire(url: string, destination: string, expectedDigest: string)
 }
 
 /** Extract one exact member after the caller verifies the selected archive digest. */
-export function extractNodeArchiveMember(archivePath: string, destination: string, member: string): void {
-  const archive = resolve(archivePath), name = basename(archive);
-  if (!name || name.startsWith('-') || name.includes(':')) throw new Error('Invalid local Node archive name');
+export function extractNodeArchiveMember(
+  archivePath: string,
+  destination: string,
+  member: string
+): void {
+  const archive = resolve(archivePath),
+    name = basename(archive);
+  if (!name || name.startsWith('-') || name.includes(':'))
+    throw new Error('Invalid local Node archive name');
   let tar = 'tar';
   if (process.platform === 'win32') {
     const systemRoot = process.env.SystemRoot;
@@ -103,9 +109,13 @@ export function extractNodeArchiveMember(archivePath: string, destination: strin
   const archiveFd = openSync(archive, 'r');
   try {
     execFileSync(tar, [name.endsWith('.tar.gz') ? '-xzf' : '-xf', '-', member], {
-      cwd: resolve(destination), timeout: 30_000, stdio: [archiveFd, 'pipe', 'pipe'],
+      cwd: resolve(destination),
+      timeout: 30_000,
+      stdio: [archiveFd, 'pipe', 'pipe'],
     });
-  } finally { closeSync(archiveFd); }
+  } finally {
+    closeSync(archiveFd);
+  }
 }
 
 /** Build-time acquisition only. The installed app never downloads or resolves Node from PATH. */
@@ -124,7 +134,7 @@ export async function stageNode(
   const version = lock.nodeVersion;
   const folder = join(resourceRoot, 'node', `v${version}`, platform);
   const executable = platform.startsWith('win32-') ? 'node.exe' : 'node';
-  try {
+  const readStaged = async (): Promise<StagedNode> => {
     const manifest = JSON.parse(
       await readFile(join(folder, 'manifest.json'), 'utf8')
     ) as StagedNode;
@@ -138,6 +148,9 @@ export async function stageNode(
       throw new Error('Existing staged Node differs from selected profile');
     }
     return manifest;
+  };
+  try {
+    return await readStaged();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
@@ -175,7 +188,15 @@ export async function stageNode(
     await writeFile(join(staging, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, {
       flag: 'wx',
     });
-    await rename(staging, folder);
+    try {
+      await rename(staging, folder);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST' && code !== 'ENOTEMPTY') throw error;
+      // Another dev/build invocation may publish first. Accept only its complete,
+      // exact selected manifest and executable; never retry staging or replace it.
+      return await readStaged();
+    }
     return manifest;
   } finally {
     await rm(staging, { recursive: true, force: true });

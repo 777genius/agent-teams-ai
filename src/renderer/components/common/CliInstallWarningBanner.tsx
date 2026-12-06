@@ -70,10 +70,21 @@ const ConfiguredCliInstallWarningBanner = (): React.JSX.Element | null => {
 
 /** Startup repair remains visible even when provider status cannot load on the Dashboard. */
 export const CliInstallWarningBanner = (): React.JSX.Element | null => {
+  const runtimeHealthFailed = useStore(
+    (state) =>
+      !state.cliStatusLoading &&
+      state.cliStatus?.installed === false &&
+      !state.cliStatus.supportsSelfUpdate &&
+      !state.cliStatus.binaryPath &&
+      Boolean(state.cliStatus.launchError)
+  );
   if (!isElectronMode()) return null;
   return (
     <>
-      <HostRuntimeSetupNotice refreshKey="application-startup" />
+      <HostRuntimeSetupNotice
+        refreshKey="application-startup"
+        runtimeHealthFailed={runtimeHealthFailed}
+      />
       <ConfiguredCliInstallWarningBanner />
     </>
   );

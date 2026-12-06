@@ -2,13 +2,25 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import {
+  invalidateContextScopedRequestEpoch,
+  resetContextScopedRequestEpochForTests,
+} from '@renderer/store/utils/contextScopedRequestEpoch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HostRuntimeSetupNotice } from './HostRuntimeSetupNotice';
 
 import type { BackendConnectionSnapshot } from '@features/agent-backend/contracts';
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), open: vi.fn(), restart: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  read: vi.fn(),
+  open: vi.fn(),
+  restart: vi.fn(),
+  context: { activeContextId: 'local', isContextSwitching: false },
+}));
+vi.mock('@renderer/store', () => ({
+  useStore: (select: (state: typeof mocks.context) => unknown) => select(mocks.context),
+}));
 vi.mock('@renderer/api', () => ({
   api: {
     agentBackend: { getConnections: mocks.read },
@@ -27,6 +39,9 @@ describe('HostRuntimeSetupNotice', () => {
   let root: ReturnType<typeof createRoot>;
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    resetContextScopedRequestEpochForTests();
+    mocks.context.activeContextId = 'local';
+    mocks.context.isContextSwitching = false;
     mocks.read.mockReset();
     mocks.open.mockReset();
     mocks.restart.mockReset().mockResolvedValue(undefined);
@@ -82,5 +97,36 @@ describe('HostRuntimeSetupNotice', () => {
       old.resolve({ state: 'hold', bindings: [], unavailableReason: 'initialization-failed' })
     );
     expect(host.textContent).toBe('');
+  });
+  it('retries a context-invalidated read when the context switch settles without polling', async () => {
+    const old = Promise.withResolvers<BackendConnectionSnapshot>();
+    mocks.read.mockReturnValueOnce(old.promise).mockResolvedValue({
+      state: 'hold',
+      bindings: [],
+      unavailableReason: 'initialization-failed',
+    });
+    await render('application-startup');
+    mocks.context.isContextSwitching = true;
+    await act(async () => invalidateContextScopedRequestEpoch());
+    await render('application-startup');
+    await act(async () => old.reject(new Error('Context changed')));
+    expect(mocks.read).toHaveBeenCalledTimes(1);
+    mocks.context.activeContextId = 'remote';
+    mocks.context.isContextSwitching = false;
+    await render('application-startup');
+    expect(mocks.read).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain('Restart the app to retry');
+  });
+
+  it('drops a result invalidated before its effect cleanup runs', async () => {
+    const old = Promise.withResolvers<BackendConnectionSnapshot>();
+    mocks.read.mockReturnValueOnce(old.promise).mockResolvedValue({ state: 'ready', bindings: [] });
+    await render('application-startup');
+    await act(async () => {
+      invalidateContextScopedRequestEpoch();
+      old.resolve({ state: 'hold', bindings: [], unavailableReason: 'node-missing' });
+    });
+    expect(host.textContent).toBe('');
+    expect(mocks.read).toHaveBeenCalledTimes(2);
   });
 });
