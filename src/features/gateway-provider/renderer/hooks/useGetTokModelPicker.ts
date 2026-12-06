@@ -39,12 +39,20 @@ export function useGetTokModelPicker(input: {
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   const operation = useRef(false);
+  // A verified unbind may commit before its follow-up read succeeds. Retain only
+  // the pending UI choice, never a second funding or billing receipt.
+  const pendingOrdinary = useRef<{
+    context: string;
+    memberName: string;
+    apply: () => void;
+  } | null>(null);
   const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
   const contextRef = useRef(context);
   contextRef.current = context;
   const inputRef = useRef(input);
   inputRef.current = input;
   useEffect(() => {
+    pendingOrdinary.current = null;
     setInspected(input.initiallyInspectGetTok ? true : null);
     setError(null);
   }, [context, input.initiallyInspectGetTok]);
@@ -74,6 +82,7 @@ export function useGetTokModelPicker(input: {
   const navigate = async (next: string, selectOrdinary: () => void, commitOrdinary = true) => {
     if (operation.current) return;
     if (next === 'gettok') {
+      pendingOrdinary.current = null;
       setInspected(true);
       return;
     }
@@ -92,6 +101,7 @@ export function useGetTokModelPicker(input: {
       selectOrdinary();
       return;
     }
+    pendingOrdinary.current = null;
     await run(async () => {
       if (managed && binding && target) {
         await unbindGatewayMember({
@@ -99,12 +109,21 @@ export function useGetTokModelPicker(input: {
           memberName: binding.memberName,
           expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
         });
-        // A successful exact-receipt unbind may be a no-op if a newer binding
-        // replaced it. Read the authoritative current member before switching.
+        // The remote detach may be committed even if its read fails. Preserve
+        // the exact intended model choice for a subsequent authoritative refresh.
+        pendingOrdinary.current = {
+          context,
+          memberName: binding.memberName,
+          apply: selectOrdinary,
+        };
         const fresh = await target.bindings.refresh();
-        if (!fresh || fresh.some((item) => item.memberName === binding.memberName))
+        if (!fresh) throw new Error('GetTok funding read did not confirm detachment.');
+        if (fresh.some((item) => item.memberName === binding.memberName)) {
+          pendingOrdinary.current = null;
           throw new Error('GetTok funding changed during detachment; refresh before retrying.');
+        }
         target.bindings.markDetached?.(binding);
+        pendingOrdinary.current = null;
       }
       if (!mounted.current || contextRef.current !== context) return;
       setInspected(false);
@@ -121,6 +140,7 @@ export function useGetTokModelPicker(input: {
       return;
     }
     if (!input.onSelectionChange) return;
+    pendingOrdinary.current = null;
     await run(async () => {
       const native = api.gatewayProvider?.nativeGetTok;
       if (!native || !target?.bindings.teamName || !target.memberName.trim() || !model.available)
@@ -177,7 +197,29 @@ export function useGetTokModelPicker(input: {
     ...connection,
     refresh: () =>
       run(async () => {
-        await Promise.all([connection.refresh(), target?.bindings.refresh()]);
+        const [, fresh] = await Promise.all([connection.refresh(), target?.bindings.refresh()]);
+        const pending = pendingOrdinary.current;
+        if (
+          pending &&
+          pending.context === context &&
+          mounted.current &&
+          contextRef.current === context &&
+          target &&
+          fresh
+        ) {
+          if (fresh.some((item) => item.memberName === pending.memberName)) {
+            pendingOrdinary.current = null;
+            throw new Error('The participant funding changed during recovery.');
+          }
+          if (
+            !inputRef.current.selectionDisabledReason &&
+            inputRef.current.isRuntimeSelectable?.() !== false
+          ) {
+            pendingOrdinary.current = null;
+            setInspected(false);
+            pending.apply();
+          }
+        }
       }),
     signIn: () =>
       run(async () => {

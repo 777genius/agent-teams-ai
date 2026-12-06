@@ -200,6 +200,20 @@ describe('GetTok source selection within the existing picker', () => {
     expect(markDetached).not.toHaveBeenCalled();
     expect(latest.error).toContain('Retry');
   });
+  it('recovers the ordinary choice after detach succeeds but its binding read fails', async () => {
+    const selected = vi.fn();
+    vi.mocked(target.bindings.refresh)
+      .mockRejectedValueOnce(new Error('synthetic post-unbind read error'))
+      .mockResolvedValueOnce([]);
+    await render();
+    await act(() => latest.navigate('opencode', selected));
+    expect(unbindGatewayMember).toHaveBeenCalledTimes(1);
+    expect(selected).not.toHaveBeenCalled();
+    await act(() => latest.refresh());
+    expect(target.bindings.refresh).toHaveBeenCalledTimes(2);
+    expect(unbindGatewayMember).toHaveBeenCalledTimes(1);
+    expect(selected).toHaveBeenCalledOnce();
+  });
   it('uses the existing draft owner and only sends a model selection, never endpoint or key data', async () => {
     await render();
     await act(() => latest.choose(model));
