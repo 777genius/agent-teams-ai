@@ -27,17 +27,22 @@ export interface GatewayProviderFeatureFacade {
   listGatewayBindings(teamName?: string): Promise<GatewayMemberBindingDto[]>;
   bindGatewayMember(
     request: GatewayBindMemberRequest,
-    draftOwner?: string
+    draftOwner?: string,
+    assertCurrent?: () => void
   ): Promise<GatewayMemberBindingDto>;
   bindManagedGetTokMember(
     request: GatewayBindMemberRequest,
     managed: GetTokManagedBinding,
     draftOwner?: string,
-    expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null
+    expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null,
+    assertCurrent?: () => void
   ): Promise<GatewayMemberBindingDto>;
   recoverGatewayDraftBindings(owner?: string): Promise<void>;
-  unbindGatewayMember(request: GatewayUnbindMemberRequest): Promise<void>;
-  retireTeamGatewayBindings(teamName: string): Promise<void>;
+  unbindGatewayMember(
+    request: GatewayUnbindMemberRequest,
+    assertCurrent?: () => void
+  ): Promise<void>;
+  retireTeamGatewayBindings(teamName: string, assertCurrent?: () => void): Promise<void>;
   resolveMemberConnection(
     teamName: string,
     memberName: string,
@@ -75,12 +80,14 @@ export function createGatewayProviderFeature(deps: {
     deleteGatewayProfile: (id) => service.deleteProfile(id),
     probeGatewayModels: (request) => service.probeModels(request),
     listGatewayBindings: (teamName) => service.listBindings(teamName),
-    bindGatewayMember: (request, owner) => service.bindMember(request, owner),
-    bindManagedGetTokMember: (request, managed, owner, expectedBinding) =>
-      service.bindMember(request, owner, managed, expectedBinding),
-    unbindGatewayMember: (request) => service.unbindMember(request),
+    bindGatewayMember: (request, owner, assertCurrent) =>
+      service.bindMember(request, owner, undefined, undefined, assertCurrent),
+    bindManagedGetTokMember: (request, managed, owner, expectedBinding, assertCurrent) =>
+      service.bindMember(request, owner, managed, expectedBinding, assertCurrent),
+    unbindGatewayMember: (request, assertCurrent) => service.unbindMember(request, assertCurrent),
     recoverGatewayDraftBindings: (owner) => service.recoverDraftBindings(owner),
-    retireTeamGatewayBindings: (teamName) => service.unbindTeam(teamName),
+    retireTeamGatewayBindings: (teamName, assertCurrent) =>
+      service.unbindTeam(teamName, assertCurrent),
     resolveMemberConnection: (...args) => service.resolveMemberConnection(...args),
     markRuntimeArtifactActive: (ref) => service.markRuntimeArtifactActive(ref),
     markRuntimeArtifactRetired: (ref) => service.markRuntimeArtifactRetired(ref),

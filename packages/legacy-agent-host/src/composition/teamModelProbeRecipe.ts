@@ -7,6 +7,7 @@ import {
   runtimeProviderId,
 } from './runtimeRecipe.js';
 import { applyLaunchConfiguration } from './launchConfiguration.js';
+import { withOpenCodeSelectedProvider } from './withOpenCodeSelectedProvider.js';
 import { selectedOpenCodeManagedLimits } from './openCodeManagedPreferences.js';
 import { withOpenCodeModelLimits } from '../adapters/providers/withOpenCodeModelLimits.js';
 import { captureRecipeProcessOrigin } from './captureRuntimeProcessOrigin.js';
@@ -118,12 +119,21 @@ export function resolveTeamModelProbeRecipe(options: {
             }
           : {}),
       });
-    let expected = defaults;
+    let expected =
+      saved.provider === 'opencode' && saved.nativeGeneration !== 'v2'
+        ? {
+            ...defaults,
+            environment: withOpenCodeSelectedProvider(
+              defaults.environment,
+              saved.nativeOptions.providerId
+            ),
+          }
+        : defaults;
     if (savedV1Preferences && saved.provider === 'opencode' && defaults.provider === 'opencode') {
       const modelId = `${saved.nativeOptions.providerId}/${saved.model}`;
       const limits = selectedOpenCodeManagedLimits(defaults.managedPreferences, modelId);
       if (limits)
-        expected = withOpenCodeModelLimits(defaults, {
+        expected = withOpenCodeModelLimits(expected, {
           providerId: saved.nativeOptions.providerId,
           modelId,
           limits,

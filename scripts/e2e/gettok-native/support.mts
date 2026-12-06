@@ -64,6 +64,12 @@ export interface NativeFixture {
   groupId: string;
   subscriptionId: string;
   meteredCost: boolean;
+  denialWitness: string;
+}
+/** UI routing is opaque; retained billing history keeps the original authored name. */
+export interface NativeHostTeam {
+  authoredName: string;
+  selection: string;
 }
 export const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -147,6 +153,12 @@ export async function loadFixture(): Promise<NativeFixture> {
     fixture.meteredCost === true,
     'The native fixture must price input tokens at $0.001/token for actual 3→5 usage proof'
   );
+  assert(
+    typeof fixture.denialWitness === 'string' &&
+      path.isAbsolute(fixture.denialWitness) &&
+      path.dirname(fixture.denialWitness) === path.dirname(filename),
+    'The server denial witness must remain with its original private fixture'
+  );
   return fixture;
 }
 export async function invoke<T>(
@@ -157,11 +169,12 @@ export async function invoke<T>(
 ): Promise<T> {
   return page.evaluate<T, { section: string; method: string; args: unknown[] }>(
     async (input) => {
-      const api = (
-        window as unknown as {
-          electronAPI: Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
-        }
-      ).electronAPI;
+      // Use the same Host owner routing as rendered controls. The frozen
+      // preload Teams API still addresses legacy filesystem teams directly.
+      const modulePath = '/api/index.ts';
+      const { api } = (await import(modulePath)) as {
+        api: Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
+      };
       return (await api[input.section][input.method](...input.args)) as T;
     },
     { section, method, args }

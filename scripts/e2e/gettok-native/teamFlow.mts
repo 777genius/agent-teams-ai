@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { captureNativeLaunchDiagnostics } from './launchDiagnostics.mts';
@@ -8,8 +9,19 @@ import {
   type DesktopFixture,
   type Locator,
   type NativeFixture,
+  type NativeHostTeam,
   type Page,
 } from './support.mts';
+import {
+  hostTeamSelectionKey,
+  parseHostTeamSelectionKey,
+} from '../../../src/features/agent-backend/contracts/teamSelection.ts';
+import {
+  isHostTeamRunId,
+  parseHostTeamRunId,
+} from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import type { BackendConnectionSnapshot } from '../../../src/features/agent-backend/contracts/connections.ts';
+import type { BackendOperationResult } from '../../../src/features/agent-backend/contracts/operations.ts';
 import type { GatewayMemberBindingDto } from '../../../src/features/gateway-provider/contracts/index.ts';
 import type { TeamProjectContextView } from '../../../src/features/team-project-context/contracts/index.ts';
 import type {
@@ -128,8 +140,11 @@ export async function prepareTeamThroughUi(
   desktop: DesktopFixture,
   fixture: NativeFixture,
   team: string
-): Promise<GatewayMemberBindingDto[]> {
+): Promise<NativeHostTeam & { bindings: GatewayMemberBindingDto[] }> {
   const page = desktop.page;
+  const before = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
+  assert.equal(before.state, 'ready', 'The default Host must be selected before creating a team');
+  assert.equal(before.unavailableOwners?.length ?? 0, 0);
   // View navigation only. Connection/model mutations use actual rendered controls.
   await page.evaluate(
     `window.__agentTeamsDevStore.getState().openTeamsTab(${JSON.stringify(desktop.dirs.sandbox)})`
@@ -212,9 +227,40 @@ export async function prepareTeamThroughUi(
   if ((await launch.getAttribute('aria-checked')) === 'true') await launch.click();
   await create.getByRole('button', { name: 'Create', exact: true }).click();
   await create.waitFor({ state: 'hidden', timeout: 60_000 });
-  const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  const selection = await poll('saved team has its original Host owner', async () => {
+    const catalog = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
+    assert.equal(catalog.state, 'ready');
+    assert.equal(catalog.unavailableOwners?.length ?? 0, 0);
+    const added = catalog.bindings.filter(
+      (candidate) =>
+        !candidate.projectContext &&
+        !before.bindings.some((original) => original.handle.handleId === candidate.handle.handleId)
+    );
+    const matches: string[] = [];
+    for (const candidate of added) {
+      const result = await invoke<BackendOperationResult>(page, 'agentBackend', 'invoke', {
+        handle: candidate.handle,
+        commandId: randomUUID(),
+        operation: 'team.snapshot',
+        payload: {},
+      });
+      assert(result.ok && result.value && 'teamName' in result.value && 'members' in result.value);
+      if (result.value.teamName !== team) continue;
+      assert(
+        'runtimeNeverLaunched' in result.value && result.value.runtimeNeverLaunched === true,
+        'Saved-only creation must not allocate a native runtime'
+      );
+      matches.push(hostTeamSelectionKey(candidate.handle.handleId));
+    }
+    assert(
+      matches.length <= 1,
+      'Authored team identity must select exactly one original Host owner'
+    );
+    return matches[0];
+  });
+  const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', selection);
   const savedMember = saved?.members.find((item) => item.name === managedMember);
-  const savedBindings = await bindings(page, team);
+  const savedBindings = await bindings(page, selection);
   const savedFunding = current.map((expected) => {
     const actual = savedBindings.find((binding) => binding.memberName === expected.memberName);
     return {
@@ -244,14 +290,19 @@ export async function prepareTeamThroughUi(
   assert.equal(savedMember?.providerId, 'opencode');
   assert.equal(
     savedMember?.model,
-    member.managed!.modelId,
-    'Saving the funded teammate must preserve the explicitly selected native model'
+    member.managedModelRoute,
+    'Saved Host intent must retain this exact recipient route'
   );
   assert.equal(
     saved.members.find((item) => item.name === ordinaryMember)?.model,
     `${ordinaryProvider}/${fixture.modelId}`
   );
-  return current;
+  await desktop.evidence('host-saved-team.json', {
+    authoredName: team,
+    selection,
+    savedOnly: true,
+  });
+  return { authoredName: team, selection, bindings: savedBindings };
 }
 /** Materialize the saved draft once; later launches must not replay its one-time work. */
 export async function launchOwnedTeam(
@@ -260,6 +311,7 @@ export async function launchOwnedTeam(
   mode: 'saved-draft' | 'existing-team'
 ): Promise<string> {
   const page = desktop.page;
+  parseHostTeamSelectionKey(team);
   assert(mode === 'saved-draft' || mode === 'existing-team');
   const selectedBindings = await bindings(page, team);
   const lead = selectedBindings.find((binding) => binding.memberName === 'team-lead');
@@ -273,18 +325,51 @@ export async function launchOwnedTeam(
     leadModelMatchesRoute: Boolean(saved?.model && saved.model === lead?.managedModelRoute),
   });
   assert(lead?.managed && lead.managedModelRoute, 'The saved native lead must retain its binding');
-  if (mode === 'saved-draft') {
-    assert(saved && !saved.prompt?.trim(), 'The synthetic saved draft must have no work prompt');
+  assert(saved && !saved.prompt?.trim(), 'The synthetic team must have no saved work to replay');
+  const previous = await invoke<TeamAgentRuntimeSnapshot>(
+    page,
+    'teams',
+    'getTeamAgentRuntime',
+    team
+  );
+  await page.evaluate(
+    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+  );
+  await page.getByRole('button', { name: 'Launch', exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor({ timeout: 60_000 });
+  const continuation = dialog.locator('#launch-continuation-mode');
+  if (
+    (await continuation.count()) &&
+    !(await continuation.textContent())?.includes('Fresh Launch')
+  ) {
+    await continuation.click();
+    await page.getByRole('option', { name: 'Fresh Launch', exact: true }).click();
   }
-  const launched = await invoke<{ runId: string }>(page, 'teams', 'launchTeam', {
-    teamName: team,
-    cwd: desktop.dirs.sandbox,
-    // The ordinary owner materializes config-only drafts. Its bootstrap-only
-    // refusal protects saved work and remains required for the first launch.
-    ...(mode === 'existing-team' ? { bootstrapOnly: true } : {}),
-    allowExperimentalLocalModels: true,
+  const submit = dialog.getByRole('button', { name: 'Launch team', exact: true });
+  await poll(
+    'original Host Launch dialog prepares its saved roster',
+    async () => {
+      const experimental = dialog.locator('#launch-experimental-local-model');
+      if (
+        (await experimental.count()) &&
+        (await experimental.getAttribute('aria-checked')) !== 'true'
+      )
+        await experimental.click();
+      return (await submit.count()) > 0 && !(await submit.isDisabled());
+    },
+    240_000
+  );
+  // The existing dialog supplies the roster command, project owner and model
+  // preparation. This harness never manufactures a second launch authority.
+  await submit.click();
+  const runId = await poll('original UI accepted the Host launch', async () => {
+    const value = await page.evaluate<unknown>(
+      `window.__agentTeamsDevStore.getState().currentProvisioningRunIdByTeam[${JSON.stringify(team)}]`
+    );
+    return isHostTeamRunId(value) && value !== previous.runId ? value : false;
   });
-  assert(typeof launched.runId === 'string' && launched.runId.length > 0);
+  const launched = { runId };
   try {
     const prepared = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
     const preparedLead = (await bindings(page, team)).find(
@@ -329,6 +414,10 @@ export async function launchOwnedTeam(
       return view.state === 'ready' ? view : false;
     });
     assert.notEqual(context.executionTeamName, team);
+    assert.equal(
+      parseHostTeamRunId(runId).handleId,
+      parseHostTeamSelectionKey(context.executionTeamName)
+    );
     const currentBindings = await bindings(page, team);
     const sameLeadSource =
       currentBindings.find((binding) => binding.memberName === 'team-lead')?.gatewayUsageRef ===
@@ -339,7 +428,7 @@ export async function launchOwnedTeam(
       'Preparing the project copy must preserve every logical participant funding source'
     );
     // Saved models are authored intent. The public live snapshot observes the
-    // qualified route actually prepared for this execution and its session.
+    // qualified route and generation prepared by the actual Host owner.
     const runtime = await poll('qualified funded runtime observations', async () => {
       const snapshot = await invoke<TeamAgentRuntimeSnapshot>(
         page,
@@ -355,7 +444,8 @@ export async function launchOwnedTeam(
           return (
             member?.providerId === 'opencode' &&
             member.runtimeModel === binding.managedModelRoute &&
-            Boolean(member.runtimeSessionId)
+            member.alive === true &&
+            Boolean(member.runtimeGeneration)
           );
         })
         ? snapshot

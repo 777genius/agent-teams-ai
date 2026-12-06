@@ -12,6 +12,8 @@
 1. Этот документ: решения, владельцы, границы и оценка.
 2. [IMPLEMENTATION.md](IMPLEMENTATION.md): этапы, файлы, обновление стека и приёмка.
 3. [REVIEW.md](REVIEW.md): фактически выполненные раунды ревью и проверки документа.
+4. [Проверки реализации](../../validation/host-gettok-integration.md): выполненные
+   проверки, исходные SHA и ещё открытые условия приёмки.
 
 ## 1. Цель и указания владельца
 
@@ -45,14 +47,18 @@ breaking protocol не становится поддержанным из-за �
 
 | Источник                                                                                | Обследованный SHA / роль                                                  |
 | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [Desktop #982](https://github.com/777genius/agent-teams-ai/pull/982)                    | `1bead1734ec6d8e274d3b72a2486d93d7c72bff9`; родитель стека                |
-| [Desktop GetTok #1362](https://github.com/777genius/agent-teams-ai/pull/1362)           | `76d2cdbdf9c1decbb4cebacb9915c6384ef6347d`; отдельная sibling-зависимость |
+| [Desktop #982](https://github.com/777genius/agent-teams-ai/pull/982)                    | `630209bd1cbd8357f4e8c2dcf48aa2e1aa6b8334`; родитель стека                |
+| [Desktop GetTok #1362](https://github.com/777genius/agent-teams-ai/pull/1362)           | `4465d8edf9bb539cc245f6eb3816c069baf93999`; отдельная sibling-зависимость |
 | [Platform #78](https://github.com/agent-teams-ai/agent-teams-platform/pull/78)          | `51a25eb6bbd2cb921ed421c2609947a60271272f`; native subscription scope     |
-| [GetTok #13](https://github.com/get-tok/get-tok/pull/13)                                | серверный владелец; точный SHA фиксируется вместе с Desktop перед E2E     |
+| [GetTok #13](https://github.com/get-tok/get-tok/pull/13)                                | `50793f6350ccd7afcd177696db90f854aa218701`; серверный E2E fixture         |
 | [Feature standard](../../FEATURE_ARCHITECTURE_STANDARD.md)                              | нормативные process boundaries и public entrypoints                       |
 | [Provisioning standard](../../team-management/team-provisioning-target-architecture.md) | композиция, узкие порты, один владелец состояния                          |
 
 SHA — свидетельство обследования, не требование держать старый parent.
+Исходный аудит и его immutable ссылки относятся к предыдущим SHA. Оба новых
+Desktop parent включены в нашу ветку commit `19488091bec97295ecbe3f621225b175ce198d97`.
+Они изменили CI/tests и native E2E diagnostics; removal legacy fallback в этих
+обновлениях ещё не опубликован. Ветки их владельцев не изменялись.
 На обследованном #982 fallback ещё присутствует. Сообщённое владельцем его удаление
 учитывается как направление параллельной работы, а не уже проверенный commit.
 

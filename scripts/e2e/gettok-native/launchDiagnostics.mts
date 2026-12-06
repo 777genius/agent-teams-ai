@@ -1,6 +1,11 @@
+import assert from 'node:assert/strict';
 import { serializedFunction } from '../release-updater/serialized-function.mts';
+import { isHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
+import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import { invoke, poll } from './support.mts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
+import type { TeamLaunchFailureDiagnosticsBundle } from '../../../src/shared/types/team.ts';
 import type { DesktopFixture, Page } from './support.mts';
 
 type Classification =
@@ -174,6 +179,28 @@ export async function captureNativeLaunchDiagnostics(
   teamName: string,
   runId: string
 ): Promise<void> {
+  if (isHostTeamSelectionKey(teamName)) {
+    parseHostTeamRunId(runId);
+    // The original Host diagnostic owner already projects and bounds these
+    // observations. Legacy latest.json/manifest files are not Host evidence.
+    const bundle = await poll(
+      'captured Host launch diagnostics',
+      () =>
+        invoke<TeamLaunchFailureDiagnosticsBundle>(
+          desktop.page,
+          'teams',
+          'getLaunchFailureDiagnostics',
+          teamName,
+          runId
+        ),
+      5_000
+    );
+    assert.equal(bundle.source, 'captured-host');
+    assert.equal(bundle.teamName, teamName);
+    assert.equal(bundle.runId, runId);
+    await desktop.evidence('launch-failure-diagnostics.json', bundle);
+    return;
+  }
   const observation = await nativeLaunchDiagnostics(desktop.page, teamName, runId);
   await desktop.evidence('launch-failure-diagnostics.json', observation);
 }

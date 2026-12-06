@@ -27,6 +27,7 @@ export * from './autonomousGoal';
 export * from './connections';
 export * from './creation';
 export type * from './launch';
+export { readMemberActionView } from './memberActions';
 export * from './operations';
 export type { ProcessStopSelection } from './processes';
 export * from './retainedLegacyLaunch';

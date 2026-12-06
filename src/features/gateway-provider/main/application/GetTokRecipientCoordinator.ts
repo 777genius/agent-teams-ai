@@ -40,11 +40,14 @@ export class GetTokRecipientCoordinator {
     return result;
   }
 
-  ensure(request: GetTokRecipientRequest, draftOwner?: string) {
+  ensure(request: GetTokRecipientRequest, draftOwner?: string, assertCurrent?: () => void) {
     return this.serialize(async () => {
+      assertCurrent?.();
       const { grantId, token, generation } = await this.deps.connection.current();
+      assertCurrent?.();
       const local = await this.deps.store.read();
       const bindings = await this.deps.gateway.listGatewayBindings(request.teamName);
+      assertCurrent?.();
       const currentReceipt = bindings.find((item) => item.memberName === request.memberName);
       const currentBinding = currentReceipt?.managed;
       const candidates = Object.values(local.recipients).filter(
@@ -67,6 +70,7 @@ export class GetTokRecipientCoordinator {
         );
       if (!prior || !sameRequest(prior.request, request) || prior.phase === 'revoked') {
         const catalog = await this.deps.client.models(token.accessToken);
+        assertCurrent?.();
         if (
           !catalog.models.some(
             (item) =>
@@ -82,6 +86,7 @@ export class GetTokRecipientCoordinator {
           throw new Error('This GetTok model is not available for the selected runtime.');
       }
       const operation = await this.deps.store.mutate((stored) => {
+        assertCurrent?.();
         if (prior && sameRequest(prior.request, request) && prior.phase !== 'revoked')
           return structuredClone(prior);
         const next: GetTokRecipientOperation = {
@@ -97,6 +102,7 @@ export class GetTokRecipientCoordinator {
         return next;
       });
       const key = operation.bindingId;
+      assertCurrent?.();
       const result = await this.deps.client.ensureRecipient(
         token.accessToken,
         operation.bindingId,
@@ -109,6 +115,7 @@ export class GetTokRecipientCoordinator {
           runtimeId: request.runtimeId,
         }
       );
+      // A remote commit remains recoverable even if the original Host context was revoked.
       await this.deps.store.mutate((stored) => {
         const pending = stored.recipients[key];
         if (!pending || pending.operationId !== operation.operationId)
@@ -116,7 +123,9 @@ export class GetTokRecipientCoordinator {
         pending.keyId = result.keyId;
         pending.revision = result.revision;
       });
+      assertCurrent?.();
       await this.deps.connection.assertCurrent(grantId, generation);
+      assertCurrent?.();
       const endpoint = normalizeGatewayBaseUrl({ baseUrl: result.endpoint });
       if (
         result.bindingId !== operation.bindingId ||
@@ -128,9 +137,11 @@ export class GetTokRecipientCoordinator {
       )
         throw new Error('GetTok returned an incompatible participant binding.');
       const profiles = await this.deps.gateway.listGatewayProfiles();
+      assertCurrent?.();
       const profile =
         profiles.find((item) => item.displayName === 'GetTok' && item.baseUrl === endpoint) ??
         (await this.deps.gateway.saveGatewayProfile({ displayName: 'GetTok', baseUrl: endpoint }));
+      assertCurrent?.();
       const binding = await this.deps.gateway.bindManagedGetTokMember(
         {
           teamName: request.teamName,
@@ -151,7 +162,8 @@ export class GetTokRecipientCoordinator {
         draftOwner,
         currentReceipt
           ? { gatewayUsageRef: currentReceipt.gatewayUsageRef, boundAt: currentReceipt.boundAt }
-          : null
+          : null,
+        assertCurrent
       );
       await this.deps.connection.assertCurrent(grantId, generation);
       await this.deps.store.mutate((stored) => {
@@ -165,6 +177,8 @@ export class GetTokRecipientCoordinator {
           gatewayUsageRef: binding.gatewayUsageRef,
         });
       });
+      // Check the caller after retaining the completed binding; never claim that commit rolled back.
+      assertCurrent?.();
       return binding;
     });
   }

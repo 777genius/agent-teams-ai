@@ -29,6 +29,7 @@ import {
   updateJsoncProviderModels,
 } from './openCodeLocalProviderConnectorUtils';
 import {
+  assertManagedProviderCredential,
   assertProviderApiKeyReplacement,
   commitProviderConfigWithCredential,
   containsStringReference,
@@ -177,6 +178,12 @@ export class OpenCodeLocalProviderConfigWriter {
           ownership.inputDigest !== gatewayProviderInputDigest(input)
         )
           throw ownershipConflict();
+        await assertManagedProviderCredential(
+          location!.directory,
+          ownership.credentialReference,
+          { configPath, providerId: input.providerId },
+          input.apiKey!
+        );
         // A source's endpoint/key are immutable; later runs may select another model.
         // Add routes while retaining every model an older live consumer can still use.
         const nextRaw = updateJsoncProviderModels(

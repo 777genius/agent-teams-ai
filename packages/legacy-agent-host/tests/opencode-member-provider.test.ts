@@ -64,6 +64,7 @@ class ControlledChild extends ChildProcess {
 
 function fixture(
   options: {
+    protocolRevision?: string;
     missingTools?: boolean;
     agentConfiguration?: Record<string, unknown>;
     inheritedAgentTools?: Record<string, boolean>;
@@ -91,7 +92,7 @@ function fixture(
   const profile: OpenCodeMemberProfile = {
     provider: 'opencode',
     ...(options.extraArgs ? { extraArgs: options.extraArgs } : {}),
-    protocolRevision: '1.18.35',
+    protocolRevision: options.protocolRevision ?? '1.18.35',
     endpoint: 'http://127.0.0.1:14321',
     teamId: 'TEST-team',
     memberId: 'bob',
@@ -739,6 +740,46 @@ test('OpenCode public D validates selected checkpoint before restore allocates n
   } finally {
     await next.driver.close();
   }
+});
+
+test('a compatible V1 patch reaches the public driver and its exact version binds retained checkpoints', async () => {
+  const original = fixture({ protocolRevision: '1.19.5' });
+  assert.ok(runtimeProfileSchema.safeParse({ members: [original.profile] }).success);
+  const first = await original.provider.factory.open(original.context.request);
+  const checkpoint = first.driver.checkpoint();
+  try {
+    assert.ok((await first.driver.checkReadiness()).ok);
+    assert.ok(checkpoint.ok);
+  } finally {
+    await first.driver.close();
+  }
+  const matching = fixture({
+    protocolRevision: '1.19.5',
+    existing: true,
+    checkpoint: true,
+    checkpointValue: checkpoint.value,
+  });
+  const restored = await matching.provider.factory.open(matching.context.request);
+  try {
+    assert.ok((await restored.driver.checkReadiness()).ok);
+    assert.equal(matching.writes.filter((item) => item.path === '/session').length, 0);
+  } finally {
+    await restored.driver.close();
+  }
+  const changed = fixture({
+    protocolRevision: '1.19.6',
+    existing: true,
+    checkpoint: true,
+    checkpointValue: checkpoint.value,
+  });
+  await assert.rejects(changed.provider.factory.open(changed.context.request));
+  assert.equal(
+    changed.launches.length,
+    0,
+    'range eligibility cannot authorize another version checkpoint'
+  );
+  assert.equal(changed.reads.length, 0);
+  assert.equal(changed.writes.length, 0);
 });
 
 for (const mode of ['manual', 'auto'] as const)

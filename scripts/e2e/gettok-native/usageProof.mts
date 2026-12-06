@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { invoke, poll, type DesktopFixture } from './support.mts';
+import { invoke, poll, type DesktopFixture, type NativeHostTeam } from './support.mts';
 import type {
   TokenUsageAnalyticsSnapshotDto,
   TokenUsageEventDto,
@@ -22,14 +22,14 @@ export async function readLedger(desktop: DesktopFixture): Promise<Ledger> {
 }
 export async function expectBucket(
   desktop: DesktopFixture,
-  team: string,
+  team: NativeHostTeam,
   source: string,
   model: string,
   cost: number,
   day: string
 ): Promise<TokenUsageEventDto> {
   return poll(`authoritative retained bucket reaches ${cost}`, async () => {
-    await invoke(desktop.page, 'tokenUsage', 'refreshSnapshot', { teamName: team });
+    await invoke(desktop.page, 'tokenUsage', 'refreshSnapshot', { teamName: team.selection });
     const ledger = await readLedger(desktop);
     const events = Object.values(ledger.events).filter(
       (event) =>
@@ -44,7 +44,11 @@ export async function expectBucket(
     );
     const event = events[0];
     if (!event || Math.abs(event.cost.billableUsd - cost) > 1e-8) return false;
-    assert.equal(event.teamName, team, 'The paid bucket retains its logical funding owner');
+    assert.equal(
+      event.teamName,
+      team.authoredName,
+      'The paid bucket retains its logical funding owner'
+    );
     assert.equal(event.fundingSource, 'gettok');
     assert(
       Object.values(ledger.runs).some(
@@ -60,18 +64,17 @@ export async function expectBucket(
 }
 export async function assertSourcePartitions(
   desktop: DesktopFixture,
-  team: string,
-  executionTeam: string,
+  team: NativeHostTeam,
   nativeBucket: TokenUsageEventDto,
   ordinaryMember: string
 ): Promise<void> {
-  const ordinaryRun = await expectOrdinaryRun(desktop, executionTeam, ordinaryMember, 0);
+  const ordinaryRun = await expectOrdinaryRun(desktop, team, ordinaryMember, 0);
   const ledger = await readLedger(desktop);
   const nativeRunIds = new Set(
     Object.values(ledger.runs)
       .filter(
         (run) =>
-          run.teamName === executionTeam &&
+          run.teamName === team.authoredName &&
           run.gatewayUsageRef === nativeBucket.gatewayUsageRef &&
           run.fundingSource === 'gettok'
       )
@@ -81,7 +84,7 @@ export async function assertSourcePartitions(
   const snapshots: Record<string, TokenUsageAnalyticsSnapshotDto> = {};
   for (const sourceFilter of ['all', 'gettok', 'other'])
     snapshots[sourceFilter] = await invoke(desktop.page, 'tokenUsage', 'getSnapshot', {
-      teamName: team,
+      teamName: team.selection,
       sourceFilter,
     });
   for (const metric of [
@@ -106,7 +109,9 @@ export async function assertSourcePartitions(
     assert(snapshots[source].recentRuns.some((run) => nativeRunIds.has(run.appRunId)));
   const participantCost = (source: string) =>
     snapshots[source].byAgent
-      .filter((item) => item.teamName === team && item.agentName === nativeBucket.agentName)
+      .filter(
+        (item) => item.teamName === team.authoredName && item.agentName === nativeBucket.agentName
+      )
       .reduce((sum, item) => sum + item.summary.billableCostUsd, 0);
   assert.equal(
     participantCost('gettok'),
@@ -125,7 +130,7 @@ export async function assertSourcePartitions(
   await desktop.evidence('usage-source-partitions.json', snapshots);
   const page = desktop.page;
   await page.evaluate(
-    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team.selection)},${JSON.stringify(desktop.dirs.sandbox)})`
   );
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('button', { name: 'Usage', exact: true }).click();
@@ -154,15 +159,15 @@ export async function assertSourcePartitions(
 }
 export async function expectOrdinaryRun(
   desktop: DesktopFixture,
-  team: string,
+  team: NativeHostTeam,
   member: string,
   after: number
 ): Promise<TokenUsageRunDto> {
   return poll('next same-runtime launch records ordinary source', async () => {
-    await invoke(desktop.page, 'tokenUsage', 'refreshSnapshot', { teamName: team });
+    await invoke(desktop.page, 'tokenUsage', 'refreshSnapshot', { teamName: team.selection });
     const run = Object.values((await readLedger(desktop)).runs).find(
       (item) =>
-        item.teamName === team &&
+        item.teamName === team.authoredName &&
         item.agentName === member &&
         Date.parse(item.startedAt) >= after &&
         item.sources.length > 0

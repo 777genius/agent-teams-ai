@@ -1,0 +1,145 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { createTokenUsageFeature } from '@features/token-usage/main';
+import { createHostTeamUsageAliases } from '@main/composition/createHostTeamUsageAliases';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { TokenUsageEventDto, TokenUsageRunDto } from '@features/token-usage/contracts';
+
+const selection = hostTeamSelectionKey('logical-alpha');
+const at = '2026-12-01T12:00:00.000Z';
+const fixtures: { root: string; feature: ReturnType<typeof createTokenUsageFeature> }[] = [];
+
+afterEach(async () => {
+  for (const { root, feature } of fixtures.splice(0)) {
+    feature.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+function run(id: string, managed: boolean): TokenUsageRunDto {
+  return {
+    appRunId: id,
+    teamName: 'alpha',
+    agentId: id,
+    agentName: id,
+    runtimeKind: 'opencode',
+    fundingSource: managed ? 'gettok' : 'other',
+    ...(managed ? { gatewayUsageRef: 'recipient-lead' } : {}),
+    model: 'fixture-model',
+    startedAt: at,
+    status: 'running',
+    source: 'team_launch_state',
+    sources: [{ id: id + ':host', appRunId: id, sourceType: 'runtime_trace', discoveredAt: at }],
+  };
+}
+
+function event(id: string, managed: boolean, cost: number): TokenUsageEventDto {
+  return {
+    id: id + ':usage',
+    appRunId: id,
+    teamName: 'alpha',
+    agentId: id,
+    agentName: id,
+    runtimeKind: 'opencode',
+    fundingSource: managed ? 'gettok' : 'other',
+    ...(managed ? { gatewayUsageRef: 'recipient-lead', gatewayDay: '2026-12-01' } : {}),
+    model: 'fixture-model',
+    tokens: {
+      inputTokens: 10,
+      outputTokens: 2,
+      cacheCreationTokens: 0,
+      cacheReadTokens: 0,
+      reasoningTokens: 0,
+      audioTokens: 0,
+      imageTokens: 0,
+      totalTokens: 12,
+    },
+    cost: {
+      estimatedUsd: cost,
+      billableUsd: cost,
+      apiEquivalentUsd: cost,
+      source: managed ? 'gateway' : 'provider',
+      billingMode: 'api',
+    },
+    usageSourceKind: managed ? 'gateway_exact' : 'sdk_exact',
+    requestCount: 1,
+    occurredAt: at,
+    createdAt: at,
+  };
+}
+
+describe('Host Usage ownership aliases', () => {
+  it('joins the retained funded bucket and ordinary Host run through existing Usage', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'host-gettok-usage-'));
+    const ledgerPath = path.join(root, 'ledger.json');
+    const feature = createTokenUsageFeature({
+      ledgerPath,
+      teamsBasePath: path.join(root, 'teams'),
+      importers: [],
+      budgetTeamNameAliases: createHostTeamUsageAliases(
+        async () => new Map([['alpha', selection]]),
+        async () => ({ aliases: new Map(), unresolvedNames: [] })
+      ),
+    });
+    fixtures.push({ root, feature });
+    await feature.recordRuns([run('lead', true), run('ordinary', false)]);
+    await feature.ingestEvents([event('lead', true, 3), event('ordinary', false, 2)]);
+    await feature.ingestEvents([event('lead', true, 5)]);
+
+    const all = await feature.getSnapshot({ teamName: selection, sourceFilter: 'all' });
+    const gettok = await feature.getSnapshot({ teamName: selection, sourceFilter: 'gettok' });
+    const other = await feature.getSnapshot({ teamName: selection, sourceFilter: 'other' });
+    expect(all.degraded).toBe(false);
+    expect(all.summary.billableCostUsd).toBe(7);
+    expect(gettok.summary.billableCostUsd).toBe(5);
+    expect(other.summary.billableCostUsd).toBe(2);
+    expect(all.summary.runCount).toBe(2);
+    expect(gettok.recentRuns.map((item) => item.appRunId)).toEqual(['lead']);
+    expect(other.recentRuns.map((item) => item.appRunId)).toEqual(['ordinary']);
+    expect(all.summary.requestCount).toBe(gettok.summary.requestCount + other.summary.requestCount);
+    const retained = JSON.parse(await readFile(ledgerPath, 'utf8')) as {
+      events: Record<string, TokenUsageEventDto>;
+    };
+    expect(retained.events['lead:usage'].teamName).toBe('alpha');
+    expect(retained.events['lead:usage'].cost.billableUsd).toBe(5);
+    expect(Object.keys(retained.events)).toHaveLength(2);
+  });
+
+  it('composes project aliases and keeps unknown Host selections unresolved', async () => {
+    const unknown = hostTeamSelectionKey('missing');
+    const legacy = vi.fn(async () => ({
+      aliases: new Map([
+        ['project-alpha', 'alpha'],
+        ['ordinary-copy', 'ordinary'],
+      ]),
+      unresolvedNames: ['unresolved-copy'],
+    }));
+    const resolve = createHostTeamUsageAliases(async () => new Map([['alpha', selection]]), legacy);
+    const result = await resolve([
+      selection,
+      'alpha',
+      'project-alpha',
+      'ordinary-copy',
+      'unresolved-copy',
+      unknown,
+    ]);
+    expect(legacy).toHaveBeenCalledWith(['project-alpha', 'ordinary-copy', 'unresolved-copy']);
+    expect(result.aliases.get('alpha')).toBe(selection);
+    expect(result.aliases.get('project-alpha')).toBe(selection);
+    expect(result.aliases.get('ordinary-copy')).toBe('ordinary');
+    expect(result.unresolvedNames).toEqual(['unresolved-copy', unknown]);
+  });
+
+  it('does not convert unavailable Host ownership into complete empty results', async () => {
+    const legacy = vi.fn(async () => ({ aliases: new Map(), unresolvedNames: [] }));
+    const resolve = createHostTeamUsageAliases(async () => {
+      throw new Error('original Host ownership unavailable');
+    }, legacy);
+    await expect(resolve([selection])).rejects.toThrow('original Host ownership unavailable');
+    expect(legacy).not.toHaveBeenCalled();
+  });
+});

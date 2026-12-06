@@ -3,11 +3,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { readCapturedMcpBytes } from '../../mcp-catalog/capturedFile.js';
 import { capturedMcpServersSchema } from '../../mcp-catalog/capturedServer.js';
+import { isCanonicalOpenCodeV1Version } from '../../runtimeCompatibility.js';
 import type { OpenCodeMcpServerConfig } from '@agent-teams/provider-implementations/opencode';
 import type { OpenCodeMemberProfile } from '../../composition/runtimeProfile.js';
 
 export function verifyOpenCodeMcpPolicyPlugin(profile: OpenCodeMemberProfile): string {
-  if (profile.protocolRevision !== '1.19.4') throw new Error('Captured MCP policy version unavailable');
+  if (profile.nativeGeneration === 'v2' || !isCanonicalOpenCodeV1Version(profile.protocolRevision))
+    throw new Error('Captured MCP policy version unavailable');
   const selected = profile.mcpPolicyPlugin;
   if (!selected) throw new Error('Captured MCP policy unavailable');
   const bytes = readCapturedMcpBytes(selected.path, 64 * 1024);

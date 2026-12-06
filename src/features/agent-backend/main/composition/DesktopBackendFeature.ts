@@ -13,23 +13,27 @@ import { BackendOwnerRouter } from '../application/BackendOwnerRouter';
 import { createCapturedHostBackup } from '../application/createCapturedHostBackup';
 import { prepareCreatedHostTeam } from '../application/createdHostTeam';
 import { ForegroundModelChecks } from '../application/ForegroundModelChecks';
+import {
+  createConfiguredTeamOperation,
+  withTeamCreationOperations,
+} from '../application/HostTeamOperations';
 import { prepareCapturedTeamModels } from '../application/prepareCapturedTeamModels';
 import { refreshCapturedRuntimeConfiguration } from '../application/refreshCapturedRuntimeConfiguration';
 import { CapturedHostClient } from '../infrastructure/CapturedHostClient';
 import { captureCreatedTeamConversation } from '../infrastructure/CapturedLocalModelReadiness';
 import {
-  capturedRuntimeSourceGrant,
   capturedLegacyRuntimeSourceGrant,
+  capturedRuntimeSourceGrant,
 } from '../infrastructure/capturedRuntimeSourceGrant';
 import { CapturedScheduledRuns } from '../infrastructure/CapturedScheduledRuns';
 import { CapturedTeamRegistry } from '../infrastructure/CapturedTeamRegistry';
 import { captureMainWindowsCustody } from '../infrastructure/CapturedWindowsCustody';
 import { FileHandleBindingStore } from '../infrastructure/FileHandleBindingStore';
 import {
+  assertRetainedDesktopBackendDescriptor,
   captureDesktopHostSourceInstallation,
   loadRetainedDesktopBackendDescriptor,
   readRetainedDesktopOwnerOriginal,
-  assertRetainedDesktopBackendDescriptor,
 } from '../infrastructure/loadDesktopBackendDescriptor';
 import {
   type CapturedConnectionUnavailable,
@@ -40,6 +44,7 @@ import { CapturedStoppedTeamImport } from '../infrastructure/stopped-import/Capt
 
 import { captureHostPromptSuggestions } from './captureHostPromptSuggestions';
 import { createDesktopBackendFacade } from './createDesktopBackendFacade';
+import { createOriginalHostTeamOperations } from './createOriginalHostTeamOperations';
 import { DesktopBackendManagementTargets } from './DesktopBackendManagementTargets';
 
 import type { BackendHandle } from '../../contracts';
@@ -68,6 +73,7 @@ export type { DesktopBackendFeatureOptions } from './DesktopBackendOptions';
 
 export class DesktopBackendFeature {
   readonly facade: BackendOperationsFacade;
+  readonly originalTeamOperations: ReturnType<typeof createOriginalHostTeamOperations>;
   private readonly store: HandleBindingStore;
   private router?: BackendOwnerRouter;
   private descriptor?: DesktopBackendDescriptor;
@@ -143,6 +149,9 @@ export class DesktopBackendFeature {
     };
     this.managementTargets = new DesktopBackendManagementTargets(context);
     this.facade = createDesktopBackendFacade(context);
+    this.originalTeamOperations = createOriginalHostTeamOperations(context, (contextId, guard) =>
+      this.registry(contextId, guard)
+    );
   }
 
   initialize(): Promise<void> {
@@ -480,18 +489,16 @@ export class DesktopBackendFeature {
     const captured = structuredClone(payload);
     if (captured.contextId !== contextId) throw new BackendRoutingError('forbidden');
     const target = await this.registry(contextId, guard);
-    let receipt;
-    try {
-      receipt = await target.client.create(commandId, captured, guard);
-    } catch (originalError) {
-      // An uncertain response permits one original read, never a replacement create.
-      receipt = await target.client.lookup(commandId, captured, guard);
-      if (!receipt) throw originalError;
-    }
-    if (receipt.commandId !== commandId || receipt.phase !== 'published')
-      throw new BackendRoutingError('hold', 'unknown');
-    await this.registerDynamic(receipt.record, target.owner, contextId, guard);
-    return { handleId: receipt.record.binding.handleId };
+    if (!this.router) throw new BackendRoutingError('unavailable');
+    return createConfiguredTeamOperation({
+      client: target.client,
+      ownerResourceRef: this.router.ownerDisplayRef(target.owner),
+      commandId,
+      payload: captured,
+      guard,
+      integration: this.options.teamOperations?.(),
+      register: (record) => this.registerDynamic(record, target.owner, contextId, guard),
+    });
   }
 
   /** Captures one creation owner for preparation, polling and original cleanup. */
@@ -499,15 +506,21 @@ export class DesktopBackendFeature {
     const target = await this.registry(contextId, guard);
     const captured = this.clients.get(ownerKey(target.owner));
     if (!this.router || !captured) throw new BackendRoutingError('unavailable');
-    return captureCreatedTeamConversation({
-      ...target,
-      router: this.router,
-      contextId,
-      guard,
-      requestTimeoutMs: captured.client.profile.requestTimeoutMs,
-      refreshSources: (cwd) => this.refreshLaunchConfiguration(contextId, cwd, guard),
-      register: (record) => this.registerDynamic(record, target.owner, contextId, guard),
-    });
+    return withTeamCreationOperations(
+      (creationCapture) =>
+        captureCreatedTeamConversation({
+          ...target,
+          router: this.router,
+          contextId,
+          guard,
+          requestTimeoutMs: captured.client.profile.requestTimeoutMs,
+          creationCapture,
+          refreshSources: (cwd) => this.refreshLaunchConfiguration(contextId, cwd, guard),
+          register: (record) => this.registerDynamic(record, target.owner, contextId, guard),
+        }),
+      { contextId, ownerResourceRef: this.router.ownerDisplayRef(target.owner) },
+      () => this.options.teamOperations?.()
+    );
   }
 
   prepareCapturedModels(

@@ -1,0 +1,227 @@
+diff --git a/backend/internal/app/native_subscription_scenario_integration_test.go b/backend/internal/app/native_subscription_scenario_integration_test.go
+--- a/backend/internal/app/native_subscription_scenario_integration_test.go
++++ b/backend/internal/app/native_subscription_scenario_integration_test.go
+@@ -20,6 +20,7 @@
+ 	"os"
+ 	"os/exec"
+ 	"path/filepath"
++	"regexp"
+ 	"runtime"
+ 	"strconv"
+ 	"strings"
+@@ -29,6 +30,7 @@
+ 
+ 	"entgo.io/ent/dialect"
+ 	entsql "entgo.io/ent/dialect/sql"
++	"github.com/felixge/httpsnoop"
+ 	"github.com/gin-gonic/gin"
+ 	"github.com/stretchr/testify/require"
+ 	"gopkg.in/yaml.v3"
+@@ -94,6 +96,13 @@
+ 	SubscriptionID string `json:"subscriptionId"` // evidence-issued paid grant identity
+ 	CheckoutOrigin string `json:"checkoutOrigin"` // exact synthetic HTTPS origin
+ 	MeteredCost    bool   `json:"meteredCost"`    // actual native settlement witness
++	DenialWitness string `json:"denialWitness"` // private original refusal observation
++}
++
++// nativeJoinedDenialCapture retains a bounded copy without changing stream writes.
++type nativeJoinedDenialCapture struct {
++	body     []byte // bounded original body bytes
++	overflow bool   // original body exceeded capture
+ }
+ 
+ // nativeJoinedPayment describes one privately started synthetic SDK payment host.
+@@ -184,6 +193,7 @@
+ // source. The commercial fallback remains unqualified, while the fixture's local
+ // publication must establish its exact charge amounts through ordinary billing.
+ func TestNativeSubscriptionFixtureCatalog(t *testing.T) {
++	t.Run("server denial witness", nativeJoinedDenialWitness)
+ 	groupID := int64(1)
+ 	terms := billing.NativePaidTerms{
+ 		PlanName: "Catalog regression", OfferID: "catalog-regression", OfferVersion: "1", PolicyVersion: "1",
+@@ -262,6 +272,8 @@
+ 	t.Cleanup(restarter.Close)
+ 	application, err := Initialize(run, cfg, BuildInfo{Version: "native-subscriptions-synthetic"}, restarter)
+ 	require.NoError(t, err)
++	fixture.DenialWitness = filepath.Join(directory, "native-denial-witness.json")
++	application.Server.Handler = nativeJoinedObserveDenials(t, application.Server.Handler, fixture.DenialWitness)
+ 	finished := make(chan error, 1)
+ 	go func() { finished <- application.Run(run) }()
+ 	// Drain HTTP and financial workers before the fixture closes its storage.
+@@ -296,6 +308,176 @@
+ 	require.NoError(t, desktop.wait(t, 15*time.Minute), desktop.output.text())
+ 	nativeJoinedFinancialWitness(t, db, fixture, paidIdentity)
+ 	t.Log(`{"nativeSubscriptionJourney":"passed","payment":"sdk-evidence","gateway":"production","desktop":"actual"}`)
++}
++
++// nativeJoinedObserveDenials observes the original inference handler without
++// replacing its response or admission decisions. The existing HTTP wrapper
++// preserves flushing, cancellation and optional writer interfaces, while request
++// and response copies are limited to 64 KiB each. Only a complete request with
++// one public turn tag and an actual allowlisted 429 can publish evidence.
++// Unread bytes are examined after refusal because authentication can reject
++// before reading the prompt; request bodies and credentials never reach disk.
++func nativeJoinedObserveDenials(t *testing.T, next http.Handler, filename string) http.Handler {
++	t.Helper()
++	tag := regexp.MustCompile(`HOST_GETTOK_DENIAL_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`)
++	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
++		if request.Method != http.MethodPost || request.URL.Path != "/v1/chat/completions" || request.Body == nil {
++			next.ServeHTTP(w, request)
++			return
++		}
++		var requestBody, responseBody nativeJoinedDenialCapture
++		originalBody := request.Body
++		observedBody := struct {
++			io.Reader
++			io.Closer
++		}{io.TeeReader(originalBody, &requestBody), originalBody}
++		request.Body = observedBody
++		status := 0
++		writer := httpsnoop.Wrap(w, httpsnoop.Hooks{
++			WriteHeader: func(next httpsnoop.WriteHeaderFunc) httpsnoop.WriteHeaderFunc {
++				return func(code int) {
++					if status == 0 && code >= http.StatusOK {
++						status = code
++					}
++					next(code)
++				}
++			},
++			Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
++				return func(body []byte) (int, error) {
++					if status == 0 {
++						status = http.StatusOK
++					}
++					n, err := next(body)
++					_, _ = responseBody.Write(body[:n])
++					return n, err
++				}
++			},
++			Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
++				return func() {
++					if status == 0 {
++						status = http.StatusOK
++					}
++					next()
++				}
++			},
++		})
++		next.ServeHTTP(writer, request)
++		if status != http.StatusTooManyRequests || responseBody.overflow {
++			return
++		}
++		var refusal struct {
++			Code string `json:"code"` // original public refusal code
++		}
++		if json.Unmarshal(responseBody.body, &refusal) != nil || (refusal.Code != "USAGE_LIMIT_EXCEEDED" && refusal.Code != "NATIVE_ALLOWANCE_UNAVAILABLE") {
++			return
++		}
++		// A pre-body rejection still needs its original prompt tag. A body already
++		// closed by admission retains its captured bytes and is never replaced here.
++		_, _ = io.Copy(io.Discard, io.LimitReader(observedBody, 64*1024+1))
++		if requestBody.overflow || !json.Valid(requestBody.body) {
++			return
++		}
++		matches := tag.FindAllSubmatch(requestBody.body, -1)
++		if len(matches) == 0 {
++			return
++		}
++		messageID := string(matches[0][1])
++		for _, match := range matches[1:] {
++			if string(match[1]) != messageID {
++				return
++			}
++		}
++		evidence, err := json.Marshal(map[string]any{
++			"messageId": messageID, "status": status, "code": refusal.Code,
++			"observedAt": time.Now().UTC().Format(time.RFC3339Nano),
++		})
++		if err == nil {
++			// This private file contains only public correlation and an allowlisted
++			// response code; the reader waits for a complete JSON observation.
++			err = os.WriteFile(filename, evidence, 0o600)
++		}
++		if err != nil {
++			t.Errorf("native denial witness could not be retained: %v", err)
++		}
++	})
++}
++
++// Write retains at most 64 KiB and reports the original consumed byte count.
++// Overflow invalidates this observation without truncating or rejecting bytes
++// delivered to the real handler or its original response writer.
++func (capture *nativeJoinedDenialCapture) Write(body []byte) (int, error) {
++	remaining := 64*1024 - len(capture.body)
++	capture.body = append(capture.body, body[:min(len(body), remaining)]...)
++	capture.overflow = capture.overflow || len(body) > remaining
++	return len(body), nil
++}
++
++// nativeJoinedDenialWitness verifies that only the original bounded refusal
++// becomes evidence. Successful streaming and unrelated errors keep their exact
++// responses, and neither credentials nor raw prompts appear in the retained JSON.
++func nativeJoinedDenialWitness(t *testing.T) {
++	const messageID = "12345678-1234-1234-1234-123456789abc"
++	const prompt = `{"messages":[{"role":"user","content":"HOST_GETTOK_DENIAL_` + messageID + ` private-prompt"}]}`
++	const rejected = `{"code":"USAGE_LIMIT_EXCEEDED","message":"private-response"}`
++	for _, scenario := range []struct {
++		name string // individual observation boundary
++		status int // actual handler status
++		body string // actual handler response
++		prompt string // actual incoming JSON
++		readBody bool // admission reads before refusal
++		witness bool // exact refusal is expected
++	}{
++		{"before body read", http.StatusTooManyRequests, rejected, prompt, false, true},
++		{"after admission read", http.StatusTooManyRequests, `{"code":"NATIVE_ALLOWANCE_UNAVAILABLE"}`, prompt, true, true},
++		{"successful stream", http.StatusOK, rejected, prompt, true, false},
++		{"unrelated throttle", http.StatusTooManyRequests, `{"code":"RATE_LIMIT"}`, prompt, false, false},
++		{"missing public tag", http.StatusTooManyRequests, rejected, `{"messages":[]}`, false, false},
++		{"ambiguous tags", http.StatusTooManyRequests, rejected, strings.Replace(prompt, " private-prompt", " HOST_GETTOK_DENIAL_22345678-1234-1234-1234-123456789abc", 1), false, false},
++		{"oversized prompt", http.StatusTooManyRequests, rejected, strings.Replace(prompt, "private-prompt", strings.Repeat("x", 64*1024), 1), false, false},
++		{"oversized response", http.StatusTooManyRequests, strings.Replace(rejected, "private-response", strings.Repeat("x", 64*1024), 1), prompt, false, false},
++	} {
++		t.Run(scenario.name, func(t *testing.T) {
++			filename := filepath.Join(t.TempDir(), "denial.json")
++			next := http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
++				if scenario.readBody {
++					body, err := io.ReadAll(request.Body)
++					require.NoError(t, err)
++					require.Equal(t, scenario.prompt, string(body))
++					require.NoError(t, request.Body.Close())
++				}
++				w.Header().Set("X-Original-Handler", "retained")
++				w.WriteHeader(scenario.status)
++				_, err := io.WriteString(w, scenario.body)
++				require.NoError(t, err)
++				w.(http.Flusher).Flush()
++			})
++			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(scenario.prompt))
++			request.Header.Set("Authorization", "Bearer private-credential")
++			response := httptest.NewRecorder()
++			nativeJoinedObserveDenials(t, next, filename).ServeHTTP(response, request)
++			require.Equal(t, scenario.status, response.Code)
++			require.Equal(t, scenario.body, response.Body.String())
++			require.Equal(t, "retained", response.Header().Get("X-Original-Handler"))
++			require.True(t, response.Flushed)
++			evidence, err := os.ReadFile(filename)
++			if !scenario.witness {
++				require.ErrorIs(t, err, os.ErrNotExist)
++				return
++			}
++			require.NoError(t, err)
++			var observed map[string]any
++			require.NoError(t, json.Unmarshal(evidence, &observed))
++			require.Len(t, observed, 4)
++			require.Equal(t, messageID, observed["messageId"])
++			require.Equal(t, float64(http.StatusTooManyRequests), observed["status"])
++			for _, private := range []string{"private-prompt", "private-response", "private-credential"} {
++				require.NotContains(t, string(evidence), private)
++			}
++			info, err := os.Stat(filename)
++			require.NoError(t, err)
++			require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
++		})
++	}
+ }
+ 
+ // nativeJoinedRoot resolves checked-out sources independently of test working

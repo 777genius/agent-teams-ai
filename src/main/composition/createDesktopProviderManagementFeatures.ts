@@ -1,3 +1,4 @@
+import { captureHostTeamReads } from '@features/agent-backend/main';
 import { createOpenCodeInputDeclarationResolver } from '@features/runtime-provider-management';
 import {
   RUNTIME_PROVIDER_COMPANION_PROGRESS,
@@ -10,8 +11,21 @@ import { getOpenCodeRuntimeResolverCacheGeneration } from '@main/services/infras
 import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
 import { type BrowserWindow, shell } from 'electron';
 
-import { getDesktopProviderManagementPort } from '../ipc/agentBackend';
+import {
+  captureDesktopAgentBackendHttpScope,
+  configureDesktopHostTeamOperations,
+  getDesktopProviderManagementPort,
+} from '../ipc/agentBackend';
 import { readOriginalRuntimeScope } from '../services/runtime/OriginalRuntimeScope';
+
+import { createHostTeamUsageAliases } from './createHostTeamUsageAliases';
+
+function originalHostScope(contextId: string) {
+  const scope = captureDesktopAgentBackendHttpScope();
+  if (!scope || scope.contextId !== contextId || !scope.isCurrent())
+    throw new Error('Original Host context is unavailable.');
+  return scope;
+}
 
 /** Compose gateway and captured provider ports once before provisioning resolves model declarations. */
 export function createDesktopProviderManagementFeatures(
@@ -22,8 +36,31 @@ export function createDesktopProviderManagementFeatures(
     >['readOpenCodeDiagnosticStatus'];
   }
 ) {
-  const { gatewayProviderRuntime, gatewayProviderConnector, gatewayLaunchRuntime } =
-    composeGatewayProviderRuntime(deps);
+  const {
+    gatewayProviderRuntime,
+    gatewayProviderConnector,
+    gatewayLaunchRuntime,
+    readHostUsageAliases,
+  } = composeGatewayProviderRuntime({
+    ...deps,
+    captureHost:
+      deps.captureHost ?? (() => captureHostTeamReads(captureDesktopAgentBackendHttpScope())),
+    readHostOperation: async (operation) => {
+      const scope = originalHostScope(operation.contextId);
+      return scope.feature.originalTeamOperations.read(operation, scope);
+    },
+    assertHostArtifactOwner: async (operation, configHome) => {
+      const scope = originalHostScope(operation.contextId);
+      return scope.feature.originalTeamOperations.assertOpenCodeArtifacts(
+        operation,
+        configHome,
+        scope
+      );
+    },
+  });
+  if (!gatewayLaunchRuntime.hostOperations)
+    throw new Error('Host gateway operation integration is unavailable.');
+  configureDesktopHostTeamOperations(gatewayLaunchRuntime.hostOperations);
   const oauth = {
     openExternal: async (url: string) => {
       await shell.openExternal(url);
@@ -52,6 +89,8 @@ export function createDesktopProviderManagementFeatures(
     gatewayProviderRuntime,
     gatewayLaunchRuntime,
     runtimeProviderManagementFeature,
+    usageAliases: (legacy: Parameters<typeof createHostTeamUsageAliases>[1]) =>
+      createHostTeamUsageAliases(readHostUsageAliases, legacy),
     resolveOpenCodeInputDeclaration: (...args: Parameters<typeof resolveOriginalInput>) =>
       (readOriginalRuntimeScope()?.resolveOpenCodeInputDeclaration ?? resolveOriginalInput)(
         ...args

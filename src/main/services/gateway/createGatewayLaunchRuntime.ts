@@ -4,6 +4,7 @@ import { createMemberGatewayRuntimeSeams } from '@main/services/team/provisionin
 import { createLogger } from '@shared/utils/logger';
 
 import { GatewayRunMetadataStore } from './GatewayRunMetadataStore';
+import { createHostGatewayRuntime } from './HostGatewayRuntime';
 
 import type { GatewayProviderFeatureFacade } from '@features/gateway-provider/main';
 import type { OpenCodeLocalProviderConnector } from '@features/runtime-provider-management/main';
@@ -39,15 +40,48 @@ export function createGatewayLaunchRuntime(deps: {
     | 'markRuntimeArtifactActive'
     | 'markRuntimeArtifactRetired'
     | 'listGatewayUsageSources'
+    | 'retireTeamGatewayBindings'
   >;
   connector: Pick<
     OpenCodeLocalProviderConnector,
     'configureGatewayProvider' | 'retireGatewayProvider'
   >;
   onRetirementFailure?: () => void;
+  onRecoveryFailure?: () => void;
   runsPath: string;
+  host?: Pick<
+    Parameters<typeof createHostGatewayRuntime>[0],
+    'captureHost' | 'readOperation' | 'configurationOperation' | 'assertArtifactOwner'
+  > & {
+    connector: Pick<
+      OpenCodeLocalProviderConnector,
+      'configureGatewayProvider' | 'retireGatewayProvider'
+    >;
+  };
 }) {
   const metadata = new GatewayRunMetadataStore(deps.runsPath);
+  const host =
+    deps.host &&
+    createHostGatewayRuntime({
+      ...deps.host,
+      feature: deps.feature,
+      metadata,
+      connector: {
+        async configureGatewayProvider(input, target) {
+          // Main's existing readiness origin reads the canonical artifact. The
+          // selected Host reads its private config; both reference this same source.
+          const original = await deps.connector.configureGatewayProvider(input, target);
+          const captured = await deps.host!.connector.configureGatewayProvider(input, target);
+          if (
+            original.providerId !== captured.providerId ||
+            original.modelRoute !== captured.modelRoute
+          )
+            throw new Error('Host gateway artifact identity changed.');
+          return captured;
+        },
+      },
+      onRecoveryFailure: deps.onRecoveryFailure ?? deps.onRetirementFailure,
+    });
   const seams = createMemberGatewayRuntimeSeams({
     resolveMemberConnection: async (teamName, ...args) =>
       deps.feature.resolveMemberConnection(await gatewayBindingTeamName(teamName), ...args),
@@ -79,11 +113,16 @@ export function createGatewayLaunchRuntime(deps: {
             memberName: source.memberName,
             gatewayUsageRef: source.gatewayUsageRef,
           };
-          const result = await deps.connector.retireGatewayProvider({
+          const request = {
             ...target,
             providerId: toOpenCodeGatewayProviderId(target),
-          });
-          if (result.retired) await deps.feature.markRuntimeArtifactRetired(source.gatewayUsageRef);
+          };
+          const result = await deps.connector.retireGatewayProvider(request);
+          const captured = deps.host
+            ? await deps.host.connector.retireGatewayProvider(request)
+            : { retired: true };
+          if (result.retired && captured.retired)
+            await deps.feature.markRuntimeArtifactRetired(source.gatewayUsageRef);
         });
       } catch {
         deps.onRetirementFailure?.();
@@ -92,6 +131,7 @@ export function createGatewayLaunchRuntime(deps: {
   }
   return {
     seams,
+    hostOperations: host?.operations,
     hasSourceHistory: (ref: string) => metadata.hasSourceHistory(ref),
     canRetireSource: async (ref: string) => {
       await retireStoppedArtifacts();
@@ -186,6 +226,7 @@ export function createGatewayLaunchRuntime(deps: {
       });
     },
     async reconcileRuns(runs: readonly TokenUsageRunDto[]): Promise<TokenUsageRunDto[]> {
+      await host?.reconcile();
       const marked = await metadata.reconcileRuns(runs);
       await retireStoppedArtifacts();
       return marked;

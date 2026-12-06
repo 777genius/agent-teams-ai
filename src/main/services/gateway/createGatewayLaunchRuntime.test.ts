@@ -51,6 +51,7 @@ async function setup() {
     markRuntimeArtifactActive: vi.fn(async () => undefined),
     markRuntimeArtifactRetired: vi.fn(async () => undefined),
     listGatewayUsageSources: vi.fn(async () => [source]),
+    retireTeamGatewayBindings: vi.fn(async () => undefined),
   };
   const connector = {
     configureGatewayProvider: vi.fn(),
@@ -65,7 +66,7 @@ async function setup() {
     ],
   } as Parameters<TeamLaunchRuntimeAdapter['launch']>[0];
   const store = new GatewayRunMetadataStore(runsPath);
-  return { source, feature, connector, runtime, input, store };
+  return { source, feature, connector, runtime, input, store, runsPath };
 }
 
 async function setupLead(managed: boolean) {
@@ -463,6 +464,34 @@ describe('ordinary and managed OpenCode lead resolution', () => {
 });
 
 describe('OpenCode gateway launch attempts', () => {
+  it('retires a stopped source only after both canonical and Host artifacts are released', async () => {
+    const f = await setup();
+    const captured = {
+      configureGatewayProvider: vi.fn(),
+      retireGatewayProvider: vi.fn(async () => ({ retired: false })),
+    };
+    const runtime = createGatewayLaunchRuntime({
+      feature: f.feature,
+      connector: f.connector,
+      runsPath: f.runsPath,
+      host: {
+        captureHost: async () => undefined,
+        readOperation: async () => undefined,
+        configurationOperation: async (_name, action) => action(),
+        connector: captured,
+      },
+    });
+    await runtime.retireStoppedArtifacts();
+    expect(f.connector.retireGatewayProvider).toHaveBeenCalledOnce();
+    expect(captured.retireGatewayProvider).toHaveBeenCalledOnce();
+    expect(f.feature.markRuntimeArtifactRetired).not.toHaveBeenCalled();
+    captured.retireGatewayProvider.mockResolvedValue({ retired: true });
+    await runtime.retireStoppedArtifacts();
+    expect(f.feature.markRuntimeArtifactRetired).toHaveBeenCalledExactlyOnceWith(
+      f.source.gatewayUsageRef
+    );
+  });
+
   it('retires stopped artifacts without usage refresh while retaining unfinished launches', async () => {
     const { source, feature, connector, runtime, store } = await setup();
     const id = await store.snapshotLaunch({

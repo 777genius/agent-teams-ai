@@ -160,7 +160,9 @@ export function useGetTokModelPicker(input: {
         }
       }
       if (eligibilityLost || !mounted.current || contextRef.current !== context) return;
-      inputRef.current.onSelectionChange?.('opencode', model.id);
+      if (!ensured.managedModelRoute)
+        throw new Error('GetTok did not return the selected participant model route.');
+      inputRef.current.onSelectionChange?.('opencode', ensured.managedModelRoute);
       setInspected(true);
     });
   };

@@ -4,9 +4,11 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { parse as parseJsonc } from 'jsonc-parser';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
+import { hostOpenCodeArtifactPaths } from './hostOpenCodeArtifactPaths';
 
 import type { HostProfileFacts, PinnedFile } from './buildHostProfile';
 
@@ -18,10 +20,10 @@ export interface HostSelectionInputs {
   claudePath: string;
   /** Optional pinned Codex CLI; Codex gets its own home (CODEX_HOME defaults to ~/.codex). */
   codexPath?: string;
-  /** Optional pinned OpenCode CLI (native executable); it runs with the user's own OpenCode directories. */
+  /** Optional pinned OpenCode CLI; account data stays with the user, config is app-owned. */
   opencodePath?: string;
-  /** Exact version of that OpenCode CLI; defaults to the newest supported one. */
-  opencodeProtocolRevision?: '1.18.35' | '1.19.4';
+  /** Measured canonical V1 version; required when opencodePath is present. */
+  opencodeProtocolRevision?: string;
   /** Protocol revision of that Codex CLI; defaults to the first supported one. */
   codexProtocolRevision?: '0.162.0' | '0.169.0';
   /** Account environment the Claude process runs with (real HOME, no test overrides). */
@@ -207,8 +209,8 @@ export function readUserOpenCodeSettings(home: string): {
 }
 
 /**
- * Environment of the OpenCode processes the Host runs: the user's own HOME and XDG directories (their
- * providers, logins and plugin cache), with the app-level switches that keep the agent self-contained.
+ * OpenCode keeps the user's HOME and account data while the Host owns its config directory.
+ * Ordinary provider definitions are captured into the base config; gateway artifacts use that directory.
  */
 export function openCodeHostEnvironment(input: {
   home: string;
@@ -263,6 +265,12 @@ function pin(path: string): PinnedFile {
  * Integrity pins are computed from the exact files the Host will run; nothing is taken from PATH.
  */
 export function prepareHostSelection(input: HostSelectionInputs): { path: string; sha256: string } {
+  if (
+    input.opencodePath &&
+    (!input.opencodeProtocolRevision ||
+      !isCanonicalOpenCodeV1Version(input.opencodeProtocolRevision))
+  )
+    throw new Error('A measured supported OpenCode V1 version is required');
   const root = join(input.userDataPath, 'agent-backend', 'host');
   mkdirSync(join(root, 'store'), { recursive: true, mode: 0o700 });
   mkdirSync(join(root, 'tmp'), { recursive: true, mode: 0o700 });
@@ -285,11 +293,11 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
     hostEntry: pin(input.hostEntryPath),
     cwd: home,
     contextIds: input.contextIds ?? ['local'],
-    ...(input.opencodePath
+    ...(input.opencodePath && input.opencodeProtocolRevision
       ? (() => {
           const endpoints = openCodeEndpoints(root, node.path);
           const settings = readUserOpenCodeSettings(home);
-          const configHome = join(root, 'opencode-config');
+          const { configHome } = hostOpenCodeArtifactPaths(input.userDataPath);
           const selection = settings.model ?? { providerId: 'opencode', model: 'big-pickle' };
           const dirs = openCodeHostEnvironment({
             home,
@@ -318,7 +326,7 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
           return {
             opencode: {
               executable: pin(input.opencodePath),
-              protocolRevision: input.opencodeProtocolRevision ?? ('1.19.4' as const),
+              protocolRevision: input.opencodeProtocolRevision,
               environment: dirs,
               ...selection,
               accountBinding: 'desktop-opencode-account',

@@ -9,6 +9,7 @@ import { getTokCredentialStore } from '../infrastructure/getTokCredentialStore';
 import { JsonGetTokConnectionStore } from '../infrastructure/JsonGetTokConnectionStore';
 
 import type { GetTokRecipientRequest, GetTokSnapshot } from '../../contracts';
+import type { GatewayTeamNameResolver } from '../adapters/input/registerGatewayProviderIpc';
 import type { GatewayProviderRuntime } from './setupGatewayProviderRuntime';
 import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 import type { IpcMain, WebContents } from 'electron';
@@ -54,6 +55,7 @@ export function setupGetTokNativeRuntime(options: {
   secureVault: ApiKeyService;
   gateway: GatewayProviderRuntime;
   origin?: string;
+  resolveTeamName?: GatewayTeamNameResolver;
   canRetireSource(ref: string): Promise<boolean>;
   openExternal(url: string): Promise<void>;
   publishSnapshot(snapshot: GetTokSnapshot): void;
@@ -172,8 +174,17 @@ export function setupGetTokNativeRuntime(options: {
     // The existing draft owner retains this pending operation through restore and
     // retires its receipt if this document closes before the operation finishes.
     return options.gateway.withDraftOwner(event.sender, async (owner) => {
+      const selected = await options.resolveTeamName?.(request.teamName);
+      selected?.assertCurrent();
       await requireController();
-      return recipients!.ensure(request, owner);
+      selected?.assertCurrent();
+      const binding = await recipients!.ensure(
+        { ...request, teamName: selected?.teamName ?? request.teamName },
+        owner,
+        selected?.assertCurrent
+      );
+      selected?.assertCurrent();
+      return { ...binding, teamName: request.teamName };
     });
   });
   options.onShutdown(() => {

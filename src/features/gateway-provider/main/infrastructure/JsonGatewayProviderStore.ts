@@ -143,12 +143,18 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     return structuredClone(await this.readState());
   }
 
-  async mutate<T>(mutator: (draft: GatewayProviderState) => T | Promise<T>): Promise<T> {
+  async mutate<T>(
+    mutator: (draft: GatewayProviderState) => T | Promise<T>,
+    assertCurrent?: () => void
+  ): Promise<T> {
     const run = this.queue.then(async () => {
+      assertCurrent?.();
       const current = await this.readState();
+      assertCurrent?.();
       const draft = structuredClone(current);
       const result = await mutator(draft);
-      await this.writeState(draft);
+      assertCurrent?.();
+      await this.writeState(draft, assertCurrent);
       return result;
     });
     this.queue = run.catch(() => undefined);
@@ -169,12 +175,13 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     return normalizeState(JSON.parse(raw) as unknown);
   }
 
-  private async writeState(state: GatewayProviderState): Promise<void> {
+  private async writeState(state: GatewayProviderState, assertCurrent?: () => void): Promise<void> {
     const serialized = `${JSON.stringify(state, null, 2)}\n`;
     if (Buffer.byteLength(serialized, 'utf8') > MAX_STORE_BYTES) {
       throw new Error('Gateway provider store exceeds its size limit');
     }
     await mkdir(dirname(this.filePath), { recursive: true });
-    await atomicWriteAsync(this.filePath, serialized, { mode: 0o600 });
+    // The existing atomic writer repeats this guard at publication; a completed rename stays final.
+    await atomicWriteAsync(this.filePath, serialized, { mode: 0o600, assertCurrent });
   }
 }

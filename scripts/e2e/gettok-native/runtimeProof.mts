@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
-import { DEFAULT_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/installPolicy.ts';
+import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 import type { MemberLogSummary, SendMessageResult } from '../../../src/shared/types/team.ts';
@@ -46,7 +47,7 @@ export function assertQualifiedRequests(
   }
 }
 
-export async function installActualOpenCode(desktop: DesktopFixture): Promise<void> {
+export async function installActualOpenCode(desktop: DesktopFixture): Promise<string> {
   const status = await desktop.page.evaluate(async () => {
     const runtime = (window as unknown as { electronAPI: ElectronAPI }).electronAPI.openCodeRuntime;
     const installed = await runtime.getStatus();
@@ -56,39 +57,49 @@ export async function installActualOpenCode(desktop: DesktopFixture): Promise<vo
     status.installed && status.binaryPath,
     'Actual isolated OpenCode installation is required'
   );
-  assert.equal(
-    DEFAULT_OPENCODE_V1_INSTALL_VERSION,
-    '1.19.5',
-    'Requalify the purchased request profile when the owning runtime pin changes'
+  assert(
+    status.version && isCanonicalOpenCodeV1Version(status.version),
+    'The joined profile requires an actual supported stable OpenCode V1 version'
   );
+  const measuredVersion = execFileSync(status.binaryPath, ['--version'], {
+    cwd: desktop.dirs.sandbox,
+    env: desktop.env,
+    encoding: 'utf8',
+    timeout: 30_000,
+    maxBuffer: 4096,
+  }).trim();
   assert.equal(
+    measuredVersion,
     status.version,
-    DEFAULT_OPENCODE_V1_INSTALL_VERSION,
-    'The joined profile requires the owning fresh-install OpenCode V1 pin'
+    'Installer status must identify the actual native binary'
   );
   await desktop.evidence('opencode-runtime.json', {
     ...status,
+    measuredVersion,
     binarySha256: createHash('sha256')
       .update(await readFile(status.binaryPath))
       .digest('hex'),
   });
+  return status.version!;
 }
 
 export async function sendTurn(
   desktop: DesktopFixture,
   team: string,
   member: string,
-  text: string
+  text: string,
+  messageId = randomUUID()
 ): Promise<SendMessageResult> {
   const result = await invoke<SendMessageResult>(desktop.page, 'teams', 'sendMessage', team, {
     member,
     text,
-    from: 'user',
+    messageId,
   });
   assert(
     result.deliveredToInbox || result.deliveredViaStdin || result.runtimeDelivery?.accepted,
     `Actual runtime did not accept ${member}'s message`
   );
+  assert.equal(result.messageId, messageId, 'Host delivery retains its original message intent');
   return result;
 }
 

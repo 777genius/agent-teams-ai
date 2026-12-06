@@ -36,7 +36,13 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-async function setup(options: { restore?: Promise<void>; failRefresh?: boolean } = {}) {
+async function setup(
+  options: {
+    restore?: Promise<void>;
+    failRefresh?: boolean;
+    resolveTeamName?: Parameters<typeof setupGetTokNativeRuntime>[0]['resolveTeamName'];
+  } = {}
+) {
   const f = await fixture();
   f.secrets.set('grant-1', f.token());
   await f.store.mutate((local) => {
@@ -84,6 +90,7 @@ async function setup(options: { restore?: Promise<void>; failRefresh?: boolean }
     secureVault: {} as ApiKeyService,
     gateway: { feature, withDraftOwner } as GatewayProviderRuntime,
     origin: 'https://gettok.example',
+    resolveTeamName: options.resolveTeamName,
     canRetireSource: async () => true,
     openExternal,
     publishSnapshot: f.publish,
@@ -102,6 +109,42 @@ async function setup(options: { restore?: Promise<void>; failRefresh?: boolean }
 }
 
 describe('GetTok initiating renderer ownership', () => {
+  it('resolves an existing Host selection before enrollment while preserving its renderer receipt', async () => {
+    const assertCurrent = vi.fn();
+    const resolveTeamName = vi.fn(async () => ({ teamName: 'authored-team', assertCurrent }));
+    const f = await setup({ resolveTeamName });
+    const receipt = {
+      teamName: 'authored-team',
+      memberName: 'alice',
+      profileId: 'gettok',
+      profileDisplayName: 'GetTok',
+      gatewayUsageRef: 'source-original',
+      boundAt: '2026-12-06T00:00:00.000Z',
+      credentialStatus: 'ready' as const,
+    };
+    const ensure = vi
+      .spyOn(GetTokRecipientCoordinator.prototype, 'ensure')
+      .mockResolvedValueOnce(receipt);
+    const request = {
+      teamName: 'host-team:original',
+      memberName: 'alice',
+      modelId: 'native-only',
+      groupId: '1',
+      subscriptionId: '10',
+      runtimeId: 'opencode',
+    };
+    expect(await f.invoke(GETTOK_CHANNELS.recipient, request)).toEqual({
+      ...receipt,
+      teamName: request.teamName,
+    });
+    expect(resolveTeamName).toHaveBeenCalledExactlyOnceWith(request.teamName);
+    expect(ensure).toHaveBeenCalledWith(
+      { ...request, teamName: 'authored-team' },
+      expect.any(String),
+      assertCurrent
+    );
+  });
+
   it('cancels the initiating document when it reloads while restore is pending', async () => {
     const restored = deferred<void>();
     const f = await setup({ restore: restored.promise });

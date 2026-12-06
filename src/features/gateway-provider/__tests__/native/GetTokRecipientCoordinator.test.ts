@@ -104,6 +104,101 @@ async function setup() {
   return { ...f, gateway, ordinary, managed, coordinator, receipts, ensure, canRetireSource };
 }
 describe('native recipient lifecycle through the gateway owner', () => {
+  it('retains a remote receipt without binding when its original Host context changes in flight', async () => {
+    const f = await setup();
+    const response = deferred<void>();
+    let current = true;
+    const assertCurrent = () => {
+      if (!current) throw new Error('Host source context changed');
+    };
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+      const result = await f.ensure(args[0], args[1], args[2]);
+      await response.promise;
+      return result;
+    });
+    const pending = f.coordinator.ensure(request, 'TEST-original-document', assertCurrent);
+    const rejected = expect(pending).rejects.toThrow('Host source context changed');
+    await vi.waitFor(() => expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1));
+    current = false;
+    response.resolve();
+    await rejected;
+    expect(await f.gateway.listGatewayBindings()).toEqual([]);
+    expect(await f.gateway.listGatewayUsageSources()).toEqual([]);
+    expect(f.managed.values.size).toBe(0);
+    const operation = Object.values((await f.store.read()).recipients)[0];
+    expect(operation).toMatchObject({ phase: 'pending', request, keyId: '100', revision: 1 });
+    await f.coordinator.retireUnused();
+    expect((await f.store.read()).recipients[operation.bindingId].phase).toBe('revoked');
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks the original Host owner after secure storage without replacing a saved binding', async () => {
+    const f = await setup();
+    const first = await f.coordinator.ensure(request);
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const save = f.managed.save.getMockImplementation()!;
+    let current = true;
+    const assertCurrent = () => {
+      if (!current) throw new Error('Host source context changed');
+    };
+    f.managed.save.mockImplementationOnce(async (input) => {
+      entered.resolve();
+      await release.promise;
+      return save(input);
+    });
+    const pending = f.coordinator.ensure(
+      { ...request, modelId: 'second-model' },
+      'TEST-original-document',
+      assertCurrent
+    );
+    const rejected = expect(pending).rejects.toThrow('Host source context changed');
+    await entered.promise;
+    current = false;
+    release.resolve();
+    await rejected;
+    expect(await f.gateway.listGatewayBindings()).toEqual([first]);
+    expect(await f.gateway.listGatewayUsageSources()).toHaveLength(1);
+    // Secure storage may have completed; its key is never published as a new binding.
+    expect(f.managed.values.size).toBe(2);
+    const abandoned = Object.values((await f.store.read()).recipients).find(
+      (operation) => operation.request.modelId === 'second-model'
+    )!;
+    await f.coordinator.retireUnused();
+    expect((await f.store.read()).recipients[abandoned.bindingId].phase).toBe('revoked');
+    expect(await f.gateway.listGatewayBindings()).toEqual([first]);
+  });
+
+  it('retains an already committed binding if its caller loses context before the receipt returns', async () => {
+    const f = await setup();
+    let current = true;
+    const assertCurrent = () => {
+      if (!current) throw new Error('Host source context changed');
+    };
+    const bind = f.gateway.bindManagedGetTokMember;
+    vi.spyOn(f.gateway, 'bindManagedGetTokMember').mockImplementationOnce(async (...args) => {
+      const binding = await bind(...args);
+      current = false;
+      return binding;
+    });
+    await expect(
+      f.coordinator.ensure(request, 'TEST-original-document', assertCurrent)
+    ).rejects.toThrow('Host source context changed');
+    const [binding] = await f.gateway.listGatewayBindings();
+    expect(binding.managed?.modelId).toBe(request.modelId);
+    const operation = Object.values((await f.store.read()).recipients)[0];
+    expect(operation).toMatchObject({ phase: 'bound', gatewayUsageRef: binding.gatewayUsageRef });
+    await f.coordinator.retireUnused();
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+    await expect(
+      f.gateway.unbindGatewayMember(
+        { teamName: request.teamName, memberName: request.memberName },
+        assertCurrent
+      )
+    ).rejects.toThrow('Host source context changed');
+    expect(await f.gateway.listGatewayBindings()).toEqual([binding]);
+  });
+
   it('refuses a credential for another subscription before publishing a binding or source', async () => {
     const f = await setup();
     f.client.ensureRecipient.mockImplementationOnce(async (...args) => ({

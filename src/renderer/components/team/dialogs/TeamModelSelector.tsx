@@ -138,6 +138,8 @@ import { compareModelFreshness, isRecentlyReleasedModel } from './teamModelFresh
 import { TeamModelProviderActions } from './TeamModelProviderActions';
 import {
   OpenCodeCatalogRefreshErrorCard,
+  OpenCodeFilterLoadingSkeleton,
+  OpenCodeProviderTabsLoadingSkeleton,
   ProviderStatusPanel,
 } from './TeamModelSelectorStatusNotices';
 import {
@@ -815,66 +817,6 @@ const OpenCodeModelCatalogLoadingSkeleton = (): React.JSX.Element => {
     </div>
   );
 };
-
-const OpenCodeProviderTabsLoadingSkeleton = (): React.JSX.Element => (
-  <div
-    data-testid="team-model-selector-opencode-source-loading-skeleton"
-    role="status"
-    aria-label="Checking connected OpenCode providers and loading their models"
-    className="px-2 py-2"
-  >
-    <div className="flex items-start gap-2 rounded-md bg-black/[0.025] px-2.5 py-2.5 dark:bg-white/[0.025]">
-      <RefreshCw
-        className="mt-0.5 size-3.5 shrink-0 animate-spin text-sky-700/80 dark:text-sky-300/80"
-        aria-hidden="true"
-      />
-      <div className="min-w-0">
-        <p className="text-[11px] font-medium text-[var(--color-text-secondary)]">
-          Checking connected providers
-        </p>
-        <p className="mt-0.5 text-[10px] leading-4 text-[var(--color-text-muted)]">
-          Models will appear automatically.
-        </p>
-      </div>
-    </div>
-    <div className="mt-2 space-y-1" aria-hidden="true">
-      {[78, 64].map((labelWidth) => (
-        <div key={labelWidth} className="flex h-8 items-center gap-2 px-2">
-          <div
-            className="skeleton-shimmer size-4 shrink-0 rounded"
-            style={{ backgroundColor: 'var(--skeleton-base)' }}
-          />
-          <div
-            className="skeleton-shimmer h-2.5 rounded-sm"
-            style={{
-              width: `${labelWidth}%`,
-              backgroundColor: 'var(--skeleton-base)',
-            }}
-          />
-        </div>
-      ))}
-    </div>
-  </div>
-);
-
-const OpenCodeFilterLoadingSkeleton = (): React.JSX.Element => (
-  <div
-    data-testid="team-model-selector-opencode-filter-loading-skeleton"
-    aria-hidden="true"
-    className="flex items-center gap-2"
-  >
-    {[92, 116, 78].map((width) => (
-      <div
-        key={width}
-        className="skeleton-shimmer h-7 shrink-0 rounded-full border border-[var(--color-border-subtle)]"
-        style={{
-          width,
-          backgroundColor: 'var(--skeleton-base-dim)',
-        }}
-      />
-    ))}
-  </div>
-);
 
 export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   getTokRecipient,

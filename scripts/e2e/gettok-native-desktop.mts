@@ -53,7 +53,8 @@ import {
 async function run(): Promise<void> {
   const fixture = await loadFixture();
   const desktop = await createDesktopFixture(fixture);
-  const team = `native-gettok-${Date.now().toString(36)}`;
+  const authoredTeam = `native-gettok-${Date.now().toString(36)}`;
+  let team = authoredTeam;
   const day = new Date().toISOString().slice(0, 10);
   let teamNeedsCleanup = false;
   let upstream: Awaited<ReturnType<typeof startMockUpstream>> | undefined;
@@ -86,7 +87,12 @@ async function run(): Promise<void> {
     stage = 'desktop-start';
     await desktop.start();
     stage = 'opencode-install';
-    await installActualOpenCode(desktop);
+    const runtimeVersion = await installActualOpenCode(desktop);
+    // Default Host captures the app-resolved runtimes at startup. Qualify the
+    // installed native version on that path before creating the saved team.
+    await desktop.stop();
+    stage = 'default-host-start';
+    await desktop.start();
     stage = 'browser-authorization';
     await authorizeDesktop(desktop, fixture);
     stage = 'native-status';
@@ -96,7 +102,9 @@ async function run(): Promise<void> {
     completed.push('actual-browser-pkce-and-shared-status');
     stage = 'joined-scenario';
 
-    const owned = await prepareTeamThroughUi(desktop, fixture, team);
+    const owner = await prepareTeamThroughUi(desktop, fixture, authoredTeam);
+    team = owner.selection;
+    const owned = owner.bindings;
     assertNoSecretFields(owned);
     const lead = owned.find((binding) => binding.memberName === 'team-lead');
     const member = owned.find((binding) => binding.memberName === managedMember);
@@ -138,7 +146,7 @@ async function run(): Promise<void> {
     assertQualifiedRequests(ordinaryRequests, { outputTokens: 8_192 });
     assert(ordinaryRequests.every((call) => call.authFingerprint === ordinaryFingerprint));
     await desktop.evidence('qualified-request-profile.json', {
-      runtimeVersion: '1.19.5',
+      runtimeVersion,
       maximumOutputTokens: nativeMaximumOutputTokens,
       outputTokenControl: 'max_completion_tokens',
       maximumInputBytes: nativeMaximumInputBytes,
@@ -156,7 +164,7 @@ async function run(): Promise<void> {
     await expectOutput(desktop, executionTeam, managedMember, 'STRICT_LAUNCH_NATIVE_COST_THREE');
     const first = await expectBucket(
       desktop,
-      team,
+      owner,
       member.gatewayUsageRef,
       fixture.modelId,
       3,
@@ -176,7 +184,7 @@ async function run(): Promise<void> {
     await expectOutput(desktop, executionTeam, managedMember, 'STRICT_LAUNCH_NATIVE_COST_TWO');
     const second = await expectBucket(
       desktop,
-      team,
+      owner,
       member.gatewayUsageRef,
       fixture.modelId,
       5,
@@ -203,13 +211,13 @@ async function run(): Promise<void> {
     });
     await expectOutput(desktop, executionTeam, managedMember, 'NATIVE_TOOL_RESULT_OK');
     completed.push('actual-read-tool-and-response-fidelity');
-    await assertSourcePartitions(desktop, team, executionTeam, second, ordinaryMember);
+    await assertSourcePartitions(desktop, owner, second, ordinaryMember);
     await invoke(desktop.page, 'teams', 'stop', team);
     teamNeedsCleanup = false;
     await detachPaidMemberThroughUi(desktop, fixture, team);
     const retained = await expectBucket(
       desktop,
-      team,
+      owner,
       member.gatewayUsageRef,
       fixture.modelId,
       5,
@@ -236,7 +244,7 @@ async function run(): Promise<void> {
     assert(afterRestart.some((binding) => binding.managed?.bindingId === lead.managed!.bindingId));
     assert(!afterRestart.some((binding) => binding.memberName === managedMember));
     assert.equal(
-      (await expectBucket(desktop, team, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
+      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
       second.id
     );
     const ordinaryStart = Date.now();
@@ -264,7 +272,7 @@ async function run(): Promise<void> {
       'The detached turn must actually use the ordinary credential on the wire'
     );
     await desktop.evidence('same-runtime-ordinary-relaunch.json', {
-      run: await expectOrdinaryRun(desktop, executionTeam, managedMember, ordinaryStart),
+      run: await expectOrdinaryRun(desktop, owner, managedMember, ordinaryStart),
       requests: detachedRequests,
       expectedAuthFingerprint: ordinaryFingerprint,
     });
@@ -330,20 +338,21 @@ async function run(): Promise<void> {
     const refusal = await expectAllowanceRefusal(
       desktop,
       executionTeam,
-      () => upstream!.calls.length
+      () => upstream!.calls.length,
+      fixture.denialWitness
     );
     await invoke(desktop.page, 'teams', 'stop', team);
     teamNeedsCleanup = false;
     assert.equal(upstream.calls.length, refusal.callsBefore);
     assert.equal(
-      (await expectBucket(desktop, team, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
+      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
       second.id,
       'Exhaustion must retain the retired teammate source without rewriting its cost'
     );
     // The canceled lead request may keep its analytics range incomplete. Fresh
     // paid-period status and the parent's native SQL witness prove settled cost 10.
     completed.push('actual-paid-period-exhaustion-and-explicit-runtime-refusal');
-    await assertSourcePartitions(desktop, team, executionTeam, second, ordinaryMember);
+    await assertSourcePartitions(desktop, owner, second, ordinaryMember);
     await assertSharedStatus(desktop);
     await openSubscriptionCard(desktop.page);
     await desktop.page
@@ -356,7 +365,7 @@ async function run(): Promise<void> {
       async () => (await nativeSnapshot(desktop.page)).phase === 'disconnected'
     );
     assert.equal(
-      (await expectBucket(desktop, team, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
+      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
       second.id,
       'Disconnect must retain settled history even when a new analytics read is unavailable'
     );

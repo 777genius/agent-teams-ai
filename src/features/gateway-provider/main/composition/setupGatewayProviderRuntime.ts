@@ -6,6 +6,7 @@ import {
 } from './createGatewayProviderFeature';
 
 import type { GatewayModelUsage, GatewayUsageSourceInfo } from '../../core/application/usage';
+import type { GatewayTeamNameResolver } from '../adapters/input/registerGatewayProviderIpc';
 import type { GatewayProviderServiceDeps } from '../application/GatewayProviderService';
 import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 import type { IpcMain } from 'electron';
@@ -31,6 +32,7 @@ export function setupGatewayProviderRuntime(options: {
   readManagedUsageDay?: GatewayProviderServiceDeps['readManagedUsageDay'];
   onBindingsChanged?: () => void;
   drafts?: GatewayProviderServiceDeps['drafts'];
+  resolveTeamName?: GatewayTeamNameResolver;
 }): GatewayProviderRuntime {
   const feature = createGatewayProviderFeature({
     storePath: options.storePath,
@@ -41,7 +43,11 @@ export function setupGatewayProviderRuntime(options: {
     onBindingsChanged: options.onBindingsChanged,
     drafts: options.drafts,
   });
-  const withDraftOwner = registerGatewayProviderIpc(options.ipcMain, feature);
+  const withDraftOwner = registerGatewayProviderIpc(
+    options.ipcMain,
+    feature,
+    options.resolveTeamName
+  );
   return {
     feature,
     withDraftOwner,

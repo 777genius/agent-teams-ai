@@ -2,6 +2,7 @@ import type { ProviderManagementProfile } from '../management/profile.js';
 import { canonicalManagementValue, managementValuesEqual } from '../management/identity.js';
 import { deriveProtectedMaterialFingerprint } from '../management/deriveProtectedMaterialFingerprint.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
+import { withOpenCodeSelectedProvider } from './withOpenCodeSelectedProvider.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { JsonValue } from '../contracts.js';
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
@@ -191,7 +192,10 @@ export function teamModelProbeMechanism(base: RuntimeMemberProfile): TeamModelPr
   const common = {
     cwd: base.cwd,
     executable: { ...base.executable },
-    environment: { ...base.environment },
+    environment:
+      base.provider === 'opencode' && !openCodeV2
+        ? withOpenCodeSelectedProvider(base.environment, base.nativeOptions.providerId)
+        : { ...base.environment },
     ...(base.windowsBroker ? { windowsBroker: { ...base.windowsBroker } } : {}),
     accountBinding: base.accountBinding,
     timeoutMs,

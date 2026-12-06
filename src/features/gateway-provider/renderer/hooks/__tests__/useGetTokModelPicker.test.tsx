@@ -38,6 +38,7 @@ const receipt: GatewayMemberBindingDto = {
   gatewayUsageRef: 'ref-lead',
   boundAt: '2026-12-06T00:00:00Z',
   credentialStatus: 'ready',
+  managedModelRoute: 'gateway-team-lead-0123456789ab/fixture-model',
   managed: {
     kind: 'gettok',
     accountId: '1',
@@ -194,7 +195,7 @@ describe('GetTok source selection within the existing picker', () => {
       subscriptionId: '10',
       runtimeId: 'opencode',
     });
-    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', 'fixture-model');
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });
   it('does not enroll a managed recipient when the real runtime selection is unavailable', async () => {
     runtimeSelectable = false;
@@ -396,7 +397,18 @@ describe('GetTok source selection within the existing picker', () => {
     await act(() => latest.navigate('opencode', ordinary));
     expect(ordinary).toHaveBeenCalledOnce();
     await act(() => latest.choose(model));
-    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', model.id);
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+  });
+  it('keeps the exact recipient route and refuses a missing route without a canonical-model fallback', async () => {
+    await render();
+    await act(() => latest.choose(model));
+    expect(selectRuntime).toHaveBeenLastCalledWith('opencode', receipt.managedModelRoute);
+    selectRuntime.mockClear();
+    const { managedModelRoute: _route, ...missingRoute } = receipt;
+    mocks.ensureRecipient.mockResolvedValueOnce(missingRoute);
+    await act(() => latest.choose(model));
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(latest.error).toBe('GetTok could not update this participant. Retry to recover the same operation.');
   });
   it('blocks both funding enrollment and ordinary detach while the participant is locked', async () => {
     selectionDisabledReason = 'The teammate is synced with the lead model.';

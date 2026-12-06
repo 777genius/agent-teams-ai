@@ -72,6 +72,10 @@
       "types": "./dist/composition/runtimeSourceContracts.d.ts",
       "import": "./dist/composition/runtimeSourceContracts.js"
     },
+    "./runtime-compatibility": {
+      "types": "./dist/runtimeCompatibility.d.ts",
+      "import": "./dist/runtimeCompatibility.js"
+    },
     "./scheduled-runs": {
       "types": "./dist/composition/scheduledRunContracts.d.ts",
       "import": "./dist/composition/scheduledRunContracts.js"
