@@ -259,3 +259,39 @@ macOS; not verified on Linux, so confirm on a Linux CI run.
 - Next real change if the warm run also fails: the 90 s V2 allowance (`prepareTeamModelIdentity.ts`, guarded by `opencode-v2-model-probe.test.ts` "never increases") or the cold-start cost itself (admission 11-37 s).
 - Run later: `pnpm stage:legacy-host-node`, then `AGENT_TEAMS_ELECTRON_USER_DATA_DIR=<dir> XDG_DATA_HOME=<sandbox with a symlink to auth.json> pnpm dev:mcp --remoteDebuggingPort <port>`; paste the members JSON into Create, switch "Sync model with teammates" OFF, click Create, and read `userData/agent-backend/host/store/management-commands` for provider/phase/expiresAt of each group.
 - Side finding: a Host process (`legacy-agent-host/dist/cli.js`) stayed at ~94% CPU for 20 minutes after the cancelled OpenCode probe, while the renderer was idle (9%); look for a poll/retry loop after a cancelled V2 probe before the next live run.
+
+## Host Create tests that failed before the stage-1 PRs: real causes (H4, Linux)
+
+These are NOT macOS-only. They fail identically on Linux (Node 24.21, Hetzner) at 1438e87f and earlier.
+Earlier note above ("environment issue on macOS") is superseded by this section.
+
+Fixed here (`protected-create-team-preparation` 16/19 to 17/19, `team-create-launch` 12/16 to 15/16):
+
+- Fixture drift. `tests/fixtures/runtime-source-selection.ts` built `RuntimeSourceIndex` with only
+  `captureFingerprintIdentity`. A source published with a KDF header is re-qualified through
+  `captureOriginalFingerprintIdentity` (wired in `createHostProviderManagementComposition`); without it
+  every original read held (`runtimeSourceGrantAuthority.metadataCurrent`, `?? held()`). The fixture now passes
+  `ManagementFingerprintIdentity.captureOriginal`, as `runtime-source-selection.test.ts` and production do.
+- Product defect. A captured recipe reference also carries its `memberId`. `captureRecipeLauncherSourceSelection`
+  and the saved-team draft recipe (`savedTeamModelProbe.ts`) passed it into the strict `{ sourceId, revision }`
+  selection schema: a saved team whose member has a published runtime source failed its model probe with a
+  ZodError (`unrecognized key memberId`). The reference is normalized once (the member is passed separately) and
+  `assertCurrent` compares the normalized form.
+- Test drift. "Create compiles the same mixed-provider form ..." compared two captures with `deepEqual`; each
+  capture carries its own liveness closures (distinct references), so the test now compares the plain values.
+
+Still failing on Linux (not changed, with what is known):
+
+- `protected-create-team-preparation`: "the first Create cutoff survives identical retries ..." asserts 4 derivations
+  and observes 6 (`tests/protected-create-team-preparation.test.ts:435`). Not a held error. Either the expected
+  count predates the Create capture/target changes, or two derivations that should be shared are repeated; decide
+  with the owner of the Create preparation which count is the contract.
+- `protected-create-team-preparation`: "historical source-associated Create exposes only original read and cleanup when
+  material is unavailable" holds in the fixture's second `publish` (`RuntimeSourceIndex.current` to
+  `bindLegacyRuntimeSourceGrant`, `runtimeRecipe.ts`) after `seedLegacy(f, true)`. The legacy grant binding rejects the
+  later publication in this fixture; needs a decision whether a legacy-seeded fixture may publish again.
+- `team-create-launch`: "an interrupted published Create preserves B ..." fails at the last `submit` (test line 797)
+  with `Runtime operation hold` from `assertRosterEditable` / `RuntimeOwner.assertMemberReleased` inside
+  `readCreatedLaunchAdmission`. After a fresh Launch on C has opened the members, a repeated Create `submit` now
+  holds because custody is not released; the test still expects an idempotent `partialCreated: true`. Product intent
+  (idempotent re-submit of a partially created team vs. holding while its members run) must be decided first.
