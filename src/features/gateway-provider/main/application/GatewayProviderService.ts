@@ -210,6 +210,7 @@ export class GatewayProviderService {
           credentialStatus,
           managed: source?.managed,
           managedModelRoute: getManagedModelRoute(source),
+          ...(source?.managed && !binding.draftOwner ? { managedSaved: true as const } : {}),
         };
       })
     );
