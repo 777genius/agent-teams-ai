@@ -257,6 +257,7 @@ onUnmounted(() => {
 <template>
   <section id="hero" ref="heroRef" class="hero-section cyber-hero section anchor-offset" data-cyber-hero>
     <CyberHeroMontereyBackground />
+    <CyberHeroLightTunnel />
     <div class="cyber-hero__background" aria-hidden="true" />
     <div class="cyber-hero__wash" aria-hidden="true" />
     <div class="cyber-hero__gridlines" aria-hidden="true" />

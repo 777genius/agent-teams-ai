@@ -5,7 +5,7 @@ usePageSeo("meta.homeTitle", "meta.homeDescription");
 </script>
 
 <template>
-  <div class="page">
+  <div class="page page--home">
     <PageBackground />
     <HeroSection />
     <SectionDivider />
@@ -36,6 +36,10 @@ usePageSeo("meta.homeTitle", "meta.homeDescription");
 </template>
 
 <style scoped>
+.page--home {
+  padding-top: 0;
+}
+
 .shared-sign-in {
   position: relative;
   z-index: 1;
