@@ -145,7 +145,8 @@
       "creating": "Creating...",
       "openExisting": "Open Existing Team",
       "skipPreflightAndCreate": "Skip preflight and create",
-      "backToTeams": "Back to teams"
+      "backToTeams": "Back to teams",
+      "queued": "Creating when checks pass..."
     },
     "conflict": {
       "description": "Running two teams in the same directory is risky - they may conflict editing the same files. Consider using a different directory or a git worktree for isolation.",
@@ -1655,7 +1656,9 @@
       "relaunching": "Relaunching...",
       "saveChanges": "Save Changes",
       "saving": "Saving...",
-      "skipPreflightAndLaunch": "Skip preflight and launch"
+      "skipPreflightAndLaunch": "Skip preflight and launch",
+      "queuedLaunch": "Launching when checks pass...",
+      "queuedRelaunch": "Relaunching when checks pass..."
     },
     "billing": {
       "prefix": "Starting June 15, 2026, Anthropic bills",
@@ -1722,6 +1725,7 @@
       "legacyNotice": "Existing one-shot schedule — saving keeps its current behavior.",
       "maxBudgetUsd": "Max budget (USD)",
       "maxTurns": "Max turns",
+      "executionLimitsNote": "These limits apply only to standalone one-shot runs. Tasks assigned to a running team do not use them.",
       "noLimit": "No limit",
       "noMatches": "No teams match your search.",
       "noTeams": "No teams available. Create a team first.",
@@ -1797,6 +1801,28 @@
     "warningUnsafeTaskCall": "Could not safely rewrite Task call: {{call}}"
   },
   "list": {
+    "aggregate": {
+      "partialTeams": "Some teams could not be loaded",
+      "partialTasks": "Some tasks could not be loaded",
+      "staleTeams": "Teams could not be refreshed",
+      "staleTasks": "Tasks could not be refreshed",
+      "teamsDescription": "Showing loaded teams only. Counts and filters do not include unavailable results.",
+      "tasksDescription": "Showing loaded tasks only. Counts and filters do not include unavailable results.",
+      "staleDescription": "Previously loaded results remain visible. Their counts may be out of date.",
+      "unavailableTeams_one": "{{count}} unavailable team",
+      "unavailableTeams_other": "{{count}} unavailable teams",
+      "unavailableOwners_one": "{{count}} unavailable owner; team count unknown",
+      "unavailableOwners_other": "{{count}} unavailable owners; team count unknown",
+      "loadedCount": "{{count}} loaded",
+      "loadedTrash": "Trash ({{count}} loaded)",
+      "loadedTasks": "Loaded tasks",
+      "unknown": "Unknown",
+      "unknownTasks": "Task counts unavailable",
+      "emptyTeams": "No loaded teams match this view.",
+      "emptyTasks": "No loaded tasks match this view.",
+      "openTeam": "Open {{name}}",
+      "refresh": "Refresh"
+    },
     "actions": {
       "importTeam": "Import",
       "copyTeam": "Copy team",
@@ -1974,6 +2000,11 @@
       "voiceToText": "Voice to text",
       "send": "Send",
       "sendingUnavailableLaunching": "Sending unavailable while team is launching"
+    },
+    "suggestions": {
+      "insert": "Insert",
+      "dismiss": "Dismiss suggestion",
+      "tab": "Tab"
     }
   },
   "claudeLogs": {
@@ -2385,7 +2416,9 @@
     "status": {
       "active": "Active",
       "paused": "Paused",
-      "disabled": "Disabled"
+      "disabled": "Disabled",
+      "hostUnsupported": "Host scheduling unavailable",
+      "saved": "Saved"
     },
     "runStatus": {
       "pending": "Pending",
@@ -2761,6 +2794,7 @@
     }
   },
   "reviewFlow": {
+    "unavailable": "Settings for {{count}} team or owner could not be read. Retry before editing those teams.",
     "title": "Review flow",
     "intro": "After a reviewer checks a task, it either goes straight to Approved or waits in Done for you. Set the default for all teams here, and give individual teams their own settings when they need them.",
     "flowLegend": "Who gives final approval",
@@ -3792,5 +3826,9 @@
       "saving": "Saving…",
       "title": "Edit template"
     }
+  },
+  "queuedSubmit": {
+    "draftChanged": "The form changed, so the waiting action was cancelled. Click again to continue.",
+    "timeout": "The checks took too long, so the waiting action was cancelled. Click again to retry."
   }
 }

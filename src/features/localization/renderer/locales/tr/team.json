@@ -123,7 +123,8 @@
       "create": "Oluştur",
       "creating": "Oluşturuluyor...",
       "openExisting": "Mevcut Ekibi Aç",
-      "skipPreflightAndCreate": "Ön kontrolü atla ve oluştur"
+      "skipPreflightAndCreate": "Ön kontrolü atla ve oluştur",
+      "queued": "Kontroller geçince oluşturulacak..."
     },
     "conflict": {
       "description": "Aynı dizinde iki ekip çalıştırmak risklidir - aynı dosyaları düzenlerken çakışabilirler. Yalıtım için farklı bir dizin veya bir git worktree kullanmayı düşünün.",
@@ -1454,7 +1455,9 @@
       "relaunching": "Yeniden başlatılıyor...",
       "saveChanges": "Değişiklikleri Kaydet",
       "saving": "Kaydediliyor...",
-      "skipPreflightAndLaunch": "Ön kontrolü atla ve başlat"
+      "skipPreflightAndLaunch": "Ön kontrolü atla ve başlat",
+      "queuedLaunch": "Kontroller geçince başlatılacak...",
+      "queuedRelaunch": "Kontroller geçince yeniden başlatılacak..."
     },
     "workspaceTrust": {
       "description": "Ekip başladığında proje komutları ve MCP sunucuları çalışabilir."
@@ -1514,6 +1517,7 @@
       "labelPlaceholder": "ör. Günlük kod incelemesi, Gece testleri...",
       "maxBudgetUsd": "Maks. bütçe (USD)",
       "maxTurns": "Maks. tur",
+      "executionLimitsNote": "Bu sınırlar yalnızca bağımsız tek seferlik çalıştırmalar için geçerlidir. Zaten çalışan bir ekibe atanan görevler için geçerli değildir.",
       "noLimit": "Limit yok",
       "noMatches": "Aramanızla eşleşen ekip yok.",
       "noTeams": "Kullanılabilir ekip yok. Önce bir ekip oluşturun.",
@@ -2149,7 +2153,9 @@
     "status": {
       "active": "Etkin",
       "paused": "Duraklatıldı",
-      "disabled": "Devre dışı"
+      "disabled": "Devre dışı",
+      "hostUnsupported": "Host zamanlaması kullanılamıyor",
+      "saved": "Kaydedildi"
     },
     "runStatus": {
       "pending": "Beklemede",
@@ -3319,5 +3325,9 @@
     "retryLaunch": "Yeniden başlatmayı dene",
     "recoveryProject": "Bu ekibi düzenlemeden önce “{{project}}” projesindeki tamamlanmamış başlatmayı kontrol edin.",
     "openProject": "Projeyi aç"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Form değiştiği için bekleyen işlem iptal edildi. Devam etmek için tekrar tıklayın.",
+    "timeout": "Kontroller çok uzun sürdüğü için bekleyen işlem iptal edildi. Yeniden denemek için tekrar tıklayın."
   }
 }

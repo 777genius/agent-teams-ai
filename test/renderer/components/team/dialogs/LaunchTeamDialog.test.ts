@@ -1,7 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-empty-object-type -- Legacy dialog mocks use broad DTO shapes. */
+import { webcrypto } from 'node:crypto';
+
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { __resetRetainedCreateSubmissionForTests } from '@renderer/components/team/dialogs/retainedCreateSubmission';
+import { invalidateContextScopedRequestEpoch } from '@renderer/store/utils/contextScopedRequestEpoch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const openDashboard = vi.fn();
@@ -15,12 +19,30 @@ const fetchCliProviderStatus = vi.fn<
 >(async () => true);
 const createSchedule = vi.fn();
 const updateSchedule = vi.fn();
+const retainedLaunchTeam = vi.fn<
+  (request: TeamLaunchRequest, dispatch?: TeamsAPI['launchTeam']) => Promise<void>
+>(async (request, dispatch) => {
+  if (!dispatch) throw new Error('TEST original launch dispatcher required');
+  await dispatch(request);
+});
 const teamRosterEditorSectionMock = vi.hoisted(() => ({ lastProps: null as any }));
-const projectPathSelectorMock = vi.hoisted(() => ({ onSelect: (_path: string) => {} }));
+const retainedAccountControls = vi.hoisted(() => ({ fast: false, models: false }));
+const provisioningActivity = vi.hoisted(() => ({ active: false }));
+const projectPathSelectorMock = vi.hoisted(() => ({
+  onSelect: (_path: string) => {},
+  lastProps: null as any,
+}));
 const modelAutoNormalizeMock = vi.hoisted(() => ({
   callback: null as ((value: string) => void) | null,
   manualCallback: null as ((value: string) => void) | null,
   providerCallback: null as ((value: TeamProviderId) => void) | null,
+}));
+const advancedCliMock = vi.hoisted(() => ({ lastProps: null as any }));
+const runtimeSettingsMock = vi.hoisted(() => ({ lastProps: null as any }));
+const draftLoadMock = vi.hoisted(() => ({ complete: (_value: string) => {} }));
+const prepareHelperFixture = vi.hoisted(() => ({
+  real: false,
+  onLayout: null as (() => void) | null,
 }));
 type TestCliStatus = Pick<CliInstallationStatus, 'providers'> &
   Partial<Pick<CliInstallationStatus, 'flavor'>>;
@@ -89,6 +111,8 @@ const createTeamDraftMock = vi.hoisted(() => ({
 }));
 
 const storeState = {
+  activeContextId: 'TEST-local',
+  isContextSwitching: false,
   appConfig: { general: { multimodelEnabled: true } },
   cliStatus: { providers: [] } as TestCliStatus,
   cliStatusLoading: false,
@@ -98,6 +122,7 @@ const storeState = {
   fetchCliProviderStatus,
   createSchedule,
   updateSchedule,
+  launchTeam: retainedLaunchTeam,
   repositoryGroups: [],
   branchByPath: { '/tmp/project': 'main', '/tmp/project/.worktrees/jack': 'feature/current-work' },
   fetchBranches: vi.fn(async () => {}),
@@ -106,11 +131,16 @@ const storeState = {
   teamByName: {},
   openDashboard,
   openTeamTab,
+  refreshTeamData: vi.fn(async () => {}),
 };
 
 vi.mock('@renderer/api', () => ({
   isElectronMode: () => true,
   api: {
+    agentBackend: {
+      getConnections: vi.fn(async () => ({ state: 'unconfigured', bindings: [] })),
+      invoke: vi.fn(async () => ({ ok: false, code: 'unavailable', outcome: 'not-dispatched' })),
+    },
     workspaceTrust: { getLaunchStatus: vi.fn(), getProjectStatus: vi.fn() },
     gatewayProvider: {
       listGatewayBindings: vi.fn(async () => []),
@@ -210,11 +240,14 @@ vi.mock('@renderer/api', () => ({
 }));
 
 vi.mock('@renderer/store', () => ({
-  useStore: (selector: (state: typeof storeState) => unknown) => selector(storeState),
+  useStore: Object.assign(
+    (selector: (state: typeof storeState) => unknown) => selector(storeState),
+    { getState: () => storeState }
+  ),
 }));
 
 vi.mock('@renderer/store/slices/teamSlice', () => ({
-  isTeamProvisioningActive: () => false,
+  isTeamProvisioningActive: () => provisioningActivity.active,
   selectResolvedMembersForTeamName: () => [],
 }));
 
@@ -302,6 +335,9 @@ vi.mock('@renderer/components/team/members/MembersEditorSection', () => ({
 
 vi.mock('@renderer/components/team/members/TeamRosterEditorSection', () => ({
   TeamRosterEditorSection: (props: any) => {
+    React.useLayoutEffect(() => {
+      prepareHelperFixture.onLayout?.();
+    });
     teamRosterEditorSectionMock.lastProps = props;
     const leadProviderNotice = props.leadProviderNoticeById?.[props.providerId] ?? null;
     return React.createElement(
@@ -316,20 +352,21 @@ vi.mock('@renderer/components/team/members/TeamRosterEditorSection', () => ({
           )
         : null,
       'team-roster-editor',
-      props.headerBottom
+      props.headerBottom,
+      retainedAccountControls.models
+        ? React.createElement(RetainedModelProviderProbe, { providerId: props.providerId, projectPath: props.projectPath })
+        : null
     );
   },
 }));
 
 vi.mock('@renderer/components/team/dialogs/ProvisioningProviderRuntimeSettingsDialog', () => ({
-  ProvisioningProviderRuntimeSettingsDialog: ({
-    openProviderId,
-  }: {
-    openProviderId: string | null;
-  }) =>
-    openProviderId
-      ? React.createElement('div', { 'data-testid': 'provider-settings' }, openProviderId)
-      : null,
+  ProvisioningProviderRuntimeSettingsDialog: (props: any) => {
+    runtimeSettingsMock.lastProps = props;
+    return props.openProviderId
+      ? React.createElement('div', { 'data-testid': 'provider-settings' }, props.openProviderId)
+      : null;
+  },
 }));
 
 vi.mock('@renderer/components/team/dialogs/SkipPermissionsCheckbox', () => ({
@@ -345,7 +382,10 @@ vi.mock('@renderer/components/team/dialogs/SkipPermissionsCheckbox', () => ({
 }));
 
 vi.mock('@renderer/components/team/dialogs/AdvancedCliSection', () => ({
-  AdvancedCliSection: () => React.createElement('div', null, 'advanced-cli'),
+  AdvancedCliSection: (props: any) => {
+    advancedCliMock.lastProps = props;
+    return React.createElement('div', null, 'advanced-cli');
+  },
 }));
 
 vi.mock('@renderer/components/team/dialogs/OptionalSettingsSection', () => ({
@@ -357,10 +397,13 @@ vi.mock('@renderer/components/team/dialogs/ProjectPathSelector', () => ({
   ProjectPathSelector: ({
     selectedProjectPath,
     onSelectedProjectPathChange,
+    ...rest
   }: {
     selectedProjectPath: string;
     onSelectedProjectPathChange: (path: string) => void;
+    [key: string]: any;
   }) => {
+    projectPathSelectorMock.lastProps = { selectedProjectPath, ...rest };
     projectPathSelectorMock.onSelect = onSelectedProjectPathChange;
     return React.createElement('div', { 'data-testid': 'project-path' }, selectedProjectPath);
   },
@@ -419,7 +462,27 @@ vi.mock('@renderer/components/ui/checkbox', () => ({
 }));
 
 vi.mock('@renderer/components/ui/combobox', () => ({
-  Combobox: () => React.createElement('div', null, 'combobox'),
+  Combobox: (props: any) =>
+    props.id === 'launch-continuation-mode' || props.id?.startsWith('resume-checkpoint-')
+      ? React.createElement(
+          'select',
+          {
+            id: props.id,
+            value: props.value,
+            disabled: props.disabled,
+            onChange: (event: React.ChangeEvent<HTMLSelectElement>) =>
+              props.onValueChange(event.target.value),
+          },
+          React.createElement('option', { value: '' }, props.placeholder ?? 'Select'),
+          props.options.map((option: any) =>
+            React.createElement(
+              'option',
+              { key: option.value, value: option.value, disabled: option.disabled },
+              option.label
+            )
+          )
+        )
+      : React.createElement('div', null, 'combobox'),
 }));
 
 vi.mock('@renderer/components/ui/dialog', () => ({
@@ -506,6 +569,7 @@ vi.mock('@renderer/hooks/useCreateTeamDraft', () => ({
 vi.mock('@renderer/hooks/useDraftPersistence', () => ({
   useDraftPersistence: () => {
     const [value, setValue] = React.useState('');
+    draftLoadMock.complete = setValue;
     return {
       value,
       setValue,
@@ -559,73 +623,95 @@ vi.mock('@renderer/components/team/dialogs/providerPrepareCacheKey', async (impo
   buildProviderPrepareModelCacheKey: () => 'prepare-cache-key',
 }));
 
-vi.mock('@renderer/components/team/dialogs/providerPrepareDiagnostics', () => ({
-  buildReusableProviderPrepareModelResults: () => ({}),
-  getProviderPrepareCachedSnapshot: () => ({ status: 'checking', details: [] }),
-  mergeReusableProviderPrepareModelResults: (
-    existing: Record<string, unknown> | null | undefined,
-    next: Record<string, unknown>
-  ) => ({ ...(existing ?? {}), ...next }),
-  runProviderPrepareDiagnostics: vi.fn(async () => ({
-    status: 'ready',
-    warnings: [],
-    details: [],
-    modelResultsById: {},
-  })),
-}));
+vi.mock('@renderer/components/team/dialogs/providerPrepareDiagnostics', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@renderer/components/team/dialogs/providerPrepareDiagnostics')
+    >();
+  return {
+    buildReusableProviderPrepareModelResults: () => ({}),
+    getProviderPrepareCachedSnapshot: (
+      input: Parameters<typeof actual.getProviderPrepareCachedSnapshot>[0]
+    ) =>
+      prepareHelperFixture.real
+        ? actual.getProviderPrepareCachedSnapshot(input)
+        : { status: 'checking', details: [] },
+    mergeReusableProviderPrepareModelResults: (
+      existing: Record<string, unknown> | null | undefined,
+      next: Record<string, unknown>
+    ) => ({ ...(existing ?? {}), ...next }),
+    runProviderPrepareDiagnostics: vi.fn(async () => ({
+      status: 'ready',
+      warnings: [],
+      details: [],
+      modelResultsById: {},
+    })),
+  };
+});
 
 vi.mock('@renderer/components/team/dialogs/provisioningModelIssues', () => ({
   getProvisioningModelIssue: () => null,
 }));
 
-vi.mock('@renderer/components/team/dialogs/ProvisioningProviderStatusList', () => ({
-  ProvisioningProviderStatusList: ({
-    checks,
-  }: {
-    checks: Array<{ providerId: string; details: string[] }>;
-  }) =>
-    React.createElement(
-      'div',
-      null,
-      'provider-status-list ',
-      checks.flatMap((check) => check.details).join(' ')
-    ),
-  deriveEffectiveProvisioningPrepareState: ({
-    state,
-    message,
-  }: {
-    state: 'idle' | 'loading' | 'ready' | 'failed';
-    message: string | null;
-  }) => ({
-    state,
-    message,
-  }),
-  failIncompleteProviderChecks: (checks: unknown) => checks,
-  getPrimaryProvisioningFailureDetail: () => null,
-  getProvisioningFailureHint: () => 'hint',
-  getProvisioningProviderProgressMessage: () => 'Checking selected providers in parallel...',
-  getProvisioningProviderBackendSummary: () => null,
-  getProvisioningProviderReadyById: () => ({}),
-  shouldHideProvisioningProviderStatusList: () => false,
-  updateProviderCheck: (
-    checks: {
-      providerId: string;
-      status: string;
-      details: string[];
-      backendSummary?: string | null;
-    }[],
-    providerId: string,
-    patch: { status: string; details: string[]; backendSummary?: string | null }
-  ) =>
-    checks.map((check) =>
-      check.providerId === providerId
-        ? {
-            ...check,
-            ...patch,
-          }
-        : check
-    ),
-}));
+vi.mock(
+  '@renderer/components/team/dialogs/ProvisioningProviderStatusList',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('@renderer/components/team/dialogs/ProvisioningProviderStatusList')
+      >();
+    return {
+      ProvisioningProviderStatusList: ({
+        checks,
+      }: {
+        checks: Array<{ providerId: string; details: string[] }>;
+      }) =>
+        React.createElement(
+          'div',
+          null,
+          'provider-status-list ',
+          checks.flatMap((check) => check.details).join(' ')
+        ),
+      deriveEffectiveProvisioningPrepareState: (
+        input: Parameters<typeof actual.deriveEffectiveProvisioningPrepareState>[0]
+      ) =>
+        prepareHelperFixture.real
+          ? actual.deriveEffectiveProvisioningPrepareState(input)
+          : { state: input.state, message: input.message },
+      failIncompleteProviderChecks: (checks: unknown) => checks,
+      getPrimaryProvisioningFailureDetail: () => null,
+      getProvisioningFailureHint: () => 'hint',
+      getProvisioningProviderProgressMessage: () => 'Checking selected providers in parallel...',
+      getProvisioningProviderBackendSummary: () => null,
+      getProvisioningProviderReadyById: () => ({}),
+      shouldHideProvisioningProviderStatusList: () => false,
+      updateProviderCheck: (
+        checks: {
+          providerId: string;
+          status: string;
+          details: string[];
+          backendSummary?: string | null;
+        }[],
+        providerId: string,
+        patch: { status: string; details: string[]; backendSummary?: string | null }
+      ) =>
+        prepareHelperFixture.real
+          ? actual.updateProviderCheck(
+              checks as Parameters<typeof actual.updateProviderCheck>[0],
+              providerId as Parameters<typeof actual.updateProviderCheck>[1],
+              patch as Parameters<typeof actual.updateProviderCheck>[2]
+            )
+          : checks.map((check) =>
+              check.providerId === providerId
+                ? {
+                    ...check,
+                    ...patch,
+                  }
+                : check
+            ),
+    };
+  }
+);
 
 vi.mock('@renderer/components/team/dialogs/TeamModelSelector', () => ({
   TeamModelSelector: ({ value, onProviderChange, onValueChange, onNormalizedValueChange }: {
@@ -639,7 +725,9 @@ vi.mock('@renderer/components/team/dialogs/TeamModelSelector', () => ({
     modelAutoNormalizeMock.manualCallback = onValueChange;
     return React.createElement('div', { 'data-testid': 'team-model-selector' }, `model:${value}`);
   },
-  computeEffectiveTeamModel: vi.fn((model: string) => model || undefined),
+  computeEffectiveTeamModel: vi.fn((...args: Parameters<typeof computeEffectiveTeamModel>) =>
+    prepareHelperFixture.real ? computeEffectiveTeamModel(...args) : args[0] || undefined
+  ),
   formatTeamModelSummary: (providerId: string, model: string, effort?: string) =>
     [providerId, model, effort].filter(Boolean).join(' '),
   OPENCODE_ONE_SHOT_DISABLED_BADGE_LABEL: 'team only',
@@ -675,15 +763,12 @@ vi.mock('@renderer/components/team/dialogs/AnthropicFastModeSelector', () => ({
     ),
 }));
 
-vi.mock('@renderer/components/team/dialogs/CodexFastModeSelector', () => ({
-  CodexFastModeSelector: ({
-    value,
-    onValueChange,
-  }: {
-    value: string;
-    onValueChange: (value: 'inherit' | 'on' | 'off') => void;
-  }) =>
-    React.createElement(
+vi.mock('@renderer/components/team/dialogs/CodexFastModeSelector', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@renderer/components/team/dialogs/CodexFastModeSelector')>();
+  return { CodexFastModeSelector: (props: React.ComponentProps<typeof actual.CodexFastModeSelector>) => {
+    if (retainedAccountControls.fast) return React.createElement(actual.CodexFastModeSelector, props);
+    const { value, onValueChange } = props;
+    return React.createElement(
       'div',
       { 'data-testid': 'codex-fast-mode-selector' },
       React.createElement('span', null, `codex-fast:${value}`),
@@ -695,9 +780,11 @@ vi.mock('@renderer/components/team/dialogs/CodexFastModeSelector', () => ({
         },
         'set codex fast on'
       )
-    ),
-}));
+    );
+  } };
+});
 
+import { createRetainedLegacyLaunchClient } from '@features/agent-backend/renderer';
 import { sanitizeProviderStatusAuthority } from '@main/services/runtime/providerStatusCheckContract';
 import { api } from '@renderer/api';
 import { CreateTeamDialog } from '@renderer/components/team/dialogs/CreateTeamDialog';
@@ -705,6 +792,7 @@ import { LaunchTeamDialog } from '@renderer/components/team/dialogs/LaunchTeamDi
 import { runProviderPrepareDiagnostics } from '@renderer/components/team/dialogs/providerPrepareDiagnostics';
 import { computeEffectiveTeamModel as computeModelMock } from '@renderer/components/team/dialogs/TeamModelSelector';
 import { computeEffectiveTeamModel } from '@renderer/components/team/dialogs/teamModelSummary';
+import { useTeamModelProviderStatus } from '@renderer/components/team/dialogs/useTeamModelProviderStatus';
 import { getCliProviderStatusScopeKey } from '@renderer/store/slices/cliInstallerSlice';
 import { reconcileCliProviderSnapshot } from '@renderer/store/slices/cliInstallerStatusReconciliation';
 import {
@@ -713,19 +801,37 @@ import {
   isTeamProviderModelVerificationPending,
 } from '@renderer/utils/teamModelAvailability';
 import { isTeamProviderRuntimeStatusLoading } from '@renderer/utils/teamProviderRuntimeStatusLoading';
+import { capturedTeamSelectionSignature } from '@shared/utils/capturedTeamReadiness';
+import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
 import { createDefaultCliExtensionCapabilities } from '@shared/utils/providerExtensionCapabilities';
+
+import { ForegroundModelChecks } from '../../../../../src/features/agent-backend/main/application/ForegroundModelChecks';
+import { validateRetainedLegacyLaunchRequest } from '../../../../../src/features/agent-backend/main/application/validateRetainedLegacyLaunchRequest';
 
 import type {
   CliInstallationStatus,
   CliProviderId,
   CliProviderStatus,
+  TeamCreateRequest,
+  TeamLaunchRequest,
   TeamProviderId,
 } from '@shared/types';
+import type { TeamsAPI } from '@shared/types/api';
+import type { RetainedLegacyLaunchRequest } from '@features/agent-backend/contracts';
 
 async function flush(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();
+}
+
+function RetainedModelProviderProbe({ providerId, projectPath }: {
+  providerId: TeamProviderId;
+  projectPath: string | null;
+}) {
+  // This is the actual provider hook called by TeamModelSelector, inside the roster render boundary.
+  useTeamModelProviderStatus(providerId, projectPath, true);
+  return React.createElement('span', { 'data-testid': 'retained-model-provider-probe' });
 }
 
 async function flushCustomFolderProbe(): Promise<void> {
@@ -803,6 +909,1592 @@ function createAuthoritativeProviderStatus(
 }
 
 describe('LaunchTeamDialog', () => {
+  it.each([
+    ['launch', 'readonly'],
+    ['relaunch', 'readonly'],
+    ['launch', 'defaults'],
+    ['relaunch', 'defaults'],
+  ] as const)(
+    'uses the original dispatcher for retained %s with %s settings',
+    async (mode, settings) => {
+      const clearDefaults = settings === 'defaults';
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      if (clearDefaults) {
+        const provider = storeState.cliStatus.providers.find(
+          (row) => row.providerId === 'anthropic'
+        );
+        if (!provider?.modelCatalog) throw new Error('TEST original model catalogue is missing');
+        for (const model of provider.modelCatalog.models) {
+          model.supportedReasoningEfforts = ['low', 'medium', 'high'];
+          model.defaultReasoningEffort = 'medium';
+        }
+      }
+      const teamName = `TEST-retained-${settings}-${mode}`;
+      const choice = {
+        scopeId: `${teamName}-scope`,
+        teamName,
+        mode: 'original-runtime' as const,
+        expiresAt: Date.now() + 60_000,
+        projectPath: '/tmp/project',
+      };
+      const original: TeamCreateRequest = {
+        teamName,
+        cwd: '/tmp/project',
+        projectContextMode: clearDefaults ? 'shared' : 'per_project',
+        providerId: 'anthropic',
+        model: 'sonnet',
+        ...(clearDefaults
+          ? { effort: 'high' as const, worktree: 'TEST-saved-worktree', extraCliArgs: '--max-turns 5' }
+          : {}),
+        skipPermissions: false,
+        syncModelsWithLead: false,
+        members: [{ name: 'original-inherited', role: 'TEST authored role' }],
+      };
+      const effects: RetainedLegacyLaunchRequest[] = [];
+      createRetainedLegacyLaunchClient(choice, async (submitted) => {
+        const request = validateRetainedLegacyLaunchRequest(structuredClone(submitted));
+        if (request.action === 'read') return { ok: true, action: 'read', value: original };
+        if (request.action === 'status')
+          return {
+            ok: true,
+            action: 'status',
+            value: {
+              flavor: 'agent_teams_orchestrator',
+              displayName: 'TEST captured runtime',
+              supportsSelfUpdate: false,
+              showVersionDetails: false,
+              showBinaryPath: false,
+              installed: true,
+              installedVersion: null,
+              binaryPath: null,
+              latestVersion: null,
+              updateAvailable: false,
+              authLoggedIn: true,
+              authStatusChecking: false,
+              authMethod: 'TEST',
+              providers: storeState.cliStatus.providers,
+            },
+          };
+        if (request.action === 'roster') {
+          effects.push(request);
+          return { ok: true, action: 'roster', value: null };
+        }
+        if (request.action === 'launch') {
+          effects.push(request);
+          return { ok: true, action: 'launch', value: { runId: 'TEST-retained-run' } };
+        }
+        if (request.action === 'close') return { ok: true, action: 'close', value: null };
+        return { ok: false, reason: 'unavailable', outcome: 'not-dispatched' };
+      });
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const onLaunch = vi.fn(async () => {}),
+        onRelaunch = vi.fn(async () => {}),
+        onClose = vi.fn();
+      const common = {
+        open: true,
+        teamName,
+        retainedLegacyLaunch: choice,
+        rosterReadOnly: !clearDefaults,
+        members: [],
+        defaultProjectPath: '/tmp/project',
+        provisioningError: null,
+        clearProvisioningError: vi.fn(),
+        activeTeams: [],
+        onClose,
+      };
+      try {
+        await act(async () => {
+          root.render(
+            mode === 'launch'
+              ? React.createElement(LaunchTeamDialog, { ...common, mode, onLaunch })
+              : React.createElement(LaunchTeamDialog, { ...common, mode, onRelaunch })
+          );
+          await flush();
+          await flush();
+        });
+        await flushCustomFolderProbe();
+        if (clearDefaults) {
+          expect(teamRosterEditorSectionMock.lastProps.model).toBe('sonnet');
+          expect(teamRosterEditorSectionMock.lastProps.effort).toBe('high');
+          expect(advancedCliMock.lastProps.worktreeEnabled).toBe(true);
+          expect(advancedCliMock.lastProps.customArgs).toBe('--max-turns 5');
+          await act(async () => {
+            teamRosterEditorSectionMock.lastProps.onModelChange('');
+            teamRosterEditorSectionMock.lastProps.onEffortChange('');
+            advancedCliMock.lastProps.onWorktreeEnabledChange(false);
+            advancedCliMock.lastProps.onCustomArgsChange('');
+            await flush();
+            await flush();
+          });
+        }
+        const button = await confirmLaunchPreflight(
+          host,
+          mode === 'launch' ? 'Launch team' : 'Relaunch team'
+        );
+        expect(button.disabled).toBe(false);
+        await act(async () => {
+          button.click();
+          await flush();
+          await flush();
+        });
+        expect(effects).toEqual([
+          {
+            action: 'roster',
+            scopeId: choice.scopeId,
+            request: clearDefaults
+              ? expect.objectContaining({
+                  members: [expect.objectContaining(original.members[0]!)],
+                })
+              : { members: original.members },
+          },
+          expect.objectContaining({
+            action: 'launch',
+            scopeId: choice.scopeId,
+            request: expect.objectContaining({
+              teamName,
+              cwd: '/tmp/project',
+              model: clearDefaults ? undefined : 'sonnet',
+              skipPermissions: false,
+              syncModelsWithLead: false,
+            }),
+          }),
+        ]);
+        if (clearDefaults) {
+          const launched = effects.find((effect) => effect.action === 'launch');
+          if (!launched || launched.action !== 'launch') throw new Error('TEST launch was not sent');
+          for (const key of ['model', 'effort', 'worktree', 'extraCliArgs'] as const) {
+            expect(Object.hasOwn(launched.request, key)).toBe(true);
+            expect(launched.request[key]).toBeUndefined();
+          }
+        }
+        expect(retainedLaunchTeam).toHaveBeenCalledTimes(1);
+        expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+        expect(api.teams.getSavedRequest).not.toHaveBeenCalled();
+        expect(onLaunch).not.toHaveBeenCalled();
+        expect(onRelaunch).not.toHaveBeenCalled();
+        expect(onClose).toHaveBeenCalledTimes(1);
+      } finally {
+        await act(async () => root.unmount());
+        host.remove();
+      }
+    }
+  );
+  describe('retained Codex account admission', () => {
+    let sequence = 0;
+    const snapshot = () => ({
+      preferredAuthMode: 'api_key' as const, effectiveAuthMode: 'api_key' as const,
+      launchAllowed: true, launchIssueMessage: null, launchReadinessState: 'ready_api_key' as const,
+      appServerState: 'healthy' as const, appServerStatusMessage: null, managedAccount: null,
+      apiKey: { available: true, source: 'environment' as const, sourceLabel: 'TEST original account' },
+      requiresOpenaiAuth: false, login: { status: 'idle' as const, error: null, startedAt: null },
+      rateLimits: null, updatedAt: new Date().toISOString(),
+    });
+    function fixture(retained = true, controls: 'none' | 'fast' | 'models' | 'both' = 'none') {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      retainedAccountControls.fast = controls === 'fast' || controls === 'both';
+      retainedAccountControls.models = controls === 'models' || controls === 'both';
+      localStorage.setItem('team:lastSelectedProvider', 'codex');
+      const id = ++sequence;
+      const teamName = `TEST-retained-account-${id}`;
+      const choice = retained ? { scopeId: `TEST-retained-account-scope-${id}`, teamName,
+        mode: 'original-runtime' as const, expiresAt: Date.now() + 60_000, projectPath: '/tmp/project' } : undefined;
+      let resolve!: (value: TeamCreateRequest) => void;
+      const saved = new Promise<TeamCreateRequest>(yes => { resolve = yes; });
+      const accountRead = vi.fn(async () => snapshot());
+      if (choice) createRetainedLegacyLaunchClient(choice, async request => {
+        if (request.action === 'read') return { ok: true, action: 'read', value: await saved };
+        if (request.action === 'status') return { ok: true, action: 'status', value: storeState.cliStatus as CliInstallationStatus };
+        if (request.action === 'account') return { ok: true, action: 'account', value: await accountRead() };
+        if (request.action === 'close') return { ok: true, action: 'close', value: null };
+        return { ok: false, reason: 'unavailable', outcome: 'not-dispatched' };
+      });
+      vi.mocked(api.getCodexAccountSnapshot).mockResolvedValue(snapshot());
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      return {
+        accountRead, host,
+        async render(open = true) {
+          await act(async () => {
+            root.render(React.createElement(LaunchTeamDialog, {
+              mode: 'launch', open, teamName, retainedLegacyLaunch: choice, members: [],
+              defaultProjectPath: '/tmp/project', provisioningError: null, clearProvisioningError: vi.fn(),
+              activeTeams: [], onClose: vi.fn(), onLaunch: vi.fn(async () => {}),
+            }));
+            await flush();
+          });
+        },
+        async hydrate(providerId: TeamProviderId, teammate = false, syncModelsWithLead = false, cwd = '/tmp/project') {
+          await act(async () => {
+            resolve({ teamName, savedSettingsFingerprint: 'b'.repeat(64), cwd,
+              providerId, model: providerId === 'codex' ? 'gpt-5.4' : providerId === 'opencode' ? 'opencode/big-pickle' : 'opus',
+              syncModelsWithLead, members: teammate ? [{ name: 'bob', ...(syncModelsWithLead ? {} : { providerId: 'codex' as const, model: 'gpt-5.4' }) }] : [] });
+            await flush();
+            await flush();
+          });
+        },
+        async unmount() { await act(async () => root.unmount()); host.remove(); },
+      };
+    }
+
+    it.each([
+      { label: 'Anthropic lead', providerId: 'anthropic', memberCodex: false, sync: false, reads: 0 },
+      { label: 'OpenCode lead', providerId: 'opencode', memberCodex: false, sync: false, reads: 0 },
+      { label: 'Codex lead', providerId: 'codex', memberCodex: false, sync: false, reads: 1 },
+      { label: 'explicit Codex teammate', providerId: 'anthropic', memberCodex: true, sync: false, reads: 1 },
+      { label: 'teammate inheriting Anthropic', providerId: 'anthropic', memberCodex: true, sync: true, reads: 0 },
+    ] as const)('admits account only after saved provider hydration ($label)', async ({ providerId, memberCodex, sync, reads }) => {
+      const view = fixture();
+      try {
+        await view.render();
+        expect(view.host.querySelector<HTMLTextAreaElement>('#dialog-prompt')?.closest('fieldset')?.disabled).toBe(true);
+        expect(view.accountRead).not.toHaveBeenCalled();
+        await view.hydrate(providerId, memberCodex, sync);
+        expect(teamRosterEditorSectionMock.lastProps.providerId).toBe(providerId);
+        expect(view.accountRead).toHaveBeenCalledTimes(reads);
+        expect(api.getCodexAccountSnapshot).not.toHaveBeenCalled();
+      } finally { await view.unmount(); }
+    });
+
+    it('loads the captured account on Anthropic to Codex selection and retains it when switching back', async () => {
+      const view = fixture();
+      try {
+        await view.render();
+        await view.hydrate('anthropic');
+        expect(view.accountRead).not.toHaveBeenCalled();
+        await act(async () => { teamRosterEditorSectionMock.lastProps.onProviderChange('codex'); await flush(); });
+        expect(view.accountRead).toHaveBeenCalledTimes(1);
+        await act(async () => { teamRosterEditorSectionMock.lastProps.onProviderChange('anthropic'); await flush(); });
+        expect(view.accountRead).toHaveBeenCalledTimes(1);
+        expect(api.getCodexAccountSnapshot).not.toHaveBeenCalled();
+      } finally { await view.unmount(); }
+    });
+
+    it('does not read account while the retained dialog is closed', async () => {
+      const view = fixture();
+      try {
+        await view.render(false);
+        await view.hydrate('codex');
+        expect(view.accountRead).not.toHaveBeenCalled();
+      } finally { await view.unmount(); }
+    });
+
+    it('preserves the existing nonretained account admission', async () => {
+      const view = fixture(false);
+      try {
+        await view.render(false);
+        expect(api.getCodexAccountSnapshot).toHaveBeenCalledTimes(1);
+        expect(view.accountRead).not.toHaveBeenCalled();
+      } finally { await view.unmount(); }
+    });
+
+    it.each(['fast', 'models'] as const)('holds the actual %s child account hook until retained provider controls are ready', async controls => {
+      const view = fixture(true, controls);
+      try {
+        await view.render();
+        expect(view.accountRead).not.toHaveBeenCalled();
+        expect(view.host.querySelector('[data-testid="original-runtime-project"]')).not.toBeNull();
+        expect(view.host.querySelector('[data-testid="retained-model-provider-probe"]')).toBeNull();
+        await view.hydrate('anthropic');
+        expect(view.accountRead).not.toHaveBeenCalled();
+        if (controls === 'models')
+          expect(view.host.querySelector('[data-testid="retained-model-provider-probe"]')).not.toBeNull();
+        await act(async () => { teamRosterEditorSectionMock.lastProps.onProviderChange('codex'); await flush(); });
+        expect(view.accountRead).toHaveBeenCalledTimes(1);
+        expect(api.getCodexAccountSnapshot).not.toHaveBeenCalled();
+      } finally { await view.unmount(); }
+    });
+
+    it('holds both actual child hooks for missing cwd while keeping project repair visible', async () => {
+      const view = fixture(true, 'both');
+      try {
+        await view.render();
+        await view.hydrate('codex', false, false, '');
+        expect(view.accountRead).not.toHaveBeenCalled();
+        expect(view.host.querySelector('[data-testid="retained-model-provider-probe"]')).toBeNull();
+        expect(view.host.querySelector('[data-testid="original-runtime-project"]')).not.toBeNull();
+        expect(view.host.querySelector<HTMLTextAreaElement>('#dialog-prompt')?.closest('fieldset')?.disabled).toBe(false);
+        expect(api.getCodexAccountSnapshot).not.toHaveBeenCalled();
+      } finally { await view.unmount(); }
+    });
+  });
+
+  it.each([
+    'all-ready',
+    'close',
+    'staggered',
+    'new-draft',
+    'prompt-during-codex',
+    'unmount-reopen',
+    'close-unmount-reopen',
+  ] as const)(
+    'serializes captured Host checks across effect batches and supersedes only a new draft (%s)',
+    async (mode) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      vi.stubGlobal('crypto', webcrypto);
+      const key = 'host-team:TEST-owner';
+      vi.mocked(api.teams.getSavedRequest).mockResolvedValue({
+        teamName: key,
+        savedSettingsFingerprint: 'b'.repeat(64),
+        cwd: '/tmp/project',
+        providerId: 'anthropic',
+        model: 'opus',
+        syncModelsWithLead: false,
+        members: [
+          { name: 'bob', providerId: 'codex', model: 'gpt-5.4' },
+          {
+            name: 'carol',
+            providerId: 'opencode',
+            model: 'opencode/big-pickle',
+          },
+        ],
+      });
+      if (mode === 'staggered') {
+        // Keep the independent account lookup settled; stagger only provider-loading observations.
+        vi.mocked(api.getCodexAccountSnapshot).mockResolvedValueOnce({
+          preferredAuthMode: 'api_key',
+          effectiveAuthMode: 'api_key',
+          launchAllowed: true,
+          launchIssueMessage: null,
+          launchReadinessState: 'ready_api_key',
+          appServerState: 'healthy',
+          appServerStatusMessage: null,
+          managedAccount: null,
+          apiKey: {
+            available: true,
+            source: 'environment',
+            sourceLabel: 'TEST account fixture',
+          },
+          requiresOpenaiAuth: false,
+          login: { status: 'idle', error: null, startedAt: null },
+          rateLimits: null,
+          updatedAt: new Date().toISOString(),
+        });
+        vi.mocked(isTeamProviderRuntimeStatusLoading).mockImplementation(
+          (_provider, _status, loading) => loading === true
+        );
+        storeState.cliProviderStatusLoading = { codex: true, opencode: true };
+      }
+      // Main includes preparationId, so a fresh dialog has a distinct check identity.
+      let dialogLifetime = 0;
+      const foreground = new ForegroundModelChecks();
+      const pending: (() => void)[] = [],
+        effects: string[] = [];
+      vi.mocked(runProviderPrepareDiagnostics).mockImplementation(async (input) => {
+        const result = await foreground.run(
+          JSON.stringify([
+            dialogLifetime,
+            key,
+            input.providerId,
+            input.selectedModelIds,
+            input.selectedModelChecks,
+          ]),
+          async (current) => {
+            effects.push('start:' + input.providerId);
+            await new Promise<void>((resolve) => pending.push(resolve));
+            const ready = current();
+            effects.push((ready ? 'finish:' : 'superseded:') + input.providerId);
+            return { ready, message: 'TEST exact member check' };
+          }
+        );
+        return {
+          status: result.ready ? 'ready' : 'failed',
+          warnings: [],
+          details: [result.message ?? ''],
+          modelResultsById: {},
+        };
+      });
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const render = (open = true) =>
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'launch',
+            open,
+            teamName: key,
+            members: [],
+            defaultProjectPath: '/tmp/project',
+            provisioningError: null,
+            clearProvisioningError: vi.fn(),
+            activeTeams: [],
+            onClose: () => {
+              root.render(null);
+            },
+            onLaunch: vi.fn(async () => {}),
+          })
+        );
+      const settle = async () => {
+        for (let i = 0; i < 4; i++)
+          await act(async () => {
+            await flush();
+          });
+      };
+      const finish = async () => {
+        expect(pending).toHaveLength(1);
+        await act(async () => {
+          pending.shift()!();
+          await flush();
+        });
+        await settle();
+      };
+      try {
+        await act(async () => {
+          render();
+          await flush();
+        });
+        await settle();
+        expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(1);
+        expect(effects).toEqual(['start:anthropic']);
+        if (mode === 'staggered') {
+          for (const loading of [{ opencode: true }, {}]) {
+            await act(async () => {
+              storeState.cliProviderStatusLoading = loading;
+              render();
+              await flush();
+            });
+            await settle();
+            expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(1);
+            expect(effects).toEqual(['start:anthropic']);
+          }
+        }
+        if (mode === 'prompt-during-codex') {
+          await finish();
+          expect(effects).toEqual(['start:anthropic', 'finish:anthropic', 'start:codex']);
+          await act(async () => {
+            const prompt = host.querySelector<HTMLTextAreaElement>('#dialog-prompt')!;
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+              prompt,
+              'TEST edited launch prompt'
+            );
+            prompt.dispatchEvent(new Event('input', { bubbles: true }));
+            await flush();
+          });
+          await settle();
+          // Prompt editing cannot admit another provider while the unchanged Codex
+          // intent is active: Main would cancel it and retain the cancelled receipt.
+          const startedBeforeOriginalSettled = vi.mocked(runProviderPrepareDiagnostics).mock.calls
+            .length;
+          await finish();
+          expect(effects).toContain('finish:codex');
+          expect(startedBeforeOriginalSettled).toBe(2);
+          expect(effects.some((effect) => effect.startsWith('superseded:'))).toBe(false);
+          for (let i = 0; i < 3; i++) await finish();
+          expect(effects.some((effect) => effect.startsWith('superseded:'))).toBe(false);
+          expect(host.querySelector<HTMLTextAreaElement>('#dialog-prompt')!.value).toBe(
+            'TEST edited launch prompt'
+          );
+          expect(host.textContent).toContain('All selected providers are ready.');
+          return;
+        }
+        if (mode === 'close')
+          await act(async () => {
+            render(false);
+            await flush();
+          });
+        if (mode === 'unmount-reopen' || mode === 'close-unmount-reopen') {
+          await act(async () => {
+            if (mode === 'close-unmount-reopen')
+              host.querySelector<HTMLButtonElement>('[data-testid="dismiss-dialog"]')!.click();
+            else root.render(null);
+            await flush();
+          });
+          dialogLifetime += 1;
+          await act(async () => {
+            render();
+            await flush();
+          });
+          await settle();
+          expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(2);
+          expect(effects).toEqual(['start:anthropic']);
+          await finish();
+          expect(effects).toEqual(['start:anthropic', 'superseded:anthropic', 'start:anthropic']);
+        }
+        if (mode === 'new-draft') {
+          await act(async () => {
+            teamRosterEditorSectionMock.lastProps.onModelChange('sonnet');
+            await flush();
+          });
+          await settle();
+          expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(2);
+          expect(effects).toEqual(['start:anthropic']); // New admission awaits original Main cleanup.
+          await finish();
+          expect(effects).toEqual(['start:anthropic', 'superseded:anthropic', 'start:anthropic']);
+          expect(
+            vi.mocked(runProviderPrepareDiagnostics).mock.calls.at(-1)![0].selectedModelIds
+          ).toContain('sonnet');
+        }
+        for (const provider of mode === 'close'
+          ? ['anthropic']
+          : ['anthropic', 'codex', 'opencode']) {
+          await finish();
+          expect(
+            effects,
+            JSON.stringify({
+              effects,
+              dispatched: vi
+                .mocked(runProviderPrepareDiagnostics)
+                .mock.calls.map(([input]) => input.providerId),
+            })
+          ).toContain('finish:' + provider);
+        }
+        const current = [
+          'start:anthropic',
+          'finish:anthropic',
+          'start:codex',
+          'finish:codex',
+          'start:opencode',
+          'finish:opencode',
+        ];
+        expect(effects).toEqual(
+          mode === 'close'
+            ? current.slice(0, 2)
+            : mode === 'new-draft' || mode === 'unmount-reopen' || mode === 'close-unmount-reopen'
+              ? ['start:anthropic', 'superseded:anthropic', ...current]
+              : current
+        );
+        expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(
+          mode === 'close'
+            ? 1
+            : mode === 'new-draft' || mode === 'unmount-reopen' || mode === 'close-unmount-reopen'
+              ? 4
+              : 3
+        );
+        if (mode !== 'close')
+          expect(host.textContent).toContain('All selected providers are ready.');
+      } finally {
+        await act(async () => {
+          root.unmount();
+          await flush();
+        });
+        for (let i = 0; i < 4; i++)
+          await act(async () => {
+            for (const done of pending.splice(0)) done();
+            await flush();
+          });
+        host.remove();
+      }
+    }
+  );
+  it.each(['fresh', 'unknown', 'edited', 'ready', 'pending', 'failed', 'late-rejection'] as const)(
+    'preserves Fresh Launch and explicit Resume in the existing dialog (%s)',
+    async (outcome) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      vi.stubGlobal('crypto', webcrypto);
+      const key = 'host-team:TEST-resume-dialog';
+      const reference = `cp1-${'c'.repeat(64)}`;
+      const saved: TeamCreateRequest = {
+        teamName: key,
+        savedSettingsFingerprint: 'a'.repeat(64),
+        cwd: '/tmp/project',
+        providerId: 'anthropic',
+        providerBackendId: 'cli-sdk',
+        model: 'sonnet',
+        fastMode: 'off',
+        skipPermissions: false,
+        members: [],
+      };
+      const launch = {
+        launchId: 'TEST-original-launch',
+        rosterRevision: 'TEST-original-roster',
+        status: 'failed',
+        ready: 0,
+        expected: 1,
+        retryCapability: 'same-binding-no-allocation-only',
+        members: [
+          {
+            memberId: 'TEST-lead',
+            generation: 'TEST-source-generation',
+            attemptId: 'TEST-attempt',
+            status: 'failed',
+            nativeReady: false,
+            usable: false,
+            controlAvailable: false,
+            noAllocation: false,
+            reason: 'TEST stopped',
+          },
+        ],
+      };
+      let rejectRestore: ((error: Error) => void) | undefined;
+      let releaseStatus: (() => void) | undefined;
+      let deferNextStatus = false;
+      const ledger: any = {
+        launchId: launch.launchId,
+        rosterRevision: launch.rosterRevision,
+        preparations: [],
+        restorations: [],
+      };
+      vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+      vi.mocked(api.agentBackend.getConnections).mockResolvedValue({
+        state: 'ready',
+        bindings: [
+          {
+            handle: { handleId: 'TEST-resume-dialog' },
+            label: 'TEST Resume',
+            members: [{ memberId: 'TEST-lead', label: 'TEST lead' }],
+          },
+        ],
+      });
+      vi.mocked(api.agentBackend.invoke).mockImplementation(async (request): Promise<any> => {
+        if (request.operation === 'team.launch.configuration.read')
+          return {
+            ok: true,
+            value: {
+              launch: structuredClone(launch),
+              members: [
+                { memberId: 'TEST-lead', label: 'TEST lead', role: 'lead', selected: null },
+              ],
+            },
+          };
+        if (request.operation === 'team.launch.read')
+          return { ok: true, value: structuredClone(launch) };
+        if (request.operation === 'runtime.checkpoints.read')
+          return {
+            ok: true,
+            value: {
+              memberId: 'TEST-lead',
+              sourceGeneration: launch.members[0].generation,
+              status: 'owner-eligible',
+              reason: 'native-backing-unverified',
+              nativeBacking: 'unverified',
+              checkpoints: [
+                {
+                  checkpointId: 'TEST-checkpoint',
+                  reference,
+                  status: 'owner-eligible',
+                  reason: 'native-backing-unverified',
+                },
+              ],
+            },
+          };
+        if (request.operation === 'team.launch.restorations.read') {
+          if (deferNextStatus) {
+            deferNextStatus = false;
+            await new Promise<void>((resolve) => {
+              releaseStatus = resolve;
+            });
+          }
+          return { ok: true, value: structuredClone(ledger) };
+        }
+        if (request.operation === 'team.launch.resume.prepare') {
+          const prepared = {
+            resumeId: request.payload.resumeId,
+            rosterRevision: request.payload.rosterRevision,
+            members: request.payload.members.map((member) => ({ ...member, requested: false })),
+          };
+          ledger.preparations.push(prepared);
+          return { ok: true, value: structuredClone(prepared) };
+        }
+        if (request.operation === 'runtime.restore') {
+          ledger.preparations[0].members[0].requested = true;
+          if (outcome === 'late-rejection')
+            return new Promise((_resolve, reject) => {
+              rejectRestore = reject;
+            });
+          if (outcome !== 'ready' && outcome !== 'pending' && outcome !== 'failed')
+            throw new Error('TEST original restore ACK unknown before selection');
+          provisioningActivity.active = outcome === 'pending';
+          launch.rosterRevision = 'TEST-live-restored-roster';
+          ledger.rosterRevision = launch.rosterRevision;
+          Object.assign(launch.members[0], {
+            generation: 'TEST-restored-generation',
+            status:
+              outcome === 'failed'
+                ? 'failed'
+                : outcome === 'pending'
+                  ? 'pending-bootstrap'
+                  : 'ready',
+            nativeReady: outcome === 'ready',
+            usable: outcome === 'ready',
+            ...(outcome === 'failed' ? { noAllocation: true, reason: 'no-allocation' } : {}),
+          });
+          ledger.restorations.push({
+            ...ledger.preparations[0].members[0],
+            selectedGeneration: 'TEST-restored-generation',
+            current: true,
+            phase: outcome === 'failed' ? 'unopened' : 'allocated',
+            custody: outcome === 'failed' ? 'released' : 'owned',
+            attached: outcome !== 'failed',
+          });
+          return {
+            ok: true,
+            value: {
+              memberId: 'TEST-lead',
+              generation: 'TEST-restored-generation',
+              phase: outcome === 'failed' ? 'unopened' : 'allocated',
+              sealed: false,
+              custody: outcome === 'failed' ? 'released' : 'owned',
+              nativeReady: outcome === 'ready',
+              attached: outcome !== 'failed',
+              inputs: [],
+              interactions: [],
+            },
+          };
+        }
+        throw new Error(`Unexpected TEST operation ${request.operation}`);
+      });
+      const onLaunch = vi.fn(async () => {});
+      const onClose = vi.fn();
+      const host = document.createElement('div');
+      document.body.append(host);
+      const root = createRoot(host);
+      const render = (open = true) =>
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'launch',
+            open,
+            teamName: key,
+            members: [],
+            defaultProjectPath: '/tmp/project',
+            provisioningError: null,
+            onClose,
+            onLaunch,
+          })
+        );
+      onClose.mockImplementation(() => render(false));
+      const settle = async () => {
+        for (let i = 0; i < 5; i++)
+          await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            await flush();
+          });
+      };
+      const choose = async (id: string, value: string) =>
+        act(async () => {
+          const select = host.querySelector<HTMLSelectElement>(`#${id}`)!;
+          select.value = value;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          await flush();
+        });
+      const button = (label: string) =>
+        Array.from(host.querySelectorAll('button')).find((row) => row.textContent === label)!;
+      try {
+        await act(async () => {
+          render();
+          await flush();
+        });
+        await settle();
+        expect(host.querySelector<HTMLSelectElement>('#launch-continuation-mode')?.value).toBe(
+          'fresh'
+        );
+        if (outcome === 'fresh') {
+          provisioningActivity.active = true;
+          await act(async () => {
+            render();
+            await flush();
+          });
+          expect(onClose).toHaveBeenCalledTimes(1);
+          expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
+          expect(onLaunch).not.toHaveBeenCalled();
+          expect(ledger.preparations).toHaveLength(0);
+          expect(ledger.restorations).toHaveLength(0);
+          return;
+        }
+        await choose('launch-continuation-mode', 'resume');
+        await settle();
+        expect(button('Resume selected checkpoints').disabled).toBe(true);
+        expect(host.textContent).toContain('Saved history is checked when resuming');
+        await choose('resume-checkpoint-TEST-lead', reference);
+        await settle();
+        expect(button('Resume selected checkpoints').disabled).toBe(false);
+        if (outcome === 'edited') {
+          await act(async () => {
+            teamRosterEditorSectionMock.lastProps.onProviderChange('codex');
+            await flush();
+          });
+          expect(button('Resume selected checkpoints').disabled).toBe(true);
+          expect(host.textContent).toContain('Settings changed. Use Fresh Launch');
+        } else {
+          await act(async () => {
+            button('Resume selected checkpoints').click();
+            await flush();
+          });
+          await settle();
+          if (outcome === 'pending') {
+            expect(onClose).not.toHaveBeenCalled();
+            expect(openTeamTab).not.toHaveBeenCalled();
+            expect(button('Check Resume status').disabled).toBe(false);
+            expect(host.textContent).toContain('Original Resume remains pending or unknown');
+            await act(async () => {
+              render(false);
+              await flush();
+            });
+            await act(async () => {
+              render();
+              await flush();
+            });
+            await settle();
+            expect(onClose).not.toHaveBeenCalled();
+            expect(button('Check Resume status').disabled).toBe(false);
+            Object.assign(launch.members[0], {
+              status: 'ready',
+              nativeReady: true,
+              usable: true,
+            });
+            await act(async () => {
+              button('Check Resume status').click();
+              await flush();
+            });
+            await settle();
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
+            expect(
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
+            ).toHaveLength(1);
+            expect(
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(
+                  ([request]) => request.operation === 'team.launch.resume.prepare'
+                )
+            ).toHaveLength(1);
+          } else if (outcome === 'failed') {
+            expect(onClose).not.toHaveBeenCalled();
+            expect(openTeamTab).not.toHaveBeenCalled();
+            expect(host.textContent).toContain('Original Resume has failed members');
+            expect(host.textContent).not.toContain('Original Resume remains pending or unknown');
+            expect(button('Check Resume status').disabled).toBe(false);
+            await act(async () => {
+              button('Check Resume status').click();
+              await flush();
+            });
+            await settle();
+            expect(host.textContent).toContain('Original Resume has failed members');
+            expect(button('Check Resume status').disabled).toBe(false);
+            expect(
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
+            ).toHaveLength(1);
+            expect(
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(
+                  ([request]) => request.operation === 'team.launch.resume.prepare'
+                )
+            ).toHaveLength(1);
+          } else if (outcome === 'late-rejection') {
+            expect(rejectRestore).toBeTypeOf('function');
+            await act(async () => {
+              render(false);
+              await flush();
+            });
+            await act(async () => {
+              render();
+              await flush();
+            });
+            await settle();
+            expect(host.querySelector<HTMLSelectElement>('#launch-continuation-mode')?.value).toBe(
+              'resume'
+            );
+            const statusReads = () =>
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(
+                  ([request]) => request.operation === 'team.launch.restorations.read'
+                ).length;
+            const readsBeforeCheck = statusReads();
+            const statusButton = button('Check Resume status');
+            expect(statusButton.disabled).toBe(false);
+            deferNextStatus = true;
+            await act(async () => {
+              statusButton.click();
+              statusButton.click();
+              await flush();
+            });
+            expect(statusReads()).toBe(readsBeforeCheck + 1);
+            expect(releaseStatus).toBeTypeOf('function');
+            expect(host.textContent).toContain('Reading original Resume status');
+            expect(statusButton.disabled).toBe(true);
+            await act(async () => {
+              rejectRestore!(new Error('TEST obsolete Restore transport rejection'));
+              await flush();
+            });
+            await settle();
+            expect(statusReads()).toBe(readsBeforeCheck + 1);
+            expect(host.textContent).toContain('Reading original Resume status');
+            expect(statusButton.disabled).toBe(true);
+            await act(async () => {
+              releaseStatus!();
+              await flush();
+            });
+            await settle();
+            expect(statusReads()).toBe(readsBeforeCheck + 1);
+            expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
+            expect(host.textContent).not.toContain('TEST obsolete Restore transport rejection');
+            expect(onClose).not.toHaveBeenCalled();
+            expect(openTeamTab).not.toHaveBeenCalled();
+            expect(button('Check Resume status').disabled).toBe(false);
+            await act(async () => {
+              button('Check Resume status').click();
+              await flush();
+            });
+            await settle();
+            expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
+            expect(statusReads()).toBe(readsBeforeCheck + 2);
+            expect(
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
+            ).toHaveLength(1);
+            expect(
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(
+                  ([request]) => request.operation === 'team.launch.resume.prepare'
+                )
+            ).toHaveLength(1);
+          } else if (outcome === 'ready') {
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
+            expect(ledger.preparations[0].rosterRevision).toBe('TEST-original-roster');
+          } else {
+            expect(button('Check Resume status').disabled).toBe(false);
+            expect(api.agentBackend.invoke).toHaveBeenCalledWith(
+              expect.objectContaining({
+                operation: 'runtime.restore',
+                payload: expect.objectContaining({
+                  resumeId: ledger.preparations[0].resumeId,
+                  reference,
+                  expectedGeneration: 'TEST-source-generation',
+                }),
+              })
+            );
+            const freshChecks = vi.mocked(runProviderPrepareDiagnostics).mock.calls.length;
+            await act(async () => {
+              render(false);
+              await flush();
+            });
+            await act(async () => {
+              render();
+              await flush();
+            });
+            await settle();
+            expect(host.querySelector<HTMLSelectElement>('#launch-continuation-mode')?.value).toBe(
+              'resume'
+            );
+            await act(async () => {
+              button('Check Resume status').click();
+              await flush();
+            });
+            await settle();
+            expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(freshChecks);
+            expect(
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
+            ).toHaveLength(1);
+          }
+        }
+        expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+        expect(onLaunch).not.toHaveBeenCalled();
+        if (outcome !== 'ready' && outcome !== 'pending') expect(onClose).not.toHaveBeenCalled();
+        expect(
+          vi
+            .mocked(api.agentBackend.invoke)
+            .mock.calls.some(
+              ([request]) =>
+                request.operation === 'team.launch.capture' ||
+                request.operation === 'team.launch.start'
+            )
+        ).toBe(false);
+      } finally {
+        await act(async () => {
+          root.unmount();
+          rejectRestore?.(new Error('TEST fixture cleanup'));
+          releaseStatus?.();
+          await flush();
+        });
+        vi.mocked(api.teams.getSavedRequest).mockResolvedValue(null);
+      }
+    }
+  );
+
+  it('retains Host relaunch continuation and the original run across a changed progress render', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const key = 'host-team:TEST-relaunch';
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValueOnce({
+      teamName: key,
+      savedSettingsFingerprint: 'b'.repeat(64),
+      cwd: '/tmp/project',
+      providerId: 'anthropic',
+      model: 'sonnet',
+      fastMode: 'off',
+      skipPermissions: false,
+      members: [],
+    });
+    const onRelaunch = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('TEST launch ACK lost'))
+      .mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const render = (runtimeRunId: string) =>
+      root.render(
+        React.createElement(LaunchTeamDialog, {
+          mode: 'relaunch',
+          open: true,
+          teamName: key,
+          runtimeRunId,
+          members: [
+            {
+              name: 'alice',
+              agentType: 'team-lead',
+              providerId: 'anthropic',
+              model: 'sonnet',
+              configuredSettingsFingerprint: (runtimeRunId === 'TEST-original-run'
+                ? 'a'
+                : 'c'
+              ).repeat(64),
+            },
+          ] as any,
+          memberSettingsDraft: {
+            teamName: key,
+            memberName: 'alice',
+            targetKind: 'lead',
+            expectedFingerprint: 'a'.repeat(64),
+            expectedTeamSettingsFingerprint: 'b'.repeat(64),
+            settings: {
+              role: null,
+              workflow: null,
+              isolation: null,
+              providerId: 'anthropic',
+              providerBackendId: null,
+              model: 'sonnet',
+              effort: null,
+              fastMode: null,
+              mcpPolicy: null,
+            },
+          },
+          defaultProjectPath: '/tmp/project',
+          provisioningError: null,
+          activeTeams: [],
+          onClose,
+          onRelaunch,
+        })
+      );
+    try {
+      await act(async () => {
+        render('TEST-original-run');
+        await flush();
+        await flush();
+      });
+      await flushCustomFolderProbe();
+      const button = await confirmLaunchPreflight(host, 'Relaunch team');
+      expect(button.disabled).toBe(false);
+      await act(async () => {
+        button.click();
+        await flush();
+        await flush();
+      });
+      expect(onRelaunch).toHaveBeenCalledTimes(1);
+      const metadata = onRelaunch.mock.calls[0][3];
+      expect(metadata.relaunch).toMatchObject({
+        originalRunId: 'TEST-original-run',
+        stopConfirmed: false,
+      });
+      // The existing relaunch use case confirms these steps before an uncertain launch ACK.
+      metadata.relaunch.stopConfirmed = true;
+      metadata.relaunch.replaceAttempted = true;
+      metadata.relaunch.replaceConfirmed = true;
+      await act(async () => {
+        render('TEST-replacement-run');
+        await flush();
+      });
+      const retry = await confirmLaunchPreflight(host, 'Relaunch team');
+      await act(async () => {
+        retry.click();
+        await flush();
+        await flush();
+      });
+      expect(onRelaunch).toHaveBeenCalledTimes(2);
+      expect(onRelaunch.mock.calls[1][3].relaunch).toBe(metadata.relaunch);
+      expect(onRelaunch.mock.calls[1][0]).toEqual(onRelaunch.mock.calls[0][0]);
+      expect(onRelaunch.mock.calls[1][2]).toEqual(onRelaunch.mock.calls[0][2]);
+      expect(onRelaunch.mock.calls[1][2].baseline).toEqual([
+        { memberName: 'alice', expectedFingerprint: 'a'.repeat(64) },
+      ]);
+      expect(metadata.relaunch.originalRunId).toBe('TEST-original-run');
+      expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it.each([false, true])(
+    'submits the original Host configuration and retains its intent after uncertainty (edit=%s)',
+    async (edited) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      const key = 'host-team:TEST-submit';
+      vi.mocked(api.teams.getSavedRequest).mockResolvedValueOnce({
+        teamName: key,
+        savedSettingsFingerprint: 'b'.repeat(64),
+        cwd: '/tmp/project',
+        providerId: 'anthropic',
+        model: 'sonnet',
+        fastMode: 'off',
+        skipPermissions: false,
+        syncModelsWithLead: false,
+        limitContext: false,
+        displayName: 'TEST configured name',
+        description: 'TEST configured description',
+        members: [],
+      });
+      vi.mocked(api.teams.replaceMembers).mockRejectedValueOnce(new Error('TEST unknown save'));
+      const onLaunch = vi.fn(async () => {});
+      const onClose = vi.fn();
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(LaunchTeamDialog, {
+              mode: 'launch',
+              open: true,
+              teamName: key,
+              members: [],
+              defaultProjectPath: '/tmp/project',
+              provisioningError: null,
+              clearProvisioningError: vi.fn(),
+              activeTeams: [],
+              onClose,
+              onLaunch,
+            })
+          );
+          await flush();
+          await flush();
+        });
+        await flushCustomFolderProbe();
+        let button = await confirmLaunchPreflight(host);
+        expect(button.disabled).toBe(false);
+        await act(async () => {
+          button.click();
+          await flush();
+          await flush();
+        });
+        expect(api.teams.replaceMembers).toHaveBeenCalledTimes(1);
+        const original = structuredClone(vi.mocked(api.teams.replaceMembers).mock.calls[0][1]);
+        expect(original).toMatchObject({
+          command: {
+            commandId: expect.stringMatching(/^roster:/),
+            idempotencyKey: expect.any(String),
+          },
+          configuration: {
+            expectedRevision: 'b'.repeat(64),
+            savedSettings: {
+              cwd: '/tmp/project',
+              model: 'sonnet',
+              fastMode: 'off',
+              skipPermissions: false,
+              syncModelsWithLead: false,
+              limitContext: false,
+              allowExperimentalLocalModels: false,
+              displayName: 'TEST configured name',
+              description: 'TEST configured description',
+            },
+          },
+          members: [],
+        });
+        expect(original.command!.idempotencyKey).toBe(original.command!.commandId);
+        expect(onLaunch).not.toHaveBeenCalled();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(host.textContent).toContain('TEST unknown save');
+        // The original settings dialog refreshes model preflight; it must not replace the intent.
+        await act(async () => {
+          runtimeSettingsMock.lastProps.onProviderRuntimeChanged('anthropic');
+          if (edited) advancedCliMock.lastProps.onCustomArgsChange('--TEST-changed');
+          await flush();
+        });
+        button = await confirmLaunchPreflight(host);
+        expect(button.disabled).toBe(false);
+        await act(async () => {
+          button.click();
+          await flush();
+          await flush();
+        });
+        if (edited) {
+          expect(api.teams.replaceMembers).toHaveBeenCalledTimes(1);
+          expect(onLaunch).not.toHaveBeenCalled();
+          expect(host.textContent).toContain('previous launch intent changed');
+        } else {
+          expect(api.teams.replaceMembers).toHaveBeenCalledTimes(2);
+          expect(vi.mocked(api.teams.replaceMembers).mock.calls[1]).toEqual([key, original]);
+          expect(onLaunch).toHaveBeenCalledTimes(1);
+          expect(onClose).toHaveBeenCalledTimes(1);
+        }
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  );
+
+  it('holds Host prompt editing until saved settings load and preserves untouched model options through the original launch CAS', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    let resolveSaved!: (value: TeamCreateRequest) => void;
+    vi.mocked(api.teams.getSavedRequest).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSaved = resolve;
+      })
+    );
+    const key = 'host-team:TEST-hydration-race';
+    const provider = createAuthoritativeProviderStatus('anthropic', ['claude-sonnet-4-6']);
+    provider.modelCatalog!.models[0].supportedReasoningEfforts = ['low', 'medium', 'high'];
+    provider.modelCatalog!.models[0].defaultReasoningEffort = 'medium';
+    storeState.cliStatus = { flavor: 'agent_teams_orchestrator', providers: [provider] };
+    vi.mocked(api.agentBackend.getConnections).mockResolvedValue({
+      state: 'ready',
+      bindings: [
+        { handle: { handleId: 'TEST-hydration-race' }, label: 'TEST saved owner', members: [] },
+      ],
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host),
+      onLaunch = vi.fn(async () => {});
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'launch',
+            open: true,
+            teamName: key,
+            members: [],
+            defaultProjectPath: '/tmp/project',
+            provisioningError: null,
+            clearProvisioningError: vi.fn(),
+            activeTeams: [],
+            onClose: vi.fn(),
+            onLaunch,
+          })
+        );
+        await flush();
+      });
+      const prompt = host.querySelector<HTMLTextAreaElement>('#dialog-prompt')!;
+      expect(prompt.closest('fieldset')?.disabled).toBe(true);
+      expect(runProviderPrepareDiagnostics).not.toHaveBeenCalled();
+      await act(async () => {
+        resolveSaved({
+          teamName: key,
+          savedSettingsFingerprint: 'b'.repeat(64),
+          cwd: '/tmp/project',
+          providerId: 'anthropic',
+          model: 'claude-sonnet-4-6',
+          effort: 'low',
+          fastMode: 'off',
+          limitContext: true,
+          skipPermissions: true,
+          members: [],
+          prompt: '',
+        });
+        await flush();
+        await flush();
+      });
+      await flushCustomFolderProbe();
+      expect(prompt.closest('fieldset')?.disabled).toBe(false);
+      expect(teamRosterEditorSectionMock.lastProps).toMatchObject({
+        model: 'claude-sonnet-4-6',
+        effort: 'low',
+        limitContext: true,
+        preserveSelectedModel: true,
+      });
+      expect(host.querySelector('[data-testid="fast-mode-selector"]')?.textContent).toContain(
+        'fast:off'
+      );
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          prompt,
+          'TEST bootstrap only'
+        );
+        prompt.dispatchEvent(new Event('input', { bubbles: true }));
+        await flush();
+      });
+      const submit = await confirmLaunchPreflight(host);
+      expect(submit.disabled).toBe(false);
+      await act(async () => {
+        submit.click();
+        await flush();
+        await flush();
+      });
+      expect(api.teams.replaceMembers).toHaveBeenCalledWith(
+        key,
+        expect.objectContaining({
+          configuration: expect.objectContaining({
+            expectedRevision: 'b'.repeat(64),
+            savedSettings: expect.objectContaining({
+              model: 'claude-sonnet-4-6',
+              effort: 'low',
+              fastMode: 'off',
+              limitContext: true,
+              prompt: 'TEST bootstrap only',
+            }),
+          }),
+        })
+      );
+      expect(onLaunch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: 'claude-sonnet-4-6',
+          effort: 'low',
+          fastMode: 'off',
+          limitContext: true,
+          prompt: 'TEST bootstrap only',
+        })
+      );
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  it.each(['failed', 'timeout', 'malformed', 'absent'] as const)(
+    'keeps an uncertain Host saved read held and distinguishes proven absence (%s)',
+    async (mode) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      vi.useFakeTimers();
+      const read = vi.mocked(api.teams.getSavedRequest);
+      if (mode === 'failed')
+        read.mockRejectedValueOnce(new Error('TEST-private backend unavailable'));
+      else if (mode === 'timeout') read.mockReturnValueOnce(new Promise(() => {}));
+      else if (mode === 'malformed')
+        read.mockResolvedValueOnce({
+          teamName: 'host-team:TEST-owner',
+          cwd: '/tmp/project',
+          members: [],
+        });
+      else read.mockResolvedValueOnce(null);
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host),
+        onLaunch = vi.fn(async () => {});
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(LaunchTeamDialog, {
+              mode: 'launch',
+              open: true,
+              teamName: 'host-team:TEST-owner',
+              members: [],
+              defaultProjectPath: '/tmp/project',
+              provisioningError: null,
+              clearProvisioningError: vi.fn(),
+              activeTeams: [],
+              onClose: vi.fn(),
+              onLaunch,
+            })
+          );
+          await flush();
+          await flush();
+        });
+        if (mode === 'timeout')
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(30_001);
+            await flush();
+          });
+        const prompt = host.querySelector<HTMLTextAreaElement>('#dialog-prompt')!;
+        expect(prompt.closest('fieldset')?.disabled).toBe(mode !== 'absent');
+        if (mode !== 'absent') {
+          expect(host.textContent).toContain('Saved Team configuration unavailable');
+          expect(host.textContent).not.toContain('TEST-private');
+          const submit = [...host.querySelectorAll('button')].find(
+            (button) => button.textContent === 'Launch team'
+          )!;
+          expect(submit.disabled).toBe(true);
+          expect(runProviderPrepareDiagnostics).not.toHaveBeenCalled();
+        }
+        expect(onLaunch).not.toHaveBeenCalled();
+        expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => root.unmount());
+        host.remove();
+      }
+    }
+  );
+
+  it.each(['reopen', 'context-aba'] as const)(
+    'ignores obsolete Host saved replies across %s before enabling the existing form',
+    async (transition) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      const pending: ((value: TeamCreateRequest) => void)[] = [];
+      vi.mocked(api.teams.getSavedRequest).mockImplementation(
+        () => new Promise((resolve) => pending.push(resolve))
+      );
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host),
+        key = 'host-team:TEST-owner';
+      const render = (open = true) =>
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'launch',
+            open,
+            teamName: key,
+            members: [],
+            defaultProjectPath: '/tmp/project',
+            provisioningError: null,
+            clearProvisioningError: vi.fn(),
+            activeTeams: [],
+            onClose: vi.fn(),
+            onLaunch: vi.fn(async () => {}),
+          })
+        );
+      const source = (prompt: string): TeamCreateRequest => ({
+        teamName: key,
+        cwd: '/tmp/project',
+        savedSettingsFingerprint: 'b'.repeat(64),
+        providerId: 'anthropic',
+        model: 'sonnet',
+        members: [],
+        prompt,
+      });
+      try {
+        await act(async () => {
+          render();
+          await flush();
+        });
+        if (transition === 'reopen') {
+          await act(async () => {
+            render(false);
+            await flush();
+          });
+          await act(async () => {
+            render();
+            await flush();
+          });
+        } else {
+          await act(async () => {
+            storeState.activeContextId = 'TEST-other';
+            invalidateContextScopedRequestEpoch();
+            render();
+            await flush();
+          });
+          await act(async () => {
+            storeState.activeContextId = 'TEST-local';
+            invalidateContextScopedRequestEpoch();
+            render();
+            await flush();
+          });
+        }
+        expect(pending.length).toBeGreaterThan(1);
+        await act(async () => {
+          for (const resolve of pending.slice(0, -1)) resolve(source('TEST stale source'));
+          await flush();
+          await flush();
+        });
+        const prompt = host.querySelector<HTMLTextAreaElement>('#dialog-prompt')!;
+        expect(prompt.closest('fieldset')?.disabled).toBe(true);
+        expect(prompt.value).not.toBe('TEST stale source');
+        await act(async () => {
+          pending.at(-1)!(source('TEST current source'));
+          await flush();
+          await flush();
+        });
+        expect(prompt.closest('fieldset')?.disabled).toBe(false);
+        expect(prompt.value).toBe('TEST current source');
+        expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => root.unmount());
+        host.remove();
+      }
+    }
+  );
+
+  it.each([
+    { retained: false, edited: false }, { retained: false, edited: true },
+    { retained: true, edited: false }, { retained: true, edited: true },
+  ])(
+    'hydrates owner launch fields without overwriting user edits (retained=$retained, edited=$edited)',
+    async ({ retained, edited }) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      let resolveSaved!: (value: TeamCreateRequest) => void;
+      const saved = new Promise<TeamCreateRequest>((resolve) => { resolveSaved = resolve; });
+      const key = retained ? 'TEST-retained-owner' : 'host-team:TEST-owner';
+      const choice = retained ? { scopeId: `TEST-retained-hydration-${edited}`, teamName: key,
+        mode: 'original-runtime' as const, expiresAt: Date.now() + 60_000,
+        projectPath: '/tmp/TEST-owner' } : undefined;
+      if (choice) createRetainedLegacyLaunchClient(choice, async (request) => {
+        if (request.action === 'read') return { ok: true, action: 'read', value: await saved };
+        if (request.action === 'status') return { ok: true, action: 'status', value: storeState.cliStatus as CliInstallationStatus };
+        if (request.action === 'close') return { ok: true, action: 'close', value: null };
+        return { ok: false, reason: 'unavailable', outcome: 'not-dispatched' };
+      });
+      else vi.mocked(api.teams.getSavedRequest).mockReturnValueOnce(saved);
+      localStorage.setItem(`team:lastCustomArgs:${key}`, 'WRONG-local-args');
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(LaunchTeamDialog, {
+              mode: 'launch',
+              open: true,
+              teamName: key,
+              retainedLegacyLaunch: choice,
+              members: [],
+              defaultProjectPath: '/tmp/project',
+              provisioningError: null,
+              clearProvisioningError: vi.fn(),
+              activeTeams: [],
+              onClose: vi.fn(),
+              onLaunch: vi.fn(async () => {}),
+            })
+          );
+          await flush();
+        });
+        expect(host.querySelector<HTMLTextAreaElement>('#dialog-prompt')?.closest('fieldset')?.disabled).toBe(true);
+        await act(async () => {
+          resolveSaved({
+            teamName: key,
+            savedSettingsFingerprint: 'b'.repeat(64),
+            cwd: '/tmp/TEST-owner',
+            prompt: 'Owner prompt',
+            worktree: 'TEST-owner-worktree',
+            extraCliArgs: '--owner-args',
+            allowExperimentalLocalModels: true,
+            providerId: 'anthropic',
+            members: [],
+          });
+          await flush();
+          await flush();
+        });
+        if (retained) expect(api.teams.getSavedRequest).not.toHaveBeenCalled();
+        if (edited)
+          await act(async () => {
+            advancedCliMock.lastProps.onCustomArgsChange('--user-args');
+            await flush();
+          });
+        expect(advancedCliMock.lastProps.customArgs).toBe(edited ? '--user-args' : '--owner-args');
+        if (!edited) {
+          expect(advancedCliMock.lastProps.worktreeEnabled).toBe(true);
+          expect(advancedCliMock.lastProps.worktreeName).toBe('TEST-owner-worktree');
+          expect(projectPathSelectorMock.lastProps).toMatchObject({
+            cwdMode: 'custom',
+            customCwd: '/tmp/TEST-owner',
+          });
+          expect((host.querySelector('#dialog-prompt') as HTMLTextAreaElement).value).toBe(
+            'Owner prompt'
+          );
+          await act(async () => {
+            draftLoadMock.complete('WRONG-late-draft');
+            await flush();
+          });
+          expect((host.querySelector('#dialog-prompt') as HTMLTextAreaElement).value).toBe(
+            'Owner prompt'
+          );
+        }
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  );
+
   it.each([
     'initial-loading',
     'pending',
@@ -907,6 +2599,97 @@ describe('LaunchTeamDialog', () => {
       } finally {
         await act(async () => root.unmount());
         vi.mocked(api.projectFolder!.getState).mockResolvedValue({ state: 'exists' } as any);
+      }
+    }
+  );
+
+  it.each(['unchanged', 'retired', 'switching-before-read', 'switching-after-read'] as const)(
+    'keeps save-only Create at its original context through the folder read (%s)',
+    async (context) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      createTeamDraftMock.state.launchTeam = false;
+      createTeamDraftMock.state.soloTeam = true;
+      createTeamDraftMock.state.cwdMode = 'custom';
+      createTeamDraftMock.state.customCwd = '/tmp/TEST-original-create';
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const onCreate = vi.fn(async () => {}),
+        onClose = vi.fn(),
+        onOpenTeam = vi.fn();
+      const submit = () =>
+        Array.from(host.querySelectorAll('button')).find(
+          (button) => button.textContent?.trim() === 'Create'
+        )!;
+      let finishFolder!: () => void;
+      const folder = new Promise<void>((resolve) => {
+        finishFolder = resolve;
+      });
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(CreateTeamDialog, {
+              open: true,
+              canCreate: true,
+              provisioningErrorsByTeam: {},
+              existingTeamNames: [],
+              activeTeams: [],
+              onCreate,
+              onClose,
+              onOpenTeam,
+            })
+          );
+          await flush();
+        });
+        await flushCustomFolderProbe();
+        expect(submit().disabled, host.textContent ?? '').toBe(false);
+        const readsBeforeCreate = vi.mocked(api.projectFolder!.getState).mock.calls.length;
+        vi.mocked(api.projectFolder!.getState).mockImplementationOnce(async () => {
+          await folder;
+          return { state: 'exists' } as any;
+        });
+        storeState.isContextSwitching = context === 'switching-before-read';
+        await act(async () => {
+          submit().click();
+          await flush();
+        });
+        expect(api.teams.createConfig).not.toHaveBeenCalled();
+        if (context === 'retired') {
+          storeState.activeContextId = 'TEST-other';
+          invalidateContextScopedRequestEpoch();
+          storeState.activeContextId = 'TEST-local';
+          invalidateContextScopedRequestEpoch();
+        }
+        storeState.isContextSwitching = context === 'switching-after-read';
+        await act(async () => {
+          finishFolder();
+          await flush();
+        });
+        if (context === 'unchanged') {
+          expect(api.teams.createConfig).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+              teamName: 'team-alpha',
+              cwd: '/tmp/TEST-original-create',
+              command: { commandId: expect.any(String), idempotencyKey: expect.any(String) },
+            })
+          );
+        } else {
+          expect(api.teams.createConfig).not.toHaveBeenCalled();
+          expect(host.textContent).toMatch(/Team context .*Create\./);
+          expect(onClose).not.toHaveBeenCalled();
+          expect(onOpenTeam).not.toHaveBeenCalled();
+        }
+        expect(api.projectFolder!.getState).toHaveBeenCalledTimes(
+          readsBeforeCreate + (context === 'switching-before-read' ? 0 : 1)
+        );
+        expect(onCreate).not.toHaveBeenCalled();
+      } finally {
+        finishFolder();
+        storeState.isContextSwitching = false;
+        vi.mocked(api.projectFolder!.getState)
+          .mockReset()
+          .mockResolvedValue({ state: 'exists' } as any);
+        await act(async () => root.unmount());
       }
     }
   );
@@ -1385,6 +3168,7 @@ describe('LaunchTeamDialog', () => {
   ] as const)(
     'projects trust in mounted %s with %s lead, %s member (removed=%s)',
     async (mode, lead, memberProvider, removed, expectedProviders) => {
+      storeState.activeContextId = 'local';
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       vi.useFakeTimers();
       localStorage.setItem('team:lastSelectedProvider', lead);
@@ -1704,7 +3488,35 @@ describe('LaunchTeamDialog', () => {
   );
 
   beforeEach(() => {
-    vi.mocked(computeModelMock).mockImplementation((model) => model || undefined);
+    provisioningActivity.active = false;
+    retainedAccountControls.fast = false;
+    retainedAccountControls.models = false;
+    // Each case creates a fresh mock application; actual dialog unmounts within a case retain intent.
+    __resetRetainedCreateSubmissionForTests();
+    vi.mocked(api.agentBackend.getConnections)
+      .mockReset()
+      .mockResolvedValue({
+        state: 'ready',
+        bindings: ['TEST-relaunch', 'TEST-submit', 'TEST-owner'].map((handleId) => ({
+          handle: { handleId },
+          label: 'TEST empty owner',
+          members: [],
+        })),
+      });
+    vi.mocked(api.agentBackend.invoke)
+      .mockReset()
+      .mockImplementation(async (request) =>
+        request.operation === 'team.launch.configuration.read'
+          ? { ok: true, value: null }
+          : { ok: false, code: 'unavailable', outcome: 'not-dispatched' }
+      );
+    prepareHelperFixture.real = false;
+    prepareHelperFixture.onLayout = null;
+    storeState.activeContextId = 'TEST-local';
+    storeState.isContextSwitching = false;
+    vi.mocked(computeModelMock).mockImplementation((...args) =>
+      prepareHelperFixture.real ? computeEffectiveTeamModel(...args) : args[0] || undefined
+    );
     if (typeof localStorage?.getItem !== 'function' || typeof localStorage?.clear !== 'function') {
       const store = new Map<string, string>();
       vi.stubGlobal('localStorage', {
@@ -1929,7 +3741,9 @@ describe('LaunchTeamDialog', () => {
     });
     expect(onLaunch).not.toHaveBeenCalled();
     await act(async () => vi.runOnlyPendingTimersAsync());
-    expect(launchButton?.disabled).toBe(true);
+    // The button stays clickable while checks run (a click queues the launch for this draft); the safety
+    // property is that nothing launched on the expired authority.
+    expect(onLaunch).not.toHaveBeenCalled();
     expect(launchHost.textContent).not.toContain('All selected providers are ready.');
     expect(launchHost.textContent).toContain('Runtime environment is not available');
     expect(launchHost.textContent).toContain('verified model catalog is unavailable or stale');
@@ -1977,7 +3791,8 @@ describe('LaunchTeamDialog', () => {
     });
     expect(onCreate).not.toHaveBeenCalled();
     await act(async () => vi.runOnlyPendingTimersAsync());
-    expect(createButton?.disabled).toBe(true);
+    // Still clickable (queued submit); nothing was created on the expired authority.
+    expect(onCreate).not.toHaveBeenCalled();
     expect(createButton?.getAttribute('aria-describedby')).toBe(
       'create-team-launch-authority-blocker'
     );
@@ -2013,6 +3828,7 @@ describe('LaunchTeamDialog', () => {
       ],
     } as any;
 
+    const codexMismatchOnCreate = vi.fn(async () => {});
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
@@ -2026,7 +3842,7 @@ describe('LaunchTeamDialog', () => {
           activeTeams: [],
           defaultProjectPath: '/tmp/project',
           onClose: vi.fn(),
-          onCreate: vi.fn(async () => {}),
+          onCreate: codexMismatchOnCreate,
           onOpenTeam: vi.fn(),
         })
       );
@@ -2046,7 +3862,13 @@ describe('LaunchTeamDialog', () => {
     const createButton = host.querySelector<HTMLButtonElement>(
       'button[aria-describedby="create-team-launch-authority-blocker"]'
     );
-    expect(createButton?.disabled).toBe(true);
+    // Clickable while checks run: a click queues the create, it never creates on the unconfirmed runtime.
+    expect(createButton).not.toBeNull();
+    await act(async () => {
+      createButton?.click();
+      await flush();
+    });
+    expect(codexMismatchOnCreate).not.toHaveBeenCalled();
     expect(host.textContent).toContain('Runtime environment is not available - launch is blocked');
     expect(host.textContent).toContain(
       'ChatGPT account is connected, but the Codex runtime has not confirmed launch readiness'
@@ -2310,12 +4132,15 @@ describe('LaunchTeamDialog', () => {
       projectPathSelectorMock.onSelect('/tmp/unresolved-project');
       await flush();
     });
-    expect(submit().disabled).toBe(true);
+    // Only checks are pending, so the button stays clickable: a click queues the launch for this draft
+    // and nothing is launched or saved until the selection resolves.
+    expect(submit().disabled).toBe(false);
     expect(host.textContent).not.toContain('All selected providers are ready.');
     await act(async () => {
       submit().click();
       await flush();
     });
+    expect(host.textContent).toContain('Launching when checks pass...');
     expect(onLaunch).not.toHaveBeenCalled();
     expect(api.teams.replaceMembers).not.toHaveBeenCalled();
     await act(async () => {
@@ -2370,6 +4195,24 @@ describe('LaunchTeamDialog', () => {
     expect(teamRosterEditorSectionMock.lastProps.syncModelsWithTeammates).toBe(true);
     expect(runProviderPrepareDiagnostics).toHaveBeenCalledWith(
       expect.objectContaining({ cwd: '/tmp/project' })
+    );
+    const scopedPrepare = vi.mocked(runProviderPrepareDiagnostics).mock.calls.at(-1)![0]
+      .prepareProvisioning;
+    await scopedPrepare('/TEST/context', 'anthropic');
+    expect(api.teams.prepareProvisioning).toHaveBeenLastCalledWith(
+      '/TEST/context',
+      'anthropic',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      expect.objectContaining({
+        kind: 'team',
+        teamName: 'team-alpha',
+        selectedModelChecks: expect.any(Array),
+        preparationId: expect.any(String),
+      })
     );
     expect(api.teams.getSavedRequest).toHaveBeenCalledTimes(1);
     await act(async () => root.unmount());
@@ -3161,6 +5004,29 @@ describe('LaunchTeamDialog', () => {
       ])
     );
 
+    const createPrepare = vi.mocked(runProviderPrepareDiagnostics).mock.calls.at(-1)![0]
+      .prepareProvisioning;
+    await createPrepare('/TEST/context', 'anthropic');
+    expect(api.teams.prepareProvisioning).toHaveBeenLastCalledWith(
+      '/TEST/context',
+      'anthropic',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      expect.objectContaining({
+        kind: 'create',
+        preparationId: expect.any(String),
+        draft: expect.objectContaining({
+          teamName: 'team-alpha',
+          providerId: 'opencode',
+          members: expect.arrayContaining([
+            expect.objectContaining({ name: 'tom', model: 'ollama/qwen2.5-coder:0.5b' }),
+          ]),
+        }),
+      })
+    );
     createTeamDraftMock.state.members[0].model = originalModel;
     await act(async () => {
       root.unmount();
@@ -5906,7 +7772,8 @@ describe('LaunchTeamDialog', () => {
     });
 
     expect(vi.mocked(runProviderPrepareDiagnostics)).toHaveBeenCalledTimes(1);
-    expect(initialLaunchButton?.hasAttribute('disabled')).toBe(true);
+    // Pending checks no longer disable the button (a click queues the launch).
+    expect(initialLaunchButton?.hasAttribute('disabled')).toBe(false);
 
     storeState.cliStatus = {
       flavor: 'agent_teams_orchestrator',
@@ -6332,6 +8199,587 @@ describe('LaunchTeamDialog', () => {
     });
   });
 
+  it('retains exact captured Launch proof when deep completion arrives between ready progress render and passive checks effects', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    prepareHelperFixture.real = true;
+    const teamName = 'host-team:TEST-owner';
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue({
+      teamName,
+      savedSettingsFingerprint: 'b'.repeat(64),
+      cwd: '/tmp/project',
+      providerId: 'anthropic',
+      model: 'claude-opus-4-6',
+      effort: 'medium',
+      members: [],
+    });
+    const provider = createAuthoritativeProviderStatus('anthropic', ['claude-opus-4-6']);
+    storeState.cliStatus = {
+      flavor: 'agent_teams_orchestrator',
+      providers: [{ ...provider, capabilities: { ...provider.capabilities, teamLaunch: false } }],
+    };
+    vi.mocked(isTeamProviderRuntimeStatusLoading).mockImplementation(
+      (_id, status) => status?.modelCatalogRefreshState === 'loading'
+    );
+    const diagnostics = await vi.importActual<
+      typeof import('@renderer/components/team/dialogs/providerPrepareDiagnostics')
+    >('@renderer/components/team/dialogs/providerPrepareDiagnostics');
+    vi.mocked(runProviderPrepareDiagnostics).mockImplementation(
+      diagnostics.runProviderPrepareDiagnostics
+    );
+    const originalPrepare = vi.mocked(api.teams.prepareProvisioning).getMockImplementation()!;
+    const compatibility: (() => void)[] = [],
+      deep: (() => void)[] = [];
+    let layoutCompletions = 0;
+    vi.mocked(api.teams.prepareProvisioning).mockImplementation((...args) => {
+      const context = args[7];
+      if (context?.kind !== 'team' || context.teamName !== teamName || !context.preparationId)
+        throw new Error('Expected captured Launch context');
+      const result = {
+        ready: true,
+        message: 'TEST current exact Host ready',
+        capturedTeamReadiness: {
+          handleId: 'TEST-owner',
+          preparationId: context.preparationId,
+          launchId: 'TEST-original-launch',
+          rosterRevision: 'TEST-original-roster',
+          selectionSignature: capturedTeamSelectionSignature({
+            cwd: args[0],
+            limitContext: args[4],
+            selectedModelChecks: context.selectedModelChecks ?? [],
+          }),
+          expiresAt: Date.now() + 60_000,
+        },
+      };
+      return new Promise((resolve) =>
+        (args[5] === 'deep' ? deep : compatibility).push(() => resolve(result))
+      );
+    });
+    const onLaunch = vi.fn(async () => {});
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const render = () => root.render(React.createElement(LaunchTeamDialog, {
+      mode: 'launch',
+      open: true,
+      teamName,
+      members: [],
+      defaultProjectPath: '/tmp/project',
+      provisioningError: null,
+      clearProvisioningError: vi.fn(),
+      activeTeams: [],
+      onClose: vi.fn(),
+      onLaunch,
+    }));
+    const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const submit = () => Array.from(host.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent === 'Launch team')!;
+    try {
+      await act(async () => {
+        render();
+        await flush();
+      });
+      for (let attempt = 0; attempt < 20 && compatibility.length === 0; attempt++) await act(turn);
+      expect(compatibility.length).toBeGreaterThan(0);
+      prepareHelperFixture.onLayout = () => {
+        if (deep.length) {
+          layoutCompletions += deep.length;
+          for (const finish of deep.splice(0)) finish();
+        }
+      };
+      // The native deep reply settles after ready progress renders but before its passive effects.
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+      for (const finish of compatibility.splice(0)) finish();
+      for (let attempt = 0; attempt < 40 && layoutCompletions === 0; attempt++) await turn();
+      for (let attempt = 0; attempt < 4; attempt++) await turn();
+      expect(layoutCompletions).toBeGreaterThan(0);
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      await flushCustomFolderProbe();
+      expect(submit().disabled, host.textContent ?? '').toBe(false);
+      await act(async () => {
+        submit().click();
+        await flush();
+      });
+      expect(onLaunch).toHaveBeenCalledTimes(1);
+      expect(api.teams.prepareProvisioning).toHaveBeenCalledTimes(2);
+    } finally {
+      prepareHelperFixture.onLayout = null;
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      vi.mocked(api.teams.prepareProvisioning).mockImplementation(originalPrepare);
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('retains exact Create proof when deep completion arrives between ready progress render and passive checks effects', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    prepareHelperFixture.real = true;
+    createTeamDraftMock.state.soloTeam = true;
+    localStorage.setItem('team:lastSelectedProvider', 'anthropic');
+    localStorage.setItem('team:lastSelectedModel:anthropic', 'claude-opus-4-6');
+    const provider = createAuthoritativeProviderStatus('anthropic', ['claude-opus-4-6']);
+    storeState.cliStatus = {
+      flavor: 'agent_teams_orchestrator',
+      providers: [
+        {
+          ...provider,
+          authenticated: false,
+          capabilities: { ...provider.capabilities, teamLaunch: false },
+        },
+      ],
+    };
+    vi.mocked(isTeamProviderRuntimeStatusLoading).mockImplementation(
+      (_id, status) => status?.modelCatalogRefreshState === 'loading'
+    );
+    const diagnostics = await vi.importActual<
+      typeof import('@renderer/components/team/dialogs/providerPrepareDiagnostics')
+    >('@renderer/components/team/dialogs/providerPrepareDiagnostics');
+    vi.mocked(runProviderPrepareDiagnostics).mockImplementation(
+      diagnostics.runProviderPrepareDiagnostics
+    );
+    const originalPrepare = vi.mocked(api.teams.prepareProvisioning).getMockImplementation()!;
+    const compatibility: (() => void)[] = [];
+    const deep: (() => void)[] = [];
+    let layoutCompletions = 0;
+    vi.mocked(api.teams.prepareProvisioning).mockImplementation((...args) => {
+      const context = args[7];
+      if (context?.kind !== 'create' || !context.draft || !context.preparationId)
+        throw new Error('Expected captured Create context');
+      const result = {
+        ready: true,
+        message: 'TEST current exact Host ready',
+        createdTeamReadiness: {
+          preparationId: context.preparationId,
+          selectionSignature: createdTeamSelectionSignature(context.draft),
+          draftDigest: 'TEST-layout-proof',
+          expiresAt: Date.now() + 60_000,
+        },
+      };
+      return new Promise((resolve) =>
+        (args[5] === 'deep' ? deep : compatibility).push(() => resolve(result))
+      );
+    });
+    const onCreate = vi.fn(async (_request: TeamCreateRequest) => 'host-team:TEST-created');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const render = () =>
+      root.render(
+        React.createElement(CreateTeamDialog, {
+          open: true,
+          canCreate: true,
+          provisioningErrorsByTeam: {},
+          existingTeamNames: [],
+          activeTeams: [],
+          defaultProjectPath: '/tmp/project',
+          onClose: vi.fn(),
+          onCreate,
+          onOpenTeam: vi.fn(),
+        })
+      );
+    const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 10));
+    const submit = () => host.querySelector<HTMLButtonElement>('button.min-w-32')!;
+    try {
+      await act(async () => {
+        render();
+        await flush();
+      });
+      for (let attempt = 0; attempt < 20 && compatibility.length === 0; attempt++) await act(turn);
+      expect(compatibility.length).toBeGreaterThan(0);
+      prepareHelperFixture.onLayout = () => {
+        if (deep.length) {
+          layoutCompletions += deep.length;
+          for (const finish of deep.splice(0)) finish();
+        }
+      };
+      // Native replies arrive outside React act. A layout commit resolves the IPC promise
+      // before this ready-progress render's passive effects, matching the desktop race.
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+      storeState.cliStatus = {
+        ...storeState.cliStatus,
+        providers: [
+          {
+            ...storeState.cliStatus.providers[0],
+            modelCatalogRefreshState: 'loading',
+            modelCatalog: null,
+          },
+        ],
+      };
+      render();
+      await turn();
+      for (const finish of compatibility.splice(0)) finish();
+      for (let attempt = 0; attempt < 40 && layoutCompletions === 0; attempt++) await turn();
+      for (let attempt = 0; attempt < 4; attempt++) await turn();
+      expect(layoutCompletions).toBeGreaterThan(0);
+      expect(submit().disabled, host.textContent ?? '').toBe(false);
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      await act(async () => {
+        submit().click();
+        await flush();
+      });
+      expect(onCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          createdTeamReadiness: expect.objectContaining({ draftDigest: 'TEST-layout-proof' }),
+        }),
+        undefined
+      );
+    } finally {
+      prepareHelperFixture.onLayout = null;
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      vi.mocked(api.teams.prepareProvisioning).mockImplementation(originalPrepare);
+      await act(async () => root.unmount());
+    }
+  });
+
+  it('keeps actual Create draft and scoped proof stable through passive catalog refresh after model, effort and prompt edits', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.useFakeTimers();
+    prepareHelperFixture.real = true;
+    localStorage.setItem('team:lastSelectedProvider', 'anthropic');
+    localStorage.setItem('team:lastSelectedModel:anthropic', 'sonnet');
+    createTeamDraftMock.state.soloTeam = true;
+    const originalName = createTeamDraftMock.state.teamName;
+    const originalEffort = createTeamDraftMock.state.selectedEffort;
+    // This test uses a plain-object useCreateTeamDraft mock. Make its setter
+    // preserve the requested value, then explicitly render as the real hook does.
+    createTeamDraftMock.state.setSelectedEffort.mockImplementation((value: string) => {
+      createTeamDraftMock.state.selectedEffort = value;
+    });
+    const provider = createAuthoritativeProviderStatus('anthropic', ['sonnet', 'claude-opus-4-6']);
+    provider.modelCatalog!.models.forEach((model) => {
+      model.supportedReasoningEfforts = ['low', 'medium', 'high', 'max'];
+    });
+    storeState.cliStatus = {
+      flavor: 'agent_teams_orchestrator',
+      providers: [
+        {
+          ...provider,
+          authenticated: false,
+          capabilities: { ...provider.capabilities, teamLaunch: false },
+        },
+      ],
+    };
+    vi.mocked(isTeamProviderRuntimeStatusLoading).mockImplementation(
+      (_providerId, status) => status?.modelCatalogRefreshState === 'loading'
+    );
+    const diagnostics = await vi.importActual<
+      typeof import('@renderer/components/team/dialogs/providerPrepareDiagnostics')
+    >('@renderer/components/team/dialogs/providerPrepareDiagnostics');
+    vi.mocked(runProviderPrepareDiagnostics).mockImplementation(
+      diagnostics.runProviderPrepareDiagnostics
+    );
+    const originalPrepare = vi.mocked(api.teams.prepareProvisioning).getMockImplementation()!;
+    const drafts: TeamCreateRequest[] = [];
+    vi.mocked(api.teams.prepareProvisioning).mockImplementation(async (...args) => {
+      const context = args[7];
+      if (context?.kind !== 'create' || !context.draft || !context.preparationId)
+        throw new Error('Expected complete Create context');
+      drafts.push(structuredClone(context.draft));
+      return {
+        ready: true,
+        message: 'TEST Host exact draft ready',
+        createdTeamReadiness: {
+          preparationId: context.preparationId,
+          selectionSignature: createdTeamSelectionSignature(context.draft),
+          draftDigest: 'TEST-captured-digest',
+          expiresAt: Date.now() + 60_000,
+        },
+      };
+    });
+    const onCreate = vi.fn(async (_request: TeamCreateRequest) => 'host-team:TEST-created');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const render = () =>
+      root.render(
+        React.createElement(CreateTeamDialog, {
+          open: true,
+          canCreate: true,
+          provisioningErrorsByTeam: {},
+          existingTeamNames: [],
+          activeTeams: [],
+          defaultProjectPath: '/tmp/project',
+          onClose: vi.fn(),
+          onCreate,
+          onOpenTeam: vi.fn(),
+        })
+      );
+    const settle = async () => {
+      for (let attempt = 0; attempt < 4; attempt++)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+          await flush();
+        });
+    };
+    const submit = () => host.querySelector<HTMLButtonElement>('button.min-w-32')!;
+    try {
+      await act(async () => {
+        render();
+        await flush();
+      });
+      await settle();
+      await act(async () => {
+        createTeamDraftMock.state.teamName = 'TEST-real-helper-flow';
+        createTeamDraftMock.state.cwdMode = 'custom';
+        createTeamDraftMock.state.customCwd = '/tmp/TEST-real-helper-flow';
+        render();
+        await flush();
+      });
+      await settle();
+      await act(async () => {
+        teamRosterEditorSectionMock.lastProps.onModelChange('claude-opus-4-6');
+        await flush();
+      });
+      await settle();
+      await act(async () => {
+        teamRosterEditorSectionMock.lastProps.onEffortChange('medium');
+        render();
+        await flush();
+      });
+      await settle();
+      expect(teamRosterEditorSectionMock.lastProps.effort).toBe('medium');
+      await act(async () => {
+        const textarea = host.querySelector<HTMLTextAreaElement>('#team-prompt')!;
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          'TEST deliberate prompt'
+        );
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        await flush();
+      });
+      await settle();
+      expect(drafts.at(-1)).toMatchObject({
+        teamName: 'test-real-helper-flow',
+        cwd: '/tmp/TEST-real-helper-flow',
+        model: 'claude-opus-4-6',
+        effort: 'medium',
+        prompt: 'TEST deliberate prompt',
+      });
+      expect(submit().disabled, host.textContent ?? '').toBe(false);
+      const checks = drafts.length;
+      storeState.cliStatus = {
+        ...storeState.cliStatus,
+        providers: [
+          {
+            ...storeState.cliStatus.providers[0],
+            modelCatalogRefreshState: 'loading',
+            modelCatalog: null,
+          },
+        ],
+      };
+      await act(async () => {
+        render();
+        await flush();
+      });
+      await settle();
+      expect(submit().disabled, host.textContent ?? '').toBe(false);
+      expect(drafts).toHaveLength(checks);
+      await act(async () => {
+        submit().click();
+        await flush();
+      });
+      expect(onCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: 'claude-opus-4-6',
+          effort: 'medium',
+          prompt: 'TEST deliberate prompt',
+          createdTeamReadiness: expect.objectContaining({ draftDigest: 'TEST-captured-digest' }),
+        }),
+        undefined
+      );
+    } finally {
+      createTeamDraftMock.state.teamName = originalName;
+      createTeamDraftMock.state.selectedEffort = originalEffort;
+      createTeamDraftMock.state.setSelectedEffort.mockReset();
+      vi.mocked(api.teams.prepareProvisioning).mockImplementation(originalPrepare);
+      await act(async () => root.unmount());
+    }
+  });
+
+  it.each(['expiry', 'draft', 'context'] as const)(
+    'retains Create Host proof through same-attempt catalog refresh and still blocks on %s',
+    async (invalidation) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      vi.useFakeTimers();
+      localStorage.setItem('team:lastSelectedProvider', 'anthropic');
+      localStorage.setItem('team:lastSelectedModel:anthropic', 'sonnet');
+      createTeamDraftMock.state.soloTeam = true;
+      storeState.cliStatus = {
+        flavor: 'agent_teams_orchestrator',
+        providers: [
+          {
+            ...createAuthoritativeProviderStatus('anthropic', ['sonnet']),
+            authenticated: false,
+            capabilities: {
+              teamLaunch: false,
+              oneShot: false,
+              extensions: createDefaultCliExtensionCapabilities(),
+            },
+          },
+        ],
+      };
+      vi.mocked(isTeamProviderRuntimeStatusLoading).mockImplementation(
+        (_providerId, provider) => provider?.modelCatalogRefreshState === 'loading'
+      );
+      const diagnostics = await vi.importActual<
+        typeof import('@renderer/components/team/dialogs/providerPrepareDiagnostics')
+      >('@renderer/components/team/dialogs/providerPrepareDiagnostics');
+      vi.mocked(runProviderPrepareDiagnostics).mockImplementation(
+        diagnostics.runProviderPrepareDiagnostics
+      );
+      const originalPrepare = vi.mocked(api.teams.prepareProvisioning).getMockImplementation()!;
+      const expiresAt = Date.now() + 60_000;
+      vi.mocked(api.teams.prepareProvisioning).mockImplementation(async (...args) => {
+        const context = args[7];
+        if (context?.kind !== 'create' || !context.draft || !context.preparationId)
+          throw new Error('Expected complete Create preparation context');
+        return {
+          ready: true,
+          message: 'TEST captured Host ready',
+          createdTeamReadiness: {
+            preparationId: context.preparationId,
+            selectionSignature: createdTeamSelectionSignature(context.draft),
+            draftDigest: 'TEST-captured-product-digest',
+            expiresAt,
+          },
+        };
+      });
+      const onCreate = vi.fn(async () => 'host-team:TEST-created');
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const render = () =>
+        root.render(
+          React.createElement(CreateTeamDialog, {
+            open: true,
+            canCreate: true,
+            provisioningErrorsByTeam: {},
+            existingTeamNames: [],
+            provisioningTeamNames: [],
+            activeTeams: [],
+            defaultProjectPath: '/tmp/project',
+            onClose: vi.fn(),
+            onCreate,
+            onOpenTeam: vi.fn(),
+          })
+        );
+      const settle = async () => {
+        for (let attempt = 0; attempt < 4; attempt++)
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(100);
+            await flush();
+          });
+      };
+      const submit = () => host.querySelector<HTMLButtonElement>('button.min-w-32')!;
+      try {
+        await act(async () => {
+          render();
+          await flush();
+        });
+        await settle();
+        expect(submit().disabled, host.textContent ?? '').toBe(false);
+        const observations = vi.mocked(api.teams.prepareProvisioning).mock.calls.length;
+        const diagnosticRuns = vi.mocked(runProviderPrepareDiagnostics).mock.calls.length;
+        expect(observations).toBeGreaterThan(0);
+        expect(diagnosticRuns).toBe(1);
+        storeState.cliStatus = {
+          ...storeState.cliStatus,
+          providers: storeState.cliStatus.providers.map((provider) => ({
+            ...provider,
+            modelCatalogRefreshState: 'loading',
+            modelCatalog: null,
+          })),
+        };
+        await act(async () => {
+          render();
+          await flush();
+        });
+        await settle();
+        expect(submit().disabled, host.textContent ?? '').toBe(false);
+        expect(api.teams.prepareProvisioning).toHaveBeenCalledTimes(observations);
+        expect(runProviderPrepareDiagnostics).toHaveBeenCalledTimes(diagnosticRuns);
+        await act(async () => {
+          if (invalidation === 'expiry')
+            await vi.advanceTimersByTimeAsync(expiresAt - Date.now() + 1);
+          if (invalidation === 'draft')
+            advancedCliMock.lastProps.onCustomArgsChange('--TEST-changed');
+          if (invalidation === 'context') {
+            storeState.activeContextId = 'TEST-other';
+            render();
+          }
+          await flush();
+        });
+        // The button stays clickable (queued submit); a click on the invalidated proof must not create.
+        await act(async () => {
+          submit().click();
+          await flush();
+        });
+        expect(onCreate).not.toHaveBeenCalled();
+        expect(api.teams.prepareProvisioning).toHaveBeenCalledTimes(observations);
+      } finally {
+        vi.mocked(api.teams.prepareProvisioning).mockImplementation(originalPrepare);
+        await act(async () => root.unmount());
+      }
+    }
+  );
+
+  it('permits save-only after cancelling a pending create preflight with the same project', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.useFakeTimers();
+    storeState.cliStatus.providers = storeState.cliStatus.providers?.map((provider) => ({
+      ...provider,
+      authenticated: false,
+    }));
+    vi.mocked(runProviderPrepareDiagnostics).mockReturnValue(new Promise(() => {}));
+    const onCreate = vi.fn(async () => {});
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const render = () =>
+      root.render(
+        React.createElement(CreateTeamDialog, {
+          open: true,
+          canCreate: true,
+          provisioningErrorsByTeam: {},
+          clearProvisioningError: vi.fn(),
+          existingTeamNames: [],
+          provisioningTeamNames: [],
+          activeTeams: [],
+          defaultProjectPath: '/tmp/project',
+          onClose: vi.fn(),
+          onCreate,
+          onOpenTeam: vi.fn(),
+        })
+      );
+    await act(async () => {
+      render();
+      await flush();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+      await flush();
+    });
+    expect(runProviderPrepareDiagnostics).toHaveBeenCalled();
+    const submit = () => host.querySelector<HTMLButtonElement>('button.min-w-32')!;
+    // The pending preflight keeps the button clickable (a click queues the create, nothing is created yet).
+    expect(submit().disabled).toBe(false);
+    expect(onCreate).not.toHaveBeenCalled();
+    createTeamDraftMock.state.launchTeam = false;
+    await act(async () => {
+      render();
+      await flush();
+    });
+    expect(submit().disabled, host.textContent ?? '').toBe(false);
+    await act(async () => {
+      submit().click();
+      await flush();
+    });
+    expect(api.teams.createConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: '/tmp/project' })
+    );
+    expect(onCreate).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
   it('shows an OpenCode mixed-lead error in create preflight instead of a ready verdict', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
@@ -6505,7 +8953,8 @@ describe('LaunchTeamDialog', () => {
       render();
       await flush();
     });
-    expect(submit().disabled).toBe(true);
+    // An unresolved selection is a pending state: the button stays clickable and a click only queues.
+    expect(submit().disabled).toBe(false);
     expect(host.textContent).not.toContain('All selected providers are ready.');
     await act(async () => {
       submit().click();
@@ -6845,6 +9294,7 @@ describe('LaunchTeamDialog', () => {
         targetKind: 'lead',
         expectedTeamSettingsFingerprint: 'editor-defaults',
       }),
+      undefined,
       expect.any(Function)
     );
     await act(async () => root.unmount());
@@ -6905,6 +9355,7 @@ describe('LaunchTeamDialog', () => {
             expect.objectContaining({ name: 'inherited', model: '' }),
             expect.objectContaining({ name: 'explicit', model: 'opus' }),
           ],
+          undefined,
           undefined,
           expect.any(Function)
         );

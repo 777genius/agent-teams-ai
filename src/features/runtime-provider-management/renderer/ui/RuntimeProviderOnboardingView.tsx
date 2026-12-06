@@ -22,7 +22,6 @@ import {
   Check,
   CheckCircle2,
   Download,
-  ExternalLink,
   Loader2,
   RefreshCw,
   Settings2,
@@ -38,6 +37,11 @@ import {
 import { getOpenCodeUnverifiedCopyKeys } from './OpenCodeProviderCompatibilityStatus';
 import { ProviderBrandIcon } from './providerBrandIcons';
 import { ProviderSetupFormPanel } from './RuntimeProviderManagementPanelView';
+import {
+  CredentialPageButtons,
+  CompletedProviderConnectionNotice,
+} from './RuntimeProviderSupplementalStatus';
+import { runtimeProviderDirectoryInteraction } from '../view-models/runtimeProviderDirectoryInteraction';
 
 import type { RuntimeProviderOnboardingStage } from '../../core/domain';
 import type {
@@ -66,37 +70,6 @@ const STEP_LABELS: Readonly<Record<Exclude<RuntimeProviderOnboardingStage, 'erro
   verifying: 'Verify',
   'choose-model': 'Choose model',
   ready: 'Ready',
-};
-
-function credentialPageHost(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return url;
-  }
-}
-
-/** One button per key page; with several, each names its domain so the user can pick. */
-const CredentialPageButtons = ({
-  urls,
-  onOpen,
-}: {
-  urls: readonly string[];
-  onOpen: (url: string) => void;
-}): JSX.Element | null => {
-  if (urls.length === 0) return null;
-  return (
-    <div className="flex flex-wrap gap-2">
-      {urls.map((url) => (
-        <Button key={url} type="button" variant="outline" size="sm" onClick={() => onOpen(url)}>
-          <ExternalLink className="mr-1.5 size-3.5" />
-          {urls.length > 1
-            ? `Open subscription key page (${credentialPageHost(url)})`
-            : 'Open subscription key page'}
-        </Button>
-      ))}
-    </div>
-  );
 };
 
 function stageOrder(stage: RuntimeProviderOnboardingStage): number {
@@ -505,7 +478,12 @@ const ActivePlanFlow = ({
     (entry) => entry.providerId.toLowerCase() === plan.providerId.toLowerCase()
   );
   const alreadyConnected = isRuntimeProviderOnboardingPlanRoutable(plan, directoryEntry ?? null);
+  const completedConnection =
+    state.management.completedConnection?.completion.providerId === plan.providerId
+      ? state.management.completedConnection
+      : null;
   const preparingProviderSetup =
+    !completedConnection &&
     state.stage === 'connect' &&
     state.management.activeFormProviderId !== plan.providerId &&
     state.management.modelPickerProviderId !== plan.providerId &&
@@ -524,7 +502,28 @@ const ActivePlanFlow = ({
 
       {state.stage === 'connect' ? (
         <div>
-          {alreadyConnected && state.management.activeFormProviderId !== plan.providerId ? (
+          {completedConnection ? (
+            <CompletedProviderConnectionNotice
+              needsRefresh={completedConnection.needsRefresh}
+              refreshing={state.management.directoryRefreshing || state.management.loading}
+              disabled={disabled}
+              canVerify={alreadyConnected}
+              canConnect={
+                runtimeProviderDirectoryInteraction(directoryEntry).canOpenConnect ||
+                Boolean(
+                  directoryEntry?.actions.some(
+                    (action) => action.id === 'reconnect' && action.enabled
+                  )
+                )
+              }
+              onRefresh={() => void actions.management.refreshDirectory()}
+              onConnect={actions.beginConnect}
+              onVerify={actions.beginVerification}
+            />
+          ) : null}
+          {!completedConnection &&
+          alreadyConnected &&
+          state.management.activeFormProviderId !== plan.providerId ? (
             <div className="rounded-lg border border-emerald-400/25 bg-emerald-400/[0.06] p-4">
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-300" />
@@ -573,13 +572,16 @@ const ActivePlanFlow = ({
               </div>
             </div>
           ) : null}
-          {!alreadyConnected && !plan.providerId.startsWith('xiaomi-token-plan-') ? (
+          {!completedConnection &&
+          !alreadyConnected &&
+          !plan.providerId.startsWith('xiaomi-token-plan-') ? (
             <CredentialPageButtons
               urls={getRuntimeProviderOnboardingCredentialUrls(plan)}
               onOpen={(url) => void actions.openCredentialPage(url)}
             />
           ) : null}
-          {!plan.routeChoices &&
+          {!completedConnection &&
+          !plan.routeChoices &&
           (!alreadyConnected || state.management.activeFormProviderId === plan.providerId) ? (
             <ProviderSetupFormPanel
               provider={provider}

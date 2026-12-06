@@ -123,7 +123,8 @@
       "create": "创建",
       "creating": "正在创建…",
       "openExisting": "打开现有团队",
-      "skipPreflightAndCreate": "跳过预检并创建"
+      "skipPreflightAndCreate": "跳过预检并创建",
+      "queued": "检查通过后创建..."
     },
     "conflict": {
       "description": "在同一目录中运行两个团队是有风险的 - 它们可能会在编辑相同文件时发生冲突。考虑使用不同的目录或 Git worktree进行隔离。",
@@ -1454,7 +1455,9 @@
       "relaunching": "重新启动…",
       "saveChanges": "保存更改",
       "saving": "保存…",
-      "skipPreflightAndLaunch": "跳过预检并启动"
+      "skipPreflightAndLaunch": "跳过预检并启动",
+      "queuedLaunch": "检查通过后启动...",
+      "queuedRelaunch": "检查通过后重新启动..."
     },
     "workspaceTrust": {
       "description": "团队启动时可能会运行项目命令和 MCP 服务器。"
@@ -1514,6 +1517,7 @@
       "labelPlaceholder": "例如，每日代码审核、每晚测试……",
       "maxBudgetUsd": "最高预算（美元）",
       "maxTurns": "最大转数",
+      "executionLimitsNote": "这些限制仅适用于独立的一次性运行，不适用于分配给已在运行的团队的任务。",
       "noLimit": "无限制",
       "noMatches": "没有团队符合您的搜索。",
       "noTeams": "没有可用的团队。首先创建一个团队。",
@@ -2149,7 +2153,9 @@
     "status": {
       "active": "活跃",
       "paused": "已暂停",
-      "disabled": "已停用"
+      "disabled": "已停用",
+      "hostUnsupported": "Host 调度不可用",
+      "saved": "已保存"
     },
     "runStatus": {
       "pending": "待办的",
@@ -3319,5 +3325,9 @@
     "retryLaunch": "重试启动",
     "recoveryProject": "编辑此团队前，请检查项目“{{project}}”中未完成的启动。",
     "openProject": "打开项目"
+  },
+  "queuedSubmit": {
+    "draftChanged": "表单已更改，因此已取消等待中的操作。请再次点击以继续。",
+    "timeout": "检查耗时过长，因此已取消等待中的操作。请再次点击以重试。"
   }
 }

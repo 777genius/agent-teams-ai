@@ -1,0 +1,45 @@
+diff --git a/dist/private/Tooltip.mjs b/dist/private/Tooltip.mjs
+--- a/dist/private/Tooltip.mjs
++++ b/dist/private/Tooltip.mjs
+@@ -86,6 +86,7 @@
+         crossOffset: props.crossOffset,
+         isOpen: state.isOpen,
+         arrowBoundaryOffset: props.arrowBoundaryOffset,
++        boundaryElement: props.boundaryElement,
+         shouldFlip: props.shouldFlip,
+         containerPadding: props.containerPadding,
+         onClose: ()=>state.close(true)
+diff --git a/dist/private/Tooltip.js b/dist/private/Tooltip.js
+--- a/dist/private/Tooltip.js
++++ b/dist/private/Tooltip.js
+@@ -86,6 +86,7 @@
+         crossOffset: props.crossOffset,
+         isOpen: state.isOpen,
+         arrowBoundaryOffset: props.arrowBoundaryOffset,
++        boundaryElement: props.boundaryElement,
+         shouldFlip: props.shouldFlip,
+         containerPadding: props.containerPadding,
+         onClose: ()=>state.close(true)
+diff --git a/dist/private/Tooltip.cjs b/dist/private/Tooltip.cjs
+--- a/dist/private/Tooltip.cjs
++++ b/dist/private/Tooltip.cjs
+@@ -99,6 +99,7 @@
+         crossOffset: props.crossOffset,
+         isOpen: state.isOpen,
+         arrowBoundaryOffset: props.arrowBoundaryOffset,
++        boundaryElement: props.boundaryElement,
+         shouldFlip: props.shouldFlip,
+         containerPadding: props.containerPadding,
+         onClose: ()=>state.close(true)
+diff --git a/dist/types/src/Tooltip.d.ts b/dist/types/src/Tooltip.d.ts
+--- a/dist/types/src/Tooltip.d.ts
++++ b/dist/types/src/Tooltip.d.ts
+@@ -7,7 +7,7 @@
+ export interface TooltipTriggerComponentProps extends TooltipTriggerProps {
+     children: ReactNode;
+ }
+-export interface TooltipProps extends PositionProps, Pick<AriaPositionProps, 'arrowBoundaryOffset'>, OverlayTriggerProps, AriaLabelingProps, RenderProps<TooltipRenderProps>, GlobalDOMAttributes<HTMLDivElement> {
++export interface TooltipProps extends PositionProps, Pick<AriaPositionProps, 'arrowBoundaryOffset' | 'boundaryElement'>, OverlayTriggerProps, AriaLabelingProps, RenderProps<TooltipRenderProps>, GlobalDOMAttributes<HTMLDivElement> {
+     /**
+      * The CSS [className](https://developer.mozilla.org/en-US/docs/Web/API/Element/className) for the
+      * element. A function may be provided to compute the class based on component state.

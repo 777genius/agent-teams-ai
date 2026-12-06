@@ -145,7 +145,8 @@
       "creating": "正在建立…",
       "openExisting": "開啟現有團隊",
       "skipPreflightAndCreate": "跳過預檢並建立",
-      "backToTeams": "返回團隊"
+      "backToTeams": "返回團隊",
+      "queued": "檢查通過後建立..."
     },
     "conflict": {
       "description": "在同一目錄中執行兩個團隊有風險：它們可能在編輯相同檔案時發生衝突。請考慮使用不同的目錄，或用 Git worktree 隔離。",
@@ -1652,7 +1653,9 @@
       "relaunching": "重新啟動…",
       "saveChanges": "儲存變更",
       "saving": "儲存…",
-      "skipPreflightAndLaunch": "跳過預檢並啟動"
+      "skipPreflightAndLaunch": "跳過預檢並啟動",
+      "queuedLaunch": "檢查通過後啟動...",
+      "queuedRelaunch": "檢查通過後重新啟動..."
     },
     "billing": {
       "prefix": "自 2026 年 6 月 15 日起，Anthropic 帳單",
@@ -2758,6 +2761,7 @@
     }
   },
   "reviewFlow": {
+    "unavailable": "無法讀取 {{count}} 個團隊或擁有者的設定。編輯這些團隊前請重試。",
     "title": "審查流程",
     "intro": "審查者檢查任務後，任務會直接變為「已核准」，或停在「完畢」等待您的決定。您可以在這裡設定所有團隊的預設值，並為個別團隊另行設定。",
     "flowLegend": "由誰做最終核准",
@@ -3773,5 +3777,9 @@
       "saving": "Saving…",
       "title": "Edit template"
     }
+  },
+  "queuedSubmit": {
+    "draftChanged": "表單已變更，因此已取消等待中的操作。請再按一次以繼續。",
+    "timeout": "檢查耗時過長，因此已取消等待中的操作。請再按一次以重試。"
   }
 }

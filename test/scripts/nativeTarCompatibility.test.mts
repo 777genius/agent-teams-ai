@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
@@ -184,6 +185,69 @@ test('app-builder-lib file archive creation and extraction retain prefix and str
   });
 });
 
+test(
+  'node-pre-gyp waits for HTTP EOF and reports transport errors after the tar terminator',
+  { timeout: 5000 },
+  async () => {
+    await isolated(async (directory) => {
+      const tar = tarFor(preGypRequire);
+      const source = join(directory, 'binary');
+      await mkdir(source);
+      await writeFile(join(source, 'fixture.node'), 'TEST-binary');
+      const archive = join(directory, 'binary.tar');
+      await tar.create({ cwd: directory, file: archive }, ['binary']);
+      const bytes = await readFile(archive);
+      const fixture = await preGypFixture(bytes);
+      let interrupt = false;
+      let finishedTransport = false;
+      const server = createServer((_request, response) => {
+        response.write(bytes);
+        // Separate the complete archive from transport EOF so an early callback is observable.
+        setTimeout(() => {
+          finishedTransport = true;
+          if (interrupt) response.destroy();
+          else response.end(Buffer.alloc(4096));
+        }, 30);
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const address = server.address();
+        assert.ok(address && typeof address !== 'string');
+        for (const interrupted of [false, true]) {
+          interrupt = interrupted;
+          finishedTransport = false;
+          const destination = join(directory, interrupted ? 'interrupted' : 'complete');
+          await mkdir(destination);
+          let callbacks = 0;
+          const error = await new Promise<Error | null | undefined>((resolve) => {
+            fixture.network(
+              `http://127.0.0.1:${address.port}/binary.tar`,
+              destination,
+              { proxy: '' },
+              (failure) => {
+                callbacks++;
+                resolve(failure);
+              }
+            );
+          });
+          assert.equal(finishedTransport, true, 'install must wait for the original HTTP stream');
+          if (interrupted) assert.ok(error, 'a late transport error must fail installation');
+          else {
+            assert.equal(error, undefined);
+            assert.equal(await readFile(join(destination, 'fixture.node'), 'utf8'), 'TEST-binary');
+          }
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          assert.equal(callbacks, 1, 'the original stream must settle installation exactly once');
+        }
+      } finally {
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve()))
+        );
+      }
+    });
+  }
+);
+
 test('node-gyp cold HTTP headers preserve checksum validation and filtering', async () => {
   await isolated(async (directory) => {
     const tar = tarFor(gypRequire);
@@ -194,7 +258,10 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
     await writeFile(join(source, 'include/node/ignored.txt'), 'not a header');
     const archive = join(directory, 'headers.tgz');
     await tar.create({ cwd: directory, file: archive, gzip: true }, [`node-v${version}`]);
-    const bytes = await readFile(archive);
+    const archiveBytes = await readFile(archive);
+    // A second gzip member adds valid tar padding after the first archive's terminator.
+    const padding = gzipSync(Buffer.alloc(4096));
+    const bytes = Buffer.concat([archiveBytes, padding]);
     const checksum = createHash('sha256').update(bytes).digest('hex');
     let corruptChecksum = false;
     let interruptDownload = false;
@@ -206,8 +273,11 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
         );
       } else if (request.url?.endsWith('.tar.gz')) {
         archiveRequests++;
-        if (interruptDownload) response.destroy();
-        else response.end(bytes);
+        response.write(archiveBytes);
+        setTimeout(() => {
+          if (interruptDownload) response.destroy();
+          else response.end(padding);
+        }, 30);
       } else {
         response.writeHead(404).end();
       }
@@ -259,7 +329,7 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
             true,
             'the consumer must fail before its timeout'
           );
-          assert.match(error.message, /socket|fetch|ECONNRESET/i);
+          assert.match(error.message, /socket|fetch|ECONNRESET|premature/i);
           return true;
         }
       );

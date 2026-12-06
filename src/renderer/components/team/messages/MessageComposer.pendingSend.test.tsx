@@ -1,10 +1,13 @@
 /* eslint-disable @typescript-eslint/naming-convention -- vi.mock component exports must stay PascalCase. */
 import React, { act } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 
+import { useStableActiveMembers } from '@renderer/components/team/useStableActiveMembers';
 import { createEncodedTaskReference } from '@renderer/utils/taskReferenceUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ComposerRestoredOrigin } from '@renderer/types/composerDraft';
 import type { MentionSuggestion } from '@renderer/types/mention';
 import type {
   LeadActivityState,
@@ -18,6 +21,8 @@ const draftHarness = vi.hoisted(() => {
     chips: [] as unknown[],
     attachments: [] as unknown[],
     actionMode: 'do',
+    autonomousGoal: undefined as { durationHours: number; maxAttempts: number } | undefined,
+    restoredOrigin: undefined as ComposerRestoredOrigin | undefined,
     isSaved: true,
     isLoaded: true,
     editorContext: { kind: 'plain' } as
@@ -62,6 +67,9 @@ const draftHarness = vi.hoisted(() => {
         return true;
       }
     ),
+    setAutonomousGoal: vi.fn((options: typeof state.autonomousGoal) => {
+      state.autonomousGoal = options;
+    }),
     setActionMode: vi.fn((mode: string) => {
       state.actionMode = mode;
     }),
@@ -74,6 +82,8 @@ const draftHarness = vi.hoisted(() => {
       chips: state.chips,
       attachments: state.attachments,
       actionMode: state.actionMode,
+      ...(state.autonomousGoal ? { autonomousGoal: state.autonomousGoal } : {}),
+      ...(state.restoredOrigin ? { restoredOrigin: state.restoredOrigin } : {}),
     })),
     stashWorking: vi.fn(),
     restoreRecovery: vi.fn(),
@@ -124,12 +134,14 @@ const suggestionHarness = vi.hoisted(() => {
     taskOptions: [] as SuggestionHookOptions[],
     teamOptions: [] as SuggestionHookOptions[],
     currentTaskSuggestions: [] as MentionSuggestion[],
+    realEditor: false,
   };
   return {
     reset: () => {
       state.taskOptions = [];
       state.teamOptions = [];
       state.currentTaskSuggestions = [];
+      state.realEditor = false;
     },
     state,
   };
@@ -139,6 +151,8 @@ const storeHarness = vi.hoisted(() => {
   const state = {
     activeContextId: 'local',
     isContextSwitching: false,
+    goalTeamName: null as string | null,
+    goalAvailable: false,
     crossTeamTargets: [] as {
       teamName: string;
       displayName: string;
@@ -161,6 +175,8 @@ const storeHarness = vi.hoisted(() => {
     reset: () => {
       state.crossTeamTargets = [];
       state.activeContextId = 'local';
+      state.goalTeamName = null;
+      state.goalAvailable = false;
       state.isContextSwitching = false;
       methods.fetchCrossTeamTargets.mockClear();
       methods.fetchSkillsCatalog.mockClear();
@@ -175,6 +191,11 @@ vi.mock('@renderer/api', () => ({
       aliveList: vi.fn(() => new Promise<string[]>(() => undefined)),
     },
   },
+}));
+
+vi.mock('@features/agent-backend/renderer', async () => ({
+  controlAutonomousGoal: (await import('@features/agent-backend/renderer/controlAutonomousGoal'))
+    .controlAutonomousGoal,
 }));
 
 vi.mock('@renderer/components/team/attachments/AttachmentPreviewList', () => ({
@@ -198,7 +219,9 @@ vi.mock('@renderer/components/team/messages/OpenCodeDeliveryWarning', () => ({
   OpenCodeDeliveryWarning: () => null,
 }));
 
-vi.mock('@renderer/components/ui/MentionableTextarea', () => {
+vi.mock('@renderer/components/ui/MentionableTextarea', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@renderer/components/ui/MentionableTextarea')>();
   const MockMentionableTextarea = React.forwardRef<
     HTMLTextAreaElement,
     {
@@ -214,6 +237,7 @@ vi.mock('@renderer/components/ui/MentionableTextarea', () => {
       cornerAction?: React.ReactNode;
       cornerActionLeft?: React.ReactNode;
       footerRight?: React.ReactNode;
+      showHint?: boolean;
       onBlur?: React.FocusEventHandler<HTMLTextAreaElement>;
       onFocus?: React.FocusEventHandler<HTMLTextAreaElement>;
     }
@@ -232,6 +256,7 @@ vi.mock('@renderer/components/ui/MentionableTextarea', () => {
         cornerAction,
         cornerActionLeft,
         footerRight,
+        showHint,
         onBlur,
         onFocus,
       },
@@ -262,11 +287,27 @@ vi.mock('@renderer/components/ui/MentionableTextarea', () => {
           React.createElement('div', null, cornerActionLeft),
           React.createElement('div', null, cornerAction)
         ),
-        React.createElement('div', { className: footerClassName }, footerRight)
+        React.createElement(
+          'div',
+          { className: footerClassName },
+          showHint
+            ? React.createElement('span', { 'data-composer-focus-hint': true }, 'hint')
+            : null,
+          footerRight
+        )
       )
   );
   MockMentionableTextarea.displayName = 'MockMentionableTextarea';
-  return { MentionableTextarea: MockMentionableTextarea };
+  const TestMentionableTextarea = React.forwardRef<
+    HTMLTextAreaElement,
+    React.ComponentPropsWithoutRef<typeof actual.MentionableTextarea>
+  >((props, ref) =>
+    suggestionHarness.state.realEditor
+      ? React.createElement(actual.MentionableTextarea, { ...props, ref })
+      : React.createElement(MockMentionableTextarea, { ...props, ref })
+  );
+  TestMentionableTextarea.displayName = 'TestMentionableTextarea';
+  return { MentionableTextarea: TestMentionableTextarea };
 });
 
 vi.mock('@renderer/components/ui/popover', () => {
@@ -329,6 +370,8 @@ vi.mock('@renderer/hooks/useComposerDraft', () => ({
     clearAttachmentError: draftHarness.methods.clearAttachmentError,
     handlePaste: draftHarness.methods.handlePaste,
     handleDrop: draftHarness.methods.handleDrop,
+    autonomousGoal: draftHarness.state.autonomousGoal,
+    setAutonomousGoal: draftHarness.methods.setAutonomousGoal,
     actionMode: draftHarness.state.actionMode,
     setActionMode: draftHarness.methods.setActionMode,
     editorContext: draftHarness.state.editorContext,
@@ -450,8 +493,11 @@ vi.mock('@renderer/store', () => ({
         crossTeamTargets: storeHarness.state.crossTeamTargets,
         fetchCrossTeamTargets: storeHarness.methods.fetchCrossTeamTargets,
         fetchSkillsCatalog: storeHarness.methods.fetchSkillsCatalog,
-        selectedTeamData: null,
-        selectedTeamName: null,
+        selectedTeamData: storeHarness.state.goalTeamName
+          ? { config: {}, autonomousGoalAvailable: storeHarness.state.goalAvailable }
+          : null,
+        teamMessagesByName: {},
+        selectedTeamName: storeHarness.state.goalTeamName,
         skillsProjectCatalogByProjectPath: {},
         skillsUserCatalog: [],
         teams: [],
@@ -498,7 +544,10 @@ const members: ResolvedTeamMember[] = [
   },
 ];
 
-function renderComposer(overrides: Partial<MemberMessageComposerProps> = {}): {
+function renderComposer(
+  overrides: Partial<MemberMessageComposerProps> = {},
+  Component: React.ComponentType<MemberMessageComposerProps> = MessageComposer
+): {
   host: HTMLDivElement;
   render: (next?: Partial<MemberMessageComposerProps>) => void;
   root: ReturnType<typeof createRoot>;
@@ -526,7 +575,7 @@ function renderComposer(overrides: Partial<MemberMessageComposerProps> = {}): {
 
   const render = (next: Partial<MemberMessageComposerProps> = {}): void => {
     act(() => {
-      root.render(React.createElement(MessageComposer, { ...baseProps, ...overrides, ...next }));
+      root.render(React.createElement(Component, { ...baseProps, ...overrides, ...next }));
     });
   };
   render();
@@ -588,6 +637,188 @@ describe('MessageComposer pending send lifecycle', () => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
   });
+
+  it.each([
+    ['fresh', 'do', false],
+    ['restored', 'do', false],
+    ['restored', 'do', true],
+    ['restored', 'delegate', false],
+  ] as const)(
+    'captures the %s %s objective with teammates=%s without replacing its request',
+    async (kind, actionMode, teammates) => {
+      const key = 'host-team:TEST-goal';
+      storeHarness.state.goalTeamName = key;
+      storeHarness.state.goalAvailable = kind === 'fresh';
+      draftHarness.state.actionMode = actionMode;
+      draftHarness.state.autonomousGoal = { durationHours: 12, maxAttempts: 100 };
+      draftHarness.state.restoredOrigin =
+        kind === 'fresh'
+          ? undefined
+          : {
+              kind: 'unconfirmed-send',
+              attemptId: 'older-ui-attempt',
+              messageId: 'TEST-original-goal',
+              autonomousGoalRequest: {
+                kind: 'local',
+                teamName: key,
+                request: {
+                  member: 'lead',
+                  text: draftHarness.state.text,
+                  summary: 'original summary',
+                  actionMode,
+                  messageId: 'TEST-original-goal',
+                  autonomousGoal: { durationHours: 12, maxAttempts: 100 },
+                  taskRefs: [],
+                },
+              },
+            };
+      const lead = {
+        ...members[0],
+        name: 'lead',
+        role: 'lead',
+        agentType: 'team-lead',
+        runtimeOwner: 'captured-host' as const,
+      };
+      const { host, root, onSend } = renderComposer({
+        teamName: key,
+        lockedRecipient: 'lead',
+        members: teammates ? [lead, members[1]] : [lead],
+      });
+      try {
+        expect(host.textContent).toContain('Continue until done');
+        await act(async () => getSendButton(host).click());
+        expect(onSend).toHaveBeenCalledTimes(1);
+        expect(onSend.mock.calls[0]?.[4]).toBe(actionMode);
+        if (kind === 'restored') {
+          expect(onSend.mock.calls[0]?.[6]).toBe('TEST-original-goal');
+          expect(onSend.mock.calls[0]?.[2]).toBe('original summary');
+        } else expect(onSend.mock.calls[0]?.[6]).toEqual(expect.any(String));
+        expect(onSend.mock.calls[0]?.[7]).toEqual({ durationHours: 12, maxAttempts: 100 });
+      } finally {
+        act(() => root.unmount());
+      }
+    }
+  );
+
+  it.each([
+    { durationHours: 0, maxAttempts: 100 },
+    { durationHours: 12, maxAttempts: 0 },
+    { durationHours: 1.5, maxAttempts: 100 },
+    { durationHours: 12, maxAttempts: 1.5 },
+    { durationHours: 25, maxAttempts: 100 },
+    { durationHours: 12, maxAttempts: 1001 },
+  ])('requires valid Goal limits before submitting an editable draft: %j', async (options) => {
+    const key = 'host-team:TEST-goal';
+    storeHarness.state.goalTeamName = key;
+    storeHarness.state.goalAvailable = true;
+    draftHarness.state.actionMode = 'do';
+    draftHarness.state.autonomousGoal = options;
+    const lead = {
+      ...members[0],
+      name: 'lead',
+      role: 'lead',
+      agentType: 'team-lead',
+      runtimeOwner: 'captured-host' as const,
+    };
+    const { host, root, onSend, render } = renderComposer({
+      teamName: key,
+      lockedRecipient: 'lead',
+      members: [lead],
+    });
+    try {
+      expect(host.textContent).toContain('Choose 1–24 hours and 1–1,000 automatic attempts.');
+      expect(getSendButton(host).disabled).toBe(true);
+      await act(async () => getSendButton(host).click());
+      expect(draftHarness.methods.beginAttempt).not.toHaveBeenCalled();
+      expect(onSend).not.toHaveBeenCalled();
+
+      draftHarness.state.autonomousGoal = { durationHours: 12, maxAttempts: 100 };
+      render();
+      expect(getSendButton(host).disabled).toBe(false);
+      await act(async () => getSendButton(host).click());
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(onSend.mock.calls[0]?.[7]).toEqual({ durationHours: 12, maxAttempts: 100 });
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it('keeps an unresolved original blocked when its continuation option is cleared', async () => {
+    const key = 'host-team:TEST-goal';
+    storeHarness.state.goalTeamName = key;
+    storeHarness.state.goalAvailable = true;
+    draftHarness.state.restoredOrigin = {
+      kind: 'unconfirmed-send',
+      attemptId: 'older-ui-attempt',
+      messageId: 'TEST-original-goal',
+      autonomousGoalRequest: {
+        kind: 'local',
+        teamName: key,
+        request: {
+          member: 'lead',
+          text: draftHarness.state.text,
+          summary: 'original summary',
+          actionMode: 'do',
+          messageId: 'TEST-original-goal',
+          autonomousGoal: { durationHours: 12, maxAttempts: 100 },
+          taskRefs: [],
+        },
+      },
+    };
+    const lead = {
+      ...members[0],
+      name: 'lead',
+      role: 'lead',
+      agentType: 'team-lead',
+      runtimeOwner: 'captured-host' as const,
+    };
+    const { host, root, onSend } = renderComposer({
+      teamName: key,
+      lockedRecipient: 'lead',
+      members: [lead],
+    });
+    try {
+      expect(host.textContent).toContain('Continue until done');
+      expect(host.textContent).toContain('Restore the unchanged original objective');
+      expect(getSendButton(host).disabled).toBe(true);
+      await act(async () => getSendButton(host).click());
+      expect(draftHarness.methods.beginAttempt).not.toHaveBeenCalled();
+      expect(onSend).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it.each(['ask', 'offline', 'not-ready', 'member'] as const)(
+    'rejects goal submission in %s context',
+    (condition) => {
+      const key = 'host-team:TEST-goal';
+      storeHarness.state.goalTeamName = key;
+      storeHarness.state.goalAvailable = condition !== 'not-ready';
+      draftHarness.state.autonomousGoal = { durationHours: 12, maxAttempts: 100 };
+      draftHarness.state.actionMode = condition === 'ask' ? 'ask' : 'do';
+      const lead = {
+        ...members[0],
+        name: 'lead',
+        role: condition === 'member' ? 'Developer' : 'lead',
+        agentType: condition === 'member' ? 'developer' : 'team-lead',
+        runtimeOwner: 'captured-host' as const,
+      };
+      const { host, root, onSend } = renderComposer({
+        teamName: key,
+        lockedRecipient: 'lead',
+        members: [lead],
+        isTeamAlive: condition !== 'offline',
+      });
+      try {
+        expect(getSendButton(host).disabled).toBe(true);
+        act(() => getSendButton(host).click());
+        expect(onSend).not.toHaveBeenCalled();
+      } finally {
+        act(() => root.unmount());
+      }
+    }
+  );
 
   it('uses the shared controlled editor without member hooks and fences keyboard submission', () => {
     const host = document.createElement('div');
@@ -655,7 +886,8 @@ describe('MessageComposer pending send lifecycle', () => {
   });
 
   it('renders the footer below the flat composer card', () => {
-    const { host, root } = renderComposer();
+    suggestionHarness.state.realEditor = true;
+    const { host, render, root } = renderComposer();
     const layout = host.querySelector('.message-composer-flat-layout');
     const toolbar = layout?.querySelector('.message-composer-flat-toolbar');
     const body = layout?.querySelector('.message-composer-flat-body');
@@ -681,6 +913,13 @@ describe('MessageComposer pending send lifecycle', () => {
     expect(toolbar?.textContent).toContain('Group chat');
     expect(toolbar?.textContent).toContain('Group chat');
 
+    expect(footer?.classList.contains('empty:flex')).toBe(true);
+    expect(footer?.classList.contains('empty:hidden')).toBe(false);
+    render({ layout: 'compact' });
+    const compactFooter = host.querySelector('.message-composer-flat-footer');
+    expect(compactFooter).not.toBeNull();
+    expect(compactFooter?.classList.contains('empty:hidden')).toBe(true);
+    expect(compactFooter?.classList.contains('empty:flex')).toBe(false);
     act(() => {
       root.unmount();
     });
@@ -1161,6 +1400,96 @@ describe('MessageComposer pending send lifecycle', () => {
     }
   );
 
+  it('does not add a hint footer when pointer focus enters through a Composer control', () => {
+    draftHarness.state.text = '';
+    const { host, root } = renderComposer();
+    const selector = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Select Team: team-alpha"]'
+    );
+    expect(selector).not.toBeNull();
+    const hint = () => host.querySelector('[data-composer-focus-hint]');
+    expect(hint()).toBeNull();
+    act(() => {
+      selector!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      selector!.focus();
+    });
+    expect(document.activeElement).toBe(selector);
+    expect(hint()).toBeNull();
+    act(() => {
+      selector!.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+      selector!.click();
+    });
+    expect(storeHarness.methods.fetchCrossTeamTargets).toHaveBeenCalledTimes(1);
+    act(() => root.unmount());
+  });
+
+  it('keeps the hint footer while focus moves to Composer controls and clears it outside', () => {
+    suggestionHarness.state.realEditor = true;
+    draftHarness.state.text = '';
+    const { host, root } = renderComposer({
+      cornerActionPrefix: createPortal(
+        React.createElement('button', { id: 'TEST-portal-focus' }, 'portal'),
+        document.body
+      ),
+    });
+    const textarea = host.querySelector('textarea');
+    if (!(textarea instanceof HTMLTextAreaElement)) throw new Error('Message textarea not found');
+    textarea.style.lineHeight = '20px';
+    const selector = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Select Team: team-alpha"]'
+    );
+    expect(selector).not.toBeNull();
+    const footer = () => host.querySelector('.message-composer-flat-footer');
+    const hint = () => footer()?.querySelector(':scope > span.min-h-6') ?? null;
+    const originalFooter = footer();
+    expect(originalFooter).not.toBeNull();
+    expect(originalFooter?.classList.contains('empty:flex')).toBe(true);
+    expect(originalFooter?.classList.contains('empty:hidden')).toBe(false);
+    expect(hint()).toBeNull();
+
+    act(() => textarea.focus());
+    expect(hint()).not.toBeNull();
+    expect(footer()?.textContent).toContain('Saved');
+
+    // Native pointerdown focuses this toolbar button before pointerup/click.
+    act(() => {
+      selector!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      selector!.focus();
+    });
+    expect(document.activeElement).toBe(selector);
+    expect(hint()).not.toBeNull();
+    expect(footer()?.textContent).not.toContain('Saved');
+    act(() => {
+      selector!.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+      selector!.click();
+    });
+    expect(storeHarness.methods.fetchCrossTeamTargets).toHaveBeenCalledTimes(1);
+
+    // React portal events bubble through Composer, but their DOM focus is outside it.
+    const portalButton = document.getElementById('TEST-portal-focus');
+    act(() => portalButton!.focus());
+    expect(document.activeElement).toBe(portalButton);
+    expect(hint()).toBeNull();
+    expect(footer()).toBe(originalFooter);
+    expect(footer()?.textContent).not.toContain('Saved');
+    act(() => textarea.focus());
+    expect(hint()).not.toBeNull();
+
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    act(() => outside.focus());
+    expect(document.activeElement).toBe(outside);
+    expect(hint()).toBeNull();
+    expect(footer()).toBe(originalFooter);
+    expect(footer()?.childElementCount).toBe(0);
+    expect(footer()?.classList.contains('empty:flex')).toBe(true);
+    expect(footer()?.classList.contains('empty:hidden')).toBe(false);
+    act(() => textarea.focus());
+    expect(hint()).not.toBeNull();
+    act(() => root.unmount());
+    outside.remove();
+  });
+
   it('does not autofocus the textarea until a chat thread is opened', () => {
     const { host, root } = renderComposer();
     expect(document.activeElement).not.toBe(getTextarea(host));
@@ -1452,6 +1781,84 @@ describe('MessageComposer pending send lifecycle', () => {
     act(() => {
       root.unmount();
     });
+  });
+
+  it('opens only captured commands on the first single slash input', () => {
+    suggestionHarness.state.realEditor = true;
+    draftHarness.state.text = '';
+    const lead: ResolvedTeamMember = {
+      ...members[0],
+      agentType: 'team-lead',
+      providerId: 'codex',
+    };
+    const observedMembers: ResolvedTeamMember[][] = [];
+    const StableComposer = (props: MemberMessageComposerProps) => {
+      const active = useStableActiveMembers(props.members);
+      observedMembers.push(active);
+      return React.createElement(MessageComposer, { ...props, members: active });
+    };
+    const captured: ResolvedTeamMember = { ...lead, runtimeOwner: 'captured-host' };
+    const ready: ResolvedTeamMember = {
+      ...captured,
+      sessionCommands: [{ name: 'cost', description: 'Captured session token usage' }],
+      nativeInboxAttachmentsSupported: true,
+      nativeInboxTextAttachmentsSupported: true,
+    };
+    const { host, render, root, onSend } = renderComposer({ members: [lead] }, StableComposer);
+    try {
+      render({ members: [captured] });
+      expect(observedMembers.at(-1)?.[0].runtimeOwner).toBe('captured-host');
+      render({ members: [ready] });
+      expect(observedMembers.at(-1)?.[0].nativeInboxAttachmentsSupported).toBe(true);
+      expect(observedMembers.at(-1)?.[0].nativeInboxTextAttachmentsSupported).toBe(true);
+      const originalMembers = observedMembers.at(-1);
+      render({
+        members: [
+          { ...ready, sessionCommands: ready.sessionCommands?.map((command) => ({ ...command })) },
+        ],
+      });
+      expect(observedMembers.at(-1), 'equal cloned capabilities retain stable members').toBe(
+        originalMembers
+      );
+      const textarea = host.querySelector('textarea');
+      if (!(textarea instanceof HTMLTextAreaElement)) throw new Error('Message textarea not found');
+      textarea.style.lineHeight = '20px';
+      act(() => textarea.focus());
+      expect(host.querySelector('[role="listbox"]')).toBeNull();
+      const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+      if (!setValue) throw new Error('Native textarea value setter unavailable');
+      act(() => {
+        setValue.call(textarea, '/');
+        expect(textarea.selectionStart).toBe(1);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      render({ members: [ready] });
+      expect(draftHarness.methods.setText.mock.calls).toEqual([['/']]);
+      expect(
+        Array.from(host.querySelectorAll('[role="option"] .font-medium')).map(
+          (option) => option.textContent
+        )
+      ).toEqual(['/cost']);
+
+      render({
+        members: [
+          {
+            ...ready,
+            sessionCommands: [],
+            nativeInboxAttachmentsSupported: false,
+            nativeInboxTextAttachmentsSupported: false,
+          },
+        ],
+      });
+      expect(host.querySelectorAll('[role="option"]')).toHaveLength(0);
+      expect(observedMembers.at(-1)?.[0].nativeInboxAttachmentsSupported).toBe(false);
+      expect(observedMembers.at(-1)?.[0].nativeInboxTextAttachmentsSupported).toBe(false);
+      expect(onSend).not.toHaveBeenCalled();
+      expect(storeHarness.methods.fetchSkillsCatalog).not.toHaveBeenCalled();
+      expect(storeHarness.methods.fetchCrossTeamTargets).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.unmount());
+    }
   });
 
   it('defers expensive mention data until the matching trigger is typed', () => {

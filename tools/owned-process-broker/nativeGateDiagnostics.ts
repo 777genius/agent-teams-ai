@@ -1,3 +1,4 @@
+
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 
@@ -9,6 +10,18 @@ type GateScenario =
   | 'bootstrap'
   | 'sentinel'
   | 'pre-resume-cancel'
+  | 'facade-stdio'
+  | 'facade-cancel'
+  | 'capture-claude'
+  | 'capture-codex'
+  | 'capture-opencode'
+  | 'capture-root-first'
+  | 'debug-service-cancel'
+  | 'debug-service'
+  | 'debug-service-root-first'
+  | 'debug-service-admission-race'
+  | 'debug-service-wow64-root'
+  | 'debug-service-i386-root'
   | 'tree'
   | 'root-first'
   | 'flood'
@@ -37,6 +50,10 @@ export type GatePhase =
   | 'resume'
   | 'child-lines'
   | 'capture-descendants'
+  | 'service-capture'
+  | 'service-query-lifetime'
+  | 'service-effect-retirement'
+  | 'expired-service-stop'
   | 'root-exit'
   | 'nonce-progress'
   | 'stop'
@@ -110,7 +127,7 @@ export function createNativeGateDiagnostics(
     })),
   });
   const observeHelper = (child: ChildProcess, role: HelperRole): void => {
-    assert.ok(helperFacts.size < 64, 'Bounded fixture helper inventory');
+    assert.ok(helperFacts.size < 66, 'Bounded fixture helper inventory');
     const facts: HelperFacts = {
       slot: helperFacts.size,
       role,

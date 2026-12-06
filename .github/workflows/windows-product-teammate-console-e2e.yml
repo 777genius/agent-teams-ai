@@ -26,6 +26,10 @@ jobs:
     env:
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
     steps:
+      - name: Enable Windows long paths
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.longpaths true
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -39,6 +43,8 @@ jobs:
         run: |
           node scripts/ci/install-dependencies-with-retry.mjs
           node scripts/ensure-electron-install.cjs --strict
+      - name: Build captured Host and ledger prerequisites
+        run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Stage checksum-pinned released orchestrator
         env:
           GH_TOKEN: ${{ secrets.RUNTIME_BUILD_DISPATCH_TOKEN }}

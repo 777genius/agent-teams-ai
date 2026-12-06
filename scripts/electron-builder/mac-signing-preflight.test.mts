@@ -21,6 +21,7 @@ async function packageProbe(args: string[], env: NodeJS.ProcessEnv, platform: No
     platform, arch: 'arm64', env,
     guard: async () => { calls.push('guard'); },
     stageGit: async () => undefined,
+    stageHost: async () => undefined,
     packageInvocation: async () => { calls.push('builder'); },
   });
   return { result, calls };

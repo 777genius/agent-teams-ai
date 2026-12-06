@@ -23,6 +23,7 @@ const env = {
   XDG_DATA_HOME: path.join(root, 'data'),
   XDG_CONFIG_HOME: path.join(root, 'config'),
   XDG_CURRENT_DESKTOP: 'GNOME',
+  GNOME_KEYRING_CONTROL: path.join(root, 'runtime'),
   DISPLAY: process.env.DISPLAY,
 };
 await Promise.all(
@@ -66,6 +67,20 @@ try {
   if (!/^\d+\s*$/.test(display)) throw new Error('Private Xvfb did not expose a display.');
   env.DISPLAY = `:${display.trim()}`;
   if (deviceFlow) {
+    // D-Bus activation inherits the bus's environment, not this child's env.
+    // Update only the disposable session bus, never the systemd/user manager.
+    await exec(
+      'dbus-update-activation-environment',
+      [
+        'DISPLAY',
+        'XDG_RUNTIME_DIR',
+        'XDG_DATA_HOME',
+        'XDG_CONFIG_HOME',
+        'XDG_CURRENT_DESKTOP',
+        'GNOME_KEYRING_CONTROL',
+      ],
+      { env, timeout: 1000 }
+    );
     const keyring = start(
       process.env.PR_MONITOR_E2E_KEYRING ?? 'gnome-keyring-daemon',
       [
@@ -82,7 +97,9 @@ try {
     keyring.stdin.end(randomBytes(32).toString('hex'));
     let ready = false;
     for (let attempt = 0; attempt < 100 && !ready; attempt++) {
-      if (keyring.exitCode !== null) throw new Error('Private system keyring exited.');
+      if (keyring.exitCode !== null || keyring.signalCode !== null)
+        throw new Error('Private system keyring exited.');
+      // All readiness reads share the original per-attempt 1s budget.
       const deadline = Date.now() + 1000;
       ready = await ownedKeyringReady(keyring.pid, async (args) => {
         const timeout = deadline - Date.now();

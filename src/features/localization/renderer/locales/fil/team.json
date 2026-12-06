@@ -123,7 +123,8 @@
       "create": "Lumikha",
       "creating": "Lumilikha...",
       "openExisting": "Buksan ang Umiiral na Team",
-      "skipPreflightAndCreate": "Laktawan ang preflight at lumikha"
+      "skipPreflightAndCreate": "Laktawan ang preflight at lumikha",
+      "queued": "Gagawin pagkatapos pumasa ang mga pagsusuri..."
     },
     "conflict": {
       "description": "Mapanganib ang pagpapatakbo ng dalawang team sa parehong directory - maaaring magkasalungat sila sa pag-edit ng parehong mga file. Isaalang-alang ang paggamit ng ibang directory o git worktree para sa isolation.",
@@ -1454,7 +1455,9 @@
       "relaunching": "Inilulunsad muli...",
       "saveChanges": "I-save ang mga Pagbabago",
       "saving": "Sine-save...",
-      "skipPreflightAndLaunch": "Laktawan ang paunang pagsusuri at ilunsad"
+      "skipPreflightAndLaunch": "Laktawan ang paunang pagsusuri at ilunsad",
+      "queuedLaunch": "Ilulunsad pagkatapos pumasa ang mga pagsusuri...",
+      "queuedRelaunch": "Ilulunsad muli pagkatapos pumasa ang mga pagsusuri..."
     },
     "workspaceTrust": {
       "description": "Maaaring tumakbo ang mga command ng proyekto at MCP server kapag nagsimula ang team."
@@ -1514,6 +1517,7 @@
       "labelPlaceholder": "hal., Araw-araw na code review, Gabing test...",
       "maxBudgetUsd": "Max na badyet (USD)",
       "maxTurns": "Max na turn",
+      "executionLimitsNote": "Ang mga limitasyong ito ay para lamang sa hiwalay na isang beses na pagpapatakbo. Hindi ito nalalapat sa mga gawaing itinalaga sa tumatakbong team.",
       "noLimit": "Walang limitasyon",
       "noMatches": "Walang team na tumutugma sa iyong paghahanap.",
       "noTeams": "Walang available na team. Lumikha muna ng team.",
@@ -2149,7 +2153,9 @@
     "status": {
       "active": "Aktibo",
       "paused": "Naka-pause",
-      "disabled": "Naka-disable"
+      "disabled": "Naka-disable",
+      "hostUnsupported": "Hindi magagamit ang pag-iskedyul sa Host",
+      "saved": "Naka-save"
     },
     "runStatus": {
       "pending": "Nakabinbin",
@@ -3319,5 +3325,9 @@
     "retryLaunch": "Subukang ilunsad muli",
     "recoveryProject": "Suriin ang hindi natapos na paglulunsad sa project na “{{project}}” bago i-edit ang team.",
     "openProject": "Buksan ang project"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Nagbago ang form, kaya kinansela ang naghihintay na aksyon. I-click muli para magpatuloy.",
+    "timeout": "Masyadong natagalan ang mga pagsusuri, kaya kinansela ang naghihintay na aksyon. I-click muli para subukan ulit."
   }
 }

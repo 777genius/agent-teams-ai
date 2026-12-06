@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+
+import type { Decision, Json } from './group-chat-model-server.ts';
+
+type Peer = 'alice' | 'bob';
+type Kind = 'challenge' | 'ack' | 'seed-report';
+export interface PeerCandidate {
+  from: Peer;
+  to: Peer;
+  seedMessageId?: string;
+}
+export interface PeerAction {
+  kind: Kind;
+  from: Peer;
+  to: Peer | 'user';
+  nonce: string;
+  text: string;
+  completedToolResult: true;
+  callId: string;
+  messageId: string;
+}
+
+function record(value: unknown): Json | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : undefined;
+}
+function textOf(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map(textOf).join('\n');
+  const part = record(value);
+  if (!part || part.type === 'tool_result' || part.type === 'tool_use') return '';
+  return typeof part.text === 'string' ? part.text : textOf(part.content);
+}
+function promptText(value: unknown): string {
+  return textOf(value).replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '');
+}
+function parse(value: string): Json | undefined {
+  try { return record(JSON.parse(value)); } catch { return undefined; }
+}
+
+function readCommand(value: string): { command: string; retryId?: string } | null {
+  if (!/<\/?opencode_delivery_retry\b/.test(value)) return { command: value };
+  const wrapper = /^<opencode_delivery_retry>([\s\S]*?)<\/opencode_delivery_retry>([\s\S]*)$/.exec(value);
+  if (!wrapper || /<\/?opencode_delivery_retry\b/.test(wrapper[1]! + wrapper[2]!)) return null;
+  const ids = [...wrapper[1]!.matchAll(/for inbound app messageId "([^"\n]+)"\./g)];
+  const relays = [...wrapper[1]!.matchAll(/relayOfMessageId="([^"\n]*)"/g)];
+  if (ids.length !== 1 || !ids[0]![1]!.trim() ||
+      [...wrapper[1]!.matchAll(/for inbound app messageId\b/g)].length !== 1 ||
+      [...wrapper[1]!.matchAll(/relayOfMessageId=/g)].length !== relays.length ||
+      relays.length > 1 || relays.some((relay) => relay[1] !== ids[0]![1])) return null;
+  return { command: wrapper[2]!.trim(), retryId: ids[0]![1]! };
+}
+
+function matchesCompleted(action: PeerAction | undefined, kind: Kind, nonce: string,
+  from: Peer, to: Peer | 'user', text: string): action is PeerAction {
+  return action?.completedToolResult === true && action.kind === kind && action.nonce === nonce &&
+    action.from === from && action.to === to && action.text === text &&
+    action.callId === 'call_' + nonce.replaceAll('-', '') + '_' + kind &&
+    typeof action.messageId === 'string' && action.messageId.trim() !== '';
+}
+
+// Undefined means no result yet; null means a result was present but did not
+// prove the exact effect. Never advance on a mere tool-result block or error.
+function toolResult(messages: Json[], id: string, input: Json): string | null | undefined {
+  const results = messages.flatMap((message) => {
+    if (message.role === 'tool' && message.tool_call_id === id) return [message];
+    return Array.isArray(message.content)
+      ? message.content.map(record).filter((part): part is Json =>
+          part?.type === 'tool_result' && part.tool_use_id === id)
+      : [];
+  });
+  if (!results.length) return undefined;
+  const result = results[0]!;
+  if (results.length !== 1 || result.is_error === true || result.isError === true) return null;
+  const payload = parse(textOf(result.content));
+  const saved = record(payload?.message);
+  if (!payload || payload.isError === true || payload.deliveredToInbox !== true ||
+      typeof payload.messageId !== 'string' || !payload.messageId.trim() ||
+      saved?.messageId !== payload.messageId || saved.from !== input.from ||
+      saved.to !== input.to || saved.text !== input.text ||
+      (input.source !== undefined && saved.source !== input.source) ||
+      (input.relayOfMessageId !== undefined && saved.relayOfMessageId !== input.relayOfMessageId)) return null;
+  return payload.messageId;
+}
+
+/** Owns only the synthetic model decisions for the two TEST peer directions. */
+export function createPeerModelFixture(options: {
+  teamName: string;
+  candidates: Map<string, PeerCandidate>;
+  actions: Map<string, PeerAction>;
+  seedReports: Map<string, PeerAction>;
+}): (body: Json) => Decision | undefined {
+  // This single TEST model instance sees every emitted ACK. A wrapped first
+  // model observation is not a repeat of an ACK this fixture already issued.
+  const issuedAcks = new Map<string, string | null>();
+  return (body) => {
+    const messages = (Array.isArray(body.messages) ? body.messages : [])
+      .map(record).filter((message): message is Json => message !== undefined);
+    const userIndex = messages.findLastIndex((message) =>
+      message.role === 'user' && promptText(message.content).trim() !== '');
+    if (userIndex < 0) return undefined;
+    const active = promptText(messages[userIndex]!.content);
+    const inbound = [...active.matchAll(/<opencode_inbound_app_message>([\s\S]*?)<\/opencode_inbound_app_message>/g)].at(-1);
+    if (!inbound) return undefined;
+    const header = active.slice(active.lastIndexOf('<opencode_app_message_delivery>', inbound.index), inbound.index);
+    const envelope = [...header.matchAll(/\{"teamName":"[^"\n]+","to":"[^"\n]+","from":"[^"\n]+","source":"runtime_delivery","relayOfMessageId":"[^"\n]+"\}/g)];
+    const origin = envelope.length === 1 ? parse(envelope[0]![0]) : undefined;
+    const raw = inbound[1]!.trim();
+    const parsed = readCommand(raw);
+    // These hints classify malformed peer retries for refusal only. They never
+    // select a directive or authorize an effect from quoted or trailing text.
+    const retryIds = [...raw.matchAll(/(?:for inbound app messageId "|relayOfMessageId=")([^"\n]+)"/g)]
+      .map((match) => match[1]);
+    const peerRetry = /<\/?opencode_delivery_retry\b/.test(raw) &&
+      (/(?:^|\n)(?:PEER_SEED|CHALLENGE|ACK):/.test(raw) ||
+        [...options.candidates.values()].some((candidate) =>
+          candidate.seedMessageId !== undefined && retryIds.includes(candidate.seedMessageId)) ||
+        [...options.actions.values()].some((action) => retryIds.includes(action.messageId)));
+    const malformed = (): Decision => ({ id: 'rejected_retry', text: 'Unowned or unconfirmed peer directive' });
+    if (!parsed) return peerRetry ? malformed() : undefined;
+    const seed = /^PEER_SEED:(alice|bob):(alice|bob):([0-9a-f-]{36})$/.exec(parsed.command);
+    const peer = /^(CHALLENGE|ACK):([0-9a-f-]{36})$/.exec(parsed.command);
+    const retry = parsed.retryId;
+    const captured = retry && parsed.command === '' ? [...options.candidates]
+      .filter(([, candidate]) => candidate.seedMessageId === retry) : [];
+    const nonce = seed?.[3] ?? peer?.[2] ?? (captured.length === 1 ? captured[0]![0] : undefined);
+    if (!nonce) return peerRetry ? malformed() : undefined;
+    const candidate = options.candidates.get(nonce);
+    const reject = (): Decision => ({ id: 'rejected_' + nonce, text: 'Unowned or unconfirmed peer directive' });
+    const done = (): Decision => ({ id: 'done_' + nonce, text: '' });
+    if (!candidate || candidate.from === candidate.to) return reject();
+    const relay = origin?.relayOfMessageId;
+    if (origin?.teamName !== options.teamName || typeof relay !== 'string' || !relay.trim() ||
+        (retry !== undefined && retry !== relay)) return reject();
+    const human = !!seed || (retry !== undefined && !peer);
+    if (human) {
+      if (origin.from !== candidate.from || origin.to !== 'user' ||
+          (seed && (seed[1] !== candidate.from || seed[2] !== candidate.to)) ||
+          (candidate.seedMessageId !== undefined && candidate.seedMessageId !== relay)) return reject();
+      if (retry !== undefined) {
+        if (candidate.seedMessageId !== relay ||
+            !matchesCompleted(options.actions.get('challenge:' + nonce), 'challenge', nonce,
+              candidate.from, candidate.to, 'CHALLENGE:' + nonce)) return reject();
+        const report = options.seedReports.get('seed-report:' + nonce);
+        if (report && !matchesCompleted(report, 'seed-report', nonce, candidate.from, 'user',
+          'Sent the requested peer challenge CHALLENGE:' + nonce + ' to ' + candidate.to + '.')) return reject();
+      } else {
+        candidate.seedMessageId = relay;
+      }
+    } else {
+      const isAck = peer?.[1] === 'ACK';
+      if (origin.from !== (isAck ? candidate.from : candidate.to) ||
+          origin.to !== (isAck ? candidate.to : candidate.from)) return reject();
+      const challenge = options.actions.get('challenge:' + nonce);
+      if (!isAck && challenge && challenge.messageId !== relay) return reject();
+      if (retry !== undefined) {
+        const ack = options.actions.get('ack:' + nonce);
+        if (isAck) {
+          if (!matchesCompleted(ack, 'ack', nonce, candidate.to, candidate.from, 'ACK:' + nonce) ||
+              ack.messageId !== relay) return reject();
+        } else {
+          if (!matchesCompleted(challenge, 'challenge', nonce, candidate.from, candidate.to,
+            'CHALLENGE:' + nonce) || challenge.messageId !== relay) return reject();
+          if (ack) return matchesCompleted(ack, 'ack', nonce, candidate.to, candidate.from,
+            'ACK:' + nonce) ? done() : reject();
+          const issued = issuedAcks.get(nonce);
+          if (issued !== undefined && issued !== active) return reject();
+        }
+      }
+      // Silent ACK read: native OpenCode must commit this real turn.
+      if (isAck) return { id: 'silent_' + nonce.replaceAll('-', ''), text: '' };
+    }
+    const tool = (Array.isArray(body.tools) ? body.tools : []).map(record).map((row) =>
+      record(row?.function)?.name ?? row?.name).find((name): name is string =>
+        typeof name === 'string' && (name === 'message_send' || /(?:^|__|_)message_send$/.test(name)));
+    assert(tool, 'Real OpenCode runtime did not expose message_send');
+    const continuation = messages.slice(userIndex + 1);
+    function send(kind: Kind, from: Peer, to: Peer | 'user', message: string, extra: Json = {}): Decision | undefined {
+      const key = kind + ':' + nonce;
+      const completed = kind === 'seed-report' ? options.seedReports : options.actions;
+      if (completed.has(key)) return undefined;
+      const id = 'call_' + nonce!.replaceAll('-', '') + '_' + kind;
+      const input = { teamName: options.teamName, from, to, text: message, ...extra };
+      const messageId = toolResult(continuation, id, input);
+      if (messageId === null) return reject();
+      if (messageId === undefined) return { id, name: tool, input };
+      completed.set(key, { kind, from, to, nonce: nonce!, text: message, completedToolResult: true, callId: id, messageId });
+      return undefined;
+    }
+    if (!human) {
+      const issued = issuedAcks.get(nonce);
+      const extra = { source: 'runtime_delivery', relayOfMessageId: relay };
+      if (retry !== undefined) {
+        const id = 'call_' + nonce.replaceAll('-', '') + '_ack';
+        const observed = toolResult(continuation, id, { teamName: options.teamName,
+          from: candidate.to, to: candidate.from, text: 'ACK:' + nonce, ...extra });
+        // First issuance needs an empty continuation. After that, only the
+        // exact original frame with a valid tool receipt can advance; never resend.
+        if (issued === undefined ? continuation.length !== 0 : typeof observed !== 'string') return reject();
+      } else if (typeof issued === 'string' && !options.actions.has('ack:' + nonce)) {
+        return reject();
+      }
+      const decision = send('ack', candidate.to, candidate.from, 'ACK:' + nonce, extra);
+      if (decision?.name && !issuedAcks.has(nonce)) issuedAcks.set(nonce, retry === undefined ? null : active);
+      return decision ?? done();
+    }
+    // Watchdog retries may finish the original human report, but never issue
+    // another peer challenge. The original tool result must already be known.
+    if (retry === undefined) {
+      const challenge = send('challenge', candidate.from, candidate.to, 'CHALLENGE:' + nonce);
+      if (challenge) return challenge;
+    }
+    return send('seed-report', candidate.from, 'user',
+      'Sent the requested peer challenge CHALLENGE:' + nonce + ' to ' + candidate.to + '.', {
+        summary: 'Peer challenge sent to ' + candidate.to,
+        source: 'runtime_delivery', relayOfMessageId: relay,
+      }) ?? done();
+  };
+}

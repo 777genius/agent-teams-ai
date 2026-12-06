@@ -346,9 +346,14 @@ async function listRecentJsonlFiles(
     if (!hasBudget()) {
       return;
     }
-    let directoryHandle;
+    let directoryEntries;
     try {
-      directoryHandle = await fs.opendir(directory, { encoding: 'utf8' });
+      // Windows packaged Electron can crash in Node's async DirHandle constructor.
+      // Use scandir there; other platforms keep streaming directory enumeration.
+      directoryEntries =
+        process.platform === 'win32'
+          ? await fs.readdir(directory, { encoding: 'utf8', withFileTypes: true })
+          : await fs.opendir(directory, { encoding: 'utf8' });
     } catch {
       return;
     }
@@ -365,7 +370,7 @@ async function listRecentJsonlFiles(
     };
 
     try {
-      for await (const entry of directoryHandle) {
+      for await (const entry of directoryEntries) {
         if (!hasBudget()) {
           return;
         }
