@@ -266,7 +266,7 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
   const root = join(input.userDataPath, 'agent-backend', 'host');
   mkdirSync(join(root, 'store'), { recursive: true, mode: 0o700 });
   mkdirSync(join(root, 'tmp'), { recursive: true, mode: 0o700 });
-  const home = input.homeDir ?? homedir();
+  const home = realpathSync(input.homeDir ?? homedir());
   const node = pin(input.nodePath);
   const version = execFileSync(node.path, ['--version'], { env: {}, encoding: 'utf8' }).trim();
   const facts: HostProfileFacts = {
