@@ -73,7 +73,11 @@ async function fixture() {
         revision: 1,
         runtimeId: 'opencode',
         modelId: 'gpt-5',
-      }
+      },
+      undefined,
+      undefined,
+      undefined,
+      profile.baseUrl
     );
   const lead = await bind('team-lead'),
     alice = await bind('alice');
@@ -753,7 +757,11 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           profileId: f.alice.profileId,
           apiKey: 'TEST-rebound-secret',
         },
-        { ...f.alice.managed!, bindingId: 'TEST-rebound', keyId: '3', revision: 2 }
+        { ...f.alice.managed!, bindingId: 'TEST-rebound', keyId: '3', revision: 2 },
+        undefined,
+        { gatewayUsageRef: f.alice.gatewayUsageRef, boundAt: f.alice.boundAt },
+        undefined,
+        'https://gateway.test'
       );
       f.expire();
       const before = await f.metadata.readPendingHostLaunches(),

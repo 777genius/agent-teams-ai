@@ -104,16 +104,23 @@ async function setupLead(managed: boolean) {
     apiKey: 'synthetic-lead-secret',
   };
   const binding = managed
-    ? await feature.bindManagedGetTokMember(request, {
-        kind: 'gettok',
-        accountId: '1',
-        grantId: 'synthetic-grant',
-        bindingId: 'synthetic-binding',
-        keyId: '1',
-        revision: 1,
-        runtimeId: 'opencode',
-        modelId: 'gpt-5',
-      })
+    ? await feature.bindManagedGetTokMember(
+        request,
+        {
+          kind: 'gettok',
+          accountId: '1',
+          grantId: 'synthetic-grant',
+          bindingId: 'synthetic-binding',
+          keyId: '1',
+          revision: 1,
+          runtimeId: 'opencode',
+          modelId: 'gpt-5',
+        },
+        undefined,
+        null,
+        undefined,
+        profile.baseUrl
+      )
     : await feature.bindGatewayMember(request);
   const connector = {
     configureGatewayProvider: vi.fn(),
@@ -157,7 +164,11 @@ async function setupProjectLead() {
       profileId: fixture.binding.profileId,
       apiKey: 'synthetic-metered-secret',
     },
-    { ...fixture.binding.managed!, bindingId: 'synthetic-metered-binding', keyId: '2' }
+    { ...fixture.binding.managed!, bindingId: 'synthetic-metered-binding', keyId: '2' },
+    undefined,
+    null,
+    undefined,
+    'https://gateway.test'
   );
   const registry = TeamProjectContextRegistry.fromCurrentApp();
   const materializer = new TeamProjectContextDraftMaterializer(
@@ -258,7 +269,11 @@ describe('owned per-project gateway launches', () => {
         profileId: f.binding.profileId,
         apiKey: 'synthetic-new-logical-key',
       },
-      { ...f.binding.managed!, bindingId: 'synthetic-new-logical-binding', keyId: '3' }
+      { ...f.binding.managed!, bindingId: 'synthetic-new-logical-binding', keyId: '3' },
+      undefined,
+      { gatewayUsageRef: f.binding.gatewayUsageRef, boundAt: f.binding.boundAt },
+      undefined,
+      'https://gateway.test'
     );
     f.connector.configureGatewayProvider.mockClear();
     await expect(resolveOpenCodeGatewayLeadModel(request, f.runtime.seams)).rejects.toThrow(
@@ -383,7 +398,11 @@ describe('ordinary and managed OpenCode lead resolution', () => {
         revision: 1,
         runtimeId: 'opencode',
         modelId: 'gpt-5',
-      }
+      },
+      undefined,
+      { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
+      undefined,
+      'https://gateway.test'
     );
     const currentRoute = `${toOpenCodeGatewayProviderId(replacement)}/gpt-5`;
     expect(currentRoute).not.toBe(originalRoute);
