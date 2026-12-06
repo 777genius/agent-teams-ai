@@ -204,6 +204,39 @@ describe('gateway binding draft ownership', () => {
     });
   });
 
+  it.each(['save', 'observed-renewal', 'stale-observation'] as const)(
+    'preserves the exact renewed receipt through %s before detaching it',
+    async (mode) => {
+      const original = binding();
+      const { draft, unbind } = setup(['new'], [original]);
+      const renewed = {
+        ...original,
+        boundAt: '2026-10-21T00:00:00.000Z',
+      };
+      if (mode === 'observed-renewal') draft.observe('team', [renewed]);
+      else {
+        await draft.runBinding(async () => renewed);
+        if (mode === 'stale-observation') draft.observe('team', [original]);
+        draft.markSaved('team', ['new']);
+      }
+      draft.markDetached(renewed);
+      const replacement = {
+        ...renewed,
+        boundAt: '2026-10-22T00:00:00.000Z',
+      };
+      await draft.runBinding(async () => replacement);
+      await draft.discardBinding(replacement);
+      expect(unbind).toHaveBeenCalledExactlyOnceWith({
+        teamName: 'team',
+        memberName: 'new',
+        expectedBinding: {
+          gatewayUsageRef: replacement.gatewayUsageRef,
+          boundAt: replacement.boundAt,
+        },
+      });
+    }
+  );
+
   it('owns a changed source after the participant was saved during this editing session', async () => {
     const { draft, unbind } = setup();
     const saved = await draft.runBinding(async () => binding());

@@ -140,6 +140,14 @@ export function createGatewayBindingDraft(
     }
     publishCleanup();
   };
+  const reconcileSavedRenewal = (binding: Binding): Binding => {
+    const baseline = initial.get(binding.teamName);
+    const saved = baseline?.get(binding.memberName);
+    if (!saved || saved.gatewayUsageRef !== binding.gatewayUsageRef) return binding;
+    if (Date.parse(binding.boundAt) < Date.parse(saved.boundAt)) return saved;
+    baseline?.set(binding.memberName, binding);
+    return binding;
+  };
   const register = (binding: Binding, receiptGeneration = generation): void => {
     // Main owns saved-member authority. Do not queue its committed replacement
     // for cleanup on editor close or after a failed UI acknowledgement.
@@ -156,14 +164,19 @@ export function createGatewayBindingDraft(
     }
     const baseline = initial.get(binding.teamName);
     const saved = baseline?.get(binding.memberName);
-    if (
-      saved?.gatewayUsageRef === binding.gatewayUsageRef &&
-      Date.parse(binding.boundAt) >= Date.parse(saved.boundAt)
-    ) {
-      // A confirmed same-source renewal updates the saved receipt identity.
-      baseline?.set(binding.memberName, binding);
-    }
-    if (baseline && saved?.gatewayUsageRef !== binding.gatewayUsageRef) {
+    if (saved?.gatewayUsageRef === binding.gatewayUsageRef) {
+      const renewed = reconcileSavedRenewal(binding);
+      const observed = latest.get(binding.teamName) ?? [];
+      const current = observed.find((item) => item.memberName === binding.memberName);
+      // Do not let a stale list restore the previous receipt on the next save.
+      // A different observed source is not evidence of a same-source renewal.
+      if (!current || current.gatewayUsageRef === renewed.gatewayUsageRef) {
+        latest.set(binding.teamName, [
+          ...observed.filter((item) => item.memberName !== binding.memberName),
+          renewed,
+        ]);
+      }
+    } else if (baseline) {
       owned.set(key(binding), binding);
       generations.set(binding, receiptGeneration);
       void flush();
@@ -173,7 +186,7 @@ export function createGatewayBindingDraft(
     observe(teamName: string, bindings: readonly Binding[]): void {
       if (!initial.has(teamName))
         initial.set(teamName, new Map(bindings.map((binding) => [binding.memberName, binding])));
-      latest.set(teamName, bindings);
+      latest.set(teamName, bindings.map(reconcileSavedRenewal));
     },
     getCleanupState,
     // A retained creation editor reconnects this one observer on remount.
