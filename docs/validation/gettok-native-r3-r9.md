@@ -430,3 +430,79 @@ still verifies both late-lock cleanup scenarios. The final strict UI projection
 passed again after this correction. Earlier resource exits and lint failures
 remain historical failures; these scoped checks do not qualify actual startup,
 Electron/OpenCode inference or the required final-commit CI.
+
+## Saved lead relaunch follow-up on c532
+
+Review comment4815903696 on
+`c53245f26eca293099b17e4a7270c327b8cca5ca` identified a saved-team relaunch
+failure. Actual OpenCode preparation persists the canonical gateway model route,
+and launch prefill retains that route. Renderer validation compared it only with
+the raw GetTok model ID, so an unchanged valid lead could not launch again.
+
+| Boundary                    | Correction and verification                                                                                                                                                                                                             |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Existing main binding owner | Bind and list responses project an optional managedModelRoute through the same canonical route builder used by actual preparation. Source team, member, usage reference and model remain authoritative; the DTO contains no credential. |
+| Existing dialog scope       | One current GetTok lead binding supplies both the raw model and exact route. The stored managed/domain shape stays unchanged.                                                                                                           |
+| Launch validation           | OpenCode accepts the current raw model or exact projected route. Another source, another model, an empty selection, another runtime or a missing route projection cannot satisfy the saved-route case.                                  |
+| Main authority              | Existing validation and stale-route refusal remain before runtime artifact publication or connector configuration.                                                                                                                      |
+
+Both selected regression cases failed on the published baseline. All 26 cases
+in the three complete nearest test files then passed with zero skips, including
+real feature-to-runtime replacement, bind/list consistency, stale-source refusal,
+ordinary service compatibility and saved-prefill validation. The six-file change
+passed canonical Prettier, a genuine strict TypeScript7 projection without
+diagnostics, unchanged fast ESLint without diagnostics, the existing source-size
+guard and diff checks. These checks use retained local dependencies.
+
+Root and the independent payment reviewer accepted the final formatted source.
+No new service, IPC endpoint, SDK or renderer copy of the hashing algorithm was
+added. Mandatory qualification and the complete joined journey must still pass
+on the next published pair; the preceding c532 run cannot qualify this change.
+
+### Actual e087/c532 execution and first draft launch
+
+GetTok [47628464806](https://github.com/get-tok/get-tok/actions/runs/47628464806)
+ran against Desktop c532. The source and installed Payments SDK recovery cases,
+native-client archive comparison, embedded payment routes, clean Desktop
+installation, unchanged full workspace TS7 and build passed. The installed
+public-client Go boundary passed in 10.54s. This A18 result used the preceding
+Docker-backed fixture selection; the next GetTok change selects the authorized
+launcher database before opening the same disposable PostgreSQL owner.
+
+The actual joined process reached ready Desktop/main/preload/renderer and CDP,
+genuine gnome_libsecret storage, browser PKCE authorization, an active native
+paid grant, the shared status UI and distinct managed lead/teammate recipients.
+The completed mixed-provider picker segment also proved same-runtime detach.
+The bounded artifact is 15979406408, SHA256
+`76e8c97b05b089ecc5bcddf43d32a854ebd0078641b116b14fab8d0455c3a79d`.
+The scenario then failed before any team runtime was provisioned; inference,
+Usage progression, process restart, exhaustion and final financial SQL were not
+reached. The parent Go case failed, so this is not a joined pass.
+
+The harness saved a config-only draft and requested bootstrapOnly on its first
+launch. The existing launch owner correctly returned “Finish team setup first”
+before creating a run. The harness now requires an empty saved work prompt and
+uses ordinary launch once, letting the existing owner materialize the draft.
+Both later launches retain bootstrapOnly. Separate finite request/acceptance
+receipts and stage names identify this boundary without exposing private inputs
+or weakening the production draft guard.
+
+All 53 existing HTTP team-route cases passed without skips, including ordinary
+draft materialization and bootstrap-only refusal. The changed evidence import
+graph passed genuine strict TS7, and both scripts passed canonical formatting,
+fast ESLint without diagnostics and diff checks. These checks confirm the
+existing contract and harness source; actual corrected runtime execution still
+requires the next complete joined run. Independent GetTok and payment reviewers
+accepted the final source hashes against the actual launch owner.
+
+All eight normal GetTok CI jobs passed on e087 in
+[47628464913](https://github.com/get-tok/get-tok/actions/runs/47628464913),
+including unfiltered PostgreSQL integration and migration suites. The exact
+source tree also passed fork inventory, Security, Protocol Lab and Shared
+Identity. Desktop Full qualification and selected packaged jobs remained queued
+at this review, which is neither a pass nor a waived requirement.
+
+New c532 review6209581250 comments concerning authentication cleanup, draft
+ownership and infrequent historical Usage repair are undergoing independent
+validation and correction. This runtime follow-up does not claim their closure
+or final acceptance of the implementation.

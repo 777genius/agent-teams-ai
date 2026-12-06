@@ -100,8 +100,10 @@ async function run(): Promise<void> {
     const identity = await assertSecureCustody(desktop);
     completed.push('gettok-first-lead-teammate-sync-and-same-runtime-detach');
 
-    await launchOwnedTeam(desktop, team);
+    stage = 'saved-team-first-launch';
+    await launchOwnedTeam(desktop, team, 'saved-draft');
     running = true;
+    stage = 'joined-scenario';
     await sendTurn(
       desktop,
       team,
@@ -228,8 +230,10 @@ async function run(): Promise<void> {
       second.id
     );
     const ordinaryStart = Date.now();
-    await launchOwnedTeam(desktop, team);
+    stage = 'restart-team-launch';
+    await launchOwnedTeam(desktop, team, 'existing-team');
     running = true;
+    stage = 'joined-scenario';
     await sendTurn(
       desktop,
       team,
@@ -290,8 +294,10 @@ async function run(): Promise<void> {
     });
     completed.push('actual-runtime-cancellation');
 
-    await launchOwnedTeam(desktop, team);
+    stage = 'exhaustion-team-launch';
+    await launchOwnedTeam(desktop, team, 'existing-team');
     running = true;
+    stage = 'joined-scenario';
     await sendTurn(
       desktop,
       team,

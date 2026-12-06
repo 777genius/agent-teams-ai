@@ -22,16 +22,17 @@ export function useDialogMemberModelScope(
     retainedOwnerKey: input.retainedGatewayOwnerKey,
   });
   const openCodeScope = useOpenCodeLocalModelScope(input);
-  const scope = useMemo(
-    () => ({
+  const scope = useMemo(() => {
+    const leadBinding = gatewayBindings.bindings?.find(
+      (binding) => binding.memberName === 'team-lead' && binding.managed?.kind === 'gettok'
+    );
+    return {
       ...openCodeScope,
       gatewayBoundMemberNames: gatewayBindings.boundMemberNames,
       gatewayBindingsPending: gatewayBindings.pending,
-      getTokLeadModel: gatewayBindings.bindings?.find(
-        (binding) => binding.memberName === 'team-lead' && binding.managed?.kind === 'gettok'
-      )?.managed?.modelId,
-    }),
-    [openCodeScope, gatewayBindings]
-  );
+      getTokLeadModel: leadBinding?.managed?.modelId,
+      getTokLeadModelRoute: leadBinding?.managedModelRoute,
+    };
+  }, [openCodeScope, gatewayBindings]);
   return { scope, gatewayBindings };
 }

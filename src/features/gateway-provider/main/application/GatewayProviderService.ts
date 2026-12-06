@@ -12,6 +12,10 @@ import {
   hashGatewayLiteral,
   hashGatewayUsageRef,
 } from '../adapters/output/GatewayCredentialStore';
+import {
+  buildOpenCodeGatewayModelRoute,
+  toOpenCodeGatewayProviderId,
+} from '../adapters/output/GatewayRuntimeMappings';
 import { probeGatewayModels, readGatewayUsageDay } from '../adapters/output/HttpGatewayClient';
 
 import type {
@@ -69,6 +73,15 @@ export interface GatewayProviderServiceDeps {
 
 const NAME_MAX_LENGTH = 120;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Project the runtime's source-owned team/member/usageRef/model identity without its secret. */
+function getManagedModelRoute(source: GatewayUsageSource | undefined): string | undefined {
+  if (!source?.managed) return undefined;
+  return buildOpenCodeGatewayModelRoute({
+    providerId: toOpenCodeGatewayProviderId(source),
+    defaultModelId: source.managed.modelId,
+  });
+}
 
 function requireName(value: string, label: string): string {
   const trimmed = value.trim();
@@ -196,6 +209,7 @@ export class GatewayProviderService {
           boundAt: binding.boundAt,
           credentialStatus,
           managed: source?.managed,
+          managedModelRoute: getManagedModelRoute(source),
         };
       })
     );
@@ -388,6 +402,7 @@ export class GatewayProviderService {
         boundAt: binding.boundAt,
         credentialStatus: 'ready' as GatewayCredentialStatus,
         managed: source.managed,
+        managedModelRoute: getManagedModelRoute(source),
       };
     });
     return result;

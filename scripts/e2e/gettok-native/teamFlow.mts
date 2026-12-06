@@ -215,14 +215,30 @@ export async function prepareTeamThroughUi(
   );
   return current;
 }
-export async function launchOwnedTeam(desktop: DesktopFixture, team: string): Promise<void> {
+/** Materialize the saved draft once; later launches must not replay its one-time work. */
+export async function launchOwnedTeam(
+  desktop: DesktopFixture,
+  team: string,
+  mode: 'saved-draft' | 'existing-team'
+): Promise<void> {
   const page = desktop.page;
+  assert(mode === 'saved-draft' || mode === 'existing-team');
+  if (mode === 'saved-draft') {
+    const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+    assert(saved && !saved.prompt?.trim(), 'The synthetic saved draft must have no work prompt');
+  }
+  const receipt = mode === 'saved-draft' ? 'runtime-first-launch.json' : 'runtime-relaunch.json';
+  await desktop.evidence(receipt, { mode, stage: 'request' });
   const launched = await invoke<{ runId: string }>(page, 'teams', 'launchTeam', {
     teamName: team,
     cwd: desktop.dirs.sandbox,
-    bootstrapOnly: true,
+    // The ordinary owner materializes config-only drafts. Its bootstrap-only
+    // refusal protects saved work and remains required for the first launch.
+    ...(mode === 'existing-team' ? { bootstrapOnly: true } : {}),
     allowExperimentalLocalModels: true,
   });
+  assert(typeof launched.runId === 'string' && launched.runId.length > 0);
+  await desktop.evidence(receipt, { mode, stage: 'accepted' });
   await poll(
     'actual OpenCode team readiness',
     async () => {

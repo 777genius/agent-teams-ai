@@ -44,6 +44,8 @@ export interface GetTokManagedBinding {
 
 export interface GatewayMemberBindingDto {
   managed?: GetTokManagedBinding;
+  /** Exact managed OpenCode route for this binding; no credential is included. */
+  managedModelRoute?: string;
   teamName: string;
   memberName: string;
   profileId: string;

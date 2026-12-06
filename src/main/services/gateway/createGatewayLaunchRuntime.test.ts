@@ -117,6 +117,8 @@ describe('ordinary and managed OpenCode lead resolution', () => {
   it('refuses a saved lead route after the binding changes to another source with the same model', async () => {
     const { feature, runtime, connector, binding } = await setupLead(true);
     const originalRoute = `${toOpenCodeGatewayProviderId(binding)}/gpt-5`;
+    expect(binding).toMatchObject({ managedModelRoute: originalRoute });
+    expect(await feature.listGatewayBindings('sandbox')).toEqual([binding]);
     const replacement = await feature.bindManagedGetTokMember(
       {
         teamName: 'sandbox',
@@ -137,6 +139,8 @@ describe('ordinary and managed OpenCode lead resolution', () => {
     );
     const currentRoute = `${toOpenCodeGatewayProviderId(replacement)}/gpt-5`;
     expect(currentRoute).not.toBe(originalRoute);
+    expect(replacement).toMatchObject({ managedModelRoute: currentRoute });
+    expect(await feature.listGatewayBindings('sandbox')).toEqual([replacement]);
     connector.configureGatewayProvider.mockResolvedValue({
       providerId: toOpenCodeGatewayProviderId(replacement),
       modelRoute: currentRoute,
@@ -171,6 +175,7 @@ describe('ordinary and managed OpenCode lead resolution', () => {
 
   it('ignores an ordinary deleted key for plain lead preparation while preserving member and stale-route failures', async () => {
     const { feature, runtime, connector, binding, keys, values } = await setupLead(false);
+    expect(binding.managedModelRoute).toBeUndefined();
     values.clear();
     await expect(
       resolveOpenCodeGatewayLeadModel(

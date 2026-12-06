@@ -4,6 +4,7 @@ import {
 } from '@renderer/utils/teamProviderRuntimeStatusLoading';
 import { describe, expect, it } from 'vitest';
 
+import { resolveLaunchDialogPrefill } from './launchDialogPrefill';
 import {
   clearInheritedMemberModelsUnavailableForProvider,
   getDialogTeamModelValidationError,
@@ -83,6 +84,71 @@ const providerStatusById = new Map<TeamProviderId, CliProviderStatus>([
 const providerLoadingById = new Map<TeamProviderId, boolean>();
 
 describe('getDialogTeamModelValidationError', () => {
+  it('preserves the exact current GetTok lead route through saved relaunch validation', () => {
+    const modelId = 'native/only';
+    const currentRoute = `gateway-alpha-team-lead-0123456789ab/${modelId}`;
+    const prefill = resolveLaunchDialogPrefill({
+      members: [
+        {
+          name: 'team-lead',
+          agentType: 'team-lead',
+          providerId: 'opencode',
+          model: currentRoute,
+          status: 'idle',
+          currentTaskId: null,
+          taskCount: 0,
+          lastActiveAt: null,
+          messageCount: 0,
+        },
+      ],
+      savedRequest: {
+        teamName: 'alpha',
+        cwd: '/sandbox/test-project',
+        runtimeSelectionVersion: 1,
+        providerId: 'opencode',
+        model: modelId,
+        members: [],
+      },
+      multimodelEnabled: true,
+      storedProviderId: 'anthropic',
+      storedEffort: '',
+      storedFastMode: 'off',
+      storedLimitContext: false,
+      getStoredModel: () => 'unrelated-default',
+    });
+    expect(prefill).toMatchObject({ providerId: 'opencode', model: currentRoute });
+    const input = {
+      selectedProviderId: prefill.providerId,
+      selectedModel: prefill.model,
+      members: [],
+      validateMembers: true,
+      runtimeProviderStatusById: providerStatusById,
+      runtimeProviderLoadingById: providerLoadingById,
+      gatewayBindingsPending: false,
+      getTokLeadModel: modelId,
+      getTokLeadModelRoute: currentRoute,
+    };
+    expect(getDialogTeamModelValidationError(input)).toBeNull();
+    expect(getDialogTeamModelValidationError({ ...input, selectedModel: modelId })).toBeNull();
+    for (const selectedModel of [
+      `gateway-alpha-team-lead-ffffffffffff/${modelId}`,
+      'gateway-alpha-team-lead-0123456789ab/another-model',
+      'another-model',
+      '',
+      undefined,
+    ]) {
+      expect(getDialogTeamModelValidationError({ ...input, selectedModel })).toContain(
+        'bound to this lead'
+      );
+    }
+    expect(
+      getDialogTeamModelValidationError({ ...input, selectedProviderId: 'anthropic' })
+    ).toContain('bound to this lead');
+    expect(
+      getDialogTeamModelValidationError({ ...input, getTokLeadModelRoute: undefined })
+    ).toContain('bound to this lead');
+  });
+
   it('uses the authoritative managed lead model without requiring an ordinary catalog entry', () => {
     const input = {
       selectedProviderId: 'opencode' as const,

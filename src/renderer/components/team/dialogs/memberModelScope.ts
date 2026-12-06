@@ -31,6 +31,7 @@ interface OpenCodeLocalModelScope {
   gatewayBoundMemberNames?: ReadonlySet<string>;
   gatewayBindingsPending?: boolean;
   getTokLeadModel?: string;
+  getTokLeadModelRoute?: string;
   openCodeLocalProviderIds?: ReadonlySet<string>;
   openCodeLocalProviderLookupAuthoritative?: boolean;
 }
@@ -147,9 +148,12 @@ export function getDialogTeamModelValidationError(
   };
 
   if (input.getTokLeadModel && !input.gatewayBindingsPending) {
+    const selectedModel = input.selectedModel?.trim();
+    const matchesManagedRoute =
+      Boolean(input.getTokLeadModelRoute) && selectedModel === input.getTokLeadModelRoute;
     if (
       input.selectedProviderId !== 'opencode' ||
-      input.selectedModel?.trim() !== input.getTokLeadModel
+      (selectedModel !== input.getTokLeadModel && !matchesManagedRoute)
     ) {
       return 'Select the GetTok model bound to this lead before launching.';
     }
