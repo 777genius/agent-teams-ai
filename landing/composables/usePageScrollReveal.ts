@@ -45,7 +45,7 @@ export function usePageScrollReveal(rootRef: Ref<HTMLElement | null>) {
       seen.add(element);
       const rect = element.getBoundingClientRect();
       // No hidden classes: SSR, JS failure and already-visible content stay readable.
-      if (motion?.matches || rect.top < window.innerHeight || !rect.height || isProtected(element)) continue;
+      if (motion?.matches || rect.top < window.innerHeight - 96 || !rect.height || isProtected(element)) continue;
       pending.add(element);
       observer?.observe(element);
     }
@@ -89,7 +89,7 @@ export function usePageScrollReveal(rootRef: Ref<HTMLElement | null>) {
         animations.set(element, animation);
         animation.onfinish = () => animations.delete(element);
       }
-    }, { rootMargin: "0px 0px 64px", threshold: 0.01 });
+    }, { rootMargin: "0px 0px -96px", threshold: 0.1 });
     collect(root);
     mutations = new MutationObserver((records) => {
       for (const record of records) {

@@ -32,16 +32,14 @@ usePageBackgroundParallax(layerRef);
   position: absolute;
   inset: -40px 0;
   background:
-    radial-gradient(ellipse at 8% 24%, rgba(0, 234, 255, 0.055), transparent 48%),
-    radial-gradient(ellipse at 94% 74%, rgba(139, 92, 255, 0.065), transparent 48%),
-    linear-gradient(var(--at-grid-line) 1px, transparent 1px) 0 0 / 60px 60px,
-    linear-gradient(90deg, var(--at-grid-line) 1px, transparent 1px) 0 0 / 60px 60px;
+    radial-gradient(ellipse at 8% 24%, rgba(0, 234, 255, 0.075), transparent 48%),
+    radial-gradient(ellipse at 94% 74%, rgba(139, 92, 255, 0.085), transparent 48%),
+    radial-gradient(ellipse at 60% 8%, rgba(255, 43, 255, 0.035), transparent 42%);
 }
 
 @media (max-width: 767px) {
   .page-bg__ambient {
     inset-block: -16px;
-    background-size: auto, auto, 48px 48px, 48px 48px;
   }
 }
 </style>
