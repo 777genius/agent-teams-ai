@@ -70,8 +70,11 @@ body {
     padding-top: 64px;
   }
 
+}
+
+@media (max-width: 767px) {
   .anchor-offset {
-    scroll-margin-top: 64px;
+    scroll-margin-top: calc(72px + env(safe-area-inset-top, 0px));
   }
 }
 

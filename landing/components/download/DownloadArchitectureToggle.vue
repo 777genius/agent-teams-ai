@@ -117,6 +117,8 @@ const downloadStore = useDownloadStore();
   .download-architecture-toggle__option {
     flex: 1;
     padding-inline: 6px;
+    min-height: 44px;
+    font-size: 0.75rem;
   }
 }
 </style>

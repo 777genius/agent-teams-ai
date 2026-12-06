@@ -217,6 +217,8 @@ const sourceLinks = [
   { label: 'Claude Code release', href: 'https://github.com/anthropics/claude-code/releases/tag/v2.1.318' },
 ]
 
+const localizedSources = computed(() => sourceLinks.map(source => ({ ...source, label: sourceLabel(source.label) })))
+
 onMounted(() => {
   if (comparisonScrollRef.value) {
     comparisonResizeObserver = new ResizeObserver(updateScrollState)
@@ -424,14 +426,12 @@ function getPowerLabel(power: number): string {
         {{ autonomyRatingNote }}
       </p>
 
-      <p class="comparison-section__sources">
-        {{ sourcesPrefix }}
-        <template v-for="(source, index) in sourceLinks" :key="source.href">
-          <a :href="source.href" target="_blank" rel="noopener noreferrer">
-            {{ sourceLabel(source.label) }}
-          </a><span v-if="index < sourceLinks.length - 1">, </span>
-        </template>.
-      </p>
+      <ComparisonSources
+        :prefix="sourcesPrefix"
+        :links="localizedSources"
+        :title="locale === 'ru' ? 'Исследование и источники' : 'Research and sources'"
+        :date="locale === 'ru' ? '6 ноября 2026' : 'November 6, 2026'"
+      />
     </v-container>
   </section>
 </template>
@@ -641,16 +641,6 @@ function getPowerLabel(power: number): string {
   }
 }
 
-.comparison-section__sources {
-  max-width: 1040px;
-  margin: 18px auto 0;
-  color: rgba(136, 146, 176, 0.82);
-  font-size: 0.78rem;
-  line-height: 1.65;
-  position: relative;
-  z-index: 1;
-}
-
 .comparison-section__rating-note {
   max-width: 1040px;
   margin: 12px auto 0;
@@ -658,16 +648,6 @@ function getPowerLabel(power: number): string {
   font-size: 0.75rem;
   line-height: 1.4;
   text-align: center;
-}
-
-.comparison-section__sources a {
-  color: #00d4e6;
-  text-decoration: none;
-}
-
-.comparison-section__sources a:hover {
-  color: #00f0ff;
-  text-decoration: underline;
 }
 
 .comparison-table {
@@ -908,18 +888,6 @@ function getPowerLabel(power: number): string {
 .v-theme--light .comparison-table__wrap {
   background: rgba(255, 255, 255, 0.8);
   border-color: rgba(0, 180, 200, 0.2);
-}
-
-.v-theme--light .comparison-section__sources {
-  color: rgba(71, 85, 105, 0.82);
-}
-
-.v-theme--light .comparison-section__sources a {
-  color: #0891b2;
-}
-
-.v-theme--light .comparison-section__sources a:hover {
-  color: #0e7490;
 }
 
 .v-theme--light .comparison-table__th {

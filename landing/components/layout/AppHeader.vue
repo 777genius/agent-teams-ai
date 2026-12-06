@@ -731,104 +731,83 @@ const navItems = computed(() => [
 
 @media (max-width: 767px) {
   .app-header {
-    height: 64px;
     --header-brand-icon: 34px;
-    --header-brand-text: 12px;
+    --header-brand-text: 14px;
+
+    height: calc(72px + env(safe-area-inset-top, 0px));
+    padding: calc(8px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px));
+  }
+
+  .app-header,
+  .v-theme--light .app-header,
+  .v-theme--dark .app-header {
+    background: #040916;
   }
 
   .app-header__inner {
     display: flex;
-    width: min(100% - 32px, 680px);
+    gap: 10px;
+    width: min(100%, 680px);
+    height: 56px;
+    padding-inline: 10px !important;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background:
+      linear-gradient(115deg, rgba(7, 19, 36, 0.97), rgba(9, 12, 28, 0.97)) padding-box,
+      linear-gradient(110deg, rgba(0, 234, 255, 0.52), rgba(139, 92, 255, 0.24) 55%, rgba(139, 92, 255, 0.65)) border-box;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
 
-  .app-header__hud {
+  .app-header__hud,
+  .app-header__nav,
+  .app-header__desktop-actions {
     display: none;
   }
 
   .app-header__brand-frame {
-    min-width: 0;
     flex: 1;
-    align-self: center;
-    height: 48px;
-    padding: 0 42px 0 12px;
-    isolation: isolate;
+    height: 44px;
+    padding: 0;
+    clip-path: none;
   }
 
-  .app-header__brand-frame::before,
-  .app-header__brand-frame::after {
-    content: "";
-    position: absolute;
-    pointer-events: none;
-    clip-path: polygon(0 0, calc(100% - 44px) 0, 100% 50%, calc(100% - 44px) 100%, 0 100%, 0 0);
-  }
-
-  .app-header__brand-frame::before {
-    inset: 0;
-    z-index: -2;
-    background: linear-gradient(110deg, rgba(0, 234, 255, 0.92), rgba(47, 125, 255, 0.5) 58%, rgba(0, 234, 255, 0.82));
-    filter: drop-shadow(0 0 16px rgba(0, 234, 255, 0.42));
-  }
-
-  .app-header__brand-frame::after {
-    inset: 1px;
-    z-index: -1;
-    background:
-      linear-gradient(110deg, rgba(5, 14, 31, 0.98), rgba(2, 6, 16, 0.95) 64%, rgba(0, 234, 255, 0.08)),
-      rgba(2, 6, 16, 0.96);
+  .app-header__brand-frame :deep(.app-logo) {
+    gap: 10px;
   }
 
   .app-header__brand-frame :deep(.app-logo__img) {
     width: 34px;
     height: 34px;
+    border-radius: 10px;
+    box-shadow: 0 0 0 1px rgba(139, 92, 255, 0.3), 0 0 16px rgba(139, 92, 255, 0.18);
   }
 
   .app-header__brand-frame :deep(.app-logo__text) {
-    font-size: 12px;
-    letter-spacing: 0.04em;
-  }
-
-  .app-header__nav {
-    display: none;
-  }
-
-  .app-header__desktop-actions {
-    display: none;
+    font-size: var(--header-brand-text);
+    letter-spacing: 0.01em;
   }
 
   .app-header__mobile-actions {
     display: flex;
+    flex: 0 0 44px;
     position: relative;
     z-index: 1;
-    margin-left: 10px;
   }
 
   .app-header__mobile-actions :deep(.v-btn) {
-    color: rgba(244, 247, 255, 0.92) !important;
-    border: 1px solid rgba(0, 234, 255, 0.28);
-    background: rgba(2, 6, 16, 0.72);
-  }
-}
-
-@media (max-width: 360px) {
-  .app-header__inner {
-    width: min(100% - 24px, 680px);
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    border-radius: 12px !important;
+    color: #c2faff !important;
+    border: 1px solid rgba(0, 234, 255, 0.24);
+    background: linear-gradient(135deg, rgba(0, 234, 255, 0.07), rgba(139, 92, 255, 0.12));
   }
 
-  .app-header__brand-frame {
-    padding-left: 10px;
-    padding-right: 34px;
-  }
-
-  .app-header__brand-frame :deep(.app-logo) {
-    gap: 8px;
-  }
-
-  .app-header__brand-frame :deep(.app-logo__text) {
-    font-size: 10px;
-  }
-
-  .app-header__mobile-actions {
-    margin-left: 8px;
+  .app-header__mobile-actions :deep(.v-btn:hover),
+  .app-header__mobile-actions :deep(.v-btn:focus-visible) {
+    border-color: rgba(0, 234, 255, 0.65);
+    background: rgba(0, 234, 255, 0.12);
   }
 }
 
