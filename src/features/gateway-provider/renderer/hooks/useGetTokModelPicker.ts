@@ -281,7 +281,12 @@ export function useGetTokModelPicker(input: {
     ...connection,
     refresh: () =>
       run(async () => {
-        const [, fresh] = await Promise.all([connection.refresh(), target?.bindings.refresh()]);
+        const [subscription, funding] = await Promise.allSettled([
+          connection.refresh(),
+          target?.bindings.refresh(),
+        ]);
+        if (funding.status === 'rejected') throw funding.reason;
+        const fresh = funding.value;
         const managedChoice = pendingManaged.current;
         if (
           managedChoice &&
@@ -325,6 +330,12 @@ export function useGetTokModelPicker(input: {
             pending.apply();
           }
         }
+        if (
+          subscription.status === 'rejected' &&
+          mounted.current &&
+          contextRef.current === context
+        )
+          setError('GetTok subscription status could not refresh. Retry to check subscription status.');
       }),
     signIn: () =>
       run(async () => {

@@ -16,7 +16,7 @@ type HostReads = Pick<
 /** Translate existing Host ownership into the gateway's authored team/member names. */
 export function createHostGatewayTeamOwnership(
   capture: () => Promise<HostReads | undefined>,
-  isLegacyMemberSaved: (teamName: string, memberName: string) => Promise<boolean>
+  isLegacyMemberSaved?: (teamName: string, memberName: string) => Promise<boolean>
 ) {
   const requireReads = (reads: HostReads | undefined): HostReads => {
     if (!reads || reads.unavailableOwners.length)
@@ -97,7 +97,7 @@ export function createHostGatewayTeamOwnership(
 
     async isMemberSaved(teamName: string, memberName: string): Promise<boolean> {
       const captured = await capture();
-      if (!captured && !isHostTeamSelectionKey(teamName))
+      if (!captured && !isHostTeamSelectionKey(teamName) && isLegacyMemberSaved)
         return isLegacyMemberSaved(teamName, memberName);
       const reads = requireReads(captured);
       const team = await find(reads, teamName.trim());

@@ -305,6 +305,33 @@ describe('GetTok source selection within the existing picker', () => {
     expect(unbindGatewayMember).not.toHaveBeenCalled();
     expect(latest.error).toContain('Retry');
   });
+  it('recovers the managed selection when subscription refresh fails independently', async () => {
+    vi.mocked(target.bindings.refresh)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce([receipt]);
+    mocks.refresh.mockRejectedValueOnce(new Error('synthetic subscription refresh failure'));
+    await render();
+    await act(() => latest.choose(model));
+    expect(selectRuntime).not.toHaveBeenCalled();
+    await act(() => latest.refresh());
+    expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+    expect(latest.error).toContain('subscription status');
+  });
+  it('recovers the ordinary choice when subscription refresh fails independently', async () => {
+    const selected = vi.fn();
+    vi.mocked(target.bindings.refresh)
+      .mockRejectedValueOnce(new Error('synthetic post-detach read failure'))
+      .mockResolvedValueOnce([]);
+    mocks.refresh.mockRejectedValueOnce(new Error('synthetic subscription refresh failure'));
+    await render();
+    await act(() => latest.navigate('opencode', selected));
+    expect(selected).not.toHaveBeenCalled();
+    await act(() => latest.refresh());
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledOnce();
+    expect(latest.error).toContain('subscription status');
+  });
   it('recovers after a superseded binding read without repeating enrollment', async () => {
     vi.mocked(target.bindings.refresh)
       .mockResolvedValueOnce(undefined)

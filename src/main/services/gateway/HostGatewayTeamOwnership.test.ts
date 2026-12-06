@@ -59,6 +59,13 @@ describe('gateway ownership through the existing captured Host readers', () => {
     expect(legacyMemberSaved).toHaveBeenCalledTimes(2);
   });
 
+  it('fails closed when saved membership is requested without a legacy authority', async () => {
+    const gateway = createHostGatewayTeamOwnership(async () => undefined);
+    await expect(gateway.isMemberSaved('legacy-team', 'alice')).rejects.toThrow(
+      'ownership is unavailable'
+    );
+  });
+
   it('does not fall back if capturing the configured Host fails', async () => {
     const legacyMemberSaved = vi.fn(async () => true);
     const gateway = createHostGatewayTeamOwnership(async () => {
