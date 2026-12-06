@@ -155,7 +155,15 @@ export function createGatewayBindingDraft(
       return;
     }
     const baseline = initial.get(binding.teamName);
-    if (baseline && baseline.get(binding.memberName)?.gatewayUsageRef !== binding.gatewayUsageRef) {
+    const saved = baseline?.get(binding.memberName);
+    if (
+      saved?.gatewayUsageRef === binding.gatewayUsageRef &&
+      Date.parse(binding.boundAt) >= Date.parse(saved.boundAt)
+    ) {
+      // A confirmed same-source renewal updates the saved receipt identity.
+      baseline?.set(binding.memberName, binding);
+    }
+    if (baseline && saved?.gatewayUsageRef !== binding.gatewayUsageRef) {
       owned.set(key(binding), binding);
       generations.set(binding, receiptGeneration);
       void flush();
@@ -190,13 +198,13 @@ export function createGatewayBindingDraft(
         throw new Error('The provisional gateway binding still requires cleanup.');
     },
     markDetached(binding: Binding): void {
-      const baseline = initial.get(binding.teamName);
-      if (baseline?.get(binding.memberName)?.gatewayUsageRef === binding.gatewayUsageRef)
-        baseline.delete(binding.memberName);
       const sameReceipt = (candidate: Binding): boolean =>
         key(candidate) === key(binding) &&
         candidate.gatewayUsageRef === binding.gatewayUsageRef &&
         candidate.boundAt === binding.boundAt;
+      const baseline = initial.get(binding.teamName);
+      const saved = baseline?.get(binding.memberName);
+      if (saved && sameReceipt(saved)) baseline?.delete(binding.memberName);
       const receipt = owned.get(key(binding));
       if (receipt && sameReceipt(receipt)) {
         owned.delete(key(binding));

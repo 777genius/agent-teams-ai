@@ -165,6 +165,45 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).not.toHaveBeenCalled();
   });
 
+  it('preserves a newer same-source saved receipt after a stale detach acknowledgement', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const renewed = {
+      ...original,
+      boundAt: '2026-10-21T00:00:00.000Z',
+    };
+    await draft.runBinding(async () => renewed);
+    draft.markDetached(original);
+    await draft.runBinding(async () => renewed);
+    await draft.discardBinding(renewed);
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('owns a new same-source receipt after the exact saved renewal is detached', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const renewed = {
+      ...original,
+      boundAt: '2026-10-21T00:00:00.000Z',
+    };
+    await draft.runBinding(async () => renewed);
+    draft.markDetached(renewed);
+    const replacement = {
+      ...renewed,
+      boundAt: '2026-10-22T00:00:00.000Z',
+    };
+    await draft.runBinding(async () => replacement);
+    await draft.discardBinding(replacement);
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: 'team',
+      memberName: 'new',
+      expectedBinding: {
+        gatewayUsageRef: replacement.gatewayUsageRef,
+        boundAt: replacement.boundAt,
+      },
+    });
+  });
+
   it('owns a changed source after the participant was saved during this editing session', async () => {
     const { draft, unbind } = setup();
     const saved = await draft.runBinding(async () => binding());

@@ -840,6 +840,8 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
     preserveOrdinaryModel || getTok.managed || getTok.active || !getTok.bindingsReady;
   const onOrdinaryValueChangeRef = useRef(onOrdinaryValueChange);
   onOrdinaryValueChangeRef.current = onOrdinaryValueChange;
+  const onProviderChangeRef = useRef(onProviderChange);
+  onProviderChangeRef.current = onProviderChange;
   const onValueChange = (nextModel: string): void => {
     void getTok.navigate('ordinary', () => onOrdinaryValueChangeRef.current(nextModel));
   };
@@ -3164,7 +3166,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                     onActivate={() =>
                       void getTok.navigate(effectiveProviderId, () => {
                         setInspectedProviderId(null);
-                        onProviderChange(effectiveProviderId);
+                        onProviderChangeRef.current(effectiveProviderId);
                       })
                     }
                   />
@@ -3180,7 +3182,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                         if (!isProviderSelectable('opencode')) return;
                         void getTok.navigate('opencode', () => {
                           setInspectedProviderId(null);
-                          onProviderChange('opencode');
+                          onProviderChangeRef.current('opencode');
                         });
                       }}
                     />
