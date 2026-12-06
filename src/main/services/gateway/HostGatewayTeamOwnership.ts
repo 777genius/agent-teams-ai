@@ -192,11 +192,13 @@ export function withHostRosterBindingRetirement(
     const nextNames = new Set(parsed.data.members.map((member) => member.name.toLowerCase()));
     const prepare = async () => {
       const reads = await deps.captureHost();
-      if (!reads || reads.contextId !== original.contextId || reads.unavailableOwners.length)
-        return;
+      if (!reads) return;
+      if (reads.contextId !== original.contextId || reads.unavailableOwners.length)
+        throw new Error('Host roster ownership is unavailable.');
       const connection = reads.connection(selection);
-      if (connection.ownerResourceRef !== original.ownerResourceRef || connection.projectContext)
-        return;
+      if (connection.ownerResourceRef !== original.ownerResourceRef)
+        throw new Error('The original Host roster owner changed.');
+      if (connection.projectContext) return;
       const saved = await reads.observeSavedConfiguration(selection);
       if (!lookup && saved.configuration.revision !== parsed.data.expectedRevision) return;
       const candidates = (
@@ -220,7 +222,6 @@ export function withHostRosterBindingRetirement(
         await deps.configurationOperation(owner.teamName, async () => {
           owner.assertCurrent();
           const confirmed = await reads.observeSavedConfiguration(selection);
-          if (confirmed.configuration.revision !== revision) return;
           const receipts = sources.flatMap((source) => {
             const candidate = candidates.find((member) => member.name === source.memberName);
             const removed = confirmed.configuration.removedMembers.find(
@@ -233,16 +234,16 @@ export function withHostRosterBindingRetirement(
               )
             )
               return [];
-            // A recovered receipt must identify the removed authored route, not a later draft.
+            // A later unrelated roster revision is harmless only while the exact
+            // removal tombstone survives and the same authored source predates it.
             if (
-              lookup &&
-              (!source.managed ||
-                removed.settings.model !==
-                  buildOpenCodeGatewayModelRoute({
-                    providerId: toOpenCodeGatewayProviderId(source),
-                    defaultModelId: source.managed.modelId,
-                  }) ||
-                !(Date.parse(source.lastBoundAt) < Date.parse(removed.removedAt)))
+              !source.managed ||
+              removed.settings.model !==
+                buildOpenCodeGatewayModelRoute({
+                  providerId: toOpenCodeGatewayProviderId(source),
+                  defaultModelId: source.managed.modelId,
+                }) ||
+              !(Date.parse(source.lastBoundAt) < Date.parse(removed.removedAt))
             )
               return [];
             return [{
@@ -260,12 +261,17 @@ export function withHostRosterBindingRetirement(
         });
       };
     };
-    const retire = await prepare().catch(() => {
+    const retire = await prepare().catch((error) => {
       deps.onRecoveryFailure?.();
-      return undefined;
+      throw error;
     });
     const result = await run(original, dispatch);
-    await retire?.(result).catch(() => deps.onRecoveryFailure?.());
+    try {
+      await retire?.(result);
+    } catch (error) {
+      deps.onRecoveryFailure?.();
+      throw error;
+    }
     return result;
   };
 }

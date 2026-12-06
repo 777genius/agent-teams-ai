@@ -144,6 +144,7 @@ async function fixture() {
     startedAtMs: 1_791_000_000_000,
     observedAtMs: 1_791_000_000_100,
     status: 'ready' as const,
+    admission: { commandId: 'TEST-command' },
     ready: 3,
     expected: 3,
     retryCapability: 'same-binding-no-allocation-only' as const,
@@ -395,6 +396,45 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     await expect(f.runtime.operations(request, dispatch)).resolves.toEqual(f.creation());
     expect(dispatch).toHaveBeenCalledTimes(2);
     expect(f.recoveryFailure).toHaveBeenCalled();
+  });
+
+  it('releases an unallocated member after the original creation lookup recovers a lost ACK', async () => {
+    const f = await fixture();
+    await expect(
+      f.runtime.operations(f.operation(), async () => {
+        throw new Error('TEST lost creation ACK');
+      })
+    ).rejects.toThrow('lost creation ACK');
+    const original = f.readOperation.getMockImplementation()!;
+    const recovered = f.creation();
+    recovered.launch.members = recovered.launch.members.map((member) =>
+      member.memberId === 'alice'
+        ? {
+            ...member,
+            binding: null,
+            attempt: {
+              ...member.attempt,
+              claimed: false,
+              status: 'skipped',
+              nativeReady: false,
+              contextApplied: false,
+              everReady: false,
+              usable: false,
+              controlAvailable: false,
+              noAllocation: true,
+            },
+          }
+        : member
+    );
+    f.readOperation.mockImplementation((operation) =>
+      operation.method === 'team.creation.submit'
+        ? Promise.resolve(recovered)
+        : original(operation)
+    );
+    f.expire();
+    await f.create().reconcile();
+    expect(await f.metadata.hasUnfinishedRuns(f.alice.gatewayUsageRef)).toBe(false);
+    expect(await f.metadata.hasUnfinishedRuns(f.lead.gatewayUsageRef)).toBe(true);
   });
 
   it('releases an original unallocated null-binding member while retaining a live neighbor', async () => {
@@ -698,7 +738,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     }
   );
 
-  it.each(['ack', 'lost-ack', 'lost-ack-rebound'] as const)(
+  it.each(['ack', 'lost-ack', 'lost-ack-rebound', 'lost-ack-later-edit'] as const)(
     'retires only a confirmed removed member without ending unproven runtime custody (%s)',
     async (mode) => {
       const f = await fixture();
@@ -749,6 +789,17 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
             'https://gateway.test'
           );
           f.expire();
+        }
+        if (mode === 'lost-ack-later-edit') {
+          const current = f.team.human.readRoster();
+          f.team.human.replaceRoster({
+            commandId: 'TEST-unrelated-later-edit',
+            expectedRevision: current.revision,
+            members: [
+              ...current.members.map(({ name, settings }) => ({ name, ...settings })),
+              { name: 'bob', providerId: 'anthropic', model: f.models.ordinary },
+            ],
+          });
         }
         const value = f.team.human.lookupRoster(request.commandId, replacement);
         expect(value).not.toBeNull();
@@ -1096,6 +1147,13 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     ).rejects.toThrow('lost ACK');
     expect(await f.metadata.readPendingHostLaunches()).toHaveLength(3);
     const later = f.launch();
+    later.admission = { commandId: 'TEST-another-start-command' };
+    f.readOperation.mockImplementation(async () => ({ ok: true, value: later }));
+    await f.create().reconcile();
+    expect((await f.metadata.readPendingHostLaunches()).every((row) => row.runs.length === 0)).toBe(
+      true
+    );
+    later.admission = { commandId: 'TEST-command' };
     for (const member of later.members) member.binding.generation = 'later-generation';
     f.readOperation.mockImplementation(async () => ({ ok: true, value: later }));
     await f.create().reconcile();

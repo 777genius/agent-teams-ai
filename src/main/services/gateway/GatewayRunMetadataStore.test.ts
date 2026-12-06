@@ -313,6 +313,81 @@ describe('GatewayRunMetadataStore', () => {
     expect(stale[0].endedAt).toBe('2026-10-20T12:30:00.000Z');
   });
 
+  it('does not abort a dispatched row from a stale undispatched recovery read', async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), 'gateway-run-metadata-'));
+    const store = new GatewayRunMetadataStore(path.join(directory, 'runs.json'));
+    const snapshot = {
+      teamName: 'sandbox',
+      memberName: 'alice',
+      providerId: 'opencode' as const,
+      gatewayUsageRef: 'dispatched-source',
+      host: {
+        ownerResourceRef: 'TEST-owner',
+        contextId: 'TEST-context',
+        operation: 'launch' as const,
+        commandId: 'TEST-dispatched',
+        selectionFingerprint: 'TEST-selection',
+      },
+    };
+    const id = await store.snapshotHostLaunch(snapshot);
+    await store.markHostDispatched([id]);
+    await store.abortUnspawnedLaunch(id, 'undispatched-only');
+    const [retained] = await store.readHostOperation('TEST-owner', 'TEST-context', 'launch', 'TEST-dispatched');
+    expect(retained.endedAt).toBeUndefined();
+    expect(retained.hostDispatched).toBe(true);
+    await store.abortUnspawnedLaunch(id, 'no-allocation');
+    const [settled] = await store.readHostOperation('TEST-owner', 'TEST-context', 'launch', 'TEST-dispatched');
+    expect(settled.endedAt).toBeDefined();
+  });
+
+  it('records late start evidence only for the exact captured generation previously proven stopped', async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), 'gateway-run-metadata-'));
+    const filePath = path.join(directory, 'runs.json');
+    const store = new GatewayRunMetadataStore(filePath);
+    const binding = {
+      backendId: 'TEST-backend',
+      teamId: 'TEST-team',
+      runId: 'TEST-launch',
+      memberId: 'alice',
+      generation: 'original-generation',
+    };
+    const id = await store.snapshotHostLaunch({
+      teamName: 'sandbox',
+      memberName: 'alice',
+      providerId: 'opencode',
+      gatewayUsageRef: 'late-source',
+      host: {
+        ownerResourceRef: 'TEST-owner',
+        contextId: 'TEST-context',
+        operation: 'launch',
+        commandId: 'TEST-late-start',
+        selectionFingerprint: 'TEST-selection',
+      },
+    });
+    await store.recordHostCapture(id, binding, 'TEST-execution');
+    await store.markHostDispatched([id]);
+    await store.confirmHostRunsStopped(id, [binding]);
+    await store.recordHostRuns(id, [{
+      binding,
+      startedAt: '2026-12-06T12:00:00.000Z',
+      running: false,
+    }], 'TEST-execution');
+    const [settled] = await store.readHostOperation('TEST-owner', 'TEST-context', 'launch', 'TEST-late-start');
+    expect(settled.runs).toHaveLength(1);
+    expect(settled.runs[0]?.appRunId).toMatch(/^gateway-host:/);
+    expect(settled.runs[0]).toMatchObject({
+      status: 'completed',
+      endedAt: settled.endedAt,
+      terminationConfirmed: true,
+    });
+    const wrong = { ...binding, generation: 'later-generation' };
+    await expect(store.recordHostRuns(id, [{
+      binding: wrong,
+      startedAt: '2026-12-06T12:00:01.000Z',
+      running: true,
+    }], 'TEST-execution')).rejects.toThrow('completed Host gateway launch');
+  });
+
   it('settles only an exact dispatched capture after a lost run observation', async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), 'gateway-run-metadata-'));
     const filePath = path.join(directory, 'runs.json');

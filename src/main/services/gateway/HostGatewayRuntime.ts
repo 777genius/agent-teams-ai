@@ -364,15 +364,17 @@ export function createHostGatewayRuntime(deps: {
     if (typeof payload.launchId === 'string' && launch.launchId !== payload.launchId) return;
     for (const row of rows) {
       if (row.endedAt) continue;
+      // A launch read from a different start command is not evidence for this command.
+      if (
+        row.host.original?.method === 'team.launch.start' &&
+        launch.admission?.commandId !== row.host.commandId
+      )
+        continue;
       const memberId =
         row.host.memberId ?? names.find((member) => member.name === row.memberName)?.memberId;
       const member = launch.members.find((member) => member.memberId === memberId);
-      if (
-        !recovery &&
-        member?.attempt.noAllocation &&
-        ['failed', 'skipped'].includes(member.attempt.status)
-      ) {
-        await metadata.abortUnspawnedLaunch(row.id);
+      if (member?.attempt.noAllocation && ['failed', 'skipped'].includes(member.attempt.status)) {
+        await metadata.abortUnspawnedLaunch(row.id, 'no-allocation');
         continue;
       }
       if (!member?.binding) continue;

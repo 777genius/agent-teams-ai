@@ -23,6 +23,8 @@ export interface GatewayLaunchSnapshot {
   hostDispatched?: true;
   hostHandleId?: string;
   hostCapturedBinding?: GatewayHostRunBinding;
+  /** Exact captured generation was independently proven closed/released before its run was observed. */
+  hostCapturedStopped?: true;
 }
 
 /** Existing Host receipt identity; never a new command or a credential carrier. */
@@ -241,15 +243,28 @@ export class GatewayRunMetadataStore {
           )
         )
           throw new Error('This Host runtime already belongs to its original gateway launch.');
+        const exactSettledCapture = Boolean(
+          snapshot.endedAt &&
+          snapshot.hostCapturedStopped &&
+          snapshot.hostDispatched &&
+          snapshot.hostCapturedBinding &&
+          hostGatewayRunId(snapshot.hostCapturedBinding) === appRunId
+        );
+        if (snapshot.endedAt && !exactSettledCapture)
+          throw new Error('A completed Host gateway launch cannot acquire another runtime.');
+        if (exactSettledCapture && Date.parse(item.startedAt) > Date.parse(snapshot.endedAt!))
+          throw new Error('The captured Host runtime started after its confirmed stop.');
         const known = snapshot.runs.find((run) => run.appRunId === appRunId);
         if (known) {
           if (known.startedAt !== item.startedAt)
             throw new Error('The original Host runtime start changed.');
-          if (!known.terminationConfirmed) known.status = item.running ? 'running' : 'unknown';
+          if (exactSettledCapture) {
+            known.endedAt = snapshot.endedAt;
+            known.status = 'completed';
+            known.terminationConfirmed = true;
+          } else if (!known.terminationConfirmed) known.status = item.running ? 'running' : 'unknown';
           continue;
         }
-        if (snapshot.endedAt)
-          throw new Error('A completed Host gateway launch cannot acquire another runtime.');
         snapshot.hostBindings ??= [];
         if (
           snapshot.hostBindings.some(
@@ -272,7 +287,9 @@ export class GatewayRunMetadataStore {
           fundingSource: snapshot.fundingSource,
           commandId: snapshot.host.commandId,
           startedAt: item.startedAt,
-          status: item.running ? 'running' : 'unknown',
+          ...(exactSettledCapture
+            ? { endedAt: snapshot.endedAt, terminationConfirmed: true, status: 'completed' as const }
+            : { status: item.running ? ('running' as const) : ('unknown' as const) }),
           source: 'team_launch_state',
           sources: [
             {
@@ -309,8 +326,10 @@ export class GatewayRunMetadataStore {
       if (
         (snapshot.runs.length || capturedStopped) &&
         snapshot.runs.every((run) => run.terminationConfirmed)
-      )
+      ) {
         snapshot.endedAt = endedAt;
+        if (capturedStopped) snapshot.hostCapturedStopped = true;
+      }
     });
   }
 
@@ -382,15 +401,18 @@ export class GatewayRunMetadataStore {
 
   abortUnspawnedLaunch(
     id: string,
-    outcome?: 'not-dispatched' | 'undispatched-only'
+    outcome?: 'not-dispatched' | 'undispatched-only' | 'no-allocation'
   ): Promise<void> {
     return this.update(async (snapshots) => {
       const snapshot = snapshots.find((entry) => entry.id === id);
-      if (snapshot?.runs.length === 0) {
-        if (outcome === 'undispatched-only' && snapshot.hostDispatched) return;
-        snapshot.endedAt ??= new Date().toISOString();
-        if (outcome === 'not-dispatched') delete snapshot.hostDispatched;
+      if (snapshot?.runs.length !== 0) return;
+      if (outcome === 'undispatched-only' && snapshot.hostDispatched) return;
+      if (outcome === 'no-allocation' && !snapshot.hostDispatched) return;
+      if (outcome === 'not-dispatched') {
+        if (!snapshot.hostDispatched) return;
+        delete snapshot.hostDispatched;
       }
+      snapshot.endedAt ??= new Date().toISOString();
     });
   }
 
