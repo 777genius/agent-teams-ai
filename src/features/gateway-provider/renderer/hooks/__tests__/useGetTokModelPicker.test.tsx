@@ -217,6 +217,72 @@ describe('GetTok source selection within the existing picker', () => {
     expect(unbindGatewayMember).toHaveBeenCalledTimes(1);
     expect(selected).toHaveBeenCalledOnce();
   });
+  it('recovers a committed detach when the IPC acknowledgement is lost', async () => {
+    const selected = vi.fn();
+    vi.mocked(unbindGatewayMember).mockRejectedValueOnce(new Error('synthetic lost acknowledgement'));
+    await render();
+    await act(() => latest.navigate('opencode', selected));
+    expect(selected).not.toHaveBeenCalled();
+    await act(() => latest.refresh());
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledOnce();
+  });
+  it('keeps an ordinary choice pending while the participant becomes locked', async () => {
+    let release!: (bindings: GatewayMemberBindingDto[]) => void;
+    vi.mocked(target.bindings.refresh).mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      })
+    );
+    const selected = vi.fn();
+    const markDetached = vi.fn(target.bindings.markDetached!);
+    target.bindings.markDetached = markDetached;
+    await render();
+    let switching!: Promise<void>;
+    await act(() => {
+      switching = latest.navigate('opencode', selected);
+    });
+    await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
+    selectionDisabledReason = 'The teammate is synced with the lead model.';
+    await render();
+    await act(async () => {
+      release([]);
+      await switching;
+    });
+    expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+    expect(selected).not.toHaveBeenCalled();
+    expect(latest.error).toBe(selectionDisabledReason);
+    selectionDisabledReason = null;
+    await render();
+    await act(() => latest.refresh());
+    expect(selected).toHaveBeenCalledOnce();
+    expect(markDetached).toHaveBeenCalledTimes(1);
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+  });
+  it('reconciles an ordinary choice before a delayed subscription refresh finishes', async () => {
+    const selected = vi.fn();
+    vi.mocked(target.bindings.refresh).mockRejectedValueOnce(new Error('synthetic read failure'));
+    await render();
+    await act(() => latest.navigate('opencode', selected));
+    let release!: () => void;
+    mocks.refresh.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      })
+    );
+    let refreshing!: Promise<void>;
+    await act(() => {
+      refreshing = latest.refresh();
+    });
+    expect(selected).toHaveBeenCalledOnce();
+    expect(latest.busy).toBe(true);
+    await act(async () => {
+      release();
+      await refreshing;
+    });
+    expect(selected).toHaveBeenCalledOnce();
+    expect(latest.busy).toBe(false);
+  });
   it.each(['gettok', 'codex'] as const)(
     'preserves a committed detach across read-only %s inspection and reconciles its draft receipt',
     async (provider) => {
@@ -387,6 +453,28 @@ describe('GetTok source selection within the existing picker', () => {
     expect(mocks.ensureRecipient).toHaveBeenCalledTimes(1);
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });
+  it.each([false, true])(
+    'retires only an unapplied provisional receipt after failed read and picker close (saved=%s)',
+    async (saved) => {
+      target = createTarget([]);
+      const accepted = saved ? { ...receipt, managedSaved: true as const } : receipt;
+      mocks.ensureRecipient.mockResolvedValueOnce(accepted);
+      vi.mocked(target.bindings.refresh).mockRejectedValueOnce(new Error('synthetic read failure'));
+      await render();
+      await act(() => latest.choose(model));
+      expect(selectRuntime).not.toHaveBeenCalled();
+      await act(() => latest.choose(model));
+      expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
+      await act(async () => root.render(null));
+      if (saved) expect(unbindGatewayMember).not.toHaveBeenCalled();
+      else
+        expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+          teamName: receipt.teamName,
+          memberName: receipt.memberName,
+          expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+        });
+    }
+  );
   it('holds ordinary selection while an accepted managed model awaits recovery', async () => {
     target = createTarget([]);
     vi.mocked(target.bindings.refresh)
@@ -585,7 +673,7 @@ describe('GetTok source selection within the existing picker', () => {
           boundAt: nextReceipt.boundAt,
         },
       });
-      expect(unbindGatewayMember).toHaveBeenCalledTimes(transition === 'replacement' ? 1 : 2);
+      expect(unbindGatewayMember).toHaveBeenCalledTimes(2);
       expect(latest.error).toContain('no longer available');
     }
   );
@@ -723,6 +811,10 @@ describe('GetTok source selection within the existing picker', () => {
     expect(latest.canChoose).toBe(true);
     await act(() => latest.navigate('opencode', ordinary));
     expect(ordinary).toHaveBeenCalledOnce();
+    mocks.ensureRecipient.mockImplementationOnce(async () => {
+      currentBindings = [receipt];
+      return receipt;
+    });
     await act(() => latest.choose(model));
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });

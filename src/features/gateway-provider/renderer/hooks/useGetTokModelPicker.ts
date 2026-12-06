@@ -61,11 +61,13 @@ export function useGetTokModelPicker(input: {
     context: string;
     receipt: GatewayMemberBindingDto;
     apply: () => void;
+    detached: boolean;
   } | null>(null);
   const pendingManaged = useRef<{
     context: string;
     receipt: GatewayMemberBindingDto;
     route: string;
+    discard?: () => Promise<void>;
   } | null>(null);
   const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
   const contextRef = useRef(context);
@@ -106,9 +108,18 @@ export function useGetTokModelPicker(input: {
   ]);
   useEffect(() => {
     pendingOrdinary.current = null;
-    pendingManaged.current = null;
-    setInspected(input.initiallyInspectGetTok ? true : null);
     setError(null);
+    return () => {
+      const pending = pendingManaged.current;
+      if (pending?.context !== context) return;
+      pendingManaged.current = null;
+      // An unapplied provisional receipt still belongs to the draft owner.
+      // Its exact cleanup is retained there even if the picker is gone.
+      void pending.discard?.().catch(() => undefined);
+    };
+  }, [context]);
+  useEffect(() => {
+    setInspected(input.initiallyInspectGetTok ? true : null);
   }, [context, input.initiallyInspectGetTok]);
   useEffect(() => {
     mounted.current = true;
@@ -163,18 +174,20 @@ export function useGetTokModelPicker(input: {
     pendingOrdinary.current = null;
     await run(async () => {
       if (managed && binding && target) {
+        // The remote detach may commit even if its acknowledgement or read fails.
+        // Keep the exact choice until an authoritative refresh proves the outcome.
+        const pending = {
+          context,
+          receipt: binding,
+          apply: selectOrdinary,
+          detached: false,
+        };
+        pendingOrdinary.current = pending;
         await unbindGatewayMember({
           teamName: binding.teamName,
           memberName: binding.memberName,
           expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
         });
-        // The remote detach may be committed even if its read fails. Preserve
-        // the exact intended model choice for a subsequent authoritative refresh.
-        pendingOrdinary.current = {
-          context,
-          receipt: binding,
-          apply: selectOrdinary,
-        };
         const fresh = await target.bindings.refresh();
         if (!fresh) throw new Error('GetTok funding read did not confirm detachment.');
         if (fresh.some((item) => item.memberName === binding.memberName)) {
@@ -182,6 +195,12 @@ export function useGetTokModelPicker(input: {
           throw new Error('GetTok funding changed during detachment; refresh before retrying.');
         }
         target.bindings.markDetached?.(binding);
+        pending.detached = true;
+        if (!mounted.current || contextRef.current !== context) return;
+        if (inputRef.current.selectionDisabledReason) {
+          setError(inputRef.current.selectionDisabledReason);
+          return;
+        }
         pendingOrdinary.current = null;
       }
       if (!mounted.current || contextRef.current !== context) return;
@@ -199,6 +218,10 @@ export function useGetTokModelPicker(input: {
       return;
     }
     if (!input.onSelectionChange) return;
+    if (pendingManaged.current?.context === context) {
+      setError('GetTok model setup needs recovery. Refresh participant funding first.');
+      return;
+    }
     pendingOrdinary.current = null;
     pendingManaged.current = null;
     await run(async () => {
@@ -224,10 +247,16 @@ export function useGetTokModelPicker(input: {
         throw new Error('GetTok did not return the selected participant model route.');
       // An accepted Main-side binding can outlive a failed follow-up UI read.
       // Retain only this exact model choice until the next fresh binding read.
+      let cleanup: Promise<void> | undefined;
+      const discard = committedSaved
+        ? undefined
+        : () =>
+            (cleanup ??= Promise.resolve().then(() => target.bindings.discardBinding?.(ensured)));
       pendingManaged.current = {
         context,
         receipt: ensured,
         route: ensured.managedModelRoute,
+        discard,
       };
       let eligibilityLost = false;
       let fresh: readonly GatewayMemberBindingDto[] | void;
@@ -241,7 +270,7 @@ export function useGetTokModelPicker(input: {
           eligibilityLost = true;
           if (!committedSaved) {
             pendingManaged.current = null;
-            await target.bindings.discardBinding?.(ensured);
+            await discard?.();
           }
         } else if (
           current.selectionDisabledReason ||
@@ -252,7 +281,7 @@ export function useGetTokModelPicker(input: {
           if (!committedSaved) {
             pendingManaged.current = null;
             // The existing draft owner protects saved and replaced receipts.
-            await target.bindings.discardBinding?.(ensured);
+            await discard?.();
           }
           await current.target?.bindings.refresh();
           if (mounted.current && contextRef.current === context) {
@@ -281,12 +310,13 @@ export function useGetTokModelPicker(input: {
     ...connection,
     refresh: () =>
       run(async () => {
-        const [subscription, funding] = await Promise.allSettled([
-          connection.refresh(),
-          target?.bindings.refresh(),
-        ]);
-        if (funding.status === 'rejected') throw funding.reason;
-        const fresh = funding.value;
+        // Funding authority must be reconciled as soon as its read completes,
+        // rather than holding a stale receipt while subscription refresh runs.
+        const subscription = connection.refresh().then(
+          () => true,
+          () => false
+        );
+        const fresh = await target?.bindings.refresh();
         const managedChoice = pendingManaged.current;
         if (
           managedChoice &&
@@ -323,15 +353,20 @@ export function useGetTokModelPicker(input: {
             pendingOrdinary.current = null;
             throw new Error('The participant funding changed during recovery.');
           }
+          if (!pending.detached) {
+            target.bindings.markDetached?.(pending.receipt);
+            pending.detached = true;
+          }
           if (!inputRef.current.selectionDisabledReason) {
             pendingOrdinary.current = null;
-            target.bindings.markDetached?.(pending.receipt);
             setInspected(false);
             pending.apply();
+          } else {
+            setError(inputRef.current.selectionDisabledReason);
           }
         }
         if (
-          subscription.status === 'rejected' &&
+          !(await subscription) &&
           mounted.current &&
           contextRef.current === context
         )
