@@ -114,6 +114,38 @@ describe('GatewayProviderService', () => {
     expect(await service.resolveMemberConnection('survivor', 'alice')).not.toBeNull();
   });
 
+  it('retires a confirmed member receipt without removing a newer binding or its neighbors', async () => {
+    const { service, store } = await createService();
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    const owner = { teamName: 'team', memberName: 'alice', profileId: profile.id };
+    const first = await service.bindMember({ ...owner, apiKey: 'original-key' });
+    const neighbor = await service.bindMember({
+      ...owner,
+      memberName: 'bob',
+      apiKey: 'neighbor-key',
+    });
+    const current = await service.bindMember({ ...owner, apiKey: 'original-key' });
+    expect(current.boundAt).not.toBe(first.boundAt);
+    await service.markRuntimeArtifactActive(current.gatewayUsageRef);
+    await service.retireMemberBindings('team', [first], () => undefined);
+    expect((await service.listBindings('team')).map((binding) => binding.boundAt)).toEqual([
+      current.boundAt,
+      neighbor.boundAt,
+    ]);
+    await service.retireMemberBindings('team', [current], () => undefined);
+    expect(await service.listBindings('team')).toEqual([neighbor]);
+    expect((await store.read()).sources).toContainEqual(
+      expect.objectContaining({
+        gatewayUsageRef: current.gatewayUsageRef,
+        hasActiveBinding: false,
+        hasRuntimeArtifact: true,
+      })
+    );
+  });
+
   it('persists the default agent identity and exposes it for older source records', async () => {
     const { service, store } = await createService();
     const profile = await service.saveProfile({

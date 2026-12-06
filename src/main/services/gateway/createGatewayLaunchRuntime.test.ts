@@ -52,6 +52,7 @@ async function setup() {
     markRuntimeArtifactRetired: vi.fn(async () => undefined),
     listGatewayUsageSources: vi.fn(async () => [source]),
     retireTeamGatewayBindings: vi.fn(async () => undefined),
+    retireMemberGatewayBindings: vi.fn(async () => undefined),
   };
   const connector = {
     configureGatewayProvider: vi.fn(),

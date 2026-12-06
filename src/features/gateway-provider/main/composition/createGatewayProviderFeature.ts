@@ -44,6 +44,11 @@ export interface GatewayProviderFeatureFacade {
     assertCurrent?: () => void
   ): Promise<void>;
   retireTeamGatewayBindings(teamName: string, assertCurrent?: () => void): Promise<void>;
+  retireMemberGatewayBindings(
+    teamName: string,
+    receipts: readonly Pick<GatewayMemberBindingDto, 'memberName' | 'gatewayUsageRef' | 'boundAt'>[],
+    assertCurrent: () => void
+  ): Promise<void>;
   resolveMemberConnection(
     teamName: string,
     memberName: string,
@@ -89,6 +94,8 @@ export function createGatewayProviderFeature(deps: {
     recoverGatewayDraftBindings: (owner) => service.recoverDraftBindings(owner),
     retireTeamGatewayBindings: (teamName, assertCurrent) =>
       service.unbindTeam(teamName, assertCurrent),
+    retireMemberGatewayBindings: (teamName, receipts, assertCurrent) =>
+      service.retireMemberBindings(teamName, receipts, assertCurrent),
     resolveMemberConnection: (...args) => service.resolveMemberConnection(...args),
     markRuntimeArtifactActive: (ref) => service.markRuntimeArtifactActive(ref),
     markRuntimeArtifactRetired: (ref) => service.markRuntimeArtifactRetired(ref),

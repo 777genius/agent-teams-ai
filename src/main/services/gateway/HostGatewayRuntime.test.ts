@@ -665,6 +665,86 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     ).toBe(bob.gatewayUsageRef);
   });
 
+  it.each(['ack', 'lost-ack', 'lost-ack-rebound'] as const)(
+    'retires only a confirmed removed member without ending unproven runtime custody (%s)',
+    async (mode) => {
+      const f = await fixture();
+      await f.runtime.operations(f.operation(), async () => f.creation());
+      f.expire();
+      const replacement = {
+        expectedRevision: f.team.human.readRoster().revision,
+        members: [
+          { name: 'ordinary', providerId: 'anthropic' as const, model: f.models.ordinary },
+        ],
+      };
+      const request: HostTeamOperation = {
+        ...f.operation(),
+        handle: f.team.connection.handle,
+        method: 'team.roster.replace',
+        commandId: 'TEST-direct-remove',
+        payload: replacement,
+      };
+      f.readOperation.mockResolvedValueOnce({ ok: true, value: null });
+      const checks = f.validate.mock.calls.length;
+      const dispatch = vi.fn(async () => {
+        const value = f.team.human.replaceRoster({ ...replacement, commandId: request.commandId });
+        return mode === 'ack'
+          ? { ok: true, value }
+          : { ok: false, code: 'hold', outcome: 'unknown' };
+      });
+      await f.runtime.operations(request, dispatch);
+      if (mode !== 'ack') {
+        expect(await f.feature.listGatewayBindings('sandbox')).toHaveLength(2);
+        if (mode === 'lost-ack-rebound') {
+          f.activate();
+          await f.feature.bindManagedGetTokMember(
+            {
+              teamName: 'sandbox',
+              memberName: 'alice',
+              profileId: f.alice.profileId,
+              apiKey: 'TEST-replacement-after-removal',
+            },
+            {
+              ...f.alice.managed!,
+              bindingId: 'TEST-replacement-after-removal',
+              keyId: '3',
+              revision: 2,
+            },
+            undefined,
+            { gatewayUsageRef: f.alice.gatewayUsageRef, boundAt: f.alice.boundAt },
+            undefined,
+            'https://gateway.test'
+          );
+          f.expire();
+        }
+        const value = f.team.human.lookupRoster(request.commandId, replacement);
+        expect(value).not.toBeNull();
+        await f.runtime.operations(
+          { ...request, method: 'team.roster.lookup', payload: { expected: replacement } },
+          async () => ({ ok: true, value })
+        );
+      }
+      expect(dispatch).toHaveBeenCalledOnce();
+      const remaining = await f.feature.listGatewayBindings('sandbox');
+      expect(remaining.map((row) => row.memberName).sort()).toEqual(
+        mode === 'lost-ack-rebound' ? ['alice', 'team-lead'] : ['team-lead']
+      );
+      if (mode === 'lost-ack-rebound')
+        expect(remaining.find((row) => row.memberName === 'alice')?.managed?.bindingId).toBe(
+          'TEST-replacement-after-removal'
+        );
+      expect(await f.metadata.hasUnfinishedRuns(f.alice.gatewayUsageRef)).toBe(true);
+      expect(await f.feature.listGatewayUsageSources()).toContainEqual(
+        expect.objectContaining({
+          gatewayUsageRef: f.alice.gatewayUsageRef,
+          hasActiveBinding: false,
+          hasRuntimeArtifact: true,
+        })
+      );
+      expect(f.validate).toHaveBeenCalledTimes(checks + (mode === 'lost-ack-rebound' ? 1 : 0));
+    }
+  );
+
   it('refuses a stale member route before paid dispatch without borrowing the lead key', async () => {
     const f = await fixture(),
       request = f.operation();

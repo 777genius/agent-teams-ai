@@ -29,7 +29,10 @@ import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
 import { hostGatewayRunId } from './GatewayRunMetadataStore';
 import { configuredHostGatewayMembers as configuredMembers } from './HostGatewayModelSelection';
-import { createHostGatewayTeamOwnership } from './HostGatewayTeamOwnership';
+import {
+  createHostGatewayTeamOwnership,
+  withHostRosterBindingRetirement,
+} from './HostGatewayTeamOwnership';
 
 import type {
   GatewayHostCorrelation,
@@ -81,7 +84,11 @@ const operationKind = (method: string): GatewayHostCorrelation['operation'] =>
 export function createHostGatewayRuntime(deps: {
   feature: Pick<
     GatewayProviderFeatureFacade,
-    'resolveMemberConnection' | 'markRuntimeArtifactActive' | 'retireTeamGatewayBindings'
+    | 'resolveMemberConnection'
+    | 'markRuntimeArtifactActive'
+    | 'retireTeamGatewayBindings'
+    | 'retireMemberGatewayBindings'
+    | 'listGatewayUsageSources'
   >;
   connector: Pick<OpenCodeLocalProviderConnector, 'configureGatewayProvider'>;
   metadata: Metadata;
@@ -785,5 +792,5 @@ export function createHostGatewayRuntime(deps: {
       else preparing.delete(key);
     }
   };
-  return { operations, reconcile };
+  return { operations: withHostRosterBindingRetirement(operations, deps), reconcile };
 }

@@ -574,13 +574,41 @@ export class GatewayProviderService {
     this.onBindingsChanged?.();
   }
 
-  async unbindTeam(teamName: string, assertCurrent?: () => void): Promise<void> {
+  unbindTeam(teamName: string, assertCurrent?: () => void): Promise<void> {
+    return this.retireBindings(teamName, undefined, assertCurrent);
+  }
+
+  /** Called by Main after an original, confirmed roster removal under its configuration fence. */
+  retireMemberBindings(
+    teamName: string,
+    receipts: readonly Pick<GatewayMemberBindingDto, 'memberName' | 'gatewayUsageRef' | 'boundAt'>[],
+    assertCurrent: () => void
+  ): Promise<void> {
+    return this.retireBindings(teamName, receipts, assertCurrent);
+  }
+
+  private async retireBindings(
+    teamName: string,
+    receipts:
+      | readonly Pick<GatewayMemberBindingDto, 'memberName' | 'gatewayUsageRef' | 'boundAt'>[]
+      | undefined,
+    assertCurrent?: () => void
+  ): Promise<void> {
     assertCurrent?.();
     const name = requireName(teamName, 'Team name');
     const nowIso = this.clock.now().toISOString();
     await this.store.mutate((state) => {
-      const removed = state.bindings.filter((binding) => binding.teamName === name);
-      state.bindings = state.bindings.filter((binding) => binding.teamName !== name);
+      const shouldRetire = (binding: GatewayProviderState['bindings'][number]) =>
+        binding.teamName === name &&
+        (receipts === undefined ||
+          receipts.some(
+            (receipt) =>
+              receipt.memberName === binding.memberName &&
+              receipt.gatewayUsageRef === binding.gatewayUsageRef &&
+              receipt.boundAt === binding.boundAt
+          ));
+      const removed = state.bindings.filter(shouldRetire);
+      state.bindings = state.bindings.filter((binding) => !shouldRetire(binding));
       for (const binding of removed) this.retireSource(state, binding.gatewayUsageRef, nowIso);
     }, assertCurrent);
     this.onBindingsChanged?.();

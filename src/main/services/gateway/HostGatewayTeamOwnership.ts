@@ -1,6 +1,16 @@
+import { replaceRosterPayloadSchema } from '@agent-teams/legacy-agent-host/team-host/readiness';
 import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import {
+  buildOpenCodeGatewayModelRoute,
+  toOpenCodeGatewayProviderId,
+} from '@features/gateway-provider/main';
 
-import type { CapturedHostTeamReads } from '@features/agent-backend/main';
+import type {
+  CapturedHostTeamReads,
+  CaptureHostTeamReads,
+  HostTeamOperationIntegration,
+} from '@features/agent-backend/main';
+import type { GatewayProviderFeatureFacade } from '@features/gateway-provider/main';
 
 type HostReads = Pick<
   CapturedHostTeamReads,
@@ -109,5 +119,127 @@ export function createHostGatewayTeamOwnership(
       const member = memberName.trim().toLowerCase();
       return saved.configuration.members.some((row) => row.name.toLowerCase() === member);
     },
+  };
+}
+
+/** Retire only the original funding receipt of a confirmed, removed logical roster member. */
+export function withHostRosterBindingRetirement(
+  run: HostTeamOperationIntegration,
+  deps: {
+    feature: Pick<
+      GatewayProviderFeatureFacade,
+      'listGatewayUsageSources' | 'retireMemberGatewayBindings'
+    >;
+    captureHost: CaptureHostTeamReads;
+    configurationOperation<T>(teamName: string, operation: () => Promise<T>): Promise<T>;
+    onRecoveryFailure?(): void;
+  }
+): HostTeamOperationIntegration {
+  return async (operation, dispatch) => {
+    const lookup = operation.method === 'team.roster.lookup';
+    if ((!lookup && operation.method !== 'team.roster.replace') || !operation.handle)
+      return run(operation, dispatch);
+    const original = structuredClone(operation);
+    const parsed = replaceRosterPayloadSchema.safeParse(
+      lookup &&
+        original.payload &&
+        typeof original.payload === 'object' &&
+        'expected' in original.payload
+        ? original.payload.expected
+        : original.payload
+    );
+    if (!parsed.success) return run(original, dispatch);
+    const selection = hostTeamSelectionKey(operation.handle.handleId);
+    const nextNames = new Set(parsed.data.members.map((member) => member.name.toLowerCase()));
+    const prepare = async () => {
+      const reads = await deps.captureHost();
+      if (!reads || reads.contextId !== original.contextId || reads.unavailableOwners.length)
+        return;
+      const connection = reads.connection(selection);
+      if (connection.ownerResourceRef !== original.ownerResourceRef || connection.projectContext)
+        return;
+      const saved = await reads.observeSavedConfiguration(selection);
+      if (!lookup && saved.configuration.revision !== parsed.data.expectedRevision) return;
+      const candidates = (
+        lookup ? saved.configuration.removedMembers : saved.configuration.members
+      ).filter((member) => member.name !== 'team-lead' && !nextNames.has(member.name.toLowerCase()));
+      if (!candidates.length) return;
+      const owner = await createHostGatewayTeamOwnership(async () => reads).resolveTeamName(
+        selection
+      );
+      const sources = (await deps.feature.listGatewayUsageSources()).filter(
+        (source) =>
+          source.teamName === owner.teamName &&
+          source.hasActiveBinding &&
+          source.managed?.kind === 'gettok' &&
+          candidates.some((member) => member.name === source.memberName)
+      );
+      owner.assertCurrent();
+      return async (result: unknown) => {
+        if (
+          !result ||
+          typeof result !== 'object' ||
+          !('ok' in result) ||
+          result.ok !== true ||
+          !('value' in result) ||
+          !result.value ||
+          typeof result.value !== 'object' ||
+          !('commandId' in result.value) ||
+          result.value.commandId !== original.commandId ||
+          !('revision' in result.value) ||
+          typeof result.value.revision !== 'string'
+        )
+          return;
+        const revision = result.value.revision;
+        await deps.configurationOperation(owner.teamName, async () => {
+          owner.assertCurrent();
+          const confirmed = await reads.observeSavedConfiguration(selection);
+          if (confirmed.configuration.revision !== revision) return;
+          const receipts = sources.flatMap((source) => {
+            const candidate = candidates.find((member) => member.name === source.memberName);
+            const removed = confirmed.configuration.removedMembers.find(
+              (member) => member.memberId === candidate?.memberId && member.name === source.memberName
+            );
+            if (
+              !removed ||
+              confirmed.configuration.members.some(
+                (member) => member.name.toLowerCase() === source.memberName.toLowerCase()
+              )
+            )
+              return [];
+            // A recovered receipt must identify the removed authored route, not a later draft.
+            if (
+              lookup &&
+              (!source.managed ||
+                removed.settings.model !==
+                  buildOpenCodeGatewayModelRoute({
+                    providerId: toOpenCodeGatewayProviderId(source),
+                    defaultModelId: source.managed.modelId,
+                  }) ||
+                !(Date.parse(source.lastBoundAt) < Date.parse(removed.removedAt)))
+            )
+              return [];
+            return [{
+              memberName: source.memberName,
+              gatewayUsageRef: source.gatewayUsageRef,
+              boundAt: source.lastBoundAt,
+            }];
+          });
+          if (receipts.length)
+            await deps.feature.retireMemberGatewayBindings(
+              owner.teamName,
+              receipts,
+              owner.assertCurrent
+            );
+        });
+      };
+    };
+    const retire = await prepare().catch(() => {
+      deps.onRecoveryFailure?.();
+      return undefined;
+    });
+    const result = await run(original, dispatch);
+    await retire?.(result).catch(() => deps.onRecoveryFailure?.());
+    return result;
   };
 }

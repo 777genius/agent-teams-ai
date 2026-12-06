@@ -41,6 +41,7 @@ export function createGatewayLaunchRuntime(deps: {
     | 'markRuntimeArtifactRetired'
     | 'listGatewayUsageSources'
     | 'retireTeamGatewayBindings'
+    | 'retireMemberGatewayBindings'
   >;
   connector: Pick<
     OpenCodeLocalProviderConnector,

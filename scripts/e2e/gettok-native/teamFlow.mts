@@ -592,10 +592,21 @@ export async function removeManagedMemberThroughUi(
   team: string,
   member: string
 ): Promise<void> {
-  const { dialog, target } = await openSavedMemberEditor(desktop, team, member);
-  await target.getByRole('button', { name: `Remove ${member}`, exact: true }).click();
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
+  const page = desktop.page;
+  await page.evaluate(
+    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+  );
+  await page
+    .locator('div[role="button"]')
+    .filter({ has: page.getByText(member, { exact: true }) })
+    .click({ timeout: 60_000 });
+  const detail = page.getByRole('dialog').filter({
+    has: page.getByRole('button', { name: 'Remove', exact: true }),
+  });
+  await detail.getByRole('button', { name: 'Remove', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Remove member', exact: true });
+  await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
+  await confirm.waitFor({ state: 'hidden', timeout: 120_000 });
 }
 
 export async function detachPaidMemberThroughUi(
