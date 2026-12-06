@@ -36,13 +36,6 @@ import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Input } from '@renderer/components/ui/input';
 import { Label } from '@renderer/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@renderer/components/ui/select';
 import { getTeamColorSet, getThemedBadge } from '@renderer/constants/teamColors';
 import { useChipDraftPersistence } from '@renderer/hooks/useChipDraftPersistence';
 import { useCreateTeamDraft } from '@renderer/hooks/useCreateTeamDraft';
@@ -95,7 +88,7 @@ import { getAnthropicRuntimeDefaultLaunchModel } from '@shared/utils/providerDef
 import { resolveTeamLeadColorName } from '@shared/utils/teamMemberColors';
 import { isTeamProviderId } from '@shared/utils/teamProvider';
 import { bindTeamProvisioningContext } from '@shared/utils/teamProvisioningContext';
-import { AlertTriangle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, Loader2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { AdvancedCliSection } from './AdvancedCliSection';
@@ -109,10 +102,10 @@ import { CreateTeamHeaderActions } from './CreateTeamHeaderActions';
 import { buildInitialRosterMemberDrafts } from './createTeamInitialRoster';
 import { buildLaunchOptionalSummary } from './createTeamOptionalSummary';
 import {
-  getOrganizationPlacementUnitKindKey,
   getOrganizationPlacementUnitOptions,
   getOrganizationUnitLabel,
 } from './createTeamOrganizationPlacement';
+import { CreateTeamOrganizationPlacementFields } from './CreateTeamOrganizationPlacementFields';
 import { CreateTeamPageActivityContext } from './createTeamPageActivityContext';
 import { CreateTeamPromptField } from './CreateTeamPromptField';
 import {
@@ -190,6 +183,7 @@ import { resolveConfigOnlyCwd } from './resolveConfigOnlyCwd';
 import { CreateTeamProviderStatusStrip } from './RetryOpenCodeStatus';
 import { SkipPermissionsCheckbox } from './SkipPermissionsCheckbox';
 import { TeamHistoryModeField } from './TeamHistoryModeField';
+import { TeamLaunchConflictNotice } from './TeamLaunchConflictNotice';
 import {
   analyzeTeammateRuntimeCompatibility,
   useTmuxRuntimeReadiness,
@@ -2694,35 +2688,13 @@ export const CreateTeamDialog = ({
         >
           <ScopedCatalogLoaders configuration={openCodeCatalogLoaderConfiguration} />
           {conflictingTeam && !conflictDismissed ? (
-            <div
-              className="rounded-md border p-3 text-xs"
-              style={{
-                backgroundColor: 'var(--warning-bg)',
-                borderColor: 'var(--warning-border)',
-                color: 'var(--warning-text)',
-              }}
-            >
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="font-medium">
-                    {t('create.conflict.title', { team: conflictingTeam.displayName })}
-                  </p>
-                  <p className="opacity-80">{t('create.conflict.description')}</p>
-                  <p className="text-[11px] opacity-70">
-                    {t('create.conflict.workingDirectory')}{' '}
-                    <span className="font-mono">{effectiveCwd}</span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="shrink-0 rounded p-0.5 opacity-60 transition-colors hover:opacity-100"
-                  onClick={() => setConflictDismissed(true)}
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-            </div>
+            <TeamLaunchConflictNotice
+              title={t('create.conflict.title', { team: conflictingTeam.displayName })}
+              description={t('create.conflict.description')}
+              workingDirectoryLabel={t('create.conflict.workingDirectory')}
+              workingDirectory={effectiveCwd}
+              onDismiss={() => setConflictDismissed(true)}
+            />
           ) : null}
           {!canCreate ? (
             <p
@@ -2981,126 +2953,24 @@ export const CreateTeamDialog = ({
                 summary={[...teamDetailsSummary, ...organizationPlacementSummary]}
               >
                 <div className="space-y-4">
-                  <div className="space-y-3 border-b border-[var(--color-border)] pb-4">
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold">
-                        {t('create.organizationPlacement.title')}
-                      </p>
-                      <p className="text-xs text-[var(--color-text-muted)]">
-                        {t('create.organizationPlacement.description')}
-                      </p>
-                    </div>
-                    <div className="flex items-start gap-3">
-                      <Checkbox
-                        id="organization-placement-enabled"
-                        className="mt-1 shrink-0"
-                        checked={organizationPlacementEnabled}
-                        disabled={
-                          organizationStructureLoading ||
-                          (!organizationPlacementEnabled &&
-                            organizationPlacementOrganizations.length === 0)
-                        }
-                        onCheckedChange={(checked) =>
-                          setOrganizationPlacementEnabled(checked === true)
-                        }
-                      />
-                      <div className="min-w-0 space-y-1">
-                        <Label
-                          htmlFor="organization-placement-enabled"
-                          className="cursor-pointer text-sm font-semibold"
-                        >
-                          {t('create.organizationPlacement.addToOrganization')}
-                        </Label>
-                        {organizationPlacementError ? (
-                          <p className="text-[11px]" style={{ color: 'var(--field-error-text)' }}>
-                            {organizationPlacementError}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <div className="space-y-0.5">
-                          <Label className="text-xs">
-                            {t('create.organizationPlacement.organizationLabel')}
-                          </Label>
-                          <p className="text-[11px] text-[var(--color-text-muted)]">
-                            {t('create.organizationPlacement.organizationHelp')}
-                          </p>
-                        </div>
-                        <Select
-                          value={activePlacementOrganization?.id ?? ''}
-                          disabled={
-                            !organizationPlacementEnabled ||
-                            organizationPlacementOrganizations.length === 0
-                          }
-                          onValueChange={(value) => {
-                            setOrganizationPlacementOrganizationId(value);
-                            const organization = organizationPlacementOrganizations.find(
-                              (candidate) => candidate.id === value
-                            );
-                            setOrganizationPlacementParentId(organization?.rootNodeId ?? '');
-                          }}
-                        >
-                          <SelectTrigger className="h-8 text-xs">
-                            <SelectValue
-                              placeholder={t(
-                                'create.organizationPlacement.organizationPlaceholder'
-                              )}
-                            />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {organizationPlacementOrganizations.map((organization) => (
-                              <SelectItem key={organization.id} value={organization.id}>
-                                {organization.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <div className="space-y-0.5">
-                          <Label className="text-xs">
-                            {t('create.organizationPlacement.groupOrRootLabel')}
-                          </Label>
-                          <p className="text-[11px] text-[var(--color-text-muted)]">
-                            {t('create.organizationPlacement.groupOrRootHelp')}
-                          </p>
-                        </div>
-                        <Select
-                          value={activePlacementParent?.id ?? ''}
-                          disabled={
-                            !organizationPlacementEnabled ||
-                            organizationPlacementParentOptions.length === 0
-                          }
-                          onValueChange={setOrganizationPlacementParentId}
-                        >
-                          <SelectTrigger className="h-8 text-xs">
-                            <SelectValue
-                              placeholder={t('create.organizationPlacement.groupOrRootPlaceholder')}
-                            />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {organizationPlacementParentOptions.map((option) => (
-                              <SelectItem key={option.unit.id} value={option.unit.id}>
-                                <span
-                                  className="flex min-w-0 items-center gap-2"
-                                  style={{ paddingLeft: `${Math.min(option.depth, 6) * 12}px` }}
-                                >
-                                  <span className="truncate">
-                                    {getOrganizationUnitLabel(option.unit)}
-                                  </span>
-                                  <span className="shrink-0 text-[10px] uppercase tracking-wide text-[var(--color-text-muted)]">
-                                    {t(getOrganizationPlacementUnitKindKey(option.unit))}
-                                  </span>
-                                </span>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  </div>
+                  <CreateTeamOrganizationPlacementFields
+                    organizationPlacementEnabled={organizationPlacementEnabled}
+                    organizationStructureLoading={organizationStructureLoading}
+                    organizationPlacementError={organizationPlacementError}
+                    organizationPlacementOrganizations={organizationPlacementOrganizations}
+                    organizationPlacementParentOptions={organizationPlacementParentOptions}
+                    selectedOrganizationId={activePlacementOrganization?.id ?? ''}
+                    selectedParentId={activePlacementParent?.id ?? ''}
+                    setOrganizationPlacementEnabled={setOrganizationPlacementEnabled}
+                    onOrganizationChange={(value) => {
+                      setOrganizationPlacementOrganizationId(value);
+                      const organization = organizationPlacementOrganizations.find(
+                        (candidate) => candidate.id === value
+                      );
+                      setOrganizationPlacementParentId(organization?.rootNodeId ?? '');
+                    }}
+                    setOrganizationPlacementParentId={setOrganizationPlacementParentId}
+                  />
                   <div className="space-y-1.5">
                     <Label htmlFor="team-description">{t('create.fields.description')}</Label>
                     <AutoResizeTextarea

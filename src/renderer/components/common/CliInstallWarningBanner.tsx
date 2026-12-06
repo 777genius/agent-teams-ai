@@ -8,11 +8,12 @@
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { isElectronMode } from '@renderer/api';
+import { HostRuntimeSetupNotice } from '@renderer/components/runtime/HostRuntimeSetupNotice';
 import { useStore } from '@renderer/store';
 import { AlertTriangle } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
-export const CliInstallWarningBanner = (): React.JSX.Element | null => {
+const ConfiguredCliInstallWarningBanner = (): React.JSX.Element | null => {
   const { t } = useAppTranslation('common');
   const cliStatus = useStore(useShallow((s) => s.cliStatus));
   const cliStatusLoading = useStore((s) => s.cliStatusLoading);
@@ -32,6 +33,7 @@ export const CliInstallWarningBanner = (): React.JSX.Element | null => {
     cliStatusLoading ||
     !cliStatus ||
     cliStatus.installed ||
+    (!cliStatus.supportsSelfUpdate && !cliStatus.binaryPath) ||
     isDashboardFocused
   ) {
     return null;
@@ -63,5 +65,27 @@ export const CliInstallWarningBanner = (): React.JSX.Element | null => {
         {t('actions.goToDashboard')}
       </button>
     </div>
+  );
+};
+
+/** Startup repair remains visible even when provider status cannot load on the Dashboard. */
+export const CliInstallWarningBanner = (): React.JSX.Element | null => {
+  const runtimeHealthFailed = useStore(
+    (state) =>
+      !state.cliStatusLoading &&
+      state.cliStatus?.installed === false &&
+      !state.cliStatus.supportsSelfUpdate &&
+      !state.cliStatus.binaryPath &&
+      Boolean(state.cliStatus.launchError)
+  );
+  if (!isElectronMode()) return null;
+  return (
+    <>
+      <HostRuntimeSetupNotice
+        refreshKey="application-startup"
+        runtimeHealthFailed={runtimeHealthFailed}
+      />
+      <ConfiguredCliInstallWarningBanner />
+    </>
   );
 };

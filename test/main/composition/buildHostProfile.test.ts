@@ -83,6 +83,44 @@ describe('buildHostProfile', () => {
     expect(descriptor.management.map((row) => row.runtimeId)).toEqual(['claude', 'codex']);
   });
 
+  it.each(['codex', 'opencode'] as const)(
+    'builds a schema-valid %s-only profile and matching descriptor',
+    (provider) => {
+      const { claude: _claude, codex: _codex, opencode: _opencode, ...base } = withOpenCode;
+      const environment = {
+        ...withOpenCode[provider]!.environment,
+        HOME: '/tmp/TEST-provider-home',
+        TMPDIR: '/tmp/TEST-provider-tmp',
+      };
+      const singleProvider: HostProfileFacts =
+        provider === 'codex'
+          ? { ...base, codex: { ...withCodex.codex!, environment } }
+          : { ...base, opencode: { ...withOpenCode.opencode!, environment } };
+      const profile = buildHostProfile(singleProvider);
+      expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();
+      expect(profile.runtime.providerTemplates.map((row) => row.provider)).toEqual([provider]);
+      expect(profile.management.map((row) => row.provider)).toEqual([provider]);
+      const descriptor = buildHostDescriptor(singleProvider, {
+        path: '/tmp/TEST-host/profile.json',
+        sha256: hash('d'),
+      });
+      expect(() => decodeDesktopBackendDescriptor(descriptor)).not.toThrow();
+      expect(descriptor.management.map((row) => row.runtimeId)).toEqual([provider]);
+      expect(descriptor.owners[0]!.profile.env).toMatchObject({
+        HOME: '/tmp/TEST-provider-home',
+        TMPDIR: '/tmp/TEST-provider-tmp',
+      });
+    }
+  );
+
+  it('rejects an empty provider selection before generating a profile or descriptor', () => {
+    const { claude: _claude, ...withoutProviders } = facts;
+    expect(() => buildHostProfile(withoutProviders)).toThrow('No supported Host provider');
+    expect(() => buildHostDescriptor(withoutProviders, {
+      path: '/tmp/TEST-host/profile.json', sha256: hash('d'),
+    })).toThrow('No supported Host provider');
+  });
+
   it('grants the human principal import authority so stopped legacy teams can move to the Host', () => {
     const descriptor = buildHostDescriptor(facts, { path: '/tmp/TEST-host/profile.json', sha256: hash('d') });
     expect(decodeDesktopBackendDescriptor(descriptor).creation?.importAuthority).toEqual({

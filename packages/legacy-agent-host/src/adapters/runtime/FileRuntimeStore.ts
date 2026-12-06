@@ -132,6 +132,13 @@ function validate(record: RuntimeSessionRecord): void {
     invalid();
   validateConversationMarker(record);
   if (record.closeClaimed !== undefined && typeof record.closeClaimed !== 'boolean') invalid();
+  if (record.explicitStop !== undefined && (
+    !record.explicitStop || typeof record.explicitStop !== 'object' ||
+    Object.keys(record.explicitStop).some(key => !['commandId', 'bindingDigest'].includes(key)) ||
+    typeof record.explicitStop.commandId !== 'string' || !record.explicitStop.commandId ||
+    record.explicitStop.commandId.length > 256 || record.explicitStop.commandId.includes('\0') ||
+    record.explicitStop.bindingDigest !== runtimeDigest(record.binding)
+  )) invalid();
   if (
     record.nativeReady &&
     (record.phase !== 'allocated' || record.custody !== 'owned' || !record.sessionRef)

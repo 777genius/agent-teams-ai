@@ -409,10 +409,10 @@ test('pending Create cancellation refuses a changed draft and settles the same o
 });
 
 test('the first Create cutoff survives identical retries with a shorter remaining budget', options, async t => {
-  const f = await fixture(t, 'opencode'), admittedAt = Date.now();
+  const baseline = await fixture(t, 'opencode'), f = await fixture(t, 'opencode'), admittedAt = Date.now();
   let now = admittedAt;
   t.mock.method(Date, 'now', () => now);
-  const entered = Promise.withResolvers<void>();
+  let entered = Promise.withResolvers<void>();
   const originalScrypt = crypto.scrypt;
   let cryptoCalls = 0;
   t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
@@ -420,6 +420,12 @@ test('the first Create cutoff survives identical retries with a shorter remainin
   });
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  await baseline.coordinator.prepare('start', baseline.input, baseline.origin(90000));
+  const singlePreparationCalls = cryptoCalls;
+  assert.ok(singlePreparationCalls > 0, 'the baseline exercises protected material preparation');
+  await baseline.coordinator.prepare('cancel', baseline.input);
+  cryptoCalls = 0;
+  entered = Promise.withResolvers<void>();
   const first = f.coordinator.prepare('start', f.input, f.origin(90000));
   void first.catch(() => {});
   await Promise.race([entered.promise, first.then(() => assert.fail('TEST expected crypto preparation'))]);
@@ -432,7 +438,7 @@ test('the first Create cutoff survives identical retries with a shorter remainin
   assert.equal(f.rows()[0]!.localModelReadinessPreparation?.expiresAt, admittedAt + 90000);
   assert.equal(f.rows()[0]!.readinessScope?.cutoff, admittedAt + 90000);
   assert.equal(f.counts().nativeRuns, 1);
-  assert.equal(cryptoCalls, 4, 'the two requests share one draft/profile preparation and one two-part target proof');
+  assert.equal(cryptoCalls, singlePreparationCalls, 'an identical concurrent retry adds no material derivations');
   assert.equal(f.counts().writes, 1);
   await f.coordinator.prepare('cancel', f.input);
   assert.equal(f.counts().nativeRuns, 1);
@@ -614,11 +620,35 @@ test('exact historical Create proof remains readable and replayable without a fi
 
 test('historical source-associated Create exposes only original read and cleanup when material is unavailable', options, async t => {
   const f = await fixture(t, 'opencode', true);
-  const first = await f.sources!.publish('TEST-legacy-selected-source');
+  const { grant, seed, historicalStore } = f.sources!;
+  const profile = f.profile.management!.find(row => row.profileId === grant.profileId)!;
+  const selectionDigest = runtimeDigest({ grant, seed: profile });
+  let previousRevision = selectionDigest;
+  // Reconstruct actual version-one history. A current owner may read these original receipts,
+  // but it cannot create an OpenCode publication through an unmarked legacy grant.
+  const seedHistoricalSource = (commandId: string) => {
+    const executable = { ...seed, path: join(f.root, commandId) };
+    writeFileSync(executable.path, readFileSync(seed.path), { mode: 0o700 });
+    const input = { grant, commandId, expectedRevision: previousRevision,
+      candidate: { sourceKind: 'app-managed' as const, executable } };
+    const original = { previousRevision, commandId, grant, candidate: input.candidate };
+    const record = { ...original, revision: runtimeDigest(original) };
+    f.store.write({ schemaVersion: 1, kind: 'runtime.source', phase: 'published', commandId,
+      profileId: grant.profileId, configRevision: grant.configRevision, providerId: grant.runtimeId,
+      fingerprint: runtimeDigest(input), selectionDigest, resourceId: grant.targetId,
+      resourceHeld: false, sourceId: grant.targetId, revision: record.revision,
+      expectedRevision: previousRevision, publicationJson: JSON.stringify(input) });
+    historicalStore.publish(record, selectionDigest);
+    previousRevision = record.revision;
+    return executable;
+  };
+  const first = seedHistoricalSource('TEST-legacy-selected-source');
+  assert.equal((await f.sources!.index.current({ grant })).revision, previousRevision);
   const { original, draftDigest } = await seedLegacy(f, true);
-  await f.sources!.publish('TEST-later-selected-source');
+  seedHistoricalSource('TEST-later-selected-source');
+  assert.equal((await f.sources!.index.current({ grant })).revision, previousRevision);
   await f.sources!.index.close();
-  rmSync(first.executable.path);
+  rmSync(first.path);
   writeFileSync(join(f.root, '.host-fingerprint-identity.json'), '{TEST unavailable original header', { mode: 0o600 });
   const before = JSON.stringify(f.rows()), counts = f.counts();
   f.initialize(async () => assert.fail('TEST historical observation cannot initialize sources'));

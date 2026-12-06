@@ -3502,3 +3502,70 @@ test('membership poll rechecks a descriptor retired at the final path observatio
     } finally { await fsp.rm(root, { recursive: true, force: true }); }
   }
 });
+
+test('normal desktop dev prepares the Host without resolving a fork or requiring a manual descriptor', async () => {
+  const source = fs.readFileSync(new URL('../dev-with-runtime.mjs', import.meta.url), 'utf8');
+  const mainSource = source.slice(source.indexOf('async function main()'), source.indexOf('main().catch('));
+  async function launch(env: Record<string, string>, print = false) {
+    const events: string[] = [];
+    const commands: { command: string; args: string[]; env: Record<string, string> }[] = [];
+    const output: string[] = [];
+    const run = runInNewContext(`${mainSource}; main`, {
+      process: { env, execPath: '/TEST-node', stdout: { write: (text: string) => output.push(text) } },
+      path: { join },
+      uiRepoRoot: '/TEST-repo', scriptDir: '/TEST-repo/scripts',
+      shouldPrintRuntimePath: print, electronViteArgs: ['--remoteDebuggingPort', '9222'],
+      augmentRuntimeToolPath: () => events.push('tools'),
+      applyOrganizationDemoMode: () => false,
+      resolveRuntimeCli: async () => {
+        events.push('fork');
+        return { binaryPath: '/TEST-fork', sourceLabel: 'TEST fork', versionText: 'TEST-version' };
+      },
+      readPackageManagerCommand: () => 'pnpm',
+      runOrExit: (command: string, args: string[], options: { env: Record<string, string> }) => {
+        commands.push({ command, args: [...args], env: { ...options.env } });
+        events.push(args.includes('@agent-teams/legacy-agent-host') ? 'build-host' : args[0]!);
+      },
+      stageNode: async () => { events.push('stage-node'); },
+      stageLinuxNodeExec: () => { events.push('stage-linux-launcher'); },
+      normalizeDesktopDevNodeOptions: () => {}, ensureMinimumNodeOldSpaceEnv: () => {},
+      resolveElectronViteArgs: async (args: string[]) => args,
+      ensureTerminalPlatformRuntime: () => events.push('terminal'),
+      formatRuntimeVersionForDisplay: (text: string) => text,
+    }) as () => Promise<void>;
+    await run();
+    return { events, commands, output };
+  }
+
+  // A stale fork override cannot pull the default Host back into the fork downloader.
+  const normal = await launch({ CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: '/TEST-stale-fork' });
+  assert.equal(normal.events.includes('fork'), false);
+  assert.ok(normal.events.indexOf('build-host') < normal.events.indexOf('stage-node'));
+  assert.ok(normal.events.indexOf('stage-node') < normal.events.indexOf('exec'));
+  const dev = normal.commands.at(-1)!;
+  assert.deepEqual(dev.args, ['exec', 'electron-vite', 'dev', '--remoteDebuggingPort', '9222']);
+  assert.equal(dev.env.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH, undefined);
+  assert.equal(dev.env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH, undefined);
+
+  const partial = await launch({ AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH: '/TEST-partial' });
+  assert.equal(partial.events.includes('fork'), false);
+  assert.equal(partial.commands.at(-1)!.env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH, '/TEST-partial');
+  assert.equal(partial.commands.at(-1)!.env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256, undefined);
+
+  const legacy = await launch({ AGENT_TEAMS_BACKEND: 'legacy' });
+  assert.equal(legacy.events.includes('fork'), true);
+  assert.equal(legacy.events.includes('build-host'), false);
+  assert.equal(legacy.commands.at(-1)!.env.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH, '/TEST-fork');
+  const printed = await launch({}, true);
+  assert.deepEqual(printed.events, ['tools', 'fork']);
+  assert.deepEqual(printed.commands, []);
+  assert.equal(printed.output.at(-1), '/TEST-fork\n');
+
+  await assert.rejects(launch({ AGENT_TEAMS_HOST_CANDIDATE: '1' }), /captured backend descriptor/);
+  const candidate = await launch({ AGENT_TEAMS_HOST_CANDIDATE: '1',
+    AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH: '/TEST-original', AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256: 'a'.repeat(64) });
+  assert.equal(candidate.events.includes('fork'), false);
+  assert.equal(candidate.events.includes('build-host'), false);
+  assert.equal(candidate.events.includes('stage-node'), false);
+  assert.equal(candidate.commands.at(-1)!.env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH, '/TEST-original');
+});

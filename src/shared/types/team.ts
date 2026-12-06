@@ -757,6 +757,7 @@ export type MemberLaunchState =
   | 'runtime_pending_bootstrap'
   | 'runtime_pending_permission'
   | 'confirmed_alive'
+  | 'stopped'
   | 'failed_to_start'
   | 'skipped_for_launch';
 export type TeamLaunchAggregateState =

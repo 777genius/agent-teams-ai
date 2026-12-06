@@ -11,10 +11,14 @@ import {
 } from '../../../src/features/agent-backend/main';
 import {
   captureBackendSenderContext,
+  configureDesktopHostBackup,
+  isDesktopAgentBackendSelected,
   registerDesktopAgentBackend,
   removeDesktopAgentBackendHandlers,
   shutdownDesktopAgentBackend,
 } from '../../../src/main/ipc/agentBackend';
+import { createPrepareProvisioningHandler } from '../../../src/main/ipc/teams/createPrepareProvisioningHandler';
+import { withOriginalRuntimeLaunchAdmission } from '../../../src/main/services/runtime/OriginalRuntimeScope';
 import { ServiceContextRegistry } from '../../../src/main/services/infrastructure/ServiceContextRegistry';
 
 import type { ServiceContext } from '../../../src/main/services/infrastructure/ServiceContext';
@@ -131,6 +135,65 @@ describe('Desktop backend shell authority', () => {
     }
   );
 
+  it.each([
+    'node-missing',
+    'host-entry-missing',
+    'providers-unavailable',
+    'selection-failed',
+    'initialization-failed',
+  ] as const)('keeps Host selected and blocks Legacy execution after %s', async (reason) => {
+    const main = renderer();
+    const handlers = new Map<string, Parameters<IpcMain['handle']>[1]>();
+    registerDesktopAgentBackend({
+      ipc: {
+        handle(channel, handler) {
+          handlers.set(channel, handler);
+        },
+        removeHandler(channel) {
+          handlers.delete(channel);
+        },
+      },
+      getMainWindow: () => main.window,
+      getActiveContextId: () => 'local',
+      captureActiveSelection: () => ({ contextId: 'local', isCurrent: () => true }),
+      rendererIndexPath: '/TEST/renderer/index.html',
+      userDataPath: '/TEST/held-backend-no-writes',
+      env: { NODE_ENV: 'development' },
+      ...(reason === 'initialization-failed'
+        ? { hostSelection: { path: '/TEST/missing-host-descriptor', sha256: 'a'.repeat(64) } }
+        : { hostUnavailableReason: reason }),
+    });
+    expect(isDesktopAgentBackendSelected()).toBe(true);
+    expect(await handlers.get(AGENT_BACKEND_CONNECTIONS_CHANNEL)!(main.event)).toEqual({
+      state: 'hold',
+      unavailableReason: reason,
+      bindings: [],
+    });
+    const legacyPrepare = vi.fn();
+    const prepare = createPrepareProvisioningHandler(legacyPrepare);
+    expect(await prepare(main.event)).toMatchObject({ success: true, data: { ready: false } });
+    expect(legacyPrepare).not.toHaveBeenCalled();
+    // The same admission wraps direct legacy team launch and its terminal/process allocation.
+    const legacyLaunch = vi.fn();
+    await expect(
+      withOriginalRuntimeLaunchAdmission('TEST-never-launch', legacyLaunch)
+    ).rejects.toMatchObject({ reason: 'not-eligible' });
+    expect(legacyLaunch).not.toHaveBeenCalled();
+    let backup!: Parameters<
+      Parameters<typeof configureDesktopHostBackup>[0]['configureSelectedHostBackup']
+    >[0];
+    configureDesktopHostBackup({
+      withTeamIdentityFence: async (_name, operation) => operation(),
+      configureSelectedHostBackup: (value) => {
+        backup = value;
+      },
+    });
+    // Unavailable Host backup must not prevent opening Settings or recovering an installation.
+    await expect(backup.startup()).resolves.toBeUndefined();
+    await expect(backup.tick()).resolves.toBeUndefined();
+    expect(backup.sourceWriteAdmission).toBeDefined();
+  });
+
   it('exposes safe unconfigured state, rejects forged operations and seals on shutdown', async () => {
     const main = renderer();
     const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
@@ -154,10 +217,11 @@ describe('Desktop backend shell authority', () => {
       },
       rendererIndexPath: '/TEST/renderer/index.html',
       userDataPath: '/TEST/unconfigured-backend-no-writes',
-      env: { NODE_ENV: 'development' },
+      env: { NODE_ENV: 'development', AGENT_TEAMS_BACKEND: 'legacy' },
     });
     const connections = handlers.get(AGENT_BACKEND_CONNECTIONS_CHANNEL)!;
     expect(await connections(main.event)).toEqual({ state: 'unconfigured', bindings: [] });
+    expect(isDesktopAgentBackendSelected()).toBe(false);
     const pending = connections(main.event);
     contextId = 'ssh:test';
     expect(await pending).toEqual({ state: 'hold', bindings: [] });

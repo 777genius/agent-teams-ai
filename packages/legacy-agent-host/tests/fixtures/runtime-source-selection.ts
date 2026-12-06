@@ -70,6 +70,9 @@ export async function runtimeSourceSelectionFixture(
   await index.initialize();
   return {
     index,
+    grant,
+    // Historical fixture seeding must share the owner's CAS observation, not an external writer.
+    historicalStore: index['store'],
     seed: template.executable,
     async publish(name: string) {
       const selected = executable(name);

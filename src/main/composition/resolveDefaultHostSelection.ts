@@ -4,18 +4,16 @@ import { join } from 'node:path';
 import { prepareHostSelection } from './prepareHostSelection';
 
 import type { HostSelectionInputs } from './prepareHostSelection';
+import type { HostUnavailableReason } from '@features/agent-backend/contracts';
 
 /** Codex protocol revisions the Host profile schema accepts; any other CLI is left out of the Host. */
 const SUPPORTED_CODEX_VERSIONS = new Set(['0.162.0', '0.169.0']);
-/** OpenCode V1 revisions the Host profile schema accepts; other generations stay on the legacy path. */
+/** OpenCode V1 revisions the Host profile schema accepts; other generations are excluded from the Host profile. */
 const SUPPORTED_OPENCODE_VERSIONS = new Set(['1.18.35', '1.19.4']);
 
 export type HostSelectionUnavailableReason =
   | 'disabled'
-  | 'node-missing'
-  | 'host-entry-missing'
-  | 'claude-unavailable'
-  | 'selection-failed';
+  | Exclude<HostUnavailableReason, 'initialization-failed'>;
 
 export type DefaultHostSelection =
   | { selected: { path: string; sha256: string } }
@@ -70,7 +68,7 @@ function stagedNode(resourceRoot: string, platform: NodeJS.Platform, arch: strin
 /**
  * Resolves the Host's inputs from what the app already ships and resolves (staged Node, built Host entry,
  * the user's Claude/Codex CLIs) and writes its private profile and descriptor. Never throws: any missing
- * input leaves the app on the legacy path for this whole session, so a team is never owned by both.
+ * input leaves the selected Host unavailable for this session; it never selects a replacement runtime.
  */
 export async function resolveDefaultHostSelection(
   input: DefaultHostSelectionInput
@@ -84,7 +82,6 @@ export async function resolveDefaultHostSelection(
     : join(input.appRoot, 'packages', 'legacy-agent-host', 'dist', 'cli.js');
   if (!existsSync(hostEntryPath)) return { selected: null, reason: 'host-entry-missing' };
   const claudePath = await input.resolveClaude().catch(() => null);
-  if (!claudePath) return { selected: null, reason: 'claude-unavailable' };
   const codexPath = await input.resolveCodex().catch(() => null);
   const codexVersion = codexPath ? await input.codexVersion(codexPath).catch(() => null) : null;
   const codex =
@@ -99,12 +96,14 @@ export async function resolveDefaultHostSelection(
           opencodeProtocolRevision: openCodeBinary.version as '1.18.35' | '1.19.4',
         }
       : {};
+  if (!claudePath && !('codexPath' in codex) && !('opencodePath' in opencode))
+    return { selected: null, reason: 'providers-unavailable' };
   try {
     const selected = (input.prepare ?? prepareHostSelection)({
       userDataPath: input.userDataPath,
       nodePath,
       hostEntryPath,
-      claudePath,
+      ...(claudePath ? { claudePath } : {}),
       ...codex,
       ...opencode,
     });

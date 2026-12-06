@@ -231,7 +231,11 @@ export function projectLaunchRecord(
     attempt.noAllocation = false;
     if (source.phase === 'closed' && source.custody === 'released') {
       attempt.status = 'failed';
-      attempt.reason = 'stopped';
+      attempt.reason = source.explicitStop?.bindingDigest === runtimeDigest(definition.binding) &&
+        source.closeClaimed === true && attempt.everReady &&
+        runtimeDigest(source.binding) === runtimeDigest(definition.binding) &&
+        source.config?.configRevision === definition.configRevision
+        ? 'explicit-stop' : 'stopped';
       continue;
     }
     if (

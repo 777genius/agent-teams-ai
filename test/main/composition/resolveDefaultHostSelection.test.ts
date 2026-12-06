@@ -80,7 +80,7 @@ describe('resolveDefaultHostSelection', () => {
     );
   });
 
-  it('stays on the legacy path when the packaged app ships Node but not the Host closure', async () => {
+  it('reports unavailable Host when the packaged app ships Node but not the Host closure', async () => {
     const resources = join(root, 'Resources');
     const nodeFolder = join(resources, 'legacy-agent-host', 'node', 'v24.21.0', 'darwin-arm64');
     mkdirSync(nodeFolder, { recursive: true });
@@ -140,7 +140,7 @@ describe('resolveDefaultHostSelection', () => {
   it.each([
     ['node', { node: false }, 'node-missing'],
     ['entry', { entry: false }, 'host-entry-missing'],
-  ] as const)('keeps the legacy path when the %s is missing', async (_name, staged, reason) => {
+  ] as const)('reports unavailable Host when the %s is missing', async (_name, staged, reason) => {
     stage(staged);
     const prepare = vi.fn();
     expect(await resolveDefaultHostSelection(input({ prepare }))).toEqual({
@@ -150,12 +150,8 @@ describe('resolveDefaultHostSelection', () => {
     expect(prepare).not.toHaveBeenCalled();
   });
 
-  it('keeps the legacy path when Claude is unavailable, the opt-out is set, or the files cannot be written', async () => {
+  it('reports explicit opt-out and failed Host preparation', async () => {
     stage();
-    expect(await resolveDefaultHostSelection(input({ resolveClaude: async () => null }))).toEqual({
-      selected: null,
-      reason: 'claude-unavailable',
-    });
     expect(
       await resolveDefaultHostSelection(input({ env: { AGENT_TEAMS_BACKEND: 'legacy' } }))
     ).toEqual({ selected: null, reason: 'disabled' });
@@ -168,6 +164,47 @@ describe('resolveDefaultHostSelection', () => {
         })
       )
     ).toEqual({ selected: null, reason: 'selection-failed' });
+  });
+
+  it.each(['codex', 'opencode'] as const)(
+    'selects the Host when only %s is available without a Claude path',
+    async (provider) => {
+      stage();
+      const selected = { path: '/p', sha256: 'b'.repeat(64) };
+      const prepare = vi.fn((_input: HostSelectionInputs) => selected);
+      const result = await resolveDefaultHostSelection(
+        input({
+          resolveClaude: async () => {
+            throw new Error('Claude missing');
+          },
+          resolveCodex: async () => (provider === 'codex' ? '/bin/codex' : null),
+          resolveOpenCode: async () =>
+            provider === 'opencode' ? { path: '/bin/opencode', version: '1.19.4' } : null,
+          prepare,
+        })
+      );
+      expect(result).toEqual({ selected });
+      expect(prepare.mock.lastCall![0]).not.toHaveProperty('claudePath');
+      expect(prepare.mock.lastCall![0]).toHaveProperty(
+        provider === 'codex' ? 'codexPath' : 'opencodePath',
+        `/bin/${provider}`
+      );
+    }
+  );
+
+  it('reports unavailable Host when no supported provider is available', async () => {
+    stage();
+    const prepare = vi.fn();
+    const result = await resolveDefaultHostSelection(
+      input({
+        resolveClaude: async () => null,
+        codexVersion: async () => '0.99.0',
+        resolveOpenCode: async () => ({ path: '/bin/opencode', version: '2.1.4' }),
+        prepare,
+      })
+    );
+    expect(result).toEqual({ selected: null, reason: 'providers-unavailable' });
+    expect(prepare).not.toHaveBeenCalled();
   });
 
   it('leaves Codex out of the Host when its version is not one the profile supports', async () => {

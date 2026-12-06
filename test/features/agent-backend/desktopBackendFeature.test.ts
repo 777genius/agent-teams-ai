@@ -846,7 +846,9 @@ it('rejects digest mismatch, symlink/noncanonical path and oversized private des
   });
   const desktop = feature({ descriptor: malformed, bindingDirectory: setup.bindingDirectory });
   await desktop.initialize();
-  expect(desktop.listBindings('context-A')).toEqual({ state: 'hold', bindings: [] });
+  expect(desktop.listBindings('context-A')).toEqual({
+    state: 'hold', unavailableReason: 'initialization-failed', bindings: [],
+  });
 });
 
 it('captures the descriptor path and digest before its first asynchronous file observation', async () => {

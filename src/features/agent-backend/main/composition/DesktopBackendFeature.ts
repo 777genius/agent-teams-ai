@@ -18,18 +18,18 @@ import { refreshCapturedRuntimeConfiguration } from '../application/refreshCaptu
 import { CapturedHostClient } from '../infrastructure/CapturedHostClient';
 import { captureCreatedTeamConversation } from '../infrastructure/CapturedLocalModelReadiness';
 import {
-  capturedRuntimeSourceGrant,
   capturedLegacyRuntimeSourceGrant,
+  capturedRuntimeSourceGrant,
 } from '../infrastructure/capturedRuntimeSourceGrant';
 import { CapturedScheduledRuns } from '../infrastructure/CapturedScheduledRuns';
 import { CapturedTeamRegistry } from '../infrastructure/CapturedTeamRegistry';
 import { captureMainWindowsCustody } from '../infrastructure/CapturedWindowsCustody';
 import { FileHandleBindingStore } from '../infrastructure/FileHandleBindingStore';
 import {
+  assertRetainedDesktopBackendDescriptor,
   captureDesktopHostSourceInstallation,
   loadRetainedDesktopBackendDescriptor,
   readRetainedDesktopOwnerOriginal,
-  assertRetainedDesktopBackendDescriptor,
 } from '../infrastructure/loadDesktopBackendDescriptor';
 import {
   type CapturedConnectionUnavailable,
@@ -75,6 +75,7 @@ export class DesktopBackendFeature {
   private initializePromise?: Promise<void>;
   private sealed = false;
   private state: BackendConnectionSnapshot['state'] = 'unconfigured';
+  private unavailableReason: BackendConnectionSnapshot['unavailableReason'];
   private readonly clients = new Map<string, CapturedBackendOwner>();
   private readonly dynamicHandles = new Map<string, DesktopBackendDescriptor['handles'][number]>();
   private readonly retiredHandles = new Set<string>();
@@ -96,6 +97,8 @@ export class DesktopBackendFeature {
       ...options,
       descriptor: options.descriptor ? Object.freeze({ ...options.descriptor }) : null,
     };
+    this.unavailableReason = this.options.unavailableReason;
+    if (this.unavailableReason) this.state = 'hold';
     const promptOptions = captureHostPromptSuggestions({
       definitions: () => this.handleDefinitions(),
       currentClient: (key) => this.clients.get(key)?.client,
@@ -235,7 +238,10 @@ export class DesktopBackendFeature {
       this.descriptor = descriptor;
       this.state = 'ready';
     } catch (error) {
-      if (!this.sealed) this.state = 'hold';
+      if (!this.sealed) {
+        this.state = 'hold';
+        this.unavailableReason = 'initialization-failed';
+      }
       try {
         this.options.onInitializationFailure?.(
           phase,
@@ -616,6 +622,9 @@ export class DesktopBackendFeature {
     const router = this.router;
     return {
       state: this.sealed ? 'shutting-down' : this.state,
+      ...(!this.sealed && this.state === 'hold' && this.unavailableReason
+        ? { unavailableReason: this.unavailableReason }
+        : {}),
       bindings:
         this.state !== 'ready' || this.sealed || !router
           ? []
