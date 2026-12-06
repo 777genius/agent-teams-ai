@@ -5115,6 +5115,97 @@ describe('TeamModelSelector disabled Codex models', () => {
     });
   });
 
+  it.each([
+    ['anthropic', 'Use Claude'],
+    ['codex', 'Use Codex'],
+  ] as const)('requires explicit %s confirmation before GetTok funding detaches', async (provider, label) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const onProviderChange = vi.fn();
+    const unbind = vi.fn(async () => undefined);
+    const refresh = vi.fn(async (): Promise<GatewayMemberBindingDto[]> => []);
+    const receipt: GatewayMemberBindingDto = {
+      teamName: 'alpha',
+      memberName: 'team-lead',
+      profileId: 'gettok',
+      profileDisplayName: 'GetTok',
+      gatewayUsageRef: 'saved-gettok-ref',
+      boundAt: '2026-12-06T00:00:00Z',
+      credentialStatus: 'ready',
+      managedModelRoute: 'gateway-team-lead/model',
+      managed: {
+        kind: 'gettok',
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'binding-1',
+        keyId: '100',
+        revision: 1,
+        runtimeId: 'opencode',
+        modelId: 'model',
+      },
+    };
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true,
+      value: { gatewayProvider: { unbindGatewayMember: unbind } },
+    });
+    await act(async () => {
+      root.render(
+        React.createElement(TeamModelSelector, {
+          providerId: 'opencode',
+          onProviderChange,
+          value: receipt.managedModelRoute ?? '',
+          onValueChange: () => undefined,
+          getTokRecipient: {
+            memberName: receipt.memberName,
+            bindings: {
+              teamName: 'alpha',
+              bindings: [receipt],
+              boundMemberNames: new Set(['team-lead']),
+              pending: false,
+              error: null,
+              refresh,
+            },
+          },
+        })
+      );
+      await Promise.resolve();
+    });
+    const tab = host.querySelector<HTMLButtonElement>(
+      `[data-testid="team-model-selector-provider-nav-${provider}"]`
+    );
+    expect(tab?.disabled).toBe(false);
+    await act(async () => {
+      tab?.click();
+      await Promise.resolve();
+    });
+    expect(unbind).not.toHaveBeenCalled();
+    expect(onProviderChange).not.toHaveBeenCalled();
+    const activate = host.querySelector<HTMLButtonElement>(
+      '[data-testid="gettok-ordinary-provider-activation"] button'
+    );
+    expect(activate?.textContent).toBe(label);
+    await act(async () => {
+      activate?.click();
+      await Promise.resolve();
+    });
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: receipt.teamName,
+      memberName: receipt.memberName,
+      expectedBinding: {
+        gatewayUsageRef: receipt.gatewayUsageRef,
+        boundAt: receipt.boundAt,
+      },
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(onProviderChange).toHaveBeenCalledExactlyOnceWith(provider);
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+
   it.each([false, true])(
     'activates inspected OpenCode through source transition after readiness recovers (managed: %s)',
     async (managed) => {
