@@ -59,7 +59,7 @@ export function useGetTokModelPicker(input: {
   // the pending UI choice, never a second funding or billing receipt.
   const pendingOrdinary = useRef<{
     context: string;
-    memberName: string;
+    receipt: GatewayMemberBindingDto;
     apply: () => void;
   } | null>(null);
   const pendingManaged = useRef<{
@@ -136,7 +136,6 @@ export function useGetTokModelPicker(input: {
   const navigate = async (next: string, selectOrdinary: () => void, commitOrdinary = true) => {
     if (operation.current) return;
     if (next === 'gettok') {
-      pendingOrdinary.current = null;
       setInspected(true);
       return;
     }
@@ -155,7 +154,8 @@ export function useGetTokModelPicker(input: {
       return;
     }
     if (!managed || !commitOrdinary) {
-      pendingOrdinary.current = null;
+      // Inspection is not a new choice and must not cancel a committed detach.
+      if (commitOrdinary) pendingOrdinary.current = null;
       setInspected(false);
       selectOrdinary();
       return;
@@ -172,7 +172,7 @@ export function useGetTokModelPicker(input: {
         // the exact intended model choice for a subsequent authoritative refresh.
         pendingOrdinary.current = {
           context,
-          memberName: binding.memberName,
+          receipt: binding,
           apply: selectOrdinary,
         };
         const fresh = await target.bindings.refresh();
@@ -314,12 +314,13 @@ export function useGetTokModelPicker(input: {
           target &&
           fresh
         ) {
-          if (fresh.some((item) => item.memberName === pending.memberName)) {
+          if (fresh.some((item) => item.memberName === pending.receipt.memberName)) {
             pendingOrdinary.current = null;
             throw new Error('The participant funding changed during recovery.');
           }
           if (!inputRef.current.selectionDisabledReason) {
             pendingOrdinary.current = null;
+            target.bindings.markDetached?.(pending.receipt);
             setInspected(false);
             pending.apply();
           }

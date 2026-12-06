@@ -217,6 +217,28 @@ describe('GetTok source selection within the existing picker', () => {
     expect(unbindGatewayMember).toHaveBeenCalledTimes(1);
     expect(selected).toHaveBeenCalledOnce();
   });
+  it.each(['gettok', 'codex'] as const)(
+    'preserves a committed detach across read-only %s inspection and reconciles its draft receipt',
+    async (provider) => {
+      const selected = vi.fn();
+      const markDetached = vi.fn(target.bindings.markDetached!);
+      target.bindings.markDetached = markDetached;
+      vi.mocked(target.bindings.refresh)
+        .mockRejectedValueOnce(new Error('synthetic post-detach read failure'))
+        .mockResolvedValueOnce([]);
+      await render();
+      await act(() => latest.navigate('opencode', selected));
+      expect(selected).not.toHaveBeenCalled();
+      expect(markDetached).not.toHaveBeenCalled();
+      await act(() => latest.navigate(provider, vi.fn(), false));
+      expect(unbindGatewayMember).toHaveBeenCalledOnce();
+      expect(selected).not.toHaveBeenCalled();
+      await act(() => latest.refresh());
+      expect(unbindGatewayMember).toHaveBeenCalledOnce();
+      expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+      expect(selected).toHaveBeenCalledOnce();
+    }
+  );
   it('does not replay an old recovered choice after a newer ordinary model wins', async () => {
     const oldModel = vi.fn();
     vi.mocked(target.bindings.refresh)
