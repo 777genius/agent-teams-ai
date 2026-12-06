@@ -5,15 +5,18 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ensureOpenCodeBridgeRuntimeBinaryEnv } from '../../../../src/main/services/runtime/openCodeBridgeRuntimeEnv';
+import { setAppDataBasePath } from '../../../../src/main/utils/pathDecoder';
 
 describe('ensureOpenCodeBridgeRuntimeBinaryEnv', () => {
   let tempDir: string | null = null;
 
   beforeEach(async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), 'opencode-bridge-runtime-env-'));
+    setAppDataBasePath(tempDir);
   });
 
   afterEach(async () => {
+    setAppDataBasePath(null);
     if (tempDir) {
       await rm(tempDir, { recursive: true, force: true });
       tempDir = null;
@@ -27,6 +30,94 @@ describe('ensureOpenCodeBridgeRuntimeBinaryEnv', () => {
     return binaryPath;
   }
 
+  // Fresh bridge children must avoid the cold-install audit stall before either
+  // binary-selection path returns. The parent process keeps its own npm policy.
+  it.each([false, true])(
+    'defaults both child audits off (refresh=%s)',
+    async (refreshAutoResolvedBinary) => {
+      const binaryPath = await writeExecutable('native-opencode');
+      const targetEnv: NodeJS.ProcessEnv = { OPENCODE_BIN_PATH: binaryPath };
+      const bridgeEnv: NodeJS.ProcessEnv = {};
+      const inheritedAudit = Object.entries(process.env).filter(
+        ([key]) => key.toUpperCase() === 'NPM_CONFIG_AUDIT'
+      );
+
+      await ensureOpenCodeBridgeRuntimeBinaryEnv({
+        targetEnv,
+        bridgeEnv,
+        refreshAutoResolvedBinary,
+        resolveVerifiedOpenCodeRuntimeBinaryPath: () => Promise.resolve(binaryPath),
+      });
+
+      expect(targetEnv.npm_config_audit).toBe('false');
+      expect(bridgeEnv.npm_config_audit).toBe('false');
+      expect(
+        Object.entries(process.env).filter(([key]) => key.toUpperCase() === 'NPM_CONFIG_AUDIT')
+      ).toEqual(inheritedAudit);
+    }
+  );
+
+  // Each child retains its own explicit audit choice, including Windows casing.
+  // An override in one child must not prevent the other child's default.
+  it.each([
+    [{ NPM_CONFIG_AUDIT: 'true' }, {}, { NPM_CONFIG_AUDIT: 'true' }, { npm_config_audit: 'false' }],
+    [{}, { NPM_CONFIG_AUDIT: 'true' }, { npm_config_audit: 'false' }, { NPM_CONFIG_AUDIT: 'true' }],
+    [
+      { npm_config_audit: 'false' },
+      {},
+      { npm_config_audit: 'false' },
+      { npm_config_audit: 'false' },
+    ],
+    [
+      {},
+      { npm_config_audit: 'false' },
+      { npm_config_audit: 'false' },
+      { npm_config_audit: 'false' },
+    ],
+    [
+      { NpM_Config_AuDiT: 'true' },
+      { NPM_CONFIG_AUDIT: 'false' },
+      { NpM_Config_AuDiT: 'true' },
+      { NPM_CONFIG_AUDIT: 'false' },
+    ],
+    [
+      { npm_config_audit: 'false' },
+      { NpM_Config_AuDiT: 'true' },
+      { npm_config_audit: 'false' },
+      { NpM_Config_AuDiT: 'true' },
+    ],
+  ])(
+    'preserves independent explicit audit choices %#',
+    async (targetAudit, bridgeAudit, expectedTarget, expectedBridge) => {
+      const binaryPath = await writeExecutable('native-opencode');
+      const targetEnv: NodeJS.ProcessEnv = { OPENCODE_BIN_PATH: binaryPath, ...targetAudit };
+      const bridgeEnv: NodeJS.ProcessEnv = { ...bridgeAudit };
+      const inheritedAudit = Object.entries(process.env).filter(
+        ([key]) => key.toUpperCase() === 'NPM_CONFIG_AUDIT'
+      );
+
+      await ensureOpenCodeBridgeRuntimeBinaryEnv({
+        targetEnv,
+        bridgeEnv,
+        resolveVerifiedOpenCodeRuntimeBinaryPath: () => Promise.resolve(binaryPath),
+      });
+
+      expect(
+        Object.fromEntries(
+          Object.entries(targetEnv).filter(([key]) => key.toUpperCase() === 'NPM_CONFIG_AUDIT')
+        )
+      ).toEqual(expectedTarget);
+      expect(
+        Object.fromEntries(
+          Object.entries(bridgeEnv).filter(([key]) => key.toUpperCase() === 'NPM_CONFIG_AUDIT')
+        )
+      ).toEqual(expectedBridge);
+      expect(
+        Object.entries(process.env).filter(([key]) => key.toUpperCase() === 'NPM_CONFIG_AUDIT')
+      ).toEqual(inheritedAudit);
+    }
+  );
+
   it('does not rewrap a verified standalone V2 while refreshing owned bridge environments', async () => {
     const native = await writeExecutable('standalone.exe');
     await writeExecutable('runtime/opencode-console/opencode.exe');
@@ -36,16 +127,15 @@ describe('ensureOpenCodeBridgeRuntimeBinaryEnv', () => {
     Object.defineProperty(process, 'resourcesPath', { value: tempDir, configurable: true });
     const targetEnv: NodeJS.ProcessEnv = { OPENCODE_CONSOLE_WRAPPER_TARGET: '/TEST/stale' };
     const bridgeEnv: NodeJS.ProcessEnv = {};
-    const verify = vi.fn(
-      async (candidate: string, generation?: 'v1' | 'v2') =>
-        candidate === native && generation === 'v2'
+    const verify = vi.fn((candidate: string, generation?: 'v1' | 'v2') =>
+      Promise.resolve(candidate === native && generation === 'v2')
     );
     try {
       await ensureOpenCodeBridgeRuntimeBinaryEnv({
         targetEnv,
         bridgeEnv,
         refreshAutoResolvedBinary: true,
-        resolveVerifiedOpenCodeRuntimeBinaryPath: async () => native,
+        resolveVerifiedOpenCodeRuntimeBinaryPath: () => Promise.resolve(native),
         isSupportedOpenCodeRuntimeBinaryPath: verify,
       });
       expect(targetEnv.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH).toBe(native);
@@ -201,7 +291,7 @@ describe('ensureOpenCodeBridgeRuntimeBinaryEnv', () => {
     await ensureOpenCodeBridgeRuntimeBinaryEnv({
       targetEnv: bridgeEnv,
       resolveVerifiedOpenCodeRuntimeBinaryPath: resolver,
-      isSupportedOpenCodeRuntimeBinaryPath: async () => false,
+      isSupportedOpenCodeRuntimeBinaryPath: () => Promise.resolve(false),
       refreshAutoResolvedBinary: !explicitOverrideActive,
       onOverrideRejected,
     });
