@@ -1,0 +1,14 @@
+Vue Bits Galaxy
+Copyright (c) 2025 David Haz
+License: MIT + Commons Clause License Condition v1.0
+Full notice: LICENSE.vue-bits-galaxy.txt
+Source: https://github.com/DavidHDev/vue-bits
+Pinned commit: 2c2abc6e78f3e98df22e62e99e04d1be8cbdcb16
+Galaxy.vue blob: 55492a84b08dafbbcc22ac7393b684f035f7acb5
+
+Adaptation for Agent Teams AI: original Galaxy star/layer shader with a
+fixed two-layer palette variant, no pointer repulsion, warp or intro; native
+WebGL2 lifecycle, bounded pixel count, 24 FPS scheduler, and theme-aware ink.
+The component is loaded only on desktop with motion enabled while its
+below-hero viewport is visible. Phones and reduced-motion users receive
+static CSS stars. No new runtime dependencies.

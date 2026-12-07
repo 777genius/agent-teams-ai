@@ -47,15 +47,15 @@ describe('OpenCodeLocalProviderSupport', () => {
       'ollama'
     );
     expect(resolveConfiguredProviderPreset('ollama', 'https://example.com/v1')?.id).toBe('custom');
-    expect(resolveConfiguredProviderPreset('opendesign-go', 'https://amr-link.open-design.ai/v1/')?.id).toBe(
-      'opendesign-go'
-    );
-    expect(resolveConfiguredProviderPreset('opendesign-go', 'https://amr-link.open-design.ai:8443/v1')?.id).toBe(
-      'custom'
-    );
-    expect(resolveConfiguredProviderPreset('opendesign-go', 'https://amr-link.open-design.ai/custom')?.id).toBe(
-      'custom'
-    );
+    expect(
+      resolveConfiguredProviderPreset('opendesign-go', 'https://amr-link.open-design.ai/v1/')?.id
+    ).toBe('opendesign-go');
+    expect(
+      resolveConfiguredProviderPreset('opendesign-go', 'https://amr-link.open-design.ai:8443/v1')?.id
+    ).toBe('custom');
+    expect(
+      resolveConfiguredProviderPreset('opendesign-go', 'https://amr-link.open-design.ai/custom')?.id
+    ).toBe('custom');
     expect(resolveConfiguredProviderPreset('opendesign-go', 'https://proxy.example/v1')?.id).toBe(
       'custom'
     );

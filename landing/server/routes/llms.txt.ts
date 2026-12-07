@@ -28,7 +28,7 @@ export default defineEventHandler((event) => {
 
   return `# Agent Teams
 
-> Agent Teams is a free, open-source local desktop app for orchestrating AI agent teams across Claude Code, Codex, and OpenCode runtimes, with provider-backed access to Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, and Kiro. It provides a live kanban board, agent-to-agent messaging, task logs, code review, downloads for macOS, Windows, and Linux, and local-first control.
+> Agent Teams is a free, open-source desktop app for leading teams of AI agents. Set a goal, organize agents into teams, and give each teammate a role. Tell leads which teams should coordinate and when to contact you. Teams can exchange requests and results directly. Ask your lead to bring you the outcome, blockers it cannot resolve, and decisions that need your input.
 
 ## Primary URLs
 
@@ -40,6 +40,9 @@ export default defineEventHandler((event) => {
 - Quickstart: ${docsSiteUrl}guide/quickstart
 - Connect an external local AI agent: ${docsSiteUrl}guide/connect-external-agent
 - Built-in and third-party MCP integration: ${docsSiteUrl}guide/mcp-integration
+- Team roles and instructions: ${docsSiteUrl}guide/create-team
+- Team brief examples: ${docsSiteUrl}guide/team-brief-examples
+- Cross-team communication: ${docsSiteUrl}guide/agent-workflow#cross-team-communication
 - Privacy and local data: ${docsSiteUrl}reference/privacy-local-data
 - Authentication and accounts: ${toSiteUrl("/auth.md")}
 - GitHub repository: ${githubUrl}
@@ -57,6 +60,7 @@ ${localizedPages}
 - External agents can connect to the MCP endpoint of a running local desktop app after native client registration and live identity verification. Cloud-only clients need a local executor.
 - Provider/runtime access is supplied by the user through supported local runtimes or provider accounts.
 - The product is local-first: coordination state and project workflows are designed to run on the user's machine.
-- Key workflows: create an agent team, assign or let agents create tasks, watch progress on a kanban board, inspect task logs, and review code changes.
+- Leads can delegate work, and reviewers can check results. The board, task logs, and optional diff viewer are available when you want a closer look.
+- The app runs on macOS, Windows, and Linux and supports Claude Code, Codex, and OpenCode runtimes.
 `;
 });
