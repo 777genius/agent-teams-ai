@@ -144,7 +144,7 @@ export function useGatewayMemberBindings(
       if (!isCurrent()) return;
       const cleanupRevision = session.getCleanupState(name).revision;
       const bindings = await listGatewayBindings(name);
-      if (isCurrent()) {
+      if (isCurrent() && session.getCleanupState(name).revision === cleanupRevision) {
         if (draftMode) session.observe(name, bindings);
         setState({
           teamName: name,
