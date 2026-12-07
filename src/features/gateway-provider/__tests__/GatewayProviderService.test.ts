@@ -1,7 +1,7 @@
 import { mkdtemp } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { GatewayCredentialStore } from '../main/adapters/output/GatewayCredentialStore';
 import { GatewayProviderService } from '../main/application/GatewayProviderService';
@@ -370,6 +370,55 @@ describe('GatewayProviderService', () => {
     expect(managedKeys.records.size).toBe(0);
     expect((await store.read()).bindings).toEqual([]);
     expect((await store.read()).sources).toEqual([]);
+  });
+
+  it('retains a managed credential when the store rejects after publishing its binding', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-publication-'));
+    const store = new JsonGatewayProviderStore(join(dir, 'store.json'));
+    const managedKeys = new FakeApiKeys();
+    const service = new GatewayProviderService({
+      store,
+      credentials: new GatewayCredentialStore(new FakeApiKeys(), managedKeys),
+      validateManagedBinding: async () => undefined,
+    });
+    const profile = await service.saveProfile({
+      displayName: 'GetTok',
+      baseUrl: 'https://gettok.example/v1',
+    });
+    const mutate = store.mutate.bind(store);
+    vi.spyOn(store, 'mutate').mockImplementationOnce(async (mutator, guard) => {
+      await mutate(mutator, guard);
+      throw new Error('TEST stale after publication');
+    });
+    await expect(
+      service.bindMember(
+        {
+          teamName: 'team',
+          memberName: 'alice',
+          profileId: profile.id,
+          apiKey: 'TEST-managed-secret',
+        },
+        undefined,
+        {
+          kind: 'gettok',
+          accountId: '1',
+          grantId: 'grant-1',
+          bindingId: 'binding-1',
+          keyId: '100',
+          revision: 1,
+          runtimeId: 'opencode',
+          modelId: 'fixture-model',
+        },
+        null,
+        undefined,
+        profile.baseUrl
+      )
+    ).rejects.toThrow('TEST stale after publication');
+    expect(managedKeys.records.size).toBe(1);
+    expect((await store.read()).sources).toHaveLength(1);
+    expect(await service.listBindings('team')).toEqual([
+      expect.objectContaining({ credentialStatus: 'ready', managedSaved: true }),
+    ]);
   });
 
   it('serializes concurrent binds without creating duplicate sources', async () => {
