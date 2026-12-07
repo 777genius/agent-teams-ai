@@ -420,9 +420,9 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
   });
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => {
-      void stopOwnedCommand(child).finally(() =>
-        reject(new Error('Owned command tree did not become ready'))
-      );
+      void stopOwnedCommand(child)
+        .catch(() => undefined)
+        .finally(() => reject(new Error('Owned command tree did not become ready')));
     }, 15_000);
     child.once('error', (error) => {
       clearTimeout(timeout);

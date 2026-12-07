@@ -42,14 +42,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code --heads origin "refs/heads/$COHORT_BRANCH" >/dev/null 2>&1 && git fetch origin "$COHORT_BRANCH"; then
-            git rebase "origin/$COHORT_BRANCH"
+          if git fetch origin "refs/heads/$COHORT_BRANCH"; then
+            expected_tip="$(git rev-parse FETCH_HEAD)"
+            if ! [[ "$expected_tip" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::The fetched cohort branch tip is not a full commit SHA."
+              exit 1
+            fi
+            git rebase "$expected_tip"
             echo "COHORT_BRANCH_AVAILABLE=true" >> "$GITHUB_ENV"
+            echo "COHORT_BRANCH_EXPECTED_TIP=$expected_tip" >> "$GITHUB_ENV"
           else
-            # A PR branch can be deleted between ls-remote/fetch, or immediately
-            # after squash merge while this push-triggered workflow is queued.
-            # Continue against default only when every cohort input already
-            # matches the event commit; never recreate the deleted branch.
+            # Distinguish a genuinely deleted branch from a transport/auth failure.
+            set +e
+            git ls-remote --exit-code --heads origin "refs/heads/$COHORT_BRANCH" >/dev/null 2>&1
+            branch_lookup_status=$?
+            set -e
+            if [[ "$branch_lookup_status" -ne 2 ]]; then
+              echo "::error::The cohort branch fetch failed and its absence could not be confirmed; refusing to refresh."
+              exit 1
+            fi
+            # A PR branch can disappear while the workflow is queued or between fetch and publish.
+            # Continue against default only when every cohort input already matches the event commit.
             git fetch origin "$DEFAULT_BRANCH"
             if ! git diff --quiet "$GITHUB_SHA" "origin/$DEFAULT_BRANCH" -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
               echo "::error::The cohort branch is unavailable and the default branch does not contain the same vendored inputs; create a follow-up PR."
@@ -176,4 +189,34 @@ jobs:
           git add package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor
           git commit -m "chore: refresh qualified PR Monitor consumer cohort"
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" push "https://github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$COHORT_BRANCH"
+          expected_tip="${COHORT_BRANCH_EXPECTED_TIP:-}"
+          if ! [[ "$expected_tip" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The cohort branch has no verified fetch tip; refusing to push."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$expected_tip" HEAD; then
+            echo "::error::The refreshed cohort is not a fast-forward from the fetched branch tip; refusing to push."
+            exit 1
+          fi
+          push_url="https://github.com/${GITHUB_REPOSITORY}.git"
+          if git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" push \
+            --force-with-lease="refs/heads/$COHORT_BRANCH:$expected_tip" \
+            "$push_url" "HEAD:refs/heads/$COHORT_BRANCH"; then
+            exit 0
+          fi
+          # The lease prevents a deleted or moved branch from being recreated/overwritten.
+          # If it disappeared during publish, accept only an already-matching default cohort.
+          set +e
+          git ls-remote --exit-code --heads origin "refs/heads/$COHORT_BRANCH" >/dev/null 2>&1
+          branch_lookup_status=$?
+          set -e
+          if [[ "$branch_lookup_status" -ne 2 ]]; then
+            echo "::error::The cohort branch changed or the push failed after the verified fetch; refusing to overwrite."
+            exit 1
+          fi
+          git fetch origin "$DEFAULT_BRANCH"
+          if ! git diff --quiet "$GITHUB_SHA" "origin/$DEFAULT_BRANCH" -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
+            echo "::error::The cohort branch disappeared during publish and the default branch does not contain the same vendored inputs; create a follow-up PR."
+            exit 1
+          fi
+          echo "The cohort branch disappeared during publish; the default branch already contains the same inputs. No branch was recreated."
