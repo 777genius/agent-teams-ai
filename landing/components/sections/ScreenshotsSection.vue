@@ -34,6 +34,7 @@ const screenshots = computed(() =>
 );
 const prevLabel = computed(() => t('common.previous'));
 const nextLabel = computed(() => t('common.next'));
+const closeLabel = computed(() => locale.value === 'ru' ? 'Закрыть' : 'Close');
 
 const swiperRef = ref<SwiperContainerElement | null>(null);
 const sectionRef = ref<HTMLElement | null>(null);
@@ -49,6 +50,17 @@ const lightboxLoadingLabel = computed(() =>
 const fullImageLoads = new Map<string, Promise<void>>();
 let lightboxLoadToken = 0;
 let carouselVisibilityObserver: IntersectionObserver | null = null;
+let carouselPhoneQuery: MediaQueryList | null = null;
+let carouselMotionQuery: MediaQueryList | null = null;
+let carouselVisible = false;
+
+function syncCarouselAutoplay() {
+  const autoplay = swiperRef.value?.swiper?.autoplay;
+  if (carouselVisible && !document.hidden && !carouselPhoneQuery?.matches && !carouselMotionQuery?.matches && !lightboxOpen.value) autoplay?.start();
+  else autoplay?.stop();
+}
+
+watch(lightboxOpen, syncCarouselAutoplay);
 
 function preloadPreview(src: string) {
   const image = new Image();
@@ -167,6 +179,11 @@ function onKeydown(e: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
+  carouselPhoneQuery = window.matchMedia('(max-width: 767px)');
+  carouselMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  carouselPhoneQuery.addEventListener('change', syncCarouselAutoplay);
+  carouselMotionQuery.addEventListener('change', syncCarouselAutoplay);
+  document.addEventListener('visibilitychange', syncCarouselAutoplay);
 
   if (swiperRef.value) {
     Object.assign(swiperRef.value, {
@@ -202,6 +219,14 @@ onMounted(() => {
           width: 28px;
           border-radius: 5px;
         }
+        @media (max-width: 767px) {
+          .swiper-pagination { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+          .swiper-pagination-bullet {
+            box-sizing: border-box; width: 24px; height: 24px; margin: 0 !important;
+            border: 7px solid transparent; background-clip: content-box;
+          }
+          .swiper-pagination-bullet-active { width: 36px; }
+        }
         :host-context(.v-theme--light) .swiper-pagination-bullet {
           background: rgba(0, 139, 178, 0.35);
         }
@@ -231,8 +256,8 @@ onMounted(() => {
 
     if (sectionRef.value) {
       carouselVisibilityObserver = new IntersectionObserver(([entry]) => {
-        if (entry?.isIntersecting) swiperRef.value?.swiper?.autoplay?.start();
-        else swiperRef.value?.swiper?.autoplay?.stop();
+        carouselVisible = Boolean(entry?.isIntersecting);
+        syncCarouselAutoplay();
       }, { threshold: 0.15 });
       carouselVisibilityObserver.observe(sectionRef.value);
     }
@@ -241,6 +266,9 @@ onMounted(() => {
 
 onUnmounted(() => {
   carouselVisibilityObserver?.disconnect();
+  carouselPhoneQuery?.removeEventListener('change', syncCarouselAutoplay);
+  carouselMotionQuery?.removeEventListener('change', syncCarouselAutoplay);
+  document.removeEventListener('visibilitychange', syncCarouselAutoplay);
   lightboxLoadToken += 1;
   window.removeEventListener('keydown', onKeydown);
   if (lightboxOpen.value) {
@@ -322,12 +350,13 @@ function slideNext() {
     <Teleport to="body">
       <Transition name="lightbox-fade">
         <div v-if="lightboxOpen" class="screenshots-lightbox" @click.self="closeLightbox">
-          <button class="screenshots-lightbox__close" @click="closeLightbox">
+          <button class="screenshots-lightbox__close" :aria-label="closeLabel" @click="closeLightbox">
             <v-icon :icon="mdiClose" size="28" />
           </button>
 
           <button
             class="screenshots-lightbox__nav screenshots-lightbox__nav--prev"
+            :aria-label="prevLabel"
             @click="lightboxPrev"
           >
             <v-icon :icon="mdiChevronLeft" size="36" />
@@ -358,6 +387,7 @@ function slideNext() {
 
           <button
             class="screenshots-lightbox__nav screenshots-lightbox__nav--next"
+            :aria-label="nextLabel"
             @click="lightboxNext"
           >
             <v-icon :icon="mdiChevronRight" size="36" />
@@ -714,7 +744,9 @@ function slideNext() {
   }
 
   .screenshots-lightbox__nav {
-    display: none;
+    top: auto;
+    bottom: 16px;
+    transform: none;
   }
 
   .screenshots-lightbox__content {
@@ -722,7 +754,7 @@ function slideNext() {
   }
 
   .screenshots-lightbox {
-    padding: 60px 8px 20px;
+    padding: 60px 8px 84px;
   }
 }
 </style>

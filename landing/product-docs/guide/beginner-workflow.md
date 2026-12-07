@@ -1,18 +1,18 @@
 ---
 title: "Beginner Workflow - Agent Teams Docs"
-description: "A structured first-run path for new users. Learn the project, team, task board, task detail, and review surfaces before launching larger teams."
+description: "A first-run path from a clear brief to delegated tasks, lead reports, project decisions, and accepting results."
 ---
 
 # Beginner Workflow
 
-Use this path when you are new to Agent Teams and want a clear sequence from "open the app" to "approve useful work".
+Use this path to brief a small team, delegate work, and assess the lead’s report. Agree which project decisions the lead should bring to you before the team starts.
 
 The first run should prove four things:
 
 1. The app can open your project.
 2. A small team can launch with the selected runtime.
 3. Tasks move through the board in a visible way.
-4. You can review and approve changes before they are treated as done.
+4. The lead reports results, blockers, and decisions. You assess and accept the task result.
 
 ## The basic model
 
@@ -56,9 +56,13 @@ For the first run, keep the team small:
 
 Avoid launching many teammates at once. More agents increase logs, concurrent edits, provider usage, and review load.
 
+Before launching, open **Optional launch settings** when creating the team, or the permissions option in the launch dialog. **Auto-approve all tools** is enabled by default. Saved settings may differ. Turn it off for manual tool requests where the selected runtime supports them, and check its permission rules and the team’s auto-allow and timeout settings. Asking the lead to consult you does not change tool permissions.
+
+Accepting a completed task is a separate decision about its result. It does not grant permission to run tools.
+
 ## First goal template
 
-Use a goal that has clear scope, boundaries, and verification:
+Use a goal that has clear scope, boundaries, and verification. Ask the lead to delegate by role, coordinate the team, and report results, blockers, and decisions. Name the project decisions you want to make yourself:
 
 ```text
 Improve the documentation quickstart. Keep edits inside landing/product-docs, add practical examples, preserve existing VitePress syntax, and run `pnpm --dir landing docs:build` before marking tasks done.
@@ -101,7 +105,7 @@ Before you call the first run successful, verify:
 
 - The team launched without runtime errors.
 - At least one task moved through Review.
-- You inspected the task diff.
+- You assessed the lead’s report and accepted the result against your criteria.
 - The result comment includes a verification result.
 - You understand which files changed and why.
 

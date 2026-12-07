@@ -35,7 +35,7 @@
     "supportedProviders": "Nhà cung cấp AI được hỗ trợ",
     "providers": "Nhà cung cấp",
     "models": "Mô hình",
-    "slogan": "Làm được nhiều việc bằng cách làm rất ít",
+    "slogan": "Bạn đặt mục tiêu, đội AI phối hợp",
     "platformDefault": "Cho nền tảng của bạn",
     "guidesSetup": "Hướng dẫn và thiết lập",
     "videoFrameLabel": "Xem demo Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "Xem nó hoạt động",
-    "sectionSubtitle": "Ảnh chụp màn hình thực tế từ ứng dụng — bảng kanban, xem xét mã, đội ngũ agent và hơn thế nữa."
+    "sectionSubtitle": "Ảnh chụp thực tế: các đội, vai trò, giao việc và trao đổi giữa các tác tử."
   },
   "common": {
     "learnMore": "Tìm hiểu thêm",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - Điều phối agent AI cho lập trình viên",
-    "homeDescription": "Ứng dụng máy tính mã nguồn mở miễn phí cho các đội ngũ agent AI. Bắt đầu với một mô hình miễn phí không cần xác thực, rồi kết nối Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro khi bạn cần thêm mô hình.",
+    "homeTitle": "Agent Teams - Bạn dẫn dắt, đội AI phối hợp",
+    "homeDescription": "Đặt mục tiêu, phân vai và giao việc cho các đội tác tử AI, chỉ rõ đội cần liên hệ khi bàn giao. Yêu cầu trưởng nhóm báo cáo kết quả, vướng mắc và việc cần quyết định. Ứng dụng miễn phí, mã nguồn mở.",
+    "keywords": "đội tác tử AI, vai trò tác tử, giao việc, giao tiếp nhóm, phối hợp đa tác tử, Claude Code, Codex, OpenCode",
     "downloadTitle": "Tải Agent Teams cho macOS, Windows và Linux",
-    "downloadDescription": "Tải Agent Teams cho macOS, Windows và Linux. Ứng dụng máy tính mã nguồn mở miễn phí cho các đội ngũ agent Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "Tải Agent Teams cho macOS, Windows và Linux. Đặt mục tiêu, chọn đội, phân vai và tổ chức trao đổi. Hỗ trợ Claude Code, Codex và OpenCode."
   },
   "error": {
     "notFoundTitle": "Không tìm thấy trang",
