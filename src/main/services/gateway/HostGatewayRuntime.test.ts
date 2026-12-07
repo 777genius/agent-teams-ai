@@ -603,7 +603,10 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           },
         };
       })
-    ).rejects.toThrow('context');
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { kind: 'team_purge', commandId: request.commandId, phase: 'deleted' },
+    });
     expect(await f.feature.listGatewayBindings('sandbox')).toHaveLength(2);
   });
 

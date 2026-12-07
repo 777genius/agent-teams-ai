@@ -378,11 +378,9 @@ export function createHostGatewayRuntime(deps: {
           payload: { expected: { expectedRevision: intent.expectedRevision } },
           handle: { handleId: intent.handleId },
         });
-        const receipt = projectTeamLifecycle(
-          valueOf(result),
-          'team.lifecycle.purge',
-          intent.commandId
-        );
+        const value = valueOf(result);
+        if (value === undefined || value === null) continue;
+        const receipt = projectTeamLifecycle(value, 'team.lifecycle.purge', intent.commandId);
         if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted')
           await deps.feature.completeTeamPurgeRetirement(intent.commandId);
       } catch {
@@ -461,38 +459,42 @@ export function createHostGatewayRuntime(deps: {
       payload = record(operation.payload) ? operation.payload : {};
     if (operation.method === 'team.lifecycle.purge.lookup') {
       const result = await dispatch();
-      const expected = record(payload.expected) ? payload.expected.expectedRevision : undefined;
-      const pending = (await deps.feature.listPendingTeamPurgeRetirements()).find(
-        (intent) =>
-          intent.ownerResourceRef === operation.ownerResourceRef &&
-          intent.contextId === operation.contextId &&
-          intent.expectedRevision === expected &&
-          (!operation.handle || intent.handleId === operation.handle.handleId)
-      );
-      if (pending) {
-        const receipt = projectTeamLifecycle(
-          valueOf(result),
-          'team.lifecycle.purge',
-          pending.commandId
+      // The Host lookup is authoritative. Local retirement bookkeeping is
+      // best-effort and must never replace its receipt with a local read error.
+      try {
+        const expected = record(payload.expected) ? payload.expected.expectedRevision : undefined;
+        const pending = (await deps.feature.listPendingTeamPurgeRetirements()).find(
+          (intent) =>
+            intent.commandId === operation.commandId &&
+            intent.ownerResourceRef === operation.ownerResourceRef &&
+            intent.contextId === operation.contextId &&
+            intent.expectedRevision === expected &&
+            (!operation.handle || intent.handleId === operation.handle.handleId)
         );
-        if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted') {
-          try {
-            const reads = await deps.captureHost();
-            if (
-              !reads ||
-              reads.contextId !== operation.contextId ||
-              reads.unavailableOwners.length
-            )
-              throw new Error('Host purge ownership is unavailable.');
-            const owner = reads.connection(hostTeamSelectionKey(pending.handleId));
-            if (owner.ownerResourceRef !== pending.ownerResourceRef)
-              throw new Error('The original Host purge owner changed.');
-            reads.assertCurrent();
-            await deps.feature.completeTeamPurgeRetirement(pending.commandId);
-          } catch {
-            deps.onRecoveryFailure?.();
+        const value = valueOf(result);
+        if (pending && value !== undefined && value !== null) {
+          const receipt = projectTeamLifecycle(value, 'team.lifecycle.purge', operation.commandId);
+          if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted') {
+            try {
+              const reads = await deps.captureHost();
+              if (
+                !reads ||
+                reads.contextId !== operation.contextId ||
+                reads.unavailableOwners.length
+              )
+                throw new Error('Host purge ownership is unavailable.');
+              const owner = reads.connection(hostTeamSelectionKey(pending.handleId));
+              if (owner.ownerResourceRef !== pending.ownerResourceRef)
+                throw new Error('The original Host purge owner changed.');
+              reads.assertCurrent();
+              await deps.feature.completeTeamPurgeRetirement(pending.commandId);
+            } catch {
+              deps.onRecoveryFailure?.();
+            }
           }
         }
+      } catch {
+        deps.onRecoveryFailure?.();
       }
       return result;
     }
@@ -544,28 +546,29 @@ export function createHostGatewayRuntime(deps: {
             }
             throw error;
           }
-          const receipt = projectTeamLifecycle(
-            valueOf(result),
-            operation.method,
-            operation.commandId
-          );
+          if (record(result) && result.ok === false) {
+            if (result.outcome === 'not-dispatched' && !existingIntent) {
+              try {
+                await deps.feature.cancelTeamPurgeRetirement(operation.commandId);
+              } catch {
+                deps.onRecoveryFailure?.();
+              }
+            }
+            await metadataOperation(false, () => reconcile(operation));
+            return result;
+          }
+          const value = valueOf(result);
+          if (value === undefined || value === null) {
+            await metadataOperation(false, () => reconcile(operation));
+            return result;
+          }
+          const receipt = projectTeamLifecycle(value, operation.method, operation.commandId);
           if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted') {
-            owner.assertCurrent();
             try {
+              owner.assertCurrent();
               await deps.feature.completeTeamPurgeRetirement(operation.commandId);
             } catch {
               // Preserve the confirmed Host receipt; reconciliation owns exact retry.
-              deps.onRecoveryFailure?.();
-            }
-          } else if (
-            record(result) &&
-            result.ok === false &&
-            result.outcome === 'not-dispatched' &&
-            !existingIntent
-          ) {
-            try {
-              await deps.feature.cancelTeamPurgeRetirement(operation.commandId);
-            } catch {
               deps.onRecoveryFailure?.();
             }
           }

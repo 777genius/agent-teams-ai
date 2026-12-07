@@ -151,7 +151,14 @@ export function createHostGatewayTeamOwnership(
         return isLegacyMemberSaved(teamName, memberName);
       const reads = requireReads(captured);
       const team = await find(reads, teamName.trim());
-      if (!team || (ownershipSelection && team.selection !== ownershipSelection)) return false;
+      if (!team) {
+        // A selectionless cold recovery may still be reconciling a legacy saved
+        // team that is not present in the configured Host catalog.
+        if (ownershipSelection === undefined && isLegacyMemberSaved)
+          return isLegacyMemberSaved(teamName, memberName);
+        return false;
+      }
+      if (ownershipSelection && team.selection !== ownershipSelection) return false;
       // Registry members are the immutable creation intent. Only this existing
       // fenced reader knows the current roster after additions and removals.
       const saved = await reads.observeSavedConfiguration(team.selection);
@@ -617,7 +624,7 @@ export async function selectHostGatewayMembers(
         settings: member.memberSettings,
       }))
     );
-    const hasGatewayRoute = members.some((member) => gatewayModel(member.model) !== undefined);
+    const hasGatewayRoute = members.some((member) => gatewayModel(member.model) !== null);
     const reads = await deps.captureHost();
     if (
       !reads ||
@@ -717,7 +724,7 @@ export async function selectHostGatewayMembers(
         };
       });
   }
-  const hasGatewayRoute = members.some((member) => gatewayModel(member.model) !== undefined);
+  const hasGatewayRoute = members.some((member) => gatewayModel(member.model) !== null);
   if (hasGatewayRoute && reads.unavailableOwners.length)
     throw new Error('Host team ownership is unavailable.');
   const resolved = hasGatewayRoute
