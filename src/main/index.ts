@@ -355,7 +355,9 @@ import {
 } from './utils/safeWebContentsSend';
 import {
   captureStartupMemorySnapshot,
+  finishCurrentStartupStep,
   formatStartupMemorySnapshot,
+  updateStartupTimeline,
 } from './utils/startupTelemetry';
 import {
   captureMainException,
@@ -409,12 +411,7 @@ import {
   applyCursorAgentAttributionEnv,
 } from './services';
 import type { FileChangeEvent } from '@main/types';
-import type {
-  AppStartupMemorySnapshot,
-  AppStartupStatus,
-  AppStartupStep,
-  TeamChangeEvent,
-} from '@shared/types';
+import type { AppStartupStatus, AppStartupStep, TeamChangeEvent } from '@shared/types';
 
 export { disposeInternalStorageAfterWriterDrains };
 export type { InternalStorageShutdownServices } from '@main/utils/shutdownStep';
@@ -1257,70 +1254,19 @@ function registerAppStartupHandlers(): void {
   registerWindowZoomHandler(ipcMain, () => mainWindow, syncTrafficLightPosition);
 }
 
-function cloneStartupSteps(): AppStartupStep[] {
-  return appStartupSteps.map((step) => ({ ...step }));
-}
-
-function updateStartupTimeline(
-  update: Partial<AppStartupStatus>,
-  now: number,
-  memory: AppStartupMemorySnapshot
-): void {
-  if (!update.phase && !update.message) {
-    return;
-  }
-
-  const phase = update.phase ?? appStartupStatus.phase;
-  const message = update.message ?? appStartupStatus.message;
-  const current = appStartupSteps[appStartupSteps.length - 1];
-
-  if (current?.phase !== phase) {
-    if (current && !current.finishedAt) {
-      current.finishedAt = now;
-      current.durationMs = now - current.startedAt;
-      current.updatedAt = now;
-      current.memoryAtEnd = memory;
-    }
-    appStartupSteps.push({
-      phase,
-      message,
-      startedAt: now,
-      updatedAt: now,
-      memoryAtStart: memory,
-    });
-    if (appStartupSteps.length > 32) {
-      appStartupSteps = appStartupSteps.slice(-32);
-    }
-  } else {
-    current.message = message;
-    current.updatedAt = now;
-  }
-}
-
-function finishCurrentStartupStep(now: number, memory: AppStartupMemorySnapshot): void {
-  const current = appStartupSteps[appStartupSteps.length - 1];
-  if (!current || current.finishedAt) {
-    return;
-  }
-  current.finishedAt = now;
-  current.durationMs = now - current.startedAt;
-  current.updatedAt = now;
-  current.memoryAtEnd = memory;
-}
-
 function publishStartupStatus(update: Partial<AppStartupStatus>): void {
   const now = Date.now();
   const memory = captureStartupMemorySnapshot();
-  updateStartupTimeline(update, now, memory);
+  appStartupSteps = updateStartupTimeline(appStartupSteps, appStartupStatus, update, now, memory);
   if (update.ready === true || update.error) {
-    finishCurrentStartupStep(now, memory);
+    finishCurrentStartupStep(appStartupSteps, now, memory);
   }
   appStartupStatus = {
     ...appStartupStatus,
     ...update,
     updatedAt: now,
     memory,
-    steps: cloneStartupSteps(),
+    steps: appStartupSteps.map((step) => ({ ...step })),
   };
   if (update.phase || update.ready === true || update.error) {
     logger.info(

@@ -94,7 +94,19 @@ Snapshot transitions use real wheel input to bring both boards to the same top
 row; their measured before/after offsets are saved in `vertical-viewports.json`.
 
 Both images use the same Electron build, board dimensions, UTC/en-US, DPR 1,
-fixed board clock, reduced motion and exact font bytes. The board is cropped
+fixed board clock, reduced motion and exact font bytes. The visual-only main-process
+banner also requests grayscale text with Chromium's `disable-lcd-text` switch
+before app readiness to keep text rasterization consistent across both boards.
+Rollup repeats the banner in imported chunks, so successful initialization is
+recorded once in the shared main process. Later chunks verify the same original
+URL, receipt path, process and current switch policy without creating another
+receipt or window. Late first setup, a conflicting `enable-lcd-text` switch or an
+unapplied switch fails before creating the original window. A failed exclusive
+write does not record successful initialization. The actual shared main process writes
+an exclusive rendering receipt; the paired runner validates it and retains its
+exact bytes as `rendering-policy.json`. The receipt records the requested setting
+and timing; the resulting native PNGs still determine visual acceptance.
+The board is cropped
 from the actual host; host chrome is outside that crop. No board pixels are
 masked. The initial plan threshold is enforced: at most 0.5% differing pixels
 after a 16/255 channel tolerance, and no geometry difference above 1 CSS pixel.

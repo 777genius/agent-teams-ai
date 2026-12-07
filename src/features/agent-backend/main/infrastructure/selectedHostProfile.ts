@@ -6,14 +6,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { captureHostProfile as captureSelectedProfile } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import { resolveElectronNodeLaunch } from '@main/utils/electronNodeLaunch';
 import { execFileWithLinuxChildLaunch } from '@main/utils/linuxChildLaunch';
+
 import {
   assertRetainedDesktopBackendDescriptor,
   readRetainedDesktopOwnerOriginal,
 } from './loadDesktopBackendDescriptor';
 
 import type { HostClientFailureCode, HostRequestOutcome } from '../../contracts';
-import type { SelectedHostProfile } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import type { CapturedHostClientOptions } from './CapturedHostClientState';
+import type { SelectedHostProfile } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 
 export class HostClientError extends Error {
   constructor(

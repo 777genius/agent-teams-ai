@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -155,7 +155,7 @@ export function readUserCodexModel(codexHome: string): string | null {
     const trimmed = line.trim();
     if (trimmed.startsWith('[')) break; // Top-level keys end at the first table.
     const match = /^model\s*=\s*(?:"([^"\\\n]+)"|'([^'\n]+)')\s*(?:#.*)?$/.exec(trimmed);
-    if (match) return (match[1] ?? match[2])!.trim() || null;
+    if (match) return (match[1] ?? match[2]).trim() || null;
   }
   return null;
 }
@@ -229,10 +229,8 @@ export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSe
   const previous = loadPreviousHostSelection(root);
   const home = realpathSync(input.homeDir ?? homedir());
   const configuredCodexHome = process.env.CODEX_HOME || join(home, '.codex');
-  const codexHome =
-    input.codexPath && existsSync(configuredCodexHome)
-      ? realpathSync(configuredCodexHome)
-      : configuredCodexHome;
+  if (input.codexPath) mkdirSync(configuredCodexHome, { recursive: true, mode: 0o700 });
+  const codexHome = input.codexPath ? realpathSync(configuredCodexHome) : configuredCodexHome;
   const node = pin(input.nodePath);
   const version = execFileSync(node.path, ['--version'], { env: {}, encoding: 'utf8' }).trim();
   const facts: HostProfileFacts = {
@@ -274,7 +272,7 @@ export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSe
                 'XDG_CACHE_HOME',
                 'npm_config_cache',
               ])
-                mkdirSync(dirs[key]!, { recursive: true, mode: 0o700 });
+                mkdirSync(dirs[key], { recursive: true, mode: 0o700 });
               canonicalizeDirectories(dirs, [
                 'HOME',
                 'XDG_CONFIG_HOME',

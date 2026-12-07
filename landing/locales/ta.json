@@ -35,7 +35,7 @@
     "supportedProviders": "ஆதரிக்கப்படும் AI வழங்குநர்கள்",
     "providers": "வழங்குநர்கள்",
     "models": "மாடல்கள்",
-    "slogan": "மிகக் குறைவாகச் செய்து நிறைய சாதிக்கவும்",
+    "slogan": "இலக்கை நீங்கள் தீர்மானியுங்கள். AI குழுக்களிடம் பணியை ஒப்படையுங்கள்.",
     "platformDefault": "உங்கள் தளத்திற்காக",
     "guidesSetup": "வழிகாட்டிகள் மற்றும் அமைப்பு",
     "videoFrameLabel": "Agent Teams demo ஐப் பார்",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "செயலில் பார்க்கவும்",
-    "sectionSubtitle": "பயன்பாட்டிலிருந்து உண்மையான ஸ்கிரீன்ஷாட்கள் — kanban board, code review, agent teams மற்றும் பல."
+    "sectionSubtitle": "குழுக்கள், பொறுப்புகள், அவற்றின் தொடர்பைப் பாருங்கள் — பணி முன்னேற்றம், செய்திகள், மதிப்பாய்வுகளுடன்."
   },
   "common": {
     "learnMore": "மேலும் அறிக",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - டெவலப்பர்களுக்கான AI Agent Orchestration",
-    "homeDescription": "AI agent teams க்கான இலவச, திறந்த மூல desktop பயன்பாடு. auth இல்லாத இலவச மாதிரியுடன் தொடங்கி, அதிக மாதிரிகள் தேவைப்படும்போது Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro ஐ இணைக்கவும்.",
+    "keywords": "AI முகவர் குழுக்கள், முகவர் பொறுப்புகள், பணி ஒப்படைப்பு, குழுத் தொடர்பு, குழு ஒருங்கிணைப்பு, Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro",
+    "homeTitle": "Agent Teams — உங்கள் AI குழுக்களை வழிநடத்துங்கள்",
+    "homeDescription": "இலக்கை நிர்ணயித்து, AI முகவர்களின் பொறுப்புகளைத் தேர்ந்தெடுத்து, குழுக்களிடம் பணிகளை ஒப்படையுங்கள். குழுத் தொடர்பும் ஒருங்கிணைப்பும் ஒரே இலவச, திறந்த மூல டெஸ்க்டாப் செயலியில்.",
     "downloadTitle": "macOS, Windows மற்றும் Linux க்கான Agent Teams ஐ பதிவிறக்கு",
-    "downloadDescription": "macOS, Windows மற்றும் Linux க்கான Agent Teams ஐ பதிவிறக்கு. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro agent teams க்கான இலவச திறந்த மூல desktop பயன்பாடு."
+    "downloadDescription": "இலக்கை நிர்ணயித்து, AI முகவர்களின் பொறுப்புகளைத் தேர்ந்தெடுத்து, குழுக்களிடம் பணிகளை ஒப்படையுங்கள். குழுத் தொடர்பும் ஒருங்கிணைப்பும் ஒரே இலவச, திறந்த மூல டெஸ்க்டாப் செயலியில். Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
   },
   "error": {
     "notFoundTitle": "பக்கம் கிடைக்கவில்லை",

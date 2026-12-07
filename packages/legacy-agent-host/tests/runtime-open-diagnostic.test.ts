@@ -45,8 +45,8 @@ function factoryAccountGuard(context: Record<string, unknown>): () => void {
     new URL('../src/composition/createRuntimeMemberProviderFactory.ts', import.meta.url),
     'utf8'
   );
-  const begin = '          const assertCurrent = () => {\n';
-  const end = '\n          return consumeMemberModelReadiness(';
+  const begin = '        const assertCurrent = () => {\n';
+  const end = '\n        return consumeMemberModelReadiness(';
   assert.equal(source.split(begin).length, 2);
   assert.equal(source.split(end).length, 2);
   const program = source.slice(source.indexOf(begin), source.indexOf(end)) + '\nassertCurrent;';

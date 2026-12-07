@@ -205,4 +205,62 @@ describe('prepareHostSelection', () => {
       });
     }
   );
+
+  it.each(['default', 'custom'] as const)(
+    'initializes the missing %s Codex home before publishing the profile',
+    (kind) => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), 'host-codex-first-login-')));
+      roots.push(root);
+      const home = join(root, 'home');
+      mkdirSync(home);
+      const codexHome = kind === 'custom' ? join(root, 'custom', 'codex') : join(home, '.codex');
+      vi.stubEnv('CODEX_HOME', kind === 'custom' ? codexHome : undefined);
+      const fixture = join(root, 'inert-fixture');
+      writeFileSync(fixture, 'not an executable');
+      const userDataPath = join(root, 'user-data');
+
+      prepareHostSelection({
+        userDataPath,
+        homeDir: home,
+        nodePath: process.execPath,
+        hostEntryPath: fixture,
+        claudePath: fixture,
+        codexPath: fixture,
+      });
+
+      expect(realpathSync(codexHome)).toBe(codexHome);
+      const profilePath = join(userDataPath, 'agent-backend', 'host', 'host-profile.json');
+      const profile: unknown = JSON.parse(readFileSync(profilePath, 'utf8'));
+      const expected = expect.objectContaining({
+        provider: 'codex',
+        cwd: home,
+        environment: expect.objectContaining({ CODEX_HOME: codexHome }),
+      });
+      expect(profile).toMatchObject({
+        runtime: { providerTemplates: expect.arrayContaining([expected]) },
+        management: expect.arrayContaining([expected]),
+      });
+    }
+  );
+
+  it('does not initialize a Codex home if no Codex CLI is selected', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'host-no-codex-')));
+    roots.push(root);
+    const home = join(root, 'home');
+    mkdirSync(home);
+    const codexHome = join(root, 'not-selected');
+    vi.stubEnv('CODEX_HOME', codexHome);
+    const fixture = join(root, 'inert-fixture');
+    writeFileSync(fixture, 'not an executable');
+
+    prepareHostSelection({
+      userDataPath: join(root, 'user-data'),
+      homeDir: home,
+      nodePath: process.execPath,
+      hostEntryPath: fixture,
+      claudePath: fixture,
+    });
+
+    expect(() => realpathSync(codexHome)).toThrow();
+  });
 });

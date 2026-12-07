@@ -189,12 +189,13 @@ export class DesktopBackendManagementTargets {
     const matches = descriptor?.management?.filter(
       (entry) =>
         entry.contextId === contextId &&
-        entry.projectPath === path &&
+        entry.projectPath === account.row.projectPath &&
         entry.runtimeId === 'opencode' &&
         entry.profileId === account.row.profileId
     );
-    if (!descriptor || matches?.length !== 1) throw new BackendRoutingError('hold');
-    const selected = matches[0]!;
+    if (!descriptor || matches?.length !== 1 || matches[0] !== account.row)
+      throw new BackendRoutingError('hold');
+    const selected = matches[0];
     const owner = this.context.clients.get(ownerKey(selected.owner));
     const original = structuredClone(descriptor),
       issuer = this.context.retainedDescriptor;
@@ -202,7 +203,7 @@ export class DesktopBackendManagementTargets {
     const assertCurrent = () => {
       if (lost) throw new BackendRoutingError('hold');
       try {
-        assertBackendRequestGuard(guard);
+        assertBackendRequestGuard(account.guard);
         if (issuer) assertRetainedDesktopBackendDescriptor(issuer);
         if (
           !owner ||

@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "మీరు Boss, agents మీ టీమ్. అవి tasks ను తామే తీసుకుంటాయి, ఒకదానికొకటి message చేస్తాయి, code review చేస్తాయి. మీరు kanban board చూస్తూ coffee తాగొచ్చు."
+    "subtitle": "మీరే బాస్. పెద్ద లక్ష్యాన్ని నిర్దేశించి, టీమ్‌లు, పాత్రలు, సంభాషణ విధానాన్ని ఎంచుకోండి. పని అప్పగించడానికి ఏ టీమ్‌ను నేరుగా సంప్రదించాలో ఏజెంట్లకు చెప్పండి. ఫలితాలు, అడ్డంకులు, మీ నిర్ణయం అవసరమైన విషయాలు మాత్రమే తెలియజేయమని లీడ్‌కు చెప్పండి."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Agent Teams అంటే ఏమిటి?",
-      "answer": "మా local coordination layer తో AI agent teams ని orchestrate చేసే desktop app. Agents కు roles ఉంటాయి, autonomous గా పని చేస్తాయి, kanban board ద్వారా collaborate చేస్తాయి, Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro మీద run అవుతాయి."
+      "answer": "AI ఏజెంట్ టీమ్‌లకు పని అప్పగించేందుకు ఉచిత, ఓపెన్ సోర్స్ డెస్క్‌టాప్ యాప్. లక్ష్యం, పాత్రలు, టీమ్‌ల మధ్య సంభాషణను మీరు నిర్ణయిస్తారు. మా స్థానిక సమన్వయ వ్యవస్థతో టీమ్‌లు ఈ సాధనాలపై పనిచేయగలవు: Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "ఇది ఎలా పని చేస్తుంది?",
-      "answer": "App install చేయండి, team create చేయండి, roles assign చేయండి. Agents parallel గా పని మొదలుపెడతాయి. మీరు kanban లో progress చూస్తారు, diffs review చేస్తారు, agents తో directly మాట్లాడతారు."
+      "answer": "యాప్ ఇన్‌స్టాల్ చేసి, పెద్ద లక్ష్యాన్ని ఇచ్చి, పాత్రలతో టీమ్‌లను సృష్టించండి. పని అప్పగించడానికి ఏ టీమ్‌ను నేరుగా సంప్రదించాలో ఏజెంట్లకు చెప్పండి. ఫలితాలు, అడ్డంకులు, మీ నిర్ణయం కావాల్సిన విషయాలనే తెలియజేయమని లీడ్‌కు చెప్పండి. అవసరమైనప్పుడు బోర్డు, సందేశాలు, కోడ్ రివ్యూ చూడండి."
     },
     {
       "id": "privacy",

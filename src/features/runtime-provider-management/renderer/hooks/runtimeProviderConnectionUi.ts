@@ -1,17 +1,18 @@
 import { getRuntimeProviderCredentialUrl } from '../../core/domain';
 import { runtimeProviderDirectoryInteraction } from '../view-models/runtimeProviderDirectoryInteraction';
+
 import type {
-  RuntimeProviderManagementErrorDiagnosticsDto,
-  RuntimeProviderManagementErrorDto,
-  RuntimeProviderManagementConnectInput,
-  RuntimeProviderDirectoryEntryDto,
-  RuntimeProviderConnectionDto,
-} from '@features/runtime-provider-management/contracts';
-import type {
-  RuntimeProviderOriginalCompletion,
   RuntimeProviderCompletedConnection,
+  RuntimeProviderOriginalCompletion,
   UseRuntimeProviderManagementOptions,
 } from './runtimeProviderManagementTypes';
+import type {
+  RuntimeProviderConnectionDto,
+  RuntimeProviderDirectoryEntryDto,
+  RuntimeProviderManagementConnectInput,
+  RuntimeProviderManagementErrorDiagnosticsDto,
+  RuntimeProviderManagementErrorDto,
+} from '@features/runtime-provider-management/contracts';
 
 export const completedOriginalConnectionNotice =
   'The original sign-in completed. Refresh provider settings to check the current connection and models.';

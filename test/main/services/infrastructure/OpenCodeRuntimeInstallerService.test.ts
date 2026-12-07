@@ -641,38 +641,43 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     expect(execCliMock).toHaveBeenCalledWith(binaryPath, ['--version'], expect.anything());
   });
 
-  it('refuses a timed-out explicit version probe without replacing either bridge environment', async () => {
-    const binaryPath = path.join(tempRoot!, 'selected-opencode');
-    await writeFile(binaryPath, 'TEST selected native binary', { mode: 0o755 });
-    execCliMock.mockRejectedValueOnce(new Error('Command timed out after 30000ms: TEST --version'));
-    const targetEnv = { OPENCODE_BIN_PATH: binaryPath };
-    const bridgeEnv = { ...targetEnv };
-    const resolver = vi.fn(() => Promise.resolve('/TEST/managed-old-opencode'));
-    const onOverrideRejected = vi.fn();
+  it.each([undefined, 'NPM_CONFIG_AUDIT', 'npm_config_audit'])(
+    'refuses a timed-out explicit version probe without replacing either bridge environment (%s)',
+    async (auditKey) => {
+      const binaryPath = path.join(tempRoot!, 'selected-opencode');
+      await writeFile(binaryPath, 'TEST selected native binary', { mode: 0o755 });
+      execCliMock.mockRejectedValueOnce(new Error('Command timed out after 30000ms: TEST --version'));
+      const auditEnv = auditKey ? { [auditKey]: 'true' } : {};
+      const targetEnv = { OPENCODE_BIN_PATH: binaryPath, ...auditEnv };
+      const bridgeEnv = { ...targetEnv };
+      const resolver = vi.fn(() => Promise.resolve('/TEST/managed-old-opencode'));
+      const onOverrideRejected = vi.fn();
 
-    await expect(
-      ensureOpenCodeBridgeRuntimeBinaryEnv({
-        targetEnv,
-        bridgeEnv,
-        resolveVerifiedOpenCodeRuntimeBinaryPath: resolver,
-        isSupportedOpenCodeRuntimeBinaryPath,
-        onOverrideRejected,
-      })
-    ).rejects.toThrow('Could not verify the explicitly selected OpenCode binary');
+      await expect(
+        ensureOpenCodeBridgeRuntimeBinaryEnv({
+          targetEnv,
+          bridgeEnv,
+          resolveVerifiedOpenCodeRuntimeBinaryPath: resolver,
+          isSupportedOpenCodeRuntimeBinaryPath,
+          onOverrideRejected,
+        })
+      ).rejects.toThrow('Could not verify the explicitly selected OpenCode binary');
 
-    expect(targetEnv).toEqual({
-      OPENCODE_BIN_PATH: binaryPath,
-      CLAUDE_MULTIMODEL_OPENCODE_V2_SUPPORT_ROOT: path.join(
-        tempRoot!,
-        'data',
-        'runtimes',
-        'opencode-v2'
-      ),
-    });
-    expect(bridgeEnv).toEqual(targetEnv);
-    expect(resolver).not.toHaveBeenCalled();
-    expect(onOverrideRejected).not.toHaveBeenCalled();
-  });
+      expect(targetEnv).toEqual({
+        OPENCODE_BIN_PATH: binaryPath,
+        ...(auditKey ? auditEnv : { npm_config_audit: 'false' }),
+        CLAUDE_MULTIMODEL_OPENCODE_V2_SUPPORT_ROOT: path.join(
+          tempRoot!,
+          'data',
+          'runtimes',
+          'opencode-v2'
+        ),
+      });
+      expect(bridgeEnv).toEqual(targetEnv);
+      expect(resolver).not.toHaveBeenCalled();
+      expect(onOverrideRejected).not.toHaveBeenCalled();
+    }
+  );
 
   describe('status with a binary override', () => {
     let originalOverride: string | undefined;

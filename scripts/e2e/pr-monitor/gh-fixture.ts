@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 
 import { parseFixtureState } from './fixture-state.ts';
-import { restFixture } from './provider-actions-fixture.ts';
 
 const statePath = process.env.PR_MONITOR_E2E_STATE;
 const auditPath = process.env.PR_MONITOR_E2E_AUDIT;
@@ -86,6 +85,9 @@ if (state.phase === 'unauthorized') {
 } else if (state.phase === 'limited') {
   respond(429, { message: 'TEST_SECRET_PROVIDER_PAYLOAD' }, { 'Retry-After': '120' });
 } else {
+  // Auth and /user probes exit above. Only repository reads need the full
+  // provider fixture graph; keep each real CLI process and identity check.
+  const { restFixture } = await import('./provider-actions-fixture.ts');
   const { body, headers, status = 200 } = restFixture(state, url);
   if (status !== 200) respond(status, body, headers);
   else {

@@ -8,12 +8,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { acquireProfileWriterLease } from '../../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js';
+import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
 import { PreparedRuntimeSourceSeed } from '../../../packages/legacy-agent-host/dist/composition/PreparedRuntimeSourceSeed.js';
 import { PreparedRuntimeSourceSeeds } from '../../../packages/legacy-agent-host/src/composition/PreparedRuntimeSourceSeeds.js';
 import { secretFingerprintKdfSchema } from '../../../packages/legacy-agent-host/src/management/secretFingerprint.js';
 import { RuntimeSourceIndex } from '../../../packages/legacy-agent-host/dist/composition/RuntimeSourceIndex.js';
+import { publishRuntimeSourceSchema } from '../../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
 import { providerManagementProfileSchema } from '../../../packages/legacy-agent-host/dist/management/profile.js';
 import { readCapturedProfile } from '../../../packages/legacy-agent-host/dist/owned-process/readCapturedProfile.js';
+import { runtimeDigest } from '../../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { CapturedWindowsRuntimeSources } from '../../../src/features/agent-backend/main/infrastructure/CapturedWindowsRuntimeSources';
 
 import type { TeamHostProfile } from '../../../packages/legacy-agent-host/dist/composition/TeamHost.js';
@@ -69,12 +72,48 @@ async function fixture(published = false) {
     createNativeCheck: native,
   });
   owner = selected;
-  let expectedRevision = (await selected.current({ grant })).revision;
+  // This fixture covers the retained legacy Main proof, not fresh source-family installation.
+  // The Host must refuse a fresh markerless OpenCode grant.
+  await expect(selected.current({ grant })).rejects.toMatchObject({ code: 'held' });
+  const originalHeader = header.readExisting() ??
+    header.createInitial(() => selected.assertFingerprintIdentityCreationEligible());
+  const assertHeader = () => originalHeader.assertCurrent();
+  const originalSeed = await PreparedRuntimeSourceSeed.create(
+    seed, originalHeader.value.fingerprintKdf, assertHeader, assertHeader
+  );
+  let expectedRevision = originalSeed.selectionDigest(grant);
   if (published) {
-    const result = await selected.publish({
+    const publication = publishRuntimeSourceSchema.parse({
       grant, commandId: 'TEST-published-source', expectedRevision,
       candidate: { sourceKind: 'captured', executable },
-    }, () => {});
+    });
+    // Restore an actual historical prepared journal before resuming its original publication.
+    const selection = {
+      previousRevision: publication.expectedRevision,
+      commandId: publication.commandId,
+      grant: publication.grant,
+      candidate: publication.candidate,
+    };
+    new FileManagementCommandStore(root).write({
+      schemaVersion: 1,
+      kind: 'runtime.source',
+      commandId: publication.commandId,
+      profileId: publication.grant.profileId,
+      configRevision: publication.grant.configRevision,
+      providerId: publication.grant.runtimeId,
+      fingerprint: runtimeDigest(publication),
+      selectionDigest: expectedRevision,
+      selectionFingerprintKdf: originalSeed.fingerprintKdf,
+      resourceId: publication.grant.targetId,
+      sourceId: publication.grant.targetId,
+      revision: runtimeDigest(selection),
+      expectedRevision,
+      publicationJson: JSON.stringify(publication),
+      phase: 'prepared',
+      resourceHeld: false,
+    });
+    expect((await selected.current({ grant })).revision).toBe(expectedRevision);
+    const result = await selected.publish(publication, () => {});
     expect(result.phase).toBe('published');
     if (!result.selection) throw new Error('TEST source publication missing');
     expectedRevision = result.selection.revision;

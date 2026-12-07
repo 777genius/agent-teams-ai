@@ -8,35 +8,36 @@ import {
 } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 
 import {
-  validOAuthOperationId,
-  captureOAuthIntent as captureIntent,
-  sameOAuthIntent as sameIntent,
   captureOAuthConnectInput as captureConnectInput,
-  matchesOAuthRoute as matchesRoute,
-  failedOAuthControl as failed,
-  oauthIntentValues,
+  captureOAuthIntent as captureIntent,
+  captureOAuthManagementInput,
+  createOAuthIntent,
+  decodeOAuthAuthorization,
   decodeOAuthSnapshot,
+  failedOAuthControl as failed,
+  matchesOAuthRoute as matchesRoute,
   oauthCleanupPhases as cleanupPhases,
+  oauthIntentValues,
   presentOAuthAuthorization,
   projectOAuthProgress,
-  decodeOAuthAuthorization,
-  createOAuthIntent,
-  captureOAuthManagementInput,
+  sameOAuthIntent as sameIntent,
+  validOAuthOperationId,
 } from '../../infrastructure/FileProviderOAuthIntentStore';
-import type {
-  OAuthConnectInput,
-  OAuthPresentation,
-  PreparedOAuth,
-  PreparedOAuthOutcome,
-  PendingOAuth,
-  LegacyPendingOAuth,
-  CapturedPendingOAuth,
-  CapturedOAuthRequestScope,
-  CapturedOAuthSelectedRoute,
-} from '../../infrastructure/FileProviderOAuthIntentStore';
+
 import { managementValue } from './capturedManagementCatalog';
 
 import type * as Dto from '../../../contracts';
+import type {
+  CapturedOAuthRequestScope,
+  CapturedOAuthSelectedRoute,
+  CapturedPendingOAuth,
+  LegacyPendingOAuth,
+  OAuthConnectInput,
+  OAuthPresentation,
+  PendingOAuth,
+  PreparedOAuth,
+  PreparedOAuthOutcome,
+} from '../../infrastructure/FileProviderOAuthIntentStore';
 import type {
   ProviderOAuthIntent,
   ProviderOAuthIntentStore,
@@ -178,7 +179,8 @@ export class CapturedProviderOAuth {
       captureError = error;
     }
     const original = await pending.original;
-    if (captureError !== undefined) throw captureError;
+    if (captureError instanceof Error) throw captureError;
+    if (captureError !== undefined) return Promise.reject(captureError);
     this.assertFresh(pending);
     const route = (pending.route = await pending.scope!.identify());
     const scope = pending.scope!;
@@ -452,7 +454,7 @@ export class CapturedProviderOAuth {
         if (!winner) throw new Error('OAuth intent conflict');
         if (pending.mode === 'captured') {
           pending.completion = await this.verifyCapturedOriginal(pending, winner);
-          return pending.target!;
+          return pending.target;
         }
         return await this.replay(pending, target, input, winner);
       }
