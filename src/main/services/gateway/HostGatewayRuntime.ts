@@ -86,6 +86,10 @@ export function createHostGatewayRuntime(deps: {
     | 'retireTeamGatewayBindings'
     | 'retireMemberGatewayBindings'
     | 'listGatewayUsageSources'
+    | 'prepareTeamPurgeRetirement'
+    | 'completeTeamPurgeRetirement'
+    | 'cancelTeamPurgeRetirement'
+    | 'listPendingTeamPurgeRetirements'
   >;
   connector: Pick<OpenCodeLocalProviderConnector, 'configureGatewayProvider'>;
   metadata: Metadata;
@@ -358,6 +362,33 @@ export function createHostGatewayRuntime(deps: {
   }
 
   async function reconcile(operation?: HostTeamOperation) {
+    const pendingPurges = (await deps.feature.listPendingTeamPurgeRetirements()).filter(
+      (intent) =>
+        !operation ||
+        (intent.ownerResourceRef === operation.ownerResourceRef &&
+          intent.contextId === operation.contextId)
+    );
+    for (const intent of pendingPurges) {
+      try {
+        const result = await deps.readOperation({
+          ownerResourceRef: intent.ownerResourceRef,
+          contextId: intent.contextId,
+          commandId: intent.commandId,
+          method: 'team.lifecycle.purge.lookup',
+          payload: { expected: { expectedRevision: intent.expectedRevision } },
+          handle: { handleId: intent.handleId },
+        });
+        const receipt = projectTeamLifecycle(
+          valueOf(result),
+          'team.lifecycle.purge',
+          intent.commandId
+        );
+        if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted')
+          await deps.feature.completeTeamPurgeRetirement(intent.commandId);
+      } catch {
+        deps.onRecoveryFailure?.();
+      }
+    }
     const pending = (await metadata.readPendingHostLaunches()).filter(
       (row) =>
         !operation ||
@@ -428,6 +459,32 @@ export function createHostGatewayRuntime(deps: {
   const operations: HostTeamOperationIntegration = async (input, dispatch) => {
     const operation = structuredClone(input),
       payload = record(operation.payload) ? operation.payload : {};
+    if (operation.method === 'team.lifecycle.purge.lookup') {
+      const result = await dispatch();
+      const expected = record(payload.expected) ? payload.expected.expectedRevision : undefined;
+      const pending = (await deps.feature.listPendingTeamPurgeRetirements()).find(
+        (intent) =>
+          intent.ownerResourceRef === operation.ownerResourceRef &&
+          intent.contextId === operation.contextId &&
+          intent.expectedRevision === expected &&
+          (!operation.handle || intent.handleId === operation.handle.handleId)
+      );
+      if (pending) {
+        const receipt = projectTeamLifecycle(
+          valueOf(result),
+          'team.lifecycle.purge',
+          pending.commandId
+        );
+        if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted') {
+          try {
+            await deps.feature.completeTeamPurgeRetirement(pending.commandId);
+          } catch {
+            deps.onRecoveryFailure?.();
+          }
+        }
+      }
+      return result;
+    }
     if (operation.method === 'team.lifecycle.purge' && operation.handle) {
       const reads = await deps.captureHost();
       if (!reads || reads.contextId !== operation.contextId || reads.unavailableOwners.length)
@@ -443,14 +500,57 @@ export function createHostGatewayRuntime(deps: {
         );
         return deps.configurationOperation(owner.teamName, async () => {
           owner.assertCurrent();
-          const result = await dispatch(),
-            value = valueOf(result);
-          if (value !== undefined) {
-            const receipt = projectTeamLifecycle(value, operation.method, operation.commandId);
-            if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted')
-              await deps.feature.retireTeamGatewayBindings(owner.teamName, () =>
-                reads.assertCurrent()
-              );
+          const expected = record(payload.expected)
+            ? payload.expected.expectedRevision
+            : payload.expectedRevision;
+          if (typeof expected !== 'string' || !expected.trim())
+            throw new Error('The Host purge revision is unavailable.');
+          await deps.feature.prepareTeamPurgeRetirement({
+            commandId: operation.commandId,
+            teamName: owner.teamName,
+            expectedRevision: expected,
+            ownerResourceRef: operation.ownerResourceRef,
+            contextId: operation.contextId,
+            handleId: operation.handle.handleId,
+          });
+          let result: unknown;
+          try {
+            result = await dispatch();
+          } catch (error) {
+            if (
+              (error instanceof BackendRoutingError || error instanceof HostClientError) &&
+              error.outcome === 'not-dispatched'
+            ) {
+              try {
+                await deps.feature.cancelTeamPurgeRetirement(operation.commandId);
+              } catch {
+                deps.onRecoveryFailure?.();
+              }
+            }
+            throw error;
+          }
+          const receipt = projectTeamLifecycle(
+            valueOf(result),
+            operation.method,
+            operation.commandId
+          );
+          if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted') {
+            try {
+              await deps.feature.completeTeamPurgeRetirement(operation.commandId);
+            } catch {
+              // Preserve the confirmed Host receipt; reconciliation owns exact retry.
+              deps.onRecoveryFailure?.();
+            }
+          } else if (
+            record(result) &&
+            result.ok === false &&
+            result.outcome === 'not-dispatched'
+          ) {
+            try {
+              await deps.feature.cancelTeamPurgeRetirement(operation.commandId);
+            } catch {
+              deps.onRecoveryFailure?.();
+            }
           }
           await metadataOperation(false, () => reconcile(operation));
           return result;
