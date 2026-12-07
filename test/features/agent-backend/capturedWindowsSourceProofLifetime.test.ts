@@ -9,6 +9,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { acquireProfileWriterLease } from '../../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js';
 import { PreparedRuntimeSourceSeed } from '../../../packages/legacy-agent-host/dist/composition/PreparedRuntimeSourceSeed.js';
+import { PreparedRuntimeSourceSeeds } from '../../../packages/legacy-agent-host/src/composition/PreparedRuntimeSourceSeeds.js';
+import { secretFingerprintKdfSchema } from '../../../packages/legacy-agent-host/src/management/secretFingerprint.js';
 import { RuntimeSourceIndex } from '../../../packages/legacy-agent-host/dist/composition/RuntimeSourceIndex.js';
 import { providerManagementProfileSchema } from '../../../packages/legacy-agent-host/dist/management/profile.js';
 import { readCapturedProfile } from '../../../packages/legacy-agent-host/dist/owned-process/readCapturedProfile.js';
@@ -85,6 +87,29 @@ async function fixture(published = false) {
   return { root, main, grant, input, profile, profilePath, profileBytes, assertOriginal, native, files,
     headerPath: join(root, '.host-fingerprint-identity.json') };
 }
+
+it('does not reuse a prepared seed proof across distinct original owners', async () => {
+  const f = await fixture();
+  const seeds = new PreparedRuntimeSourceSeeds();
+  const descriptor = secretFingerprintKdfSchema.parse({ version: 1, salt: 'c'.repeat(32) });
+  const seed = f.profile.management?.[0];
+  if (!seed) throw new Error('TEST missing provider management seed');
+  let ownerBCurrent = true;
+  const assertOwnerB = () => {
+    if (!ownerBCurrent) throw new Error('TEST owner B original was invalidated');
+  };
+  const assertOwnerA = () => {
+    // A's original check can invalidate B after B was checked.
+    ownerBCurrent = false;
+  };
+
+  const proofB = await seeds.prepare(seed, descriptor, assertOwnerB, () => true);
+  const proofA = await seeds.prepare(seed, descriptor, assertOwnerA, () => true);
+
+  expect(proofA).not.toBe(proofB);
+  expect(() => proofB.assertCurrent()).toThrow();
+  expect(() => proofA.assertCurrent()).not.toThrow();
+}, 15000);
 
 for (const source of ['initial', 'published'] as const) {
   it(source + ' Main source proof survives the end of request A and serves request B unchanged', async () => {
