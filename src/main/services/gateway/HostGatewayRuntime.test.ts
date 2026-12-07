@@ -324,6 +324,38 @@ async function fixture() {
 }
 
 describe('Host GetTok source lifecycle in the existing owners', () => {
+ 
+  it('keeps team.roster.lookup observational and does not prepare a replacement', async () => {
+    const f = await fixture();
+    const current = f.team.human.readRoster();
+    const expected = {
+      expectedRevision: current.revision,
+      members: current.members.map(({ name, settings }) => ({ name, ...settings })),
+    };
+    const receipt = f.team.human.replaceRoster({
+      ...expected,
+      commandId: 'TEST-read-only-roster-lookup',
+    });
+    const request: HostTeamOperation = {
+      ...f.operation(),
+      handle: f.team.connection.handle,
+      method: 'team.roster.lookup',
+      commandId: 'TEST-read-only-roster-lookup',
+      payload: { expected },
+    };
+    const dispatch = vi.fn(async () => ({ ok: true, value: receipt }));
+    await expect(f.runtime.operations(request, dispatch)).resolves.toEqual({
+      ok: true,
+      value: receipt,
+    });
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+    expect(f.readOperation).not.toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'team.launch.configuration.read' })
+    );
+  });
+
+
   it.each(['readHostOperation', 'snapshotHostLaunch', 'markHostDispatched'] as const)(
     'preserves ordinary dispatch through %s failure while refusing mixed paid dispatch',
     async (stage) => {

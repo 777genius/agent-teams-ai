@@ -50,6 +50,23 @@ describe('GetTok native connection custody', () => {
     }
   );
 
+  it('restores the selected account while another account withdrawal remains pending', async () => {
+    const f = await setup();
+    f.secrets.set('grant-2', f.token('2', 'grant-2'));
+    await f.store.mutate((local) => {
+      local.connections['grant-1'] = { accountId: '1', revision: 1, revocationPending: true };
+      local.connections['grant-2'] = { accountId: '2', revision: 1 };
+      local.currentGrantId = 'grant-2';
+    });
+    f.client.status.mockResolvedValue(status('2', 'grant-2'));
+    await f.controller.start();
+    expect(f.publish.mock.calls[0]?.[0]).toMatchObject({
+      phase: 'connected',
+      accountId: '2',
+    });
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
+  });
+
   it('owns one browser attempt and publishes only sanitized account/status data', async () => {
     const f = await setup();
     await f.controller.start();

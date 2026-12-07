@@ -273,7 +273,12 @@ export async function startMockUpstream(
   const heldRequestIds = new Set<string>();
   const issuedToolCalls = new Map<
     string,
-    { kind: 'read' | 'managed-restart'; restartInput?: JsonRecord }
+    {
+      kind: 'read' | 'managed-restart';
+      restartInput?: JsonRecord;
+      toolName: string;
+      toolArguments: JsonRecord;
+    }
   >();
   const server = createServer((request, response) => {
     arrivalCount++;
@@ -411,14 +416,28 @@ export async function startMockUpstream(
         const nativeCommandId = restartInput?.commandId as string | undefined;
         const messages = Array.isArray(body.messages) ? body.messages.map(record) : [];
         const lastUser = messages.findLastIndex((item) => item.role === 'user');
-        const results = messages.slice(lastUser + 1).filter((item) => item.role === 'tool');
+        const continuation = messages.slice(lastUser + 1);
+        const assistantCalls = continuation
+          .filter((item) => item.role === 'assistant' && Array.isArray(item.tool_calls))
+          .flatMap((item) => (item.tool_calls as unknown[]).map(record));
+        const results = continuation.filter((item) => item.role === 'tool');
         const result = results.find((item) => {
-          const issued =
-            typeof item.tool_call_id === 'string'
-              ? issuedToolCalls.get(item.tool_call_id)
-              : undefined;
+          const toolCallId = typeof item.tool_call_id === 'string' ? item.tool_call_id : undefined;
+          const issued = toolCallId ? issuedToolCalls.get(toolCallId) : undefined;
+          const assistantCall = assistantCalls.find((call) => call.id === toolCallId);
+          const functionCall = record(assistantCall?.function);
+          let argumentsValue: unknown;
+          try {
+            argumentsValue = JSON.parse(
+              typeof functionCall.arguments === 'string' ? functionCall.arguments : ''
+            );
+          } catch {
+            return false;
+          }
           return (
             issued?.kind === (restart ? 'managed-restart' : 'read') &&
+            functionCall.name === issued.toolName &&
+            isDeepStrictEqual(argumentsValue, issued.toolArguments) &&
             isDeepStrictEqual(issued.restartInput, restartInput)
           );
         });
@@ -473,18 +492,21 @@ export async function startMockUpstream(
           return json(response, 400, {
             error: { message: 'One actual native fixture tool is required' },
           });
+        const toolArguments = restartInput ?? { filePath: options.nativeReadOnlyToolPath };
         const toolCall = {
           id: `call_${randomUUID()}`,
           type: 'function',
           function: {
             name: selectedTool.name,
-            arguments: JSON.stringify(restartInput ?? { filePath: options.nativeReadOnlyToolPath }),
+            arguments: JSON.stringify(toolArguments),
           },
         };
-        // Only this original call and command can qualify its actual continuation.
+        // Only this exact original call, tool name, arguments and command can qualify continuation.
         issuedToolCalls.set(toolCall.id, {
           kind: restart ? 'managed-restart' : 'read',
           restartInput,
+          toolName: selectedTool.name as string,
+          toolArguments,
         });
         events.push({
           kind: 'tool_call',

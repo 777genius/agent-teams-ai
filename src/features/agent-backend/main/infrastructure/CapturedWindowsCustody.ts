@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+
+import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { constants, lstatSync, realpathSync } from 'node:fs';
 import { lstat, open, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -187,7 +189,7 @@ export function captureMainWindowsCustody(
       recipe &&
       recipe.kind !== 'management' &&
       recipe.profile.provider === 'opencode' &&
-      recipe.profile.protocolRevision === '1.19.4' &&
+      isCanonicalOpenCodeV1Version(recipe.profile.protocolRevision) &&
       !recipe.profile.mcpPolicyPlugin
     );
   })

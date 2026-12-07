@@ -463,28 +463,6 @@ export function createHostGatewayRuntime(deps: {
       ].includes(operation.method) ||
       (operation.method === 'team.member.action.execute' && payload.action === 'restart');
     if (!prepare) {
-      if (operation.method === 'team.roster.lookup') {
-        const lookupPayload = record(operation.payload) ? operation.payload : undefined;
-        const expected =
-          lookupPayload && record(lookupPayload.expected) ? lookupPayload.expected : undefined;
-        if (expected) {
-          const original: HostTeamOperation = {
-            ...operation,
-            method: 'team.roster.replace',
-            payload: expected as HostTeamOperation['payload'],
-          };
-          const selected = await selectHostGatewayMembers(original, deps, readConfiguration);
-          return dispatch(
-            createRosterCaptureObserver(
-              selected.members,
-              () => originalRows(original),
-              metadata,
-              selected.current,
-              deps.onRecoveryFailure
-            )
-          );
-        }
-      }
       const result = await dispatch();
       if (operation.method === 'team.creation.capture')
         await observeCreationCapture(operation, result);

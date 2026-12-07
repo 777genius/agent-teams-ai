@@ -80,16 +80,18 @@ export class GetTokConnectionController {
     // A retained withdrawal may already have reached the server before restart.
     for (const [grantId, connection] of Object.entries(local.connections))
       if (connection.revocationPending) this.revokingGrants.add(grantId);
-    if (local.enrollment) this.publish(restoredConnection(local, this.tokenRefreshes));
-    else if (Object.values(local.connections).some((item) => item.revocationPending))
-      this.publish({ phase: 'revocation_pending', message: 'Finishing the previous disconnect' });
-    else if (local.currentGrantId) {
-      const connection = local.currentGrantId ? local.connections[local.currentGrantId] : undefined;
-      this.publish({
-        phase: connection?.refreshUnknown ? 'reauth_required' : 'connected',
-        accountId: connection?.accountId,
-      });
-    }
+    const restored = restoredConnection(local, this.tokenRefreshes);
+    const pendingWithdrawal = Object.values(local.connections).some(
+      (item) => item.revocationPending
+    );
+    this.publish({
+      ...restored,
+      message: pendingWithdrawal
+        ? restored.phase === 'connected'
+          ? 'The previous GetTok account is still disconnecting. Its saved history is retained; cleanup will retry automatically.'
+          : 'Finishing the previous disconnect'
+        : null,
+    });
     await this.refresh();
     this.timer = setInterval(() => {
       void this.refresh().catch(() => undefined);

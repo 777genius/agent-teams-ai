@@ -331,84 +331,23 @@ export async function requestWithLocalModelReadiness(
         throw new BackendRoutingError('hold', 'unknown');
       return raw;
     }
-    const expected = payload.expected as Record<string, unknown>;
     const budget = preparation ?? captureRequestReadinessBudget(routing.requestTimeoutMs);
     assertBackendRequestGuard(command.guard);
     readinessRemaining(budget);
     if (!definition) return held();
-    const { owner, current } = currentReadiness(router, definition, command.guard, budget);
+    const { current } = currentReadiness(router, definition, command.guard, budget);
     const raw = await router.request(handle, {
       ...command,
       requestBudget: budget,
       liveRoster: { phase: 'read' },
     });
     current();
-    if (!object(raw) || !('liveRosterCapture' in raw || 'liveRosterPending' in raw)) return raw;
+    if (!object(raw) || !('liveRosterCapture' in raw || 'liveRosterPending' in raw))
+      return raw;
     const response = parseLiveRosterResponse(raw);
-    if (!response.ok || !('liveRosterCapture' in response)) return held();
-    const capture = response.liveRosterCapture;
-    const project = response.projectDefinition;
-    if (
-      project
-        ? project.logicalCommandId !== command.commandId ||
-          project.logicalHandleId !== handle.handleId ||
-          project.logicalTeamId !== definition.scope.teamId ||
-          project.logicalExpectedRevision !== expected.expectedRevision ||
-          project.logicalRequestDigest !==
-            readinessOriginDigest({ commandId: command.commandId, payload: expected })
-        : capture.commandId !== command.commandId ||
-          capture.teamId !== definition.scope.teamId ||
-          capture.requestDigest !==
-            readinessOriginDigest({ commandId: command.commandId, payload: expected }) ||
-          capture.expectedRevision !== expected.expectedRevision
-    )
-      return held();
-    await routing.observeLiveRosterCapture?.(response);
-    current();
-    let origin: CapturedReadinessOrigin | undefined;
-    if (capture.target.provider === 'opencode') {
-      const inputs = captureReadinessInputs();
-      origin = createReadinessPreparation(
-        await captureLocalModelReadinessOrigin({
-          ...inputs,
-          kind: 'team',
-          owner,
-          contextId: definition.contextId,
-          commandId: project ? capture.commandId : command.commandId,
-          ...(project ? { projectDefinitionSelectionDigest: project.selectionDigest } : {}),
-          selection: {
-            handleId: handle.handleId,
-            scope: definition.scope,
-            payload: expected as JsonValue,
-            liveRosterCapture: capture,
-          },
-          workspaces: [capture.target.workspace],
-          targets: [
-            { workspace: capture.target.workspace, providerId: capture.target.modelProviderId },
-          ],
-          current,
-          budget,
-        }),
-        budget
-      );
-      current();
-    }
-    const continued = await router.request(handle, {
-      ...command,
-      method: 'team.roster.replace',
-      payload: expected as JsonValue,
-      requestBudget: budget,
-      liveRoster: {
-        phase: 'continue',
-        captureDigest: capture.captureDigest,
-        remainingMs: readinessRemaining(budget),
-      },
-      ...(origin ? { localModelReadinessOrigin: origin } : {}),
-    });
-    current();
-    if (object(continued) && ('liveRosterCapture' in continued || 'liveRosterPending' in continued))
-      throw new BackendRoutingError('hold', 'unknown');
-    return continued;
+    if (response.ok && 'liveRosterPending' in response) return raw;
+    // A read cannot turn a retained capture into authority to continue the original write.
+    throw new BackendRoutingError('hold', 'unknown');
   }
   const draft = object(payload?.draft) ? payload.draft : undefined;
   const knownProvider = probe
