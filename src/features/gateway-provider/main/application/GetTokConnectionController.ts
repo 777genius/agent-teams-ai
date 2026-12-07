@@ -51,6 +51,7 @@ export class GetTokConnectionController {
   private revokingGrants = new Set<string>();
   private writes: Promise<unknown> = Promise.resolve();
   private tokenRefreshes = new Map<string, Promise<NativeTokenResult>>();
+  private observedRefresh?: { grantId: string; accountId: string; revision: number };
   private timer?: ReturnType<typeof setInterval>;
   private generation = 0;
   constructor(private readonly deps: Dependencies) {}
@@ -84,6 +85,13 @@ export class GetTokConnectionController {
     for (const [grantId, connection] of Object.entries(local.connections))
       if (connection.revocationPending) this.revokingGrants.add(grantId);
     const restored = restoredConnection(local, this.tokenRefreshes);
+    const grantId = local.currentGrantId;
+    const current = grantId ? local.connections[grantId] : undefined;
+    if (
+      grantId && current?.refreshUnknown && !local.enrollment &&
+      !current.revoked && !current.revocationPending
+    )
+      this.observedRefresh = { grantId, accountId: current.accountId, revision: current.revision };
     const pendingWithdrawal = Object.values(local.connections).some(
       (item) => item.revocationPending
     );
@@ -371,6 +379,7 @@ export class GetTokConnectionController {
           // Selection is durably complete. Cleanup of a former account must not
           // retain the browser attempt or prevent withdrawal of this new account.
           this.settleAttempt(attempt);
+          this.observedRefresh = undefined;
           this.publish({
             phase: input.recoveringRevocation ? 'revocation_pending' : 'connected',
             accountId: input.recoveringRevocation ? undefined : token.connection.accountId,
@@ -575,17 +584,35 @@ export class GetTokConnectionController {
     await this.reconcileRevocation();
     const local = await this.deps.store.read();
     const grantId = local.currentGrantId;
+    const current = grantId ? local.connections[grantId] : undefined;
     if (
       grantId &&
-      local.connections[grantId]?.refreshUnknown &&
+      current?.refreshUnknown &&
       !this.tokenRefreshes.has(grantId) &&
       !this.attempt
     ) {
+      // A different Desktop owner may still be rotating its one-use token.
+      // Remember only this temporary refusal, not a server-required sign-in.
+      if (
+        !local.enrollment && !current.revoked && !current.revocationPending &&
+        (this.view.phase === 'connected' || this.observedRefresh?.grantId === grantId)
+      )
+        this.observedRefresh = { grantId, accountId: current.accountId, revision: current.revision };
       this.publish({ phase: 'reauth_required', stale: true });
       return;
     }
-    if (!grantId || this.view.phase === 'reauth_required' || this.view.phase === 'authorizing')
+    const observed = this.observedRefresh;
+    const recovered =
+      observed && grantId === observed.grantId && current &&
+      current.accountId === observed.accountId && current.revision >= observed.revision &&
+      !current.refreshUnknown && !current.revoked && !current.revocationPending && !local.enrollment;
+    if (
+      !grantId || this.view.phase === 'authorizing' ||
+      (this.view.phase === 'reauth_required' && !recovered)
+    )
       return;
+    // Keep the refusal published until token() confirms exact durable custody
+    // and the server confirms the same grant. Never replay an uncertain token.
     const generation = this.generation;
     this.publish({ refreshing: true });
     try {
@@ -597,6 +624,7 @@ export class GetTokConnectionController {
       await this.assertCurrent(grantId, generation);
       if (status.accountId !== token.connection.accountId || status.grantId !== grantId)
         throw new Error('GetTok status ownership changed.');
+      this.observedRefresh = undefined;
       this.publish({
         phase: 'connected',
         accountId: status.accountId,
@@ -630,14 +658,16 @@ export class GetTokConnectionController {
           this.publish({ message: 'GetTok participant cleanup is pending and will be retried.' })
         );
     } catch (error) {
-      if (generation === this.generation)
+      if (generation === this.generation) {
+        const denied =
+          error instanceof NativeClientError && (error.status === 401 || error.status === 403);
+        if (denied) this.observedRefresh = undefined;
         this.publish({
-          ...(error instanceof NativeClientError && (error.status === 401 || error.status === 403)
-            ? { phase: 'reauth_required' as const }
-            : {}),
+          ...(denied ? { phase: 'reauth_required' as const } : {}),
           stale: true,
           message: 'Could not update GetTok. The last known status is shown.',
         });
+      }
     } finally {
       if (generation === this.generation) this.publish({ refreshing: false });
     }
@@ -691,6 +721,7 @@ export class GetTokConnectionController {
   async disconnect(): Promise<void> {
     await this.cancelSignIn();
     ++this.generation;
+    this.observedRefresh = undefined;
     await this.serialize(async () => {
       await this.deps.store.mutate((stored) => {
         if (stored.currentGrantId && stored.connections[stored.currentGrantId])
