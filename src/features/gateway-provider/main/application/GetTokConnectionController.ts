@@ -464,14 +464,20 @@ export class GetTokConnectionController {
     const work = this.serialize(async () => {
       let mayHaveDispatched = false;
       let intentWriteApplied = false;
+      let intentRevision: number | undefined;
+      let latest: NativeTokenResult | null = null;
       try {
-        const latest = await this.deps.credentials.read(grantId);
+        latest = await this.deps.credentials.read(grantId);
         const state = await this.deps.store.read();
+        const receipt = state.connections[grantId];
         if (
           !latest ||
-          state.connections[grantId]?.refreshUnknown ||
-          state.connections[grantId]?.revocationPending ||
-          state.connections[grantId]?.revoked
+          !receipt ||
+          receipt.accountId !== latest.connection.accountId ||
+          receipt.revision !== latest.connection.revision ||
+          receipt.refreshUnknown ||
+          receipt.revocationPending ||
+          receipt.revoked
         )
           throw new Error('GetTok connection changed during refresh.');
         if (Date.parse(latest.expiresAt) > this.now() + 30_000) return latest;
@@ -479,14 +485,22 @@ export class GetTokConnectionController {
         // Persist that uncertainty before dispatch; only completed rotated custody clears it.
         await this.deps.store.mutate((stored) => {
           const pending = stored.connections[grantId];
-          if (!pending || pending.revoked || pending.revocationPending || pending.refreshUnknown)
+          if (
+            !pending ||
+            pending.accountId !== latest!.connection.accountId ||
+            pending.revision !== latest!.connection.revision ||
+            pending.revoked ||
+            pending.revocationPending ||
+            pending.refreshUnknown
+          )
             throw new Error('GetTok connection changed during refresh.');
+          intentRevision = pending.revision;
           pending.refreshUnknown = true;
           intentWriteApplied = true;
         });
         mayHaveDispatched = true;
         const next = await this.deps.client.refresh(latest.refreshToken);
-        assertToken(next, current.connection.installationId);
+        assertToken(next, latest.connection.installationId);
         if (
           next.connection.grantId !== grantId ||
           next.connection.accountId !== current.connection.accountId
@@ -510,15 +524,16 @@ export class GetTokConnectionController {
           // durable rollback before allowing another attempt to use it.
           if (intentWriteApplied) {
             try {
-              await this.deps.store.mutate((stored) => {
+              const rolledBack = await this.deps.store.mutate((stored) => {
                 const pending = stored.connections[grantId];
-                if (
-                  pending &&
-                  pending.accountId === current.connection.accountId &&
-                  pending.revision === current.connection.revision
-                )
-                  delete pending.refreshUnknown;
+                if (!pending || pending.accountId !== latest?.connection.accountId) return false;
+                if (!pending.refreshUnknown) return true;
+                if (pending.revision !== intentRevision) return false;
+                delete pending.refreshUnknown;
+                return true;
               });
+              if (!rolledBack)
+                throw new Error('GetTok connection changed during refresh.');
             } catch {
               if (local.currentGrantId === grantId && generation === this.generation)
                 this.publish({
@@ -532,7 +547,13 @@ export class GetTokConnectionController {
           throw new Error('GetTok refresh could not start. Retry the connection.');
         }
         await this.deps.store.mutate((stored) => {
-          if (stored.connections[grantId]) stored.connections[grantId].refreshUnknown = true;
+          const pending = stored.connections[grantId];
+          if (
+            pending &&
+            pending.accountId === latest?.connection.accountId &&
+            pending.revision === intentRevision
+          )
+            pending.refreshUnknown = true;
         });
         if (local.currentGrantId === grantId && generation === this.generation)
           this.publish({
