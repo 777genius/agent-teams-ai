@@ -56,11 +56,23 @@ export interface GatewayUsageSource {
   runtimeArtifactRetiredAt?: string;
 }
 
+export interface GatewayPurgeRetirementIntent {
+  commandId: string;
+  teamName: string;
+  expectedRevision: string;
+  ownerResourceRef: string;
+  contextId: string;
+  handleId: string;
+  receipts: Pick<MemberGatewayBinding, 'memberName' | 'gatewayUsageRef' | 'boundAt'>[];
+}
+
 export interface GatewayProviderState {
   schemaVersion: 1;
   profiles: GatewayProfile[];
   bindings: MemberGatewayBinding[];
   sources: GatewayUsageSource[];
+  /** Exact, durable cleanup intents for confirmed logical-team purges. */
+  pendingTeamRetirements?: GatewayPurgeRetirementIntent[];
 }
 
 export interface GatewayConnectionSpec {
