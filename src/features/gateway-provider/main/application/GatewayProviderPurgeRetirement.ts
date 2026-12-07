@@ -63,7 +63,7 @@ export async function prepareGatewayTeamPurgeRetirement(
         gatewayUsageRef: binding.gatewayUsageRef,
         boundAt: binding.boundAt,
       }));
-    state.pendingTeamRetirements.push({ ...input, receipts });
+    state.pendingTeamRetirements.push({ ...input, teamName, receipts });
   }, { terminal: true });
 }
 
