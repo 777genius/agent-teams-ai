@@ -142,6 +142,35 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
   });
 
+  it('does not dispatch a new recipient when disconnect wins during model catalog lookup', async () => {
+    const f = await setup();
+    const catalog = deferred<Awaited<ReturnType<typeof f.client.models>>>();
+    f.client.models.mockReturnValueOnce(catalog.promise);
+    const pending = f.coordinator.ensure(request);
+    const rejected = expect(pending).rejects.toThrow('GetTok account changed during setup.');
+    await vi.waitFor(() => expect(f.client.models).toHaveBeenCalledOnce());
+    await f.controller.disconnect();
+    catalog.resolve({
+      contractVersion: 1,
+      observedAt: '2026-12-06T00:00:00Z',
+      models: ['fixture-model'].map((id) => ({
+        id,
+        displayName: id,
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode' as const,
+        protocol: 'openai-chat' as const,
+        endpoint: 'https://gettok.example/v1',
+        available: true,
+        reason: null,
+      })),
+    });
+    await rejected;
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+    expect((await f.store.read()).currentGrantId).toBeUndefined();
+    expect((await f.store.read()).recipients).toEqual({});
+  });
+
   it('rechecks the original Host owner after secure storage without replacing a saved binding', async () => {
     const f = await setup();
     const first = await f.coordinator.ensure(request);

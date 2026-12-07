@@ -79,7 +79,8 @@ export class JsonGetTokConnectionStore {
     options?: { terminal: true }
   ): Promise<T> {
     const work = this.queue.then(async () => {
-      const state = await this.load();
+      const loaded = await this.load();
+      const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
       const result = await change(state);
       await this.persist(state, options?.terminal === true);
       return result;
@@ -124,13 +125,20 @@ export class JsonGetTokConnectionStore {
         if ((createError as NodeJS.ErrnoException).code !== 'EEXIST') throw createError;
       }
     }
-    // A concurrent first initializer may have won. Read its installation, then
-    // require the same strict file/directory synchronization as receipt writes.
-    const current = await this.load();
-    await syncFile(this.file, true);
-    await syncDirectoryDurably(dirname(this.file));
-    this.confirmationRequired = false;
-    return current;
+    // A concurrent first initializer or writer may replace the path between the
+    // first read and fsync. Return only a snapshot re-read after syncing that same
+    // visible state; retry a bounded number of times if another owner won meanwhile.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const current = await this.load();
+      await syncFile(this.file, true);
+      await syncDirectoryDurably(dirname(this.file));
+      const confirmed = await this.load();
+      if (JSON.stringify(confirmed) === JSON.stringify(current)) {
+        this.confirmationRequired = false;
+        return confirmed;
+      }
+    }
+    throw new Error('GetTok state changed during durability confirmation.');
   }
   private async load(): Promise<GetTokLocalState> {
     try {

@@ -198,7 +198,13 @@ describe('GetTok receipt durability before remote mutations', () => {
     } finally {
       release.resolve();
     }
-    await confirming;
+    const confirmed = await confirming;
+    expect(confirmed.currentGrantId).toBeUndefined();
+    expect(confirmed.connections['grant-1']).toEqual({
+      accountId: '1',
+      revision: 2,
+      revocationPending: true,
+    });
     const committed = JSON.parse(await fs.readFile(file, 'utf8'));
     expect(committed.currentGrantId).toBeUndefined();
     expect(committed.connections['grant-1']).toEqual({
@@ -231,6 +237,36 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect((await initial).installationId).toBe(winner.installationId);
     expect(JSON.parse(await fs.readFile(file, 'utf8')).installationId).toBe(winner.installationId);
     expect((await first.read()).installationId).toBe(winner.installationId);
+  });
+
+  it('keeps both owners’ first mutations when one wins initialization during the other read', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    const file = join(f.directory, 'new-profile', 'connection.json');
+    const first = new JsonGetTokConnectionStore(file);
+    const second = new JsonGetTokConnectionStore(file);
+    const loader = first as unknown as { load(): ReturnType<typeof first.read> };
+    const load = loader.load.bind(first);
+    const captured = deferred<void>();
+    const release = deferred<void>();
+    vi.spyOn(loader, 'load').mockImplementationOnce(async () => {
+      const local = await load();
+      captured.resolve();
+      await release.promise;
+      return local;
+    });
+    const firstMutation = first.mutate((local) => {
+      local.connections['grant-1'] = { accountId: '1', revision: 1 };
+    });
+    await captured.promise;
+    await second.mutate((local) => {
+      local.connections['grant-2'] = { accountId: '2', revision: 1 };
+    });
+    release.resolve();
+    await firstMutation;
+    const final = await second.read();
+    expect(Object.keys(final.connections).sort()).toEqual(['grant-1', 'grant-2']);
+    expect(JSON.parse(await fs.readFile(file, 'utf8')).installationId).toBe(final.installationId);
   });
 
   it('recovers a failed pre-exchange receipt without restarting or dispatching its code', async () => {

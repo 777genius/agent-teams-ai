@@ -105,36 +105,58 @@ export class GetTokRecipientCoordinator {
         )
           throw new Error('This GetTok model is not available for the selected runtime.');
       }
-      const operation = await this.deps.store.mutate((stored) => {
-        assertCurrent?.();
-        if (prior && sameRequest(prior.request, request) && prior.phase !== 'revoked')
-          return structuredClone(prior);
-        const next: GetTokRecipientOperation = {
-          bindingId: randomUUID(),
-          operationId: randomUUID(),
-          expectedRevision: 0,
-          grantId,
-          accountId: token.connection.accountId,
-          request: structuredClone(request),
-          phase: 'pending',
-        };
-        stored.recipients[next.bindingId] = next;
-        return next;
-      });
-      const key = operation.bindingId;
-      assertCurrent?.();
-      const result = await this.deps.client.ensureRecipient(
-        token.accessToken,
-        operation.bindingId,
-        {
-          operationId: operation.operationId,
-          expectedRevision: operation.expectedRevision,
-          subscriptionId: request.subscriptionId,
-          groupId: request.groupId,
-          modelId: request.modelId,
-          runtimeId: request.runtimeId,
+      const admitted = await this.deps.connection.withCurrentGrant(
+        grantId,
+        token.connection.accountId,
+        generation,
+        async () => {
+          const operation = await this.deps.store.mutate((stored) => {
+            assertCurrent?.();
+            const active = stored.connections[grantId];
+            if (
+              stored.currentGrantId !== grantId ||
+              !active ||
+              active.accountId !== token.connection.accountId ||
+              active.revoked ||
+              active.revocationPending
+            )
+              throw new Error('GetTok account changed during setup.');
+            if (prior && sameRequest(prior.request, request) && prior.phase !== 'revoked')
+              return structuredClone(prior);
+            const next: GetTokRecipientOperation = {
+              bindingId: randomUUID(),
+              operationId: randomUUID(),
+              expectedRevision: 0,
+              grantId,
+              accountId: token.connection.accountId,
+              request: structuredClone(request),
+              phase: 'pending',
+            };
+            stored.recipients[next.bindingId] = next;
+            return next;
+          });
+          assertCurrent?.();
+          // Calling ensureRecipient starts the one original remote request while
+          // the grant is still ordered before any subsequent withdrawal.
+          const response = this.deps.client.ensureRecipient(
+            token.accessToken,
+            operation.bindingId,
+            {
+              operationId: operation.operationId,
+              expectedRevision: operation.expectedRevision,
+              subscriptionId: request.subscriptionId,
+              groupId: request.groupId,
+              modelId: request.modelId,
+              runtimeId: request.runtimeId,
+            }
+          );
+          return { operation, response };
         }
       );
+      const { operation, response } = admitted;
+      const key = operation.bindingId;
+      assertCurrent?.();
+      const result = await response;
       // Reject a foreign response before recording any revision used by retirement.
       // A compatible remote commit must still be retained if Main loses its context.
       const endpoint = verifiedRecipientEndpoint(result, operation, this.deps.resource);
@@ -158,29 +180,39 @@ export class GetTokRecipientCoordinator {
         profiles.find((item) => item.displayName === 'GetTok' && item.baseUrl === endpoint) ??
         (await this.deps.gateway.saveGatewayProfile({ displayName: 'GetTok', baseUrl: endpoint }));
       assertCurrent?.();
-      const binding = await this.deps.gateway.bindManagedGetTokMember(
-        {
-          teamName: request.teamName,
-          memberName: request.memberName,
-          profileId: profile.id,
-          apiKey: result.credential,
-        },
-        {
-          kind: 'gettok',
-          accountId: token.connection.accountId,
-          grantId,
-          bindingId: result.bindingId,
-          keyId: result.keyId,
-          revision: result.revision,
-          runtimeId: request.runtimeId,
-          modelId: result.modelId,
-        },
-        draftOwner,
-        currentReceipt
-          ? { gatewayUsageRef: currentReceipt.gatewayUsageRef, boundAt: currentReceipt.boundAt }
-          : null,
-        assertCurrent,
-        endpoint
+      const assertBindingCurrent = () => {
+        assertCurrent?.();
+        this.deps.connection.assertGeneration(token.connection.accountId, generation);
+      };
+      const binding = await this.deps.connection.withCurrentGrant(
+        grantId,
+        token.connection.accountId,
+        generation,
+        () =>
+          this.deps.gateway.bindManagedGetTokMember(
+            {
+              teamName: request.teamName,
+              memberName: request.memberName,
+              profileId: profile.id,
+              apiKey: result.credential,
+            },
+            {
+              kind: 'gettok',
+              accountId: token.connection.accountId,
+              grantId,
+              bindingId: result.bindingId,
+              keyId: result.keyId,
+              revision: result.revision,
+              runtimeId: request.runtimeId,
+              modelId: result.modelId,
+            },
+            draftOwner,
+            currentReceipt
+              ? { gatewayUsageRef: currentReceipt.gatewayUsageRef, boundAt: currentReceipt.boundAt }
+              : null,
+            assertBindingCurrent,
+            endpoint
+          )
       );
       await this.deps.connection.assertCurrent(grantId, generation);
       await this.deps.store.mutate((stored) => {

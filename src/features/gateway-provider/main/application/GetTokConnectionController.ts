@@ -547,6 +547,39 @@ export class GetTokConnectionController {
     if (generation !== this.generation || local.currentGrantId !== grantId)
       throw new Error('GetTok account changed during setup.');
   }
+  assertGeneration(accountId: string, generation: number): void {
+    if (
+      generation !== this.generation ||
+      this.view.phase !== 'connected' ||
+      this.view.accountId !== accountId
+    )
+      throw new Error('GetTok account changed during setup.');
+  }
+  /** Serialize the dispatch boundary with withdrawal and account-selection writes. */
+  withCurrentGrant<T>(
+    grantId: string,
+    accountId: string,
+    generation: number,
+    work: () => Promise<T>
+  ): Promise<T> {
+    return this.serialize(async () => {
+      const local = await this.deps.store.read();
+      const current = local.connections[grantId];
+      if (
+        generation !== this.generation ||
+        this.view.phase !== 'connected' ||
+        this.view.accountId !== accountId ||
+        local.currentGrantId !== grantId ||
+        !current ||
+        current.accountId !== accountId ||
+        current.revoked ||
+        current.revocationPending ||
+        (current.refreshUnknown && !this.tokenRefreshes.has(grantId))
+      )
+        throw new Error('GetTok account changed during setup.');
+      return work();
+    });
+  }
   refresh(): Promise<void> {
     if (this.refreshWork) {
       this.refreshAgain = true;
