@@ -36,6 +36,7 @@ export function useGetTokModelPicker(input: {
   initiallyInspectGetTok?: boolean;
   onSelectionChange?(providerId: TeamProviderId, model: string): void;
   isRuntimeSelectable?(): boolean;
+  isProviderSelectable?(provider: TeamProviderId): boolean;
   selectionDisabledReason?: string | null;
   selectedModel?: string;
 }) {
@@ -61,6 +62,7 @@ export function useGetTokModelPicker(input: {
     context: string;
     receipt: GatewayMemberBindingDto;
     apply: () => void;
+    destination?: TeamProviderId;
     detached: boolean;
   } | null>(null);
   const pendingManaged = useRef<{
@@ -70,8 +72,6 @@ export function useGetTokModelPicker(input: {
     discard?: () => Promise<void>;
   } | null>(null);
   const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
-  const contextRef = useRef(context);
-  contextRef.current = context;
   const contextEpoch = useRef({ context, value: 0 });
   if (contextEpoch.current.context !== context) {
     contextEpoch.current = { context, value: contextEpoch.current.value + 1 };
@@ -144,7 +144,15 @@ export function useGetTokModelPicker(input: {
       mounted.current = false;
     };
   }, []);
+  const isCurrent = (version: number) =>
+    mounted.current && contextEpoch.current.value === version;
+  const ordinaryDisabledReason = (destination?: TeamProviderId) =>
+    inputRef.current.selectionDisabledReason ??
+    (destination && inputRef.current.isProviderSelectable?.(destination) === false
+      ? 'The selected provider is no longer available. Restore it and refresh to apply the choice.'
+      : null);
   const run = async (action: () => Promise<void>) => {
+    const contextVersion = contextEpoch.current.value;
     if (operation.current) return;
     operation.current = true;
     setBusy(true);
@@ -153,7 +161,7 @@ export function useGetTokModelPicker(input: {
     try {
       await action();
     } catch {
-      if (mounted.current && contextRef.current === context)
+      if (isCurrent(contextVersion))
         setError('GetTok could not update this participant. Retry to recover the same operation.');
     } finally {
       target?.bindings.onBindingPendingChange?.(false);
@@ -161,7 +169,12 @@ export function useGetTokModelPicker(input: {
       if (mounted.current) setBusy(false);
     }
   };
-  const navigate = async (next: string, selectOrdinary: () => void, commitOrdinary = true) => {
+  const navigate = async (
+    next: string,
+    selectOrdinary: () => void,
+    commitOrdinary = true,
+    destination?: TeamProviderId
+  ) => {
     const contextVersion = contextEpoch.current.value;
     if (operation.current) return;
     if (next === 'gettok') {
@@ -172,8 +185,9 @@ export function useGetTokModelPicker(input: {
       setError('GetTok model setup needs recovery. Refresh participant funding first.');
       return;
     }
-    if (commitOrdinary && inputRef.current.selectionDisabledReason) {
-      setError(inputRef.current.selectionDisabledReason);
+    const disabled = commitOrdinary ? ordinaryDisabledReason(destination) : null;
+    if (disabled) {
+      setError(disabled);
       return;
     }
     if (commitOrdinary && !bindingsReady) {
@@ -198,6 +212,7 @@ export function useGetTokModelPicker(input: {
           context,
           receipt: binding,
           apply: selectOrdinary,
+          destination,
           detached: false,
         };
         pendingOrdinary.current = pending;
@@ -214,19 +229,21 @@ export function useGetTokModelPicker(input: {
         }
         target.bindings.markDetached?.(binding);
         pending.detached = true;
-        if (!mounted.current || contextRef.current !== context || contextEpoch.current.value !== contextVersion) return;
-        if (inputRef.current.selectionDisabledReason) {
-          setError(inputRef.current.selectionDisabledReason);
+        if (!isCurrent(contextVersion)) return;
+        const disabled = ordinaryDisabledReason(destination);
+        if (disabled) {
+          setError(disabled);
           return;
         }
         pendingOrdinary.current = null;
       }
-      if (!mounted.current || contextRef.current !== context || contextEpoch.current.value !== contextVersion) return;
+      if (!isCurrent(contextVersion)) return;
       setInspected(false);
       selectOrdinary();
     });
   };
   const choose = async (model: GetTokModelOption) => {
+    const contextVersion = contextEpoch.current.value;
     if (operation.current) return;
     if (inputRef.current.selectionDisabledReason) {
       setError(inputRef.current.selectionDisabledReason);
@@ -285,14 +302,12 @@ export function useGetTokModelPicker(input: {
         fresh = await target.bindings.refresh();
       } finally {
         const current = inputRef.current;
-        if (!mounted.current || contextRef.current !== context) {
-          // Closing the picker does not commit its pending model choice.
+        if (!isCurrent(contextVersion)) {
+          // Closing or changing the editing epoch does not commit its pending model choice.
           // The existing draft owner protects saved or superseding receipts.
           eligibilityLost = true;
-          if (!committedSaved) {
-            pendingManaged.current = null;
-            await discard?.();
-          }
+          pendingManaged.current = null;
+          if (!committedSaved) await discard?.();
         } else if (
           current.selectionDisabledReason ||
           current.isRuntimeSelectable?.() === false ||
@@ -305,7 +320,7 @@ export function useGetTokModelPicker(input: {
             await discard?.();
           }
           await current.target?.bindings.refresh();
-          if (mounted.current && contextRef.current === context) {
+          if (isCurrent(contextVersion)) {
             setInspected(true);
             setError(
               current.selectionDisabledReason ??
@@ -316,7 +331,7 @@ export function useGetTokModelPicker(input: {
           }
         }
       }
-      if (eligibilityLost || !mounted.current || contextRef.current !== context) return;
+      if (eligibilityLost || !isCurrent(contextVersion)) return;
       if (!fresh) throw new Error('GetTok funding read did not confirm the selected recipient.');
       if (!hasManagedReceipt(fresh, ensured)) {
         pendingManaged.current = null;
@@ -331,6 +346,7 @@ export function useGetTokModelPicker(input: {
     ...connection,
     refresh: () =>
       run(async () => {
+        const contextVersion = contextEpoch.current.value;
         // Funding authority must be reconciled as soon as its read completes,
         // rather than holding a stale receipt while subscription refresh runs.
         const subscription = connection.refresh().then(
@@ -342,8 +358,7 @@ export function useGetTokModelPicker(input: {
         if (
           managedChoice &&
           managedChoice.context === context &&
-          mounted.current &&
-          contextRef.current === context &&
+          isCurrent(contextVersion) &&
           target &&
           fresh
         ) {
@@ -365,8 +380,7 @@ export function useGetTokModelPicker(input: {
         if (
           pending &&
           pending.context === context &&
-          mounted.current &&
-          contextRef.current === context &&
+          isCurrent(contextVersion) &&
           target &&
           fresh
         ) {
@@ -378,21 +392,18 @@ export function useGetTokModelPicker(input: {
             target.bindings.markDetached?.(pending.receipt);
             pending.detached = true;
           }
-          if (!inputRef.current.selectionDisabledReason) {
+          const disabled = ordinaryDisabledReason(pending.destination);
+          if (!disabled) {
             pendingOrdinary.current = null;
             setInspected(false);
             pending.apply();
           } else {
-            setError(
-              inputRef.current.selectionDisabledReason ??
-                'The selected provider is no longer available. Restore it and refresh to apply the choice.'
-            );
+            setError(disabled);
           }
         }
         if (
           !(await subscription) &&
-          mounted.current &&
-          contextRef.current === context
+          isCurrent(contextVersion)
         )
           setError('GetTok subscription status could not refresh. Retry to check subscription status.');
       }),
