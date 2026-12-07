@@ -31,11 +31,37 @@ import {
   nativeDesktopInheritedEnvironment,
   nativeStartupDiagnostic,
   poll,
+  redactNativeEvidence,
   withDeadline,
   type DesktopFixture,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
 import { assertPaidRunOwnership } from '../../scripts/e2e/gettok-native/usageProof.mts';
+
+await test('structured evidence redaction preserves typed false values and exact source pins', () => {
+  const value = redactNativeEvidence(
+    {
+      passed: false,
+      message: 'false is a private fixture marker',
+      sourceCommit: 'false',
+      runtimeBinarySha256: 'a'.repeat(64),
+      nativeArchiveSha256: 'b'.repeat(64),
+      runtimeLock: { revision: 'false', integrity: 'sha512-synthetic' },
+      credentials: { password: 'false', accessToken: 'false' },
+    },
+    (text) => text.replaceAll('false', '[SYNTHETIC_SECRET]')
+  );
+  assert.deepEqual(value, {
+    passed: false,
+    message: '[SYNTHETIC_SECRET] is a private fixture marker',
+    sourceCommit: 'false',
+    runtimeBinarySha256: 'a'.repeat(64),
+    nativeArchiveSha256: 'b'.repeat(64),
+    runtimeLock: { revision: 'false', integrity: 'sha512-synthetic' },
+    credentials: { password: '[REDACTED]', accessToken: '[REDACTED]' },
+  });
+  assert.doesNotThrow(() => JSON.parse(JSON.stringify(value)));
+});
 
 await test('paid source evidence rejects a conflicting run even when a correct run exists', () => {
   type Run = Parameters<typeof assertPaidRunOwnership>[0][number];

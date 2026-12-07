@@ -356,6 +356,31 @@ export function nativeDesktopInheritedEnvironment(parent: NodeJS.ProcessEnv): No
   return env;
 }
 
+const exactEvidenceKeys = new Set([
+  'sourceCommit',
+  'runtimeBinarySha256',
+  'nativeArchiveSha256',
+  'runtimeLock',
+]);
+
+/** Redact untrusted text fields without rewriting typed booleans or source-pin receipts. */
+export function redactNativeEvidence(
+  value: unknown,
+  redactText: (text: string) => string
+): unknown {
+  if (typeof value === 'string') return redactText(value);
+  if (Array.isArray(value)) return value.map((item) => redactNativeEvidence(item, redactText));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => {
+      if (exactEvidenceKeys.has(key)) return [key, child];
+      if (/^(?:accessToken|refreshToken|credential|apiKey|api_key|password|authorization|bearerToken)$/i.test(key))
+        return [key, '[REDACTED]'];
+      return [key, redactNativeEvidence(child, redactText)];
+    })
+  );
+}
+
 export async function createDesktopFixture(fixture: NativeFixture) {
   const root = await mkdtemp(
     path.join(process.env.GETTOK_NATIVE_E2E_TMP ?? os.tmpdir(), 'gettok-native-desktop-')
@@ -394,9 +419,11 @@ export async function createDesktopFixture(fixture: NativeFixture) {
         '"secret":"[REDACTED]"'
       );
   const evidence = async (name: string, value: unknown) =>
-    writeFile(path.join(dirs.evidence, name), redact(JSON.stringify(value, null, 2)) + '\n', {
-      mode: 0o600,
-    });
+    writeFile(
+      path.join(dirs.evidence, name),
+      JSON.stringify(redactNativeEvidence(value, redact), null, 2) + '\n',
+      { mode: 0o600 }
+    );
   const openedFile = path.join(root, 'system-browser-urls.jsonl');
   const opener = path.join(dirs.bin, 'open-browser.mjs');
   await writeFile(

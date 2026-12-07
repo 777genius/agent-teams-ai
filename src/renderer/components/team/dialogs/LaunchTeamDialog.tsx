@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import {
   RetainedLegacyLaunchScope,
   useRetainedLegacyLaunch,
@@ -72,6 +73,7 @@ import { getAvailableTeamEffortValue } from '@renderer/utils/teamEffortOptions';
 import { normalizeExplicitTeamModelForUi } from '@renderer/utils/teamModelAvailability';
 import { isTeamProviderRuntimeStatusLoading } from '@renderer/utils/teamProviderRuntimeStatusLoading';
 import { isEphemeralProjectPath } from '@shared/utils/ephemeralProjectPath';
+import { parseOpenCodeQualifiedModelRef } from '@shared/utils/opencodeModelRef';
 import { getAnthropicRuntimeDefaultLaunchModel } from '@shared/utils/providerDefaultModel';
 import { supportsScheduleExecutionLimits } from '@shared/utils/scheduleLimits';
 import { isTeamProviderId, normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
@@ -212,6 +214,11 @@ const APP_TEAM_RUNTIME_DISALLOWED_TOOLS = 'TeamDelete,TodoWrite,TaskCreate,TaskU
 const LAUNCH_AUTHORITY_BLOCKER_ID = 'launch-team-launch-authority-blocker';
 
 export type { LaunchTeamDialogProps, TeamLaunchDialogMode } from './LaunchTeamDialog.types';
+
+function isManagedOpenCodeRoute(model: string | undefined): boolean {
+  const route = model ? parseOpenCodeQualifiedModelRef(model) : null;
+  return Boolean(route && isManagedOpenCodeGatewayProviderId(route.sourceId));
+}
 
 export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Element => (
   <RetainedLegacyLaunchScope
@@ -751,11 +758,16 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     hydrationRef.current.dirty = true;
     if (isSchedule)
       markScheduleRuntimeSelection(scheduleRuntimeEditedRef.current, explicitProvider);
+    const storedModel =
+      model === undefined && runtimeSelectionVersion !== 1
+        ? getStoredTeamModel(nextProvider)
+        : undefined;
     const nextModel =
       model === undefined
-        ? runtimeSelectionVersion === 1
+        ? runtimeSelectionVersion === 1 ||
+          (nextProvider === 'opencode' && isManagedOpenCodeRoute(storedModel))
           ? ''
-          : getStoredTeamModel(nextProvider)
+          : (storedModel ?? '')
         : normalizeExplicitTeamModelForUi(nextProvider, model);
     const nextEffort = getAvailableTeamEffortValue({
       providerId: nextProvider,
@@ -770,7 +782,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       localStorage.setItem('team:lastSelectedProvider', nextProvider);
     }
     setSelectedModelRaw(nextModel);
-    if (model !== undefined)
+    if (model !== undefined && !isManagedOpenCodeRoute(nextModel))
       localStorage.setItem(`team:lastSelectedModel:${nextProvider}`, nextModel);
     if (nextEffort !== selectedEffort) {
       setSelectedEffortRaw(nextEffort);

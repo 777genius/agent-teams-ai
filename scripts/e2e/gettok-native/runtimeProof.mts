@@ -87,6 +87,12 @@ export async function installActualOpenCode(desktop: DesktopFixture): Promise<st
     nativeOpenCodeQualificationVersion,
     'The joined qualification must use the pinned OpenCode V1 fixture'
   );
+  const stagedOverride = desktop.env.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH;
+  if (stagedOverride) {
+    assert.equal(status.source, 'override', 'Desktop must select the exact staged OpenCode binary');
+    assert.equal(status.ignoredOverride, undefined, 'The staged binary override must not be ignored');
+    assert.equal(status.binaryPath, stagedOverride, 'The runtime status must identify the staged binary');
+  }
   const measuredVersion = execFileSync(status.binaryPath, ['--version'], {
     cwd: desktop.dirs.sandbox,
     env: desktop.env,
