@@ -170,9 +170,11 @@ test('human member native replies survive original and restored cold conversatio
       nativeOptions: { approvalPolicy: 'on-request', sandbox: 'read-only' } };
   } });
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
-  const proofResults: boolean[] = [], originalProof = TeamOwner.prototype.isRetainedHumanDirectDelivery;
+  const proofResults: boolean[] = [], observedOwners: TeamOwner[] = [];
+  const originalProof = TeamOwner.prototype.isRetainedHumanDirectDelivery;
   if (typeof originalProof === 'function')
     t.mock.method(TeamOwner.prototype, 'isRetainedHumanDirectDelivery', function(this: TeamOwner, ...args: Parameters<typeof originalProof>) {
+      observedOwners.push(this);
       const result = originalProof.apply(this, args); proofResults.push(result); return result;
     });
   const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as {
@@ -233,6 +235,30 @@ test('human member native replies survive original and restored cold conversatio
     finally { ownerStore.fenced(() => { ownerStore.write(commandPath, originalCommand); ownerStore.write(outboxPath, originalOutbox); }); }
   }
   assert.deepEqual(await replies(), ['TEST initial member reply']);
+  const savedState = ownerStore.fenced(() => ownerStore.read<OwnerState>('state.json')!);
+  const observedOwner = observedOwners.at(-1);
+  assert.ok(observedOwner);
+  assert.ok(originalInput.operationRef);
+  try {
+    const restricted = structuredClone(savedState);
+    const sender = restricted.grants.find(row => row.principalId === originalOutbox.principalId)!;
+    sender.permissions = ['read'];
+    sender.revision = (sender.revision ?? 1) + 1;
+    ownerStore.fenced(() => ownerStore.write('state.json', restricted));
+    assert.deepEqual(await replies(), ['TEST initial member reply'],
+      'read-only human can still read original retained replies');
+    assert.equal(observedOwner.isOriginalHumanDirectDelivery(originalInput.intent), false,
+      'historical display proof must not restore live suggestion authority');
+    sender.revoked = true;
+    sender.revision++;
+    ownerStore.fenced(() => ownerStore.write('state.json', restricted));
+    assert.equal(observedOwner.isRetainedHumanDirectDelivery(originalInput.intent, originalInput.operationRef), true,
+      'a revoked sender remains the original human author of admitted history');
+    assert.equal((await f.rpc('team.messages.page', {}) as { ok: boolean }).ok, false,
+      'retained provenance must never restore the revoked reader access');
+  } finally {
+    ownerStore.fenced(() => ownerStore.write('state.json', savedState));
+  }
   const checkpoint = await f.rpc('runtime.checkpoint', { memberId: 'alice-id',
     checkpointId: 'TEST-member-conversation-checkpoint' }) as { ok: boolean; value: { reference: string; status: string } };
   assert.equal(checkpoint.ok, true); assert.equal(checkpoint.value.status, 'published');

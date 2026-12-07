@@ -2,7 +2,7 @@ import { assertGroupOriginal } from '../group-chats/groupDelivery.js';
 import { assertTeamExecutionAllowed, teamExecutionAllowed } from './teamLifecycleAdmission.js';
 import { TeamOwnerError } from './contracts.js';
 import { digest, safeSegment } from './identity.js';
-import { verifiedHumanDirectSuggestionSource } from './verifiedHumanDirectSuggestionSource.js';
+import { verifiedHumanDirectSuggestionSource, verifiedRetainedHumanDirectSource } from './verifiedHumanDirectSuggestionSource.js';
 import { deliveryIdentity, memberBinding } from './DeliveryRecovery.js';
 import { readProductCommand } from './commandEntries.js';
 import { formatTeamMessage } from './formatTeamMessage.js';
@@ -286,10 +286,11 @@ export function createTeamDeliveryAuthority(options: {
             !proof.binding || typeof proof.binding !== 'object' || Array.isArray(proof.binding) ||
             digest(memberBinding(proof.binding as unknown as RuntimeMemberBinding)) !==
               digest(memberBinding(intent.binding))) return false;
-        const member = options.state().members.find(row => row.memberId === intent.binding.memberId);
-        if (!member) return false;
+        const state = options.state();
+        const member = state.members.find(row => row.memberId === intent.binding.memberId);
+        const grant = state.grants.find(row => row.principalId === intent.principalId);
+        if (!member || !grant) return false;
         const receipt = readProductCommand(options.store, intent.commandId);
-        const grant = options.authorize(intent.principalId, 'read');
         if (!receipt || digest(receipt.binding) !== digest(options.binding) ||
             receipt.fingerprint !== teamCommandFingerprint(receipt) ||
             receipt.authorityRevision !== intent.authorityRevision ||
@@ -298,7 +299,7 @@ export function createTeamDeliveryAuthority(options: {
             formatTeamMessage(receipt.command.payload, 'user', intent.messageId,
               receipt.messageRecipientRole) !== intent.content ||
             digest(intent.attachments ?? []) !== digest(receipt.command.payload.attachments ?? [])) return false;
-        return verifiedHumanDirectSuggestionSource({ intent, receipt, grant,
+        return verifiedRetainedHumanDirectSource({ intent, receipt, grant,
           // Composition has validated this exact original Runtime lineage before this read.
           // Keep its delivery coordinate local; never replace or authorize the live roster.
           members: [{ ...member, delivery: { ...memberBinding(intent.binding), teamName: options.binding.teamName } }],
