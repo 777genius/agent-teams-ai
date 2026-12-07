@@ -3,7 +3,7 @@
 These scenarios extend the existing Electron/CDP harness. They use new disposable
 Git repositories, app profiles, stopped teams and test-only GitHub transport.
 Every agent-runtime executable points at the deny/audit fixture. The process
-observation case starts only an owned sleeping Node script, never an agent CLI.
+observation case starts only owned sleeping Node/shell fixtures, never an agent CLI.
 
 ## Run
 
@@ -134,9 +134,10 @@ The ordinary harness starts at the sandbox team header action and verifies that
 two teams for one project reuse the same board tab. Its native local-source case
 creates a real divergent Git repository with two worktrees, dirty tracked and
 untracked files, one unpushed commit, a differing base and a committed-tree
-conflict. The owned sleeping Node fixture launches two child processes through
-a shell intermediate; the board must retain the sibling child by traversing
-the preselected shell ancestor, without admitting the other worktree's process.
+conflict. The owned sleeping Node fixture launches a Node child and a non-seed
+`cmd.exe` sibling through a shell intermediate on Windows; the board must retain
+the sibling by traversing the preselected shell ancestor, without admitting the
+other worktree's process.
 It also proves a sanitized idle transcript, opens the authorized session through
 the existing session viewer and checks process-tree exit.
 

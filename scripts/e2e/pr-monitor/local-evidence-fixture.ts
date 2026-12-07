@@ -328,16 +328,27 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
   const directory = path.join(root, 'process-fixture');
   const script = path.join(directory, 'claude.js');
   const childScript = path.join(directory, 'child.js');
-  const siblingScript = path.join(directory, 'sibling.js');
+  const siblingScript = path.join(
+    directory,
+    process.platform === 'win32' ? 'sibling.cmd' : 'sibling.js'
+  );
   await mkdir(directory, { recursive: true });
   await writeFile(
     childScript,
     "process.stdout.write('TEST child ready ' + process.pid + '\\n'); setInterval(() => {}, 1000);"
   );
-  await writeFile(
-    siblingScript,
-    "process.stdout.write('TEST sibling ready ' + process.pid + '\\n'); setInterval(() => {}, 1000);"
-  );
+  if (process.platform === 'win32') {
+    // cmd.exe is deliberately not a seed executable; it must be found by traversing the selected shell ancestor.
+    await writeFile(
+      siblingScript,
+      ['@echo off', 'echo TEST sibling ready %1', 'ping -n 999999 127.0.0.1 >nul'].join('\r\n')
+    );
+  } else {
+    await writeFile(
+      siblingScript,
+      "process.stdout.write('TEST sibling ready ' + process.pid + '\\n'); setInterval(() => {}, 1000);"
+    );
+  }
 
   const quoteWindows = (value: string) => '"' + value.replaceAll('"', '""') + '"';
   const quotePosix = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -347,7 +358,7 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
       ? [
           '@echo off',
           'start "" /b ' + quoteWindows(process.execPath) + ' ' + quoteWindows(childScript) + ' TEST-pr-monitor-child',
-          'start "" /b ' + quoteWindows(process.execPath) + ' ' + quoteWindows(siblingScript) + ' TEST-pr-monitor-sibling-child',
+          'start "" /b ' + quoteWindows(siblingScript) + ' TEST-pr-monitor-sibling-child',
           'ping -n 999999 127.0.0.1 >nul',
         ].join('\r\n')
       : [
