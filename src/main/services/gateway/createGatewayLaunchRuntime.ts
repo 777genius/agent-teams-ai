@@ -42,6 +42,10 @@ export function createGatewayLaunchRuntime(deps: {
     | 'listGatewayUsageSources'
     | 'retireTeamGatewayBindings'
     | 'retireMemberGatewayBindings'
+    | 'prepareTeamPurgeRetirement'
+    | 'completeTeamPurgeRetirement'
+    | 'cancelTeamPurgeRetirement'
+    | 'listPendingTeamPurgeRetirements'
   >;
   connector: Pick<
     OpenCodeLocalProviderConnector,
