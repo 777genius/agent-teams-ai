@@ -190,7 +190,9 @@ await test('Host Usage queries the opaque selection while retained paid and ordi
   Object.assign(paid, { teamName: team.authoredName, agentName: 'paid-member' });
   event.teamName = team.selection;
   await publish();
-  await assert.rejects(() => expectBucket(desktop, team, 'paid-source', 'model', 5, '2026-12-06', 'paid-member'));
+  await assert.rejects(() =>
+    expectBucket(desktop, team, 'paid-source', 'model', 5, '2026-12-06', 'paid-member')
+  );
 });
 
 await test('Host launch diagnostics require the original public owner and run without legacy artifact inference', async () => {
