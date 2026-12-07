@@ -1,9 +1,14 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { writeImmutableHostSnapshot } from '@main/composition/writeImmutableHostSnapshot';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return { ...actual, openSync: vi.fn(actual.openSync) };
+});
 
 let root: string;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'TEST-host-snapshots-')); });
@@ -23,6 +28,15 @@ it('preserves the same original on restart and retains old profile/descriptor by
   expect(descriptor.path).not.toBe(oldDescriptor.path);
   expect(readFileSync(oldProfile.path, 'utf8')).toBe('{"config":"original"}');
   expect(JSON.parse(readFileSync(oldDescriptor.path, 'utf8'))).toEqual(oldProfile);
+});
+
+it('reuses an existing validated snapshot without opening another temporary file', () => {
+  const bytes = '{"config":"original"}';
+  const original = writeImmutableHostSnapshot(root, 'profile', bytes);
+  vi.mocked(openSync).mockClear();
+
+  expect(writeImmutableHostSnapshot(root, 'profile', bytes)).toEqual(original);
+  expect(openSync).not.toHaveBeenCalledWith(expect.any(String), 'wx', 0o600);
 });
 
 it('holds a replaced original instead of overwriting it with expected bytes', () => {
