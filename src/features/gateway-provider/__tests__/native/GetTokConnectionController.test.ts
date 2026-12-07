@@ -115,6 +115,35 @@ describe('GetTok native connection custody', () => {
     }
   });
 
+  it('does not exchange a callback when cancellation wins after the durable enrollment intent', async () => {
+    const f = await setup();
+    await f.connect();
+    const completed = observeCallbackCompletion(f);
+    const persisted = deferred<void>();
+    const release = deferred<void>();
+    const mutate = f.store.mutate.bind(f.store);
+    let paused = false;
+    vi.spyOn(f.store, 'mutate').mockImplementation(async (change, options) => {
+      const result = await mutate(change, options);
+      if (!paused && (await f.store.read()).enrollment?.phase === 'exchanging') {
+        paused = true;
+        persisted.resolve();
+        await release.promise;
+      }
+      return result;
+    });
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-cancel-after-enrollment');
+    await persisted.promise;
+    await f.controller.cancelSignIn();
+    release.resolve();
+    await vi.waitFor(() => expect(completed).toHaveLength(1));
+    await Promise.all(completed);
+    expect(f.client.exchange).not.toHaveBeenCalled();
+    expect((await f.store.read()).enrollment).toBeUndefined();
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+  });
+
   it('holds managed access after restart with an unknown enrollment and former grant cleanup', async () => {
     const f = await setup();
     f.secrets.set('grant-1', f.token());
@@ -185,6 +214,23 @@ describe('GetTok native connection custody', () => {
     expect(refreshed).toEqual(f.token());
     expect(f.client.refresh).toHaveBeenCalledTimes(1);
     expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+  });
+
+  it('rolls back a published refresh intent when directory sync fails before dispatch', async () => {
+    const f = await setup();
+    await f.connect();
+    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+    f.secrets.set('grant-1', expired);
+    const mutate = f.store.mutate.bind(f.store);
+    vi.spyOn(f.store, 'mutate').mockImplementationOnce(async (change, options) => {
+      await mutate(change, options);
+      throw new Error('synthetic directory sync failure after publication');
+    });
+    await expect(f.controller.token('grant-1')).rejects.toThrow('refresh could not start');
+    expect(f.client.refresh).not.toHaveBeenCalled();
+    expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+    expect(await f.controller.token('grant-1')).toEqual(f.token());
+    expect(f.client.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('completes local withdrawal when secure saving fails after reissuing the selected grant', async () => {
