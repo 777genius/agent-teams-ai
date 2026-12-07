@@ -128,6 +128,11 @@ describe('native current-user process sources', () => {
     expect(candidateQuery).toContain('$byPid[[int]$cursor.ParentProcessId]');
     expect(candidateQuery).toContain('$childrenByParent[$parentId]');
     expect(candidateQuery).toContain('$expanded.Add($parentId)');
+    expect(candidateQuery).toContain('[void]$selected.Add($childId)');
+    expect(candidateQuery).toContain('$queue.Enqueue($childId)');
+    expect(candidateQuery.indexOf('$queue.Enqueue($childId)')).toBeGreaterThan(
+      candidateQuery.indexOf('[void]$selected.Add($childId)')
+    );
     expect(candidateQuery).toContain('Queue[int]');
     expect(candidateQuery).toContain('Select-Object -First 128');
     expect(candidateQuery).toContain('Select-Object -First 2048');
