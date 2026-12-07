@@ -341,31 +341,23 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
 
   const quoteWindows = (value: string) => '"' + value.replaceAll('"', '""') + '"';
   const quotePosix = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
-  const command =
+  const launchScript = path.join(directory, process.platform === 'win32' ? 'launch.cmd' : 'launch.sh');
+  const launchSource =
     process.platform === 'win32'
       ? [
-          'start "" /b',
-          quoteWindows(process.execPath),
-          quoteWindows(childScript),
-          'TEST-pr-monitor-child',
-          '& start "" /b',
-          quoteWindows(process.execPath),
-          quoteWindows(siblingScript),
-          'TEST-pr-monitor-sibling-child',
-          '& ping -n 999999 127.0.0.1 >nul',
-        ].join(' ')
+          '@echo off',
+          'start "" /b ' + quoteWindows(process.execPath) + ' ' + quoteWindows(childScript) + ' TEST-pr-monitor-child',
+          'start "" /b ' + quoteWindows(process.execPath) + ' ' + quoteWindows(siblingScript) + ' TEST-pr-monitor-sibling-child',
+          'ping -n 999999 127.0.0.1 >nul',
+        ].join('\r\n')
       : [
-          quotePosix(process.execPath),
-          quotePosix(childScript),
-          'TEST-pr-monitor-child',
-          '&',
-          quotePosix(process.execPath),
-          quotePosix(siblingScript),
-          'TEST-pr-monitor-sibling-child',
-          '& wait',
-        ].join(' ');
+          quotePosix(process.execPath) + ' ' + quotePosix(childScript) + ' TEST-pr-monitor-child &',
+          quotePosix(process.execPath) + ' ' + quotePosix(siblingScript) + ' TEST-pr-monitor-sibling-child &',
+          'wait',
+        ].join('\n');
+  await writeFile(launchScript, launchSource);
   const shell = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh';
-  const args = process.platform === 'win32' ? ['/d', '/s', '/c', command] : ['-c', command];
+  const args = process.platform === 'win32' ? ['/d', '/c', launchScript] : [launchScript];
   const source = [
     "const { spawn } = require('node:child_process');",
     'const wrapper = spawn(' + JSON.stringify(shell) + ', ' + JSON.stringify(args) + ', {',
