@@ -1,14 +1,15 @@
 import {
+  type AnalyticsOnboardingStep,
+  type AnalyticsOnboardingStepOutcome,
   classifyAnalyticsError,
   elapsedMsSince,
   recordProviderOnboardingStepEnd,
-  type AnalyticsOnboardingStep,
-  type AnalyticsOnboardingStepOutcome,
 } from '@renderer/analytics/productAnalytics';
+
 import {
   findRuntimeProviderOnboardingPlanEntry,
-  getRuntimeProviderOnboardingCredentialUrls,
   getOpenCodeV2PlanLimitation,
+  getRuntimeProviderOnboardingCredentialUrls,
   getRuntimeProviderOnboardingPlanProviderIds,
   isRuntimeProviderOnboardingPlanRoutable,
   OPENCODE_V2_ROUTE_INTEGRATIONS_SERVED,
@@ -25,11 +26,11 @@ import type {
   RuntimeProviderOnboardingStage,
   RuntimeProviderQuickConnectGate,
 } from '../../core/domain';
-import type {
-  RuntimeProviderManagementState,
-  RuntimeProviderManagementActions,
-} from './runtimeProviderManagementTypes';
 import type { RuntimeProviderOnboardingProgressRepository } from '../adapters/runtimeProviderOnboardingProgressRepository';
+import type {
+  RuntimeProviderManagementActions,
+  RuntimeProviderManagementState,
+} from './runtimeProviderManagementTypes';
 
 export type RuntimeProviderOnboardingMode = 'provider' | 'wizard';
 export interface RuntimeProviderOnboardingPlanStatus {
