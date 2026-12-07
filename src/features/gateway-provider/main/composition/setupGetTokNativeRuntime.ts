@@ -192,23 +192,28 @@ export function setupGetTokNativeRuntime(options: {
   options.ipcMain.handle(GETTOK_CHANNELS.recipient, async (event, value: unknown) => {
     if (event.sender.isDestroyed()) throw new Error('The GetTok participant document closed.');
     const request = recipientRequest(value);
-    // The existing draft owner retains this pending operation through restore and
-    // retires its receipt if this document closes before the operation finishes.
-    return options.gateway.withDraftOwner(event.sender, async (owner) => {
+    // Preserve both document and original Host selection authority across every
+    // asynchronous boundary. Neither may outlive its initiating owner.
+    return options.gateway.withDraftOwner(event.sender, async (owner, assertDocument) => {
+      assertDocument();
       const selected = await options.resolveTeamName?.(request.teamName);
-      selected?.assertCurrent();
+      const assertCurrent = () => {
+        assertDocument();
+        selected?.assertCurrent();
+      };
+      assertCurrent();
       const teamName = (selected?.teamName ?? request.teamName).trim();
       if (!teamName || teamName.length > 120)
         throw new Error('Invalid GetTok participant.');
       await requireController();
-      selected?.assertCurrent();
+      assertCurrent();
       const binding = await recipients!.ensure(
         { ...request, teamName },
         owner,
-        selected?.assertCurrent,
+        assertCurrent,
         selected?.ownershipSelection
       );
-      selected?.assertCurrent();
+      assertCurrent();
       return { ...binding, teamName: request.teamName };
     });
   });
