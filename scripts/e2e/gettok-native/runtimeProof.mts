@@ -6,7 +6,6 @@ import path from 'node:path';
 
 import { invoke, nativeSnapshot, poll, withDeadline, type DesktopFixture } from './support.mts';
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
-import { DEFAULT_OPENCODE_V1_INSTALL_VERSION } from '@features/opencode-runtime-installer';
 import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 import {
   nativeManagedRestartMarker,
@@ -23,6 +22,9 @@ import type {
   BackendRuntimeSnapshot,
 } from '../../../src/features/agent-backend/contracts/operations.ts';
 import type { GatewayMemberBindingDto } from '../../../src/features/gateway-provider/contracts/index.ts';
+
+// This is a fixture qualification pin, not a product installation selector.
+export const nativeOpenCodeQualificationVersion = '1.19.5';
 
 export const nativeMaximumOutputTokens = 32_000;
 export const nativeMaximumInputBytes = 65_536;
@@ -82,8 +84,8 @@ export async function installActualOpenCode(desktop: DesktopFixture): Promise<st
   );
   assert.equal(
     status.version,
-    DEFAULT_OPENCODE_V1_INSTALL_VERSION,
-    'The joined qualification must use the shared pinned OpenCode V1 baseline'
+    nativeOpenCodeQualificationVersion,
+    'The joined qualification must use the pinned OpenCode V1 fixture'
   );
   const measuredVersion = execFileSync(status.binaryPath, ['--version'], {
     cwd: desktop.dirs.sandbox,
@@ -94,8 +96,8 @@ export async function installActualOpenCode(desktop: DesktopFixture): Promise<st
   }).trim();
   assert.equal(
     measuredVersion,
-    DEFAULT_OPENCODE_V1_INSTALL_VERSION,
-    'The measured native binary must match the shared qualified engine pin'
+    status.version,
+    'The measured native binary must match the qualified installation status'
   );
   await desktop.evidence('opencode-runtime.json', {
     ...status,
