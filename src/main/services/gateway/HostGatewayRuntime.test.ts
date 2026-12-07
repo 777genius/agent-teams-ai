@@ -21,7 +21,11 @@ import { captureCreatedTeamConversation } from '../../../features/agent-backend/
 import { GatewayRunMetadataStore } from './GatewayRunMetadataStore';
 import { createHostGatewayRuntime } from './HostGatewayRuntime';
 
-import type { HostRosterCaptureObserver, HostTeamOperation } from '@features/agent-backend/main';
+import type {
+  HostRosterCaptureObserver,
+  HostTeamOperation,
+  HostTeamOperationIntegration,
+} from '@features/agent-backend/main';
 import type { OpenCodeLocalProviderConnector } from '@features/runtime-provider-management/main';
 import type { ApiKeyEntry, ApiKeySaveRequest } from '@shared/types/extensions/apikey';
 
@@ -1609,4 +1613,84 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       ]);
     }
   );
+  it('retries a failed original creation-capture observer from the retained receipt without recapturing', async () => {
+    const f = await fixture();
+    const request = f.operation();
+    const original = createTeamLaunchPreparationInputSchema.parse(request.payload);
+    const full = f.creation();
+    const recovered = createTeamLaunchCaptureResultSchema.parse({
+      ...full,
+      partialCreated: true,
+      launch: {
+        ...full.launch,
+        startedAtMs: null,
+        ready: 0,
+        status: 'pending',
+        members: full.launch.members.map((member) => ({
+          ...member,
+          attempt: {
+            ...member.attempt,
+            claimed: false,
+            status: 'not-started',
+            reason: 'not-started',
+            nativeReady: false,
+            contextApplied: false,
+            everReady: false,
+            usable: false,
+            controlAvailable: false,
+            noAllocation: true,
+          },
+        })),
+      },
+    });
+    const client = {
+      prepareCreation: vi.fn(),
+      captureCreation: vi.fn().mockResolvedValue(recovered),
+      lookupCreation: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(recovered),
+      submitCreation: vi.fn(),
+    };
+    const register = vi.fn(async () => undefined);
+    let failObserver = true;
+    const integration: HostTeamOperationIntegration = async (operation, dispatch) => {
+      if (operation.method === 'team.creation.capture' && failObserver) {
+        failObserver = false;
+        throw new Error('TEST capture observer unavailable');
+      }
+      return f.runtime.operations(operation, dispatch);
+    };
+    const router = new BackendOwnerRouter({
+      read: async () => null,
+      create: async () => false,
+    });
+    const guard = { isCurrent: () => true };
+    const port = withTeamCreationOperations(
+      (creationCapture) =>
+        captureCreatedTeamConversation({
+          client,
+          router,
+          owner: { ownerId: 'TEST-owner', revision: 'TEST-revision' },
+          contextId: request.contextId,
+          guard,
+          requestTimeoutMs: 10_000,
+          refreshSources: async () => undefined,
+          register,
+          creationCapture,
+        }),
+      { ownerResourceRef: request.ownerResourceRef, contextId: request.contextId },
+      () => integration
+    );
+    await expect(port.submit(request.commandId, original)).rejects.toThrow(
+      'TEST capture observer unavailable'
+    );
+    const result = await port.submit(request.commandId, original);
+    expect(result).toEqual(recovered);
+    expect(client.captureCreation).toHaveBeenCalledOnce();
+    expect(client.lookupCreation).toHaveBeenCalledTimes(2);
+    expect(client.submitCreation).not.toHaveBeenCalled();
+    expect(register).toHaveBeenCalledOnceWith(recovered.creation.record);
+    const rows = await f.metadata.readPendingHostLaunches();
+    expect(rows).toHaveLength(3);
+    expect(rows.every((row) => row.hostCapturedBinding && row.runs.length === 0)).toBe(true);
+  });
+
 });

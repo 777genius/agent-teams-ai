@@ -41,7 +41,23 @@ export function createDesktopBackendFacade(
   return new BackendOperationsFacade(
     {
       request: async (handle, command) => {
-        const captured = { ...command, payload: structuredClone(command.payload) };
+        const captured = {
+          ...command,
+          payload: structuredClone(command.payload),
+          ...(command.localModelReadinessContext
+            ? {
+                localModelReadinessContext: {
+                  ...command.localModelReadinessContext,
+                  ...(command.localModelReadinessContext.view
+                    ? { view: structuredClone(command.localModelReadinessContext.view) }
+                    : {}),
+                },
+              }
+            : {}),
+          ...(command.localModelReadinessTarget
+            ? { localModelReadinessTarget: structuredClone(command.localModelReadinessTarget) }
+            : {}),
+        };
         const router = await target(handle, captured.guard);
         const definition = context.definitions().find((row) => row.handleId === handle.handleId);
         if (!definition) throw new BackendRoutingError('unavailable');

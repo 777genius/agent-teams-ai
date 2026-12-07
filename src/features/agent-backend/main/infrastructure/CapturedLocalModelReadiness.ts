@@ -795,19 +795,29 @@ export function captureCreatedTeamConversation(options: {
           await options.client.submitCreation(commandId, captured, options.guard)
         );
       const budget = captureRequestReadinessBudget(options.requestTimeoutMs);
+      // A prior capture may have committed at Host while its Main observer lost
+      // the acknowledgement. Read the original receipt first; never capture it again.
+      const existing = await options.client.lookupCreation(commandId, captured, options.guard);
+      if (existing) {
+        if (existing.partialCreated === true)
+          await options.creationCapture?.(commandId, captured, {
+            ...structuredClone(existing),
+            partialCreated: true,
+          });
+        return retain(commandId, existing);
+      }
       let result;
       try {
         result = await options.client.captureCreation(commandId, captured, options.guard, budget);
       } catch (error) {
         const retained = await options.client.lookupCreation(commandId, captured, options.guard);
         if (!retained) throw error;
-        const recovered = await retain(commandId, retained);
-        if (recovered.partialCreated === true)
+        if (retained.partialCreated === true)
           await options.creationCapture?.(commandId, captured, {
-            ...structuredClone(recovered),
+            ...structuredClone(retained),
             partialCreated: true,
           });
-        return recovered;
+        return retain(commandId, retained);
       }
       await options.creationCapture?.(commandId, captured, structuredClone(result));
       await retain(commandId, result);
