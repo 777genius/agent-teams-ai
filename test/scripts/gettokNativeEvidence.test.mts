@@ -118,6 +118,25 @@ await test('upstream arrival evidence includes rejected routes and malformed req
     await valid.arrayBuffer();
     assert.equal(upstream.arrivalCount, 3);
     assert.equal(upstream.calls.length, 1);
+    const partialContent = await fetch(upstream.baseUrl + '/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({
+        model: 'fixture',
+        messages: [
+          {
+            role: 'user',
+            content: [null, {}, { type: 'text', text: 'Output only the single word PONG.' }],
+          },
+        ],
+      }),
+    });
+    assert.equal(partialContent.status, 200);
+    const result = (await partialContent.json()) as {
+      choices: { message: { content: string } }[];
+    };
+    assert.equal(result.choices[0]?.message.content, 'PONG');
+    assert.equal(upstream.arrivalCount, 4);
+    assert.equal(upstream.calls.length, 2);
   } finally {
     await upstream.close();
   }
