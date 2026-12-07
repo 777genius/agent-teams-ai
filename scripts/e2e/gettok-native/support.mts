@@ -529,7 +529,7 @@ export async function createDesktopFixture(fixture: NativeFixture) {
       stage = 'cdp-connect';
       browser = await playwright().chromium.connectOverCDP(`http://127.0.0.1:${port}`);
       stage = 'renderer-preload';
-      page = await poll('actual renderer preload', async () => {
+      const readyPage = await poll('actual renderer preload', async () => {
         for (const candidate of browser!.contexts().flatMap((context) => context.pages()))
           if (
             await candidate
@@ -541,7 +541,7 @@ export async function createDesktopFixture(fixture: NativeFixture) {
             return candidate;
         return false;
       });
-      const readyPage = page;
+      page = readyPage;
       stage = 'secure-storage';
       const storage = await poll(
         'native secure storage startup status',

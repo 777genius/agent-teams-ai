@@ -149,6 +149,7 @@ export function useGetTokModelPicker(input: {
     }
   };
   const navigate = async (next: string, selectOrdinary: () => void, commitOrdinary = true) => {
+    const contextVersion = contextEpoch.current.value;
     if (operation.current) return;
     if (next === 'gettok') {
       setInspected(true);

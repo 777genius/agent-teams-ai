@@ -108,7 +108,45 @@ export async function authorizeDesktop(
     );
     assert.equal(new URL(portal.url()).hostname, '127.0.0.1');
     assert.equal(new URL(portal.url()).pathname, '/gettok/callback');
-    await desktop.evidence('native-connected.json', connected);
+    await desktop.evidence('native-connected.json', {
+      accountId: connected.accountId,
+      subscription: connected.status?.subscription
+        ? {
+            id: connected.status.subscription.id,
+            planId: connected.status.subscription.planId,
+            planName: connected.status.subscription.planName,
+            status: connected.status.subscription.status,
+            startsAt: connected.status.subscription.startsAt,
+            endsAt: connected.status.subscription.endsAt,
+            renewalStatus: connected.status.subscription.renewalStatus,
+          }
+        : null,
+      status: connected.status
+        ? {
+            observedAt: connected.status.observedAt,
+            available: connected.status.available,
+            freshness: connected.status.freshness,
+            windows: connected.status.windows.map((window) => ({
+              kind: window.kind,
+              unit: window.unit,
+              startsAt: window.startsAt,
+              endsAt: window.endsAt,
+              limit: window.limit,
+              used: window.used,
+              remaining: window.remaining,
+              unlimited: window.unlimited,
+            })),
+          }
+        : null,
+      models: connected.models.map((model) => ({
+        id: model.id,
+        displayName: model.displayName,
+        groupId: model.groupId,
+        subscriptionId: model.subscriptionId,
+        runtimeId: model.runtimeId,
+        available: model.available,
+      })),
+    });
   } finally {
     await browser.close();
   }

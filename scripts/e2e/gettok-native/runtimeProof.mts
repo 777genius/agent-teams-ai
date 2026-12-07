@@ -4,8 +4,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import {invoke, nativeSnapshot, poll, withDeadline, type DesktopFixture, invokeBounded} from './support.mts';
+import { invoke, nativeSnapshot, poll, withDeadline, type DesktopFixture } from './support.mts';
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
+import { DEFAULT_OPENCODE_V1_INSTALL_VERSION } from '@features/opencode-runtime-installer';
 import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 import {
   nativeManagedRestartMarker,
@@ -79,6 +80,11 @@ export async function installActualOpenCode(desktop: DesktopFixture): Promise<st
     status.version && isCanonicalOpenCodeV1Version(status.version),
     'The joined profile requires an actual supported stable OpenCode V1 version'
   );
+  assert.equal(
+    status.version,
+    DEFAULT_OPENCODE_V1_INSTALL_VERSION,
+    'The joined qualification must use the shared pinned OpenCode V1 baseline'
+  );
   const measuredVersion = execFileSync(status.binaryPath, ['--version'], {
     cwd: desktop.dirs.sandbox,
     env: desktop.env,
@@ -88,8 +94,8 @@ export async function installActualOpenCode(desktop: DesktopFixture): Promise<st
   }).trim();
   assert.equal(
     measuredVersion,
-    status.version,
-    'Installer status must identify the actual native binary'
+    DEFAULT_OPENCODE_V1_INSTALL_VERSION,
+    'The measured native binary must match the shared qualified engine pin'
   );
   await desktop.evidence('opencode-runtime.json', {
     ...status,

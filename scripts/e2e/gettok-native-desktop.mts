@@ -29,12 +29,14 @@ import {
   nativeMaximumOutputTokens,
   sendTurn,
 } from './gettok-native/runtimeProof.mts';
-import {createDesktopFixture,
+import {
+  createDesktopFixture,
   invoke,
   loadFixture,
   nativeSnapshot,
   poll,
-  withDeadline,, invokeBounded} from './gettok-native/support.mts';
+  withDeadline,
+} from './gettok-native/support.mts';
 import {
   addManagedMemberThroughUi,
   assertColdSavedTeam,

@@ -15,13 +15,6 @@ import type {
 
 /** Fresh Launch and unchanged-form Resume inspect the same existing dialog choices. */
 export function buildLaunchDialogSubmission(input: {
-  const gatewayBindingRead = input.gatewayBindings as
-    | (typeof input.gatewayBindings & { pending?: boolean; error?: unknown })
-    | undefined;
-  if (gatewayBindingRead?.pending || gatewayBindingRead?.error) {
-    throw new Error('Saved GetTok participant bindings could not be verified. Refresh them before launching.');
-  }
-
   runtimeSelectionVersion?: 1;
   teamName: string;
   cwd: string;
@@ -42,6 +35,11 @@ export function buildLaunchDialogSubmission(input: {
   members: MemberDraft[];
   gatewayBindings?: Pick<GatewayMemberBindingsState, 'teamName' | 'bindings' | 'pending' | 'error'>;
 }) {
+  if (input.gatewayBindings?.pending || input.gatewayBindings?.error) {
+    throw new Error(
+      'Saved GetTok participant bindings could not be verified. Refresh them before launching.'
+    );
+  }
   const request: TeamLaunchRequest = {
     runtimeSelectionVersion: input.runtimeSelectionVersion,
     teamName: input.teamName,

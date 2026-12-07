@@ -696,14 +696,13 @@ export async function executeLiveRosterMembership(
   )
     throw new TeamOwnerError('conflict');
   if (input.conversation.phase === 'read') {
-      if (flight?.captured && !flight.continuation) {
-        await flight.captured.assertCurrent();
-        return parseLiveRosterResponse({
-          ok: true,
-          liveRosterCapture: flight.captured.view,
-        });
-      }
-
+    if (flight?.captured && !flight.continuation) {
+      flight.captured.assertCurrent();
+      return parseLiveRosterResponse({
+        ok: true,
+        liveRosterCapture: flight.captured.view,
+      });
+    }
     if (original.memberSettingsRelaunch && known?.ok && 'value' in known) {
       const receipt = team.connection.lookupRoster(input.commandId, payload);
       if (!receipt || receipt.revision !== known.value.revision) return held();

@@ -28,7 +28,32 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +type nativeJoinedDenialCapture struct {
 +	body     []byte // bounded original body bytes
 +	overflow bool   // original body exceeded capture
++	complete bool   // original request body reached a verified end
  }
++
++type nativeJoinedDenialBody struct {
++	source        io.ReadCloser
++	capture       *nativeJoinedDenialCapture
++	contentLength int64
++}
++
++func (body *nativeJoinedDenialBody) Read(p []byte) (int, error) {
++	n, err := body.source.Read(p)
++	if n > 0 {
++		_, _ = body.capture.Write(p[:n])
++		if body.contentLength >= 0 && int64(len(body.capture.body)) == body.contentLength {
++			body.capture.complete = true
++		}
++	}
++	if err == io.EOF {
++		body.capture.complete = true
++	}
++	return n, err
++}
++
++func (body *nativeJoinedDenialBody) Close() error {
++	return body.source.Close()
++}
  
  // nativeJoinedPayment describes one privately started synthetic SDK payment host.
 @@ -184,6 +193,7 @@
@@ -48,7 +73,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	finished := make(chan error, 1)
  	go func() { finished <- application.Run(run) }()
  	// Drain HTTP and financial workers before the fixture closes its storage.
-@@ -296,6 +308,176 @@
+@@ -296,6 +308,206 @@
  	require.NoError(t, desktop.wait(t, 15*time.Minute), desktop.output.text())
  	nativeJoinedFinancialWitness(t, db, fixture, paidIdentity)
  	t.Log(`{"nativeSubscriptionJourney":"passed","payment":"sdk-evidence","gateway":"production","desktop":"actual"}`)
@@ -71,10 +96,9 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +		}
 +		var requestBody, responseBody nativeJoinedDenialCapture
 +		originalBody := request.Body
-+		observedBody := struct {
-+			io.Reader
-+			io.Closer
-+		}{io.TeeReader(originalBody, &requestBody), originalBody}
++		observedBody := &nativeJoinedDenialBody{
++			source: originalBody, capture: &requestBody, contentLength: request.ContentLength,
++		}
 +		request.Body = observedBody
 +		status := 0
 +		writer := httpsnoop.Wrap(w, httpsnoop.Hooks{
@@ -117,8 +141,13 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +		}
 +		// A pre-body rejection still needs its original prompt tag. A body already
 +		// closed by admission retains its captured bytes and is never replaced here.
-+		_, _ = io.Copy(io.Discard, io.LimitReader(observedBody, 64*1024+1))
-+		if requestBody.overflow || !json.Valid(requestBody.body) {
++		if !requestBody.complete {
++			_, err := io.Copy(io.Discard, io.LimitReader(observedBody, 64*1024+1))
++			if err != nil {
++				return
++			}
++		}
++		if !requestBody.complete || requestBody.overflow || !json.Valid(requestBody.body) {
 +			return
 +		}
 +		matches := tag.FindAllSubmatch(requestBody.body, -1)
@@ -222,6 +251,37 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +			require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 +		})
 +	}
- }
++	t.Run("incomplete transfer", func(t *testing.T) {
++		filename := filepath.Join(t.TempDir(), "denial.json")
++		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
++		request.ContentLength = -1
++		request.Body = &nativeJoinedIncompleteBody{body: []byte(prompt)}
++		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++			w.WriteHeader(http.StatusTooManyRequests)
++			_, err := io.WriteString(w, rejected)
++			require.NoError(t, err)
++		})
++		response := httptest.NewRecorder()
++		nativeJoinedObserveDenials(t, next, filename).ServeHTTP(response, request)
++		require.Equal(t, http.StatusTooManyRequests, response.Code)
++		_, err := os.ReadFile(filename)
++		require.ErrorIs(t, err, os.ErrNotExist)
++	})
++}
++
++type nativeJoinedIncompleteBody struct {
++	body []byte
++	sent bool
++}
++
++func (body *nativeJoinedIncompleteBody) Read(p []byte) (int, error) {
++	if body.sent {
++		return 0, io.ErrUnexpectedEOF
++	}
++	body.sent = true
++	return copy(p, body.body), nil
++}
++
++func (body *nativeJoinedIncompleteBody) Close() error { return nil }
  
  // nativeJoinedRoot resolves checked-out sources independently of test working

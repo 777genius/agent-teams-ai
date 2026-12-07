@@ -763,6 +763,11 @@ export class TeamLiveRosterMembership {
   }
   private result(row: LiveRosterReceipt): LiveRosterResponse {
     const record = row.liveMembership;
+    if (
+      record.capture &&
+      (record.phase === 'captured' || record.phase === 'preparing')
+    )
+      return parseLiveRosterResponse({ ok: true, liveRosterCapture: record.capture });
     return parseLiveRosterResponse(
       record.phase === 'completed'
         ? { ok: true, value: { commandId: row.commandId, revision: row.revision } }
