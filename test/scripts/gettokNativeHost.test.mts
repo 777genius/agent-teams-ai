@@ -136,6 +136,7 @@ await test('Host Usage queries the opaque selection while retained paid and ordi
   const paid = {
     appRunId: 'paid-run',
     teamName: team.authoredName,
+    agentName: 'paid-member',
     gatewayUsageRef: 'paid-source',
     fundingSource: 'gettok',
     runtimeKind: 'opencode',
@@ -151,6 +152,7 @@ await test('Host Usage queries the opaque selection while retained paid and ordi
   const event = {
     id: 'bucket',
     teamName: team.authoredName,
+    agentName: 'paid-member',
     gatewayUsageRef: 'paid-source',
     fundingSource: 'gettok',
     model: 'model',
@@ -164,14 +166,31 @@ await test('Host Usage queries the opaque selection while retained paid and ordi
     writeFile(filename, JSON.stringify({ runs: { paid, ordinary }, events: { bucket: event } }));
   await publish();
   assert.equal(
-    (await expectBucket(desktop, team, 'paid-source', 'model', 5, '2026-12-06')).id,
+    (await expectBucket(desktop, team, 'paid-source', 'model', 5, '2026-12-06', 'paid-member')).id,
     'bucket'
   );
   assert.equal((await expectOrdinaryRun(desktop, team, 'ordinary', 0)).appRunId, 'ordinary-run');
   assert.deepEqual(calls, [[{ teamName: team.selection }], [{ teamName: team.selection }]]);
+  event.agentName = 'other-member';
+  await publish();
+  await assert.rejects(() =>
+    expectBucket(desktop, team, 'paid-source', 'model', 5, '2026-12-06', 'paid-member')
+  );
+  event.agentName = 'paid-member';
+  for (const wrongOwner of [
+    { teamName: 'other-team', agentName: 'paid-member' },
+    { teamName: team.authoredName, agentName: 'other-member' },
+  ]) {
+    Object.assign(paid, wrongOwner);
+    await publish();
+    await assert.rejects(() =>
+      expectBucket(desktop, team, 'paid-source', 'model', 5, '2026-12-06', 'paid-member')
+    );
+  }
+  Object.assign(paid, { teamName: team.authoredName, agentName: 'paid-member' });
   event.teamName = team.selection;
   await publish();
-  await assert.rejects(() => expectBucket(desktop, team, 'paid-source', 'model', 5, '2026-12-06'));
+  await assert.rejects(() => expectBucket(desktop, team, 'paid-source', 'model', 5, '2026-12-06', 'paid-member'));
 });
 
 await test('Host launch diagnostics require the original public owner and run without legacy artifact inference', async () => {
