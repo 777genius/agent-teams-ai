@@ -25,6 +25,19 @@ function syncDirectory(directory: string): void {
   }
 }
 
+function existingSnapshotMatches(path: string, bytes: string): boolean {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) return false;
+  if (
+    !stat.isFile() ||
+    stat.isSymbolicLink() ||
+    (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) ||
+    readFileSync(path, 'utf8') !== bytes
+  )
+    throw new Error('The original Host snapshot is unavailable');
+  return true;
+}
+
 /** Captured Host originals are immutable, including across app restarts and settings updates. */
 export function writeImmutableHostSnapshot(
   root: string,
@@ -38,6 +51,7 @@ export function writeImmutableHostSnapshot(
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const canonicalDirectory = realpathSync(directory);
   const path = join(canonicalDirectory, `${kind}-${sha256}.json`);
+  if (existingSnapshotMatches(path, bytes)) return { path, sha256 };
   const temporary = join(canonicalDirectory, `.${kind}-${sha256}-${randomUUID()}.tmp`);
   let descriptor: number | undefined;
   let created = false;
@@ -54,13 +68,7 @@ export function writeImmutableHostSnapshot(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
-    const stat = lstatSync(path);
-    if (
-      !stat.isFile() ||
-      stat.isSymbolicLink() ||
-      (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) ||
-      readFileSync(path, 'utf8') !== bytes
-    )
+    if (!existingSnapshotMatches(path, bytes))
       throw new Error('The original Host snapshot is unavailable');
     if (created) syncDirectory(canonicalDirectory);
     return { path, sha256 };
