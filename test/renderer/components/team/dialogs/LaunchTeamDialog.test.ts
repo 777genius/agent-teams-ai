@@ -3652,6 +3652,63 @@ describe('LaunchTeamDialog', () => {
     teamRosterEditorSectionMock.lastProps = null;
   });
 
+  it('keeps Launch renderable and blocks dispatch while saved binding lookup is pending or fails', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    localStorage.setItem('team:lastSelectedProvider', 'anthropic');
+    localStorage.setItem('team:lastSelectedModel:anthropic', 'opus');
+    let rejectLookup!: (reason: Error) => void;
+    const lookup = new Promise<[]>((_, reject) => {
+      rejectLookup = reject;
+    });
+    const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+    listBindings.mockImplementation(() => lookup);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const onLaunch = vi.fn(async () => {});
+    const launchButton = () =>
+      Array.from(host.querySelectorAll('button')).find(
+        (button) => button.textContent === 'Launch team'
+      );
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'launch',
+            open: true,
+            teamName: 'team-alpha',
+            members: [],
+            defaultProjectPath: '/tmp/project',
+            provisioningError: null,
+            clearProvisioningError: vi.fn(),
+            activeTeams: [],
+            onClose: vi.fn(),
+            onLaunch,
+          })
+        );
+        await flush();
+      });
+      expect(listBindings).toHaveBeenCalled();
+      expect(launchButton()?.disabled).toBe(true);
+      await act(async () => {
+        launchButton()?.click();
+        rejectLookup(new Error('TEST saved binding read failed'));
+        await flush();
+      });
+      expect(launchButton()?.disabled).toBe(true);
+      await act(async () => {
+        launchButton()?.click();
+        await flush();
+      });
+      expect(onLaunch).not.toHaveBeenCalled();
+      expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      listBindings.mockResolvedValue([]);
+    }
+  });
+
   it('fail-closes both real launch submit paths when Anthropic authority expires', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.useFakeTimers();

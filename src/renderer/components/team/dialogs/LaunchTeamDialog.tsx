@@ -2135,6 +2135,10 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   });
 
   const handleSubmit = (): void => {
+    if (gatewayBindings.error) {
+      setLocalError(gatewayBindings.error);
+      return;
+    }
     if (gatewayBindings.pending) return;
     if (ownerHydrationPending) return;
     if (resume.selected) {
@@ -2371,6 +2375,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
 
   const isDisabled =
     gatewayBindings.pending ||
+    !!gatewayBindings.error ||
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
     (resume.selected
@@ -2410,6 +2415,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const launchDefinitelyBlocked =
     launchProjectMissing ||
     gatewayBindings.pending ||
+    !!gatewayBindings.error ||
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
     !resumeSource.canFreshPreflight ||

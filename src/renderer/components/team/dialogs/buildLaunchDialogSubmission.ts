@@ -35,11 +35,8 @@ export function buildLaunchDialogSubmission(input: {
   members: MemberDraft[];
   gatewayBindings?: Pick<GatewayMemberBindingsState, 'teamName' | 'bindings' | 'pending' | 'error'>;
 }) {
-  if (input.gatewayBindings?.pending || input.gatewayBindings?.error) {
-    throw new Error(
-      'Saved GetTok participant bindings could not be verified. Refresh them before launching.'
-    );
-  }
+  // This snapshot is also used to compare the unchanged Resume form during render.
+  // Admission of pending or failed binding reads belongs to the submit handler.
   const request: TeamLaunchRequest = {
     runtimeSelectionVersion: input.runtimeSelectionVersion,
     teamName: input.teamName,
