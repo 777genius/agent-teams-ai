@@ -53,7 +53,7 @@ export interface ResolveMemberGatewayConnectionOptions {
 
 export interface GatewayProviderServiceDeps {
   store: GatewayProviderStorePort;
-  credentials: Pick<GatewayCredentialStore, 'ensure' | 'readExact' | 'status'>;
+  credentials: Pick<GatewayCredentialStore, 'ensure' | 'readExact' | 'status' | 'remove'>;
   clock: GatewayClockPort;
   probeModels?: typeof probeGatewayModels;
   readUsageDay?: typeof readGatewayUsageDay;
@@ -288,6 +288,7 @@ export class GatewayProviderService {
     const fingerprint = hashGatewayLiteral(apiKey);
     const now = this.clock.now();
     const nowIso = now.toISOString();
+    let createdStorageRef: string | undefined;
 
     const bind = async (state: GatewayProviderState) => {
       if (expectedBinding !== undefined) {
@@ -343,6 +344,7 @@ export class GatewayProviderService {
         existingStorageRef: source?.secretStorageRef,
         managed: managed !== undefined,
       });
+      if (storageRef !== source?.secretStorageRef) createdStorageRef = storageRef;
       assertCurrent?.();
       if (managed) {
         if (!this.deps.validateManagedBinding) throw new Error('GetTok is unavailable.');
@@ -440,7 +442,12 @@ export class GatewayProviderService {
           : {}),
       };
     };
-    return this.store.mutate(bind, assertCurrent);
+    try {
+      return await this.store.mutate(bind, assertCurrent);
+    } catch (error) {
+      if (createdStorageRef) await this.credentials.remove(createdStorageRef).catch(() => undefined);
+      throw error;
+    }
   }
 
   async recoverDraftBindings(owner?: string): Promise<void> {

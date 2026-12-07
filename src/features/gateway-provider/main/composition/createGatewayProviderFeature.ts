@@ -63,8 +63,10 @@ export interface GatewayProviderFeatureFacade {
 
 export function createGatewayProviderFeature(deps: {
   storePath: string;
-  apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>;
-  managedKeys?: Pick<ApiKeyService, 'save' | 'readValueById'>;
+  apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'> &
+    Partial<Pick<ApiKeyService, 'delete'>>;
+  managedKeys?: Pick<ApiKeyService, 'save' | 'readValueById'> &
+    Partial<Pick<ApiKeyService, 'delete'>>;
   validateManagedBinding?: GatewayProviderServiceDeps['validateManagedBinding'];
   readManagedUsageDay?: GatewayProviderServiceDeps['readManagedUsageDay'];
   onBindingsChanged?: () => void;

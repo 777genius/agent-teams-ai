@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 
 import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 
+type CredentialVault = Pick<ApiKeyService, 'save' | 'readValueById'> &
+  Partial<Pick<ApiKeyService, 'delete'>>;
+
 export type GatewayCredentialStatus = 'ready' | 'credential_changed' | 'credential_missing';
 
 export interface ResolvedGatewayCredential {
@@ -33,8 +36,8 @@ export class GatewayCredentialError extends Error {
 
 export class GatewayCredentialStore {
   constructor(
-    private readonly apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>,
-    private readonly managedKeys?: Pick<ApiKeyService, 'save' | 'readValueById'>
+    private readonly apiKeys: CredentialVault,
+    private readonly managedKeys?: CredentialVault
   ) {}
 
   async readExact(storageRef: string, keyFingerprint: string): Promise<ResolvedGatewayCredential> {
@@ -72,6 +75,13 @@ export class GatewayCredentialStore {
     } catch (error) {
       return error instanceof GatewayCredentialError ? error.reason : 'credential_changed';
     }
+  }
+
+  async remove(storageRef: string): Promise<void> {
+    const managed = storageRef.startsWith('gettok:');
+    const vault = managed ? this.managedKeys : this.apiKeys;
+    const id = managed ? storageRef.slice(7) : storageRef;
+    await vault?.delete?.(id);
   }
 
   async ensure(input: {

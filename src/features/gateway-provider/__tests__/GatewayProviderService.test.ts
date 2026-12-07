@@ -29,6 +29,10 @@ class FakeApiKeys {
   async readValueById(id: string): Promise<string | null> {
     return this.records.get(id) ?? null;
   }
+
+  async delete(id: string): Promise<void> {
+    this.records.delete(id);
+  }
 }
 
 async function createService(): Promise<{
@@ -319,6 +323,53 @@ describe('GatewayProviderService', () => {
     expect(sources[0].canonicalEndpoint).toBe('https://192.168.1.20');
     expect(sources[0].allowPrivateNetwork).toBe(true);
     expect((await store.read()).profiles).toHaveLength(0);
+  });
+
+  it('removes a newly stored managed key when its grant is rejected before binding publication', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-rollback-'));
+    const store = new JsonGatewayProviderStore(join(dir, 'store.json'));
+    const apiKeys = new FakeApiKeys();
+    const managedKeys = new FakeApiKeys();
+    const service = new GatewayProviderService({
+      store,
+      credentials: new GatewayCredentialStore(apiKeys, managedKeys),
+      clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+      validateManagedBinding: async () => {
+        throw new Error('TEST GetTok grant withdrawn');
+      },
+    });
+    const profile = await service.saveProfile({
+      displayName: 'GetTok',
+      baseUrl: 'https://gettok.example/v1',
+    });
+    const managed = {
+      kind: 'gettok' as const,
+      accountId: '1',
+      grantId: 'grant-1',
+      bindingId: 'binding-1',
+      keyId: '100',
+      revision: 1,
+      runtimeId: 'opencode' as const,
+      modelId: 'fixture-model',
+    };
+    await expect(
+      service.bindMember(
+        {
+          teamName: 'team',
+          memberName: 'alice',
+          profileId: profile.id,
+          apiKey: 'TEST-managed-secret',
+        },
+        undefined,
+        managed,
+        null,
+        undefined,
+        profile.baseUrl
+      )
+    ).rejects.toThrow('TEST GetTok grant withdrawn');
+    expect(managedKeys.records.size).toBe(0);
+    expect((await store.read()).bindings).toEqual([]);
+    expect((await store.read()).sources).toEqual([]);
   });
 
   it('serializes concurrent binds without creating duplicate sources', async () => {

@@ -26,8 +26,10 @@ export interface GatewayProviderRuntime {
 export function setupGatewayProviderRuntime(options: {
   ipcMain: IpcMain;
   storePath: string;
-  apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>;
-  managedKeys?: Pick<ApiKeyService, 'save' | 'readValueById'>;
+  apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'> &
+    Partial<Pick<ApiKeyService, 'delete'>>;
+  managedKeys?: Pick<ApiKeyService, 'save' | 'readValueById'> &
+    Partial<Pick<ApiKeyService, 'delete'>>;
   validateManagedBinding?: GatewayProviderServiceDeps['validateManagedBinding'];
   readManagedUsageDay?: GatewayProviderServiceDeps['readManagedUsageDay'];
   onBindingsChanged?: () => void;
