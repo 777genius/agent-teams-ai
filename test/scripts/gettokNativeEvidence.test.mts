@@ -26,6 +26,8 @@ import {
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 import {
   delay,
+  finishNativeJourney,
+  invokeBounded,
   nativeDesktopInheritedEnvironment,
   nativeStartupDiagnostic,
   poll,
@@ -67,6 +69,64 @@ await test('native one-shot deadline does not retry or accept a stalled command'
     ),
     (error) => error === failure
   );
+});
+
+await test('bounded Host roster read times out without retrying the renderer', async () => {
+  let reads = 0;
+  let settle!: (value: string) => void;
+  const pending = new Promise<string>((resolve) => {
+    settle = resolve;
+  });
+  const page = {
+    evaluate: () => {
+      reads += 1;
+      return pending;
+    },
+  } as unknown as DesktopFixture['page'];
+  await assert.rejects(
+    invokeBounded(page, 'agentBackend', 'invoke', { operation: 'team.roster.read' }, 10),
+    /Timed out: agentBackend.invoke/
+  );
+  assert.equal(reads, 1);
+  settle('late observation');
+  assert.equal(await pending, 'late observation');
+});
+
+await test('native pass is published only after successful teardown', async () => {
+  const events: string[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const finish = finishNativeJourney(
+    async () => {
+      events.push('cleanup started');
+      await pending;
+      events.push('cleanup finished');
+    },
+    async () => {
+      events.push('passed.json');
+    }
+  );
+  assert.deepEqual(events, ['cleanup started']);
+  release();
+  await finish;
+  assert.deepEqual(events, ['cleanup started', 'cleanup finished', 'passed.json']);
+
+  for (const stage of ['desktop stop', 'upstream close', 'cleanup evidence']) {
+    const failure = new Error(stage);
+    await assert.rejects(
+      finishNativeJourney(
+        async () => {
+          throw failure;
+        },
+        async () => {
+          assert.fail('failed cleanup must not publish a pass');
+        }
+      ),
+      (error) => error === failure
+    );
+  }
 });
 
 await test(
