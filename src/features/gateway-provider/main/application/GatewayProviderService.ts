@@ -233,17 +233,34 @@ export class GatewayProviderService {
     request: GatewayBindMemberRequest,
     draftOwner?: string,
     managed?: GetTokManagedBinding,
-    expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null
+    expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null,
+    assertCurrent?: () => void,
+    expectedManagedEndpoint?: string
   ): Promise<GatewayMemberBindingDto> {
+    assertCurrent?.();
     const teamName = requireName(request.teamName, 'Team name');
     if (draftOwner && this.drafts) this.liveDraftOwners.add(draftOwner);
     let result!: GatewayMemberBindingDto;
     if (this.drafts) {
       await this.drafts.configurationOperation(teamName, async () => {
-        result = await this.bindMemberUnlocked(request, draftOwner, managed, expectedBinding);
+        result = await this.bindMemberUnlocked(
+          request,
+          draftOwner,
+          managed,
+          expectedBinding,
+          assertCurrent,
+          expectedManagedEndpoint
+        );
       });
     } else {
-      result = await this.bindMemberUnlocked(request, draftOwner, managed, expectedBinding);
+      result = await this.bindMemberUnlocked(
+        request,
+        draftOwner,
+        managed,
+        expectedBinding,
+        assertCurrent,
+        expectedManagedEndpoint
+      );
     }
     this.onBindingsChanged?.();
     return result;
@@ -253,14 +270,18 @@ export class GatewayProviderService {
     request: GatewayBindMemberRequest,
     draftOwner?: string,
     managed?: GetTokManagedBinding,
-    expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null
+    expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null,
+    assertCurrent?: () => void,
+    expectedManagedEndpoint?: string
   ): Promise<GatewayMemberBindingDto> {
+    assertCurrent?.();
     const teamName = requireName(request.teamName, 'Team name');
     const memberName = requireName(request.memberName, 'Member name');
     const apiKey = request.apiKey.trim();
     if (!apiKey) throw new GatewayValidationError('Gateway API key is required.');
     const saved =
       !draftOwner || !this.drafts || (await this.drafts.isMemberSaved(teamName, memberName));
+    assertCurrent?.();
     const fingerprint = hashGatewayLiteral(apiKey);
     const now = this.clock.now();
     const nowIso = now.toISOString();
@@ -288,6 +309,10 @@ export class GatewayProviderService {
         allowPrivateNetwork: profile.allowPrivateNetwork,
       });
 
+      // Never publish an issued GetTok credential under a changed profile endpoint.
+      if (managed && expectedManagedEndpoint !== undefined && baseUrl !== expectedManagedEndpoint)
+        throw new GatewayValidationError('GetTok gateway endpoint changed during setup.');
+
       let source = state.sources.find((candidate) => candidate.keyFingerprint === fingerprint);
       if (source && source.canonicalEndpoint !== baseUrl) {
         throw new GatewayValidationError(
@@ -314,10 +339,12 @@ export class GatewayProviderService {
         existingStorageRef: source?.secretStorageRef,
         managed: managed !== undefined,
       });
+      assertCurrent?.();
       if (managed) {
         if (!this.deps.validateManagedBinding) throw new Error('GetTok is unavailable.');
         await this.deps.validateManagedBinding(managed);
       }
+      assertCurrent?.();
 
       if (!source) {
         const gatewayUsageRef = hashGatewayUsageRef(baseUrl, fingerprint);
@@ -407,7 +434,7 @@ export class GatewayProviderService {
           ? { managedSaved: true as const }
           : {}),
       };
-    });
+    }, assertCurrent);
     return result;
   }
 

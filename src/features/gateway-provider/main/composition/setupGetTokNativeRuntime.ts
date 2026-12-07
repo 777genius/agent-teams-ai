@@ -19,8 +19,8 @@ function recipientRequest(value: unknown): GetTokRecipientRequest {
     throw new Error('Invalid GetTok participant.');
   const v = value as Record<string, unknown>;
   for (const [key, limit] of [
-    ['teamName', 160],
-    ['memberName', 160],
+    ['teamName', 120],
+    ['memberName', 120],
     ['modelId', 256],
     ['groupId', 64],
     ['subscriptionId', 64],
@@ -104,6 +104,12 @@ export function setupGetTokNativeRuntime(options: {
         connection: controller,
         gateway: options.gateway.feature,
         canRetireSource: options.canRetireSource,
+        withLifecycleLock: <T>(work: () => Promise<T>) =>
+          withFileLock(join(options.directory, 'recipient-lifecycle'), work, {
+            acquireTimeoutMs: 120_000,
+            retryIntervalMs: 25,
+            preventLiveOwnerTakeover: true,
+          }),
       });
       ready = controller.start().catch(() => {
         unavailable.message = 'Could not restore GetTok. Check secure storage and restart the app.';

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { withFileLock } from '@main/services/team/fileLock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GetTokRecipientCoordinator } from '../../main/application/GetTokRecipientCoordinator';
@@ -100,10 +101,266 @@ async function setup() {
     connection: f.controller,
     gateway,
     canRetireSource,
+    withLifecycleLock: <T>(work: () => Promise<T>) =>
+      withFileLock(join(f.directory, 'recipient-lifecycle'), work, {
+        acquireTimeoutMs: 120_000,
+        retryIntervalMs: 25,
+        preventLiveOwnerTakeover: true,
+      }),
   });
   return { ...f, gateway, ordinary, managed, coordinator, receipts, ensure, canRetireSource };
 }
 describe('native recipient lifecycle through the gateway owner', () => {
+  it('does not dispatch a new recipient when disconnect wins during model catalog lookup', async () => {
+    const f = await setup();
+    const catalog = deferred<Awaited<ReturnType<typeof f.client.models>>>();
+    const entered = deferred<void>();
+    f.client.models.mockImplementationOnce(() => {
+      entered.resolve();
+      return catalog.promise;
+    });
+    const pending = f.coordinator.ensure(request);
+    const rejected = expect(pending).rejects.toThrow('GetTok account changed during setup.');
+    await entered.promise;
+    await f.controller.disconnect();
+    catalog.resolve({
+      contractVersion: 1,
+      observedAt: '2026-12-06T00:00:00Z',
+      models: ['fixture-model'].map((id) => ({
+        id,
+        displayName: id,
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode' as const,
+        protocol: 'openai-chat' as const,
+        endpoint: 'https://gettok.example/v1',
+        available: true,
+        reason: null,
+      })),
+    });
+    await rejected;
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+    expect((await f.store.read()).currentGrantId).toBeUndefined();
+    expect((await f.store.read()).recipients).toEqual({});
+  });
+
+
+  it('never records a foreign binding revision as authority for cleanup', async () => {
+    const f = await setup();
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => ({
+      ...(await f.ensure(args[0], args[1], args[2])),
+      bindingId: 'foreign-binding',
+      revision: 42,
+      keyId: 'foreign-key',
+    }));
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('incompatible participant');
+    const pending = Object.values((await f.store.read()).recipients)[0];
+    expect(pending).toMatchObject({ phase: 'pending', request });
+    expect(pending.revision).toBeUndefined();
+    expect(pending.keyId).toBeUndefined();
+    expect(await f.gateway.listGatewayBindings()).toEqual([]);
+    const recovered = await f.coordinator.ensure(request);
+    expect(recovered.managed?.bindingId).toBe(pending.bindingId);
+    expect(f.client.ensureRecipient.mock.calls[1]).toEqual(f.client.ensureRecipient.mock.calls[0]);
+  });
+  it('does not revive a withdrawn recipient when its remote create resolves late', async () => {
+    const f = await setup();
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+      const value = await f.ensure(args[0], args[1], args[2]);
+      entered.resolve();
+      await release.promise;
+      return value;
+    });
+    const pending = f.coordinator.ensure(request);
+    const rejected = expect(pending).rejects.toThrow('setup receipt changed');
+    await entered.promise;
+    await f.store.mutate((stored) => {
+      const recipient = Object.values(stored.recipients)[0];
+      recipient.phase = 'revoked';
+    });
+    release.resolve();
+    await rejected;
+    const recipient = Object.values((await f.store.read()).recipients)[0];
+    expect(recipient.phase).toBe('revoked');
+    expect(recipient.revision).toBeUndefined();
+    expect(await f.gateway.listGatewayBindings()).toEqual([]);
+    expect(f.managed.values.size).toBe(0);
+  });
+  it('retains the committed receipt but rejects setup success after local withdrawal', async () => {
+    const f = await setup();
+    const assertCurrent = f.controller.assertCurrent.bind(f.controller);
+    vi.spyOn(f.controller, 'assertCurrent')
+      .mockImplementationOnce(assertCurrent)
+      .mockImplementationOnce(async (grantId, generation) => {
+        await assertCurrent(grantId, generation);
+        // Model the durable disconnect boundary before its remote cleanup.
+        await f.store.mutate((stored) => {
+          stored.connections[grantId].revocationPending = true;
+          delete stored.currentGrantId;
+        }, { terminal: true });
+      });
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('account changed during setup');
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBeUndefined();
+    const receipt = Object.values(local.recipients)[0];
+    expect(receipt.phase).toBe('bound');
+    expect(receipt.gatewayUsageRef).toBeTruthy();
+    expect(f.client.ensureRecipient).toHaveBeenCalledOnce();
+  });
+  it('rejects a profile URL edit between endpoint verification and managed bind', async () => {
+    const f = await setup();
+    const profile = await f.gateway.saveGatewayProfile({
+      displayName: 'GetTok',
+      baseUrl: 'https://gettok.example/v1',
+    });
+    const bind = f.gateway.bindManagedGetTokMember;
+    vi.spyOn(f.gateway, 'bindManagedGetTokMember').mockImplementationOnce(async (...args) => {
+      await f.gateway.saveGatewayProfile({
+        id: profile.id,
+        displayName: 'GetTok',
+        baseUrl: 'https://untrusted.example/v1',
+      });
+      return bind(...args);
+    });
+    await expect(f.coordinator.ensure(request)).rejects.toThrow(
+      'GetTok gateway endpoint changed during setup'
+    );
+    expect(await f.gateway.listGatewayBindings()).toEqual([]);
+    expect(await f.gateway.listGatewayUsageSources()).toEqual([]);
+    expect(f.managed.values.size).toBe(0);
+  });
+
+  it('serializes allocation and retirement across independent Desktop owners', async () => {
+    const f = await setup();
+    const otherOwner = new GetTokRecipientCoordinator({
+      resource: 'https://gettok.example',
+      client: f.client as unknown as ReturnType<typeof createNativeClient>,
+      store: f.store,
+      connection: f.controller,
+      gateway: f.gateway,
+      canRetireSource: f.canRetireSource,
+      withLifecycleLock: <T>(work: () => Promise<T>) =>
+        withFileLock(join(f.directory, 'recipient-lifecycle'), work, {
+          acquireTimeoutMs: 120_000,
+          retryIntervalMs: 25,
+          preventLiveOwnerTakeover: true,
+        }),
+    });
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+      const result = await f.ensure(args[0], args[1], args[2]);
+      entered.resolve();
+      await release.promise;
+      return result;
+    });
+
+    const ensuring = f.coordinator.ensure(request);
+    await entered.promise;
+    const retiring = otherOwner.retireUnused();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+
+    release.resolve();
+    const binding = await ensuring;
+    await retiring;
+
+    expect(binding.managed?.bindingId).toBeTruthy();
+    expect(f.client.ensureRecipient).toHaveBeenCalledOnce();
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+    const receipt = Object.values((await f.store.read()).recipients)[0];
+    expect(receipt).toMatchObject({
+      phase: 'bound',
+      gatewayUsageRef: binding.gatewayUsageRef,
+      bindingId: binding.managed!.bindingId,
+    });
+    expect(await f.gateway.listGatewayBindings()).toEqual([binding]);
+  });
+
+
+  it('holds new allocation for an unresolved withdrawal, not an independent participant', async () => {
+    const f = await setup();
+    const first = await f.coordinator.ensure(request);
+    await f.gateway.unbindGatewayMember({
+      teamName: request.teamName,
+      memberName: request.memberName,
+    });
+    f.client.revokeRecipient.mockRejectedValueOnce(new Error('synthetic lost revoke response'));
+    await expect(f.coordinator.retireUnused()).rejects.toThrow('lost revoke');
+    await expect(
+      f.coordinator.ensure({ ...request, modelId: 'second-model' })
+    ).rejects.toThrow('Finish the pending');
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
+    expect((await f.store.read()).recipients[first.managed!.bindingId].phase).toBe('revoking');
+    await f.coordinator.ensure({ ...request, memberName: 'independent-worker' });
+    await f.coordinator.retireUnused();
+    const next = await f.coordinator.ensure({ ...request, modelId: 'second-model' });
+    expect(next.managed?.bindingId).not.toBe(first.managed?.bindingId);
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(3);
+    expect(f.client.revokeRecipient.mock.calls[0]).toEqual(f.client.revokeRecipient.mock.calls[1]);
+  });
+
+  it.each([
+    { subscriptionId: '11' },
+    { groupId: '2' },
+    { modelId: 'foreign-model' },
+    { runtimeId: 'codex' },
+    { endpoint: 'https://foreign.example/v1' },
+    { bindingId: 'foreign-binding' },
+  ] as const)('rejects incompatible lost-create cleanup receipts: %j', async (mismatch) => {
+    const f = await setup();
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+      await f.ensure(args[0], args[1], args[2]);
+      throw new Error('synthetic lost create response');
+    });
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('lost create');
+    const before = (await f.store.read()).recipients;
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => ({
+      ...(await f.ensure(args[0], args[1], args[2])),
+      ...mismatch,
+      revision: 42,
+      keyId: 'foreign-key',
+    }) as NativeRecipientResult);
+    await expect(f.coordinator.retireUnused()).rejects.toThrow('incompatible participant');
+    expect((await f.store.read()).recipients).toEqual(before);
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+    await f.coordinator.retireUnused();
+    expect(Object.values((await f.store.read()).recipients)[0].phase).toBe('revoked');
+    expect(f.client.ensureRecipient.mock.calls[0]).toEqual(f.client.ensureRecipient.mock.calls[2]);
+    expect(f.client.revokeRecipient.mock.calls[0][2].expectedRevision).toBe(1);
+  });
+
+
+  it('does not replay a lost create when withdrawal wins during token acquisition', async () => {
+    const f = await setup();
+    f.client.ensureRecipient.mockRejectedValueOnce(new Error('synthetic lost create response'));
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('lost create response');
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const token = f.controller.token.bind(f.controller);
+    vi.spyOn(f.controller, 'token').mockImplementationOnce(async (grantId) => {
+      const credential = await token(grantId);
+      entered.resolve();
+      await release.promise;
+      return credential;
+    });
+    const cleanup = f.coordinator.retireUnused();
+    const rejected = expect(cleanup).rejects.toThrow('GetTok account changed during setup.');
+    await entered.promise;
+    f.client.revoke.mockRejectedValueOnce(new Error('synthetic withdrawal unavailable'));
+    await f.controller.disconnect();
+    release.resolve();
+    await rejected;
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBeUndefined();
+    expect(local.connections['grant-1'].revocationPending).toBe(true);
+    expect(Object.values(local.recipients)[0]).toMatchObject({ phase: 'pending' });
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+  });
+
   it('refuses a credential for another subscription before publishing a binding or source', async () => {
     const f = await setup();
     f.client.ensureRecipient.mockImplementationOnce(async (...args) => ({

@@ -1,3 +1,4 @@
+import { withFileLock } from '@main/services/team/fileLock';
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { mkdir, readFile } from 'fs/promises';
 import { dirname } from 'path';
@@ -143,14 +144,26 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     return structuredClone(await this.readState());
   }
 
-  async mutate<T>(mutator: (draft: GatewayProviderState) => T | Promise<T>): Promise<T> {
-    const run = this.queue.then(async () => {
-      const current = await this.readState();
-      const draft = structuredClone(current);
-      const result = await mutator(draft);
-      await this.writeState(draft);
-      return result;
-    });
+  async mutate<T>(
+    mutator: (draft: GatewayProviderState) => T | Promise<T>,
+    assertCurrent?: () => void
+  ): Promise<T> {
+    const run = this.queue.then(() =>
+      withFileLock(
+        this.filePath,
+        async () => {
+          assertCurrent?.();
+          const current = await this.readState();
+          assertCurrent?.();
+          const draft = structuredClone(current);
+          const result = await mutator(draft);
+          assertCurrent?.();
+          await this.writeState(draft, assertCurrent);
+          return result;
+        },
+        { preventLiveOwnerTakeover: true }
+      )
+    );
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -169,12 +182,15 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     return normalizeState(JSON.parse(raw) as unknown);
   }
 
-  private async writeState(state: GatewayProviderState): Promise<void> {
+  private async writeState(state: GatewayProviderState, assertCurrent?: () => void): Promise<void> {
     const serialized = `${JSON.stringify(state, null, 2)}\n`;
     if (Buffer.byteLength(serialized, 'utf8') > MAX_STORE_BYTES) {
       throw new Error('Gateway provider store exceeds its size limit');
     }
     await mkdir(dirname(this.filePath), { recursive: true });
-    await atomicWriteAsync(this.filePath, serialized, { mode: 0o600 });
+    await atomicWriteAsync(this.filePath, serialized, {
+      mode: 0o600,
+      ...(assertCurrent ? { beforeCommit: async () => assertCurrent() } : {}),
+    });
   }
 }
