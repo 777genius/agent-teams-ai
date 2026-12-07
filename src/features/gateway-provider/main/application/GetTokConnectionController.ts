@@ -262,6 +262,14 @@ export class GetTokConnectionController {
           ) {
             exchanging = false;
             custodyCommitted = true;
+            if (this.attempt === attempt && this.generation === generation)
+              this.publish({
+                ...restoredConnection(latest, this.tokenRefreshes),
+                status: null,
+                models: [],
+                stale: true,
+                message: null,
+              });
             this.settleAttempt(attempt);
             return;
           }
@@ -371,7 +379,6 @@ export class GetTokConnectionController {
             stale: true,
             message: null,
           });
-  
         })
       );
       await this.reconcileRevocation();

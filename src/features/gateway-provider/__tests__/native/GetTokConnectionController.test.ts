@@ -502,26 +502,37 @@ describe('GetTok native connection custody', () => {
       .mockImplementationOnce(async () => oldExchange.promise)
       .mockImplementationOnce(async () => newExchange.promise);
 
-    await Promise.all([f.controller.signIn(), second.signIn()]);
-    f.callbacks[0].resolve('older-code');
-    await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
-    f.callbacks[1].resolve('newer-code');
-    await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(2));
+    try {
+      await f.controller.signIn();
+      await second.signIn();
+      f.callbacks[0].resolve('older-code');
+      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+      f.callbacks[1].resolve('newer-code');
+      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(2));
 
-    newExchange.resolve(newer);
-    await vi.waitFor(() => expect(f.secrets.get('grant-1')?.connection.revision).toBe(3));
-    oldExchange.resolve(older);
-    await Promise.all(completed);
+      newExchange.resolve(newer);
+      await vi.waitFor(() => expect(second.snapshot().phase).toBe('connected'));
+      oldExchange.resolve(older);
+      await Promise.all(completed);
 
-    expect(f.secrets.get('grant-1')).toMatchObject({
-      accessToken: 'fixture-access-newer',
-      refreshToken: 'fixture-refresh-newer',
-      connection: { revision: 3 },
-    });
-    expect((await f.store.read()).connections['grant-1']).toMatchObject({
-      accountId: '1',
-      revision: 3,
-    });
+      expect(f.secrets.get('grant-1')).toMatchObject({
+        accessToken: 'fixture-access-newer',
+        refreshToken: 'fixture-refresh-newer',
+        connection: { revision: 3 },
+      });
+      expect((await f.store.read()).connections['grant-1']).toMatchObject({
+        accountId: '1',
+        revision: 3,
+      });
+      // The superseded browser attempt must also restore the durable selection.
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+      expect(second.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+      await expect(f.controller.current()).resolves.toMatchObject({ token: newer, grantId: 'grant-1' });
+    } finally {
+      oldExchange.resolve(older);
+      newExchange.resolve(newer);
+      second.stop();
+    }
   });
 
   it('keeps newer same-grant exchange custody when an older refresh completes late', async () => {
