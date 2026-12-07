@@ -49,7 +49,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GETTOK_SERVER_REVISION: 63d9e2f74bc54866c51c1ec8be38150011ba4bcd
+  GETTOK_SERVER_REVISION: c1bead001e314169544e94de979b36b9536d0e2f
   GETTOK_DESKTOP_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
   GETTOK_POSTGRES_BIN: /usr/lib/postgresql/18/bin
 
@@ -186,7 +186,7 @@ jobs:
           native_keyring_pid=$!
           trap 'kill "$native_keyring_pid" 2>/dev/null || true; wait "$native_keyring_pid" 2>/dev/null || true' EXIT
           gdbus wait --session --timeout 20 org.freedesktop.secrets
-          tools/native-postgres.sh "$RUNNER_TEMP/native-joined.test" -test.run '^TestNative(InstalledClientGoBoundary|PaymentEvidenceEmbeddedRoutes|SubscriptionFixtureCatalog|SubscriptionDesktopJourney)$' -test.v -test.timeout 25m
+          tools/native-postgres.sh "$RUNNER_TEMP/native-joined.test" -test.run '^TestNative(InstalledClientGoBoundary|PaymentEvidenceEmbeddedRoutes|JoinedInputObserver|SubscriptionFixtureCatalog|SubscriptionDesktopJourney)$' -test.v -test.timeout 25m
           NATIVE_RUN
       - name: Observe native runtime after a failed journey
         if: ${{ failure() && steps.native_joined.outcome == 'failure' }}

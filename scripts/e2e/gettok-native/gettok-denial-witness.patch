@@ -9,7 +9,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	"runtime"
  	"strconv"
  	"strings"
-@@ -29,6 +30,7 @@
+@@ -30,6 +31,7 @@
  
  	"entgo.io/ent/dialect"
  	entsql "entgo.io/ent/dialect/sql"
@@ -17,7 +17,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	"github.com/gin-gonic/gin"
  	"github.com/stretchr/testify/require"
  	"gopkg.in/yaml.v3"
-@@ -94,6 +96,41 @@
+@@ -102,6 +104,41 @@
  	SubscriptionID string `json:"subscriptionId"` // evidence-issued paid grant identity
  	CheckoutOrigin string `json:"checkoutOrigin"` // exact synthetic HTTPS origin
  	MeteredCost    bool   `json:"meteredCost"`    // actual native settlement witness
@@ -59,7 +59,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +}
  
  // nativeJoinedPayment describes one privately started synthetic SDK payment host.
-@@ -184,6 +221,7 @@
+@@ -200,6 +237,7 @@
  // source. The commercial fallback remains unqualified, while the fixture's local
  // publication must establish its exact charge amounts through ordinary billing.
  func TestNativeSubscriptionFixtureCatalog(t *testing.T) {
@@ -67,16 +67,17 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	groupID := int64(1)
  	terms := billing.NativePaidTerms{
  		PlanName: "Catalog regression", OfferID: "catalog-regression", OfferVersion: "1", PolicyVersion: "1",
-@@ -262,6 +300,8 @@
+@@ -333,7 +371,9 @@
  	t.Cleanup(restarter.Close)
  	application, err := Initialize(run, cfg, BuildInfo{Version: "native-subscriptions-synthetic"}, restarter)
  	require.NoError(t, err)
+ 	application.Server.Handler = nativeJoinedObserveInput(application.Server.Handler, func(summary []byte) { t.Log(string(summary)) })
 +	fixture.DenialWitness = filepath.Join(directory, "native-denial-witness.json")
 +	application.Server.Handler = nativeJoinedObserveDenials(t, application.Server.Handler, fixture.DenialWitness)
  	finished := make(chan error, 1)
  	go func() { finished <- application.Run(run) }()
  	// Drain HTTP and financial workers before the fixture closes its storage.
-@@ -298,6 +338,298 @@
+@@ -381,6 +421,298 @@
  	require.NoError(t, desktop.wait(t, 20*time.Minute), desktop.output.text())
  	nativeJoinedFinancialWitness(t, db, fixture, paidIdentity)
  	t.Log(`{"nativeSubscriptionJourney":"passed","payment":"sdk-evidence","gateway":"production","desktop":"actual"}`)
@@ -374,8 +375,8 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +
 +func (body *nativeJoinedIncompleteBody) Close() error { return nil }
  
- // nativeJoinedRoot resolves checked-out sources independently of test working
-@@ -459,4 +791,5 @@
+ // nativeJoinedObserveInput observes only bytes the real handler consumes from
+@@ -604,4 +936,5 @@
  	require.NoError(t, json.Unmarshal([]byte(paidIdentity), &paid))
  	require.NoError(t, paid.Terms.Validate())
 +	require.GreaterOrEqual(t, paid.Terms.MaxAccepted, 8, "accepted-request capacity must not mask paid-period exhaustion")
