@@ -234,7 +234,7 @@ test('human member native replies survive original and restored cold conversatio
     record: store.fenced(binding, tx => tx.get()), conversation: store.readConversation(binding),
   }));
   assert.deepEqual(await replies(), ['TEST initial member reply', 'TEST restored member reply']);
-  await f.rpc('team.changes.read', {});
+  assert.equal((await f.rpc('team.changes.read', {}) as { ok: boolean }).ok, true);
   assert.deepEqual(bindings.map(binding => JSON.stringify({
     record: store.fenced(binding, tx => tx.get()), conversation: store.readConversation(binding),
   })), original, 'cold reads cannot mutate Runtime authority or derived reply bytes');

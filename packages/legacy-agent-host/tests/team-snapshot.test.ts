@@ -18,9 +18,11 @@ test('private conversation reads leave the original Team fence and recheck full 
   const binding = { backendId: 'TEST-A', teamId: 'TEST-team', teamName: 'test-team' };
   const store = new TeamOwnerStore(root, binding.teamName);
   const owner = createFilesystemTeamOwner({ root, binding, store,
-    members: [{ memberId: 'alice-id', name: 'alice', role: 'lead' }],
+    members: [{ memberId: 'alice-id', name: 'alice', role: 'lead' },
+      { memberId: 'bob-id', name: 'bob', role: 'member' }],
     grants: [{ principalId: 'human', memberName: 'user', permissions: ['read', 'admin'] },
-      { principalId: 'agent', memberName: 'alice', permissions: ['read'] }],
+      { principalId: 'agent', memberName: 'alice', permissions: ['read'] },
+      { principalId: 'named-admin', memberName: 'bob', permissions: ['read', 'admin'] }],
   });
   const original = store.fenced(() => store.read<OwnerState>('state.json')!);
   const fenced = store.fenced.bind(store);
@@ -43,7 +45,8 @@ test('private conversation reads leave the original Team fence and recheck full 
     assert.equal(capture.principalId, 'human');
     assert.equal(capture.visible, true);
     assert.deepEqual(capture.lead, { memberId: 'alice-id', name: 'alice' });
-    assert.deepEqual(capture.members, [{ memberId: 'alice-id', name: 'alice' }]);
+    assert.deepEqual(capture.members, [{ memberId: 'alice-id', name: 'alice' },
+      { memberId: 'bob-id', name: 'bob' }]);
     change?.();
     return { revision: 'a'.repeat(64), gaps: [], ...(mode === 'messages' ? { messages: [{
       messageId: 'TEST-original-reply', from: 'alice', to: 'user', text: 'short reply',
@@ -58,6 +61,14 @@ test('private conversation reads leave the original Team fence and recheck full 
     assert.equal(capture.members, undefined, 'agent reader cannot acquire human member conversation scope');
     return { revision: 'b'.repeat(64), gaps: [] };
   }).readChanges();
+  const namedAdmin = owner.connect('named-admin', capture => {
+    assert.equal(capture.visible, true);
+    assert.equal(capture.members, undefined, 'named admin cannot acquire human member conversation scope');
+    assert.deepEqual(capture.lead, { memberId: 'alice-id', name: 'alice' });
+    return { revision: 'c'.repeat(64), gaps: [] };
+  });
+  namedAdmin.readChanges();
+  namedAdmin.readMessagesPage();
   const foreign = owner.connect('TEST-foreign', () => { throw new Error('Unauthorized projection called'); });
   assert.throws(() => foreign.readMessagesPage(), { code: 'forbidden' });
   assert.throws(() => foreign.readChanges(), { code: 'forbidden' });

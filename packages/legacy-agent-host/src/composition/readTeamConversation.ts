@@ -55,7 +55,7 @@ export function readTeamConversation(
     try {
       value = options.runtime.readConversation(source.binding, mode, source.recordRequired);
     } catch (error) {
-      if (error instanceof RuntimeOwnerError && error.code === 'hold') {
+      if (!lead && error instanceof RuntimeOwnerError && error.code === 'hold') {
         gaps.add('retention');
         continue;
       }
