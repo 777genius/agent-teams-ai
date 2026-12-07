@@ -1478,30 +1478,43 @@ describe('LaunchTeamDialog', () => {
       }
     }
   );
-  it.each(['fresh', 'unknown', 'edited', 'ready', 'pending', 'failed', 'late-rejection'] as const)(
+  it.each([
+    'fresh',
+    'unknown',
+    'edited',
+    'ready',
+    'pending',
+    'failed',
+    'late-rejection',
+    'delayed-bindings',
+  ] as const)(
     'preserves Fresh Launch and explicit Resume in the existing dialog (%s)',
     async (outcome) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       vi.stubGlobal('crypto', webcrypto);
+      const delayedBindings = outcome === 'delayed-bindings';
       const key = 'host-team:TEST-resume-dialog';
       const reference = `cp1-${'c'.repeat(64)}`;
       const saved: TeamCreateRequest = {
         teamName: key,
         savedSettingsFingerprint: 'a'.repeat(64),
         cwd: '/tmp/project',
-        providerId: 'anthropic',
-        providerBackendId: 'cli-sdk',
-        model: 'sonnet',
+        providerId: delayedBindings ? 'codex' : 'anthropic',
+        providerBackendId: delayedBindings ? 'codex-native' : 'cli-sdk',
+        model: delayedBindings ? 'gpt-5.4' : 'sonnet',
+        ...(delayedBindings ? { limitContext: true, syncModelsWithLead: false } : {}),
         fastMode: 'off',
         skipPermissions: false,
-        members: [],
+        members: delayedBindings
+          ? [{ name: 'alice', role: 'Reviewer', providerId: 'anthropic', model: 'sonnet' }]
+          : [],
       };
       const launch = {
         launchId: 'TEST-original-launch',
         rosterRevision: 'TEST-original-roster',
         status: 'failed',
         ready: 0,
-        expected: 1,
+        expected: delayedBindings ? 2 : 1,
         retryCapability: 'same-binding-no-allocation-only',
         members: [
           {
@@ -1517,6 +1530,17 @@ describe('LaunchTeamDialog', () => {
           },
         ],
       };
+      if (delayedBindings) {
+        launch.members.push({ ...launch.members[0], memberId: 'TEST-alice' });
+      }
+      const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+      let releaseBindings: (() => void) | undefined;
+      if (delayedBindings) {
+        const lookup = new Promise<[]>((resolve) => {
+          releaseBindings = () => resolve([]);
+        });
+        listBindings.mockImplementation(() => lookup);
+      }
       let rejectRestore: ((error: Error) => void) | undefined;
       let releaseStatus: (() => void) | undefined;
       let deferNextStatus = false;
@@ -1533,7 +1557,10 @@ describe('LaunchTeamDialog', () => {
           {
             handle: { handleId: 'TEST-resume-dialog' },
             label: 'TEST Resume',
-            members: [{ memberId: 'TEST-lead', label: 'TEST lead' }],
+            members: [
+              { memberId: 'TEST-lead', label: 'TEST lead' },
+              ...(delayedBindings ? [{ memberId: 'TEST-alice', label: 'alice' }] : []),
+            ],
           },
         ],
       });
@@ -1545,6 +1572,9 @@ describe('LaunchTeamDialog', () => {
               launch: structuredClone(launch),
               members: [
                 { memberId: 'TEST-lead', label: 'TEST lead', role: 'lead', selected: null },
+                ...(delayedBindings
+                  ? [{ memberId: 'TEST-alice', label: 'alice', role: 'teammate', selected: null }]
+                  : []),
               ],
             },
           };
@@ -1554,7 +1584,7 @@ describe('LaunchTeamDialog', () => {
           return {
             ok: true,
             value: {
-              memberId: 'TEST-lead',
+              memberId: request.payload.memberId,
               sourceGeneration: launch.members[0].generation,
               status: 'owner-eligible',
               reason: 'native-backing-unverified',
@@ -1698,6 +1728,27 @@ describe('LaunchTeamDialog', () => {
         expect(host.textContent).toContain('Saved history is checked when resuming');
         await choose('resume-checkpoint-TEST-lead', reference);
         await settle();
+        if (delayedBindings) {
+          await choose('resume-checkpoint-TEST-alice', reference);
+          await settle();
+          expect(listBindings).toHaveBeenCalled();
+          expect(button('Resume selected checkpoints').disabled).toBe(true);
+          expect(teamRosterEditorSectionMock.lastProps?.members).toEqual([
+            expect.objectContaining({ name: 'alice', providerId: 'anthropic' }),
+          ]);
+          await act(async () => {
+            releaseBindings?.();
+            await flush();
+          });
+          await settle();
+          expect(host.textContent).not.toContain('Settings changed. Use Fresh Launch');
+          expect(button('Resume selected checkpoints').disabled).toBe(false);
+          expect(ledger.preparations).toHaveLength(0);
+          expect(ledger.restorations).toHaveLength(0);
+          expect(onLaunch).not.toHaveBeenCalled();
+          expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+          return;
+        }
         expect(button('Resume selected checkpoints').disabled).toBe(false);
         if (outcome === 'edited') {
           await act(async () => {
@@ -1907,8 +1958,10 @@ describe('LaunchTeamDialog', () => {
           root.unmount();
           rejectRestore?.(new Error('TEST fixture cleanup'));
           releaseStatus?.();
+          releaseBindings?.();
           await flush();
         });
+        if (delayedBindings) listBindings.mockResolvedValue([]);
         vi.mocked(api.teams.getSavedRequest).mockResolvedValue(null);
       }
     }
