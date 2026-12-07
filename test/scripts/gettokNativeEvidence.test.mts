@@ -848,7 +848,10 @@ await test('native managed restart witness accepts only the issued command and e
       { rosterRevision: 'b'.repeat(64) },
     ]) {
       const wrongIntent = await request([
-        { ...user, content: `${nativeManagedRestartMarker} ${JSON.stringify({ ...input, ...changed })}` },
+        {
+          ...user,
+          content: `${nativeManagedRestartMarker} ${JSON.stringify({ ...input, ...changed })}`,
+        },
         assistant,
         result,
       ]);
