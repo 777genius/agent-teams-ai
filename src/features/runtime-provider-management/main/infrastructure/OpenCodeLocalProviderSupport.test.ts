@@ -64,6 +64,15 @@ describe('OpenCodeLocalProviderSupport', () => {
     );
   });
 
+  it('does not identify endpoints with query or fragment delimiters as the remote preset', () => {
+    const endpoint = 'https://amr-link.open-design.ai/v1';
+    for (const suffix of ['?', '#', '/?', '/#', '?x=1', '#fragment', '?#', '%3F', '%23']) {
+      expect(resolveConfiguredProviderPreset('opendesign-go', endpoint + suffix)?.id).toBe(
+        'custom'
+      );
+    }
+  });
+
   it('preserves small-model and private-network state in deferred entries', () => {
     const preset = RUNTIME_LOCAL_PROVIDER_PRESETS.find((candidate) => candidate.id === 'custom');
     if (!preset) throw new Error('Expected the custom provider preset');

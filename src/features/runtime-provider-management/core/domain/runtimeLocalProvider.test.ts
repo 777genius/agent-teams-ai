@@ -63,6 +63,28 @@ describe('runtimeLocalProvider', () => {
     }
   });
 
+  it('rejects query and fragment delimiters, including empty ones', () => {
+    for (const presetId of ['opendesign-go', 'custom', 'ollama'] as const) {
+      const endpoint =
+        presetId === 'ollama'
+          ? 'http://127.0.0.1:11434/v1'
+          : 'https://amr-link.open-design.ai/v1';
+      for (const suffix of ['?', '#', '/?', '/#', '?x=1', '#fragment', '?#']) {
+        expect(() =>
+          normalizeRuntimeLocalProviderTarget({ presetId, baseUrl: endpoint + suffix })
+        ).toThrow('Provider URL cannot include query parameters or a fragment.');
+      }
+    }
+
+    // Percent-encoded punctuation within a path is not a query or fragment delimiter.
+    expect(
+      normalizeRuntimeLocalProviderTarget({
+        presetId: 'custom',
+        baseUrl: 'https://models.example.com/a%3Fb%23c/v1',
+      }).baseUrl
+    ).toBe('https://models.example.com/a%3Fb%23c/v1');
+  });
+
   it('allows loopback and trusted remote HTTPS URLs for custom providers', () => {
     expect(
       normalizeRuntimeLocalProviderTarget({

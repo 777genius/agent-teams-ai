@@ -123,6 +123,11 @@ export function normalizeRuntimeLocalProviderTarget(input: {
       'Credentials are not allowed in the provider URL.'
     );
   }
+  if (hasQueryOrFragment(url)) {
+    throw new RuntimeLocalProviderValidationError(
+      'Provider URL cannot include query parameters or a fragment.'
+    );
+  }
   const loopback = isLoopbackHostname(url.hostname);
   const allowedRemotePresetBaseUrl =
     preset.id !== 'custom' && !isRuntimeLocalProviderLoopbackUrl(preset.defaultBaseUrl)
@@ -163,11 +168,6 @@ export function normalizeRuntimeLocalProviderTarget(input: {
   if (!loopback && !privateNetwork && url.protocol !== 'https:') {
     throw new RuntimeLocalProviderValidationError(
       'Remote provider URLs must use HTTPS to protect model requests and API keys.'
-    );
-  }
-  if (url.search || url.hash) {
-    throw new RuntimeLocalProviderValidationError(
-      'Provider URL cannot include query parameters or a fragment.'
     );
   }
 
@@ -211,6 +211,11 @@ export function buildRuntimeLocalProviderModelRoute(providerId: string, modelId:
   return `${providerId}/${modelId}`;
 }
 
+// URL.search/hash are empty for bare '?' and '#', although href retains them.
+function hasQueryOrFragment(url: URL): boolean {
+  return url.href.includes('?') || url.href.includes('#');
+}
+
 /** Matches a configured preset's exact origin and canonical API path. */
 export function isRuntimeLocalProviderPresetUrl(value: string, presetBaseUrl: string): boolean {
   try {
@@ -223,8 +228,7 @@ export function isRuntimeLocalProviderPresetUrl(value: string, presetBaseUrl: st
     return (
       !url.username &&
       !url.password &&
-      !url.search &&
-      !url.hash &&
+      !hasQueryOrFragment(url) &&
       url.origin === presetUrl.origin &&
       normalizedPath(url.pathname) === normalizedPath(presetUrl.pathname)
     );
