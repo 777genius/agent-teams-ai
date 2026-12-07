@@ -42,13 +42,15 @@ const runtime: BackendRuntimeSnapshot = {
 };
 
 await test('allowance proof requires the exact failed Host delivery, never nearby runtime failure', () => {
-  assert.deepEqual(currentHostTurnFailure(messageId, receipt, runtime), delivery);
-  assert.equal(currentHostTurnFailure(messageId, { ...receipt, phase: 'applying' }, runtime), null);
+  assert.deepEqual(currentHostTurnFailure(messageId, receipt, runtime, 'lead'), delivery);
+  assert.equal(currentHostTurnFailure(messageId, { ...receipt, phase: 'applying' }, runtime, 'lead'), null);
   assert.equal(
-    currentHostTurnFailure(messageId, receipt, {
-      ...runtime,
-      inputs: [{ inputId: 'older-input', phase: 'terminal', terminal: 'failed' }],
-    }),
+    currentHostTurnFailure(
+      messageId,
+      receipt,
+      { ...runtime, inputs: [{ inputId: 'older-input', phase: 'terminal', terminal: 'failed' }] },
+      'lead'
+    ),
     null
   );
   for (const changed of [
@@ -60,10 +62,10 @@ await test('allowance proof requires the exact failed Host delivery, never nearb
     },
     { ...runtime, inputs: [...runtime.inputs, ...runtime.inputs] },
   ])
-    assert.throws(() => currentHostTurnFailure(messageId, receipt, changed));
-  assert.throws(() => currentHostTurnFailure('another-message', receipt, runtime));
+    assert.throws(() => currentHostTurnFailure(messageId, receipt, changed, 'lead'));
+  assert.throws(() => currentHostTurnFailure('another-message', receipt, runtime, 'lead'));
   assert.throws(() =>
-    currentHostTurnFailure(messageId, { ...receipt, deliveryId: 'another-input' }, runtime)
+    currentHostTurnFailure(messageId, { ...receipt, deliveryId: 'another-input' }, runtime, 'lead')
   );
 });
 
