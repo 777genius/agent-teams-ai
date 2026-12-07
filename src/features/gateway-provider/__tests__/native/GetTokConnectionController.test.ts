@@ -378,6 +378,49 @@ describe('GetTok native connection custody', () => {
     }
   });
 
+  it.each([false, true])(
+    'recovers after another Desktop owner confirms rotated custody (cold observer=%s)',
+    async (coldObserver) => {
+      const f = await setup();
+      await f.connect();
+      const observer = f.createController();
+      const response = deferred<NativeTokenResult>();
+      const old = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+      const rotated = { ...f.token(), accessToken: 'fixture-rotated-access' };
+      rotated.connection.revision = 2;
+      if (!coldObserver) await observer.start();
+      f.secrets.set('grant-1', old);
+      f.client.refresh.mockReturnValueOnce(response.promise);
+      const rotation = f.controller.token('grant-1');
+      void rotation.catch(() => undefined);
+      try {
+        await vi.waitFor(() => expect(f.client.refresh).toHaveBeenCalledTimes(1));
+        if (coldObserver) await observer.start();
+        else await observer.refresh();
+        expect(observer.snapshot().phase).toBe('reauth_required');
+        await expect(observer.current()).rejects.toThrow('Sign in');
+        expect(f.client.refresh).toHaveBeenCalledTimes(1);
+        response.resolve(rotated);
+        await expect(rotation).resolves.toEqual(rotated);
+        expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+        // A cleared intent alone does not prove credential custody.
+        f.secrets.set('grant-1', old);
+        await observer.refresh();
+        expect(observer.snapshot().phase).toBe('reauth_required');
+        f.secrets.set('grant-1', rotated);
+        await observer.refresh();
+        expect(observer.snapshot()).toMatchObject({ phase: 'connected', accountId: '1', stale: false });
+        expect(f.client.status).toHaveBeenLastCalledWith(rotated.accessToken);
+        await expect(observer.current()).resolves.toMatchObject({ token: rotated, grantId: 'grant-1' });
+        expect(f.client.refresh).toHaveBeenCalledTimes(1);
+      } finally {
+        response.resolve(rotated);
+        await rotation.catch(() => undefined);
+        observer.stop();
+      }
+    }
+  );
+
   it('shares an in-process refresh and clears its durable uncertainty only after saving rotated custody', async () => {
     const f = await setup();
     await f.connect();
