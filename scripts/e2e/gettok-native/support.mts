@@ -185,28 +185,28 @@ export async function invoke<T>(
     { section, method, args }
   );
 }
- 
-export async function invokeBounded<T>(
+
+export function invokeBounded<T>(
   page: Page,
-  namespace: string,
+  namespace: keyof ElectronAPI,
   method: string,
   payload?: unknown,
-  timeoutMs = 30_000,
+  timeoutMs = 30_000
 ): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      invoke<T>(page, namespace, method, payload),
-      new Promise<T>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`Timed out after ${timeoutMs}ms waiting for ${namespace}.${method}.`)),
-          timeoutMs,
-        );
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
+  return withDeadline(
+    `${namespace}.${method}`,
+    () => invoke<T>(page, namespace, method, payload),
+    timeoutMs
+  );
+}
+
+/** A failed teardown cannot publish a successful native journey. */
+export async function finishNativeJourney(
+  cleanup: () => Promise<void>,
+  publishPass?: () => Promise<void>
+): Promise<void> {
+  await cleanup();
+  await publishPass?.();
 }
 
 export function nativeSnapshot(page: Page): Promise<GetTokSnapshot> {
