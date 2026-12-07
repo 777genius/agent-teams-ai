@@ -120,12 +120,10 @@ describe('native current-user process sources', () => {
       script.indexOf('foreach ($candidate')
     );
     expect(candidateQuery).toContain('SessionId = $sessionId');
-    expect(candidateQuery).toContain('Name, SessionId');
     expect(candidateQuery).not.toContain('CommandLine');
-    expect(script).toContain("$candidateNames = @('node.exe'");
-    expect(script.indexOf('if ($candidate.Name -notin $candidateNames) { continue }')).toBeLessThan(
-      script.indexOf('GetOwnerSid')
-    );
+    expect(script).not.toContain('candidateNames');
+    expect(script).not.toContain('Name -notin');
+    expect(script.indexOf('foreach ($candidate')).toBeLessThan(script.indexOf('GetOwnerSid'));
     expect(script.indexOf('if (!$admitted) { continue }')).toBeLessThan(
       script.indexOf('CreationDate, CommandLine FROM')
     );
