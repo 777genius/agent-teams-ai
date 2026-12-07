@@ -184,7 +184,10 @@ export function useHostTeamResume(input: {
             if (active.current()) {
               useStore
                 .getState()
-                .openTeamTab(input.teamName, input.projectPath || active.source.savedRequest.cwd);
+                .openTeamTab(
+                  input.teamName,
+                  active.source.executionProjectPath ?? active.source.savedRequest.cwd
+                );
               form.onReady();
             }
           }

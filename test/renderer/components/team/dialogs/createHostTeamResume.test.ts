@@ -1,5 +1,8 @@
 import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
-import { createHostTeamResume } from '@renderer/components/team/dialogs/createHostTeamResume';
+import {
+  createHostTeamResume,
+  HostTeamResumeUnavailable,
+} from '@renderer/components/team/dialogs/createHostTeamResume';
 import { describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -307,6 +310,30 @@ describe('Host team Resume source', () => {
     expect(f.ledger.preparations[0].members[0].commandId).toBe(original.members[0].commandId);
   });
 
+  it('can retry the prepared Resume if the last pre-dispatch guard fails', async () => {
+    vi.stubGlobal('crypto', webcrypto);
+    const f = fixture();
+    const source = await f.controller.read();
+    const selections = { 'TEST-member': source.members[0].availability.checkpoints[0].reference };
+    let preparedReads = 0;
+    source.assertExecution = async () => {
+      if (f.ledger.preparations.length && ++preparedReads === 2)
+        throw new Error('TEST project read failed before dispatch');
+    };
+    await expect(f.controller.submit(source, selections)).rejects.toThrow(
+      'TEST project read failed before dispatch'
+    );
+    expect(f.controller.hasSubmitted()).toBe(false);
+    expect(f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore')).toHaveLength(0);
+    const original = f.ledger.preparations[0].members[0].commandId;
+
+    expect(await f.controller.submit(source, selections)).toMatchObject({ ready: true });
+    expect(f.ledger.preparations).toHaveLength(1);
+    const restores = f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore');
+    expect(restores).toHaveLength(1);
+    expect(restores[0][0].commandId).toBe(original);
+  });
+
   it('queries only after UNKNOWN dispatch, including cold reopen and untouched members', async () => {
     vi.stubGlobal('crypto', webcrypto);
     const f = fixture();
@@ -494,7 +521,7 @@ describe('Host Resume selected but not opened', () => {
 });
 
 describe('Host Resume project execution routing', () => {
-  function projectFixture() {
+  function projectFixture(requestedPath = '/TEST-project-B', state: 'ready' | 'pending' | 'empty' = 'ready') {
     const f = fixture();
     const logical = {
       handle: { handleId: 'TEST-resume-handle' },
@@ -517,7 +544,7 @@ describe('Host Resume project execution routing', () => {
       },
     }));
     const path = '/TEST-project-B';
-    let selectedPath = path;
+    let selectedPath = requestedPath;
     vi.mocked(f.backend.getConnections).mockImplementation(async () => ({
       state: 'ready',
       bindings: [logical, ...children],
@@ -526,19 +553,30 @@ describe('Host Resume project execution routing', () => {
     f.invoke.mockImplementation(async (request): Promise<BackendOperationResult> => {
       if (request.operation === 'team.project-context.read') {
         expect(request.handle).toEqual(logical.handle);
-        expect(request.payload).toEqual({ projectPath: path });
+        expect(request.payload).toEqual({ projectPath: requestedPath });
         return {
           ok: true,
           value: {
             kind: 'team-project-context',
             histories: [],
-            view: {
-              mode: 'per_project',
-              state: 'ready',
-              executionTeamName: hostTeamSelectionKey('TEST-child-B'),
-              projectPath: path,
-              workContextId: 'TEST-work-B',
-            },
+            view:
+              state === 'empty'
+                ? { mode: 'per_project', state: 'empty' }
+                : state === 'pending'
+                  ? {
+                      mode: 'per_project',
+                      state: 'pending',
+                      reason: 'incomplete',
+                      projectPath: path,
+                      runId: null,
+                    }
+                  : {
+                      mode: 'per_project',
+                      state: 'ready',
+                      executionTeamName: hostTeamSelectionKey('TEST-child-B'),
+                      projectPath: path,
+                      workContextId: 'TEST-work-B',
+                    },
           },
         };
       }
@@ -548,8 +586,8 @@ describe('Host Resume project execution routing', () => {
     const controller = createHostTeamResume({
       backend: f.backend,
       teamName: f.teamName,
-      projectPath: path,
-      current: () => selectedPath === path,
+      projectPath: requestedPath,
+      current: () => selectedPath === requestedPath,
       getSavedRequest: f.getSavedRequest,
     });
     return {
@@ -561,6 +599,24 @@ describe('Host Resume project execution routing', () => {
       },
     };
   }
+
+  it('uses the verified canonical project path for an equivalent input path', async () => {
+    const f = projectFixture('/TEST-project-B/');
+    const source = await f.controller.read();
+    expect(source.handle.handleId).toBe('TEST-child-B');
+    expect(source.executionProjectPath).toBe('/TEST-project-B');
+  });
+
+  it('does not authorize Fresh Launch when project history is pending', async () => {
+    const f = projectFixture('/TEST-project-B', 'pending');
+    await expect(f.controller.read()).rejects.not.toBeInstanceOf(HostTeamResumeUnavailable);
+    expect(f.invoke.mock.calls.every(([request]) => request.operation.endsWith('.read'))).toBe(true);
+  });
+
+  it('recognizes only explicit empty project history as unavailable for Resume', async () => {
+    const f = projectFixture('/TEST-project-B', 'empty');
+    await expect(f.controller.read()).rejects.toBeInstanceOf(HostTeamResumeUnavailable);
+  });
 
   it('resumes the selected second project child while preserving the logical saved source and commands', async () => {
     vi.stubGlobal('crypto', webcrypto);

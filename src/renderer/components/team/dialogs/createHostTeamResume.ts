@@ -16,6 +16,7 @@ import type { TeamCreateRequest } from '@shared/types';
 
 export interface HostTeamResumeSource {
   handle: BackendHandle;
+  executionProjectPath?: string;
   assertExecution?: () => Promise<void>;
   savedRequest: TeamCreateRequest;
   configuration: BackendLaunchConfigurationView;
@@ -255,16 +256,18 @@ export function createHostTeamResume(input: {
         projectPath
       );
       assertCurrent();
-      if (view.mode !== 'per_project' || view.state !== 'ready' || view.projectPath !== projectPath)
+      if (view.mode === 'per_project' && view.state === 'empty')
         throw new HostTeamResumeUnavailable(
           'No launch history exists in this project. Use Fresh Launch.'
         );
+      if (view.mode !== 'per_project' || view.state !== 'ready')
+        throw new Error('Original project history unavailable. Refresh its status.');
       const child = family.children.find(
         (candidate) => hostTeamSelectionKey(candidate.handle.handleId) === view.executionTeamName
       );
       if (
         !child ||
-        child.projectContext?.projectPath !== projectPath ||
+        child.projectContext?.projectPath !== view.projectPath ||
         child.projectContext.workContextId !== view.workContextId
       )
         throw new Error('Original project history unavailable. Refresh its status.');
@@ -304,6 +307,7 @@ export function createHostTeamResume(input: {
     const members: HostTeamResumeSource['members'] = [];
     const source: HostTeamResumeSource = {
       handle,
+      ...(execution.projectContext ? { executionProjectPath: execution.projectContext.projectPath } : {}),
       ...(assertExecution ? { assertExecution } : {}),
       savedRequest: request,
       configuration,
@@ -463,10 +467,10 @@ export function createHostTeamResume(input: {
     if (preparation.members.some((member) => member.requested))
       return progress(source, await query(source));
     await assertSource(source);
-    requested = true;
     for (const member of captured.members) {
       await source.assertExecution?.();
       assertCurrent();
+      requested = true;
       try {
         const result = await input.backend.invoke({
           handle: source.handle,
