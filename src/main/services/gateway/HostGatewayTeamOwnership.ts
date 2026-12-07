@@ -1,5 +1,12 @@
-import { replaceRosterPayloadSchema } from '@agent-teams/legacy-agent-host/team-host/readiness';
-import { launchSummarySchema } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
+import { modelSelectionSchema } from '@agent-teams/legacy-agent-host/team/contracts';
+import {
+  replaceRosterPayloadSchema,
+  teamModelProbeSelectionSchema,
+} from '@agent-teams/legacy-agent-host/team-host/readiness';
+import {
+  createTeamLaunchPreparationInputSchema,
+  launchSummarySchema,
+} from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { projectLaunchConfiguration } from '@features/agent-backend/main';
@@ -516,4 +523,128 @@ export async function observeHostRosterLaunch(
       execution.handle.handleId
     );
   }
+}
+
+/** Select the original Host-owned members before gateway credential preparation. */
+export async function selectHostGatewayMembers(
+  operation: HostTeamOperation,
+  deps: {
+    captureHost: CaptureHostTeamReads;
+    readOperation: OriginalOperationRead;
+  },
+  readConfiguration: RosterLaunchRead
+) {
+  if (!operation.handle) {
+    const input = createTeamLaunchPreparationInputSchema.parse(operation.payload);
+    if (input.draft.contextId !== operation.contextId)
+      throw new Error('Host creation ownership changed.');
+    const reads = await deps.captureHost();
+    if (!reads || reads.contextId !== operation.contextId || reads.unavailableOwners.length)
+      throw new Error('Host creation ownership is unavailable.');
+    return {
+      teamName: input.draft.teamName,
+      members: configuredHostGatewayMembers(
+        input.draft.savedSettings,
+        input.draft.members.map((member) => ({
+          name: member.name,
+          settings: member.memberSettings,
+        }))
+      ),
+      current: () => reads.assertCurrent(),
+      savedOnly: false,
+    };
+  }
+  const reads = await deps.captureHost();
+  if (!reads || reads.contextId !== operation.contextId || reads.unavailableOwners.length)
+    throw new Error('Host team ownership is unavailable.');
+  const selection = hostTeamSelectionKey(operation.handle.handleId);
+  const connection = reads.connection(selection);
+  if (connection.ownerResourceRef !== operation.ownerResourceRef)
+    throw new Error('The original Host owner changed.');
+  const logical = reads.logicalConnection(connection);
+  const ownership = createHostGatewayTeamOwnership(async () => reads);
+  const resolved = await ownership.resolveTeamName(selection);
+  const teamName = resolved.teamName;
+  const saved = await reads.observeSavedConfiguration(
+    hostTeamSelectionKey(logical.handle.handleId)
+  );
+  const current = () => {
+    reads.assertCurrent();
+    saved.assertCurrent();
+    resolved.assertCurrent();
+  };
+  let members = configuredHostGatewayMembers(
+    saved.configuration.savedSettings!,
+    saved.configuration.members.filter((member) => member.role !== 'lead')
+  );
+  members[0].memberId = saved.configuration.members.find(
+    (member) => member.role === 'lead'
+  )?.memberId;
+  let savedOnly = false;
+  if (operation.method === 'team.launch.probe.start') {
+    const probe = teamModelProbeSelectionSchema.parse(operation.payload);
+    const prior = members.find((member) => member.memberId === probe.memberId);
+    const name = probe.draft
+      ? probe.draft.target.kind === 'lead'
+        ? 'team-lead'
+        : probe.draft.target.name
+      : prior?.name;
+    if (!name) throw new Error('The original Host participant is unavailable.');
+    members = [
+      {
+        name,
+        memberId: probe.memberId,
+        model: probe.model === '__provider_default__' ? prior?.model : probe.model,
+        provider: probe.draft?.providerId ?? prior?.provider,
+      },
+    ];
+  } else if (operation.method === 'team.roster.replace') {
+    ({ members, savedOnly } = await selectHostRosterMembers(
+      reads,
+      operation,
+      members,
+      saved.configuration.savedSettings!,
+      readConfiguration,
+      deps.readOperation
+    ));
+  } else if (operation.method !== 'team.launch.capture') {
+    const captured = await readConfiguration(operation);
+    if (!captured) throw new Error('The original Host launch is unavailable.');
+    const payload = record(operation.payload) ? operation.payload : {};
+    const configuration = record(payload.configuration) ? payload.configuration : undefined;
+    const choices = Array.isArray(configuration?.members) ? configuration.members : [];
+    const selectedIds = Array.isArray(payload.memberIds) ? payload.memberIds : undefined;
+    members = captured.view.members
+      .filter(
+        (member) =>
+          (typeof payload.memberId !== 'string' || member.memberId === payload.memberId) &&
+          (!selectedIds || selectedIds.includes(member.memberId))
+      )
+      .map((member): HostGatewayMember => {
+        const choice = choices.find(
+          (choice) => record(choice) && choice.memberId === member.memberId
+        );
+        const model =
+          record(choice) && choice.model !== undefined
+            ? modelSelectionSchema.parse(choice.model)
+            : (member.selected?.qualifiedModel ?? member.selected?.model);
+        const binding = captured.launch.members.find(
+          (row) => row.memberId === member.memberId
+        )?.binding;
+        if (
+          operation.method === 'runtime.restore' &&
+          (!binding || binding.generation !== payload.expectedGeneration)
+        )
+          throw new Error('The original Host restore generation changed.');
+        return {
+          name: member.label,
+          memberId: member.memberId,
+          provider: member.selected?.provider,
+          model,
+          ...(binding ? { expectedBinding: binding } : {}),
+        };
+      });
+  }
+  current();
+  return { teamName, members, current, savedOnly };
 }
