@@ -980,6 +980,17 @@ async function run() {
       localWorktree.defaultBase.behind === 1,
     'Wrong default-branch distance'
   );
+  assert(
+    isRecord(localWorktree) &&
+      evidence.localProcesses.some(
+        (process: unknown) =>
+          isRecord(process) &&
+          process.worktreeId === localWorktree.id &&
+          process.tool === 'claude-code' &&
+          process.command.includes('TEST-pr-monitor-sibling-child')
+      ),
+    'A same-worktree sibling process below the preselected shell intermediate was not retained'
+  );
   assert.deepEqual(
     await snapshotGitFixture(localFixture),
     gitWitness,
