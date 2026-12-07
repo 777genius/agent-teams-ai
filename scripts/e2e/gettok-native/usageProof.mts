@@ -26,7 +26,8 @@ export async function expectBucket(
   source: string,
   model: string,
   cost: number,
-  day: string
+  day: string,
+  expectedMember: string
 ): Promise<TokenUsageEventDto> {
   return poll(`authoritative retained bucket reaches ${cost}`, async () => {
     await invoke(desktop.page, 'tokenUsage', 'refreshSnapshot', { teamName: team.selection });
@@ -49,15 +50,18 @@ export async function expectBucket(
       team.authoredName,
       'The paid bucket retains its logical funding owner'
     );
+    assert.equal(event.agentName, expectedMember, 'The paid bucket retains the original participant');
     assert.equal(event.fundingSource, 'gettok');
     assert(
       Object.values(ledger.runs).some(
         (run) =>
           run.gatewayUsageRef === source &&
+          run.teamName === team.authoredName &&
+          run.agentName === expectedMember &&
           run.fundingSource === 'gettok' &&
           run.runtimeKind === 'opencode'
       ),
-      'Cost must join an actual OpenCode run with recorded source provenance'
+      'Cost must join an actual OpenCode run with the original team, participant and source provenance'
     );
     return event;
   });
