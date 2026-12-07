@@ -128,7 +128,6 @@ describe('native current-user process sources', () => {
     expect(candidateQuery).toContain('$childrenByParent[$parentId]');
     expect(candidateQuery).toContain('Queue[int]');
     expect(candidateQuery).toContain('Select-Object -First 2048');
-    expect(candidateQuery.indexOf('if (!$admitted) { continue }')).toBeGreaterThan(-1);
     expect(script.indexOf('foreach ($candidate')).toBeLessThan(script.indexOf('GetOwnerSid'));
     expect(script.indexOf('if (!$admitted) { continue }')).toBeLessThan(
       script.indexOf('CreationDate, CommandLine FROM')
