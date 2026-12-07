@@ -171,7 +171,7 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect(f.client.exchange).not.toHaveBeenCalled();
   });
 
-  it('does not overwrite another owner receipt while confirming a fresh store read', async () => {
+  it('serializes a fresh confirmation with another owner withdrawal', async () => {
     const f = await fixture();
     fixtures.push(f);
     await f.connect();
@@ -189,22 +189,20 @@ describe('GetTok receipt durability before remote mutations', () => {
     });
     const confirming = fresh.read();
     await captured.promise;
+    const withdrawal = f.store.mutate((local) => {
+      local.connections['grant-1'].revision = 2;
+      local.connections['grant-1'].revocationPending = true;
+      delete local.currentGrantId;
+    });
     try {
-      await f.store.mutate((local) => {
-        local.connections['grant-1'].revision = 2;
-        local.connections['grant-1'].revocationPending = true;
-        delete local.currentGrantId;
-      });
+      await setImmediate();
     } finally {
       release.resolve();
     }
     const confirmed = await confirming;
-    expect(confirmed.currentGrantId).toBeUndefined();
-    expect(confirmed.connections['grant-1']).toEqual({
-      accountId: '1',
-      revision: 2,
-      revocationPending: true,
-    });
+    expect(confirmed.currentGrantId).toBe('grant-1');
+    expect(confirmed.connections['grant-1'].revision).toBe(1);
+    await withdrawal;
     const committed = JSON.parse(await fs.readFile(file, 'utf8'));
     expect(committed.currentGrantId).toBeUndefined();
     expect(committed.connections['grant-1']).toEqual({
@@ -233,8 +231,10 @@ describe('GetTok receipt durability before remote mutations', () => {
     });
     const initial = first.read();
     await captured.promise;
-    const winner = await second.read().finally(() => release.resolve());
-    expect((await initial).installationId).toBe(winner.installationId);
+    const other = second.read();
+    release.resolve();
+    const winner = await initial;
+    expect((await other).installationId).toBe(winner.installationId);
     expect(JSON.parse(await fs.readFile(file, 'utf8')).installationId).toBe(winner.installationId);
     expect((await first.read()).installationId).toBe(winner.installationId);
   });
@@ -259,14 +259,50 @@ describe('GetTok receipt durability before remote mutations', () => {
       local.connections['grant-1'] = { accountId: '1', revision: 1 };
     });
     await captured.promise;
-    await second.mutate((local) => {
+    const secondMutation = second.mutate((local) => {
       local.connections['grant-2'] = { accountId: '2', revision: 1 };
     });
     release.resolve();
-    await firstMutation;
+    await Promise.all([firstMutation, secondMutation]);
     const final = await second.read();
     expect(Object.keys(final.connections).sort()).toEqual(['grant-1', 'grant-2']);
     expect(JSON.parse(await fs.readFile(file, 'utf8')).installationId).toBe(final.installationId);
+  });
+
+  it('retains both warmed owners’ receipts under the existing process lock', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    const file = join(f.directory, 'connection.json');
+    const first = new JsonGetTokConnectionStore(file);
+    const second = new JsonGetTokConnectionStore(file);
+    await first.read();
+    await second.read();
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const firstMutation = first.mutate(async (local) => {
+      local.connections['grant-1'] = { accountId: '1', revision: 1, revocationPending: true };
+      entered.resolve();
+      await release.promise;
+    });
+    await entered.promise;
+    const secondMutation = second.mutate((local) => {
+      local.connections['grant-2'] = { accountId: '2', revision: 1 };
+    });
+    let lock: string | undefined;
+    try {
+      lock = await fs.readFile(file + '.lock', 'utf8').catch(() => undefined);
+      await setImmediate();
+    } finally {
+      release.resolve();
+    }
+    await Promise.all([firstMutation, secondMutation]);
+    expect(lock).toContain(String(process.pid) + '\n');
+    expect(lock).toContain('strict-');
+    expect((await first.read()).connections).toEqual({
+      'grant-1': { accountId: '1', revision: 1, revocationPending: true },
+      'grant-2': { accountId: '2', revision: 1 },
+    });
+    await expect(fs.stat(file + '.lock')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('recovers a failed pre-exchange receipt without restarting or dispatching its code', async () => {
@@ -303,12 +339,15 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect(f.client.exchange).not.toHaveBeenCalled();
   });
 
-  it.each(['same-owner refresh', 'fresh-owner read'] as const)(
+  it.each(['same-owner refresh', 'fresh-owner read', 'warm-owner read'] as const)(
     'confirms visible withdrawal durability before %s can expose it',
     async (consumer) => {
       const f = await fixture();
       fixtures.push(f);
       await f.connect();
+      const file = join(f.directory, 'connection.json');
+      const fresh = new JsonGetTokConnectionStore(file);
+      if (consumer === 'warm-owner read') await fresh.read();
       const failure = Object.assign(new Error('synthetic directory synchronization failure'), {
         code: 'EIO',
       });
@@ -328,12 +367,10 @@ describe('GetTok receipt durability before remote mutations', () => {
         return handle;
       });
       await expect(f.controller.disconnect()).rejects.toBe(failure);
-      const file = join(f.directory, 'connection.json');
       expect(
         JSON.parse(await fs.readFile(file, 'utf8')).connections['grant-1'].revocationPending
       ).toBe(true);
       expect(f.client.revoke).not.toHaveBeenCalled();
-      const fresh = new JsonGetTokConnectionStore(file);
       if (consumer === 'same-owner refresh')
         await expect(f.controller.refresh()).rejects.toBe(failure);
       else await expect(fresh.read()).rejects.toBe(failure);
@@ -345,7 +382,7 @@ describe('GetTok receipt durability before remote mutations', () => {
         expect(confirmed).toBe(true);
         return { revoked: true, cleanupPending: false };
       });
-      if (consumer === 'fresh-owner read') await fresh.read();
+      if (consumer !== 'same-owner refresh') await fresh.read();
       await f.controller.refresh();
       expect((await fresh.read()).connections['grant-1'].revoked).toBe(true);
       expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
