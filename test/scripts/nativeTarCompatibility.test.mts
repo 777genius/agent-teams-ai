@@ -219,10 +219,11 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
         archiveRequests++;
         if (interruptDownload) response.destroy();
         else {
-          const trailerOffset = Math.max(0, servedBytes.length - 8);
-          response.write(servedBytes.subarray(0, trailerOffset));
+          const archiveBytes = servedBytes;
+          const trailerOffset = Math.max(0, archiveBytes.length - 8);
+          response.write(archiveBytes.subarray(0, trailerOffset));
           // Deliver the gzip trailer after the archive body to prove the consumer drains to EOF.
-          setTimeout(() => response.end(servedBytes.subarray(trailerOffset)), 100);
+          setTimeout(() => response.end(archiveBytes.subarray(trailerOffset)), 100);
         }
       } else {
         response.writeHead(404).end();
