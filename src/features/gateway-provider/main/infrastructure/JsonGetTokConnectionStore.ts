@@ -16,6 +16,8 @@ export interface GetTokRecipientOperation {
   grantId: string;
   request: GetTokRecipientRequest;
   phase: 'pending' | 'bound' | 'revoking' | 'revoked';
+  /** Legacy pending receipts are treated as may-have-dispatched; new ones start known-not-dispatched. */
+  dispatchState?: 'not_dispatched' | 'may_have_dispatched';
   keyId?: string;
   revision?: number;
   gatewayUsageRef?: string;
@@ -56,6 +58,9 @@ const text = (value: unknown, limit: number): value is string =>
   !/[\x00-\x1f]/.test(value);
 
 /** Only non-secret receipts live here. Mutation identity is durable before a network mutation. */
+const MAX_STATE_BYTES = 1024 * 1024;
+const WITHDRAWAL_RESERVE_BYTES = 64 * 1024;
+
 export class JsonGetTokConnectionStore {
   private queue: Promise<unknown> = Promise.resolve();
   private confirmationRequired = true;
@@ -63,33 +68,44 @@ export class JsonGetTokConnectionStore {
 
   read(): Promise<GetTokLocalState> {
     const work = this.queue.then(() =>
-      withFileLock(this.file, async () => this.confirm(await this.load()), {
-        preventLiveOwnerTakeover: true,
-      })
+      withFileLock(this.file, async () => {
+        // Another process may have published a replacement whose directory sync
+        // failed. Even a previously warmed reader must confirm visible custody.
+        return this.confirm(await this.load());
+      }, { preventLiveOwnerTakeover: true })
     );
     this.queue = work.catch(() => undefined);
     return work;
   }
-  mutate<T>(change: (state: GetTokLocalState) => T | Promise<T>): Promise<T> {
+  mutate<T>(
+    change: (state: GetTokLocalState) => T | Promise<T>,
+    options?: { terminal: true }
+  ): Promise<T> {
     const work = this.queue.then(() =>
-      withFileLock(
-        this.file,
-        async () => {
-          const loaded = await this.load();
-          const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
-          const result = await change(state);
-          await this.persist(state);
-          return result;
-        },
-        { preventLiveOwnerTakeover: true }
-      )
+      withFileLock(this.file, async () => {
+        const loaded = await this.load();
+        const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
+        const result = await change(state);
+        await this.persist(state, options?.terminal === true);
+        return result;
+      }, { preventLiveOwnerTakeover: true })
     );
     this.queue = work.catch(() => undefined);
     return work;
   }
-  private async persist(state: GetTokLocalState): Promise<void> {
-    const body = JSON.stringify(state);
-    if (Buffer.byteLength(body) > 1024 * 1024) throw new Error('GetTok state exceeds its limit.');
+  private async persist(state: GetTokLocalState, terminal: boolean): Promise<void> {
+    let body = JSON.stringify(state);
+    // New receipts cannot exhaust the bytes needed to durably withdraw a grant.
+    // Confirmed cleanup may use the reserve, never pending allocations.
+    const cap = terminal ? MAX_STATE_BYTES : MAX_STATE_BYTES - WITHDRAWAL_RESERVE_BYTES;
+    if (Buffer.byteLength(body) > cap) {
+      // A confirmed remote withdrawal is terminal: only these receipts need
+      // no further replay or remote cleanup. Never prune pending/bound/revoking.
+      for (const [id, receipt] of Object.entries(state.recipients))
+        if (receipt.phase === 'revoked') delete state.recipients[id];
+      body = JSON.stringify(state);
+    }
+    if (Buffer.byteLength(body) > cap) throw new Error('GetTok state exceeds its limit.');
     // A rejected rename or sync is not a rollback receipt. Confirm whichever
     // state remains visible before a later read can authorize remote work.
     this.confirmationRequired = true;
@@ -115,13 +131,20 @@ export class JsonGetTokConnectionStore {
         if ((createError as NodeJS.ErrnoException).code !== 'EEXIST') throw createError;
       }
     }
-    // Even a warmed reader must confirm visible custody: another Desktop may
-    // have renamed a receipt before its directory synchronization failed.
-    const current = await this.load();
-    await syncFile(this.file, true);
-    await syncDirectoryDurably(dirname(this.file));
-    this.confirmationRequired = false;
-    return current;
+    // A concurrent first initializer or writer may replace the path between the
+    // first read and fsync. Return only a snapshot re-read after syncing that same
+    // visible state; retry a bounded number of times if another owner won meanwhile.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const current = await this.load();
+      await syncFile(this.file, true);
+      await syncDirectoryDurably(dirname(this.file));
+      const confirmed = await this.load();
+      if (JSON.stringify(confirmed) === JSON.stringify(current)) {
+        this.confirmationRequired = false;
+        return confirmed;
+      }
+    }
+    throw new Error('GetTok state changed during durability confirmation.');
   }
   private async load(): Promise<GetTokLocalState> {
     try {
@@ -176,6 +199,8 @@ export class JsonGetTokConnectionStore {
           !decimalId(operation.accountId) ||
           !revision(operation.expectedRevision) ||
           !['pending', 'bound', 'revoking', 'revoked'].includes(operation.phase) ||
+          (operation.dispatchState !== undefined &&
+            !['not_dispatched', 'may_have_dispatched'].includes(operation.dispatchState)) ||
           (operation.keyId !== undefined && !decimalId(operation.keyId)) ||
           (operation.revision !== undefined && !revision(operation.revision)) ||
           (operation.gatewayUsageRef !== undefined && !text(operation.gatewayUsageRef, 256)) ||
