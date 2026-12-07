@@ -141,8 +141,14 @@ describe('gateway Host selection translation', () => {
     const bindGatewayMember = vi.fn(async () => receipt);
     const unbindGatewayMember = vi.fn(async () => undefined);
     const assertCurrent = vi.fn();
-    const selection = 'host-team:original-handle';
-    const resolveTeamName = vi.fn(async () => ({ teamName: 'authored-team', assertCurrent, selection }));
+    const selection = 'host-team:execution-handle';
+    const ownershipSelection = 'host-team:logical-handle';
+    const resolveTeamName = vi.fn(async () => ({
+      teamName: 'authored-team',
+      assertCurrent,
+      selection,
+      ownershipSelection,
+    }));
     registerGatewayProviderIpc(
       {
         handle: (name: string, handler: (event: unknown, request: unknown) => unknown) =>
@@ -178,7 +184,7 @@ describe('gateway Host selection translation', () => {
       },
       expect.any(String),
       assertCurrent,
-      selection
+      ownershipSelection
     );
     const expectedBinding = { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt };
     await invoke(GATEWAY_PROVIDER_CHANNELS.unbindMember, {
@@ -189,15 +195,15 @@ describe('gateway Host selection translation', () => {
     expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith(
       { teamName: 'authored-team', memberName: 'alice', expectedBinding },
       assertCurrent,
-      selection
+      ownershipSelection
     );
     expect(resolveTeamName.mock.calls).toEqual([[selection], [selection], [selection]]);
   });
 
   it('retains the original document while Host ownership resolution is pending', async () => {
     const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
-    let resolveOwner!: (owner: { teamName: string; assertCurrent(): void }) => void;
-    const owner = new Promise<{ teamName: string; assertCurrent(): void }>((resolve) => {
+    let resolveOwner!: (owner: { teamName: string; assertCurrent(): void; ownershipSelection?: string }) => void;
+    const owner = new Promise<{ teamName: string; assertCurrent(): void; ownershipSelection?: string }>((resolve) => {
       resolveOwner = resolve;
     });
     const bindGatewayMember = vi.fn(async () => ({ teamName: 'authored-team' }));
@@ -226,7 +232,11 @@ describe('gateway Host selection translation', () => {
     sender.emit('destroyed');
     await Promise.resolve();
     expect(recoverGatewayDraftBindings).not.toHaveBeenCalled();
-    resolveOwner({ teamName: 'authored-team', assertCurrent: () => {} });
+    resolveOwner({
+      teamName: 'authored-team',
+      assertCurrent: () => {},
+      ownershipSelection: 'host-team:logical',
+    });
     await pending;
     await vi.waitFor(() => expect(recoverGatewayDraftBindings).toHaveBeenCalledTimes(1));
   });
