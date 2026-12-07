@@ -51,12 +51,35 @@ export function readTeamConversation(
     if (!original || original.name !== member.name)
       throw new RuntimeOwnerError('hold');
     const lead = original.role === 'lead' && original.memberId === captured.lead?.memberId;
-    const value = options.runtime.readConversation(source.binding, mode, source.recordRequired);
+    let value: ReturnType<RuntimeOwner['readConversation']>;
+    try {
+      value = options.runtime.readConversation(source.binding, mode, source.recordRequired);
+    } catch (error) {
+      if (error instanceof RuntimeOwnerError && error.code === 'hold') {
+        gaps.add('retention');
+        continue;
+      }
+      throw error;
+    }
     if (runtimeDigest(value.binding) !== runtimeDigest(source.binding)) throw new RuntimeOwnerError('hold');
     revisions.push({ binding: runtimeDigest(source.binding), session: source.costScope, revision: value.revision });
     for (const gap of value.gaps) gaps.add(gap);
-    const record = !lead && mode === 'messages'
-      ? options.runtime.readCapturedSession(source.binding).record : undefined;
+    let record: ReturnType<RuntimeOwner['readCapturedSession']>['record'] | undefined;
+    if (!lead && mode === 'messages' && (value.messages?.length ?? 0) > 0) {
+      try {
+        record = options.runtime.readCapturedSession(source.binding).record;
+      } catch (error) {
+        if (error instanceof RuntimeOwnerError && error.code === 'hold') {
+          gaps.add('retention');
+          continue;
+        }
+        throw error;
+      }
+      if (!record) {
+        gaps.add('retention');
+        continue;
+      }
+    }
     if (record && runtimeDigest(record.binding) !== runtimeDigest(source.binding))
       throw new RuntimeOwnerError('hold');
     if (mode === 'metadata') continue;
