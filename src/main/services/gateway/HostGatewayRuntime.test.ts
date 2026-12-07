@@ -442,26 +442,32 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       })
     ).rejects.toThrow('lost creation ACK');
     const original = f.readOperation.getMockImplementation()!;
-    const recovered = f.creation();
-    recovered.launch.members = recovered.launch.members.map((member) =>
-      member.memberId === 'alice'
-        ? {
-            ...member,
-            binding: null,
-            attempt: {
-              ...member.attempt,
-              claimed: false,
-              status: 'skipped',
-              nativeReady: false,
-              contextApplied: false,
-              everReady: false,
-              usable: false,
-              controlAvailable: false,
-              noAllocation: true,
-            },
-          }
-        : member
-    );
+    const created = f.creation();
+    const recovered = createTeamLaunchCaptureResultSchema.parse({
+      ...created,
+      launch: {
+        ...created.launch,
+        members: created.launch.members.map((member) =>
+          member.memberId === 'alice'
+            ? {
+                ...member,
+                binding: null,
+                attempt: {
+                  ...member.attempt,
+                  claimed: false,
+                  status: 'skipped',
+                  nativeReady: false,
+                  contextApplied: false,
+                  everReady: false,
+                  usable: false,
+                  controlAvailable: false,
+                  noAllocation: true,
+                },
+              }
+            : member
+        ),
+      },
+    });
     f.readOperation.mockImplementation((operation) =>
       operation.method === 'team.creation.submit'
         ? Promise.resolve(recovered)
