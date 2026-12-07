@@ -301,6 +301,7 @@ export async function runNativeRetainedHostGate(
   const counts = { allocate: 0, prepare: 0, resume: 0, stop: 0, release: 0 };
   const attempted = { allocate: 0, prepare: 0, resume: 0, stop: 0, release: 0 };
   let attemptsTruncated = false;
+  const launcherQualification = { attempted: 0, prepared: 0, unavailable: 0 };
   const originalHandleChecks: {
     afterInput: 'alive' | 'absent' | null; afterHostLoss: 'alive' | 'absent' | null;
     afterCleanup: 'alive' | 'absent' | null;
@@ -321,14 +322,18 @@ export async function runNativeRetainedHostGate(
       const port = physical.attach(context);
       return {
         ...port,
-        async handle(call) {
+        async handle(call, requestContext) {
+          if (call.operation === 'qualify-launcher') launcherQualification.attempted++;
           if (call.operation in attempted) {
             const key = call.operation as keyof typeof attempted;
             if (attempted[key] >= 64) attemptsTruncated = true;
             else attempted[key]++;
           }
           serviceScenario?.observeAttempt(call, epoch);
-          const value = await port.handle(call);
+          // Keep the original Main admission (including its deadline and assertion).
+          const value = await port.handle(call, requestContext);
+          if (value.operation === 'qualify-launcher')
+            launcherQualification[value.outcome.state === 'prepared' ? 'prepared' : 'unavailable']++;
           await serviceScenario?.observeCustody(call, value, epoch);
           if (call.operation in counts) counts[call.operation as keyof typeof counts]++;
           if (value.operation === 'prepare') {
@@ -351,6 +356,7 @@ export async function runNativeRetainedHostGate(
     payload,
   });
   let failedRpc: { method: string; code: string; outcome: string; read: Record<string, JsonValue> } | null = null;
+  let readinessRead: Record<string, JsonValue> | null = null;
   const rpc = async (method: string, commandId: string, payload: JsonValue, cutoff = Infinity) => {
     const deadline = Math.min(cutoff, performance.now() + captured.host.requestTimeoutMs);
     assert.ok(performance.now() < deadline, 'Original Host RPC deadline');
@@ -361,6 +367,7 @@ export async function runNativeRetainedHostGate(
       })
     );
     assert.ok(performance.now() < deadline, 'Original Host RPC deadline');
+    if (commandId === 'TEST-ready-read') readinessRead = failureRead(result);
     try { assert.equal(result.ok, true, 'Actual original Host route succeeded'); }
     catch (error) {
       if (!failedRpc) {
@@ -409,7 +416,8 @@ export async function runNativeRetainedHostGate(
     await rpc('runtime.open', 'TEST-original-open', { memberId: 'alice-id' });
     assert.equal(
       (await rpc('runtime.read', 'TEST-ready-read', { memberId: 'alice-id' })).nativeReady,
-      true
+      true,
+      'Original Host must be native-ready: ' + JSON.stringify({ readinessRead, launcherQualification })
     );
     assert.ok(witness);
     assert.equal(witness.process.exitCode, null);
@@ -568,6 +576,8 @@ export async function runNativeRetainedHostGate(
           attempted,
           attemptsTruncated,
           failedRpc,
+          readinessRead,
+          launcherQualification,
           cleanup,
           modelRequests: model.observations.length,
           modelFailures: model.failures.length,

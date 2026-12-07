@@ -41,6 +41,7 @@ Consequences for the open items in this file:
   test "$("$AGENT_BACKEND_TEST_NODE" -p 'process.version')" = v24.21.0
   nvm use
   test "$(node -p 'process.version')" = v24.22.3
+  export AGENT_TEAMS_INSTALL_PROFILE=node-ci ELECTRON_SKIP_BINARY_DOWNLOAD=1
   node scripts/ci/install-dependencies-with-retry.mjs --child-concurrency=1
   node scripts/ci/rebuild-better-sqlite3-node.cjs
   pnpm --filter agent-teams-mcp build
