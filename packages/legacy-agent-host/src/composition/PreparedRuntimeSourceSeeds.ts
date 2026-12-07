@@ -44,7 +44,22 @@ function seedKey(seed: ProviderManagementProfile, descriptor: SecretFingerprintK
 export class PreparedRuntimeSourceSeeds {
   private readonly prepared = new Map<string, PreparedRuntimeSourceSeed>();
   private readonly pending = new Map<string, Pending>();
+  private readonly ownerIds = new WeakMap<() => void, number>();
+  private nextOwnerId = 1;
   private sealed = false;
+
+  private keyForOwner(
+    seed: ProviderManagementProfile,
+    descriptor: SecretFingerprintKdf,
+    assertOriginal: () => void
+  ): string {
+    let ownerId = this.ownerIds.get(assertOriginal);
+    if (ownerId === undefined) {
+      ownerId = this.nextOwnerId++;
+      this.ownerIds.set(assertOriginal, ownerId);
+    }
+    return `${seedKey(seed, descriptor)}:${ownerId}`;
+  }
 
   sealPreparations(): void {
     this.sealed = true;
@@ -59,7 +74,10 @@ export class PreparedRuntimeSourceSeeds {
     seed: ProviderManagementProfile,
     descriptor: SecretFingerprintKdf
   ): PreparedRuntimeSourceSeed {
-    const original = this.prepared.get(seedKey(seed, descriptor)) ?? held();
+    const prefix = `${seedKey(seed, descriptor)}:`;
+    const matches = [...this.prepared.entries()].filter(([key]) => key.startsWith(prefix));
+    if (matches.length !== 1) held();
+    const original = matches[0]![1];
     original.assertMatches(seed, descriptor);
     return original;
   }
@@ -76,7 +94,8 @@ export class PreparedRuntimeSourceSeeds {
     assertOriginal();
     if (this.sealed) held();
     const originalDescriptor = secretFingerprintKdfSchema.parse(descriptor);
-    const key = seedKey(seed, originalDescriptor);
+    // A prepared seed is authority-bearing: never reuse one across distinct original owners.
+    const key = this.keyForOwner(seed, originalDescriptor, assertOriginal);
     const ready = this.prepared.get(key);
     if (ready) {
       const finalizing = this.pending.get(key);
