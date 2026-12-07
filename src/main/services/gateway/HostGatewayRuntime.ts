@@ -175,19 +175,19 @@ export function createHostGatewayRuntime(deps: {
     let savedOnly = false;
     if (operation.method === 'team.launch.probe.start') {
       const probe = teamModelProbeSelectionSchema.parse(operation.payload);
+      const prior = members.find((member) => member.memberId === probe.memberId);
       const name = probe.draft
         ? probe.draft.target.kind === 'lead'
           ? 'team-lead'
           : probe.draft.target.name
-        : members.find((member) => member.memberId === probe.memberId)?.name;
+        : prior?.name;
       if (!name) throw new Error('The original Host participant is unavailable.');
       members = [
         {
           name,
           memberId: probe.memberId,
-          model: probe.model,
-          provider:
-            probe.draft?.providerId ?? members.find((member) => member.name === name)?.provider,
+          model: probe.model === '__provider_default__' ? prior?.model : probe.model,
+          provider: probe.draft?.providerId ?? prior?.provider,
         },
       ];
     } else if (operation.method === 'team.roster.replace') {
@@ -655,27 +655,22 @@ export function createHostGatewayRuntime(deps: {
       );
       return result;
     };
-    if (prior.length && prior.every((row) => row.hostDispatched)) return replay();
-    const selected = await selectedMembers(operation);
-    const managed = selected.members.some((member) => gatewayModel(member.model));
-    const retained = ['runtime.open', 'team.launch.retry'].includes(operation.method)
-      ? ((await metadataOperation(managed, () =>
-          metadata.readHostBindingOwners(
-            operation.ownerResourceRef,
-            operation.contextId,
-            selected.members.flatMap((member) =>
-              member.expectedBinding ? [member.expectedBinding] : []
-            )
-          )
-        )) ?? [])
-      : [];
-    const retainedBindings = new Set(
-      retained.flatMap((row) =>
-        [...(row.hostBindings ?? []), row.hostCapturedBinding, row.host.expectedBinding].flatMap(
-          (binding) => (binding ? [hostGatewayRunId(binding)] : [])
-        )
-      )
-    );
+    const replayOnly = prior.length > 0 && prior.every((row) => row.hostDispatched);
+    const replayTeamName = replayOnly ? prior[0].teamName : undefined;
+    if (replayOnly && new Set(prior.map((row) => row.teamName)).size !== 1)
+      throw new Error('The original Host funding owner is ambiguous.');
+    const selected = replayOnly
+      ? {
+          teamName: replayTeamName!,
+          members: [] as Member[],
+          current: () => undefined,
+          savedOnly: true,
+        }
+      : await selectedMembers(operation);
+    const managed =
+      prior.some((row) => Boolean(row.gatewayUsageRef)) ||
+      selected.members.some((member) => gatewayModel(member.model));
+    let retained: Snapshot[] = [];
     const key = operationKey(operation, operationKind(operation.method));
     preparing.set(key, (preparing.get(key) ?? 0) + 1);
     try {
@@ -685,6 +680,24 @@ export function createHostGatewayRuntime(deps: {
         if (prior.some((row) => row.host.selectionFingerprint !== fingerprint))
           throw new Error('The original Host command has a different model selection.');
         if (prior.length && prior.every((row) => row.hostDispatched)) return replay();
+        retained = ['runtime.open', 'team.launch.retry'].includes(operation.method)
+          ? ((await metadataOperation(managed, () =>
+              metadata.readHostBindingOwners(
+                operation.ownerResourceRef,
+                operation.contextId,
+                selected.members.flatMap((member) =>
+                  member.expectedBinding ? [member.expectedBinding] : []
+                )
+              )
+            )) ?? [])
+          : [];
+        const retainedBindings = new Set(
+          retained.flatMap((row) =>
+            [...(row.hostBindings ?? []), row.hostCapturedBinding, row.host.expectedBinding].flatMap(
+              (binding) => (binding ? [hostGatewayRunId(binding)] : [])
+            )
+          )
+        );
         const ids: string[] = [],
           paid = operation.method !== 'team.launch.capture';
         const members = selected.savedOnly
