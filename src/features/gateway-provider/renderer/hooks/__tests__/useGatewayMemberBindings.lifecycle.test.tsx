@@ -193,6 +193,41 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith(expectedRemoval);
   });
 
+  it('ignores a captured old-team refresh without invalidating the new lookup', async () => {
+    await mount(mode);
+    const oldRefresh = latest.refresh;
+    const nextBinding = { ...existing, teamName: 'next-team' };
+    const nextLookup = deferred<GatewayMemberBindingDto[]>();
+    list.mockImplementation((name) =>
+      name === nextBinding.teamName ? nextLookup.promise : Promise.resolve([existing])
+    );
+    await act(async () => {
+      root!.render(
+        <StrictMode>
+          <Harness mode={mode} teamName={nextBinding.teamName} />
+        </StrictMode>
+      );
+    });
+    expect(latest.pending).toBe(true);
+    const calls = list.mock.calls.length;
+    await act(async () => {
+      await oldRefresh();
+      nextLookup.resolve([nextBinding]);
+    });
+    expect(list).toHaveBeenCalledTimes(calls);
+    expect(latest.pending).toBe(false);
+    expect(latest.bindings).toEqual([nextBinding]);
+  });
+
+  it('does not start a lookup through a captured refresh after unmount', async () => {
+    await mount(mode);
+    const oldRefresh = latest.refresh;
+    await close();
+    const calls = list.mock.calls.length;
+    await oldRefresh();
+    expect(list).toHaveBeenCalledTimes(calls);
+  });
+
   it('keeps a saved member binding when the subsequent launch fails', async () => {
     await mount(mode);
     await allocate();
