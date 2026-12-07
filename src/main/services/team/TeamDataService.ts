@@ -2448,7 +2448,18 @@ export class TeamDataService {
         this.taskGroupChatCatalog
       );
     }
-    taskBoard.updateTaskFields(taskId, fields);
+    const { acceptanceCriteria, ...boardFields } = fields;
+    if (Object.keys(boardFields).length > 0) {
+      taskBoard.updateTaskFields(taskId, boardFields);
+    }
+    if (acceptanceCriteria !== undefined) {
+      // Criteria are persisted through the task file store so the controller board
+      // does not have to understand the field. Written last so it survives the
+      // board write above.
+      // TeamTaskWriter keeps its write locks at module scope, so a fresh instance
+      // serialises against every other task write for this file.
+      await new TeamTaskWriter().updateFields(teamName, taskId, { acceptanceCriteria });
+    }
     this.invalidateGlobalTaskProjectionCache();
   }
 

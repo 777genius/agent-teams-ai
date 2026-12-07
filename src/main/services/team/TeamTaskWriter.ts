@@ -9,6 +9,7 @@ import type {
   TaskAttachmentMeta,
   TaskComment,
   TaskCommentType,
+  TaskFieldUpdates,
   TaskHistoryEvent,
   TeamTask,
   TeamTaskStatus,
@@ -75,7 +76,9 @@ export class TeamTaskWriter {
         related: task.related ?? [],
         createdAt,
         clarificationRequestedAt:
-          task.needsClarification === 'user' ? (task.clarificationRequestedAt ?? createdAt) : undefined,
+          task.needsClarification === 'user'
+            ? (task.clarificationRequestedAt ?? createdAt)
+            : undefined,
         clarificationRequestId: task.needsClarification === 'user' ? randomUUID() : undefined,
         workIntervals:
           task.status === 'in_progress'
@@ -484,11 +487,7 @@ export class TeamTaskWriter {
     });
   }
 
-  async updateFields(
-    teamName: string,
-    taskId: string,
-    fields: { subject?: string; description?: string }
-  ): Promise<void> {
+  async updateFields(teamName: string, taskId: string, fields: TaskFieldUpdates): Promise<void> {
     const taskPath = path.join(getTasksBasePath(), teamName, `${taskId}.json`);
 
     await withTaskLock(taskPath, async () => {
@@ -508,6 +507,14 @@ export class TeamTaskWriter {
       }
       if (fields.description !== undefined) {
         task.description = fields.description;
+      }
+      if (fields.acceptanceCriteria !== undefined) {
+        // Purely a recorded field: task status/review state are never touched here.
+        if (fields.acceptanceCriteria.length === 0) {
+          delete task.acceptanceCriteria;
+        } else {
+          task.acceptanceCriteria = fields.acceptanceCriteria;
+        }
       }
       await atomicWriteAsync(taskPath, JSON.stringify(task, null, 2));
     });
