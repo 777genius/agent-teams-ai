@@ -63,12 +63,17 @@ jobs:
             fi
             # A PR branch can disappear while the workflow is queued or between fetch and publish.
             # Continue against default only when every cohort input already matches the event commit.
-            git fetch origin "$DEFAULT_BRANCH"
-            if ! git diff --quiet "$GITHUB_SHA" "origin/$DEFAULT_BRANCH" -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
+            git fetch origin "refs/heads/$DEFAULT_BRANCH"
+            default_tip="$(git rev-parse FETCH_HEAD)"
+            if ! [[ "$default_tip" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::The fetched default-branch tip is not a full commit SHA."
+              exit 1
+            fi
+            if ! git diff --quiet "$GITHUB_SHA" "$default_tip" -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
               echo "::error::The cohort branch is unavailable and the default branch does not contain the same vendored inputs; create a follow-up PR."
               exit 1
             fi
-            git checkout --detach "origin/$DEFAULT_BRANCH"
+            git checkout --detach "$default_tip"
             echo "COHORT_BRANCH_AVAILABLE=false" >> "$GITHUB_ENV"
             echo "The cohort branch is unavailable after merge; verifying the matching default-branch cohort without recreating it."
           fi
@@ -214,8 +219,13 @@ jobs:
             echo "::error::The cohort branch changed or the push failed after the verified fetch; refusing to overwrite."
             exit 1
           fi
-          git fetch origin "$DEFAULT_BRANCH"
-          if ! git diff --quiet "$GITHUB_SHA" "origin/$DEFAULT_BRANCH" -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
+          git fetch origin "refs/heads/$DEFAULT_BRANCH"
+          default_tip="$(git rev-parse FETCH_HEAD)"
+          if ! [[ "$default_tip" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The fetched default-branch tip is not a full commit SHA."
+            exit 1
+          fi
+          if ! git diff --quiet "$GITHUB_SHA" "$default_tip" -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
             echo "::error::The cohort branch disappeared during publish and the default branch does not contain the same vendored inputs; create a follow-up PR."
             exit 1
           fi
