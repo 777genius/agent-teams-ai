@@ -134,9 +134,11 @@ The ordinary harness starts at the sandbox team header action and verifies that
 two teams for one project reuse the same board tab. Its native local-source case
 creates a real divergent Git repository with two worktrees, dirty tracked and
 untracked files, one unpushed commit, a differing base and a committed-tree
-conflict. It proves a sanitized idle transcript and a separately observed
-running command, rejects the other worktree's process, opens the authorized
-session through the existing session viewer and checks process exit.
+conflict. The owned sleeping Node fixture launches two child processes through
+a shell intermediate; the board must retain the sibling child by traversing
+the preselected shell ancestor, without admitting the other worktree's process.
+It also proves a sanitized idle transcript, opens the authorized session through
+the existing session viewer and checks process-tree exit.
 
 A second fixture phase detaches the other worktree and removes the selected
 branch's upstream before the next read. Missing evidence must remain unknown.
