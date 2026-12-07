@@ -176,7 +176,11 @@ describe('gateway ownership through the existing captured Host readers', () => {
         workContextId: 'TEST-project-context',
       },
     });
-    expect(await f.gateway.resolveTeamName(execution.key)).toMatchObject({ teamName: 'logical' });
+    expect(await f.gateway.resolveTeamName(execution.key)).toMatchObject({
+      teamName: 'logical',
+      selection: execution.key,
+      ownershipSelection: logical.key,
+    });
   });
 
   it('retains the original context check after resolving an authored name', async () => {
