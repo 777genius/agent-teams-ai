@@ -40,23 +40,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code --heads origin "refs/heads/$COHORT_BRANCH" >/dev/null 2>&1; then
-            git fetch origin "$COHORT_BRANCH"
+          if git ls-remote --exit-code --heads origin "refs/heads/$COHORT_BRANCH" >/dev/null 2>&1 && git fetch origin "$COHORT_BRANCH"; then
             git rebase "origin/$COHORT_BRANCH"
             echo "COHORT_BRANCH_AVAILABLE=true" >> "$GITHUB_ENV"
           else
-            # A PR branch can be deleted immediately after squash merge while
-            # this push-triggered workflow is still queued. Continue against
-            # default only when every cohort input already matches the event
-            # commit; never recreate the deleted branch or push to main.
+            # A PR branch can be deleted between ls-remote/fetch, or immediately
+            # after squash merge while this push-triggered workflow is queued.
+            # Continue against default only when every cohort input already
+            # matches the event commit; never recreate the deleted branch.
             git fetch origin "$DEFAULT_BRANCH"
             if ! git diff --quiet "$GITHUB_SHA" "origin/$DEFAULT_BRANCH" -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
-              echo "::error::The cohort branch was deleted and the default branch does not contain the same vendored inputs; create a follow-up PR."
+              echo "::error::The cohort branch is unavailable and the default branch does not contain the same vendored inputs; create a follow-up PR."
               exit 1
             fi
             git checkout --detach "origin/$DEFAULT_BRANCH"
             echo "COHORT_BRANCH_AVAILABLE=false" >> "$GITHUB_ENV"
-            echo "The cohort branch was deleted after merge; verifying the matching default-branch cohort without recreating it."
+            echo "The cohort branch is unavailable after merge; verifying the matching default-branch cohort without recreating it."
           fi
       - name: Download and verify the source-pinned qualified package cohort
         shell: bash
