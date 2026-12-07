@@ -31,8 +31,26 @@ Consequences for the open items in this file:
   vitest files fail for environment reasons only.
 - Build first: `pnpm --filter agent-teams-mcp build && pnpm --filter @agent-teams/legacy-agent-host build`.
 - Build the Linux process launcher before preparing Host inputs: `node scripts/build/buildLinuxNodeExec.mjs`.
-- Frontend shard as CI runs it:
-  `pnpm exec vitest run --maxWorkers=2 --shard=2/4 --exclude '**/*.live.test.*' --exclude '**/*.live-e2e.test.*' --exclude '**/*.native.test.*'`
+- Frontend shard as CI runs it: capture the exact Host Node 24.21.0 executable first, then
+  run the shard with the workspace Node 24.22.3 from `.nvmrc`. For example, with both versions
+  installed via nvm, from the repository root:
+
+  ```bash
+  nvm use 24.21.0
+  export AGENT_BACKEND_TEST_NODE="$(node -p 'process.execPath')"
+  test "$("$AGENT_BACKEND_TEST_NODE" -p 'process.version')" = v24.21.0
+  nvm use
+  test "$(node -p 'process.version')" = v24.22.3
+  node scripts/ci/install-dependencies-with-retry.mjs --child-concurrency=1
+  node scripts/ci/rebuild-better-sqlite3-node.cjs
+  pnpm --filter agent-teams-mcp build
+  pnpm --filter @agent-teams/legacy-agent-host build
+  pnpm exec vitest run --maxWorkers=2 --shard=2/4 \
+    --exclude '**/*.live.test.*' --exclude '**/*.live-e2e.test.*' --exclude '**/*.native.test.*'
+  ```
+
+  Keep `AGENT_BACKEND_TEST_NODE` pointing at the original executable until the shard ends.
+  With a different Node version manager, use the equivalent two-version selection.
 - Offline Host Desktop lane (Linux): build the launcher, then set up local equivalents of the runner variables from the repository root. Use a fresh private temporary directory for each run:
 
   ```bash
