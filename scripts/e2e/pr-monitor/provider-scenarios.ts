@@ -300,10 +300,16 @@ export async function qualifyQueueAndHistory(s: NativeScenario): Promise<string[
     });
     return { source, snapshot, pr, projected };
   };
-  const ready = await advance(
-    'queue-ready',
-    `${boardRoot()}?.innerText.includes('TEST proven stacked child')`
-  );
+  const ready = await advance('queue-ready');
+  // Stage grouping folds Quiet by default. Open the real disclosure before
+  // asking for the stacked child's visible text or clicking its row.
+  await unfoldHistory(s);
+  await s
+    .client()
+    .waitFor(
+      `${boardRoot()}?.innerText.includes('TEST proven stacked child')`,
+      'current stacked child is visible after opening folded groups'
+    );
   assert.equal(ready.pr.queue, null);
   assert(
     ready.projected.needsYou.includes('ready-to-merge'),

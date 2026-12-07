@@ -1,151 +1,87 @@
+<script setup lang="ts">
+// Keep the Galaxy shader chunk out of phones and reduced-motion sessions.
+const Galaxy = defineAsyncComponent(() => import("./backgrounds/PageGalaxy.vue"));
+const { isDark } = useBrowserTheme();
+const viewportRef = ref<HTMLElement | null>(null);
+const liveAllowed = ref(false);
+let teardown: (() => void) | undefined;
+
+onMounted(() => {
+  const target = viewportRef.value;
+  if (!target) return;
+  const desktop = window.matchMedia("(min-width: 768px)");
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let visible = false;
+  const sync = () => {
+    liveAllowed.value = desktop.matches && !motion.matches && visible && !document.hidden;
+  };
+  const observer = new IntersectionObserver(([entry]) => {
+    visible = Boolean(entry?.isIntersecting);
+    sync();
+  });
+  observer.observe(target);
+  desktop.addEventListener("change", sync);
+  motion.addEventListener("change", sync);
+  document.addEventListener("visibilitychange", sync);
+  teardown = () => {
+    observer.disconnect();
+    desktop.removeEventListener("change", sync);
+    motion.removeEventListener("change", sync);
+    document.removeEventListener("visibilitychange", sync);
+  };
+});
+
+onBeforeUnmount(() => teardown?.());
+</script>
+
 <template>
   <div class="page-bg" aria-hidden="true">
-    <div class="page-bg__grid" />
-    <div class="page-bg__orb page-bg__orb--1" />
-    <div class="page-bg__orb page-bg__orb--2" />
-    <div class="page-bg__orb page-bg__orb--3" />
-    <div class="page-bg__orb page-bg__orb--4" />
-    <div class="page-bg__orb page-bg__orb--5" />
-    <div class="page-bg__orb page-bg__orb--6" />
-    <div class="page-bg__orb page-bg__orb--7" />
-    <div class="page-bg__scanline" />
+    <div ref="viewportRef" class="page-bg__viewport">
+      <div class="page-bg__ambient" />
+      <component :is="Galaxy" v-if="liveAllowed" :light-mode="!isDark" />
+    </div>
   </div>
 </template>
 
 <style scoped>
 .page-bg {
+  --page-star: rgba(150, 199, 255, 0.5);
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 0;
+}
+
+.v-theme--light .page-bg {
+  --page-star: rgba(18, 49, 92, 0.4);
+}
+
+.page-bg__viewport {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
-/* Grid overlay */
-.page-bg__grid {
+/* Static stars are also the no-JS, phone, reduced-motion and WebGL fallback. */
+.page-bg__ambient {
   position: absolute;
   inset: 0;
-  background-image:
-    linear-gradient(var(--at-grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--at-grid-line) 1px, transparent 1px);
-  background-size: 60px 60px;
-  z-index: 1;
-}
-
-/* Scanline effect */
-.page-bg__scanline {
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    0deg,
-    transparent,
-    transparent 2px,
-    var(--at-scanline) 2px,
-    var(--at-scanline) 4px
-  );
-  z-index: 2;
-}
-
-.page-bg__orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(140px);
-  opacity: 0.08;
-}
-
-.page-bg__orb--1 {
-  width: 900px;
-  height: 900px;
-  background: var(--at-c-cyan);
-  top: -200px;
-  right: -150px;
-  animation: orbDrift1 20s ease-in-out infinite;
-}
-
-.page-bg__orb--2 {
-  width: 700px;
-  height: 700px;
-  background: var(--at-c-magenta);
-  top: 300px;
-  left: -200px;
-  animation: orbDrift2 25s ease-in-out infinite;
-}
-
-.page-bg__orb--3 {
-  width: 800px;
-  height: 800px;
-  background: var(--at-c-green);
-  top: 1200px;
-  right: -100px;
-  opacity: 0.05;
-  animation: orbDrift1 22s ease-in-out infinite;
-}
-
-.page-bg__orb--4 {
-  width: 700px;
-  height: 700px;
-  background: var(--at-c-cyan);
-  top: 2100px;
-  left: -150px;
-  opacity: 0.06;
-  animation: orbDrift2 18s ease-in-out infinite;
-}
-
-.page-bg__orb--5 {
-  width: 750px;
-  height: 750px;
-  background: var(--at-c-magenta);
-  top: 2900px;
-  right: -120px;
-  opacity: 0.05;
-  animation: orbDrift1 24s ease-in-out infinite;
-}
-
-.page-bg__orb--6 {
-  width: 700px;
-  height: 700px;
-  background: var(--at-c-gold);
-  top: 3600px;
-  left: -100px;
-  opacity: 0.04;
-  animation: orbDrift2 20s ease-in-out infinite;
-}
-
-.page-bg__orb--7 {
-  width: 650px;
-  height: 650px;
-  background: var(--at-c-cyan);
-  top: 4300px;
-  right: -80px;
-  opacity: 0.05;
-  animation: orbDrift1 17s ease-in-out infinite;
-}
-
-@keyframes orbDrift1 {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(-30px, 20px); }
-}
-
-@keyframes orbDrift2 {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(25px, -15px); }
-}
-
-/* Avoid seven huge animated blur layers and full-page scanline repaints on phones. */
-@media (max-width: 767px) {
-  .page-bg__orb,
-  .page-bg__scanline {
-    display: none;
-  }
-
-  .page-bg__grid {
-    background-size: 48px 48px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .page-bg__orb {
-    animation: none !important;
-  }
+  background:
+    radial-gradient(1px 1px at 8% 16%, var(--page-star) 70%, transparent),
+    radial-gradient(1px 1px at 19% 72%, var(--page-star) 70%, transparent),
+    radial-gradient(1.5px 1.5px at 27% 39%, var(--page-star) 70%, transparent),
+    radial-gradient(1px 1px at 36% 87%, var(--page-star) 70%, transparent),
+    radial-gradient(1px 1px at 42% 8%, var(--page-star) 70%, transparent),
+    radial-gradient(1.5px 1.5px at 53% 61%, var(--page-star) 70%, transparent),
+    radial-gradient(1px 1px at 61% 28%, var(--page-star) 70%, transparent),
+    radial-gradient(1px 1px at 69% 91%, var(--page-star) 70%, transparent),
+    radial-gradient(1.5px 1.5px at 77% 47%, var(--page-star) 70%, transparent),
+    radial-gradient(1px 1px at 86% 11%, var(--page-star) 70%, transparent),
+    radial-gradient(1px 1px at 94% 78%, var(--page-star) 70%, transparent),
+    radial-gradient(1px 1px at 4% 52%, var(--page-star) 70%, transparent),
+    radial-gradient(ellipse at 8% 24%, rgba(0, 234, 255, 0.055), transparent 48%),
+    radial-gradient(ellipse at 94% 74%, rgba(139, 92, 255, 0.065), transparent 48%);
 }
 </style>

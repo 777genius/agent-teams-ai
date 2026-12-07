@@ -8,6 +8,14 @@ const runtimeConfig = useRuntimeConfig();
 const { baseURL } = runtimeConfig.app;
 const menuOpen = ref(false);
 
+async function closeMenuForNavigation(event: MouseEvent, href: string) {
+  menuOpen.value = false;
+  if (!href.startsWith('#') || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  await nextTick();
+  window.location.hash = href;
+}
+
 const docsHref = computed(() => buildDocsHref({
   locale: locale.value,
   docsSiteUrl: runtimeConfig.public.docsSiteUrl,
@@ -141,51 +149,50 @@ const navItems = computed(() => [
         <ThemeToggle />
       </div>
       <div class="app-header__mobile-actions">
-        <v-btn :icon="mdiMenu" variant="text" :aria-label="openMenuLabel" @click="menuOpen = true" />
-        <Teleport to="body">
-          <Transition name="mobile-menu-fade">
-            <div v-if="menuOpen" class="mobile-menu-overlay" @click.self="menuOpen = false">
-              <div class="mobile-menu">
-                <div class="mobile-menu__header">
-                  <AppLogo />
-                  <div style="flex: 1" />
-                  <v-btn
-                    :icon="mdiClose"
-                    variant="text"
-                    class="mobile-menu__close"
-                    :aria-label="closeMenuLabel"
-                    @click="menuOpen = false"
-                  />
-                </div>
-                <hr class="mobile-menu__divider">
-                <nav class="mobile-menu__list">
-                  <a
-                    v-for="item in navItems"
-                    :key="item.href"
-                    :href="item.href"
-                    class="mobile-menu__link"
-                    @click="menuOpen = false"
-                  >
-                    {{ item.label }}
-                  </a>
-                  <a
-                    :href="repoUrl"
-                    target="_blank"
-                    class="mobile-menu__link"
-                    @click="menuOpen = false"
-                  >
-                    GitHub
-                  </a>
-                </nav>
-                <hr class="mobile-menu__divider">
-                <div class="mobile-menu__actions">
-                  <LanguageSwitcher compact />
-                  <ThemeToggle />
-                </div>
+        <v-dialog v-model="menuOpen" class="mobile-menu-overlay" fullscreen scroll-strategy="block" transition="fade-transition" :z-index="9999" :aria-label="openMenuLabel">
+          <template #activator="{ props: activatorProps }">
+            <v-btn v-bind="activatorProps" :icon="mdiMenu" variant="text" :aria-label="openMenuLabel" />
+          </template>
+          <div class="mobile-menu">
+            <div class="mobile-menu__header">
+              <AppLogo @click="menuOpen = false" />
+              <div style="flex: 1" />
+              <v-btn
+                :icon="mdiClose"
+                variant="text"
+                class="mobile-menu__close"
+                :aria-label="closeMenuLabel"
+                @click="menuOpen = false"
+              />
+            </div>
+            <div class="mobile-menu__body">
+              <nav class="mobile-menu__list">
+                <a
+                  v-for="item in navItems"
+                  :key="item.href"
+                  :href="item.href"
+                  class="mobile-menu__link"
+                  @click="closeMenuForNavigation($event, item.href)"
+                >
+                  {{ item.label }}
+                </a>
+                <a
+                  :href="repoUrl"
+                  target="_blank"
+                  class="mobile-menu__link"
+                  @click="menuOpen = false"
+                >
+                  GitHub
+                </a>
+              </nav>
+              <hr class="mobile-menu__divider">
+              <div class="mobile-menu__actions">
+                <LanguageSwitcher compact />
+                <ThemeToggle />
               </div>
             </div>
-          </Transition>
-        </Teleport>
+          </div>
+        </v-dialog>
       </div>
     </v-container>
   </header>
@@ -299,7 +306,6 @@ const navItems = computed(() => [
   stroke-dashoffset: 0;
   opacity: 0.82;
   filter: url("#hud-glow");
-  animation: headerHudFlow 8.5s linear infinite;
 }
 
 .app-header__brand-frame {
@@ -558,12 +564,6 @@ const navItems = computed(() => [
   display: none;
 }
 
-@keyframes headerHudFlow {
-  to {
-    stroke-dashoffset: -712;
-  }
-}
-
 @media (max-width: 1439px) {
   .app-header {
     --header-height: 112px;
@@ -738,166 +738,125 @@ const navItems = computed(() => [
 
 @media (max-width: 767px) {
   .app-header {
-    height: 64px;
     --header-brand-icon: 34px;
-    --header-brand-text: 12px;
+    --header-brand-text: 14px;
+
+    height: calc(72px + env(safe-area-inset-top, 0px));
+    padding: calc(8px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px));
   }
 
   .app-header__inner {
     display: flex;
-    width: min(100% - 32px, 680px);
+    gap: 10px;
+    width: min(100%, 680px);
+    height: 56px;
+    padding-inline: 10px !important;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background:
+      linear-gradient(115deg, rgba(7, 19, 36, 0.97), rgba(9, 12, 28, 0.97)) padding-box,
+      linear-gradient(110deg, rgba(0, 234, 255, 0.52), rgba(139, 92, 255, 0.24) 55%, rgba(139, 92, 255, 0.65)) border-box;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
 
-  .app-header__hud {
+  .app-header__hud,
+  .app-header__nav,
+  .app-header__desktop-actions {
     display: none;
   }
 
   .app-header__brand-frame {
-    min-width: 0;
     flex: 1;
-    align-self: center;
-    height: 48px;
-    padding: 0 42px 0 12px;
-    isolation: isolate;
+    height: 44px;
+    padding: 0;
+    clip-path: none;
   }
 
-  .app-header__brand-frame::before,
-  .app-header__brand-frame::after {
-    content: "";
-    position: absolute;
-    pointer-events: none;
-    clip-path: polygon(0 0, calc(100% - 44px) 0, 100% 50%, calc(100% - 44px) 100%, 0 100%, 0 0);
-  }
-
-  .app-header__brand-frame::before {
-    inset: 0;
-    z-index: -2;
-    background: linear-gradient(110deg, rgba(0, 234, 255, 0.92), rgba(47, 125, 255, 0.5) 58%, rgba(0, 234, 255, 0.82));
-    filter: drop-shadow(0 0 16px rgba(0, 234, 255, 0.42));
-  }
-
-  .app-header__brand-frame::after {
-    inset: 1px;
-    z-index: -1;
-    background:
-      linear-gradient(110deg, rgba(5, 14, 31, 0.98), rgba(2, 6, 16, 0.95) 64%, rgba(0, 234, 255, 0.08)),
-      rgba(2, 6, 16, 0.96);
+  .app-header__brand-frame :deep(.app-logo) {
+    gap: 10px;
   }
 
   .app-header__brand-frame :deep(.app-logo__img) {
     width: 34px;
     height: 34px;
+    border-radius: 10px;
+    box-shadow: 0 0 0 1px rgba(139, 92, 255, 0.3), 0 0 16px rgba(139, 92, 255, 0.18);
   }
 
   .app-header__brand-frame :deep(.app-logo__text) {
-    font-size: 12px;
-    letter-spacing: 0.04em;
-  }
-
-  .app-header__nav {
-    display: none;
-  }
-
-  .app-header__desktop-actions {
-    display: none;
+    font-size: var(--header-brand-text);
+    letter-spacing: 0.01em;
   }
 
   .app-header__mobile-actions {
     display: flex;
+    flex: 0 0 44px;
     position: relative;
     z-index: 1;
-    margin-left: 10px;
   }
 
   .app-header__mobile-actions :deep(.v-btn) {
-    color: rgba(244, 247, 255, 0.92) !important;
-    border: 1px solid rgba(0, 234, 255, 0.28);
-    background: rgba(2, 6, 16, 0.72);
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    border-radius: 12px !important;
+    color: #c2faff !important;
+    border: 1px solid rgba(0, 234, 255, 0.24);
+    background: linear-gradient(135deg, rgba(0, 234, 255, 0.07), rgba(139, 92, 255, 0.12));
+  }
+
+  .app-header__mobile-actions :deep(.v-btn:hover),
+  .app-header__mobile-actions :deep(.v-btn:focus-visible) {
+    border-color: rgba(0, 234, 255, 0.65);
+    background: rgba(0, 234, 255, 0.12);
   }
 }
 
-@media (max-width: 360px) {
-  .app-header__inner {
-    width: min(100% - 24px, 680px);
-  }
-
-  .app-header__brand-frame {
-    padding-left: 10px;
-    padding-right: 34px;
-  }
-
-  .app-header__brand-frame :deep(.app-logo) {
-    gap: 8px;
-  }
-
-  .app-header__brand-frame :deep(.app-logo__text) {
-    font-size: 10px;
-  }
-
-  .app-header__mobile-actions {
-    margin-left: 8px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .app-header__hud-energy path {
-    animation: none;
-  }
-}
-
-.mobile-menu-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  background:
-    radial-gradient(circle at 20% 10%, rgba(0, 234, 255, 0.12), transparent 34%),
-    rgba(2, 5, 13, 0.96);
+.mobile-menu-overlay :deep(.v-overlay__content) {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
 }
 
 .mobile-menu {
-  padding: 16px 16px 24px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   height: 100%;
-  overflow-y: auto;
+  overflow: hidden;
+  color: #f4f7ff;
+  background: #040916;
 }
 
 .mobile-menu__header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
   display: flex;
   align-items: center;
   gap: 12px;
   padding-bottom: 14px;
-  background: transparent;
+  border-bottom: 1px solid rgba(0, 234, 255, 0.2);
+  background: #040916;
+}
+
+.mobile-menu__body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .mobile-menu__close {
-  width: 52px !important;
-  min-width: 52px !important;
-  height: 52px !important;
-  color: var(--cyber-cyan) !important;
-  border: 1px solid rgba(0, 234, 255, 0.82) !important;
-  border-radius: 50% !important;
-  background:
-    radial-gradient(circle at 50% 50%, rgba(0, 234, 255, 0.18), transparent 58%),
-    rgba(2, 10, 24, 0.94) !important;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.08) inset,
-    0 0 18px rgba(0, 234, 255, 0.38),
-    0 0 36px rgba(0, 234, 255, 0.16);
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+  color: #c2faff !important;
+  border: 1px solid rgba(0, 234, 255, 0.3) !important;
+  border-radius: 12px !important;
+  background: linear-gradient(135deg, rgba(0, 234, 255, 0.07), rgba(139, 92, 255, 0.12)) !important;
 }
 
-.mobile-menu__close :deep(.v-icon) {
-  font-size: 30px;
-  filter: drop-shadow(0 0 10px rgba(0, 234, 255, 0.6));
-}
-
-.mobile-menu__close:hover {
-  color: #ffffff !important;
-  border-color: rgba(255, 255, 255, 0.86) !important;
-  background:
-    radial-gradient(circle at 50% 50%, rgba(0, 234, 255, 0.28), transparent 62%),
-    rgba(0, 234, 255, 0.16) !important;
+.mobile-menu__close:hover,
+.mobile-menu__close:focus-visible {
+  border-color: rgba(0, 234, 255, 0.7) !important;
+  background: rgba(0, 234, 255, 0.12) !important;
 }
 
 .mobile-menu__divider {
@@ -937,13 +896,4 @@ const navItems = computed(() => [
   padding-top: 16px;
 }
 
-.mobile-menu-fade-enter-active,
-.mobile-menu-fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.mobile-menu-fade-enter-from,
-.mobile-menu-fade-leave-to {
-  opacity: 0;
-}
 </style>

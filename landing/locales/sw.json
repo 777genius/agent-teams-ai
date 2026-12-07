@@ -35,7 +35,7 @@
     "supportedProviders": "Watoa huduma za AI wanaoungwa mkono",
     "providers": "Watoa huduma",
     "models": "Modeli",
-    "slogan": "Kamilisha mengi kwa kufanya kidogo",
+    "slogan": "Weka lengo. Timu za mawakala zifanye kazi.",
     "platformDefault": "Kwa jukwaa lako",
     "guidesSetup": "Miongozo na usanidi",
     "videoFrameLabel": "Tazama onyesho la Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "Iangalie ikifanya kazi",
-    "sectionSubtitle": "Picha halisi za skrini kutoka kwa programu — ubao wa kanban, ukaguzi wa msimbo, timu za wakala, na zaidi."
+    "sectionSubtitle": "Timu, majukumu, kazi na mawasiliano — ona jinsi ya kuongoza kazi za mawakala."
   },
   "common": {
     "learnMore": "Jifunze zaidi",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - Uratibu wa Wakala wa AI kwa Watengenezaji",
-    "homeDescription": "Programu ya eneo-kazi ya bure, chanzo huria kwa timu za wakala wa AI. Anza na modeli ya bure bila uthibitishaji, kisha unganisha Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro unapohitaji modeli zaidi.",
+    "keywords": "timu za mawakala wa AI, majukumu ya mawakala, kukabidhi kazi, mawasiliano ya timu, uratibu wa mawakala, Claude Code, Codex, OpenCode, Cursor, GitHub Copilot",
+    "homeTitle": "Agent Teams — Ongoza timu za mawakala wa AI",
+    "homeDescription": "Weka lengo, chagua majukumu na kabidhi kazi kwa timu za mawakala wa AI. Panga mawasiliano na umwombe kiongozi matokeo, vikwazo na maamuzi.",
     "downloadTitle": "Pakua Agent Teams kwa macOS, Windows, na Linux",
-    "downloadDescription": "Pakua Agent Teams kwa macOS, Windows, na Linux. Programu ya eneo-kazi ya bure ya chanzo huria kwa timu za wakala za Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "Pakua Agent Teams kwa macOS, Windows na Linux. Programu ya eneo-kazi ya bure na chanzo huria ya kukabidhi kazi, kugawa majukumu na kuratibu timu za mawakala wa AI."
   },
   "error": {
     "notFoundTitle": "Ukurasa haukupatikana",

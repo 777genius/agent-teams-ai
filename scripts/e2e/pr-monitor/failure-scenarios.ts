@@ -219,7 +219,7 @@ export async function qualifyOfflineRecovery(s: NativeScenario): Promise<string[
     );
   await s.phase('passed', { delayOpenInventory: false });
   await visual.point(visual.button('Refresh'), 'hover');
-  const completedProgress = await visual.tooltipWitness(visual.button('Refresh'));
+  const completedProgress = await visual.tooltipWitness('.tb-controls button[aria-describedby]');
   assert(
     completedProgress.text.includes('Last refresh') &&
       completedProgress.text.includes('PRs observed')

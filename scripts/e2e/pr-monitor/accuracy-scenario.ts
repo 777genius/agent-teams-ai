@@ -53,6 +53,26 @@ async function waitLedger(directory: string, predicate: (log: InflightEstimateLo
   throw new Error('Actual mounted board did not record/score its displayed forecast');
 }
 
+async function waitForNativeReadsToSettle(s: NativeScenario): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const pending = new Set<string>();
+    for (const event of await s.audit()) {
+      if (
+        !isRecord(event) ||
+        event.provider !== 'native-board-read' ||
+        typeof event.requestId !== 'string'
+      )
+        continue;
+      if (event.event === 'started') pending.add(event.requestId);
+      else pending.delete(event.requestId);
+    }
+    if (pending.size === 0) return;
+    await pause(150);
+  }
+  throw new Error('Native board reads did not settle before process restart');
+}
+
 function outerScrollGeometry(): string {
   return `(()=>{const outer=${projectSection()},root=${boardRoot()},row=root?.querySelector('[data-pr="${ETA_PR}"]'),scroller=root?.querySelector('.scroller');if(!outer||!root||!row||!scroller)return null;const box=e=>{const r=e.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height};},o=box(outer),b=box(root),r=box(row),v=box(scroller),top=Math.max(0,o.top+outer.clientTop),bottom=Math.min(innerHeight,o.top+outer.clientTop+outer.clientHeight);return{outer:o,board:b,row:r,scroller:v,scrollTop:outer.scrollTop,clipTop:top,clipBottom:bottom,offscreen:r.bottom<=top||r.top>=bottom,insideOwnScroller:r.height>0&&r.width>0&&r.bottom>v.top&&r.top<v.bottom,documentVisible:!document.hidden};})()`;
 }
@@ -145,6 +165,28 @@ async function withholdOffscreenForecast(
   };
 }
 
+// Zoom only when the known opened marker occludes the forecast-end hit target.
+// Do not retry unrelated pointer errors or replace native input with DOM events.
+async function hoverForecastEnd(board: VisualBoard, target: string): Promise<void> {
+  for (let step = 0; step <= 14; step++) {
+    try {
+      await board.point(target, 'hover');
+      return;
+    } catch (error) {
+      if (
+        step === 14 ||
+        !(error instanceof assert.AssertionError) ||
+        !error.message.startsWith('Visual interaction is occluded/outside the pane:') ||
+        typeof error.actual !== 'string' ||
+        !/\bmarker-opened\b/.test(error.actual)
+      )
+        throw error;
+    }
+    if (step === 0) await board.click(board.element('.corner'));
+    await board.zoomInAndCenterNow();
+  }
+}
+
 /** The positive path never calls observeProjection directly: only the mounted original board may acknowledge it. */
 export async function qualifyObservedAccuracy(
   s: NativeScenario,
@@ -209,13 +251,14 @@ export async function qualifyObservedAccuracy(
     'Displayed running forecast did not predict a future finish'
   );
   let board = new VisualBoard(s.client(), boardRoot());
-  await board.point(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .proj-end')`, 'hover');
-  await s
-    .client()
-    .waitFor(
-      `${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('replay samples') && !${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('No comparable')`,
-      'proven PR workflow exposes comparable replay calibration in the actual tooltip'
-    );
+  const forecastTriggerSelector = `[data-pr="${ETA_PR}"] .proj-end`;
+  const forecastTrigger = `${boardRoot()}?.querySelector(${JSON.stringify(forecastTriggerSelector)})`;
+  await hoverForecastEnd(board, forecastTrigger);
+  const forecastTooltip = await board.tooltipWitness(forecastTriggerSelector);
+  assert(
+    forecastTooltip.text.includes('replay samples') && !forecastTooltip.text.includes('No comparable'),
+    'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
+  );
   await board.neutralPointer();
   await s.click(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .gutter .title')`);
   await s
@@ -269,13 +312,13 @@ export async function qualifyObservedAccuracy(
   assert.equal(score.medianAbsSec, Math.abs(result.actual - result.predicted) / 1000);
   assert.equal(score.p90AbsSec, score.medianAbsSec);
   assert.equal(score.biasSec, (result.actual - result.predicted) / 1000);
-  await board.point(`${boardRoot()}?.querySelector('.tb-accuracy')`, 'hover');
-  await s
-    .client()
-    .waitFor(
-      `${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('1 estimates on 1 PR')`,
-      'actual scored accuracy tooltip'
-    );
+  const accuracyTriggerSelector = '.tb-accuracy';
+  const accuracyTrigger = `${boardRoot()}?.querySelector(${JSON.stringify(accuracyTriggerSelector)})`;
+  await board.point(accuracyTrigger, 'hover');
+  assert(
+    (await board.tooltipWitness(accuracyTriggerSelector)).text.includes('1 estimates on 1 PR'),
+    'Actual scored accuracy tooltip is missing the single scored estimate'
+  );
   await s.client().screenshot(path.join(s.output, 'e09-scored-accuracy.png'));
   await board.neutralPointer();
 
@@ -300,19 +343,29 @@ export async function qualifyObservedAccuracy(
   await s
     .client()
     .waitFor(
-      `(${hostButton('Disconnect')})?.disabled===false`,
+      `(${hostButton('Refresh')})?.disabled===false`,
       'retire the final native board refresh before reading restart preferences'
     );
+  await waitForNativeReadsToSettle(s);
   // The replacement process has no successful Actions response available to rebuild history.
   await s.phase('eta-completed', { actionsUnavailable: true });
   await board.settle();
+  await waitForNativeReadsToSettle(s);
   // A scroll committed by the last render uses the existing 300ms preference debounce.
   await pause(350);
   const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
   const previousPrefs = await s.client().evaluate(prefs);
   assert(typeof previousPrefs === 'string');
   const saved: unknown = JSON.parse(previousPrefs);
-  assert(isRecord(saved) && saved.group === 'stage' && saved.order === 'number');
+  assert(
+    isRecord(saved) &&
+      saved.group === 'stage' &&
+      saved.order === 'number' &&
+      typeof saved.pxPerMin === 'number' &&
+      Number.isFinite(saved.pxPerMin) &&
+      typeof saved.leftBeforeNowMs === 'number' &&
+      Number.isFinite(saved.leftBeforeNowMs)
+  );
   const restarted = await input.restart();
   assert.equal(
     (await s.audit()).length,
@@ -333,10 +386,28 @@ export async function qualifyObservedAccuracy(
     'Normal app disposal lost completed accuracy observations'
   );
   const restoredPrefs = await s.client().evaluate(prefs);
-  assert.equal(
-    restoredPrefs,
-    previousPrefs,
-    'Scoped view preferences did not survive a real app process restart'
+  assert(typeof restoredPrefs === 'string');
+  const restoredViewPrefs: unknown = JSON.parse(restoredPrefs);
+  assert(
+    isRecord(restoredViewPrefs) &&
+      typeof restoredViewPrefs.leftBeforeNowMs === 'number' &&
+      Number.isFinite(restoredViewPrefs.leftBeforeNowMs),
+    'Restart did not restore scoped view preferences'
+  );
+  for (const key of ['pxPerMin', 'scrollTop', 'group', 'order'] as const) {
+    assert.equal(
+      restoredViewPrefs[key],
+      saved[key],
+      `Scoped view preference ${key} did not survive a real app process restart`
+    );
+  }
+  const horizontalDriftCssPx =
+    (Math.abs(restoredViewPrefs.leftBeforeNowMs - saved.leftBeforeNowMs) *
+      saved.pxPerMin) /
+    60_000;
+  assert(
+    Number.isFinite(horizontalDriftCssPx) && horizontalDriftCssPx <= 1,
+    `Scoped timeline anchor drifted ${horizontalDriftCssPx.toFixed(3)} CSS px across restart`
   );
   await input.openProject();
   await s
@@ -388,13 +459,11 @@ export async function qualifyObservedAccuracy(
   const final = (await ledgers(directory)).find((ledger) => ledger.file === scored.file);
   assert(final && final.value.scored.filter(matches).length === 1);
   board = new VisualBoard(s.client(), boardRoot());
-  await board.point(`${boardRoot()}?.querySelector('.tb-accuracy')`, 'hover');
-  await s
-    .client()
-    .waitFor(
-      `${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('1 estimates on 1 PR')`,
-      'restored native accuracy remains single'
-    );
+  await board.point(accuracyTrigger, 'hover');
+  assert(
+    (await board.tooltipWitness(accuracyTriggerSelector)).text.includes('1 estimates on 1 PR'),
+    'Restored native accuracy tooltip does not remain single'
+  );
   await s.client().screenshot(path.join(s.output, 'e09-after-process-restart.png'));
   await board.neutralPointer();
   // Disconnect is disabled only while a board read is in flight; a poll may be running here.

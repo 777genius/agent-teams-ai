@@ -35,7 +35,7 @@
     "supportedProviders": "حمایت یافتہ AI providers",
     "providers": "فراہم کنندگان",
     "models": "ماڈلز",
-    "slogan": "بہت کم کام کر کے بہت کچھ کریں",
+    "slogan": "ہدف آپ طے کریں۔ کام AI ٹیموں کو سونپیں۔",
     "platformDefault": "آپ کے platform کے لیے",
     "guidesSetup": "Guides اور setup",
     "videoFrameLabel": "Agent Teams demo دیکھیں",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "اسے عمل میں دیکھیں",
-    "sectionSubtitle": "ایپ کی طرف سے حقیقی اسکرین — کابینہ بورڈ ، کوڈ جائزہ ، ایجنٹ ٹیموں اور زیادہ سے زیادہ"
+    "sectionSubtitle": "ٹیمیں، کردار اور ان کا رابطہ دیکھیں — پیش رفت، پیغامات اور ریویوز کے ساتھ۔"
   },
   "common": {
     "learnMore": "مزید سیکھیں",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - AI ترقی‌پذیر اشخاص کیلئے ایجنٹ اور انتخاب",
-    "homeDescription": "مفت، اوپن-source ڈیسک ٹاپ ایپ کے لیے AI ایجنٹ ٹیمیں. ایک آزاد ماڈل سے شروع کریں بغیر Auth، پھر رابطہ کریں Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro جب آپ کو مزید ماڈل کی ضرورت ہے.",
+    "keywords": "AI ایجنٹ ٹیمیں، ایجنٹ کردار، کام سونپنا، ٹیموں کا رابطہ، کام کی ہم آہنگی, Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro",
+    "homeTitle": "Agent Teams — اپنی AI ٹیموں کی قیادت کریں",
+    "homeDescription": "ہدف طے کریں، AI ایجنٹوں کے کردار منتخب کریں اور ٹیموں کو کام سونپیں۔ مفت، اوپن سورس ڈیسک ٹاپ ایپ میں ٹیموں کا رابطہ اور کام کی ہم آہنگی۔",
     "downloadTitle": "گر تے ہوئے Agent Teams میکوز، ونڈوز اور لینکس کے لیے",
-    "downloadDescription": "گر تے ہوئے Agent Teams میکوز، ونڈوز اور لینکس کے لیے. فری اوپن ڈیسک ٹاپ ایپ کے لیے Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro ایجنٹ ٹیمیں."
+    "downloadDescription": "ہدف طے کریں، AI ایجنٹوں کے کردار منتخب کریں اور ٹیموں کو کام سونپیں۔ مفت، اوپن سورس ڈیسک ٹاپ ایپ میں ٹیموں کا رابطہ اور کام کی ہم آہنگی۔ Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
   },
   "error": {
     "notFoundTitle": "صفحہ نہیں پائی گئی",

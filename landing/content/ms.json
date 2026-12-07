@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Anda Boss, agent ialah pasukan anda. Mereka urus task sendiri, mesej sesama sendiri dan review kod. Anda cuma lihat papan kanban sambil minum kopi."
+    "subtitle": "Anda memimpin: tetapkan matlamat utama, pilih pasukan dan peranan, serta atur komunikasi. Beritahu agen pasukan yang perlu dihubungi terus untuk serahan tugas. Minta ketua pasukan melaporkan hanya hasil, halangan dan perkara yang memerlukan keputusan anda."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Apa itu Agent Teams?",
-      "answer": "Aplikasi desktop untuk mengorkestra pasukan agent AI dengan lapisan koordinasi lokal kami. Agent mempunyai role, bekerja autonomi, bekerjasama melalui kanban board dan boleh berjalan dengan Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+      "answer": "Aplikasi desktop percuma dan sumber terbuka untuk memimpin pasukan agen AI. Bahagikan peranan, agihkan tugas dan nyatakan pasukan yang perlu dihubungi untuk serahan tugas. Menyokong persekitaran pelaksanaan Claude Code, Codex dan OpenCode."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Bagaimana ia berfungsi?",
-      "answer": "Pasang aplikasi, cipta pasukan, tetapkan role. Agent mula bekerja secara selari. Anda pantau progress pada kanban, review diff dan berkomunikasi terus dengan agent."
+      "answer": "Pasang aplikasi, tetapkan matlamat utama, pilih pasukan dan peranan, kemudian atur komunikasi antara pasukan. Beritahu agen pasukan yang perlu dihubungi terus untuk serahan tugas. Minta ketua pasukan melaporkan hanya hasil, halangan dan perkara yang memerlukan keputusan. Anda boleh turut serta pada bila-bila masa."
     },
     {
       "id": "privacy",
