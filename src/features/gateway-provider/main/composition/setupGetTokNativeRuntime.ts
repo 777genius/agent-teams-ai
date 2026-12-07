@@ -185,7 +185,7 @@ export function setupGetTokNativeRuntime(options: {
         { ...request, teamName },
         owner,
         selected?.assertCurrent,
-        selected?.selection
+        selected?.ownershipSelection
       );
       selected?.assertCurrent();
       return { ...binding, teamName: request.teamName };
