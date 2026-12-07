@@ -65,7 +65,11 @@ export interface GatewayProviderServiceDeps {
     day: string
   ) => Promise<GatewayModelUsage[]>;
   drafts?: {
-    isMemberSaved(teamName: string, memberName: string): Promise<boolean>;
+    isMemberSaved(
+      teamName: string,
+      memberName: string,
+      ownershipSelection?: string
+    ): Promise<boolean>;
     hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
     onRecoveryFailure?(teamName: string): void;
     configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
@@ -239,7 +243,8 @@ export class GatewayProviderService {
     managed?: GetTokManagedBinding,
     expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null,
     assertCurrent?: () => void,
-    expectedManagedEndpoint?: string
+    expectedManagedEndpoint?: string,
+    ownershipSelection?: string
   ): Promise<GatewayMemberBindingDto> {
     assertCurrent?.();
     const teamName = requireName(request.teamName, 'Team name');
@@ -253,7 +258,8 @@ export class GatewayProviderService {
           managed,
           expectedBinding,
           assertCurrent,
-          expectedManagedEndpoint
+          expectedManagedEndpoint,
+          ownershipSelection
         );
       });
     } else {
@@ -263,7 +269,8 @@ export class GatewayProviderService {
         managed,
         expectedBinding,
         assertCurrent,
-        expectedManagedEndpoint
+        expectedManagedEndpoint,
+        ownershipSelection
       );
     }
     this.onBindingsChanged?.();
@@ -276,7 +283,8 @@ export class GatewayProviderService {
     managed?: GetTokManagedBinding,
     expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null,
     assertCurrent?: () => void,
-    expectedManagedEndpoint?: string
+    expectedManagedEndpoint?: string,
+    ownershipSelection?: string
   ): Promise<GatewayMemberBindingDto> {
     assertCurrent?.();
     const teamName = requireName(request.teamName, 'Team name');
@@ -284,7 +292,10 @@ export class GatewayProviderService {
     const apiKey = request.apiKey.trim();
     if (!apiKey) throw new GatewayValidationError('Gateway API key is required.');
     const saved =
-      !draftOwner || !this.drafts || (await this.drafts.isMemberSaved(teamName, memberName));
+      !draftOwner || !this.drafts ||
+      (ownershipSelection === undefined
+        ? await this.drafts.isMemberSaved(teamName, memberName)
+        : await this.drafts.isMemberSaved(teamName, memberName, ownershipSelection));
     assertCurrent?.();
     const fingerprint = hashGatewayLiteral(apiKey);
     const now = this.clock.now();
@@ -548,7 +559,8 @@ export class GatewayProviderService {
 
   async unbindMember(
     request: GatewayUnbindMemberRequest,
-    assertCurrent?: () => void
+    assertCurrent?: () => void,
+    ownershipSelection?: string
   ): Promise<void> {
     assertCurrent?.();
     const teamName = requireName(request.teamName, 'Team name');
@@ -564,7 +576,11 @@ export class GatewayProviderService {
     const remove = async (): Promise<void> => {
       assertCurrent?.();
       const saved =
-        expected && this.drafts ? await this.drafts.isMemberSaved(teamName, memberName) : true;
+        expected && this.drafts
+          ? ownershipSelection === undefined
+            ? await this.drafts.isMemberSaved(teamName, memberName)
+            : await this.drafts.isMemberSaved(teamName, memberName, ownershipSelection)
+          : true;
       const used =
         expected && this.drafts
           ? await this.drafts.hasSourceHistory(expected.gatewayUsageRef)
