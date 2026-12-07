@@ -2444,6 +2444,30 @@ test('only the actual candidate and seed can consume a proof; caller mismatch do
   );
 });
 
+test('fenced material rejects a caller grant getter without invoking it or poisoning the original', async (t) => {
+  const f = await candidateMaterialFixture(t);
+  const proof = await f.prepared.prepareCandidate(f.grant, f.candidate, f.current, () => {});
+  const caller = structuredClone(f.grant);
+  let effects = 0;
+  Object.defineProperty(caller, 'toJSON', { get() { effects++; return undefined; } });
+  assert.throws(() => f.prepared.originalMaterialIdentity(proof, caller, f.candidate, f.current),
+    { code: 'held' });
+  assert.equal(effects, 0);
+  assert.doesNotThrow(() => f.prepared.originalMaterialIdentity(proof, f.grant, f.candidate, f.current));
+});
+
+test('fenced material rechecks a distinct caller candidate after the post guard', async (t) => {
+  const f = await candidateMaterialFixture(t);
+  const proof = await f.prepared.prepareCandidate(f.grant, f.candidate, f.current, () => {});
+  const caller = structuredClone(f.candidate);
+  let calls = 0;
+  assert.throws(() => f.prepared.originalMaterialIdentity(proof, f.grant, caller, () => {
+    if (++calls === 2) caller.sourceKind = caller.sourceKind === 'path' ? 'override' : 'path';
+  }), { code: 'held' });
+  assert.equal(calls, 2);
+  assert.doesNotThrow(() => f.prepared.originalMaterialIdentity(proof, f.grant, f.candidate, f.current));
+});
+
 test('completed candidate cutoff can retire while a valid original remains available to another caller', async (t) => {
   const f = await candidateMaterialFixture(t);
   let current = true;

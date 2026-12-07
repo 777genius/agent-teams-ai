@@ -575,6 +575,7 @@ export class PreparedRuntimeSourceCandidate {
     loseSeed: () => void
   ): Readonly<{ selectionDigest: string; sourceIdentity: RuntimeSourceIdentity }> {
     if (token !== originalReadToken) held();
+    OriginalProofRead.assertData(grant, candidate);
     PreparedRuntimeSourceCandidate.#assertMatches(seed, proof, grant, candidate);
     if (proof.#lost || !proof.#parentOriginal) held();
     const owners = new Map<() => void, Set<() => void>>();
@@ -609,9 +610,13 @@ export class PreparedRuntimeSourceCandidate {
     try {
       if (proof.#lost) held();
       proof.#current(finalRead);
-      return result;
     } catch (error) { proof.#lost = true; throw error; }
     finally { finalRead.close(); }
+    // A distinct caller DTO may have changed during the post guards. Refuse it
+    // without poisoning a still-current original proof.
+    OriginalProofRead.assertData(grant, candidate);
+    PreparedRuntimeSourceCandidate.#assertMatches(seed, proof, grant, candidate);
+    return result;
   }
 }
 
