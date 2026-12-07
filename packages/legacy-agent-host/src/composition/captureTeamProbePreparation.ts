@@ -359,6 +359,8 @@ export async function prepareSavedTeamModelSource(
       !managementValuesEqual(fresh.recipes, recipes)
     )
       held();
+    // A saved model probe is prospective, not an admitted historical Runtime.
+    for (const row of selected) row.original?.assertCurrent();
   };
   const proof = await PreparedTeamModelIdentity.prepare({
     purpose: 'saved-team-source-v2',
@@ -506,6 +508,7 @@ export function captureDraftModelRecipe(
       sourceGuard?.();
       header?.assertCurrent();
       templates?.assertCurrent();
+      if (selection.kind === 'current') original?.assertCurrent();
     } catch (error) {
       lost = true;
       throw error;
@@ -515,7 +518,7 @@ export function captureDraftModelRecipe(
     options.assertCurrent();
     options.assertPreparationCurrent?.();
     stable();
-    original?.assertCurrent();
+    if (selection.kind !== 'current') original?.assertCurrent();
   };
   let qualifiedDraft = false;
   const launcherSource = captureRecipeLauncherSourceSelection({
