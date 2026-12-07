@@ -841,6 +841,20 @@ await test('native managed restart witness accepts only the issued command and e
     ]);
     assert.equal(otherCommand.status, 400);
     await otherCommand.arrayBuffer();
+    for (const changed of [
+      { expectedGeneration: 'other-generation' },
+      { launchId: 'other-launch' },
+      { memberId: 'other-member' },
+      { rosterRevision: 'b'.repeat(64) },
+    ]) {
+      const wrongIntent = await request([
+        { ...user, content: `${nativeManagedRestartMarker} ${JSON.stringify({ ...input, ...changed })}` },
+        assistant,
+        result,
+      ]);
+      assert.equal(wrongIntent.status, 400);
+      await wrongIntent.arrayBuffer();
+    }
     assert(!upstream.events.some((event) => event.kind === 'tool_result'));
     const accepted = await request([user, assistant, result]);
     assert.equal(accepted.status, 200);
