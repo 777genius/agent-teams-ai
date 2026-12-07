@@ -1,0 +1,1 @@
+Read and follow the repository instructions in [AGENTS.md](../AGENTS.md) before planning, implementing, or reviewing changes. Apply the repository's existing ownership, verification and delivery rules.
