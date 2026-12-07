@@ -122,6 +122,8 @@ describe('native recipient lifecycle through the gateway owner', () => {
       if (!current) throw new Error('Host source context changed');
     };
     f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+      // Lose context synchronously during dispatch, before withCurrentGrant returns.
+      current = false;
       const result = await f.ensure(args[0], args[1], args[2]);
       await response.promise;
       return result;
@@ -129,7 +131,6 @@ describe('native recipient lifecycle through the gateway owner', () => {
     const pending = f.coordinator.ensure(request, 'TEST-original-document', assertCurrent);
     const rejected = expect(pending).rejects.toThrow('Host source context changed');
     await vi.waitFor(() => expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1));
-    current = false;
     response.resolve();
     await rejected;
     expect(await f.gateway.listGatewayBindings()).toEqual([]);
@@ -140,6 +141,25 @@ describe('native recipient lifecycle through the gateway owner', () => {
     await f.coordinator.retireUnused();
     expect((await f.store.read()).recipients[operation.bindingId].phase).toBe('revoked');
     expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
+  });
+
+  it('observes a rejected recipient response when context is lost during dispatch', async () => {
+    const f = await setup();
+    let current = true;
+    f.client.ensureRecipient.mockImplementationOnce(async () => {
+      current = false;
+      throw new Error('synthetic transport rejection');
+    });
+    await expect(
+      f.coordinator.ensure(request, 'TEST-original-document', () => {
+        if (!current) throw new Error('Host source context changed');
+      })
+    ).rejects.toThrow('synthetic transport rejection');
+    expect(await f.gateway.listGatewayBindings()).toEqual([]);
+    expect(f.managed.values.size).toBe(0);
+    expect(Object.values((await f.store.read()).recipients)).toEqual([
+      expect.objectContaining({ phase: 'pending', request }),
+    ]);
   });
 
   it('does not dispatch a new recipient when disconnect wins during model catalog lookup', async () => {
