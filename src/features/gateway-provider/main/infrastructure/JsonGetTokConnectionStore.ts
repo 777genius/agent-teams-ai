@@ -16,6 +16,8 @@ export interface GetTokRecipientOperation {
   grantId: string;
   request: GetTokRecipientRequest;
   phase: 'pending' | 'bound' | 'revoking' | 'revoked';
+  /** Legacy pending receipts are treated as may-have-dispatched; new ones start known-not-dispatched. */
+  dispatchState?: 'not_dispatched' | 'may_have_dispatched';
   keyId?: string;
   revision?: number;
   gatewayUsageRef?: string;
@@ -197,6 +199,8 @@ export class JsonGetTokConnectionStore {
           !decimalId(operation.accountId) ||
           !revision(operation.expectedRevision) ||
           !['pending', 'bound', 'revoking', 'revoked'].includes(operation.phase) ||
+          (operation.dispatchState !== undefined &&
+            !['not_dispatched', 'may_have_dispatched'].includes(operation.dispatchState)) ||
           (operation.keyId !== undefined && !decimalId(operation.keyId)) ||
           (operation.revision !== undefined && !revision(operation.revision)) ||
           (operation.gatewayUsageRef !== undefined && !text(operation.gatewayUsageRef, 256)) ||
