@@ -134,7 +134,7 @@ export async function stageNode(
   const version = lock.nodeVersion;
   const folder = join(resourceRoot, 'node', `v${version}`, platform);
   const executable = platform.startsWith('win32-') ? 'node.exe' : 'node';
-  const readStaged = async (): Promise<StagedNode> => {
+  const readStaged = async (expectedBinarySha256?: string): Promise<StagedNode> => {
     const manifest = JSON.parse(
       await readFile(join(folder, 'manifest.json'), 'utf8')
     ) as StagedNode;
@@ -143,6 +143,7 @@ export async function stageNode(
       manifest.platform !== platform ||
       manifest.archiveSha256 !== artifact.sha256 ||
       manifest.executable !== executable ||
+      (expectedBinarySha256 !== undefined && manifest.binarySha256 !== expectedBinarySha256) ||
       (await digest(join(folder, executable))) !== manifest.binarySha256
     ) {
       throw new Error('Existing staged Node differs from selected profile');
@@ -195,7 +196,7 @@ export async function stageNode(
       if (code !== 'EEXIST' && code !== 'ENOTEMPTY') throw error;
       // Another dev/build invocation may publish first. Accept only its complete,
       // exact selected manifest and executable; never retry staging or replace it.
-      return await readStaged();
+      return await readStaged(manifest.binarySha256);
     }
     return manifest;
   } finally {

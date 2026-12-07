@@ -520,6 +520,27 @@ describe('OpenCode runtime install IPC', () => {
     expect(selected.sourceCaptures).not.toHaveBeenCalled();
   });
 
+  it.each(['1.19.4', '2.1.4'])(
+    'preserves a failed package acquisition with an existing OpenCode %s installation',
+    async (version) => {
+      const f = statusFixture();
+      selected.packageOnly = true;
+      const failed: OpenCodeRuntimeStatus = {
+        installed: true,
+        source: 'app-managed',
+        state: 'failed',
+        version,
+        error: 'TEST package acquisition failed',
+      };
+      f.install.mockResolvedValue(failed);
+      await expect(f.invokeInstall({ generation: 'v2', supportOnly: false })).resolves.toEqual({
+        success: true,
+        data: failed,
+      });
+      expect(selected.sourceCaptures).not.toHaveBeenCalled();
+    }
+  );
+
   it('refuses unauthorized package acquisition and never falls back from failed captured source authority', async () => {
     const f = statusFixture();
     selected.packageOnly = true;

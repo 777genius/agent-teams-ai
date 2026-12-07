@@ -163,7 +163,7 @@ function supportOnlyStatus(status: OpenCodeRuntimeStatus): OpenCodeRuntimeStatus
 }
 
 function packageOnlyStatus(status: OpenCodeRuntimeStatus): OpenCodeRuntimeStatus {
-  if (!status.installed) return status;
+  if (!status.installed || status.state === 'failed') return status;
   if (status.version && getOpenCodeV2EngineVersion(status.version))
     return supportOnlyStatus(status);
   const supported = status.version && isSupportedDefaultHostOpenCodeVersion(status.version);
