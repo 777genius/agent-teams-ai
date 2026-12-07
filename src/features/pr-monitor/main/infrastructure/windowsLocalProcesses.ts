@@ -63,19 +63,16 @@ export function windowsLocalProcessScript(roots: readonly string[]): string {
     'Add-Type -TypeDefinition $source',
     '$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
     '$sessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId',
-    // Most Windows processes are irrelevant to local agent evidence. Restrict the
-    // native query to this interactive session and known executable families
-    // before making per-process owner/CWD probes. This is especially important
-    // on Windows ARM64, where querying every process through CIM can exceed the
-    // bounded read deadline before the owned Node fixture is reached.
-    "$candidateNames = @('node.exe', 'node', 'bun.exe', 'bun', 'python.exe', 'python', 'python3.exe', 'claude.exe', 'codex.exe', 'opencode.exe', 'cursor.exe', 'cursor-agent.exe', 'windsurf.exe', 'gemini.exe', 'kiro.exe', 'kiro-cli.exe', 'kimi.exe', 'pi.exe', 'copilot.exe', 'devin.exe', 'grok.exe', 'aider.exe')",
+    // Restrict the CIM scan to this Windows session, but retain every process
+    // in it. Intermediate cmd/PowerShell/git processes are required to preserve
+    // same-worktree ancestor attribution for agent-launched tools. Avoiding
+    // unrelated sessions keeps the owner/CWD probes bounded on Windows ARM64.
     '$rows = New-Object Collections.Generic.List[object]',
     '$partial = $false; $inspected = 0',
     // CommandLine is deliberately absent until ownership and cwd are admitted.
-    '$candidates = @(Get-CimInstance -Query "SELECT Handle, ProcessId, ParentProcessId, CreationDate, Name, SessionId FROM Win32_Process WHERE SessionId = $sessionId")',
+    '$candidates = @(Get-CimInstance -Query "SELECT Handle, ProcessId FROM Win32_Process WHERE SessionId = $sessionId")',
     'foreach ($candidate in $candidates) {',
     '  try {',
-    '    if ($candidate.Name -notin $candidateNames) { continue }',
     '    $owner = Invoke-CimMethod -InputObject $candidate -MethodName GetOwnerSid',
     '    if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $sid) { continue }',
     '    if (++$inspected -gt 2048 -or $rows.Count -ge 128) { $partial = $true; break }',
