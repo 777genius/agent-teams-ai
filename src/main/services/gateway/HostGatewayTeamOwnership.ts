@@ -213,16 +213,33 @@ export function withHostRosterBindingRetirement(
         lookup ? saved.configuration.removedMembers : saved.configuration.members
       ).filter((member) => member.name !== 'team-lead' && !nextNames.has(member.name.toLowerCase()));
       if (!candidates.length) return;
+      const gatewayCandidates = configuredHostGatewayMembers(
+        saved.configuration.savedSettings!,
+        candidates
+      ).filter((member) => member.provider === 'opencode' && gatewayModel(member.model));
+      // Ordinary provider removals must not depend on Gateway source enumeration.
+      if (!gatewayCandidates.length) return;
       const owner = await createHostGatewayTeamOwnership(async () => reads).resolveTeamName(
         selection
       );
-      const sources = (await deps.feature.listGatewayUsageSources()).filter(
-        (source) =>
-          source.teamName === owner.teamName &&
-          source.hasActiveBinding &&
-          source.managed?.kind === 'gettok' &&
-          candidates.some((member) => member.name === source.memberName)
-      );
+      const sources = (await deps.feature.listGatewayUsageSources()).filter((source) => {
+        if (
+          source.teamName !== owner.teamName ||
+          !source.hasActiveBinding ||
+          source.managed?.kind !== 'gettok'
+        )
+          return false;
+        const candidate = gatewayCandidates.find((member) => member.name === source.memberName);
+        return Boolean(
+          candidate &&
+            source.managed &&
+            candidate.model ===
+              buildOpenCodeGatewayModelRoute({
+                providerId: toOpenCodeGatewayProviderId(source),
+                defaultModelId: source.managed.modelId,
+              })
+        );
+      });
       owner.assertCurrent();
       return async (result: unknown) => {
         const revision = confirmedHostRosterRevision(result, original.commandId);
@@ -276,9 +293,10 @@ export function withHostRosterBindingRetirement(
     const result = await run(original, dispatch);
     try {
       await retire?.(result);
-    } catch (error) {
+    } catch {
+      // The Host receipt is already authoritative. The retained removal tombstone
+      // lets the next lookup/reconciliation retry this exact Gateway retirement.
       deps.onRecoveryFailure?.();
-      throw error;
     }
     return result;
   };
@@ -488,10 +506,17 @@ export async function observeHostRosterLaunch(
   const original = reads.connection(hostTeamSelectionKey(operation.handle.handleId));
   if (original.ownerResourceRef !== operation.ownerResourceRef) return;
   const saved = await reads.observeSavedConfiguration(hostTeamSelectionKey(original.handle.handleId));
-  if (saved.configuration.revision !== revision) return;
   for (const row of rows) {
     const expected = row.hostCapturedBinding;
-    if (row.endedAt || !expected || !row.hostHandleId) continue;
+    if (
+      (row.endedAt && !(row.hostCapturedStopped && row.hostDispatched && expected)) ||
+      !expected ||
+      !row.hostHandleId ||
+      !saved.configuration.members.some(
+        (member) => member.memberId === expected.memberId && member.name === row.memberName
+      )
+    )
+      continue;
     const execution = reads.connection(hostTeamSelectionKey(row.hostHandleId));
     if (
       reads.logicalConnection(execution).handle.handleId !==
