@@ -330,7 +330,7 @@ export const CreateTeamDialog = ({
     setProjectContextMode,
     members,
     setMembers,
-    syncModelsWithLead,
+    syncModelsWithLead: storedSyncModelsWithLead,
     setSyncModelsWithLead,
     teammateWorktreeDefault,
     setTeammateWorktreeDefault,
@@ -615,6 +615,10 @@ export const CreateTeamDialog = ({
     selectedProviderId,
     members,
   });
+  // A managed GetTok lead owns a participant-specific route; it cannot be
+  // inherited by teammates through the ordinary lead-sync shortcut.
+  const hasManagedLeadBinding = gatewayBindings.boundMemberNames.includes('team-lead');
+  const syncModelsWithLead = storedSyncModelsWithLead && !hasManagedLeadBinding;
   const memberModelNormalizationDeferredProviderIds = useMemo<ReadonlySet<TeamProviderId>>(
     () => (codexSnapshotPending ? new Set<TeamProviderId>(['codex']) : new Set()),
     [codexSnapshotPending]
@@ -1987,6 +1991,7 @@ export const CreateTeamDialog = ({
   }, [description, t, teamColor]);
   const handleSyncModelsWithLeadChange = useCallback(
     (checked: boolean): void => {
+      if (checked && hasManagedLeadBinding) return;
       setSyncModelsWithLead(checked);
       if (checked) {
         persistCurrentMemberRuntimePreferences(members);
@@ -2009,8 +2014,19 @@ export const CreateTeamDialog = ({
         setMembers(nextMembers);
       }
     },
-    [members, persistCurrentMemberRuntimePreferences, setMembers, setSyncModelsWithLead]
+    [
+      hasManagedLeadBinding,
+      members,
+      persistCurrentMemberRuntimePreferences,
+      setMembers,
+      setSyncModelsWithLead,
+    ]
   );
+  useEffect(() => {
+    if (hasManagedLeadBinding && storedSyncModelsWithLead) {
+      handleSyncModelsWithLeadChange(false);
+    }
+  }, [handleSyncModelsWithLeadChange, hasManagedLeadBinding, storedSyncModelsWithLead]);
   const activeError =
     localError ??
     (hostVerifiedSelection ? null : modelValidationError) ??
