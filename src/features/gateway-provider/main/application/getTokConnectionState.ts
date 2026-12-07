@@ -7,7 +7,7 @@ const CAPABILITIES = ['subscription:read', 'models:read', 'usage:read', 'recipie
 /** Restore eligibility from durable custody, preserving an earlier server-required sign-in. */
 export function restoredConnection(
   local: GetTokLocalState,
-  tokenRefreshes: ReadonlyMap<string, NativeTokenResult>,
+  tokenRefreshes: Pick<ReadonlyMap<string, unknown>, 'has'>,
   priorPhase?: GetTokSnapshot['phase']
 ): Pick<GetTokSnapshot, 'phase' | 'accountId'> {
   const current = local.currentGrantId ? local.connections[local.currentGrantId] : undefined;
