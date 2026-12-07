@@ -1,10 +1,10 @@
 import type { CapturedHostClient } from './CapturedHostClient';
 import type { NativePromptSettingsSelection } from './CapturedNativePromptOptions';
-import type { HostClientError } from './selectedHostProfile';
 import type {
   CapturedDesktopOwnerOriginal,
   RetainedDesktopBackendDescriptor,
 } from './loadDesktopBackendDescriptor';
+import type { HostClientError } from './selectedHostProfile';
 import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 import type {
   HostCustodyCall,
