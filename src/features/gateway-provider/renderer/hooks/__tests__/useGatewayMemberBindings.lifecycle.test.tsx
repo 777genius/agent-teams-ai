@@ -245,6 +245,28 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
     expect(unbind).not.toHaveBeenCalled();
   });
 
+  it('does not publish or return a list captured before exact receipt cleanup', async () => {
+    await mount(mode);
+    await allocate();
+    const started = deferred<void>();
+    const stale = deferred<GatewayMemberBindingDto[]>();
+    list.mockImplementationOnce(() => {
+      started.resolve();
+      return stale.promise;
+    });
+    await act(async () => {
+      const refreshing = latest.refresh();
+      await started.promise;
+      await latest.discardBinding!(allocated);
+      // React has not committed the cleanup-triggered refresh effect yet.
+      stale.resolve([existing, allocated]);
+      expect(await refreshing).toBeUndefined();
+    });
+    expect(unbind).toHaveBeenCalledExactlyOnceWith(expectedRemoval);
+    expect(latest.bindings).toEqual([existing]);
+    expect(latest.pending).toBe(false);
+  });
+
   it('rejects stale re-added funding before save until removal and binding refresh finish', async () => {
     let currentBindings = [existing];
     list.mockImplementation(async () => currentBindings);
@@ -382,7 +404,7 @@ describe('retained creation ownership across in-tab navigation', () => {
     const retry = deferred<void>();
     unbind.mockImplementationOnce(() => retry.promise);
     list.mockResolvedValue([existing]);
-    let refreshing!: Promise<void>;
+    let refreshing!: ReturnType<typeof latest.refresh>;
     await act(() => {
       refreshing = latest.refresh();
     });
