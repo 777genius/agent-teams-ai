@@ -351,9 +351,21 @@ export async function qualifyObservedAccuracy(
   await s.phase('eta-completed', { actionsUnavailable: true });
   await board.settle();
   await waitForNativeReadsToSettle(s);
-  // A scroll committed by the last render uses the existing 300ms preference debounce.
-  await pause(350);
+  // ETA deliberately contains one PR, so vertical scroll can be zero even when
+  // restoration works. Prove the clock-relative horizontal anchor with an actual
+  // nonzero, interior scroll position instead of treating zero as a viewport proof.
+  const timelineScroller = `${boardRoot()}?.querySelector('.scroller')`;
+  const timelineNowLabel = `${boardRoot()}?.querySelector('.now-label')`;
+  const chosenScrollLeft = await s.client().evaluate(
+    `(()=>{const e=${timelineScroller};if(!e)return null;const max=e.scrollWidth-e.clientWidth;if(max<64)return null;e.scrollLeft=Math.floor(max/2);return e.scrollLeft;})()`
+  );
+  assert(typeof chosenScrollLeft === 'number' && chosenScrollLeft > 0,
+    'ETA timeline must have a nonzero interior horizontal scroll position');
   const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
+  await s.client().waitFor(
+    `(()=>{const e=${timelineScroller},now=${timelineNowLabel};const raw=${prefs};if(!e||!now||!raw)return false;const p=JSON.parse(raw);return Math.abs(parseFloat(now.style.left)-e.scrollLeft-p.leftBeforeNowMs*p.pxPerMin/60000)<=2&&e.scrollLeft>0;})()`,
+    'nonzero rendered timeline anchor is persisted by the real board'
+  );
   const previousPrefs = await s.client().evaluate(prefs);
   assert(typeof previousPrefs === 'string');
   const saved: unknown = JSON.parse(previousPrefs);
@@ -412,10 +424,9 @@ export async function qualifyObservedAccuracy(
     `Scoped timeline anchor drifted ${horizontalDriftCssPx.toFixed(3)} CSS px across restart`
   );
   await input.openProject();
-  const restoredScroller = `${boardRoot()}?.querySelector('.scroller')`;
   await s.client().waitFor(
-    `${restoredScroller} && Math.abs(${restoredScroller}.scrollTop - ${Number(saved.scrollTop)}) < 1`,
-    'same project restores its saved vertical timeline position'
+    `(()=>{const e=${timelineScroller},now=${timelineNowLabel};return Boolean(e&&now&&e.scrollLeft>0&&Math.abs(parseFloat(now.style.left)-e.scrollLeft-${saved.leftBeforeNowMs * saved.pxPerMin / 60_000})<=2);})()`,
+    'same project restores its nonzero clock-relative timeline anchor'
   );
   await s
     .client()
