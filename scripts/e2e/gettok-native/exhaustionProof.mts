@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 
-import { sendTurn } from './runtimeProof.mts';
 import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
 
 import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
-import type { OpenCodeRuntimeDeliveryStatus } from '../../../src/shared/types/team.ts';
+import type { OpenCodeRuntimeDeliveryStatus, SendMessageResult } from '../../../src/shared/types/team.ts';
 
 const allowanceRefusals = [
   { code: 'USAGE_LIMIT_EXCEEDED', message: 'monthly usage limit exceeded' },
@@ -53,6 +52,23 @@ export async function expectExhaustedPeriod(
   });
 }
 
+/** Match only the two explicit, owner-defined native allowance refusal contracts. */
+function matchedAllowanceRefusal(
+  delivery: NonNullable<SendMessageResult['runtimeDelivery']> | undefined
+) {
+  if (!delivery) return undefined;
+  const messages = [
+    delivery.reason,
+    delivery.userVisibleImpact?.message,
+    ...(delivery.diagnostics ?? []),
+  ];
+  return allowanceRefusals.find((known) =>
+    messages.some(
+      (message) => message?.includes(known.code) || message?.includes(known.message)
+    )
+  );
+}
+
 /** Exact current-message runtime evidence is required; silence or a generic error never passes. */
 export async function expectAllowanceRefusal(
   desktop: DesktopFixture,
@@ -60,63 +76,118 @@ export async function expectAllowanceRefusal(
   upstreamCallCount: () => number
 ): Promise<{ callsBefore: number; callsAfter: number }> {
   const callsBefore = upstreamCallCount();
-  const sent = await sendTurn(
-    desktop,
-    team,
-    'team-lead',
-    'Output only this exact token: STRICT_LAUNCH_NATIVE_MUST_BE_REFUSED'
-  );
+  const sent = await invoke<SendMessageResult>(desktop.page, 'teams', 'sendMessage', team, {
+    member: 'team-lead',
+    text: 'Output only this exact token: STRICT_LAUNCH_NATIVE_MUST_BE_REFUSED',
+    from: 'user',
+  });
   assert(sent.messageId, 'The refused turn must have its own runtime delivery identity');
-  const refusal = await poll(
-    'current lead turn receives the native allowance refusal',
-    async () => {
-      assert.equal(
-        upstreamCallCount(),
-        callsBefore,
-        'Exhausted native inference must not dispatch upstream or fall back to ordinary funding'
-      );
-      const delivery = await invoke<OpenCodeRuntimeDeliveryStatus | null>(
-        desktop.page,
-        'teams',
-        'getOpenCodeRuntimeDeliveryStatus',
-        team,
-        sent.messageId
-      );
-      if (!delivery) return false;
-      assert.equal(delivery.messageId, sent.messageId);
-      assert.notEqual(delivery.ledgerStatus, 'responded', 'An exhausted turn cannot succeed');
-      const failed =
-        delivery.responseState === 'session_error' ||
-        delivery.ledgerStatus === 'failed_terminal' ||
-        delivery.ledgerStatus === 'failed_retryable' ||
-        delivery.userVisibleImpact?.state === 'error';
-      if (!failed) return false;
-      const messages = [
-        delivery.reason,
-        delivery.userVisibleImpact?.message,
-        ...(delivery.diagnostics ?? []),
-      ];
-      const matched = allowanceRefusals.find((known) =>
-        messages.some(
-          (message) => message?.includes(known.code) || message?.includes(known.message)
-        )
-      );
-      if (!matched) return false;
-      // Persist only the allowlisted owner refusal, never raw runtime diagnostics.
-      return {
-        ...matched,
+  const immediate = matchedAllowanceRefusal(sent.runtimeDelivery);
+  // Persist only allowlisted classification and state. Never retain raw diagnostics or prompt data.
+  await desktop.evidence('native-exhaustion-send-result.json', {
+    messageId: sent.messageId,
+    deliveredToInbox: sent.deliveredToInbox,
+    deliveredViaStdin: sent.deliveredViaStdin === true,
+    runtimeDelivery: sent.runtimeDelivery
+      ? {
+          attempted: sent.runtimeDelivery.attempted,
+          delivered: sent.runtimeDelivery.delivered,
+          accepted: sent.runtimeDelivery.accepted,
+          responseState: sent.runtimeDelivery.responseState,
+          ledgerStatus: sent.runtimeDelivery.ledgerStatus,
+          refusalCode: immediate?.code ?? null,
+        }
+      : null,
+    upstreamCallsBefore: callsBefore,
+    upstreamCallsAfter: upstreamCallCount(),
+  });
+  if (immediate) {
+    const callsAfter = upstreamCallCount();
+    assert.equal(
+      callsAfter,
+      callsBefore,
+      'An immediate native allowance refusal must not dispatch upstream or fall back to ordinary funding'
+    );
+    assert.notEqual(sent.runtimeDelivery?.ledgerStatus, 'responded');
+    await desktop.evidence('native-exhaustion-refusal.json', {
+      refusal: {
+        ...immediate,
         messageId: sent.messageId,
-        responseState: delivery.responseState,
-        ledgerStatus: delivery.ledgerStatus,
-      };
-    }
+        responseState: sent.runtimeDelivery?.responseState,
+        ledgerStatus: sent.runtimeDelivery?.ledgerStatus,
+      },
+      callsBefore,
+      callsAfter,
+      source: 'send-result',
+      observedAt: new Date().toISOString(),
+    });
+    return { callsBefore, callsAfter };
+  }
+  assert(
+    sent.deliveredToInbox || sent.deliveredViaStdin || sent.runtimeDelivery?.accepted,
+    'The current turn must be accepted or carry an explicit allowlisted allowance refusal'
   );
+  let lastDelivery: OpenCodeRuntimeDeliveryStatus | null = null;
+  let refusal: { code: string; message: string; messageId: string; responseState?: string; ledgerStatus?: string };
+  try {
+    refusal = await poll(
+      'current lead turn receives the native allowance refusal',
+      async () => {
+        assert.equal(
+          upstreamCallCount(),
+          callsBefore,
+          'Exhausted native inference must not dispatch upstream or fall back to ordinary funding'
+        );
+        const delivery = await invoke<OpenCodeRuntimeDeliveryStatus | null>(
+          desktop.page,
+          'teams',
+          'getOpenCodeRuntimeDeliveryStatus',
+          team,
+          sent.messageId
+        );
+        if (!delivery) return false;
+        lastDelivery = delivery;
+        assert.equal(delivery.messageId, sent.messageId);
+        assert.notEqual(delivery.ledgerStatus, 'responded', 'An exhausted turn cannot succeed');
+        const failed =
+          delivery.responseState === 'session_error' ||
+          delivery.ledgerStatus === 'failed_terminal' ||
+          delivery.ledgerStatus === 'failed_retryable' ||
+          delivery.userVisibleImpact?.state === 'error';
+        if (!failed) return false;
+        const matched = matchedAllowanceRefusal(delivery);
+        if (!matched) return false;
+        return {
+          ...matched,
+          messageId: sent.messageId,
+          responseState: delivery.responseState,
+          ledgerStatus: delivery.ledgerStatus,
+        };
+      }
+    );
+  } catch (error) {
+    if (lastDelivery) {
+      await desktop.evidence('native-exhaustion-last-delivery.json', {
+        messageId: lastDelivery.messageId,
+        responseState: lastDelivery.responseState,
+        ledgerStatus: lastDelivery.ledgerStatus,
+        attempted: lastDelivery.attempted,
+        delivered: lastDelivery.delivered,
+        accepted: lastDelivery.accepted,
+        refusalCode: matchedAllowanceRefusal(lastDelivery)?.code ?? null,
+        upstreamCallsBefore: callsBefore,
+        upstreamCallsAfter: upstreamCallCount(),
+      });
+    }
+    throw error;
+  }
   const callsAfter = upstreamCallCount();
   assert.equal(callsAfter, callsBefore);
   await desktop.evidence('native-exhaustion-refusal.json', {
     refusal,
     callsBefore,
     callsAfter,
+    source: 'delivery-status',
     observedAt: new Date().toISOString(),
   });
   return { callsBefore, callsAfter };
