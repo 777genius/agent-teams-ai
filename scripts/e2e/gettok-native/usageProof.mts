@@ -42,6 +42,15 @@ export function assertPaidRunOwnership(
     'Every run for the paid source must retain its original team, participant and funding owner'
   );
 }
+/** Persisted ledger JSON is untrusted even when its TypeScript DTO requires a cost. */
+export function matchesPaidBucketCost(actual: unknown, expected: number): boolean {
+  return (
+    typeof actual === 'number' &&
+    Number.isFinite(actual) &&
+    Number.isFinite(expected) &&
+    Math.abs(actual - expected) <= 1e-8
+  );
+}
 export async function expectBucket(
   desktop: DesktopFixture,
   team: NativeHostTeam,
@@ -66,7 +75,7 @@ export async function expectBucket(
       'A repeated cumulative source/model/day read replaces its exact bucket'
     );
     const event = events[0];
-    if (!event || Math.abs(event.cost.billableUsd - cost) > 1e-8) return false;
+    if (!event || !matchesPaidBucketCost(event.cost?.billableUsd, cost)) return false;
     assert.equal(
       event.teamName,
       team.authoredName,
