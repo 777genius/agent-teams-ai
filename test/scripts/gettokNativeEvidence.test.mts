@@ -82,10 +82,12 @@ await test(
         page: { evaluate: async () => ({ installed: true, binaryPath, version: reported }) },
         dirs: { sandbox: root },
         env: process.env,
-        evidence: async (_name: string, value: unknown) => { evidence.push(value); },
+        evidence: async (_name: string, value: unknown) => {
+          evidence.push(value);
+        },
       } as unknown as DesktopFixture;
       const binaryReports = async (version: string) => {
-        await writeFile(binaryPath, '#!/bin/sh\\nprintf "%s\\\\n" "' + version + '"\\n');
+        await writeFile(binaryPath, '#!/bin/sh\nprintf "%s\\n" "' + version + '"\n');
         await chmod(binaryPath, 0o700);
       };
       await binaryReports(nativeOpenCodeQualificationVersion);
