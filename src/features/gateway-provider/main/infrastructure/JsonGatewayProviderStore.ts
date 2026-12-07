@@ -33,6 +33,37 @@ function normalizeState(value: unknown): GatewayProviderState {
   const profiles = Array.isArray(record.profiles) ? record.profiles : [];
   const bindings = Array.isArray(record.bindings) ? record.bindings : [];
   const sources = Array.isArray(record.sources) ? record.sources : [];
+  if (record.pendingTeamRetirements !== undefined && !Array.isArray(record.pendingTeamRetirements))
+    throw new Error('Invalid gateway purge retirement intents');
+  const pendingTeamRetirements = (record.pendingTeamRetirements ?? []).map((entry) => {
+    const intent = asRecord(entry);
+    const commandId = readString(intent?.commandId);
+    const teamName = readString(intent?.teamName);
+    const expectedRevision = readString(intent?.expectedRevision);
+    const ownerResourceRef = readString(intent?.ownerResourceRef);
+    const contextId = readString(intent?.contextId);
+    const handleId = readString(intent?.handleId);
+    if (
+      !commandId ||
+      !teamName ||
+      !expectedRevision ||
+      !ownerResourceRef ||
+      !contextId ||
+      !handleId ||
+      !Array.isArray(intent?.receipts)
+    )
+      throw new Error('Invalid gateway purge retirement intent');
+    const receipts = intent.receipts.map((value) => {
+      const receipt = asRecord(value);
+      const memberName = readString(receipt?.memberName);
+      const gatewayUsageRef = readString(receipt?.gatewayUsageRef);
+      const boundAt = readString(receipt?.boundAt);
+      if (!memberName || !gatewayUsageRef || !boundAt)
+        throw new Error('Invalid gateway purge retirement receipt');
+      return { memberName, gatewayUsageRef, boundAt };
+    });
+    return { commandId, teamName, expectedRevision, ownerResourceRef, contextId, handleId, receipts };
+  });
   return {
     schemaVersion: 1,
     profiles: profiles.flatMap((entry) => {
@@ -131,6 +162,7 @@ function normalizeState(value: unknown): GatewayProviderState {
         },
       ];
     }),
+    ...(pendingTeamRetirements.length ? { pendingTeamRetirements } : {}),
   };
 }
 
