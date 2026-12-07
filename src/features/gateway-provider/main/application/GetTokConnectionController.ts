@@ -220,9 +220,23 @@ export class GetTokConnectionController {
       const mayExchange = await this.serialize(async () => {
         if (attempt.signal.aborted || this.generation !== generation) return false;
         this.enrollmentAttempt = attempt;
-        await this.deps.store.mutate((stored) => {
-          stored.enrollment = { previousGrantId: stored.currentGrantId, phase: 'exchanging' };
+        const previousGrantId = await this.deps.store.mutate((stored) => {
+          const previous = stored.currentGrantId;
+          stored.enrollment = { previousGrantId: previous, phase: 'exchanging' };
+          return previous;
         });
+        // Cancellation can win while the durable intent is being written. The
+        // authorization code is still unused, so remove only this attempt's intent.
+        if (attempt.signal.aborted || this.generation !== generation) {
+          await this.deps.store.mutate((stored) => {
+            if (
+              stored.enrollment?.phase === 'exchanging' &&
+              stored.enrollment.previousGrantId === previousGrantId
+            )
+              delete stored.enrollment;
+          });
+          return false;
+        }
         return true;
       });
       if (!mayExchange) return;
@@ -449,6 +463,7 @@ export class GetTokConnectionController {
     const generation = this.generation;
     const work = this.serialize(async () => {
       let mayHaveDispatched = false;
+      let intentWriteApplied = false;
       try {
         const latest = await this.deps.credentials.read(grantId);
         const state = await this.deps.store.read();
@@ -467,6 +482,7 @@ export class GetTokConnectionController {
           if (!pending || pending.revoked || pending.revocationPending || pending.refreshUnknown)
             throw new Error('GetTok connection changed during refresh.');
           pending.refreshUnknown = true;
+          intentWriteApplied = true;
         });
         mayHaveDispatched = true;
         const next = await this.deps.client.refresh(latest.refreshToken);
@@ -488,8 +504,33 @@ export class GetTokConnectionController {
       } catch {
         // A queued secure-store read can fail before any one-use token was
         // dispatched. Keep it retryable; never manufacture consumption.
-        if (!mayHaveDispatched)
+        if (!mayHaveDispatched) {
+          // atomic rename may publish the intent before a directory-sync error
+          // rejects the write. We did not dispatch the one-use token; confirm a
+          // durable rollback before allowing another attempt to use it.
+          if (intentWriteApplied) {
+            try {
+              await this.deps.store.mutate((stored) => {
+                const pending = stored.connections[grantId];
+                if (
+                  pending &&
+                  pending.accountId === current.connection.accountId &&
+                  pending.revision === current.connection.revision
+                )
+                  delete pending.refreshUnknown;
+              });
+            } catch {
+              if (local.currentGrantId === grantId && generation === this.generation)
+                this.publish({
+                  phase: 'reauth_required',
+                  stale: true,
+                  message: 'Sign in again to restore the GetTok connection.',
+                });
+              throw new Error('GetTok sign-in is required.');
+            }
+          }
           throw new Error('GetTok refresh could not start. Retry the connection.');
+        }
         await this.deps.store.mutate((stored) => {
           if (stored.connections[grantId]) stored.connections[grantId].refreshUnknown = true;
         });
