@@ -438,6 +438,22 @@ export async function createDesktopFixture(fixture: NativeFixture) {
       .digest('hex'),
   });
   const env = nativeDesktopInheritedEnvironment(process.env);
+  // The joined CI stages an exact real CLI under its existing private fixture root.
+  // Main still resolves, probes and captures this binary through its usual override.
+  if (process.env.GETTOK_NATIVE_E2E_TMP) {
+    const pinnedBinary = path.join(
+      process.env.GETTOK_NATIVE_E2E_TMP,
+      'native-gettok-opencode/node_modules/opencode-linux-x64/bin/opencode'
+    );
+    const pinnedStat = await stat(pinnedBinary).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (pinnedStat) {
+      assert(pinnedStat.isFile(), 'The staged native OpenCode must be a regular file');
+      env.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH = pinnedBinary;
+    }
+  }
   Object.assign(env, {
     PATH: dirs.bin + path.delimiter + (process.env.PATH ?? ''),
     BROWSER: path.join(dirs.bin, 'xdg-open'),
