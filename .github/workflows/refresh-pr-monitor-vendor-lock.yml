@@ -203,7 +203,7 @@ jobs:
             exit 1
           fi
           # PATCH updates an existing ref only. force=false makes GitHub enforce a fast-forward.
-          # Unlike `git push` to a missing ref, this cannot recreate a deleted cohort branch.
+          # Updating an existing ref (not creating one) prevents a deleted cohort branch from being recreated.
           new_head="$(git rev-parse HEAD)"
           response_file="$(mktemp)"
           if ! http_status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
@@ -212,7 +212,7 @@ jobs:
             --header "Authorization: Bearer $GH_TOKEN" \
             --header "X-GitHub-Api-Version: 2022-11-28" \
             --header "Content-Type: application/json" \
-            --data "{\\"sha\\":\\"$new_head\\",\\"force\\":false}" \
+            --data "{\"sha\":\"$new_head\",\"force\":false}" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/git/refs/heads/${COHORT_BRANCH}")"; then
             echo "::error::The GitHub cohort ref update failed before an HTTP response."
             cat "$response_file" >&2 || true
