@@ -35,7 +35,7 @@ class FakeApiKeys {
   }
 }
 
-async function createService(): Promise<{
+async function createService(now: () => Date = () => new Date('2026-10-19T12:00:00.000Z')): Promise<{
   service: GatewayProviderService;
   apiKeys: FakeApiKeys;
   store: JsonGatewayProviderStore;
@@ -46,7 +46,7 @@ async function createService(): Promise<{
   const service = new GatewayProviderService({
     store,
     credentials: new GatewayCredentialStore(apiKeys),
-    clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+    clock: { now: () => new Date(now()) },
     probeModels: async () => ['claude-sonnet-4-5'],
     readUsageDay: async () => [],
   });
@@ -137,6 +137,29 @@ describe('GatewayProviderService', () => {
     expect(Date.parse(renewed.boundAt)).toBeGreaterThan(Date.parse(first.boundAt));
     await service.retireMemberBindings('team', [first], () => undefined);
     expect(await service.listBindings('team')).toEqual([renewed]);
+  });
+
+  it('keeps real bind chronology separate from monotonic receipts after a clock correction', async () => {
+    let now = new Date('2026-10-19T12:00:02.000Z');
+    const { service, store } = await createService(() => now);
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    const input = {
+      teamName: 'team',
+      memberName: 'alice',
+      profileId: profile.id,
+      apiKey: 'same-synthetic-key',
+    };
+    const first = await service.bindMember(input);
+    now = new Date('2026-10-19T12:00:00.000Z');
+    const rebound = await service.bindMember(input);
+    const source = (await store.read()).sources.find(
+      (item) => item.gatewayUsageRef === rebound.gatewayUsageRef
+    );
+    expect(Date.parse(rebound.boundAt)).toBeGreaterThan(Date.parse(first.boundAt));
+    expect(source?.lastBoundAt).toBe('2026-10-19T12:00:00.000Z');
   });
 
   it('retires a confirmed member receipt without removing a newer binding or its neighbors', async () => {
