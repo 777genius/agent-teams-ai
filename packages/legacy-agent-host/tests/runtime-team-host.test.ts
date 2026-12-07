@@ -7462,7 +7462,7 @@ test('source standalone keeps captured authority, original relative defaults, cl
 });
 
 test('source failure stdout preserves original refusal and emits only bounded captured readiness afterward', () => {
-  const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeGateDiagnostics.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceDiagnostics.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const scenario = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceScenario.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const begin = "  if (options.failure)\n    try {\n      const diagnostic = JSON.stringify({\n        kind: 'TEST_SOURCE_FIRST_REFUSAL',";
   assert.equal(source.split(begin).length, 2);
