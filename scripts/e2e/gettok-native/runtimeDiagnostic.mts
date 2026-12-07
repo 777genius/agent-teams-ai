@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { startMockUpstream } from '../gateway-provider/mockUpstream.ts';
 import { stopOwnedGroup } from '../task-folders/shutdown.ts';
 import { nativeLifecycleSummary } from './nativeLifecycle.mts';
-import { nativeDesktopInheritedEnvironment, repo } from './support.mts';
+import { nativeDesktopInheritedEnvironment, nativeStagedOpenCodePath, repo } from './support.mts';
 
 const selectedModel = 'gateway-native-diagnostic/gpt-5.1';
 const endpoints = ['/global/health', '/config', '/session/status'] as const;
@@ -629,6 +629,21 @@ async function digestFile(filename: string): Promise<string> {
   for await (const chunk of createReadStream(filename)) hash.update(chunk);
   return hash.digest('hex');
 }
+/** Accept only the original fixture binary or the exact shared CI-staged binary. */
+export async function nativeDiagnosticEngineBinary(
+  temporaryRoot: string,
+  original: string,
+  binaryPath: string,
+  expectedSha256: unknown
+): Promise<string> {
+  const binary = await realpath(binaryPath);
+  if (
+    (!binary.startsWith(original + path.sep) && binary !== nativeStagedOpenCodePath(temporaryRoot)) ||
+    (await digestFile(binary)) !== expectedSha256
+  )
+    throw new DiagnosticFault('binary_mismatch');
+  return binary;
+}
 async function failedJourneyPins(temporaryRoot: string) {
   const candidates: string[] = [];
   const entries = await readdir(temporaryRoot, { withFileTypes: true });
@@ -672,14 +687,15 @@ async function failedJourneyPins(temporaryRoot: string) {
     typeof engine.binaryPath !== 'string'
   )
     throw new DiagnosticFault('source_mismatch');
-  const runtimeCli = await realpath(pins.runtimeCli),
-    engineBinary = await realpath(engine.binaryPath);
-  if (
-    !engineBinary.startsWith(original + path.sep) ||
-    (await digestFile(runtimeCli)) !== pins.runtimeBinarySha256 ||
-    (await digestFile(engineBinary)) !== engine.binarySha256
-  )
+  const runtimeCli = await realpath(pins.runtimeCli);
+  if ((await digestFile(runtimeCli)) !== pins.runtimeBinarySha256)
     throw new DiagnosticFault('binary_mismatch');
+  const engineBinary = await nativeDiagnosticEngineBinary(
+    temporaryRoot,
+    original,
+    engine.binaryPath,
+    engine.binarySha256
+  );
   return {
     runtimeCli,
     engineBinary,
