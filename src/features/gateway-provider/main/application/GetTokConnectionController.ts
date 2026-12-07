@@ -4,12 +4,11 @@ import { NativeClientError } from '@get-tok/native-client';
 
 import { getTokLoopbackCallback } from '../infrastructure/getTokLoopbackCallback';
 
+import { assertToken, restoredConnection } from './getTokConnectionState';
+
 import type { GetTokManagedBinding, GetTokSnapshot } from '../../contracts';
 import type { GetTokCredentialStore } from '../infrastructure/getTokCredentialStore';
-import type {
-  GetTokLocalState,
-  JsonGetTokConnectionStore,
-} from '../infrastructure/JsonGetTokConnectionStore';
+import type { JsonGetTokConnectionStore } from '../infrastructure/JsonGetTokConnectionStore';
 import type { createNativeClient, NativeTokenResult } from '@get-tok/native-client';
 
 interface Dependencies {
@@ -24,7 +23,6 @@ interface Dependencies {
   callback?: typeof getTokLoopbackCallback;
   now?: () => number;
 }
-const CAPABILITIES = ['subscription:read', 'models:read', 'usage:read', 'recipients:manage'];
 
 /** One main-owned connection attempt, refresh owner and sanitized subscription read model. */
 export class GetTokConnectionController {
@@ -82,7 +80,7 @@ export class GetTokConnectionController {
     // A retained withdrawal may already have reached the server before restart.
     for (const [grantId, connection] of Object.entries(local.connections))
       if (connection.revocationPending) this.revokingGrants.add(grantId);
-    if (local.enrollment) this.publish(this.restoredConnection(local));
+    if (local.enrollment) this.publish(restoredConnection(local, this.tokenRefreshes));
     else if (Object.values(local.connections).some((item) => item.revocationPending))
       this.publish({ phase: 'revocation_pending', message: 'Finishing the previous disconnect' });
     else if (local.currentGrantId) {
@@ -231,7 +229,7 @@ export class GetTokConnectionController {
         { code, codeVerifier: input.verifier, redirectUri: callback.redirectUri },
         attempt.signal
       );
-      this.assertToken(token, input.installationId);
+      assertToken(token, input.installationId);
       await this.serialize(async () => {
         // Issued credentials need custody or confirmed revocation even after cancellation.
         // A late result may rotate existing custody but cannot select another account.
@@ -310,7 +308,7 @@ export class GetTokConnectionController {
           if ((withdrawn || input.recoveringRevocation) && retainCurrent)
             delete stored.currentGrantId;
           delete stored.enrollment;
-          return this.restoredConnection(stored, input.priorPhase);
+          return restoredConnection(stored, this.tokenRefreshes, input.priorPhase);
         });
         // Custody is confirmed now; a later cleanup failure cannot turn this
         // completed exchange, or a successor browser attempt, into unknown authority.
@@ -362,7 +360,7 @@ export class GetTokConnectionController {
           (!this.attempt || this.attempt === attempt)
         )
           this.publish({
-            ...this.restoredConnection(current, input.priorPhase),
+            ...restoredConnection(current, this.tokenRefreshes, input.priorPhase),
             stale: true,
             message: exchanging
               ? 'The sign-in result could not be confirmed. Sign in again to recover it.'
@@ -413,7 +411,10 @@ export class GetTokConnectionController {
     cancellation.work = (async () => {
       const current = await this.deps.store.read();
       if (this.cancellation === cancellation && this.generation === cancellation.generation)
-        this.publish({ ...this.restoredConnection(current, priorPhase), message: null });
+        this.publish({
+          ...restoredConnection(current, this.tokenRefreshes, priorPhase),
+          message: null,
+        });
     })()
       .catch((error: unknown) => {
         if (this.cancellation === cancellation && this.generation === cancellation.generation)
@@ -430,38 +431,6 @@ export class GetTokConnectionController {
         if (this.cancellation === cancellation) this.cancellation = undefined;
       });
     return cancellation.work;
-  }
-  /** Restore eligibility from durable custody, preserving an earlier server-required sign-in. */
-  private restoredConnection(
-    local: GetTokLocalState,
-    priorPhase?: GetTokSnapshot['phase']
-  ): Pick<GetTokSnapshot, 'phase' | 'accountId'> {
-    const current = local.currentGrantId ? local.connections[local.currentGrantId] : undefined;
-    const usable = current && !current.revoked && !current.revocationPending;
-    const refreshUnknown =
-      current?.refreshUnknown && !this.tokenRefreshes.has(local.currentGrantId!);
-    return {
-      phase:
-        local.enrollment || (usable && (refreshUnknown || priorPhase === 'reauth_required'))
-          ? 'reauth_required'
-          : usable
-            ? 'connected'
-            : Object.values(local.connections).some((connection) => connection.revocationPending)
-              ? 'revocation_pending'
-              : 'disconnected',
-      accountId: usable ? current.accountId : undefined,
-    };
-  }
-  private assertToken(token: NativeTokenResult, installationId: string) {
-    if (
-      token.contractVersion !== 1 ||
-      !token.connection.accountId ||
-      !token.connection.grantId ||
-      token.connection.installationId !== installationId ||
-      !CAPABILITIES.every((capability) => token.connection.capabilities.includes(capability)) ||
-      !Number.isFinite(Date.parse(token.expiresAt))
-    )
-      throw new Error('GetTok client permissions are incompatible.');
   }
   async token(grantId: string): Promise<NativeTokenResult> {
     const local = await this.deps.store.read();
@@ -499,7 +468,7 @@ export class GetTokConnectionController {
         });
         mayHaveDispatched = true;
         const next = await this.deps.client.refresh(latest.refreshToken);
-        this.assertToken(next, current.connection.installationId);
+        assertToken(next, current.connection.installationId);
         if (
           next.connection.grantId !== grantId ||
           next.connection.accountId !== current.connection.accountId
