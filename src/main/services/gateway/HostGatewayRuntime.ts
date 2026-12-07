@@ -477,6 +477,17 @@ export function createHostGatewayRuntime(deps: {
         );
         if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted') {
           try {
+            const reads = await deps.captureHost();
+            if (
+              !reads ||
+              reads.contextId !== operation.contextId ||
+              reads.unavailableOwners.length
+            )
+              throw new Error('Host purge ownership is unavailable.');
+            const owner = reads.connection(hostTeamSelectionKey(pending.handleId));
+            if (owner.ownerResourceRef !== pending.ownerResourceRef)
+              throw new Error('The original Host purge owner changed.');
+            reads.assertCurrent();
             await deps.feature.completeTeamPurgeRetirement(pending.commandId);
           } catch {
             deps.onRecoveryFailure?.();
@@ -505,6 +516,9 @@ export function createHostGatewayRuntime(deps: {
             : payload.expectedRevision;
           if (typeof expected !== 'string' || !expected.trim())
             throw new Error('The Host purge revision is unavailable.');
+          const existingIntent = (await deps.feature.listPendingTeamPurgeRetirements()).some(
+            (intent) => intent.commandId === operation.commandId
+          );
           await deps.feature.prepareTeamPurgeRetirement({
             commandId: operation.commandId,
             teamName: owner.teamName,
@@ -519,7 +533,8 @@ export function createHostGatewayRuntime(deps: {
           } catch (error) {
             if (
               (error instanceof BackendRoutingError || error instanceof HostClientError) &&
-              error.outcome === 'not-dispatched'
+              error.outcome === 'not-dispatched' &&
+              !existingIntent
             ) {
               try {
                 await deps.feature.cancelTeamPurgeRetirement(operation.commandId);
@@ -535,6 +550,7 @@ export function createHostGatewayRuntime(deps: {
             operation.commandId
           );
           if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted') {
+            owner.assertCurrent();
             try {
               await deps.feature.completeTeamPurgeRetirement(operation.commandId);
             } catch {
@@ -544,7 +560,8 @@ export function createHostGatewayRuntime(deps: {
           } else if (
             record(result) &&
             result.ok === false &&
-            result.outcome === 'not-dispatched'
+            result.outcome === 'not-dispatched' &&
+            !existingIntent
           ) {
             try {
               await deps.feature.cancelTeamPurgeRetirement(operation.commandId);
