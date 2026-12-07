@@ -50,6 +50,7 @@ describe('runtimeLocalProvider', () => {
     for (const baseUrl of [
       'https://models.example.com/v1',
       'https://amr-link.open-design.ai:8443/v1',
+      'http://amr-link.open-design.ai:8443/v1',
       'https://amr-link.open-design.ai/custom',
       'http://localhost:8080/v1',
       'http://127.0.0.1:8080/v1',
