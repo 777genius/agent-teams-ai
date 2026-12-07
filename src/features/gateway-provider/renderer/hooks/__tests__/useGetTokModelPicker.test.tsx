@@ -613,6 +613,20 @@ describe('GetTok source selection within the existing picker', () => {
     expect(unbindGatewayMember).not.toHaveBeenCalled();
   });
 
+  it('does not detach managed funding when the destination provider is already unavailable', async () => {
+    const selected = vi.fn();
+    providerSelectable = false;
+    await render();
+    await act(() => latest.navigate('codex', selected, true, 'codex'));
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    expect(selected).not.toHaveBeenCalled();
+    expect(latest.error).toContain('provider is no longer available');
+    // Inspecting a destination is not consent to detach.
+    await act(() => latest.navigate('codex', selected, false, 'codex'));
+    expect(selected).toHaveBeenCalledOnce();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+  });
+
   it('keeps an ordinary choice pending when its destination provider becomes unavailable after detach', async () => {
     const selected = vi.fn();
     let finish!: (bindings: readonly GatewayMemberBindingDto[]) => void;
