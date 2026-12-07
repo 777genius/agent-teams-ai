@@ -72,6 +72,8 @@ export interface NativeHostTeam {
   selection: string;
 }
 export const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+export const nativeStagedOpenCodePath = (temporaryRoot: string) =>
+  path.join(temporaryRoot, 'native-gettok-opencode/node_modules/opencode-linux-x64/bin/opencode');
 export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** Bound a single attempt without retrying an operation with an unknown outcome. */
 export async function withDeadline<T>(
@@ -441,10 +443,7 @@ export async function createDesktopFixture(fixture: NativeFixture) {
   // The joined CI stages an exact real CLI under its existing private fixture root.
   // Main still resolves, probes and captures this binary through its usual override.
   if (process.env.GETTOK_NATIVE_E2E_TMP) {
-    const pinnedBinary = path.join(
-      process.env.GETTOK_NATIVE_E2E_TMP,
-      'native-gettok-opencode/node_modules/opencode-linux-x64/bin/opencode'
-    );
+    const pinnedBinary = nativeStagedOpenCodePath(process.env.GETTOK_NATIVE_E2E_TMP);
     const pinnedStat = await stat(pinnedBinary).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return null;
       throw error;
