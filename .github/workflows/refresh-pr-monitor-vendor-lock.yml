@@ -21,9 +21,11 @@ concurrency:
 
 jobs:
   refresh:
-    if: github.ref_type == 'branch' && (github.ref_name == 'feat/inflight-board-desktop' || github.ref_name == 'fix/inflight-native-qualification')
+    if: github.ref_type == 'branch' && (github.ref_name == 'feat/inflight-board-desktop' || github.ref_name == 'fix/inflight-native-qualification' || (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch))
     env:
       COHORT_BRANCH: ${{ github.ref_name }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      COHORT_BRANCH_WRITABLE: ${{ github.ref_name != github.event.repository.default_branch }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -35,10 +37,27 @@ jobs:
           node-version-file: .node-version
       - run: npm install --global pnpm@11.25.0 --ignore-scripts
       - name: Rebase the cohort update before dependency resolution
+        shell: bash
         run: |
           set -euo pipefail
-          git fetch origin "$COHORT_BRANCH"
-          git rebase "origin/$COHORT_BRANCH"
+          if git ls-remote --exit-code --heads origin "refs/heads/$COHORT_BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$COHORT_BRANCH"
+            git rebase "origin/$COHORT_BRANCH"
+            echo "COHORT_BRANCH_AVAILABLE=true" >> "$GITHUB_ENV"
+          else
+            # A PR branch can be deleted immediately after squash merge while
+            # this push-triggered workflow is still queued. Continue against
+            # default only when every cohort input already matches the event
+            # commit; never recreate the deleted branch or push to main.
+            git fetch origin "$DEFAULT_BRANCH"
+            if ! git diff --quiet "$GITHUB_SHA" "origin/$DEFAULT_BRANCH" -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
+              echo "::error::The cohort branch was deleted and the default branch does not contain the same vendored inputs; create a follow-up PR."
+              exit 1
+            fi
+            git checkout --detach "origin/$DEFAULT_BRANCH"
+            echo "COHORT_BRANCH_AVAILABLE=false" >> "$GITHUB_ENV"
+            echo "The cohort branch was deleted after merge; verifying the matching default-branch cohort without recreating it."
+          fi
       - name: Download and verify the source-pinned qualified package cohort
         shell: bash
         run: |
@@ -146,6 +165,10 @@ jobs:
           if git diff --quiet -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
             echo "Vendored PR Monitor cohort and lockfile already match the pinned producer artifacts."
             exit 0
+          fi
+          if [[ "${COHORT_BRANCH_AVAILABLE:-true}" != "true" || "${COHORT_BRANCH_WRITABLE:-true}" != "true" ]]; then
+            echo "::error::The published Producer cohort differs from a deleted or protected branch. Open a follow-up PR; this workflow will not recreate or push to that branch."
+            exit 1
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
