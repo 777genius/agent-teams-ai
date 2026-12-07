@@ -441,7 +441,17 @@ async function run(): Promise<void> {
     assert(afterRestart.some((binding) => binding.managed?.bindingId === lead.managed!.bindingId));
     assert(!afterRestart.some((binding) => binding.memberName === managedMember));
     assert.equal(
-      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day, managedMember)).id,
+      (
+        await expectBucket(
+          desktop,
+          owner,
+          member.gatewayUsageRef,
+          fixture.modelId,
+          5,
+          day,
+          managedMember
+        )
+      ).id,
       second.id
     );
     const ordinaryStart = Date.now();
@@ -553,7 +563,17 @@ async function run(): Promise<void> {
     teamNeedsCleanup = false;
     assert.equal(upstream.arrivalCount, refusal.callsBefore);
     assert.equal(
-      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day, managedMember)).id,
+      (
+        await expectBucket(
+          desktop,
+          owner,
+          member.gatewayUsageRef,
+          fixture.modelId,
+          5,
+          day,
+          managedMember
+        )
+      ).id,
       second.id,
       'Exhaustion must retain the retired teammate source without rewriting its cost'
     );
@@ -573,7 +593,17 @@ async function run(): Promise<void> {
       async () => (await nativeSnapshot(desktop.page)).phase === 'disconnected'
     );
     assert.equal(
-      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day, managedMember)).id,
+      (
+        await expectBucket(
+          desktop,
+          owner,
+          member.gatewayUsageRef,
+          fixture.modelId,
+          5,
+          day,
+          managedMember
+        )
+      ).id,
       second.id,
       'Disconnect must retain settled history even when a new analytics read is unavailable'
     );
