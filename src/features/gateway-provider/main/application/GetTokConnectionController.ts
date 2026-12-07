@@ -238,21 +238,23 @@ export class GetTokConnectionController {
         try {
           await this.deps.credentials.save(token);
         } catch {
-          await this.deps.store.mutate((stored) => {
-            stored.connections[token.connection.grantId] = {
-              accountId: token.connection.accountId,
-              revision: token.connection.revision,
-              revocationPending: true,
-            };
-          });
+          const { grantId, accountId, revision } = token.connection;
+          await this.deps.store
+            .mutate((stored) => {
+              stored.connections[grantId] = { accountId, revision, revocationPending: true };
+            })
+            .catch(() => {
+              // Preserve enrollment uncertainty, but still attempt withdrawal with the issued token.
+            });
           try {
             await this.deps.client.revoke(token.accessToken);
             await this.deps.store.mutate((stored) => {
-              const grantId = token.connection.grantId;
-              const connection = stored.connections[grantId];
-              if (!connection) return;
-              connection.revocationPending = false;
-              connection.revoked = true;
+              stored.connections[grantId] = {
+                accountId,
+                revision,
+                revocationPending: false,
+                revoked: true,
+              };
               if (stored.currentGrantId === grantId) delete stored.currentGrantId;
               for (const recipient of Object.values(stored.recipients))
                 if (recipient.grantId === grantId) recipient.phase = 'revoked';
