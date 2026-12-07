@@ -370,6 +370,8 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 diff --git a/integrations/payments-host/src/test/synthetic-host.ts b/integrations/payments-host/src/test/synthetic-host.ts
 --- a/integrations/payments-host/src/test/synthetic-host.ts
 +++ b/integrations/payments-host/src/test/synthetic-host.ts
-@@ -202,1 +202,1 @@
+@@ -199,5 +199,5 @@
+     groupIds: [groupId], groupRates: { [String(groupId)]: 1 }, models: [model],
 -    maxInputBytes: 65536, maxOutputTokens: 32000, maxAccepted: 2, maxRequestCostUsd: 66,
 +    maxInputBytes: 65536, maxOutputTokens: 32000, maxAccepted: 8, maxRequestCostUsd: 66,
+   } }]), { mode: 0o600, flag: 'wx' });
