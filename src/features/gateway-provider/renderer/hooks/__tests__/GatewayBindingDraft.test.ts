@@ -121,6 +121,79 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).not.toHaveBeenCalled();
   });
 
+  it('uses the Main-confirmed replacement receipt after a stale binding-list observation', async () => {
+    const old = binding();
+    const { draft, unbind } = setup(['new'], [old]);
+    const committed = {
+      ...old,
+      gatewayUsageRef: 'main-confirmed-replacement',
+      boundAt: '2026-12-06T00:00:01.000Z',
+      managedModelRoute: 'gateway-new/second',
+      managedSaved: true as const,
+      managed: {
+        kind: 'gettok' as const,
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'new-binding',
+        keyId: '100',
+        revision: 1,
+        runtimeId: 'opencode' as const,
+        modelId: 'second',
+      },
+    };
+    await draft.runBinding(async () => committed);
+    draft.observe('team', [old]);
+    draft.update({ teamName: 'team', memberNames: [], mode: 'roster' });
+    await draft.run(async () => undefined);
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: 'team',
+      memberName: 'new',
+      expectedBinding: {
+        gatewayUsageRef: committed.gatewayUsageRef,
+        boundAt: committed.boundAt,
+      },
+    });
+  });
+
+  it('accepts a genuinely newer external source before retiring a removed participant', async () => {
+    const old = binding();
+    const { draft, unbind } = setup(['new'], [old]);
+    const saved = {
+      ...old,
+      gatewayUsageRef: 'first-saved-source',
+      boundAt: '2026-12-06T00:00:01.000Z',
+      managedSaved: true as const,
+      managed: {
+        kind: 'gettok' as const,
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'first-binding',
+        keyId: '100',
+        revision: 1,
+        runtimeId: 'opencode' as const,
+        modelId: 'first',
+      },
+    };
+    await draft.runBinding(async () => saved);
+    const external = {
+      ...saved,
+      gatewayUsageRef: 'newer-external-source',
+      boundAt: '2026-12-06T00:00:02.000Z',
+      managed: { ...saved.managed, bindingId: 'external-binding', modelId: 'second' },
+    };
+    draft.observe('team', [external]);
+    draft.update({ teamName: 'team', memberNames: [], mode: 'roster' });
+    await draft.run(async () => undefined);
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: 'team',
+      memberName: 'new',
+      expectedBinding: {
+        gatewayUsageRef: external.gatewayUsageRef,
+        boundAt: external.boundAt,
+      },
+    });
+  });
+
   it('still retires an unsaved managed replacement without Main saved proof', async () => {
     const old = binding();
     const { draft, unbind } = setup(['new'], [old]);
