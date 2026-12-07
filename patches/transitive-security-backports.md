@@ -21,3 +21,15 @@ its real upstream version, these hashes, and fresh-process behavioral probes.
 Other HIGH/CRITICAL findings and unrecognized code fail closed. Both pnpm native
 patching and npm postinstall use the same shipped source diffs; package licenses
 remain present in installed upstream packages.
+
+Standalone landing npm installs also apply the exact
+`@mapbox/node-pre-gyp@2.0.3` tar 8 compatibility diff used by the pnpm workspace.
+Its separate compatibility manifest pins original and patched bytes for
+`install`, `package`, and `testpackage`; it grants no advisory exception. The
+adaptation was reviewed against upstream
+[tar 8 support #1032](https://github.com/mapbox/node-pre-gyp/pull/1032), head
+`1531bad827a4a74ff4c16ade48b383ba903dda09`. It retains the stable npm package
+version and license. A fresh-process probe checks local, loopback HTTP,
+synthetic S3, archive creation, and package validation without loading native
+binaries or contacting a provider. Remove this compatibility patch after
+adopting a stable upstream release with these APIs.

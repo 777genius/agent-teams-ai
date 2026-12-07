@@ -9,6 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { ownedKeyringReady } from './keyring-readiness.ts';
+
 const exec = promisify(execFile);
 const deviceFlow = process.argv.includes('--device-flow');
 if (process.platform !== 'linux') throw new Error('This harness requires Linux.');
@@ -76,27 +78,17 @@ try {
       { stdio: ['pipe', 'pipe', 'pipe'] }
     );
     assert(keyring.stdin, 'Owned keyring must accept its disposable unlock secret.');
+    assert(keyring.pid, 'Owned keyring must expose its process identity.');
     keyring.stdin.end(randomBytes(32).toString('hex'));
     let ready = false;
     for (let attempt = 0; attempt < 100 && !ready; attempt++) {
       if (keyring.exitCode !== null) throw new Error('Private system keyring exited.');
-      ready = await exec(
-        'gdbus',
-        [
-          'call',
-          '--session',
-          '--dest',
-          'org.freedesktop.secrets',
-          '--object-path',
-          '/org/freedesktop/secrets',
-          '--method',
-          'org.freedesktop.DBus.Peer.Ping',
-        ],
-        { env, timeout: 1000 }
-      ).then(
-        () => true,
-        () => false
-      );
+      const deadline = Date.now() + 1000;
+      ready = await ownedKeyringReady(keyring.pid, async (args) => {
+        const timeout = deadline - Date.now();
+        if (timeout <= 0) throw new Error('Private keyring readiness probe timed out.');
+        return exec('gdbus', args, { env, timeout });
+      });
       if (!ready) await pause(100);
     }
     if (!ready) throw new Error('Private system keyring was not ready.');
@@ -104,6 +96,8 @@ try {
   const harness = start(process.execPath, [
     fileURLToPath(new URL('../pr-monitor-desktop.ts', import.meta.url)),
     ...(deviceFlow ? ['--device-flow'] : []),
+    ...(process.argv.includes('--packaged') ? ['--packaged'] : []),
+    ...(process.argv.includes('--visual') ? ['--visual'] : []),
   ]);
   assert(harness.stdout, 'Owned harness must pipe its output.');
   harness.stdout.pipe(process.stdout);

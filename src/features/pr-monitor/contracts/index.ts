@@ -1,22 +1,47 @@
+import type { ObservedBoardSnapshot, ProjectionObservation } from './observedAccuracy';
+import type { ProductionTargetConfig, ProductionTargetSummary } from './productionTarget';
+export type {
+  BoardProjection,
+  ObservedBoardSnapshot,
+  ProjectionObservation,
+} from './observedAccuracy';
+export { isProjectionObservation } from './observedAccuracy';
+export type { ProductionTargetConfig, ProductionTargetSummary } from './productionTarget';
+export { parseProductionTarget, summarizeProductionTarget } from './productionTarget';
 import type {
+  InflightAccuracy,
   PullRequestPage,
   PullRequestSnapshot,
   ReaderError,
+  RepositoryBoardSnapshot,
   RepositoryKey,
 } from '@pr-monitor/core';
 
 export const PR_MONITOR_CHANNEL = 'pr-monitor:read';
 export const PR_MONITOR_CONSENT_CHANNEL = 'pr-monitor:consent';
 export const PR_MONITOR_LOGIN_CHANNEL = 'pr-monitor:login';
+export const PR_MONITOR_CANCEL_BOARD_CHANNEL = 'pr-monitor:cancel-board';
+export const PR_MONITOR_PRODUCTION_CHANNEL = 'pr-monitor:production-target';
+export const PR_MONITOR_OBSERVE_PROJECTION_CHANNEL = 'pr-monitor:observe-projection';
 export const PR_MONITOR_ROUTE = '/api/pr-monitor/read';
 
 export interface ProjectRequest {
   readonly contextId: string;
   readonly projectId: string;
 }
+export interface BoardReadIdentity extends ProjectRequest {
+  readonly requestId: string;
+}
+export interface BoardReadRequest extends ProjectRequest {
+  readonly windowStart: string;
+  readonly requestId?: string;
+  readonly includeDeployments?: boolean;
+  readonly includeLocalSessions?: boolean;
+}
 export interface RepositoryStatus {
   readonly repository: RepositoryKey;
   readonly connected: boolean;
+  readonly productionTarget?: ProductionTargetSummary;
   readonly accountKind?: 'cli' | 'device';
   readonly login?: {
     readonly available: boolean;
@@ -41,9 +66,10 @@ export type MonitorRequest = ProjectRequest &
     | { readonly operation: 'describe' }
     | { readonly operation: 'list'; readonly page?: number }
     | { readonly operation: 'get'; readonly number: number }
+    | ({ readonly operation: 'board' } & BoardReadRequest)
   );
 export type MonitorResponse = MonitorResult<
-  RepositoryStatus | PullRequestPage | PullRequestSnapshot
+  RepositoryStatus | PullRequestPage | PullRequestSnapshot | RepositoryBoardSnapshot
 >;
 export interface DeviceLogin {
   readonly attemptId: string;
@@ -73,6 +99,9 @@ export interface PrMonitorApi {
   ): Promise<MonitorResult<null>>;
   signOut(request: ProjectRequest): Promise<MonitorResult<null>>;
   describe(request: ProjectRequest): Promise<MonitorResult<RepositoryStatus>>;
+  configureProduction(
+    request: ProjectRequest & { readonly configuration: ProductionTargetConfig | null }
+  ): Promise<MonitorResult<RepositoryStatus>>;
   connect(request: ProjectRequest): Promise<MonitorResult<RepositoryStatus>>;
   disconnect(request: ProjectRequest): Promise<MonitorResult<RepositoryStatus>>;
   list(
@@ -81,6 +110,11 @@ export interface PrMonitorApi {
   get(
     request: ProjectRequest & { readonly number: number }
   ): Promise<MonitorResult<PullRequestSnapshot>>;
+  board(request: BoardReadRequest): Promise<MonitorResult<ObservedBoardSnapshot>>;
+  observeProjection?(
+    request: ProjectionObservation
+  ): Promise<MonitorResult<InflightAccuracy | null>>;
+  cancelBoardRead(request: BoardReadIdentity): Promise<MonitorResult<null>>;
 }
 
 export function monitorFailure(
@@ -102,6 +136,17 @@ export function isProjectRequest(value: unknown): value is ProjectRequest {
   );
 }
 
+function validBoardRequestId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
+}
+
+export function isBoardReadIdentity(value: unknown): value is BoardReadIdentity {
+  return (
+    isProjectRequest(value) &&
+    validBoardRequestId((value as ProjectRequest & Record<string, unknown>).requestId)
+  );
+}
+
 export function isMonitorRequest(value: unknown): value is MonitorRequest {
   if (!isProjectRequest(value)) return false;
   const request = value as ProjectRequest & Record<string, unknown>;
@@ -112,6 +157,17 @@ export function isMonitorRequest(value: unknown): value is MonitorRequest {
       (Number.isSafeInteger(request.page) &&
         Number(request.page) >= 1 &&
         Number(request.page) <= 1000)
+    );
+  if (request.operation === 'board')
+    return (
+      typeof request.windowStart === 'string' &&
+      request.windowStart.length <= 64 &&
+      Number.isFinite(Date.parse(request.windowStart)) &&
+      (request.requestId === undefined || validBoardRequestId(request.requestId)) &&
+      (request.includeDeployments === undefined ||
+        typeof request.includeDeployments === 'boolean') &&
+      (request.includeLocalSessions === undefined ||
+        typeof request.includeLocalSessions === 'boolean')
     );
   return (
     request.operation === 'get' &&

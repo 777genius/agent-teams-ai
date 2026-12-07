@@ -1,5 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import englishCopy from "./locales/en.json";
 import vuetify from "vite-plugin-vuetify";
 import { generateI18nRoutes, supportedLocales } from "./data/i18n";
 
@@ -27,9 +28,7 @@ if (docsSiteUrl) {
 const baseURL = process.env.NUXT_APP_BASE_URL || "/";
 const basePrefixedDocsPath = `${baseURL.replace(/\/?$/, "/")}docs`;
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const defaultSeoTitle = "Agent Teams - You're the boss. Agents are your team.";
-const defaultSeoDescription =
-  "Lead autonomous AI teams that handle tasks, message each other, and review work. 300+ models, 200+ LLM providers, and free models with no auth. Free, open-source desktop app.";
+const { homeTitle: defaultSeoTitle, homeDescription: defaultSeoDescription } = englishCopy.meta;
 const defaultSeoImage = `${siteUrl.replace(/\/+$/, "")}/og-image-agent-teams-v7.png`;
 const robots = process.env.NUXT_PUBLIC_ROBOTS || "noindex, nofollow";
 
@@ -37,6 +36,17 @@ export default defineNuxtConfig({
   compatibilityDate: "2026-01-19",
   devtools: { enabled: false },
   ssr: true,
+  hooks: {
+    "build:manifest"(manifest) {
+      // v-if prevents rendering, but Nuxt otherwise prefetches this desktop-only effect on phones.
+      for (const [id, entry] of Object.entries(manifest)) {
+        if (id === "components/backgrounds/PageGalaxy.vue" || /^PageGalaxy\.[^/]+\.css$/.test(entry.file)) {
+          entry.prefetch = false;
+          entry.preload = false;
+        }
+      }
+    }
+  },
   app: {
     baseURL,
     head: {
@@ -115,6 +125,7 @@ export default defineNuxtConfig({
       ],
       routes: [
         ...generateI18nRoutes(),
+        "/privacy",
         "/sitemap.xml",
         "/robots.txt",
         "/llms.txt"
@@ -133,6 +144,10 @@ export default defineNuxtConfig({
     strategy: "prefix_except_default",
     lazy: true,
     langDir: "locales",
+    experimental: {
+      // Keep build-machine locale paths out of the public runtime config and crawlers.
+      generatedLocaleFilePathFormat: "off"
+    },
     bundle: {
       optimizeTranslationDirective: false
     },

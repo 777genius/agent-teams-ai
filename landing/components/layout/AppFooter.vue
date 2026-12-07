@@ -40,6 +40,8 @@ const docsHref = computed(() => buildDocsHref({
         <a class="app-footer__link" :href="repoUrl" target="_blank">GitHub</a>
         <span class="app-footer__divider" />
         <a class="app-footer__link" :href="docsHref">{{ t('footer.links.docs') }}</a>
+        <span class="app-footer__divider" />
+        <NuxtLink class="app-footer__link" to="/privacy" lang="en">Privacy</NuxtLink>
       </div>
     </v-container>
   </footer>

@@ -87,7 +87,10 @@ function deviceFixture(override: Partial<OAuthCredential> = {}) {
     async connection() {
       const connected = await accounts.connect(new AbortController().signal);
       if (!connected.ok) throw new Error('Fixture failed');
-      await connected.value.createReader({ provider: 'github', owner: 'test', repo: 'fixture' });
+      await connected.value.createReader(
+        { provider: 'github', owner: 'test', repo: 'fixture' },
+        'TEST-repository'
+      );
       const transport = readers.get.mock.lastCall![0];
       return {
         account: connected.value,

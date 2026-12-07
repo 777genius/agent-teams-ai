@@ -258,9 +258,28 @@ export default defineConfig({
       esbuildOptions: {
         target: rendererDependencyEsbuildTarget,
       },
-      include: ['@codemirror/language-data', '@floating-ui/dom'],
+      include: [
+        '@codemirror/language-data',
+        '@floating-ui/dom',
+        // The asset-bearing package stays external; bundle its shared React Aria
+        // entries together so nested CommonJS shims retain browser ESM interop.
+        '@pr-monitor/react > @heroui/react',
+        '@pr-monitor/react > react-aria-components',
+        '@pr-monitor/react > react-aria-components/Tooltip',
+        // OverlayContainer comes from the react-aria root; the board provider is the PortalProvider subpath.
+        // Keep both in one optimized graph so they share a context and never portal to document.body.
+        '@pr-monitor/react > react-aria',
+        '@pr-monitor/react > react-aria/PortalProvider',
+        // React Aria imports this CommonJS shim by explicit file subpath. Since
+        // @pr-monitor/react is excluded to preserve asset-relative import.meta.url,
+        // resolve the shim through its owner so isolated pnpm installs also prebundle it.
+        '@pr-monitor/react > react-aria > use-sync-external-store/shim/index.js',
+        '@pr-monitor/react > @theexperiencecompany/gaia-icons/solid-rounded',
+      ],
       exclude: [
         '@claude-teams/agent-graph',
+        // Preserve the package-relative import.meta.url paths of the Inflight PNG marks.
+        '@pr-monitor/react',
         '@terminal-platform/design-tokens',
         '@terminal-platform/foundation',
         '@terminal-platform/runtime-types',

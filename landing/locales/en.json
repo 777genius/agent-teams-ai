@@ -35,7 +35,7 @@
     "supportedProviders": "Supported AI providers",
     "providers": "Providers",
     "models": "Models",
-    "slogan": "Get a lot done by doing very little",
+    "slogan": "You lead. Your AI teams deliver.",
     "platformDefault": "For your platform",
     "guidesSetup": "Guides and setup",
     "videoFrameLabel": "Watch Agent Teams demo",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "See it in action",
-    "sectionSubtitle": "Real screenshots from the app — kanban board, code review, agent teams, and more."
+    "sectionSubtitle": "See roles, team communication, delegated tasks, and progress in the app."
   },
   "common": {
     "learnMore": "Learn more",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - You're the boss. Agents are your team.",
-    "homeDescription": "Lead autonomous AI teams that handle tasks, message each other, and review work. 300+ models, 200+ LLM providers, and free models with no auth. Free, open-source desktop app.",
+    "homeTitle": "Agent Teams — Lead your AI agent teams",
+    "homeDescription": "Set goals, choose roles, delegate work, and define handoffs between AI agent teams. Ask your lead for results, blockers, and decisions. Free, open-source desktop app.",
     "downloadTitle": "Download Agent Teams for macOS, Windows, and Linux",
-    "downloadDescription": "Download Agent Teams for macOS, Windows, and Linux. Lead AI teams with 300+ models and 200+ LLM providers. Start with free models, no auth required."
+    "downloadDescription": "Download Agent Teams for macOS, Windows, and Linux. Set goals, delegate to AI teams, and coordinate handoffs. Free and open source.",
+    "keywords": "AI agent teams, agent roles, task delegation, team communication, multi-agent coordination, Claude Code, Codex, Gemini, OpenCode"
   },
   "error": {
     "notFoundTitle": "Page not found",

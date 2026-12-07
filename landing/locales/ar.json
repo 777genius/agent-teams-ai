@@ -35,7 +35,7 @@
     "supportedProviders": "مزودو AI المدعومون",
     "providers": "مزود",
     "models": "نموذج",
-    "slogan": "أنجز الكثير بجهد قليل جدًا",
+    "slogan": "حدّد الهدف. وفوّض العمل لفرق الذكاء الاصطناعي.",
     "platformDefault": "لمنصتك",
     "guidesSetup": "الأدلة والإعداد",
     "videoFrameLabel": "شاهد عرض Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "شاهده أثناء العمل",
-    "sectionSubtitle": "لقطات شاشة حقيقية من التطبيق — لوحة كانبان، مراجعة الكود، فرق الوكلاء، والمزيد."
+    "sectionSubtitle": "شاهد الفرق والأدوار والتواصل بينها، مع تقدّم العمل والرسائل والمراجعات."
   },
   "common": {
     "learnMore": "اعرف المزيد",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - تنسيق وكلاء الذكاء الاصطناعي للمطورين",
-    "homeDescription": "تطبيق سطح مكتب مجاني ومفتوح المصدر لفرق وكلاء الذكاء الاصطناعي. ابدأ بنموذج مجاني بدون مصادقة، ثم وصّل Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro عند الحاجة.",
+    "keywords": "فرق وكلاء الذكاء الاصطناعي، أدوار الوكلاء، تفويض المهام، تواصل الفرق، تنسيق الفرق, Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro",
+    "homeTitle": "Agent Teams — قُد فرق الذكاء الاصطناعي",
+    "homeDescription": "حدّد الهدف واختر أدوار وكلاء الذكاء الاصطناعي وفوّض العمل للفرق. تواصل الفرق وتنسيق العمل في تطبيق سطح مكتب مجاني ومفتوح المصدر.",
     "downloadTitle": "تنزيل Agent Teams لنظام macOS وWindows وLinux",
-    "downloadDescription": "نزّل Agent Teams لنظام macOS وWindows وLinux. تطبيق سطح مكتب مجاني ومفتوح المصدر لفرق وكلاء Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "حدّد الهدف واختر أدوار وكلاء الذكاء الاصطناعي وفوّض العمل للفرق. تواصل الفرق وتنسيق العمل في تطبيق سطح مكتب مجاني ومفتوح المصدر. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
   },
   "error": {
     "notFoundTitle": "الصفحة غير موجودة",

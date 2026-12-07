@@ -16,7 +16,8 @@ export type Screenshot = {
 export const screenshots: Screenshot[] = [
   {
     path: 'screenshots/task-detail-animated.gif',
-    previewPath: 'screenshots/previews/task-detail-animated.gif',
+    // Keep the animated original on demand in the lightbox, not in every page load.
+    previewPath: 'screenshots/previews/task-detail-static.webp',
     alt: 'Agent graph showing messages, activity, and task progress',
     ruAlt: 'Граф агентов: сообщения, активность и движение задач',
     width: 1600,

@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Jij bent de Boss, de agents zijn je team. Ze pakken taken zelf op, sturen elkaar berichten en reviewen elkaars code. Jij kijkt naar het kanbanbord en drinkt koffie."
+    "subtitle": "Jij bent de baas: bepaal het doel, kies teams en rollen en spreek af wie met wie communiceert. Vertel agents welk team ze rechtstreeks moeten benaderen om werk over te dragen. Vraag de teamleider om alleen resultaten, blokkades en beslissingen die jouw aandacht vragen te melden."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Wat is Agent Teams?",
-      "answer": "Een desktop-app voor het orkestreren van AI-agentteams met onze eigen lokale coordinatielaag. Agents hebben rollen, werken autonoom, werken samen via kanban en kunnen draaien op Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+      "answer": "Een desktop-app om AI-agentteams aan te sturen: jij bepaalt het doel, verdeelt rollen en delegeert werk. Agents kunnen werk overdragen aan andere teams door hun teamleider een bericht te sturen. Ondersteunt Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax en Kiro."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Hoe werkt het?",
-      "answer": "Installeer de app, maak een team, wijs rollen toe. Agents gaan parallel aan de slag. Jij volgt de voortgang op het kanbanbord, reviewt diffs en praat direct met agents."
+      "answer": "Bepaal het doel, stel teams samen, verdeel rollen en spreek af wie met wie communiceert. Vertel agents welk team ze rechtstreeks moeten benaderen om werk over te dragen. Vraag de teamleider om alleen resultaten, blokkades en beslissingen die jouw aandacht vragen te melden. Je kunt altijd taken en gesprekken bekijken."
     },
     {
       "id": "privacy",

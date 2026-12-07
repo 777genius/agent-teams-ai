@@ -1,0 +1,162 @@
+// Copied into the disposable consumer and typechecked against its actual installed packages.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile, realpath, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import * as core from '@pr-monitor/core';
+import * as github from '@pr-monitor/github';
+import * as githubModule from '@pr-monitor/github/module';
+import * as legacyReact from '@pr-monitor/react';
+import * as inflightReact from '@pr-monitor/react/inflight';
+import type { GitHubTransport } from '@pr-monitor/github';
+import type { PullRequestSnapshot } from '@pr-monitor/core';
+import { createGitHubReaders } from './src/features/pr-monitor/main/composition/githubReaders';
+import { PullRequestsPage } from './src/features/pr-monitor/renderer/ui/PullRequestsPage';
+
+const phase = process.argv[2];
+assert(['current', 'rollback', 'recovery'].includes(phase));
+const storage = globalThis.localStorage;
+assert(storage && typeof storage.setItem === 'function', 'Real persistent Node Web Storage required');
+const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+const projectKey = JSON.stringify(['TEST-context', 'TEST-project']);
+const otherProject = JSON.stringify(['TEST-context', 'TEST-other-project']);
+const otherContext = JSON.stringify(['TEST-other-context', 'TEST-project']);
+const key = (project: string) => 'inflight:view:v1:' + encodeURIComponent(project);
+const initial = { pxPerMin: 3.5, leftBeforeNowMs: 1_800_000, scrollTop: 160, group: 'conversation', order: 'created' };
+const changed = { pxPerMin: 7, leftBeforeNowMs: 2_100_000, scrollTop: 240, group: 'none', order: 'number' };
+type Prefs = typeof initial;
+const preferenceModule = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.resolve('@pr-monitor/react/inflight'))), 'lib/view-prefs.js'));
+const prefs = await import(preferenceModule.href) as { loadViewPrefs(project: string): Prefs | null; saveViewPrefs(project: string, value: Prefs): void };
+const snapshotStorage = () => Object.fromEntries([projectKey, otherProject, otherContext].map((project) => [key(project), storage.getItem(key(project))]));
+const before = snapshotStorage();
+if (phase === 'current') {
+  assert.equal(storage.length, 0, 'Preference proof must start in a new owned store');
+  prefs.saveViewPrefs(projectKey, initial);
+  prefs.saveViewPrefs(otherProject, { ...initial, group: 'stage' });
+  prefs.saveViewPrefs(otherContext, { ...initial, order: 'merge' });
+} else {
+  assert.equal(storage.length, 3, 'A transition changed the scoped preference inventory');
+  assert.deepEqual(prefs.loadViewPrefs(projectKey), phase === 'rollback' ? initial : changed);
+  assert.deepEqual(prefs.loadViewPrefs(otherProject), { ...initial, group: 'stage' });
+  assert.deepEqual(prefs.loadViewPrefs(otherContext), { ...initial, order: 'merge' });
+  if (phase === 'rollback') prefs.saveViewPrefs(projectKey, changed);
+}
+assert.deepEqual(prefs.loadViewPrefs(projectKey), phase === 'current' ? initial : changed);
+// Old/malformed schema data is ignored without erasing another project's valid settings.
+const malformed = JSON.stringify(['TEST-context', 'TEST-obsolete-schema']);
+storage.setItem(key(malformed), JSON.stringify({ zoom: 4 }));
+assert.equal(prefs.loadViewPrefs(malformed), null);
+assert.equal(storage.getItem(key(malformed)), '{"zoom":4}');
+storage.removeItem(key(malformed));
+
+const repository = { provider: 'github' as const, owner: 'TEST', repo: 'cohort' };
+const repositoryId = 'TEST-cohort-repository';
+const now = '2026-12-02T02:00:00.000Z';
+const head = 'a'.repeat(40);
+const rawPullRequest = {
+  number: 7, title: 'TEST cohort pull request', html_url: 'https://github.com/TEST/cohort/pull/7',
+  user: { login: 'TEST-author' }, state: 'open', draft: false,
+  head: { sha: head, ref: 'TEST-topic' },
+  base: { ref: 'main', repo: { id: 1, node_id: repositoryId, name: 'cohort', owner: { login: 'TEST' } } },
+  created_at: now, updated_at: now, merged_at: null,
+};
+const providerCalls: string[] = [];
+const transport: GitHubTransport = Object.assign(async (request: Parameters<GitHubTransport>[0]) => {
+  const url = new URL(request.path, 'https://api.github.com');
+  assert.equal(url.origin, 'https://api.github.com');
+  assert(url.pathname.startsWith('/repos/TEST/cohort/'), 'Provider read escaped the owned fixture');
+  providerCalls.push(url.pathname);
+  if (url.pathname === '/repos/TEST/cohort/pulls') return { status: 200, headers: {}, body: [rawPullRequest] };
+  if (url.pathname === '/repos/TEST/cohort/pulls/7') return { status: 404, headers: {}, body: { message: 'TEST missing detail' } };
+  if (url.pathname === '/repos/TEST/cohort/actions/runs') return { status: 200, headers: {}, body: { total_count: 0, workflow_runs: [] } };
+  throw new Error('Unplanned provider read: ' + url.pathname);
+}, {
+  graphql: async (request: Parameters<NonNullable<GitHubTransport['graphql']>>[0]) => {
+    assert.equal(request.operation, 'repository-board-inventory');
+    assert.equal(request.variables.owner, repository.owner);
+    assert.equal(request.variables.name, repository.repo);
+    providerCalls.push(request.operation);
+    return { status: 200, headers: {}, body: { data: { repository: { id: repositoryId, defaultBranchRef: { name: 'main' }, pullRequests: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } } };
+  },
+});
+const host = createGitHubReaders();
+const reader = await host.get(transport, repositoryId);
+const listed = await reader.list({ repository });
+assert(listed.ok && listed.value.items.length === 1);
+assert.equal(listed.value.items[0].number, 7);
+const detail = await reader.get({ pullRequest: { repository, number: 7 } });
+assert(!detail.ok && detail.error.kind === 'not_found');
+assert.equal(typeof reader.repositoryBoard, 'function');
+const board = await reader.repositoryBoard!({ repository, windowStart: now });
+assert(board.ok, 'Actual Desktop-composed repository reader failed');
+assert.equal(board.value.repositoryId, repositoryId);
+assert.equal(board.value.coverage.openPullRequests, 'complete');
+const projected = core.projectRepositoryBoardToInflight(board.value);
+assert.deepEqual(projected.prs, []);
+assert.deepEqual(github.parseGitHubRemote('https://github.com/TEST/cohort.git'), { ...repository, owner: 'test' });
+assert.equal(core.elapsedMs('2026-12-02T01:59:00.000Z', now), 60_000);
+assert.equal(core.formatDuration(60_000), '1m 0s');
+const legacySnapshot: PullRequestSnapshot = {
+  pullRequest: listed.value.items[0], checks: [], runs: [], reviews: [],
+  merge: { mergeable: null, state: 'unknown' },
+  coverage: { checks: 'unavailable', workflows: 'unavailable', jobs: 'unavailable', reviews: 'unavailable' },
+  fetchedAt: now, issues: [],
+};
+assert.equal(core.projectSnapshot(legacySnapshot, now).ci, 'unknown');
+const props: React.ComponentProps<typeof PullRequestsPage> = {
+  contextId: 'TEST-context', projectId: 'TEST-project', isActive: false,
+  repository: { repository, connected: true, accountKind: 'cli' },
+  items: listed.value.items, board: board.value, snapshot: legacySnapshot,
+  error: null, loading: false, loadingDetail: false, hasMore: false, native: true,
+  login: null, loginError: null, loginBusy: false,
+  onSignIn() {}, onSignOut() {}, onCancelLogin() {}, onSelect() {}, onConnect() {},
+  onDisconnect() {}, async onRefresh() {}, onLoadMore() {}, onOpenUrl() {},
+};
+const html = renderToStaticMarkup(React.createElement(PullRequestsPage, props));
+assert(html.includes('inflight-board') && html.includes('Detailed PR inspector'),
+  'The host must render the original board and the detailed inspector disclosure');
+const legacyHtml = renderToStaticMarkup(React.createElement(PullRequestsPage, { ...props, board: null }));
+assert(!legacyHtml.includes('inflight-board') && legacyHtml.includes('TEST cohort pull request'));
+const cssPath = fileURLToPath(import.meta.resolve('@pr-monitor/react/inflight.css'));
+const css = await readFile(cssPath, 'utf8');
+assert(css.includes('@import "./inflight-base.css"'));
+const baseCss = await readFile(path.join(path.dirname(cssPath), 'inflight-base.css'), 'utf8');
+assert(baseCss.includes('.inflight-board') && baseCss.includes('@font-face'));
+const fontSha256 = digest(await readFile(path.join(path.dirname(cssPath), 'assets/AlloVariable.woff2')));
+assert.equal(fontSha256, '9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c');
+const requireHere = createRequire(import.meta.url);
+const reactIdentity = await realpath(requireHere.resolve('react'));
+for (const entry of ['@pr-monitor/react', '@pr-monitor/react/inflight', 'react-dom/server']) {
+  const from = createRequire(import.meta.resolve(entry));
+  assert.equal(await realpath(from.resolve('react')), reactIdentity, 'Duplicate React runtime: ' + entry);
+}
+for (const name of ['@pr-monitor/react', '@pr-monitor/github']) {
+  const root = await realpath(path.join(process.cwd(), 'node_modules', name));
+  assert.equal(await realpath(path.resolve(root, '..', 'core')), await realpath(path.join(process.cwd(), 'node_modules/@pr-monitor/core')), 'Mixed transitive Core cohort');
+}
+const versions: Record<string, string> = {};
+for (const name of ['react', 'react-dom', 'tailwindcss', '@get-modular/assembly', '@radix-ui/react-select', '@radix-ui/react-checkbox', '@radix-ui/react-collapsible']) {
+  versions[name] = JSON.parse(await readFile(path.join(process.cwd(), 'node_modules', name, 'package.json'), 'utf8')).version;
+}
+const reactRoot = await realpath(path.join(process.cwd(), 'node_modules/@pr-monitor/react'));
+versions.packageTailwind = JSON.parse(await readFile(path.resolve(reactRoot, '../../tailwindcss/package.json'), 'utf8')).version;
+assert.equal(versions.react, '19.2.5');
+assert.equal(versions['react-dom'], versions.react);
+assert.equal(versions.tailwindcss, '3.4.19');
+assert.equal(versions.packageTailwind, '4.3.5');
+host.dispose();
+const after = snapshotStorage();
+assert.equal(storage.length, 3);
+assert.deepEqual(prefs.loadViewPrefs(projectKey), phase === 'current' ? initial : changed, 'Actual host rendering overwrote the stored view');
+await writeFile(process.argv[3], JSON.stringify({
+  passed: true, phase, storage: 'node-webstorage-file; separate process per installation',
+  hostRenderer: true, hostGitHubModule: true, hostVersions: versions,
+  publicExports: Object.fromEntries(Object.entries({ core, github, githubModule, legacyReact, inflightReact }).map(([name, value]) => [name, Object.keys(value).sort()])),
+  providerCalls, preferencesBefore: before, preferencesAfter: after,
+  preferencesSha256: digest(JSON.stringify(after)), preferenceModuleSha256: digest(await readFile(preferenceModule, 'utf8')),
+  hostMarkupSha256: digest(html), legacyMarkupSha256: digest(legacyHtml), stylesheetSha256: digest(css), baseStylesheetSha256: digest(baseCss), fontSha256,
+}, null, 2));
