@@ -93,6 +93,7 @@ export function createHostGatewayTeamOwnership(
         return {
           teamName: draftName,
           selection,
+          ownershipSelection: selection,
           assertCurrent: () => captured?.assertCurrent(),
         };
       }
@@ -107,6 +108,7 @@ export function createHostGatewayTeamOwnership(
       return {
         teamName: owner.name,
         selection,
+        ownershipSelection: logical,
         assertCurrent: () => {
           reads.assertCurrent();
           product.assertCurrent();
@@ -206,7 +208,7 @@ export function withHostRosterBindingRetirement(
   deps: {
     feature: Pick<
       GatewayProviderFeatureFacade,
-      'listGatewayUsageSources' | 'retireMemberGatewayBindings'
+      'listGatewayUsageSources' | 'listGatewayBindings' | 'retireMemberGatewayBindings'
     >;
     captureHost: CaptureHostTeamReads;
     configurationOperation<T>(teamName: string, operation: () => Promise<T>): Promise<T>;
@@ -271,6 +273,9 @@ export function withHostRosterBindingRetirement(
               })
         );
       });
+      const bindings = sources.length
+        ? await deps.feature.listGatewayBindings(owner.teamName)
+        : [];
       owner.assertCurrent();
       return async (result: unknown) => {
         const revision = confirmedHostRosterRevision(result, original.commandId);
@@ -279,22 +284,31 @@ export function withHostRosterBindingRetirement(
           owner.assertCurrent();
           const confirmed = await reads.observeSavedConfiguration(selection);
           const receipts = sources.flatMap((source) => {
-            const candidate = candidates.find((member) => member.name === source.memberName);
+            const candidate = gatewayCandidates.find((member) => member.name === source.memberName);
+            const binding = bindings.find(
+              (item) =>
+                item.teamName === owner.teamName &&
+                item.memberName === source.memberName &&
+                item.gatewayUsageRef === source.gatewayUsageRef
+            );
             const removed = confirmed.configuration.removedMembers.find(
               (member) => member.memberId === candidate?.memberId && member.name === source.memberName
             );
             if (
               !removed ||
+              !candidate ||
+              !binding ||
               confirmed.configuration.members.some(
                 (member) => member.name.toLowerCase() === source.memberName.toLowerCase()
               )
             )
               return [];
-            // A later unrelated roster revision is harmless only while the exact
-            // removal tombstone survives and the same authored source predates it.
+            // Candidate.model resolves inherited/default member models through the
+            // same Host policy used during preparation. lastBoundAt is wall-clock
+            // chronology; binding.boundAt remains the exact compare-and-delete receipt.
             if (
               !source.managed ||
-              removed.settings.model !==
+              candidate.model !==
                 buildOpenCodeGatewayModelRoute({
                   providerId: toOpenCodeGatewayProviderId(source),
                   defaultModelId: source.managed.modelId,
@@ -305,7 +319,7 @@ export function withHostRosterBindingRetirement(
             return [{
               memberName: source.memberName,
               gatewayUsageRef: source.gatewayUsageRef,
-              boundAt: source.lastBoundAt,
+              boundAt: binding.boundAt,
             }];
           });
           if (receipts.length)
@@ -317,9 +331,11 @@ export function withHostRosterBindingRetirement(
         });
       };
     };
-    const retire = await prepare().catch((error) => {
+    const retire = await prepare().catch(() => {
+      // Host roster operations remain authoritative even when Gateway preflight
+      // is temporarily unavailable; a later exact lookup can retry retirement.
       deps.onRecoveryFailure?.();
-      throw error;
+      return undefined;
     });
     const result = await run(original, dispatch);
     try {
