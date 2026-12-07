@@ -289,6 +289,7 @@ export class GatewayProviderService {
     const now = this.clock.now();
     const nowIso = now.toISOString();
     let createdStorageRef: string | undefined;
+    let preparedForPublication = false;
 
     const bind = async (state: GatewayProviderState) => {
       if (expectedBinding !== undefined) {
@@ -427,6 +428,7 @@ export class GatewayProviderService {
           this.retireSource(state, previous.gatewayUsageRef, nowIso);
         }
       }
+      preparedForPublication = true;
       return {
         teamName,
         memberName,
@@ -445,7 +447,20 @@ export class GatewayProviderService {
     try {
       return await this.store.mutate(bind, assertCurrent);
     } catch (error) {
-      if (createdStorageRef) await this.credentials.remove(createdStorageRef).catch(() => undefined);
+      if (createdStorageRef) {
+        // The guarded writer may reject after rename. Delete only a proven
+        // unpublished credential; an unreadable outcome is not rollback proof.
+        const snapshot = preparedForPublication
+          ? await this.store.read().catch(() => undefined)
+          : undefined;
+        if (
+          !preparedForPublication ||
+          (snapshot &&
+            !snapshot.sources.some((source) => source.secretStorageRef === createdStorageRef) &&
+            !snapshot.bindings.some((binding) => binding.apiKeyRef === createdStorageRef))
+        )
+          await this.credentials.remove(createdStorageRef).catch(() => undefined);
+      }
       throw error;
     }
   }
