@@ -50,6 +50,23 @@ describe('GetTok native connection custody', () => {
     }
   );
 
+  it('restores the selected account while another account withdrawal remains pending', async () => {
+    const f = await setup();
+    f.secrets.set('grant-2', f.token('2', 'grant-2'));
+    await f.store.mutate((local) => {
+      local.connections['grant-1'] = { accountId: '1', revision: 1, revocationPending: true };
+      local.connections['grant-2'] = { accountId: '2', revision: 1 };
+      local.currentGrantId = 'grant-2';
+    });
+    f.client.status.mockResolvedValue(status('2', 'grant-2'));
+    await f.controller.start();
+    expect(f.publish.mock.calls[0]?.[0]).toMatchObject({
+      phase: 'connected',
+      accountId: '2',
+    });
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
+  });
+
   it('owns one browser attempt and publishes only sanitized account/status data', async () => {
     const f = await setup();
     await f.controller.start();
@@ -66,6 +83,84 @@ describe('GetTok native connection custody', () => {
     expect(JSON.stringify(f.publish.mock.calls)).not.toContain('fixture-access');
     expect(JSON.stringify(f.publish.mock.calls)).not.toContain('fixture-refresh');
     expect(f.controller.snapshot().models).toEqual([]);
+  });
+
+  it('starts a new sign-in after canceling a pending secure-storage preflight', async () => {
+    const f = await setup();
+    await f.controller.start();
+    const preflight = deferred<boolean>();
+    vi.mocked(f.credentials.available).mockReturnValueOnce(preflight.promise);
+    const canceled = f.controller.signIn();
+    await f.controller.cancelSignIn();
+    const begin = deferred<Awaited<ReturnType<typeof f.client.begin>>>();
+    f.client.begin.mockReturnValueOnce(begin.promise);
+    const successor = f.controller.signIn();
+    try {
+      await vi.waitFor(() => expect(f.client.begin).toHaveBeenCalledTimes(1));
+      preflight.resolve(false);
+      await canceled;
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'authorizing', message: null });
+      expect(f.controller.signIn()).toBe(successor);
+      expect(f.client.begin).toHaveBeenCalledTimes(1);
+    } finally {
+      preflight.resolve(false);
+      begin.resolve({
+        attemptId: 'successor',
+        authorizationUrl: 'https://gettok.example/native/authorize?request=successor',
+        expiresAt: '2100-01-01T00:00:00Z',
+      });
+      await Promise.all([canceled, successor]);
+      await f.controller.cancelSignIn();
+      for (const callback of f.callbacks) callback.reject(new Error('synthetic cancel'));
+    }
+  });
+
+  it('does not exchange a callback when cancellation wins after the durable enrollment intent', async () => {
+    const f = await setup();
+    await f.connect();
+    const completed = observeCallbackCompletion(f);
+    const persisted = deferred<void>();
+    const release = deferred<void>();
+    const mutate = f.store.mutate.bind(f.store);
+    let paused = false;
+    vi.spyOn(f.store, 'mutate').mockImplementation(async (change, options) => {
+      const result = await mutate(change, options);
+      if (!paused && (await f.store.read()).enrollment?.phase === 'exchanging') {
+        paused = true;
+        persisted.resolve();
+        await release.promise;
+      }
+      return result;
+    });
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-cancel-after-enrollment');
+    await persisted.promise;
+    await f.controller.cancelSignIn();
+    release.resolve();
+    await vi.waitFor(() => expect(completed).toHaveLength(1));
+    await Promise.all(completed);
+    expect(f.client.exchange).not.toHaveBeenCalled();
+    expect((await f.store.read()).enrollment).toBeUndefined();
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+  });
+
+  it('holds managed access after restart with an unknown enrollment and former grant cleanup', async () => {
+    const f = await setup();
+    f.secrets.set('grant-1', f.token());
+    f.secrets.set('grant-2', f.token('2', 'grant-2'));
+    await f.store.mutate((local) => {
+      local.currentGrantId = 'grant-1';
+      local.connections['grant-1'] = { accountId: '1', revision: 1 };
+      local.connections['grant-2'] = { accountId: '2', revision: 1, revocationPending: true };
+      local.enrollment = { previousGrantId: 'grant-1', phase: 'exchanging' };
+    });
+    f.client.revoke.mockRejectedValue(new Error('synthetic cleanup unavailable'));
+    await f.controller.start();
+    expect((await f.store.read()).enrollment?.phase).toBe('unknown');
+    expect(f.controller.snapshot().phase).toBe('reauth_required');
+    await expect(f.controller.current()).rejects.toThrow('Sign in');
+    expect(f.client.status).not.toHaveBeenCalled();
+    expect(f.client.models).not.toHaveBeenCalled();
   });
 
   it('does not let periodic refresh dismiss an active browser authorization', async () => {
@@ -102,6 +197,149 @@ describe('GetTok native connection custody', () => {
     expect(f.client.exchange).not.toHaveBeenCalled();
     expect(f.client.revoke).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [1, 2],
+    [2, 1],
+  ])(
+    'refuses a still-valid token when its revision differs from durable custody (%s, %s)',
+    async (receiptRevision, credentialRevision) => {
+      const f = await setup();
+      await f.connect();
+      await f.store.mutate((local) => {
+        local.connections['grant-1'].revision = receiptRevision;
+      });
+      const token = f.token();
+      f.secrets.set('grant-1', {
+        ...token,
+        connection: { ...token.connection, revision: credentialRevision },
+      });
+
+      await expect(f.controller.token('grant-1')).rejects.toThrow('Sign in again');
+      expect(f.client.refresh).not.toHaveBeenCalled();
+
+      const confirmed = {
+        ...token,
+        connection: { ...token.connection, revision: receiptRevision },
+      };
+      f.secrets.set('grant-1', confirmed);
+      await expect(f.controller.token('grant-1')).resolves.toEqual(confirmed);
+      expect(f.client.refresh).not.toHaveBeenCalled();
+    }
+  );
+
+  it('retries a queued credential read failure without consuming a refresh token', async () => {
+    const f = await setup();
+    await f.connect();
+    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+    f.secrets.set('grant-1', expired);
+    vi.mocked(f.credentials.read)
+      .mockResolvedValueOnce(expired)
+      .mockRejectedValueOnce(new Error('synthetic queued secure read failed'));
+    await expect(f.controller.token('grant-1')).rejects.toThrow('refresh could not start');
+    expect(f.client.refresh).not.toHaveBeenCalled();
+    expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+    expect(f.controller.snapshot().phase).toBe('connected');
+    const refreshed = await f.controller.token('grant-1');
+    expect(refreshed).toEqual(f.token());
+    expect(f.client.refresh).toHaveBeenCalledTimes(1);
+    expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+  });
+
+  it('rolls back a published refresh intent when directory sync fails before dispatch', async () => {
+    const f = await setup();
+    await f.connect();
+    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+    f.secrets.set('grant-1', expired);
+    const mutate = f.store.mutate.bind(f.store);
+    vi.spyOn(f.store, 'mutate').mockImplementationOnce(async (change, options) => {
+      await mutate(change, options);
+      throw new Error('synthetic directory sync failure after publication');
+    });
+    await expect(f.controller.token('grant-1')).rejects.toThrow('refresh could not start');
+    expect(f.client.refresh).not.toHaveBeenCalled();
+    expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+    expect(await f.controller.token('grant-1')).toEqual(f.token());
+    expect(f.client.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('completes local withdrawal when secure saving fails after reissuing the selected grant', async () => {
+    const f = await setup();
+    await f.connect();
+    await f.store.mutate((stored) => {
+      stored.recipients['binding-1'] = {
+        bindingId: 'binding-1',
+        operationId: 'operation-1',
+        expectedRevision: 0,
+        accountId: '1',
+        grantId: 'grant-1',
+        request: {
+          teamName: 'alpha',
+          memberName: 'lead',
+          modelId: 'fixture-model',
+          groupId: '1',
+          subscriptionId: '10',
+          runtimeId: 'opencode',
+        },
+        phase: 'bound',
+        revision: 1,
+      };
+    });
+    const reissued = f.token();
+    reissued.connection.revision = 2;
+    f.client.exchange.mockResolvedValueOnce(reissued);
+    vi.mocked(f.credentials.save).mockRejectedValueOnce(new Error('synthetic keychain failure'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-code');
+    await vi.waitFor(() => expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-1'));
+    expect(f.credentials.save).toHaveBeenCalledWith(reissued);
+    await vi.waitFor(async () => {
+      const local = await f.store.read();
+      expect(local.connections['grant-1']).toMatchObject({
+        revision: 2,
+        revoked: true,
+        revocationPending: false,
+      });
+      expect(local.currentGrantId).toBeUndefined();
+      expect(local.recipients['binding-1'].phase).toBe('revoked');
+      expect(local.enrollment).toBeUndefined();
+    });
+    expect(f.secrets.has('grant-1')).toBe(false);
+  });
+
+  it.each([true, false])(
+    'attempts withdrawal after both secure save and pending receipt fail (confirmed=%s)',
+    async (confirmed) => {
+      const f = await setup();
+      await f.controller.start();
+      const completed = observeCallbackCompletion(f);
+      vi.mocked(f.credentials.save).mockImplementationOnce(async () => {
+        vi.spyOn(f.store, 'mutate').mockRejectedValueOnce(new Error('synthetic receipt failure'));
+        throw new Error('synthetic keychain failure');
+      });
+      if (!confirmed) f.client.revoke.mockRejectedValueOnce(new Error('synthetic transport loss'));
+      await f.controller.signIn();
+      f.callbacks[0].resolve('synthetic-code');
+      await Promise.all(completed);
+      expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
+      const local = await f.store.read();
+      expect(local.currentGrantId).toBeUndefined();
+      expect(f.secrets.has('grant-1')).toBe(false);
+      if (confirmed) {
+        expect(local.connections['grant-1']).toMatchObject({
+          accountId: '1',
+          revision: 1,
+          revoked: true,
+          revocationPending: false,
+        });
+        expect(local.enrollment).toBeUndefined();
+      } else {
+        expect(local.connections['grant-1']).toBeUndefined();
+        expect(local.enrollment?.phase).toBe('unknown');
+        await expect(f.controller.current()).rejects.toThrow('Sign in');
+      }
+    }
+  );
 
   it('retains uncertainty across restart and never retries a consumed refresh token', async () => {
     const f = await setup();
@@ -180,36 +418,6 @@ describe('GetTok native connection custody', () => {
     expect(f.client.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    [1, 2],
-    [2, 1],
-  ])(
-    'refuses a still-valid token when its revision differs from durable custody (%s, %s)',
-    async (receiptRevision, credentialRevision) => {
-      const f = await setup();
-      await f.connect();
-      await f.store.mutate((local) => {
-        local.connections['grant-1'].revision = receiptRevision;
-      });
-      const token = f.token();
-      f.secrets.set('grant-1', {
-        ...token,
-        connection: { ...token.connection, revision: credentialRevision },
-      });
-
-      await expect(f.controller.token('grant-1')).rejects.toThrow('Sign in again');
-      expect(f.client.refresh).not.toHaveBeenCalled();
-
-      const confirmed = {
-        ...token,
-        connection: { ...token.connection, revision: receiptRevision },
-      };
-      f.secrets.set('grant-1', confirmed);
-      await expect(f.controller.token('grant-1')).resolves.toEqual(confirmed);
-      expect(f.client.refresh).not.toHaveBeenCalled();
-    }
-  );
-
   it('persists disconnect before remote work and retries a lost revoke acknowledgement', async () => {
     const f = await setup();
     await f.connect();
@@ -235,7 +443,10 @@ describe('GetTok native connection custody', () => {
       });
       await f.controller.start();
       expect(f.controller.snapshot().phase).toBe('revocation_pending');
-      f.client.exchange.mockResolvedValue(f.token('1', returnedGrant));
+      const recovered = f.token('1', returnedGrant);
+      // Reissuing an existing grant increments its server-side revision.
+      if (returnedGrant === 'grant-1') recovered.connection.revision = 2;
+      f.client.exchange.mockResolvedValue(recovered);
       await f.controller.signIn();
       f.callbacks[0].resolve('synthetic-recovery-code');
       await vi.waitFor(() => expect(f.controller.snapshot().phase).toBe('disconnected'));
@@ -267,6 +478,101 @@ describe('GetTok native connection custody', () => {
       revocationPending: true,
     });
     expect((await f.store.read()).currentGrantId).toBeUndefined();
+  });
+
+  it('does not let a late older exchange overwrite newer same-grant credential custody', async () => {
+    const f = await setup();
+    const second = f.createController();
+    const completed = observeCallbackCompletion(f);
+    const older = {
+      ...f.token(),
+      accessToken: 'fixture-access-older',
+      refreshToken: 'fixture-refresh-older',
+      connection: { ...f.token().connection, revision: 2 },
+    };
+    const newer = {
+      ...f.token(),
+      accessToken: 'fixture-access-newer',
+      refreshToken: 'fixture-refresh-newer',
+      connection: { ...f.token().connection, revision: 3 },
+    };
+    const oldExchange = deferred<NativeTokenResult>();
+    const newExchange = deferred<NativeTokenResult>();
+    f.client.exchange
+      .mockImplementationOnce(async () => oldExchange.promise)
+      .mockImplementationOnce(async () => newExchange.promise);
+
+    try {
+      await f.controller.signIn();
+      await second.signIn();
+      f.callbacks[0].resolve('older-code');
+      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+      f.callbacks[1].resolve('newer-code');
+      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(2));
+
+      newExchange.resolve(newer);
+      await vi.waitFor(() => expect(second.snapshot().phase).toBe('connected'));
+      oldExchange.resolve(older);
+      await Promise.all(completed);
+
+      expect(f.secrets.get('grant-1')).toMatchObject({
+        accessToken: 'fixture-access-newer',
+        refreshToken: 'fixture-refresh-newer',
+        connection: { revision: 3 },
+      });
+      expect((await f.store.read()).connections['grant-1']).toMatchObject({
+        accountId: '1',
+        revision: 3,
+      });
+      // The superseded browser attempt must also restore the durable selection.
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+      expect(second.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+      await expect(f.controller.current()).resolves.toMatchObject({ token: newer, grantId: 'grant-1' });
+    } finally {
+      oldExchange.resolve(older);
+      newExchange.resolve(newer);
+      second.stop();
+    }
+  });
+
+  it('keeps newer same-grant exchange custody when an older refresh completes late', async () => {
+    const f = await setup();
+    await f.connect();
+    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+    f.secrets.set('grant-1', expired);
+    const older = {
+      ...f.token(),
+      refreshToken: 'fixture-refresh-older',
+      connection: { ...f.token().connection, revision: 2 },
+    };
+    const newer = {
+      ...f.token(),
+      refreshToken: 'fixture-refresh-newer',
+      connection: { ...f.token().connection, revision: 3 },
+    };
+    const response = deferred<NativeTokenResult>();
+    const second = f.createController();
+    f.client.refresh.mockReturnValueOnce(response.promise);
+    const refresh = f.controller.token('grant-1');
+    try {
+      await vi.waitFor(() => expect(f.client.refresh).toHaveBeenCalledTimes(1));
+      f.client.exchange.mockResolvedValueOnce(newer);
+      await second.signIn();
+      f.callbacks[0].resolve('newer-exchange');
+      await vi.waitFor(() => expect(second.snapshot().phase).toBe('connected'));
+      response.resolve(older);
+      await expect(refresh).resolves.toEqual(newer);
+      expect(f.secrets.get('grant-1')).toEqual(newer);
+      expect((await f.store.read()).connections['grant-1']).toMatchObject({
+        accountId: '1',
+        revision: 3,
+      });
+      expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+    } finally {
+      response.resolve(older);
+      await refresh.catch(() => undefined);
+      second.stop();
+    }
   });
 
   it('a cancelled late exchange cannot replace the selected account and is revoked', async () => {

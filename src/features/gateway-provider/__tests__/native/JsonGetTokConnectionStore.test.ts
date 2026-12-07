@@ -15,6 +15,102 @@ afterEach(async () => {
 });
 
 describe('GetTok receipt durability before remote mutations', () => {
+  it('prunes only terminal receipts when a confirmed withdrawal reaches the hard size cap', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    await f.store.mutate((state) => {
+      state.connections['grant-2'] = { accountId: '2', revision: 1 };
+      for (let index = 0; index < 3350; index++) {
+        const id = `binding-${index}`;
+        const retained = index === 3349;
+        state.recipients[id] = {
+          bindingId: id,
+          operationId: `operation-${index}`,
+          expectedRevision: 0,
+          accountId: retained ? '2' : '1',
+          grantId: retained ? 'grant-2' : 'grant-1',
+          request: {
+            teamName: 'alpha',
+            memberName: `lead-${index}`,
+            modelId: 'test-model',
+            groupId: '1',
+            subscriptionId: '10',
+            runtimeId: 'opencode',
+          },
+          phase: retained ? 'pending' : 'bound',
+          ...(retained ? {} : { revision: 1, keyId: '100' }),
+        };
+      }
+    }, { terminal: true }); // Valid legacy near-cap fixture; ordinary admission is capped lower.
+    await f.controller.disconnect();
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBeUndefined();
+    expect(local.connections['grant-1']).toMatchObject({
+      revoked: true,
+      revocationPending: false,
+    });
+    // Retiring grant-1 cannot delete an unresolved receipt from another grant.
+    expect(Object.keys(local.recipients)).toEqual(['binding-3349']);
+    expect(local.recipients['binding-3349']).toMatchObject({
+      grantId: 'grant-2',
+      phase: 'pending',
+    });
+    expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
+    expect(f.secrets.size).toBe(0);
+  });
+
+  it('reserves enough room to disconnect after many retained participant receipts', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    const makeReceipt = (index: number) => ({
+      bindingId: `binding-${index}`,
+      operationId: `operation-${index}`,
+      expectedRevision: 0,
+      accountId: '1',
+      grantId: 'grant-1',
+      request: {
+        teamName: 'alpha',
+        memberName: `lead-${index}`,
+        modelId: 'test-model',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode' as const,
+      },
+      phase: 'bound' as const,
+      revision: 1,
+      keyId: '100',
+    });
+    await f.store.mutate((state) => {
+      for (let index = 0; index < 3140; index++)
+        state.recipients[`binding-${index}`] = makeReceipt(index);
+    });
+    const filename = join(f.directory, 'connection.json');
+    const bytes = Buffer.byteLength(await fs.readFile(filename));
+    expect(bytes).toBeGreaterThan(970_000);
+    expect(bytes).toBeLessThan(1024 * 1024 - 64 * 1024);
+    await expect(
+      f.store.mutate((state) => {
+        for (let index = 3140; index < 3170; index++)
+          state.recipients[`binding-${index}`] = makeReceipt(index);
+      })
+    ).rejects.toThrow('GetTok state exceeds its limit.');
+    // Closing one grant can lengthen all of its terminal receipt states.
+    // That bounded, already-authorized withdrawal must still reach the server.
+    await f.controller.disconnect();
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBeUndefined();
+    expect(local.connections['grant-1']).toMatchObject({
+      revoked: true,
+      revocationPending: false,
+    });
+    expect(local.recipients['binding-3139'].phase).toBe('revoked');
+    expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
+    expect(f.secrets.size).toBe(0);
+    expect(Buffer.byteLength(await fs.readFile(filename))).toBeLessThanOrEqual(1024 * 1024);
+  });
+
   it('leaves authorization recoverable when cancellation cannot confirm a failed exchange receipt', async () => {
     const f = await fixture();
     fixtures.push(f);

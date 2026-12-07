@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { withFileLock } from '@main/services/team/fileLock';
 import { vi } from 'vitest';
 
 import { GetTokConnectionController } from '../../main/application/GetTokConnectionController';
@@ -140,12 +141,19 @@ export async function fixture() {
     };
   });
   const publish = vi.fn();
+  const withCredentialLock = <T>(work: () => Promise<T>) =>
+    withFileLock(join(directory, 'credential-exchange'), work, {
+      acquireTimeoutMs: 120_000,
+      retryIntervalMs: 25,
+      preventLiveOwnerTakeover: true,
+    });
   const createController = () =>
     new GetTokConnectionController({
       resource: 'https://gettok.example',
       client: client as unknown as ReturnType<typeof createNativeClient>,
       store,
       credentials,
+      withCredentialLock,
       callback,
       publish,
       openExternal: vi.fn(async () => undefined),
