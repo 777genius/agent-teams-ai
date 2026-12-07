@@ -6,7 +6,11 @@ import { expect, it, vi } from 'vitest';
 
 import { HOST_PROOF_MAX_RENEWALS, useHostProofRenewal } from './useHostProofRenewal';
 
-const Probe = (props: { expiresAt: number; resetKey: string; onCount(count: number): void }): null => {
+const Probe = (props: {
+  expiresAt: number;
+  resetKey: string;
+  onCount(count: number): void;
+}): null => {
   props.onCount(
     useHostProofRenewal({ active: true, expiresAt: props.expiresAt, resetKey: props.resetKey })
   );

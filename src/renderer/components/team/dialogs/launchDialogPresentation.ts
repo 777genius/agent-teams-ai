@@ -163,9 +163,7 @@ export function buildLaunchDialogOptionalSummary({
     (member) => !member.removedAt && member.isolation === 'worktree'
   ).length;
   if (worktreeMemberCount > 0) {
-    summary.push(
-      `${worktreeMemberCount} teammate worktree${worktreeMemberCount === 1 ? '' : 's'}`
-    );
+    summary.push(`${worktreeMemberCount} teammate worktree${worktreeMemberCount === 1 ? '' : 's'}`);
   }
   summary.push(`Provider: ${getProviderLabel(selectedProviderId)}`);
   if (selectedModel) summary.push(`Model: ${selectedModel}`);

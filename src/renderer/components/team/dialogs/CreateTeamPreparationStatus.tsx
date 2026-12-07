@@ -70,9 +70,7 @@ export const CreateTeamPreparationStatus = ({
         <div className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
           <span className="inline-block size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
           <div>
-            <span>
-              {effectivePrepare.message ?? t('create.prepare.preparingEnvironment')}
-            </span>
+            <span>{effectivePrepare.message ?? t('create.prepare.preparingEnvironment')}</span>
             <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)] opacity-70">
               {t('launch.prepare.preflight', {
                 action: t('launch.prepare.action.launch'),
@@ -83,9 +81,7 @@ export const CreateTeamPreparationStatus = ({
         <ProvisioningProviderStatusList
           checks={prepareChecks}
           className="mt-2"
-          onOpenProviderSettings={(providerId) =>
-            setProviderSettingsProviderId(providerId)
-          }
+          onOpenProviderSettings={(providerId) => setProviderSettingsProviderId(providerId)}
         />
       </>
     ) : null}
@@ -104,8 +100,7 @@ export const CreateTeamPreparationStatus = ({
         <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
           <CheckCircle2 className="size-3.5 shrink-0" />
           <span>
-            {prepareChecks.some((check) => check.status === 'notes') ||
-            prepareWarnings.length > 0
+            {prepareChecks.some((check) => check.status === 'notes') || prepareWarnings.length > 0
               ? t('create.prepare.selectedProvidersReadyWithNotes')
               : t('create.prepare.selectedProvidersReady')}
           </span>
@@ -118,17 +113,12 @@ export const CreateTeamPreparationStatus = ({
         <ProvisioningProviderStatusList
           checks={prepareChecks}
           className="mt-1"
-          onOpenProviderSettings={(providerId) =>
-            setProviderSettingsProviderId(providerId)
-          }
+          onOpenProviderSettings={(providerId) => setProviderSettingsProviderId(providerId)}
         />
         {prepareWarnings.length > 0 && prepareChecks.length === 0 ? (
           <div className="mt-0.5 space-y-0.5 pl-5">
             {prepareWarnings.map((warning, index) => (
-              <p
-                key={`${index}:${warning}`}
-                className="text-[11px] text-sky-700 dark:text-sky-300"
-              >
+              <p key={`${index}:${warning}`} className="text-[11px] text-sky-700 dark:text-sky-300">
                 {warning}
               </p>
             ))}
@@ -173,9 +163,7 @@ export const CreateTeamPreparationStatus = ({
             checks={prepareChecks}
             className="mt-2"
             suppressDetailsMatching={prepareMessage}
-            onOpenProviderSettings={(providerId) =>
-              setProviderSettingsProviderId(providerId)
-            }
+            onOpenProviderSettings={(providerId) => setProviderSettingsProviderId(providerId)}
           />
         ) : null}
         {prepareWarnings.length > 0 && prepareChecks.length === 0 ? (
