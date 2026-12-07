@@ -347,8 +347,8 @@ describe('retained creation ownership across in-tab navigation', () => {
     const retry = deferred<void>();
     unbind.mockImplementationOnce(() => retry.promise);
     list.mockResolvedValue([existing]);
-    let refreshing!: Promise<void>;
-    await act(() => {
+    let refreshing!: ReturnType<typeof latest.refresh>;
+    act(() => {
       refreshing = latest.refresh();
     });
     expect(latest.pending).toBe(true);

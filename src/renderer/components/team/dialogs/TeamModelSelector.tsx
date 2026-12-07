@@ -935,13 +935,15 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
     target: getTokRecipient,
     initiallyInspectGetTok,
     selectionDisabledReason,
+    selectedModel: value,
     onSelectionChange: onRuntimeSelectionChange,
     isRuntimeSelectable: () => multimodelEnabled && isProviderSelectable('opencode'),
+    isProviderSelectable: (destination) => isProviderSelectable(destination),
   });
   const preserveSelectedModel =
     preserveOrdinaryModel || getTok.managed || getTok.active || !getTok.bindingsReady;
   const onValueChange = (nextModel: string): void => {
-    void getTok.navigate('ordinary', () => onOrdinaryValueChange(nextModel));
+    void getTok.navigate('ordinary', () => onOrdinaryValueChange(nextModel), true, selectedProviderId);
   };
   const creationPageActive = useContext(CreateTeamPageActivityContext);
   const multimodelEnabled = useStore((s) => s.appConfig?.general?.multimodelEnabled ?? true);
@@ -2901,7 +2903,14 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
         <Tabs
           orientation="vertical"
           value={getTok.active ? 'gettok' : activeProviderTabId}
-          onValueChange={(nextValue) =>
+          onValueChange={(nextValue) => {
+            const destinationProviderId =
+              nextValue === OPENCODE_LOCAL_MODELS_TAB_ID ||
+              openCodeProviderTabs.some((tab) => tab.id === nextValue)
+                ? 'opencode'
+                : isTeamProviderId(nextValue)
+                  ? nextValue
+                  : undefined;
             void getTok.navigate(
               nextValue,
               () => {
@@ -2973,9 +2982,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       (tab) => tab.id === nextValue && isOpenCodeSourceTabLoadable(tab)
                     )
                   ? isProviderSelectable('opencode')
-                  : isTeamProviderId(nextValue) && isProviderSelectable(nextValue)
-            )
-          }
+                  : isTeamProviderId(nextValue) && isProviderSelectable(nextValue),
+              destinationProviderId
+            );
+          }}
         >
           <div className="grid min-h-[320px] grid-cols-[minmax(188px,204px)_minmax(0,1fr)] overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
             <TabsList
@@ -3254,10 +3264,15 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                           return;
                         }
                         if (!isProviderSelectable('opencode')) return;
-                        void getTok.navigate('opencode', () => {
-                          setInspectedProviderId(null);
-                          onProviderChange('opencode');
-                        });
+                        void getTok.navigate(
+                          'opencode',
+                          () => {
+                            setInspectedProviderId(null);
+                            onProviderChange('opencode');
+                          },
+                          true,
+                          'opencode'
+                        );
                       }}
                     />
                   ) : null}

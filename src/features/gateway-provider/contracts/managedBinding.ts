@@ -8,7 +8,7 @@ export function readGetTokManagedBinding(value: unknown): GetTokManagedBinding |
   const v = value as Record<string, unknown>;
   if (v.kind !== 'gettok' || v.runtimeId !== 'opencode')
     throw new Error('Unsupported GetTok ownership receipt.');
-  if (!Number.isSafeInteger(v.revision) || (v.revision as number) < 1)
+  if (typeof v.revision !== 'number' || !Number.isSafeInteger(v.revision) || v.revision < 1)
     throw new Error('Invalid GetTok revision.');
   for (const key of ['accountId', 'grantId', 'bindingId', 'keyId', 'modelId'])
     if (typeof v[key] !== 'string' || !v[key] || (v[key] as string).length > 512)
@@ -19,7 +19,7 @@ export function readGetTokManagedBinding(value: unknown): GetTokManagedBinding |
     grantId: v.grantId as string,
     bindingId: v.bindingId as string,
     keyId: v.keyId as string,
-    revision: v.revision as number,
+    revision: v.revision,
     runtimeId: 'opencode',
     modelId: v.modelId as string,
   };

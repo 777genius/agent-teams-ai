@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { createLogger } from '@shared/utils/logger';
 
@@ -27,7 +27,7 @@ export interface GatewayMemberBindingsState {
   boundMemberNames: ReadonlySet<string>;
   pending: boolean;
   error: string | null;
-  refresh(binding?: GatewayMemberBindingDto): Promise<void>;
+  refresh(binding?: GatewayMemberBindingDto): Promise<readonly GatewayMemberBindingDto[] | void>;
   onBindingPendingChange?: (pending: boolean) => void;
   runBinding?(operation: () => Promise<GatewayMemberBindingDto>): Promise<GatewayMemberBindingDto>;
   discardBinding?(binding: GatewayMemberBindingDto): Promise<void>;
@@ -70,7 +70,10 @@ export function useGatewayMemberBindings(
   }
   const session = draftSession.current;
   const [cleanupState, setCleanupState] = useState(session.getCleanupState);
-  useEffect(() => session.observeCleanup(setCleanupState), [session]);
+  useEffect(
+    () => session.observeCleanup(() => setCleanupState(session.getCleanupState(name))),
+    [session, name]
+  );
   const run = useCallback(
     async <T>(operation: () => T | Promise<T>, confirmedNames?: readonly string[]): Promise<T> => {
       onBindingPendingChange(true);
@@ -112,6 +115,17 @@ export function useGatewayMemberBindings(
     };
   }, [session, retainedOwnerKey]);
   const sequence = useRef(0);
+  // A retained picker callback belongs to one committed lookup context, not a
+  // later team (including a rename away and back) or an unmounted dialog.
+  const lookupContext = useMemo(() => ({ name, session, draftMode }), [name, session, draftMode]);
+  const activeLookup = useRef<typeof lookupContext | null>(null);
+  useLayoutEffect(() => {
+    activeLookup.current = lookupContext;
+    return () => {
+      activeLookup.current = null;
+      sequence.current += 1;
+    };
+  }, [lookupContext]);
   const [state, setState] = useState<{
     teamName: string;
     names: ReadonlySet<string>;
@@ -120,13 +134,17 @@ export function useGatewayMemberBindings(
     cleanupRevision: number;
   } | null>(null);
   const refresh = useCallback(async () => {
+    if (activeLookup.current !== lookupContext) return;
     const request = ++sequence.current;
-    if (!name) return;
+    if (!name) return [];
+    const isCurrent = () =>
+      activeLookup.current === lookupContext && sequence.current === request;
     try {
-      if (draftMode) await session.retryCleanup();
-      const cleanupRevision = session.getCleanupState().revision;
+      if (draftMode) await session.retryCleanup(name);
+      if (!isCurrent()) return;
+      const cleanupRevision = session.getCleanupState(name).revision;
       const bindings = await listGatewayBindings(name);
-      if (sequence.current === request) {
+      if (isCurrent() && session.getCleanupState(name).revision === cleanupRevision) {
         if (draftMode) session.observe(name, bindings);
         setState({
           teamName: name,
@@ -135,20 +153,21 @@ export function useGatewayMemberBindings(
           error: null,
           cleanupRevision,
         });
+        return bindings;
       }
     } catch (error) {
-      if (sequence.current === request) {
+      if (isCurrent()) {
         setState({
           teamName: name,
           names: NO_MEMBERS,
           bindings: [],
           error: error instanceof Error ? error.message : String(error),
-          cleanupRevision: session.getCleanupState().revision,
+          cleanupRevision: session.getCleanupState(name).revision,
         });
       }
       throw error;
     }
-  }, [name, session, draftMode]);
+  }, [name, session, draftMode, lookupContext]);
   useEffect(() => {
     if (!name) setState(null);
     void refresh().catch(() => undefined);

@@ -116,7 +116,7 @@ describe('Budget outside empty analytics results', () => {
       expect(container.textContent).toContain('tokenUsage.panels.budgetAlerts');
       expect(container.textContent).toContain('0.0%');
       expect(container.textContent).toContain('tokenUsage.budgets.editor.title');
-      expect(container.querySelectorAll('[role="tab"]')).toHaveLength(4);
+      expect(container.querySelectorAll('.usage-tabs [role="tab"]')).toHaveLength(4);
     } finally {
       await act(async () => root.unmount());
       container.remove();

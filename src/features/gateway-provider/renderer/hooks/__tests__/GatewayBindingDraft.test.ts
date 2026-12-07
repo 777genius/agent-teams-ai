@@ -92,6 +92,141 @@ describe('gateway binding draft ownership', () => {
     }
   );
 
+  it('keeps a Main-confirmed saved managed replacement across editor close', async () => {
+    const previous = { ...binding(), managedModelRoute: 'gateway-old/first' };
+    const { draft, unbind } = setup(['new'], [previous]);
+    const committed = {
+      ...binding(),
+      gatewayUsageRef: 'gateway-new-source',
+      boundAt: '2026-12-06T00:00:01Z',
+      managedModelRoute: 'gateway-new/second',
+      managedSaved: true as const,
+      managed: {
+        kind: 'gettok' as const,
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'new-binding',
+        keyId: '100',
+        revision: 1,
+        runtimeId: 'opencode' as const,
+        modelId: 'second',
+      },
+    };
+    await draft.runBinding(async () => committed);
+    // A later save must not restore the former receipt from an out-of-date
+    // binding list after Main has already committed the managed replacement.
+    draft.markSaved('team', ['new']);
+    draft.discard();
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('uses the Main-confirmed replacement receipt after a stale binding-list observation', async () => {
+    const old = binding();
+    const { draft, unbind } = setup(['new'], [old]);
+    const committed = {
+      ...old,
+      gatewayUsageRef: 'main-confirmed-replacement',
+      boundAt: '2026-12-06T00:00:01.000Z',
+      managedModelRoute: 'gateway-new/second',
+      managedSaved: true as const,
+      managed: {
+        kind: 'gettok' as const,
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'new-binding',
+        keyId: '100',
+        revision: 1,
+        runtimeId: 'opencode' as const,
+        modelId: 'second',
+      },
+    };
+    await draft.runBinding(async () => committed);
+    draft.observe('team', [old]);
+    draft.update({ teamName: 'team', memberNames: [], mode: 'roster' });
+    await draft.run(async () => undefined);
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: 'team',
+      memberName: 'new',
+      expectedBinding: {
+        gatewayUsageRef: committed.gatewayUsageRef,
+        boundAt: committed.boundAt,
+      },
+    });
+  });
+
+  it('accepts a genuinely newer external source before retiring a removed participant', async () => {
+    const old = binding();
+    const { draft, unbind } = setup(['new'], [old]);
+    const saved = {
+      ...old,
+      gatewayUsageRef: 'first-saved-source',
+      boundAt: '2026-12-06T00:00:01.000Z',
+      managedSaved: true as const,
+      managed: {
+        kind: 'gettok' as const,
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'first-binding',
+        keyId: '100',
+        revision: 1,
+        runtimeId: 'opencode' as const,
+        modelId: 'first',
+      },
+    };
+    await draft.runBinding(async () => saved);
+    const external = {
+      ...saved,
+      gatewayUsageRef: 'newer-external-source',
+      boundAt: '2026-12-06T00:00:02.000Z',
+      managed: { ...saved.managed, bindingId: 'external-binding', modelId: 'second' },
+    };
+    draft.observe('team', [external]);
+    draft.update({ teamName: 'team', memberNames: [], mode: 'roster' });
+    await draft.run(async () => undefined);
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: 'team',
+      memberName: 'new',
+      expectedBinding: {
+        gatewayUsageRef: external.gatewayUsageRef,
+        boundAt: external.boundAt,
+      },
+    });
+  });
+
+  it('still retires an unsaved managed replacement without Main saved proof', async () => {
+    const old = binding();
+    const { draft, unbind } = setup(['new'], [old]);
+    const provisional = {
+      ...old,
+      gatewayUsageRef: 'new-unsaved-source',
+      boundAt: '2026-12-06T00:00:01Z',
+      managedModelRoute: 'gateway-new/second',
+      managed: {
+        kind: 'gettok' as const,
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'provisional-binding',
+        keyId: '101',
+        revision: 1,
+        runtimeId: 'opencode' as const,
+        modelId: 'second',
+      },
+    };
+    await draft.runBinding(async () => provisional);
+    draft.discard();
+    await vi.waitFor(() =>
+      expect(unbind).toHaveBeenCalledExactlyOnceWith({
+        teamName: 'team',
+        memberName: 'new',
+        expectedBinding: {
+          gatewayUsageRef: provisional.gatewayUsageRef,
+          boundAt: provisional.boundAt,
+        },
+      })
+    );
+  });
+
   it('keeps the saved source when repeated selection renews only its receipt timestamp', async () => {
     const original = binding();
     const { draft, unbind } = setup(['new'], [original]);
@@ -102,6 +237,78 @@ describe('gateway binding draft ownership', () => {
     await draft.discardBinding(repeated);
     expect(unbind).not.toHaveBeenCalled();
   });
+
+  it('preserves a newer same-source saved receipt after a stale detach acknowledgement', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const renewed = {
+      ...original,
+      boundAt: '2026-10-21T00:00:00.000Z',
+    };
+    await draft.runBinding(async () => renewed);
+    draft.markDetached(original);
+    await draft.runBinding(async () => renewed);
+    await draft.discardBinding(renewed);
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('owns a new same-source receipt after the exact saved renewal is detached', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const renewed = {
+      ...original,
+      boundAt: '2026-10-21T00:00:00.000Z',
+    };
+    await draft.runBinding(async () => renewed);
+    draft.markDetached(renewed);
+    const replacement = {
+      ...renewed,
+      boundAt: '2026-10-22T00:00:00.000Z',
+    };
+    await draft.runBinding(async () => replacement);
+    await draft.discardBinding(replacement);
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: 'team',
+      memberName: 'new',
+      expectedBinding: {
+        gatewayUsageRef: replacement.gatewayUsageRef,
+        boundAt: replacement.boundAt,
+      },
+    });
+  });
+
+  it.each(['save', 'observed-renewal', 'stale-observation'] as const)(
+    'preserves the exact renewed receipt through %s before detaching it',
+    async (mode) => {
+      const original = binding();
+      const { draft, unbind } = setup(['new'], [original]);
+      const renewed = {
+        ...original,
+        boundAt: '2026-10-21T00:00:00.000Z',
+      };
+      if (mode === 'observed-renewal') draft.observe('team', [renewed]);
+      else {
+        await draft.runBinding(async () => renewed);
+        if (mode === 'stale-observation') draft.observe('team', [original]);
+        draft.markSaved('team', ['new']);
+      }
+      draft.markDetached(renewed);
+      const replacement = {
+        ...renewed,
+        boundAt: '2026-10-22T00:00:00.000Z',
+      };
+      await draft.runBinding(async () => replacement);
+      await draft.discardBinding(replacement);
+      expect(unbind).toHaveBeenCalledExactlyOnceWith({
+        teamName: 'team',
+        memberName: 'new',
+        expectedBinding: {
+          gatewayUsageRef: replacement.gatewayUsageRef,
+          boundAt: replacement.boundAt,
+        },
+      });
+    }
+  );
 
   it('owns a changed source after the participant was saved during this editing session', async () => {
     const { draft, unbind } = setup();
@@ -220,6 +427,59 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ memberName: 'removed' })
     );
+  });
+
+  it('waits for an in-flight save before deciding whether to unbind its receipt', async () => {
+    const { draft, unbind } = setup();
+    const receipt = await draft.runBinding(async () => binding());
+    const gate = deferred<void>();
+    const saving = draft.run(async () => {
+      await gate.promise;
+    });
+    const cleanup = draft.discardBinding(receipt);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    gate.resolve();
+    await saving;
+    await cleanup;
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('cleans an unsaved receipt when the overlapping save fails', async () => {
+    const { draft, unbind } = setup();
+    const receipt = await draft.runBinding(async () => binding());
+    const gate = deferred<void>();
+    const saving = draft.run(async () => {
+      await gate.promise;
+      throw new Error('synthetic failed save');
+    });
+    const rejected = expect(saving).rejects.toThrow('synthetic failed save');
+    const cleanup = draft.discardBinding(receipt);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    gate.resolve();
+    await rejected;
+    await cleanup;
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: receipt.teamName,
+      memberName: receipt.memberName,
+      expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+    });
+  });
+
+  it('keeps failed cleanup for team A without blocking team B', async () => {
+    const { draft, unbind } = setup();
+    await draft.runBinding(async () => binding('new', 'team'));
+    unbind.mockRejectedValueOnce(new Error('team A cleanup unavailable'));
+    draft.update({ teamName: 'another', memberNames: ['new'], mode: 'roster' });
+    await vi.waitFor(() => expect(draft.getCleanupState('team').error).toBe('team A cleanup unavailable'));
+    expect(draft.getCleanupState('another').error).toBeNull();
+    expect(draft.getCleanupState('another').pending).toBe(false);
+    await draft.retryCleanup('another');
+    expect(unbind).toHaveBeenCalledTimes(1);
+    await draft.retryCleanup('team');
+    expect(unbind).toHaveBeenCalledTimes(2);
+    expect(draft.getCleanupState('team').error).toBeNull();
   });
 
   it('reports failed cleanup without hiding a save error and retries only its own receipt', async () => {

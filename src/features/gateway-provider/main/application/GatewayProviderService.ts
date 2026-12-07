@@ -403,6 +403,9 @@ export class GatewayProviderService {
         credentialStatus: 'ready' as GatewayCredentialStatus,
         managed: source.managed,
         managedModelRoute: getManagedModelRoute(source),
+        ...(source.managed && !binding.draftOwner && !source.draftOnly
+          ? { managedSaved: true as const }
+          : {}),
       };
     });
     return result;
