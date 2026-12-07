@@ -11,7 +11,7 @@ diff --git a/lib/install.js b/lib/install.js
  const crypto = require('crypto')
  const log = require('./log')
  const semver = require('semver')
-@@ -223,21 +224,42 @@
+@@ -223,21 +224,44 @@
                throw new Error(`${res.status} response downloading ${release.tarballUrl}`)
              }
  
@@ -56,6 +56,8 @@ diff --git a/lib/install.js b/lib/install.js
 +              async input => {
 +                await tar.extract({
 +                  input: input.iterator({ destroyOnReturn: false }),
++                  // The input is already decoded. Reject a nested compression layer.
++                  maxDecompressionRatio: 0,
 +                  strip: 1,
 +                  cwd: tarExtractDir,
 +                  filter: isValid,

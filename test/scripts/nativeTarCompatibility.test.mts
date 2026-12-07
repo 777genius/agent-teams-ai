@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
@@ -201,17 +202,16 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
     await tar.create({ cwd: directory, file: archive, gzip: true }, [`node-v${version}`]);
     const bytes = await readFile(archive);
     assert(bytes.length > 1024, 'compressed body must exceed tar format sniffing');
-    const checksum = createHash('sha256').update(bytes).digest('hex');
     const corruptTrailerBytes = Buffer.from(bytes);
     corruptTrailerBytes[corruptTrailerBytes.length - 1] ^= 0xff;
-    const corruptTrailerChecksum = createHash('sha256').update(corruptTrailerBytes).digest('hex');
-    let corruptGzipTrailer = false;
+    const nestedGzipBytes = gzipSync(bytes);
+    let servedBytes = bytes;
     let corruptChecksum = false;
     let interruptDownload = false;
     let archiveRequests = 0;
     const server = createServer((request, response) => {
       if (request.url?.endsWith('SHASUMS256.txt')) {
-        const servedChecksum = corruptGzipTrailer ? corruptTrailerChecksum : checksum;
+        const servedChecksum = createHash('sha256').update(servedBytes).digest('hex');
         response.end(
           `${corruptChecksum ? '0'.repeat(64) : servedChecksum}  node-v${version}-headers.tar.gz\n`
         );
@@ -219,11 +219,10 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
         archiveRequests++;
         if (interruptDownload) response.destroy();
         else {
-          const archiveBytes = corruptGzipTrailer ? corruptTrailerBytes : bytes;
-          const trailerOffset = Math.max(0, archiveBytes.length - 8);
-          response.write(archiveBytes.subarray(0, trailerOffset));
-          // Deliver the gzip trailer after the tar end marker to prove the consumer drains to EOF.
-          setTimeout(() => response.end(archiveBytes.subarray(trailerOffset)), 100);
+          const trailerOffset = Math.max(0, servedBytes.length - 8);
+          response.write(servedBytes.subarray(0, trailerOffset));
+          // Deliver the gzip trailer after the archive body to prove the consumer drains to EOF.
+          setTimeout(() => response.end(servedBytes.subarray(trailerOffset)), 100);
         }
       } else {
         response.writeHead(404).end();
@@ -249,7 +248,7 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
         readFile(join(directory, 'valid', version, 'include/node/ignored.txt')),
         { code: 'ENOENT' }
       );
-      corruptGzipTrailer = true;
+      servedBytes = corruptTrailerBytes;
       await assert.rejects(
         execute(
           process.execPath,
@@ -262,7 +261,21 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
         readFile(join(directory, 'invalid-gzip-trailer', version, 'include/node/fixture.h')),
         { code: 'ENOENT' }
       );
-      corruptGzipTrailer = false;
+      // An outer gzip must contain plain tar, not another compressed stream.
+      servedBytes = nestedGzipBytes;
+      await assert.rejects(
+        execute(
+          process.execPath,
+          [...args.slice(0, -1), `--devdir=${join(directory, 'nested-gzip')}`],
+          { timeout: 30_000 }
+        ),
+        /max decompression ratio exceeded/i
+      );
+      await assert.rejects(
+        readFile(join(directory, 'nested-gzip', version, 'include/node/fixture.h')),
+        { code: 'ENOENT' }
+      );
+      servedBytes = bytes;
       corruptChecksum = true;
       await assert.rejects(
         execute(
@@ -298,7 +311,7 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
         readFile(join(directory, 'interrupted', version, 'include/node/fixture.h')),
         { code: 'ENOENT' }
       );
-      assert.equal(archiveRequests, 4, 'all fresh dev directories must download headers');
+      assert.equal(archiveRequests, 5, 'all fresh dev directories must download headers');
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve()))
