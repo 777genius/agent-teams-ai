@@ -3637,7 +3637,7 @@ packages:
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
 
   '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz':
-    resolution: {integrity: sha512-vqZGCTpBayrcNwp/8ynlBhT35e308v3OjSe+aBPrIeTVcQLcyFs08iLDphy3TESHK5MDQH3nUdQIaAckGmd4MQ==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz}
+    resolution: {integrity: sha512-sl1B0io+4xTkaL6U3FyHLEGXP231xGczB3AGfeCVqbyCZWoh1u2TYr4juAv8iIpMb8mU94fw0ikr0rBvAhonEw==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz}
     version: 0.2.0
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
 
