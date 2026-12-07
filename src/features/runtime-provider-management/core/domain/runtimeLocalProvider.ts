@@ -128,6 +128,17 @@ export function normalizeRuntimeLocalProviderTarget(input: {
     preset.id !== 'custom' && !isRuntimeLocalProviderLoopbackUrl(preset.defaultBaseUrl)
       ? preset.defaultBaseUrl
       : null;
+  // Keep the HTTPS diagnostic for the built-in remote host before checking its
+  // exact HTTPS origin and canonical API path. Other origins still fail closed.
+  if (
+    allowedRemotePresetBaseUrl &&
+    url.hostname === new URL(allowedRemotePresetBaseUrl).hostname &&
+    url.protocol !== 'https:'
+  ) {
+    throw new RuntimeLocalProviderValidationError(
+      'Remote provider URLs must use HTTPS to protect model requests and API keys.'
+    );
+  }
   if (
     preset.id !== 'custom' &&
     (allowedRemotePresetBaseUrl
