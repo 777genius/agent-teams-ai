@@ -79,44 +79,83 @@ interface Event {
  * Only known error fields are inspected; unrecognized labels remain null and
  * raw messages never enter the returned projection.
  */
+function asErrorRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function parseErrorRecord(value: string | undefined): Record<string, unknown> | null {
+  if (!value) return null;
+  try {
+    return asErrorRecord(JSON.parse(value) as unknown);
+  } catch {
+    return null;
+  }
+}
+
 function nativeFailureFields(data: Fields) {
-  // Native onError wrappers and process errors use different fixed fields. Their
-  // combined text feeds finite classifiers; structured measurements use the original error field.
-  const value = data.level === 'ERROR' ? data.error : undefined;
-  const source = data.level === 'ERROR' ? [value, data['error.error'], data.stack].join('\n') : '';
-  const status = /(?:statusCode|status|HTTP)[ "':=]+([1-5]\d{2})(?=\D|$)/.exec(source);
-  const words = new Set(source.split(/\W+/));
+  const root = data.level === 'ERROR' ? parseErrorRecord(data.error) : null;
+  const flattened = data.level === 'ERROR' ? parseErrorRecord(data['error.error']) : null;
+  const candidates = [
+    asErrorRecord(root?.error),
+    root,
+    asErrorRecord(flattened?.error),
+    flattened,
+  ];
+  const structured = candidates.find(
+    (candidate) =>
+      candidate !== null &&
+      ['name', 'statusCode', 'status', 'requestBodyValues', 'responseBody'].some((key) =>
+        Object.hasOwn(candidate, key)
+      )
+  ) ?? null;
+  const responseBody = structured?.responseBody;
+  const response =
+    typeof responseBody === 'string'
+      ? parseErrorRecord(responseBody)
+      : asErrorRecord(responseBody);
+  const responseError = asErrorRecord(response?.error);
+  const name = structured?.name;
+  const status = structured?.statusCode ?? structured?.status;
+  const code = responseError?.code;
+  const request = asErrorRecord(structured?.requestBodyValues);
+  const httpStatus =
+    typeof status === 'number' &&
+    Number.isSafeInteger(status) &&
+    status >= 100 &&
+    status <= 599
+      ? status
+      : null;
+  const errorClass =
+    typeof name === 'string' && (errorClasses as readonly string[]).includes(name)
+      ? (name as (typeof errorClasses)[number])
+      : null;
+  const admissionCode =
+    typeof code === 'string' && (admissionCodes as readonly string[]).includes(code)
+      ? (code as (typeof admissionCodes)[number])
+      : null;
   let requestValuesBytes: number | null = null;
   let maxCompletionTokens: number | null = null;
   let maxTokens: number | null = null;
   let toolCount: number | null = null;
-  try {
-    const parsed = JSON.parse(value ?? '') as {
-      error?: { requestBodyValues?: Record<string, unknown> };
-      requestBodyValues?: Record<string, unknown>;
-    } | null;
-    const error = parsed?.error ?? parsed;
-    const request = error?.requestBodyValues;
-    if (request && typeof request === 'object' && !Array.isArray(request)) {
-      requestValuesBytes = Buffer.byteLength(JSON.stringify(request), 'utf8');
-      maxCompletionTokens =
-        typeof request.max_completion_tokens === 'number' &&
-        Number.isSafeInteger(request.max_completion_tokens)
-          ? request.max_completion_tokens
-          : null;
-      maxTokens =
-        typeof request.max_tokens === 'number' && Number.isSafeInteger(request.max_tokens)
-          ? request.max_tokens
-          : null;
-      toolCount = Array.isArray(request.tools) ? request.tools.length : null;
-    }
-  } catch {
-    // Native logfmt may render an unstructured error; retain its finite labels without inventing missing request measurements.
+  if (request) {
+    requestValuesBytes = Buffer.byteLength(JSON.stringify(request), 'utf8');
+    maxCompletionTokens =
+      typeof request.max_completion_tokens === 'number' &&
+      Number.isSafeInteger(request.max_completion_tokens)
+        ? request.max_completion_tokens
+        : null;
+    maxTokens =
+      typeof request.max_tokens === 'number' && Number.isSafeInteger(request.max_tokens)
+        ? request.max_tokens
+        : null;
+    toolCount = Array.isArray(request.tools) ? request.tools.length : null;
   }
   return {
-    errorClass: errorClasses.find((name) => words.has(name)) ?? null,
-    httpStatus: status ? Number(status[1]) : null,
-    admissionCode: admissionCodes.find((code) => words.has(code)) ?? null,
+    errorClass,
+    httpStatus,
+    admissionCode,
     requestValuesBytes,
     maxCompletionTokens,
     maxTokens,

@@ -127,13 +127,16 @@ async function run(): Promise<void> {
       outputControl: 'max_completion_tokens',
     });
     assert(nativeRequests.every((call) => call.authFingerprint !== ordinaryFingerprint));
+    stage = 'ordinary-member-send';
     await sendTurn(
       desktop,
       executionTeam,
       ordinaryMember,
       'Output only this exact token: STRICT_LAUNCH_NATIVE_ORDINARY'
     );
+    stage = 'ordinary-member-output';
     await expectOutput(desktop, executionTeam, ordinaryMember, 'STRICT_LAUNCH_NATIVE_ORDINARY');
+    stage = 'ordinary-member-request-profile';
     const ordinaryRequests = upstream.calls.filter(
       (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_ORDINARY'
     );
@@ -156,6 +159,7 @@ async function run(): Promise<void> {
       'NATIVE_GETTOK_COST_3. Output only this exact token: STRICT_LAUNCH_NATIVE_COST_THREE'
     );
     await expectOutput(desktop, executionTeam, managedMember, 'STRICT_LAUNCH_NATIVE_COST_THREE');
+    stage = 'native-usage-three';
     const first = await expectBucket(
       desktop,
       team,
@@ -176,6 +180,7 @@ async function run(): Promise<void> {
       'NATIVE_GETTOK_COST_2. Output only this exact token: STRICT_LAUNCH_NATIVE_COST_TWO'
     );
     await expectOutput(desktop, executionTeam, managedMember, 'STRICT_LAUNCH_NATIVE_COST_TWO');
+    stage = 'native-usage-five';
     const second = await expectBucket(
       desktop,
       team,
@@ -189,6 +194,7 @@ async function run(): Promise<void> {
     await desktop.evidence('native-authoritative-three-to-five.json', { first, second });
     completed.push('actual-lead-and-teammate-dispatch-and-cumulative-three-to-five');
 
+    stage = 'native-tool-roundtrip';
     const toolEventStart = upstream.events.length;
     await sendTurn(
       desktop,
@@ -205,10 +211,14 @@ async function run(): Promise<void> {
     });
     await expectOutput(desktop, executionTeam, managedMember, 'NATIVE_TOOL_RESULT_OK');
     completed.push('actual-read-tool-and-response-fidelity');
+    stage = 'usage-source-partitions';
     await assertSourcePartitions(desktop, team, executionTeam, second, ordinaryMember);
+    stage = 'stop-team-before-detach';
     await invoke(desktop.page, 'teams', 'stop', team);
     teamNeedsCleanup = false;
+    stage = 'detach-paid-member';
     await detachPaidMemberThroughUi(desktop, fixture, team);
+    stage = 'retained-history-after-detach';
     const retained = await expectBucket(
       desktop,
       team,
@@ -220,6 +230,7 @@ async function run(): Promise<void> {
     assert.equal(retained.id, second.id);
     completed.push('retained-history-after-saved-editor-detach');
 
+    stage = 'desktop-stop-before-restart';
     await desktop.stop();
     stage = 'desktop-restart';
     await desktop.start();
@@ -234,6 +245,7 @@ async function run(): Promise<void> {
       identity,
       'Restart must reuse the same durable installation and grant'
     );
+    stage = 'verify-retained-history-after-restart';
     const afterRestart = await bindings(desktop.page, team);
     assert(afterRestart.some((binding) => binding.managed?.bindingId === lead.managed!.bindingId));
     assert(!afterRestart.some((binding) => binding.memberName === managedMember));
@@ -279,6 +291,7 @@ async function run(): Promise<void> {
     await expectOutput(desktop, executionTeam, 'team-lead', 'STRICT_LAUNCH_NATIVE_RESTART');
     completed.push('real-secure-restart-and-next-ordinary-runtime-launch');
 
+    stage = 'native-runtime-cancellation';
     const holdEventStart = upstream.events.length;
     const held = sendTurn(
       desktop,
@@ -295,6 +308,7 @@ async function run(): Promise<void> {
     );
     const cancellationEventStart = upstream.events.length;
     const stopRequestedAt = new Date().toISOString();
+    stage = 'stop-team-after-cancellation';
     await invoke(desktop.page, 'teams', 'stop', team);
     teamNeedsCleanup = false;
     await held;
@@ -318,6 +332,7 @@ async function run(): Promise<void> {
       'Relaunch must reuse the same owned project execution context'
     );
     stage = 'joined-scenario';
+    stage = 'exhaustion-native-turn';
     await sendTurn(
       desktop,
       executionTeam,
@@ -329,14 +344,17 @@ async function run(): Promise<void> {
       'native-exhausted-original-period.json',
       await expectExhaustedPeriod(desktop, originalPaidStatus)
     );
+    stage = 'exhaustion-refusal';
     const refusal = await expectAllowanceRefusal(
       desktop,
       executionTeam,
       () => upstream!.calls.length
     );
+    stage = 'stop-team-after-exhaustion';
     await invoke(desktop.page, 'teams', 'stop', team);
     teamNeedsCleanup = false;
     assert.equal(upstream.calls.length, refusal.callsBefore);
+    stage = 'retained-history-after-exhaustion';
     assert.equal(
       (await expectBucket(desktop, team, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
       second.id,
@@ -345,8 +363,11 @@ async function run(): Promise<void> {
     // The canceled lead request may keep its analytics range incomplete. Fresh
     // paid-period status and the parent's native SQL witness prove settled cost 10.
     completed.push('actual-paid-period-exhaustion-and-explicit-runtime-refusal');
+    stage = 'final-usage-source-partitions';
     await assertSourcePartitions(desktop, team, executionTeam, second, ordinaryMember);
+    stage = 'shared-status';
     await assertSharedStatus(desktop);
+    stage = 'native-disconnect';
     await openSubscriptionCard(desktop.page);
     await desktop.page
       .locator('[data-testid="gettok-subscription-card"]:visible')
@@ -357,12 +378,14 @@ async function run(): Promise<void> {
       'native disconnect acknowledged by owner',
       async () => (await nativeSnapshot(desktop.page)).phase === 'disconnected'
     );
+    stage = 'retained-history-after-disconnect';
     assert.equal(
       (await expectBucket(desktop, team, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
       second.id,
       'Disconnect must retain settled history even when a new analytics read is unavailable'
     );
     completed.push('acknowledged-disconnect-retains-history');
+    stage = 'final-request-profile';
     assertQualifiedRequests(upstream.calls);
     assertQualifiedRequests(
       upstream.calls.filter((call) => call.authFingerprint !== ordinaryFingerprint),

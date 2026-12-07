@@ -66,23 +66,87 @@ await test('native error facts omit credentials, URLs, messages and request payl
   assert.equal(unknown.requestValuesBytes, null);
 });
 
-// Native onError callbacks flatten their nested error into error.error, while
-// process failures retain the class in a stack. Both paths must remain finite.
-await test('native flattened error fields retain fixed classes without copying their text', () => {
+// Structured nested error fields are safe evidence; free-form message and stack text are not.
+await test('structured nested error fields are read while plain error text is ignored', () => {
   const secret = 'PRIVATE_FLATTENED_NATIVE_SENTINEL';
-  for (const details of [
-    `error.error=${JSON.stringify('AI_APICallError: Bad Request ' + secret)}`,
-    `error=${JSON.stringify('Bad Request ' + secret)} stack=${JSON.stringify('AI_APICallError: ' + secret)}`,
-  ]) {
-    const summary = nativeLifecycleSummary(
-      line('stream error', details).replace('level=INFO', 'level=ERROR')
-    );
-    assert.equal(summary.events[0].errorClass, 'AI_APICallError');
-    assert.equal(summary.events[0].httpStatus, null);
-    assert(!JSON.stringify(summary).includes(secret));
-    assert(!JSON.stringify(summary).includes('Bad Request'));
-    assert.equal(nativeLifecycleSummary(line('stream error', details)).events[0].errorClass, null);
-  }
+  const structured = {
+    name: 'AI_APICallError',
+    statusCode: 503,
+    responseBody: JSON.stringify({
+      error: { code: 'NATIVE_REQUEST_UNSUPPORTED', message: secret },
+    }),
+  };
+  const nested = nativeLifecycleSummary(
+    line('stream error', `error.error=${JSON.stringify(JSON.stringify(structured))}`).replace(
+      'level=INFO',
+      'level=ERROR'
+    )
+  ).events[0];
+  assert.equal(nested.errorClass, 'AI_APICallError');
+  assert.equal(nested.httpStatus, 503);
+  assert.equal(nested.admissionCode, 'NATIVE_REQUEST_UNSUPPORTED');
+  assert(!JSON.stringify(nested).includes(secret));
+
+  const plain = nativeLifecycleSummary(
+    line('stream error', `error.error=${JSON.stringify('AI_APICallError: Bad Request ' + secret)}`).replace(
+      'level=INFO',
+      'level=ERROR'
+    )
+  ).events[0];
+  assert.equal(plain.errorClass, null);
+  assert.equal(plain.httpStatus, null);
+  assert.equal(plain.admissionCode, null);
+
+  const stackOnly = nativeLifecycleSummary(
+    line(
+      'stream error',
+      `error=${JSON.stringify('Bad Request ' + secret)} stack=${JSON.stringify('AI_APICallError: ' + secret)}`
+    ).replace('level=INFO', 'level=ERROR')
+  ).events[0];
+  assert.equal(stackOnly.errorClass, null);
+  assert.equal(stackOnly.httpStatus, null);
+  assert.equal(stackOnly.admissionCode, null);
+});
+
+await test('structured error facts ignore conflicting message and request text', () => {
+  const secret = 'PRIVATE_CONFLICTING_ERROR_SENTINEL';
+  const request = {
+    model: secret,
+    messages: [
+      {
+        role: 'user',
+        content: 'AI_APICallError NATIVE_CONNECTION_REQUIRED HTTP 200',
+      },
+    ],
+    max_completion_tokens: 32000,
+  };
+  const error = {
+    error: {
+      name: 'TypeError',
+      message: 'HTTP 200 AI_APICallError NATIVE_CONNECTION_REQUIRED',
+      statusCode: 400,
+      requestBodyValues: request,
+      responseBody: JSON.stringify({
+        error: {
+          code: 'NATIVE_REQUEST_UNSUPPORTED',
+          message: 'AI_APICallError NATIVE_CONNECTION_REQUIRED HTTP 200',
+        },
+      }),
+    },
+  };
+  const source = line(
+    'stream error',
+    `error=${JSON.stringify(JSON.stringify(error))} stack=${JSON.stringify('AI_APICallError statusCode=200 NATIVE_CONNECTION_REQUIRED ' + secret)}`
+  ).replace('level=INFO', 'level=ERROR');
+  const event = nativeLifecycleSummary(source).events[0];
+  assert.equal(event.errorClass, 'TypeError');
+  assert.equal(event.httpStatus, 400);
+  assert.equal(event.admissionCode, 'NATIVE_REQUEST_UNSUPPORTED');
+  assert.equal(event.maxCompletionTokens, 32000);
+  assert.equal(event.requestValuesBytes, Buffer.byteLength(JSON.stringify(request)));
+  const serialized = JSON.stringify(event);
+  for (const privateValue of [secret, 'HTTP 200', 'NATIVE_CONNECTION_REQUIRED'])
+    assert(!serialized.includes(privateValue));
 });
 
 await test('logfmt lifecycle projects milestones and ordinals without private data', () => {
