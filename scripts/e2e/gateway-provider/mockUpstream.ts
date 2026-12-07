@@ -35,6 +35,8 @@ export interface MockUpstream {
   server: Server;
   baseUrl: string;
   dockerBaseUrl: string;
+  /** All HTTP arrivals, including rejected paths and malformed bodies. */
+  readonly arrivalCount: number;
   readonly calls: readonly MockUpstreamCall[];
   readonly events: readonly {
     kind: 'tool_call' | 'tool_result' | 'hold_started' | 'cancelled';
@@ -265,6 +267,7 @@ export async function startMockUpstream(
     nativeReadOnlyToolPath?: string;
   } = {}
 ): Promise<MockUpstream> {
+  let arrivalCount = 0;
   const calls: MockUpstreamCall[] = [];
   const events: MockUpstream['events'][number][] = [];
   const heldRequestIds = new Set<string>();
@@ -273,6 +276,7 @@ export async function startMockUpstream(
     { kind: 'read' | 'managed-restart'; commandId?: string }
   >();
   const server = createServer((request, response) => {
+    arrivalCount++;
     void (async () => {
       const path = new URL(request.url ?? '/', 'http://mock.invalid').pathname;
       if (request.method === 'GET' && path === '/v1/models') {
@@ -570,6 +574,9 @@ export async function startMockUpstream(
     server,
     baseUrl: `http://127.0.0.1:${address.port}`,
     dockerBaseUrl: `http://${options.sharedStandNetwork ? '127.0.0.1' : 'host.docker.internal'}:${address.port}`,
+    get arrivalCount() {
+      return arrivalCount;
+    },
     get calls() {
       return Object.freeze([...calls]);
     },
