@@ -222,7 +222,8 @@ export class TeamOwner {
     this.deliveryRecovery = new DeliveryRecovery(
       this.store,
       (intent) =>
-        !this.taskRecovery.retracting(intent) && this.deliveryAuthority.deliveryAuthorized(intent)
+        !this.taskRecovery.retracting(intent) && this.deliveryAuthority.deliveryAuthorized(intent),
+      () => this.productChanges.invalidate()
     );
     this.goals = new TeamGoals({
       store: this.store,

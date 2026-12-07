@@ -298,6 +298,10 @@ test('ordinary lead replies replace their original signed conversation row witho
   assert.equal((original as { ok: boolean }).ok, true);
   await eventually(() => f.session().submits.length === 1, 'original input reaches the controlled native boundary');
   const input = f.session().submits[0]!;
+  const ownerStore = new TeamOwnerStore(f.root, 'test-runtime-host');
+  await eventually(() => ownerStore.fenced(() =>
+    ownerStore.read<DeliveryIntent>('outbox/' + input.inputId + '.json')?.phase === 'admitted'),
+    'original Team ACK is published before the conversation-only feed baseline');
   const product = await f.rpc('team.changes.read', {}) as { value: { cursor: string; sequence: number } };
   const source = { sessionRef: f.session().sessionRef, inputId: input.inputId, operationRef: input.operationRef };
   f.session().emit({ ...source, kind: 'text', messageRef: 'TEST-original-reply', block: 0,
