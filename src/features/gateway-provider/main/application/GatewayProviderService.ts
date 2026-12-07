@@ -411,9 +411,11 @@ export class GatewayProviderService {
       const provisional = !saved && (!previous || Boolean(previous.draftOwner));
       // The retained source also carries the previous receipt after an unbind.
       // Ignore invalid or overflowing legacy timestamps, never reuse a valid receipt.
-      const priorTimes = [Date.parse(previous?.boundAt ?? ''), previousSourceTime].filter(
-        (time) => Number.isFinite(new Date(time + 1).getTime())
-      );
+      const priorTimes = [
+        Date.parse(previous?.boundAt ?? ''),
+        previousSourceTime,
+        Date.parse(source.lastIssuedBoundAt ?? ''),
+      ].filter((time) => Number.isFinite(new Date(time + 1).getTime()));
       const boundAt = new Date(
         Math.max(now.getTime(), ...priorTimes.map((time) => time + 1))
       ).toISOString();
@@ -431,6 +433,7 @@ export class GatewayProviderService {
         delete source.draftOwner;
       } else if (source.draftOnly) source.draftOwner = draftOwner;
       source.lastBoundAt = nowIso;
+      source.lastIssuedBoundAt = boundAt;
       if (bindingIndex === -1) {
         state.bindings.push(binding);
       } else {

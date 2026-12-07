@@ -47,6 +47,8 @@ export interface GatewayUsageSource {
   firstUsageDay: string;
   createdAt: string;
   lastBoundAt: string;
+  /** Exact issued receipt watermark, independent of the wall-clock observation. */
+  lastIssuedBoundAt?: string;
   lastUnboundAt?: string;
   /** No saved roster or launch has consumed this newly allocated source yet. */
   draftOnly?: boolean;

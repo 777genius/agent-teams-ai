@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, startTransition, Suspense, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -549,6 +549,56 @@ describe('GetTok source selection within the existing picker', () => {
       replaced.managedModelRoute
     );
     expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+  });
+
+  it('ignores eligibility changes from an abandoned concurrent render', async () => {
+    target = createTarget([]);
+    const blocked = new Promise<never>(() => undefined);
+    const attempted = vi.fn();
+    function ConcurrentHarness({ disabled }: { disabled: boolean }) {
+      const picker = useGetTokModelPicker({
+        target,
+        onSelectionChange: selectRuntime,
+        isRuntimeSelectable: () => !disabled,
+        selectionDisabledReason: disabled ? 'Uncommitted disabled state' : null,
+      });
+      useLayoutEffect(() => {
+        latest = picker;
+      }, [picker]);
+      if (disabled) {
+        attempted();
+        throw blocked;
+      }
+      return null;
+    }
+    const tree = (disabled: boolean) => (
+      <Suspense fallback={null}>
+        <ConcurrentHarness disabled={disabled} />
+      </Suspense>
+    );
+    let finish!: (value: GatewayMemberBindingDto) => void;
+    mocks.ensureRecipient.mockReturnValueOnce(
+      new Promise<GatewayMemberBindingDto>((resolve) => {
+        finish = resolve;
+      })
+    );
+    vi.mocked(target.bindings.refresh).mockResolvedValue([receipt]);
+    await act(async () => root.render(tree(false)));
+    let choosing!: Promise<void>;
+    await act(() => {
+      choosing = latest.choose(model);
+    });
+    await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
+    await act(() => {
+      startTransition(() => root.render(tree(true)));
+    });
+    expect(attempted).toHaveBeenCalled();
+    await act(async () => {
+      finish(receipt);
+      await choosing;
+    });
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
     expect(unbindGatewayMember).not.toHaveBeenCalled();
   });
 

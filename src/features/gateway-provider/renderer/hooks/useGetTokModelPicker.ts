@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { api } from '@renderer/api';
 
@@ -73,11 +73,15 @@ export function useGetTokModelPicker(input: {
   } | null>(null);
   const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
   const contextEpoch = useRef({ context, value: 0 });
-  if (contextEpoch.current.context !== context) {
-    contextEpoch.current = { context, value: contextEpoch.current.value + 1 };
-  }
   const inputRef = useRef(input);
-  inputRef.current = input;
+  // Concurrent renders can suspend or be discarded. Only the committed editor
+  // may change eligibility or invalidate an in-flight selection's epoch.
+  useLayoutEffect(() => {
+    if (contextEpoch.current.context !== context) {
+      contextEpoch.current = { context, value: contextEpoch.current.value + 1 };
+    }
+    inputRef.current = input;
+  }, [context, input]);
   const appliedReconciliation = useRef<string | null>(null);
   const ownedRoute = binding?.managed?.kind === 'gettok' ? binding.managedModelRoute : undefined;
   useEffect(() => {

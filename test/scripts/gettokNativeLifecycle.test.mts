@@ -108,10 +108,22 @@ await test('lifecycle evidence bounds events, input, ordinals and fields', () =>
     ).join('\n')
   );
   assert.equal(many.events.length, 256);
-  assert.equal(many.events[63].run, 64);
-  assert.equal(many.events[64].run, null);
+  // The bounded window retains the latest events, while ordinals remain bounded
+  // and stable across the whole scanned tail.
+  assert.equal(many.events[0].run, 45);
+  assert.equal(many.events[19].run, 64);
+  assert.equal(many.events[20].run, null);
   assert(many.events.every((event) => event.runtime === null));
   assert.equal(many.truncated, true);
+  const lateError = nativeLifecycleSummary(
+    [
+      ...Array.from({ length: 300 }, () => line('creating instance')),
+      line('process', 'session.id=ses_A messageID=msg_A').replace('level=INFO', 'level=ERROR'),
+    ].join('\n')
+  );
+  assert.equal(lateError.events.length, 256);
+  assert.equal(lateError.events.at(-1)?.event, 'session_process_error');
+  assert.equal(lateError.truncated, true);
   assert.equal(nativeLifecycleSummary('x'.repeat(600_000)).truncated, true);
   assert.equal(nativeLifecycleSummary('\n'.repeat(5000)).truncated, true);
   const loop = nativeLifecycleSummary(line('loop', 'session.id=ses_A step=9999999999999999'));

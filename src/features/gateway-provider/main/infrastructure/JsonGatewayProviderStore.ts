@@ -153,6 +153,7 @@ function normalizeState(value: unknown): GatewayProviderState {
           firstUsageDay,
           createdAt,
           lastBoundAt,
+          lastIssuedBoundAt: readString(source?.lastIssuedBoundAt),
           lastUnboundAt: readString(source?.lastUnboundAt),
           draftOnly: source?.draftOnly === true ? true : undefined,
           draftOwner: readString(source?.draftOwner),

@@ -101,7 +101,7 @@ export function nativeLifecycleSummary(source: string) {
     }
     if (events.length >= 256) {
       limitReached = true;
-      break;
+      events.shift();
     }
     const step = data.step && /^\d{1,6}$/.test(data.step) ? Number(data.step) : null;
     events.push({

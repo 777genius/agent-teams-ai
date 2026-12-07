@@ -119,7 +119,7 @@ describe('GatewayProviderService', () => {
   });
 
   it('never reuses a same-source receipt after unbind and rebind in the same clock tick', async () => {
-    const { service } = await createService();
+    const { service, store } = await createService();
     const profile = await service.saveProfile({
       displayName: 'Local',
       baseUrl: 'http://127.0.0.1:8080',
@@ -137,6 +137,16 @@ describe('GatewayProviderService', () => {
     expect(Date.parse(renewed.boundAt)).toBeGreaterThan(Date.parse(first.boundAt));
     await service.retireMemberBindings('team', [first], () => undefined);
     expect(await service.listBindings('team')).toEqual([renewed]);
+    await service.unbindMember({ ...input, expectedBinding: renewed });
+    const third = await service.bindMember(input);
+    expect(Date.parse(third.boundAt)).toBeGreaterThan(Date.parse(renewed.boundAt));
+    await service.retireMemberBindings('team', [renewed], () => undefined);
+    expect(await service.listBindings('team')).toEqual([third]);
+    const source = (await store.read()).sources.find(
+      (item) => item.gatewayUsageRef === third.gatewayUsageRef
+    );
+    expect(source?.lastBoundAt).toBe('2026-10-19T12:00:00.000Z');
+    expect(source?.lastIssuedBoundAt).toBe(third.boundAt);
   });
 
   it('keeps real bind chronology separate from monotonic receipts after a clock correction', async () => {
