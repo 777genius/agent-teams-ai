@@ -50,7 +50,11 @@ export async function expectBucket(
       team.authoredName,
       'The paid bucket retains its logical funding owner'
     );
-    assert.equal(event.agentName, expectedMember, 'The paid bucket retains the original participant');
+    assert.equal(
+      event.agentName,
+      expectedMember,
+      'The paid bucket retains the original participant'
+    );
     assert.equal(event.fundingSource, 'gettok');
     assert(
       Object.values(ledger.runs).some(
