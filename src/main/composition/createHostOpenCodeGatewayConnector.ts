@@ -8,15 +8,33 @@ import { hostOpenCodeArtifactPaths } from './hostOpenCodeArtifactPaths';
 /** Generated artifacts use the existing writer's canonical layout, ownership and retirement. */
 export function createHostOpenCodeGatewayConnector(userDataPath: string, fetchImpl?: typeof fetch) {
   const paths = hostOpenCodeArtifactPaths(userDataPath);
-  mkdirSync(paths.homePath, { recursive: true, mode: 0o700 });
-  const homePath = realpathSync(paths.homePath);
-  const configHome = join(homePath, '.config');
+  let instance: OpenCodeLocalProviderConnector | undefined;
+  let configHome: string | undefined;
+  const ensureConnector = () => {
+    if (!instance) {
+      // Host-only artifacts are created on the first Host operation, never while
+      // composing the desktop's ordinary Gateway/legacy runtime.
+      mkdirSync(paths.homePath, { recursive: true, mode: 0o700 });
+      const homePath = realpathSync(paths.homePath);
+      configHome = join(homePath, '.config');
+      instance = new OpenCodeLocalProviderConnector({
+        homePath,
+        environment: { HOME: homePath, XDG_CONFIG_HOME: configHome },
+        ...(fetchImpl ? { fetchImpl } : {}),
+      });
+    }
+    return instance;
+  };
   return {
-    configHome,
-    connector: new OpenCodeLocalProviderConnector({
-      homePath,
-      environment: { HOME: homePath, XDG_CONFIG_HOME: configHome },
-      ...(fetchImpl ? { fetchImpl } : {}),
-    }),
+    get configHome() {
+      ensureConnector();
+      return configHome!;
+    },
+    connector: {
+      configureGatewayProvider: (...args: Parameters<OpenCodeLocalProviderConnector['configureGatewayProvider']>) =>
+        ensureConnector().configureGatewayProvider(...args),
+      retireGatewayProvider: (...args: Parameters<OpenCodeLocalProviderConnector['retireGatewayProvider']>) =>
+        ensureConnector().retireGatewayProvider(...args),
+    },
   };
 }
