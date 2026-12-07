@@ -52,7 +52,7 @@ await test('paid source evidence rejects a conflicting run even when a correct r
   for (const conflict of [
     { ...original, agentName: 'bob' },
     { ...original, teamName: 'other-team' },
-    { ...original, fundingSource: undefined },
+    { ...original, fundingSource: 'other' as const },
   ])
     assert.throws(() => check([original, conflict]), /Every run for the paid source/);
   assert.throws(() => check([]), /actual OpenCode run/);
