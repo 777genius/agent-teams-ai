@@ -519,7 +519,16 @@ test(
     try {
       await start();
       await rpc('runtime.read', 'TEST-m10-initial-read', { memberId: initialBinding.memberId });
-      const launch = record((await rpc('team.launch.read', 'TEST-m10-launch-read', {})).value);
+      assert.equal((await rpc('team.launch.read', 'TEST-m10-launch-read', {})).value, null,
+        'initial metadata must not prepare or allocate a Launch');
+      const captured = record((await rpc('team.launch.capture', 'TEST-m10-initial-capture', {
+        initial: true,
+      })).value);
+      const launch = record(captured.launch);
+      assert.equal(launch.launchId, initialBinding.runId);
+      assert.equal(typeof launch.rosterRevision, 'string');
+      assert.equal(store.fenced(initialBinding, (tx) => tx.get()), undefined,
+        'explicit capture must not allocate the native member');
       await rpc('team.launch.start', 'TEST-m10-launch-start', {
         launchId: launch.launchId,
         rosterRevision: launch.rosterRevision,

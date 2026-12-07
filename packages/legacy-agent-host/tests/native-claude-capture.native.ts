@@ -251,7 +251,14 @@ test(
       assert.ok((handshake.capabilities as string[]).includes('runtime.member-session'));
       const before = await current.rpc('team.launch.read', envelope('TEST-launch-read', {}));
       assert.equal(before.ok, true);
-      const original = record(before.value);
+      assert.equal(before.value, null, 'initial metadata does not create a Launch');
+      const initialCapture = await current.rpc(
+        'team.launch.capture', envelope('TEST-initial-capture', { initial: true })
+      );
+      assert.equal(initialCapture.ok, true, JSON.stringify(initialCapture));
+      const original = record(record(initialCapture.value).launch);
+      assert.equal(original.launchId, scope.runId);
+      assert.equal(typeof original.rosterRevision, 'string');
       // Exercise the real no-tool SDK prompt against this same finite oracle,
       // before any roster/capture mutation can invalidate the source selection.
       const probeSelection = {

@@ -349,7 +349,12 @@ test('standalone Host applies selected model/effort to actual native requests an
     assert.ok((handshake.capabilities as string[]).includes('runtime.member-session'));
     const before = await current.rpc('team.launch.read', envelope('TEST-launch-read', {}));
     assert.equal(before.ok, true);
-    const original = record(before.value);
+    assert.equal(before.value, null, 'initial metadata does not create a Launch');
+    const capture = await current.rpc('team.launch.capture', envelope('TEST-initial-capture', { initial: true }));
+    assert.equal(capture.ok, true, JSON.stringify(capture));
+    const original = record(record(capture.value).launch);
+    assert.equal(original.launchId, scope.runId);
+    assert.equal(typeof original.rosterRevision, 'string');
     const launchPayload = {
       launchId: original.launchId, rosterRevision: original.rosterRevision,
       configuration: { members: [{ memberId: 'alice-id', model: 'claude-opus-4-6', effort: 'medium', fastMode: false, permissions: 'bypass', context: 'model-default' }] },
