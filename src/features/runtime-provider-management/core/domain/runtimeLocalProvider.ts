@@ -124,13 +124,15 @@ export function normalizeRuntimeLocalProviderTarget(input: {
     );
   }
   const loopback = isLoopbackHostname(url.hostname);
-  const allowedRemotePresetHost =
+  const allowedRemotePresetBaseUrl =
     preset.id !== 'custom' && !isRuntimeLocalProviderLoopbackUrl(preset.defaultBaseUrl)
-      ? new URL(preset.defaultBaseUrl).hostname
+      ? preset.defaultBaseUrl
       : null;
   if (
     preset.id !== 'custom' &&
-    (allowedRemotePresetHost ? url.hostname !== allowedRemotePresetHost : !loopback)
+    (allowedRemotePresetBaseUrl
+      ? !isRuntimeLocalProviderPresetUrl(rawBaseUrl, allowedRemotePresetBaseUrl)
+      : !loopback)
   ) {
     throw new RuntimeLocalProviderValidationError(
       'Choose Custom OpenAI-compatible server for a remote endpoint.'
@@ -196,6 +198,28 @@ function containsControlCharacter(value: string): boolean {
 /** Builds the provider-qualified model route consumed by OpenCode. */
 export function buildRuntimeLocalProviderModelRoute(providerId: string, modelId: string): string {
   return `${providerId}/${modelId}`;
+}
+
+/** Matches a configured preset's exact origin and canonical API path. */
+export function isRuntimeLocalProviderPresetUrl(value: string, presetBaseUrl: string): boolean {
+  try {
+    const url = new URL(value);
+    const presetUrl = new URL(presetBaseUrl);
+    const normalizedPath = (pathname: string) => {
+      const path = pathname.replace(/\\/+$/, '');
+      return path && path !== '/' ? path : '/v1';
+    };
+    return (
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      url.origin === presetUrl.origin &&
+      normalizedPath(url.pathname) === normalizedPath(presetUrl.pathname)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Reports whether a valid URL targets an approved private or link-local network range. */

@@ -7,6 +7,7 @@ import { findNodeAtLocation, type Node as JsoncNode, parseTree } from 'jsonc-par
 
 import {
   isRuntimeLocalProviderLoopbackUrl,
+  isRuntimeLocalProviderPresetUrl,
   RUNTIME_LOCAL_PROVIDER_PRESETS,
   RuntimeLocalProviderValidationError,
 } from '../../core/domain';
@@ -84,7 +85,7 @@ export function resolveConfiguredProviderPreset(
       if (candidate.id === 'custom' || candidate.providerId !== providerId) return false;
       if (isLoopback) return isRuntimeLocalProviderLoopbackUrl(candidate.defaultBaseUrl);
       if (isRuntimeLocalProviderLoopbackUrl(candidate.defaultBaseUrl)) return false;
-      return new URL(candidate.defaultBaseUrl).hostname === configuredUrl.hostname;
+      return isRuntimeLocalProviderPresetUrl(baseUrl, candidate.defaultBaseUrl);
     }) ?? customPreset
   );
 }
