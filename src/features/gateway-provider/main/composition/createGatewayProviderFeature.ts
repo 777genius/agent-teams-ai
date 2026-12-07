@@ -12,6 +12,7 @@ import type {
   GetTokManagedBinding,
 } from '../../contracts/index';
 import type { GatewayModelUsage, GatewayUsageSourceInfo } from '../../core/application/usage';
+import type { GatewayPurgeRetirementIntent } from '../../core/domain';
 import type { GatewayProviderServiceDeps } from '../application/GatewayProviderService';
 import type {
   ResolvedMemberGatewayConnection,
@@ -49,6 +50,10 @@ export interface GatewayProviderFeatureFacade {
     receipts: readonly Pick<GatewayMemberBindingDto, 'memberName' | 'gatewayUsageRef' | 'boundAt'>[],
     assertCurrent: () => void
   ): Promise<void>;
+  prepareTeamPurgeRetirement(input: Omit<GatewayPurgeRetirementIntent, 'receipts'>): Promise<void>;
+  completeTeamPurgeRetirement(commandId: string): Promise<void>;
+  cancelTeamPurgeRetirement(commandId: string): Promise<void>;
+  listPendingTeamPurgeRetirements(): Promise<GatewayPurgeRetirementIntent[]>;
   resolveMemberConnection(
     teamName: string,
     memberName: string,
@@ -98,6 +103,10 @@ export function createGatewayProviderFeature(deps: {
       service.unbindTeam(teamName, assertCurrent),
     retireMemberGatewayBindings: (teamName, receipts, assertCurrent) =>
       service.retireMemberBindings(teamName, receipts, assertCurrent),
+    prepareTeamPurgeRetirement: (input) => service.prepareTeamPurgeRetirement(input),
+    completeTeamPurgeRetirement: (commandId) => service.completeTeamPurgeRetirement(commandId),
+    cancelTeamPurgeRetirement: (commandId) => service.cancelTeamPurgeRetirement(commandId),
+    listPendingTeamPurgeRetirements: () => service.listPendingTeamPurgeRetirements(),
     resolveMemberConnection: (...args) => service.resolveMemberConnection(...args),
     markRuntimeArtifactActive: (ref) => service.markRuntimeArtifactActive(ref),
     markRuntimeArtifactRetired: (ref) => service.markRuntimeArtifactRetired(ref),
