@@ -15,6 +15,8 @@ import { assertSharedStatus } from '../../scripts/e2e/gettok-native/browserFlow.
 import {
   assertQualifiedRequests,
   expectOutput,
+  installActualOpenCode,
+  nativeOpenCodeQualificationVersion,
   sendTurn,
 } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import {
@@ -66,6 +68,40 @@ await test('native one-shot deadline does not retry or accept a stalled command'
     (error) => error === failure
   );
 });
+
+await test(
+  'native qualification requires the pinned status and the actual binary version',
+  { skip: process.platform === 'win32' },
+  async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'native-opencode-pin-'));
+    try {
+      const binaryPath = path.join(root, 'opencode');
+      const evidence: unknown[] = [];
+      let reported = nativeOpenCodeQualificationVersion;
+      const desktop = {
+        page: { evaluate: async () => ({ installed: true, binaryPath, version: reported }) },
+        dirs: { sandbox: root },
+        env: process.env,
+        evidence: async (_name: string, value: unknown) => { evidence.push(value); },
+      } as unknown as DesktopFixture;
+      const binaryReports = async (version: string) => {
+        await writeFile(binaryPath, '#!/bin/sh\\nprintf "%s\\\\n" "' + version + '"\\n');
+        await chmod(binaryPath, 0o700);
+      };
+      await binaryReports(nativeOpenCodeQualificationVersion);
+      assert.equal(await installActualOpenCode(desktop), nativeOpenCodeQualificationVersion);
+      assert.equal(evidence.length, 1);
+      reported = '1.19.4';
+      await assert.rejects(installActualOpenCode(desktop), /pinned OpenCode V1 fixture/);
+      reported = nativeOpenCodeQualificationVersion;
+      await binaryReports('1.19.4');
+      await assert.rejects(installActualOpenCode(desktop), /qualified installation status/);
+      assert.equal(evidence.length, 1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
 
 await test('process diagnostics require the exact birth and discard private or unbounded fields', () => {
   const secret = 'PRIVATE_PROCESS_COMM_PATH_AND_WAIT';
