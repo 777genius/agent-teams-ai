@@ -55,6 +55,12 @@ export function getOpenCodeSourceDisplayName(
     return fallback;
   }
 
+  // The OpenCode source ID can be reused by a user-defined provider. Preserve
+  // the runtime's configured label when it identifies that custom endpoint.
+  if (normalized === 'opendesign-go' && fallback) {
+    return fallback;
+  }
+
   const knownLabel = OPEN_CODE_SOURCE_LABELS[normalized];
   if (knownLabel) {
     return knownLabel;
