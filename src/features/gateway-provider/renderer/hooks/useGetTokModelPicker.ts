@@ -144,8 +144,7 @@ export function useGetTokModelPicker(input: {
       mounted.current = false;
     };
   }, []);
-  const isCurrent = (version: number) =>
-    mounted.current && contextEpoch.current.value === version;
+  const isCurrent = (version: number) => mounted.current && contextEpoch.current.value === version;
   const ordinaryDisabledReason = (destination?: TeamProviderId) =>
     inputRef.current.selectionDisabledReason ??
     (destination && inputRef.current.isProviderSelectable?.(destination) === false

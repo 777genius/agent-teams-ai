@@ -137,8 +137,7 @@ export function useGatewayMemberBindings(
     if (activeLookup.current !== lookupContext) return;
     const request = ++sequence.current;
     if (!name) return [];
-    const isCurrent = () =>
-      activeLookup.current === lookupContext && sequence.current === request;
+    const isCurrent = () => activeLookup.current === lookupContext && sequence.current === request;
     try {
       if (draftMode) await session.retryCleanup(name);
       if (!isCurrent()) return;

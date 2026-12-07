@@ -943,7 +943,12 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   const preserveSelectedModel =
     preserveOrdinaryModel || getTok.managed || getTok.active || !getTok.bindingsReady;
   const onValueChange = (nextModel: string): void => {
-    void getTok.navigate('ordinary', () => onOrdinaryValueChange(nextModel), true, selectedProviderId);
+    void getTok.navigate(
+      'ordinary',
+      () => onOrdinaryValueChange(nextModel),
+      true,
+      selectedProviderId
+    );
   };
   const creationPageActive = useContext(CreateTeamPageActivityContext);
   const multimodelEnabled = useStore((s) => s.appConfig?.general?.multimodelEnabled ?? true);

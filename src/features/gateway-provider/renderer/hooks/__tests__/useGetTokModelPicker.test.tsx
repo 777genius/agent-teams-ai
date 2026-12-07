@@ -226,7 +226,9 @@ describe('GetTok source selection within the existing picker', () => {
   });
   it('recovers a committed detach when the IPC acknowledgement is lost', async () => {
     const selected = vi.fn();
-    vi.mocked(unbindGatewayMember).mockRejectedValueOnce(new Error('synthetic lost acknowledgement'));
+    vi.mocked(unbindGatewayMember).mockRejectedValueOnce(
+      new Error('synthetic lost acknowledgement')
+    );
     await render();
     await act(() => latest.navigate('opencode', selected));
     expect(selected).not.toHaveBeenCalled();
@@ -544,10 +546,7 @@ describe('GetTok source selection within the existing picker', () => {
     };
     target = createTarget([replaced]);
     await render();
-    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith(
-      'opencode',
-      replaced.managedModelRoute
-    );
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', replaced.managedModelRoute);
     expect(mocks.ensureRecipient).not.toHaveBeenCalled();
     expect(unbindGatewayMember).not.toHaveBeenCalled();
   });
@@ -976,7 +975,9 @@ describe('GetTok source selection within the existing picker', () => {
     mocks.ensureRecipient.mockResolvedValueOnce(missingRoute);
     await act(() => latest.choose(model));
     expect(selectRuntime).not.toHaveBeenCalled();
-    expect(latest.error).toBe('GetTok could not update this participant. Retry to recover the same operation.');
+    expect(latest.error).toBe(
+      'GetTok could not update this participant. Retry to recover the same operation.'
+    );
   });
   it.each([false, true])(
     'cleans only a provisional missing-route receipt (saved=%s)',

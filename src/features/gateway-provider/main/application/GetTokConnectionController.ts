@@ -71,14 +71,17 @@ export class GetTokConnectionController {
   }
 
   async start(): Promise<void> {
-    await this.deps.store.mutate((stored) => {
-      if (stored.resource && stored.resource !== this.deps.resource)
-        throw new Error('Saved GetTok connection belongs to another service origin.');
-      if (!stored.resource && (Object.keys(stored.connections).length > 0 || stored.enrollment))
-        throw new Error('Saved GetTok connection has no confirmed service origin.');
-      stored.resource = this.deps.resource;
-      if (stored.enrollment) stored.enrollment.phase = 'unknown';
-    }, { terminal: true });
+    await this.deps.store.mutate(
+      (stored) => {
+        if (stored.resource && stored.resource !== this.deps.resource)
+          throw new Error('Saved GetTok connection belongs to another service origin.');
+        if (!stored.resource && (Object.keys(stored.connections).length > 0 || stored.enrollment))
+          throw new Error('Saved GetTok connection has no confirmed service origin.');
+        stored.resource = this.deps.resource;
+        if (stored.enrollment) stored.enrollment.phase = 'unknown';
+      },
+      { terminal: true }
+    );
     const local = await this.deps.store.read();
     // A retained withdrawal may already have reached the server before restart.
     for (const [grantId, connection] of Object.entries(local.connections))
@@ -495,14 +498,20 @@ export class GetTokConnectionController {
     const generation = this.generation;
     const work = this.serialize(async () => {
       try {
-        return await refreshGetTokToken(this.deps, grantId, current, () => this.now(), () => {
-          if (local.currentGrantId === grantId && generation === this.generation)
-            this.publish({
-              phase: 'reauth_required',
-              stale: true,
-              message: 'Sign in again to restore the GetTok connection.',
-            });
-        });
+        return await refreshGetTokToken(
+          this.deps,
+          grantId,
+          current,
+          () => this.now(),
+          () => {
+            if (local.currentGrantId === grantId && generation === this.generation)
+              this.publish({
+                phase: 'reauth_required',
+                stale: true,
+                message: 'Sign in again to restore the GetTok connection.',
+              });
+          }
+        );
       } finally {
         this.tokenRefreshes.delete(grantId);
       }
@@ -743,15 +752,18 @@ export class GetTokConnectionController {
         if (!token) continue;
         await this.deps.client.revoke(token.accessToken);
         await this.serialize(async () => {
-          await this.deps.store.mutate((stored) => {
-            const current = stored.connections[grantId];
-            if (!current) return;
-            current.revoked = true;
-            current.revocationPending = false;
-            if (stored.currentGrantId === grantId) delete stored.currentGrantId;
-            for (const recipient of Object.values(stored.recipients))
-              if (recipient.grantId === grantId) recipient.phase = 'revoked';
-          }, { terminal: true });
+          await this.deps.store.mutate(
+            (stored) => {
+              const current = stored.connections[grantId];
+              if (!current) return;
+              current.revoked = true;
+              current.revocationPending = false;
+              if (stored.currentGrantId === grantId) delete stored.currentGrantId;
+              for (const recipient of Object.values(stored.recipients))
+                if (recipient.grantId === grantId) recipient.phase = 'revoked';
+            },
+            { terminal: true }
+          );
           await this.deps.credentials.clear(grantId);
           this.revokingGrants.delete(grantId);
         });

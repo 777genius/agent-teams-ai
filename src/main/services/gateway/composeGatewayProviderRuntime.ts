@@ -76,7 +76,11 @@ export function composeGatewayProviderRuntime(deps: {
     publishSnapshot: (snapshot) => {
       for (const contents of webContents.getAllWebContents()) {
         if (contents.isDestroyed()) continue;
-        safeSendToRenderer(BrowserWindow.fromWebContents(contents), GETTOK_CHANNELS.changed, snapshot);
+        safeSendToRenderer(
+          BrowserWindow.fromWebContents(contents),
+          GETTOK_CHANNELS.changed,
+          snapshot
+        );
       }
     },
     onShutdown: (stop) => {

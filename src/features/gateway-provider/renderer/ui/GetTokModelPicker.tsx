@@ -5,7 +5,13 @@ import { GetTokSubscriptionStatus } from './GetTokSubscriptionStatus';
 
 import type { GetTokModelPicker } from '../hooks/useGetTokModelPicker';
 
-export function GetTokProviderTab({ supported, busy }: { readonly supported: boolean; readonly busy: boolean }) {
+export function GetTokProviderTab({
+  supported,
+  busy,
+}: {
+  readonly supported: boolean;
+  readonly busy: boolean;
+}) {
   if (!supported) return null;
   return (
     <TabsTrigger
