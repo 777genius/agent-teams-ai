@@ -6,6 +6,7 @@ import { captureNativeLaunchDiagnostics } from './launchDiagnostics.mts';
 import {
   invoke,
   poll,
+  withDeadline,
   type DesktopFixture,
   type Locator,
   type NativeFixture,
@@ -448,10 +449,12 @@ export async function launchOwnedTeam(
   });
   const launched = { runId };
   try {
-    const prepared = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
-    const preparedLead = (await bindings(page, team)).find(
-      (binding) => binding.memberName === 'team-lead'
+    const prepared = await withDeadline('accepted launch saved request', () =>
+      invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team)
     );
+    const preparedLead = (
+      await withDeadline('accepted launch gateway bindings', () => bindings(page, team))
+    ).find((binding) => binding.memberName === 'team-lead');
     await desktop.evidence(receipt, {
       mode,
       stage: 'accepted',
