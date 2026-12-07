@@ -348,7 +348,7 @@ describe('retained creation ownership across in-tab navigation', () => {
     unbind.mockImplementationOnce(() => retry.promise);
     list.mockResolvedValue([existing]);
     let refreshing!: Promise<void>;
-    await act(() => {
+    act(() => {
       refreshing = latest.refresh();
     });
     expect(latest.pending).toBe(true);
