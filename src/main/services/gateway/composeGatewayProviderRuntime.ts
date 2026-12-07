@@ -15,7 +15,10 @@ import { app, shell, webContents } from 'electron';
 
 import { createGatewayLaunchRuntime } from './createGatewayLaunchRuntime';
 import { isGatewayMemberSaved } from './GatewayDraftRoster';
-import { createHostGatewayTeamOwnership } from './HostGatewayTeamOwnership';
+import {
+  createGatewayDraftMembershipReader,
+  createHostGatewayTeamOwnership,
+} from './HostGatewayTeamOwnership';
 
 import type { CaptureHostTeamReads, HostTeamOperation } from '@features/agent-backend/main';
 import type { TeamDataService } from '@main/services/team/TeamDataService';
@@ -49,10 +52,7 @@ export function composeGatewayProviderRuntime(deps: {
     validateManagedBinding: (binding) => native.validateBinding(binding),
     readManagedUsageDay: (binding, day) => native.readUsage(binding, day),
     drafts: {
-      isMemberSaved: (team, member) =>
-        hostOwnership
-          ? hostOwnership.isMemberSaved(team, member)
-          : isLegacyMemberSaved(team, member),
+      isMemberSaved: createGatewayDraftMembershipReader(hostOwnership, isLegacyMemberSaved),
       hasSourceHistory: (ref) => gatewayLaunchRuntime.hasSourceHistory(ref),
       onRecoveryFailure: () =>
         logger.warn('Gateway draft recovery deferred: saved team evidence is unavailable.'),
