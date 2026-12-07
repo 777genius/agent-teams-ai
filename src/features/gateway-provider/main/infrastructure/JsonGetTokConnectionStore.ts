@@ -68,11 +68,15 @@ export class JsonGetTokConnectionStore {
 
   read(): Promise<GetTokLocalState> {
     const work = this.queue.then(() =>
-      withFileLock(this.file, async () => {
-        // Another process may have published a replacement whose directory sync
-        // failed. Even a previously warmed reader must confirm visible custody.
-        return this.confirm(await this.load());
-      }, { preventLiveOwnerTakeover: true })
+      withFileLock(
+        this.file,
+        async () => {
+          // Another process may have published a replacement whose directory sync
+          // failed. Even a previously warmed reader must confirm visible custody.
+          return this.confirm(await this.load());
+        },
+        { preventLiveOwnerTakeover: true }
+      )
     );
     this.queue = work.catch(() => undefined);
     return work;

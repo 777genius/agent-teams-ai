@@ -472,7 +472,9 @@ describe('gateway binding draft ownership', () => {
     await draft.runBinding(async () => binding('new', 'team'));
     unbind.mockRejectedValueOnce(new Error('team A cleanup unavailable'));
     draft.update({ teamName: 'another', memberNames: ['new'], mode: 'roster' });
-    await vi.waitFor(() => expect(draft.getCleanupState('team').error).toBe('team A cleanup unavailable'));
+    await vi.waitFor(() =>
+      expect(draft.getCleanupState('team').error).toBe('team A cleanup unavailable')
+    );
     expect(draft.getCleanupState('another').error).toBeNull();
     expect(draft.getCleanupState('another').pending).toBe(false);
     await draft.retryCleanup('another');

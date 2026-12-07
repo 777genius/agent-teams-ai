@@ -19,30 +19,33 @@ describe('GetTok receipt durability before remote mutations', () => {
     const f = await fixture();
     fixtures.push(f);
     await f.connect();
-    await f.store.mutate((state) => {
-      state.connections['grant-2'] = { accountId: '2', revision: 1 };
-      for (let index = 0; index < 3350; index++) {
-        const id = `binding-${index}`;
-        const retained = index === 3349;
-        state.recipients[id] = {
-          bindingId: id,
-          operationId: `operation-${index}`,
-          expectedRevision: 0,
-          accountId: retained ? '2' : '1',
-          grantId: retained ? 'grant-2' : 'grant-1',
-          request: {
-            teamName: 'alpha',
-            memberName: `lead-${index}`,
-            modelId: 'test-model',
-            groupId: '1',
-            subscriptionId: '10',
-            runtimeId: 'opencode',
-          },
-          phase: retained ? 'pending' : 'bound',
-          ...(retained ? {} : { revision: 1, keyId: '100' }),
-        };
-      }
-    }, { terminal: true }); // Valid legacy near-cap fixture; ordinary admission is capped lower.
+    await f.store.mutate(
+      (state) => {
+        state.connections['grant-2'] = { accountId: '2', revision: 1 };
+        for (let index = 0; index < 3350; index++) {
+          const id = `binding-${index}`;
+          const retained = index === 3349;
+          state.recipients[id] = {
+            bindingId: id,
+            operationId: `operation-${index}`,
+            expectedRevision: 0,
+            accountId: retained ? '2' : '1',
+            grantId: retained ? 'grant-2' : 'grant-1',
+            request: {
+              teamName: 'alpha',
+              memberName: `lead-${index}`,
+              modelId: 'test-model',
+              groupId: '1',
+              subscriptionId: '10',
+              runtimeId: 'opencode',
+            },
+            phase: retained ? 'pending' : 'bound',
+            ...(retained ? {} : { revision: 1, keyId: '100' }),
+          };
+        }
+      },
+      { terminal: true }
+    ); // Valid legacy near-cap fixture; ordinary admission is capped lower.
     await f.controller.disconnect();
     const local = await f.store.read();
     expect(local.currentGrantId).toBeUndefined();

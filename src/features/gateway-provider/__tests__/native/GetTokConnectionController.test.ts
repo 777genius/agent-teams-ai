@@ -527,7 +527,10 @@ describe('GetTok native connection custody', () => {
       // The superseded browser attempt must also restore the durable selection.
       expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
       expect(second.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
-      await expect(f.controller.current()).resolves.toMatchObject({ token: newer, grantId: 'grant-1' });
+      await expect(f.controller.current()).resolves.toMatchObject({
+        token: newer,
+        grantId: 'grant-1',
+      });
     } finally {
       oldExchange.resolve(older);
       newExchange.resolve(newer);

@@ -144,7 +144,6 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.store.read()).recipients).toEqual({});
   });
 
-
   it('never records a foreign binding revision as authority for cleanup', async () => {
     const f = await setup();
     f.client.ensureRecipient.mockImplementationOnce(async (...args) => ({
@@ -279,7 +278,6 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(await f.gateway.listGatewayBindings()).toEqual([binding]);
   });
 
-
   it('holds new allocation for an unresolved withdrawal, not an independent participant', async () => {
     const f = await setup();
     const first = await f.coordinator.ensure(request);
@@ -317,12 +315,15 @@ describe('native recipient lifecycle through the gateway owner', () => {
     });
     await expect(f.coordinator.ensure(request)).rejects.toThrow('lost create');
     const before = (await f.store.read()).recipients;
-    f.client.ensureRecipient.mockImplementationOnce(async (...args) => ({
-      ...(await f.ensure(args[0], args[1], args[2])),
-      ...mismatch,
-      revision: 42,
-      keyId: 'foreign-key',
-    }) as NativeRecipientResult);
+    f.client.ensureRecipient.mockImplementationOnce(
+      async (...args) =>
+        ({
+          ...(await f.ensure(args[0], args[1], args[2])),
+          ...mismatch,
+          revision: 42,
+          keyId: 'foreign-key',
+        }) as NativeRecipientResult
+    );
     await expect(f.coordinator.retireUnused()).rejects.toThrow('incompatible participant');
     expect((await f.store.read()).recipients).toEqual(before);
     expect(f.client.revokeRecipient).not.toHaveBeenCalled();

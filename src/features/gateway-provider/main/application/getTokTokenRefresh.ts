@@ -124,8 +124,7 @@ export async function refreshGetTokToken(
             delete pending.refreshUnknown;
             return true;
           });
-          if (!rolledBack)
-            throw new Error('GetTok connection changed during refresh.');
+          if (!rolledBack) throw new Error('GetTok connection changed during refresh.');
         } catch {
           onReauthRequired();
           throw new Error('GetTok sign-in is required.');

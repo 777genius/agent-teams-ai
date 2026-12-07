@@ -60,7 +60,7 @@ export function createGatewayBindingDraft(
           (teamName === undefined || binding.teamName === teamName) &&
           cleanupErrors.has(receiptId(binding))
       );
-      return failed ? cleanupErrors.get(receiptId(failed)) ?? null : null;
+      return failed ? (cleanupErrors.get(receiptId(failed)) ?? null) : null;
     })(),
   });
   const publishCleanup = (): void => cleanupObserver?.(getCleanupState());
