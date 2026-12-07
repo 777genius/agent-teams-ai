@@ -269,21 +269,36 @@ export class GetTokRecipientCoordinator {
           const source = sources.find((item) => item.managed?.bindingId === operation.bindingId);
           const ref = operation.gatewayUsageRef ?? source?.gatewayUsageRef;
           if (ref && !(await this.deps.canRetireSource(ref))) continue;
-          const token = await this.deps.connection.token(operation.grantId);
-          if (operation.phase === 'pending' && operation.revision === undefined) {
-            // Resolve a lost response with its original receipt before abandoned-draft cleanup.
-            const result = await this.deps.client.ensureRecipient(
-              token.accessToken,
-              operation.bindingId,
-              {
-                operationId: operation.operationId,
-                expectedRevision: operation.expectedRevision,
-                subscriptionId: operation.request.subscriptionId,
-                groupId: operation.request.groupId,
-                modelId: operation.request.modelId,
-                runtimeId: operation.request.runtimeId,
+          const needsReplay = operation.phase === 'pending' && operation.revision === undefined;
+          const admission = needsReplay ? await this.deps.connection.current() : undefined;
+          if (admission && admission.grantId !== operation.grantId)
+            throw new Error('GetTok account changed during setup.');
+          const token = admission?.token ?? (await this.deps.connection.token(operation.grantId));
+          if (admission) {
+            // A lost response may mean the original allocation never reached GetTok.
+            // Order its replay against withdrawal just like the original dispatch.
+            const { response } = await this.deps.connection.withCurrentGrant(
+              operation.grantId,
+              operation.accountId,
+              admission.generation,
+              async () => {
+                const response = this.deps.client.ensureRecipient(
+                  token.accessToken,
+                  operation.bindingId,
+                  {
+                    operationId: operation.operationId,
+                    expectedRevision: operation.expectedRevision,
+                    subscriptionId: operation.request.subscriptionId,
+                    groupId: operation.request.groupId,
+                    modelId: operation.request.modelId,
+                    runtimeId: operation.request.runtimeId,
+                  }
+                );
+                void response.catch(() => undefined);
+                return { response };
               }
             );
+            const result = await response;
             verifiedRecipientEndpoint(result, operation, this.deps.resource);
             const recovered = await this.deps.store.mutate((stored) => {
               const current = stored.recipients[key];
