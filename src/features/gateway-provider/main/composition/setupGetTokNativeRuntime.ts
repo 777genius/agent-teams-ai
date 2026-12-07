@@ -184,7 +184,8 @@ export function setupGetTokNativeRuntime(options: {
       const binding = await recipients!.ensure(
         { ...request, teamName },
         owner,
-        selected?.assertCurrent
+        selected?.assertCurrent,
+        selected?.selection
       );
       selected?.assertCurrent();
       return { ...binding, teamName: request.teamName };
