@@ -1,6 +1,19 @@
-# Stage 1 provider artifacts
+# Provider migration artifacts
 
-The current Host selects these immutable local inputs:
+## Current Host inputs
+
+The package/lockfile select [claude-assistant-predicates-93ab4798](claude-assistant-predicates-93ab4798/README.md). Its exact standalone source base and reproducible patches are retained beside the archive.
+
+| Package | SHA-256 |
+| --- | --- |
+| Provider implementations, `claude-assistant-predicates-93ab4798` | `b7a120dea569ddf206be624f0ac2b5cd4356dafdf3926e6fca20d4f3c21847ec` |
+| Session SPI, `v2-media-aad5c2f8` | `0ea08bacd3f19a54c065cfaebbe8ae0fb3a8e6770886402f435a96e97867d2bc` |
+
+Final producer qualification passed on Node 24.21.0/pnpm 11.18.0: both builds/types, 612 source tests and both packed-consumer fixtures. Desktop E2E is separate; OpenCode creation remains blocked under investigation.
+
+## Historical Stage1 selections
+
+Earlier Host revisions selected these immutable local inputs:
 
 | Package | SHA-256 |
 | --- | --- |

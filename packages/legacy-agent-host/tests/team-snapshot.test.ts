@@ -19,7 +19,8 @@ test('private conversation reads leave the original Team fence and recheck full 
   const store = new TeamOwnerStore(root, binding.teamName);
   const owner = createFilesystemTeamOwner({ root, binding, store,
     members: [{ memberId: 'alice-id', name: 'alice', role: 'lead' }],
-    grants: [{ principalId: 'human', memberName: 'user', permissions: ['read', 'admin'] }],
+    grants: [{ principalId: 'human', memberName: 'user', permissions: ['read', 'admin'] },
+      { principalId: 'agent', memberName: 'alice', permissions: ['read'] }],
   });
   const original = store.fenced(() => store.read<OwnerState>('state.json')!);
   const fenced = store.fenced.bind(store);
@@ -37,10 +38,12 @@ test('private conversation reads leave the original Team fence and recheck full 
     assert.equal(Object.isFrozen(capture), true);
     assert.equal(Object.isFrozen(capture.binding), true);
     assert.equal(Object.isFrozen(capture.lead), true);
+    assert.equal(Object.isFrozen(capture.members), true);
     assert.deepEqual(capture.binding, binding);
     assert.equal(capture.principalId, 'human');
     assert.equal(capture.visible, true);
     assert.deepEqual(capture.lead, { memberId: 'alice-id', name: 'alice' });
+    assert.deepEqual(capture.members, [{ memberId: 'alice-id', name: 'alice' }]);
     change?.();
     return { revision: 'a'.repeat(64), gaps: [], ...(mode === 'messages' ? { messages: [{
       messageId: 'TEST-original-reply', from: 'alice', to: 'user', text: 'short reply',
@@ -50,6 +53,11 @@ test('private conversation reads leave the original Team fence and recheck full 
   assert.equal((connection.readMessagesPage() as { messages: { text: string }[] }).messages[0]!.text, 'short reply');
   assert.equal((connection.readChanges() as { conversation: { revision: string } }).conversation.revision, 'a'.repeat(64));
   assert.equal(calls, 2);
+  owner.connect('agent', capture => {
+    assert.equal(capture.visible, true);
+    assert.equal(capture.members, undefined, 'agent reader cannot acquire human member conversation scope');
+    return { revision: 'b'.repeat(64), gaps: [] };
+  }).readChanges();
   const foreign = owner.connect('TEST-foreign', () => { throw new Error('Unauthorized projection called'); });
   assert.throws(() => foreign.readMessagesPage(), { code: 'forbidden' });
   assert.throws(() => foreign.readChanges(), { code: 'forbidden' });

@@ -1,4 +1,5 @@
 import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { captureHostProjectFamily, readHostProjectContext } from '@features/agent-backend/renderer';
 import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
 
 import type {
@@ -15,6 +16,7 @@ import type { TeamCreateRequest } from '@shared/types';
 
 export interface HostTeamResumeSource {
   handle: BackendHandle;
+  assertExecution?: () => Promise<void>;
   savedRequest: TeamCreateRequest;
   configuration: BackendLaunchConfigurationView;
   restorations: BackendLaunchRestorations;
@@ -77,6 +79,7 @@ function launchSignature(launch: BackendLaunchSnapshot): string {
 export function createHostTeamResume(input: {
   backend: AgentBackendApi;
   teamName: string;
+  projectPath?: string;
   current: () => boolean;
   getSavedRequest: (teamName: string) => Promise<TeamCreateRequest | null>;
 }) {
@@ -119,6 +122,7 @@ export function createHostTeamResume(input: {
     return result.value;
   }
   async function assertSource(source: HostTeamResumeSource): Promise<void> {
+    await source.assertExecution?.();
     const request = await saved();
     if (savedSignature(request) !== savedSignature(source.savedRequest))
       throw new Error('Saved settings changed. Use a fresh Launch.');
@@ -148,6 +152,7 @@ export function createHostTeamResume(input: {
     );
   }
   async function query(source: HostTeamResumeSource): Promise<BackendLaunchRestorations> {
+    await source.assertExecution?.();
     assertCurrent();
     const result = await input.backend.invoke({
       handle: source.handle,
@@ -237,7 +242,50 @@ export function createHostTeamResume(input: {
       (candidate) => hostTeamSelectionKey(candidate.handle.handleId) === input.teamName
     );
     if (connections.state !== 'ready' || !binding) throw new Error('Team backend unavailable.');
-    const handle = { ...binding.handle };
+    let execution = binding;
+    let assertExecution: (() => Promise<void>) | undefined;
+    if (binding.projectContextMode === 'per_project' && !binding.projectContext) {
+      const projectPath = input.projectPath?.trim();
+      if (!projectPath) throw new Error('Select a project before reading Resume history.');
+      const family = captureHostProjectFamily(connections, input.teamName);
+      const { view } = await readHostProjectContext(
+        input.backend,
+        binding,
+        input.current,
+        projectPath
+      );
+      assertCurrent();
+      if (view.mode !== 'per_project' || view.state !== 'ready' || view.projectPath !== projectPath)
+        throw new HostTeamResumeUnavailable(
+          'No launch history exists in this project. Use Fresh Launch.'
+        );
+      const child = family.children.find(
+        (candidate) => hostTeamSelectionKey(candidate.handle.handleId) === view.executionTeamName
+      );
+      if (
+        !child ||
+        child.projectContext?.projectPath !== projectPath ||
+        child.projectContext.workContextId !== view.workContextId
+      )
+        throw new Error('Original project history unavailable. Refresh its status.');
+      execution = child;
+      assertExecution = async () => {
+        assertCurrent();
+        family.assertSame(await input.backend.getConnections());
+        assertCurrent();
+        const { view: current } = await readHostProjectContext(
+          input.backend,
+          binding,
+          input.current,
+          projectPath
+        );
+        assertCurrent();
+        if (JSON.stringify(current) !== JSON.stringify(view))
+          throw new Error('Original project history changed. Reopen launch.');
+      };
+      await assertExecution();
+    }
+    const handle = { ...execution.handle };
     const result = await input.backend.invoke({
       handle,
       commandId: crypto.randomUUID(),
@@ -256,6 +304,7 @@ export function createHostTeamResume(input: {
     const members: HostTeamResumeSource['members'] = [];
     const source: HostTeamResumeSource = {
       handle,
+      ...(assertExecution ? { assertExecution } : {}),
       savedRequest: request,
       configuration,
       members,
@@ -416,6 +465,7 @@ export function createHostTeamResume(input: {
     await assertSource(source);
     requested = true;
     for (const member of captured.members) {
+      await source.assertExecution?.();
       assertCurrent();
       try {
         const result = await input.backend.invoke({

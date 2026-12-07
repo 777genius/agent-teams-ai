@@ -1,5 +1,11 @@
 import { TextDecoder } from 'node:util';
 
+import {
+  isClaudeManagementCode,
+  isClaudeManagementStage,
+  isMetadataReadReason,
+} from './claudeManagementDiagnosticValues';
+
 const prefix = 'legacy-agent-host: claude-close ';
 const stages = new Set([
   'custody-confirmed',
@@ -243,7 +249,53 @@ interface OpenCodeMetadataReadFailureDiagnostic extends OpenCodeMetadataIdentity
 }
 export type OpenCodeMetadataDiagnostic =
   | OpenCodeMetadataLifecycleDiagnostic
-  | OpenCodeMetadataReadFailureDiagnostic;
+  | OpenCodeMetadataReadFailureDiagnostic
+  | (OpenCodeMetadataIdentity & {
+      readonly pid?: never;
+      readonly startIdentity?: never;
+      readonly stage: 'native-failed';
+      readonly phase: string;
+      readonly code: string | null;
+      readonly status: number | null;
+      readonly source: 'OpenCodeManagementHost' | 'readOpenCodeCatalog' | null;
+      readonly line: number | null;
+      readonly column: number | null;
+    });
+const nativeFailurePhases = new Set([
+  'admission',
+  'start-admission',
+  'launch',
+  'config-poll',
+  'config-witness',
+  'config-deadline',
+  'verify-config',
+  'catalog-action',
+  'final-current',
+]);
+const nativeFailureCodes = new Set([
+  'invalid-profile',
+  'unavailable',
+  'profile-changed',
+  'held',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ENOENT',
+  'EACCES',
+  'ABORT_ERR',
+  'transport_failure',
+  'http_failure',
+  'invalid_response',
+  'disposed',
+  'body_limit',
+  'media_type',
+  'request_timeout',
+  'operation_deadline',
+  'body_byte_limit',
+  'json_depth_token_limit',
+  'json_list_limit',
+]);
 const metadataReadStages = new Set([
   'admission',
   'native-client',
@@ -259,68 +311,7 @@ const metadataReadStages = new Set([
   'dispose',
   'result-current',
 ]);
-const metadataReadReasons = new Set([
-  'held',
-  'conflict',
-  'invalid',
-  'busy',
-  'deadline',
-  'cleanup_unknown',
-  'transport_failure',
-  'authority_mismatch',
-  'disposed',
-  'http_failure',
-  'media_type',
-  'body_limit',
-  'frame_limit',
-  'invalid_response',
-  'invalid_native_catalog',
-  'native_catalog_binding_mismatch',
-  'capabilities_pending',
-  'unqualified_version',
-  'ABORT_ERR',
-  'unknown',
-]);
 const managementPrefix = 'legacy-agent-host: claude-management ';
-const managementStages = new Set([
-  'auth-cleanup',
-  'host-metadata-guard',
-  'host-metadata',
-  'host-probe-guard',
-  'host-probe',
-  'host-cleanup',
-  'host-result-current',
-  'probe-target',
-  'probe-current',
-  'probe-aborted',
-  'probe-namespace-held',
-  'probe-live',
-  'probe-metadata-missing',
-  'probe-metadata-wait',
-  'probe-host',
-  'probe-native',
-]);
-const managementCodes = new Set([
-  'management.invalid',
-  'management.conflict',
-  'management.busy',
-  'management.held',
-  'claude.probe.invalid-config',
-  'claude.probe.cancelled',
-  'claude.probe.timeout',
-  'claude.probe.invalid-response',
-  'claude.probe.output-limit',
-  'claude.probe.unavailable',
-  'claude.probe.cleanup-unconfirmed',
-  'claude.metadata.invalid-config',
-  'claude.metadata.cancelled',
-  'claude.metadata.timeout',
-  'claude.metadata.invalid-response',
-  'claude.metadata.unavailable',
-  'claude.metadata.cleanup-unconfirmed',
-  'cleanup-unconfirmed',
-  'unavailable',
-]);
 export interface ClaudeManagementDiagnostic {
   readonly profileHash: string;
   readonly namespaceHash: string;
@@ -591,6 +582,68 @@ export function decodeClaudeCloseDiagnostics(
             'mode',
             'providerHash',
             'stage',
+            'phase',
+            'code',
+            'status',
+            'source',
+            'line',
+            'column',
+          ]) &&
+          value.stage === 'native-failed'
+        ) {
+          if (
+            !hash(value.profileHash) ||
+            !(value.mode === 'directory' || value.mode === 'provider') ||
+            !(value.providerHash === null || hash(value.providerHash)) ||
+            (value.mode === 'directory') !== (value.providerHash === null) ||
+            typeof value.phase !== 'string' ||
+            !nativeFailurePhases.has(value.phase) ||
+            !(
+              value.code === null ||
+              (typeof value.code === 'string' && nativeFailureCodes.has(value.code))
+            ) ||
+            !(
+              value.status === null ||
+              (typeof value.status === 'number' &&
+                Number.isSafeInteger(value.status) &&
+                value.status >= 100 &&
+                value.status <= 599)
+            ) ||
+            !(
+              value.source === null ||
+              value.source === 'OpenCodeManagementHost' ||
+              value.source === 'readOpenCodeCatalog'
+            ) ||
+            ![value.line, value.column].every(
+              (n) =>
+                n === null ||
+                (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 9_999_999)
+            ) ||
+            (value.line === null) !== (value.column === null) ||
+            (value.source === null) !== (value.line === null && value.column === null)
+          )
+            return;
+          const diagnostic: OpenCodeMetadataDiagnostic = Object.freeze({
+            profileHash: value.profileHash,
+            mode: value.mode,
+            providerHash: value.providerHash,
+            stage: 'native-failed',
+            phase: value.phase,
+            code: value.code as string | null,
+            status: value.status as number | null,
+            source: value.source,
+            line: value.line as number | null,
+            column: value.column as number | null,
+          });
+          void Promise.resolve(retainMetadata(diagnostic)).catch(() => {});
+          return;
+        }
+        if (
+          exact(value, [
+            'profileHash',
+            'mode',
+            'providerHash',
+            'stage',
             'readStage',
             'reason',
             'elapsedMs',
@@ -607,7 +660,7 @@ export function decodeClaudeCloseDiagnostics(
             typeof value.readStage !== 'string' ||
             !metadataReadStages.has(value.readStage) ||
             typeof value.reason !== 'string' ||
-            !metadataReadReasons.has(value.reason) ||
+            !isMetadataReadReason(value.reason) ||
             typeof value.elapsedMs !== 'number' ||
             !Number.isSafeInteger(value.elapsedMs) ||
             value.elapsedMs < 0 ||
@@ -671,9 +724,9 @@ export function decodeClaudeCloseDiagnostics(
           !hash(value.namespaceHash) ||
           !(value.commandHash === null || hash(value.commandHash)) ||
           typeof value.stage !== 'string' ||
-          !managementStages.has(value.stage) ||
+          !isClaudeManagementStage(value.stage) ||
           typeof value.code !== 'string' ||
-          !managementCodes.has(value.code)
+          !isClaudeManagementCode(value.code)
         )
           return;
         const diagnostic = Object.freeze({

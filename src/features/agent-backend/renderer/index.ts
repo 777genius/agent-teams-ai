@@ -16,6 +16,7 @@ export {
   hostMemberSpawnSnapshotCurrentness,
   hostProvisioningMemberSnapshot,
 } from './createHostMemberSpawnStatuses';
+export { readHostProjectContext } from './createHostProjectContextApi';
 export { createHostReviewApi } from './createHostReviewApi';
 export { createHostReviewFlowApi } from './createHostReviewFlowApi';
 export { HostTeamOperationError } from './createHostTeamMutations';
@@ -29,8 +30,10 @@ export {
   isHostReadUnavailable,
   isWindowsHostTeamSelection,
 } from './HostBackendRetryAction';
+export { captureHostProjectFamily } from './hostProjectBindings';
 export { hostProjectProgressOwners } from './hostProjectProvisioningOwner';
 export { HostReviewOperationError } from './HostReviewOperationError';
+export { isExplicitlyStoppedHostLaunch } from './isExplicitlyStoppedHostLaunch';
 export {
   closeRetainedLegacyLaunch,
   createRetainedLegacyLaunchClient,

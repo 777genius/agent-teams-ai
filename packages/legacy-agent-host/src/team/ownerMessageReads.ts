@@ -14,6 +14,8 @@ export interface TeamConversationCapture {
   grantFingerprint: string;
   rosterFingerprint: string;
   lead?: Readonly<{ memberId: string; name: string }>;
+  /** Human conversation scope; agent readers keep the original lead-only view. */
+  members?: readonly Readonly<{ memberId: string; name: string }>[];
   visible: boolean;
 }
 export interface TeamConversationMetadata {
@@ -54,6 +56,9 @@ export function createOwnerMessageReads(options: MessageReadOptions) {
       binding: Object.freeze({ ...options.binding }), principalId: options.principalId,
       grantFingerprint: digest(grant), rosterFingerprint: digest(members),
       ...(lead ? { lead: Object.freeze({ memberId: lead.memberId, name: lead.name }) } : {}),
+      ...(grant.permissions.includes('admin') || grant.memberName === 'user'
+        ? { members: Object.freeze(members.map(member => Object.freeze({ memberId: member.memberId, name: member.name }))) }
+        : {}),
       visible: grant.permissions.includes('admin') || grant.memberName === 'user' || grant.memberName === lead?.name,
     });
   };

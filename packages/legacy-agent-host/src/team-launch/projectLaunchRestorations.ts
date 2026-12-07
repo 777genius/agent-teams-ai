@@ -205,7 +205,7 @@ export function projectLaunchRecord(
     attempt.controlAvailable = false;
     let observation: RuntimeLaunchObservation;
     try {
-      observation = this.options.runtime.read(member.memberId);
+      observation = this.options.runtime.read(member.memberId, definition.binding);
     } catch {
       attempt.status = 'unknown';
       attempt.reason = 'observation-unavailable';

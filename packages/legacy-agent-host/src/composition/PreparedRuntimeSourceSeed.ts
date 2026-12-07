@@ -1,9 +1,12 @@
+import type { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeeds.js';
+export { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeeds.js';
+
 import {
   ManagementCommandError,
   storedRuntimeSourceCommandSchema,
 } from '../management/commandRecords.js';
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, types } from 'node:util';
 import { deriveProtectedMaterialFingerprint } from '../management/deriveProtectedMaterialFingerprint.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
@@ -33,6 +36,48 @@ function held(): never {
 const seedToken = Symbol('prepared-runtime-source-seed');
 const candidateToken = Symbol('prepared-runtime-source-candidate');
 const baseToken = Symbol('prepared-runtime-source-base');
+const originalReadToken = Symbol('prepared-runtime-source-original-read');
+
+/** Issued only for one pure identity tuple read; never passed to an original/user callback. */
+class OriginalProofRead {
+  #live = true;
+  constructor(readonly parents: ReadonlySet<() => void>) {}
+  static includes(read: OriginalProofRead | undefined, parent: () => void): boolean {
+    return this.live(read) && read.parents.has(parent);
+  }
+  static live(read: OriginalProofRead | undefined): read is OriginalProofRead {
+    return typeof read === 'object' && read !== null && #live in read && read.#live;
+  }
+  /** Raw aliases may change in a parent guard. A pure read must not invoke their accessors. */
+  static assertData(...values: unknown[]): void {
+    const pending = [...values], seen = new Set<object>();
+    while (pending.length) {
+      const value = pending.pop();
+      if (value === null || typeof value !== 'object') {
+        if (typeof value === 'function' || typeof value === 'symbol' || typeof value === 'bigint') held();
+        continue;
+      }
+      if (types.isProxy(value)) held();
+      if (seen.has(value)) continue;
+      const prototype: unknown = Object.getPrototypeOf(value);
+      if (Array.isArray(value) ? prototype !== Array.prototype :
+          prototype !== Object.prototype && prototype !== null) held();
+      seen.add(value);
+      for (const key of Reflect.ownKeys(value)) {
+        if (typeof key !== 'string') held();
+        const field = Object.getOwnPropertyDescriptor(value, key);
+        if (!field || !Object.hasOwn(field, 'value')) held();
+        pending.push(field.value);
+      }
+    }
+  }
+  close(): void { this.#live = false; }
+}
+function checkOriginal(parent: () => void, read?: OriginalProofRead): void {
+  if (read !== undefined) {
+    if (!OriginalProofRead.includes(read, parent)) held();
+  } else checkVoid(parent);
+}
 
 function checkVoid(check: () => void): void {
   const result: unknown = check();
@@ -132,17 +177,20 @@ export class PreparedRuntimeSourceSeed {
   #lost = false;
   readonly #seed: ProviderManagementProfile;
   readonly #proof: SecretFingerprint;
-  readonly #assertOriginal: () => void;
+  readonly #assertOriginal: (read?: OriginalProofRead) => void;
+  readonly #parentOriginal: () => void;
   private constructor(
     token: symbol,
     seed: ProviderManagementProfile,
     proof: SecretFingerprint,
-    assertOriginal: () => void
+    assertOriginal: (read?: OriginalProofRead) => void,
+    parentOriginal: () => void
   ) {
     if (token !== seedToken) held();
     this.#seed = seed;
     this.#proof = proof;
     this.#assertOriginal = assertOriginal;
+    this.#parentOriginal = parentOriginal;
     Object.freeze(this);
   }
 
@@ -154,8 +202,9 @@ export class PreparedRuntimeSourceSeed {
   ): Promise<PreparedRuntimeSourceSeed> {
     const originalSeed = structuredClone(seed);
     const originalDescriptor = secretFingerprintKdfSchema.parse(descriptor);
-    const lifetimeCurrent = () => {
-      assertOriginal();
+    const lifetimeCurrent = (read?: OriginalProofRead) => {
+      checkOriginal(assertOriginal, read);
+      if (read !== undefined) OriginalProofRead.assertData(seed, descriptor);
       if (
         !managementValuesEqual(seed, originalSeed) ||
         !managementValuesEqual(descriptor, originalDescriptor)
@@ -183,7 +232,8 @@ export class PreparedRuntimeSourceSeed {
         fingerprint: proof.fingerprint,
         fingerprintKdf: Object.freeze({ ...proof.fingerprintKdf }),
       },
-      lifetimeCurrent
+      lifetimeCurrent,
+      assertOriginal
     );
   }
 
@@ -192,9 +242,14 @@ export class PreparedRuntimeSourceSeed {
   }
 
   assertCurrent(): void {
+    if (!(#seed in this)) held();
+    this.#assertProofCurrent();
+  }
+
+  #assertProofCurrent(read?: OriginalProofRead): void {
     if (!(#seed in this) || this.#lost) held();
     try {
-      this.#assertOriginal();
+      this.#assertOriginal(read);
     } catch (error) {
       this.#lost = true;
       throw error;
@@ -211,7 +266,19 @@ export class PreparedRuntimeSourceSeed {
   }
 
   selectionDigest(grant: RuntimeSourceGrant): string {
-    this.assertCurrent();
+    if (!(#seed in this)) held();
+    return this.#readSelectionDigest(grant);
+  }
+
+  /** The opaque read cannot be obtained by callers or inherited by a reentrant public read. */
+  selectionDigestInOriginalRead(grant: RuntimeSourceGrant, read: OriginalProofRead): string {
+    if (!(#seed in this) || !OriginalProofRead.live(read)) held();
+    return this.#readSelectionDigest(grant, read);
+  }
+
+  #readSelectionDigest(grant: RuntimeSourceGrant, read?: OriginalProofRead): string {
+    if (read !== undefined) OriginalProofRead.assertData(grant);
+    this.#assertProofCurrent(read);
     if (
       grant.profileId !== this.#seed.profileId ||
       grant.configRevision !== this.#seed.configRevision ||
@@ -241,10 +308,11 @@ export class PreparedRuntimeSourceSeed {
     const grantJson = JSON.stringify(rawGrant);
     const seed = this.#seed;
     if (seed.provider !== 'opencode') return held();
-    const stable = () => {
-      this.assertCurrent();
-      checkVoid(assertOriginal);
-      this.assertCurrent();
+    const stable = (read?: OriginalProofRead) => {
+      if (read !== undefined) OriginalProofRead.assertData(grant, candidate);
+      this.#assertProofCurrent(read);
+      checkOriginal(assertOriginal, read);
+      this.#assertProofCurrent(read);
       if (
         !isDeepStrictEqual(grant, rawGrant) ||
         JSON.stringify(grant) !== grantJson ||
@@ -291,7 +359,9 @@ export class PreparedRuntimeSourceSeed {
       rawGrant,
       rawCandidate,
       identity,
-      stable
+      stable,
+      undefined,
+      assertOriginal
     );
   }
 
@@ -303,6 +373,17 @@ export class PreparedRuntimeSourceSeed {
     if (!(#seed in this)) held();
     return readActualCandidateIdentity(this, proof, grant, candidate);
   }
+
+  originalMaterialIdentity(
+    proof: PreparedRuntimeSourceCandidate,
+    grant: ProtectedRuntimeSourceGrant,
+    candidate: RuntimeSourceCandidate,
+    assertOuterOriginal: () => void
+  ): Readonly<{ selectionDigest: string; sourceIdentity: RuntimeSourceIdentity }> {
+    if (typeof this !== 'object' || this === null || !(#seed in this) || this.#lost) held();
+    return readActualMaterialIdentity(originalReadToken, this, proof, grant, candidate,
+      assertOuterOriginal, this.#parentOriginal, () => { this.#lost = true; });
+  }
 }
 
 /** Private completed material only. Copied companions cannot recreate this original. */
@@ -312,7 +393,8 @@ export class PreparedRuntimeSourceCandidate {
   readonly #grant: ProtectedRuntimeSourceGrant;
   readonly #candidate: RuntimeSourceCandidate;
   readonly #identity: RuntimeSourceIdentity;
-  readonly #current: () => void;
+  readonly #current: (read?: OriginalProofRead) => void;
+  readonly #parentOriginal: (() => void) | undefined;
   readonly #original:
     | Readonly<{
         input: ProtectedRuntimeSourceInput;
@@ -327,11 +409,12 @@ export class PreparedRuntimeSourceCandidate {
     grant: ProtectedRuntimeSourceGrant,
     candidate: RuntimeSourceCandidate,
     identity: RuntimeSourceIdentity,
-    current: () => void,
+    current: (read?: OriginalProofRead) => void,
     original?: Readonly<{
       input: ProtectedRuntimeSourceInput;
       header: CapturedHostFingerprintIdentity;
-    }>
+    }>,
+    parentOriginal?: () => void
   ) {
     if (token !== candidateToken || (original === undefined && seed === undefined)) held();
     this.#purpose = original === undefined ? 'fresh' : 'predecessor';
@@ -340,6 +423,7 @@ export class PreparedRuntimeSourceCandidate {
     this.#candidate = candidate;
     this.#identity = identity;
     this.#current = current;
+    this.#parentOriginal = parentOriginal;
     this.#original = original;
     Object.freeze(this);
   }
@@ -435,8 +519,36 @@ export class PreparedRuntimeSourceCandidate {
     seed: PreparedRuntimeSourceSeed,
     proof: PreparedRuntimeSourceCandidate,
     grant: ProtectedRuntimeSourceGrant,
-    candidate: RuntimeSourceCandidate
+    candidate: RuntimeSourceCandidate,
+    read?: OriginalProofRead
   ): RuntimeSourceIdentity {
+    if (read !== undefined && !OriginalProofRead.live(read)) held();
+    if (read !== undefined) OriginalProofRead.assertData(grant, candidate);
+    PreparedRuntimeSourceCandidate.#assertMatches(seed, proof, grant, candidate);
+    if (proof.#lost) held();
+    try {
+      proof.#current(read);
+      const selected = read === undefined ? seed.selectionDigest(proof.#grant)
+        : readActualSeedSelection.call(seed, proof.#grant, read);
+      if (
+        selected !== proof.#identity.selectionDigest ||
+        !isDeepStrictEqual(seed.fingerprintKdf, proof.#identity.fingerprintKdf)
+      )
+        held();
+      proof.#current(read);
+      return structuredClone(proof.#identity);
+    } catch (error) {
+      proof.#lost = true;
+      throw error;
+    }
+  }
+
+  static #assertMatches(
+    seed: PreparedRuntimeSourceSeed,
+    proof: PreparedRuntimeSourceCandidate,
+    grant: ProtectedRuntimeSourceGrant,
+    candidate: RuntimeSourceCandidate
+  ): void {
     // Caller mismatch is outside the shared sticky original-loss boundary.
     if (
       typeof proof !== 'object' ||
@@ -449,24 +561,64 @@ export class PreparedRuntimeSourceCandidate {
       !isDeepStrictEqual(proof.#candidate, candidate)
     )
       held();
-    if (proof.#lost) held();
+  }
+
+  /** No consumer callback: only this private branded tuple computation runs between the fences. */
+  static originalMaterialIdentityFor(
+    token: symbol,
+    seed: PreparedRuntimeSourceSeed,
+    proof: PreparedRuntimeSourceCandidate,
+    grant: ProtectedRuntimeSourceGrant,
+    candidate: RuntimeSourceCandidate,
+    outerOriginal: () => void,
+    seedOriginal: () => void,
+    loseSeed: () => void
+  ): Readonly<{ selectionDigest: string; sourceIdentity: RuntimeSourceIdentity }> {
+    if (token !== originalReadToken) held();
+    PreparedRuntimeSourceCandidate.#assertMatches(seed, proof, grant, candidate);
+    if (proof.#lost || !proof.#parentOriginal) held();
+    const owners = new Map<() => void, Set<() => void>>();
+    const enlist = (parent: () => void, lose?: () => void) => {
+      const losses = owners.get(parent) ?? new Set<() => void>();
+      if (lose) losses.add(lose);
+      owners.set(parent, losses);
+    };
+    enlist(outerOriginal);
+    enlist(seedOriginal, loseSeed);
+    enlist(proof.#parentOriginal, () => { proof.#lost = true; });
+    const verify = (reverse = false) => {
+      const entries = [...owners];
+      for (const [parent, losses] of reverse ? entries.reverse() : entries) {
+        try { checkVoid(parent); }
+        catch (error) { for (const lose of losses) lose(); throw error; }
+      }
+    };
+    verify();
+    const read = new OriginalProofRead(new Set(owners.keys()));
+    let result: Readonly<{ selectionDigest: string; sourceIdentity: RuntimeSourceIdentity }>;
     try {
-      proof.#current();
-      if (
-        seed.selectionDigest(proof.#grant) !== proof.#identity.selectionDigest ||
-        !isDeepStrictEqual(seed.fingerprintKdf, proof.#identity.fingerprintKdf)
-      )
-        held();
-      proof.#current();
-      return structuredClone(proof.#identity);
-    } catch (error) {
-      proof.#lost = true;
-      throw error;
+      const sourceIdentity = readActualCandidateIdentity(seed, proof, grant, candidate, read);
+      result = { selectionDigest: readActualSeedSelection.call(seed, grant, read), sourceIdentity };
+    } finally {
+      read.close();
+      verify(true);
     }
+    // A post guard may reenter a public read and observe a loss before restoring its aliases.
+    // Check private sticky/local state again after those callbacks, with no parent callback left.
+    const finalRead = new OriginalProofRead(new Set(owners.keys()));
+    try {
+      if (proof.#lost) held();
+      proof.#current(finalRead);
+      return result;
+    } catch (error) { proof.#lost = true; throw error; }
+    finally { finalRead.close(); }
   }
 }
 
 const readActualCandidateIdentity = PreparedRuntimeSourceCandidate.identityFor;
+const readActualMaterialIdentity = PreparedRuntimeSourceCandidate.originalMaterialIdentityFor;
+const readActualSeedMaterialIdentity = PreparedRuntimeSourceSeed.prototype.originalMaterialIdentity;
+const readActualSeedSelection = PreparedRuntimeSourceSeed.prototype.selectionDigestInOriginalRead;
 export const assertOriginalRuntimeSourcePredecessor =
   PreparedRuntimeSourceCandidate.assertOriginalPredecessor;
 
@@ -500,24 +652,19 @@ export function captureOriginalRuntimeSourceMaterial(options: {
     checkVoid(options.assertOriginal);
   };
   const assertCurrent = () => {
+    if ('sourceIdentity' in receipt) {
+      const actual = readActualSeedMaterialIdentity.call(seedProof ?? held(), candidateProof ?? held(),
+        protectedRuntimeSourceGrantSchema.parse(grant), candidate, stable);
+      if (actual.selectionDigest !== receipt.selectionDigest ||
+          !isDeepStrictEqual(actual.sourceIdentity, receipt.sourceIdentity)) held();
+      return;
+    }
     stable();
     const selected =
       receipt.selectionFingerprintKdf === undefined
         ? runtimeDigest({ grant, seed })
         : (seedProof ?? held()).selectionDigest(grant);
     if (selected !== receipt.selectionDigest) held();
-    if (
-      'sourceIdentity' in receipt &&
-      !isDeepStrictEqual(
-        (seedProof ?? held()).candidateIdentity(
-          candidateProof ?? held(),
-          protectedRuntimeSourceGrantSchema.parse(grant),
-          candidate
-        ),
-        receipt.sourceIdentity
-      )
-    )
-      held();
     stable();
   };
   const preparing = () => {
@@ -580,157 +727,4 @@ export function captureOriginalRuntimeSourceMaterial(options: {
       }
     },
   });
-}
-
-type Waiter = { assertCurrent(): void };
-function captureWaiter(check: () => void): Waiter {
-  let lost = false;
-  return {
-    assertCurrent() {
-      if (lost) held();
-      try {
-        check();
-      } catch (error) {
-        lost = true;
-        throw error;
-      }
-    },
-  };
-}
-
-type Pending = {
-  seed: ProviderManagementProfile;
-  result: Promise<PreparedRuntimeSourceSeed>;
-  settled: Promise<void>;
-  waiters: Set<Waiter>;
-};
-
-function seedKey(seed: ProviderManagementProfile, descriptor: SecretFingerprintKdf): string {
-  return JSON.stringify([
-    seed.provider,
-    seed.profileId,
-    seed.configRevision,
-    descriptor.version,
-    descriptor.salt,
-  ]);
-}
-
-/** Keys come only from admitted private seeds and strict original receipts, never request IDs. */
-export class PreparedRuntimeSourceSeeds {
-  private readonly prepared = new Map<string, PreparedRuntimeSourceSeed>();
-  private readonly pending = new Map<string, Pending>();
-  private sealed = false;
-
-  sealPreparations(): void {
-    this.sealed = true;
-  }
-
-  async settlePreparations(): Promise<void> {
-    while (this.pending.size > 0)
-      await Promise.all([...this.pending.values()].map((value) => value.settled));
-  }
-
-  current(
-    seed: ProviderManagementProfile,
-    descriptor: SecretFingerprintKdf
-  ): PreparedRuntimeSourceSeed {
-    const original = this.prepared.get(seedKey(seed, descriptor)) ?? held();
-    original.assertMatches(seed, descriptor);
-    return original;
-  }
-
-  async prepare(
-    seed: ProviderManagementProfile,
-    descriptor: SecretFingerprintKdf,
-    assertOriginal: () => void,
-    assertOperationCurrent: () => void
-  ): Promise<PreparedRuntimeSourceSeed> {
-    if (this.sealed) held();
-    const waiter = captureWaiter(assertOperationCurrent);
-    waiter.assertCurrent();
-    assertOriginal();
-    if (this.sealed) held();
-    const originalDescriptor = secretFingerprintKdfSchema.parse(descriptor);
-    const key = seedKey(seed, originalDescriptor);
-    const ready = this.prepared.get(key);
-    if (ready) {
-      const finalizing = this.pending.get(key);
-      if (finalizing) await finalizing.settled;
-      ready.assertMatches(seed, originalDescriptor);
-      assertOriginal();
-      waiter.assertCurrent();
-      if (this.sealed) held();
-      return ready;
-    }
-    let pending = this.pending.get(key);
-    if (pending && !managementValuesEqual(pending.seed, seed)) held();
-    if (!pending) {
-      const originalSeed = structuredClone(seed);
-      const waiters = new Set([waiter]);
-      const preparationCurrent = () => {
-        if (this.sealed) held();
-        let live = false;
-        for (const candidate of waiters) {
-          try {
-            candidate.assertCurrent();
-            live = true;
-          } catch {
-            waiters.delete(candidate);
-          }
-        }
-        if (!live || this.sealed) held();
-      };
-      const completion = Promise.withResolvers<PreparedRuntimeSourceSeed>();
-      const settlement = Promise.withResolvers<void>();
-      pending = {
-        seed: originalSeed,
-        result: completion.promise,
-        settled: settlement.promise,
-        waiters,
-      };
-      void completion.promise.catch(() => {});
-      this.pending.set(key, pending);
-      const originalPending = pending;
-      // Publish the pending slot before a caller guard can reenter preparation.
-      // A synchronous throw must still settle the slot, or settlePreparations() waits forever.
-      let creation: Promise<PreparedRuntimeSourceSeed>;
-      try {
-        creation = PreparedRuntimeSourceSeed.create(
-          seed,
-          originalDescriptor,
-          assertOriginal,
-          preparationCurrent
-        );
-      } catch (error) {
-        creation = Promise.reject(error);
-      }
-      void creation
-        .then((value) => {
-          value.assertMatches(seed, originalDescriptor);
-          preparationCurrent();
-          if (this.pending.get(key) !== originalPending) held();
-          this.prepared.set(key, value);
-          completion.resolve(value);
-        })
-        .catch((error) => {
-          completion.reject(error);
-        })
-        .finally(() => {
-          if (this.pending.get(key) === originalPending) this.pending.delete(key);
-          settlement.resolve();
-        });
-    } else pending.waiters.add(waiter);
-    let value: PreparedRuntimeSourceSeed;
-    try {
-      value = await pending.result;
-    } finally {
-      pending.waiters.delete(waiter);
-      await pending.settled;
-    }
-    waiter.assertCurrent();
-    assertOriginal();
-    value.assertMatches(seed, originalDescriptor);
-    if (this.sealed) held();
-    return value;
-  }
 }

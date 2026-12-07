@@ -310,14 +310,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     open,
     submissionFence.preparationId
   );
-
-  const resumeSource = useHostTeamResume({
-    open,
-    enabled: isLaunchMode,
-    teamName: effectiveTeamName,
-    mode: continuationMode,
-    onModeChange: setContinuationMode,
-  });
   const [selectedProviderId, setSelectedProviderIdRaw] = useState<TeamProviderId>(() =>
     isLaunchMode
       ? normalizeLeadProviderForMode(getStoredTeamProvider(), multimodelEnabled)
@@ -460,6 +452,14 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       ? ''
       : selectedProjectPath.trim();
   const effectiveCwd = cwdMode === 'project' ? selectedProjectCwd : customCwd.trim();
+  const resumeSource = useHostTeamResume({
+    open,
+    enabled: isLaunchMode,
+    teamName: effectiveTeamName,
+    projectPath: effectiveCwd,
+    mode: continuationMode,
+    onModeChange: setContinuationMode,
+  });
   const launchPreflightSelectionReady = isLaunchPreflightProjectSelectionReady({
     draftLoaded:
       !isLaunchMode || (!ownerHydrationPending && launchHydratedTeamName === savedLaunchSource.key),

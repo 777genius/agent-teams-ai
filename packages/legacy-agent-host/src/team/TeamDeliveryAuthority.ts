@@ -7,6 +7,7 @@ import { deliveryIdentity, memberBinding } from './DeliveryRecovery.js';
 import { readProductCommand } from './commandEntries.js';
 import { formatTeamMessage } from './formatTeamMessage.js';
 import { teamCommandFingerprint } from './teamCommandFingerprint.js';
+import { deliveryFingerprint } from '../runtime/identity.js';
 import type { TeamStore, TeamRuntimeBindings } from './ports.js';
 import type { JsonValue } from '../contracts.js';
 import type { OwnerState } from './ownerState.js';
@@ -269,11 +270,49 @@ export function createTeamDeliveryAuthority(options: {
       return false;
     }
   }
+  /** Historical display proof only; never authorizes admission, suggestions or provider work. */
+  function isRetainedHumanDirect(raw: ImmutableDelivery, operationRef: string): boolean {
+    return options.store.fenced(() => {
+      try {
+        if (!options.readInbox) return false;
+        safeSegment(raw.deliveryId);
+        const intent = options.store.read<DeliveryIntent>(`outbox/${raw.deliveryId}.json`);
+        if (!intent || intent.phase === 'not_admitted' ||
+            digest(deliveryIdentity(raw)) !== digest(deliveryIdentity(intent))) return false;
+        const proof = intent.runtimeReceipt;
+        if (!proof || typeof proof !== 'object' || Array.isArray(proof) ||
+            proof.schemaVersion !== 1 || proof.inputId !== intent.inputId ||
+            proof.operationRef !== operationRef || proof.fingerprint !== deliveryFingerprint(raw) ||
+            !proof.binding || typeof proof.binding !== 'object' || Array.isArray(proof.binding) ||
+            digest(memberBinding(proof.binding as unknown as RuntimeMemberBinding)) !==
+              digest(memberBinding(intent.binding))) return false;
+        const member = options.state().members.find(row => row.memberId === intent.binding.memberId);
+        if (!member) return false;
+        const receipt = readProductCommand(options.store, intent.commandId);
+        const grant = options.authorize(intent.principalId, 'read');
+        if (!receipt || digest(receipt.binding) !== digest(options.binding) ||
+            receipt.fingerprint !== teamCommandFingerprint(receipt) ||
+            receipt.authorityRevision !== intent.authorityRevision ||
+            receipt.goal !== undefined || receipt.hostCommand !== undefined || receipt.workSyncNudge !== undefined ||
+            receipt.command.operation !== 'message.send' ||
+            formatTeamMessage(receipt.command.payload, 'user', intent.messageId,
+              receipt.messageRecipientRole) !== intent.content ||
+            digest(intent.attachments ?? []) !== digest(receipt.command.payload.attachments ?? [])) return false;
+        return verifiedHumanDirectSuggestionSource({ intent, receipt, grant,
+          // Composition has validated this exact original Runtime lineage before this read.
+          // Keep its delivery coordinate local; never replace or authorize the live roster.
+          members: [{ ...member, delivery: { ...memberBinding(intent.binding), teamName: options.binding.teamName } }],
+          inbox: options.readInbox(member.name),
+        }) !== null;
+      } catch { return false; }
+    });
+  }
   return {
     runtimeAccess,
     authorizeMember,
     authorizeIntent,
     isOriginalHumanDirect,
+    isRetainedHumanDirect,
     /** Only TeamOwner's closed synchronous operation supplies this fresh full state. */
     providerAuthorized: (state: OwnerState, grant: TeamGrant, binding: RuntimeMemberBinding) =>
       memberAuthorizedInState(state, binding, 'dispatch') &&

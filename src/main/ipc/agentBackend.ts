@@ -61,8 +61,8 @@ import type { NativeExtensionCapture } from '../services/extensions/runtime/Capt
 import type { CapturedSkillsCapture } from '../services/extensions/skills/CapturedSkillsCollection';
 import type { LegacySourceWriteAdmissionPolicy } from '@agent-teams/legacy-agent-host/lifecycle';
 import type {
-  HostUnavailableReason,
   HostAccountSettingsChange,
+  HostUnavailableReason,
 } from '@features/agent-backend/contracts';
 import type {
   CapturedReviewWatch,
@@ -321,9 +321,11 @@ export async function prepareDesktopCreatedTeam(
       scope.guard,
       context.connectionContextToken
     );
-  } catch {
+  } catch (error) {
     try {
-      createLogger('IPC:AgentBackend').diagnostic('Create check', { stage, reason: 'exception' });
+      const c = Object.getOwnPropertyDescriptor(error ?? {}, 'code')?.value;
+      const code = ['invalid', 'conflict', 'busy', 'held', 'hold'].includes(c) ? c : 'unavailable';
+      createLogger('IPC:AgentBackend').diagnostic('Create check', { stage, reason: code });
     } catch {
       /* Diagnostics cannot replace the original refusal. */
     }

@@ -300,6 +300,7 @@ export function createCapturedRuntimeProviderStatusClient(
             authenticated: authMethod !== null,
             authMethod,
             statusCheckOutcome: authMethod === null ? 'model_only' : 'authoritative',
+            statusCheckErrorCode: undefined,
             verificationState: authMethod === null ? 'unknown' : 'verified',
             modelCatalogRefreshState: 'ready',
             models: catalog.models.map((model) => model.id),

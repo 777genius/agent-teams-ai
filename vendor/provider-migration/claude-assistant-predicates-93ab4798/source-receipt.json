@@ -1,0 +1,28 @@
+{
+  "sourceBase": "0ab3f0afaef9b1030cacba8a2ee2a552f428dab8",
+  "patches": [
+    {
+      "sha256": "b587a7d0deacac3faffce6dd5a2e6cb0ac7d9fa9dfa976347f81a45a831cca80",
+      "file": "producer-reason.patch",
+      "originalReviewedSha256": "96ddd2107107bfdb345a8ef489f1e34622906f44481f5f017ffd9495b926b23c",
+      "contextBlankLinesNormalized": true
+    },
+    {
+      "sha256": "5ae0bf9f2f0da9b4fa60d4d9c757c03ecdd81176c33da63db1320c858d0a868a",
+      "file": "assistant-predicate-producer.patch",
+      "originalReviewedSha256": "93ab479897e1444a152ae7140abaaa51198ed588670b00abc6f63a9215081bba",
+      "contextBlankLinesNormalized": true
+    }
+  ],
+  "artifactSha256": "b7a120dea569ddf206be624f0ac2b5cd4356dafdf3926e6fca20d4f3c21847ec",
+  "modelProbeSha256": "ee38fe69025983c18bea37768400490e21a7d6289886199af45e67bb29bd125c",
+  "qualification": "Final pnpm check passed: both builds/types, 612 source tests, both packed-consumer fixtures; no real provider calls.",
+  "normalPack": true,
+  "packedJsPatched": false,
+  "sourceRepository": "https://github.com/agent-teams-ai/old-provider-implementations",
+  "toolchain": {
+    "node": "24.21.0",
+    "pnpm": "11.18.0"
+  },
+  "sourceManifestSha256": "bffd55f3c61a2a9c9cb993bb67700077f9488d3431ace1330d4d649ddf8ba7ac"
+}

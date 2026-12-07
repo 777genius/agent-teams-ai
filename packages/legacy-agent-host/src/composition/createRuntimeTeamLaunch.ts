@@ -165,12 +165,13 @@ export function createRuntimeTeamLaunch(
           isSealed: options.isSealed,
         });
       },
-      read(memberId) {
-        const entry = entries.find((candidate) => candidate.profile.memberId === memberId);
+      read(memberId, expectedBinding) {
+        const matches = (row: MemberEntry | RuntimeMemberObservation) =>
+          row.profile.memberId === memberId &&
+          (!expectedBinding || runtimeDigest(row.binding) === runtimeDigest(expectedBinding));
+        const entry = entries.find(matches);
         if (!entry) {
-          const observation = options
-            .readObservations?.()
-            .find((row) => row.profile.memberId === memberId);
+          const observation = options.readObservations?.().find(matches);
           if (!observation) return { attached: false, nativeReady: false };
           observation.assertOriginal();
           const current = runtime.readCapturedSession(observation.binding);

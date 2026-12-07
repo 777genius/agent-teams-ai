@@ -3,6 +3,7 @@ import { hostTeamSelectionKey, parseHostTeamSelectionKey } from '../contracts/te
 
 import { captureHostProjectFamily } from './hostProjectBindings';
 import { hostProjectProgressOwners } from './hostProjectProvisioningOwner';
+import { isExplicitlyStoppedHostLaunch } from './isExplicitlyStoppedHostLaunch';
 import { readHostLaunchConfiguration } from './readHostLaunchConfiguration';
 
 import type { BackendLaunchConfigurationView } from '../contracts/launch';
@@ -164,19 +165,7 @@ export function projectHostMemberSpawnStatuses(
   const teammates = members.filter((member) => member.role === 'member');
   // A partial failure or uncertain close remains visible; only a complete explicitly stopped
   // team projects offline. This is presentation, never permission to retry or allocate.
-  const stoppedTeam =
-    ready === 0 &&
-    launch.members.every(
-      (member) =>
-        member.status === 'skipped' ||
-        (member.status === 'failed' &&
-          member.reason === 'explicit-stop' &&
-          !member.noAllocation &&
-          member.generation !== null &&
-          !member.nativeReady &&
-          !member.usable &&
-          !member.controlAvailable)
-    );
+  const stoppedTeam = isExplicitlyStoppedHostLaunch(launch);
   const statuses = Object.fromEntries(
     launch.members
       .filter((member) => configured.get(member.memberId)!.role === 'member')

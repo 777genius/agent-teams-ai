@@ -339,7 +339,9 @@ export function executeRuntimeLaunch(
     return { ...readLaunchRestorations(launch, options.runtime) };
   if (operation === 'resume.prepare')
     return {
-      ...prepareLaunchResume(launch, launchEntries, options.runtime, raw),
+      ...prepareLaunchResume(launch, launchEntries, options.runtime, raw, () =>
+        options.readObservations?.(teamId, team.launchId ?? team.definition.scope.runId) ?? []
+      ),
     };
   const startInput = operation === 'start' ? parseTeamLaunchStart(raw) : undefined;
   const retryInput =

@@ -1,6 +1,8 @@
 import { hostTeamRunId } from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../contracts/teamSelection';
 
+import { isExplicitlyStoppedHostLaunch } from './isExplicitlyStoppedHostLaunch';
+
 import type { BackendLaunchConfigurationView } from '../contracts/launch';
 import type { TeamLaunchDiagnosticItem, TeamProvisioningProgress } from '@shared/types/team';
 
@@ -23,12 +25,7 @@ export function projectHostProvisioningProgress(
   const members = launch.members;
   const unknown = members.some((member) => member.status === 'unknown');
   const failed = members.filter((member) => member.status === 'failed');
-  const stopped =
-    failed.length > 0 &&
-    members.every(
-      (member) =>
-        member.status === 'skipped' || (member.status === 'failed' && member.reason === 'stopped')
-    );
+  const stopped = isExplicitlyStoppedHostLaunch(launch);
   const human = members.some((member) => member.status === 'pending-human');
   const pending = members.some((member) =>
     ['not-started', 'pending-bootstrap', 'pending-human'].includes(member.status)
@@ -73,8 +70,9 @@ export function projectHostProvisioningProgress(
     const name = view.members.find((selected) => selected.memberId === member.memberId)?.label;
     if (!name) throw new Error('Host launch member is unavailable');
     if (member.status === 'not-started' || member.status === 'skipped') continue;
-    const code: TeamLaunchDiagnosticItem['code'] =
-      member.status === 'ready' && member.usable
+    const code: TeamLaunchDiagnosticItem['code'] = stopped
+      ? 'runtime_not_found'
+      : member.status === 'ready' && member.usable
         ? 'bootstrap_confirmed'
         : member.status === 'pending-human'
           ? 'permission_pending'
@@ -88,8 +86,13 @@ export function projectHostProvisioningProgress(
       memberName: name,
       code,
       label: member.reason,
-      severity:
-        member.status === 'failed' ? 'error' : member.status === 'ready' ? 'info' : 'warning',
+      severity: stopped
+        ? 'info'
+        : member.status === 'failed'
+          ? 'error'
+          : member.status === 'ready'
+            ? 'info'
+            : 'warning',
       observedAt: observedAtIso,
     });
   }

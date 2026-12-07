@@ -492,3 +492,112 @@ describe('Host Resume selected but not opened', () => {
     }
   );
 });
+
+describe('Host Resume project execution routing', () => {
+  function projectFixture() {
+    const f = fixture();
+    const logical = {
+      handle: { handleId: 'TEST-resume-handle' },
+      label: 'TEST-logical',
+      members: [],
+      ownerResourceRef: 'TEST-owner',
+      teamResourceRef: 'TEST-definition',
+      projectContextMode: 'per_project' as const,
+    };
+    const children = ['A', 'B'].map((suffix) => ({
+      handle: { handleId: `TEST-child-${suffix}` },
+      label: `TEST-${suffix}`,
+      members: [],
+      ownerResourceRef: 'TEST-owner',
+      teamResourceRef: `TEST-history-${suffix}`,
+      projectContext: {
+        logicalHandleId: logical.handle.handleId,
+        projectPath: `/TEST-project-${suffix}`,
+        workContextId: `TEST-work-${suffix}`,
+      },
+    }));
+    const path = '/TEST-project-B';
+    let selectedPath = path;
+    vi.mocked(f.backend.getConnections).mockImplementation(async () => ({
+      state: 'ready',
+      bindings: [logical, ...children],
+    }));
+    const invoke = f.invoke.getMockImplementation()!;
+    f.invoke.mockImplementation(async (request): Promise<BackendOperationResult> => {
+      if (request.operation === 'team.project-context.read') {
+        expect(request.handle).toEqual(logical.handle);
+        expect(request.payload).toEqual({ projectPath: path });
+        return {
+          ok: true,
+          value: {
+            kind: 'team-project-context',
+            histories: [],
+            view: {
+              mode: 'per_project',
+              state: 'ready',
+              executionTeamName: hostTeamSelectionKey('TEST-child-B'),
+              projectPath: path,
+              workContextId: 'TEST-work-B',
+            },
+          },
+        };
+      }
+      expect(request.handle).toEqual(children[1].handle);
+      return invoke(request);
+    });
+    const controller = createHostTeamResume({
+      backend: f.backend,
+      teamName: f.teamName,
+      projectPath: path,
+      current: () => selectedPath === path,
+      getSavedRequest: f.getSavedRequest,
+    });
+    return {
+      ...f,
+      controller,
+      children,
+      switchProject: () => {
+        selectedPath = '/TEST-project-A';
+      },
+    };
+  }
+
+  it('resumes the selected second project child while preserving the logical saved source and commands', async () => {
+    vi.stubGlobal('crypto', webcrypto);
+    const f = projectFixture();
+    const source = await f.controller.read();
+    expect(source.handle.handleId).toBe('TEST-child-B');
+    expect(source.savedRequest.teamName).toBe(f.teamName);
+    expect(f.getSavedRequest).toHaveBeenCalledWith(f.teamName);
+    const selections = { 'TEST-member': source.members[0].availability.checkpoints[0].reference };
+    expect(await f.controller.submit(source, selections)).toMatchObject({ ready: true });
+    expect(await f.controller.submit(source, selections)).toMatchObject({ ready: true });
+    expect(
+      f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore')
+    ).toHaveLength(1);
+    expect(
+      f.invoke.mock.calls.some(
+        ([request]) =>
+          request.operation === 'team.launch.capture' || request.operation === 'team.launch.start'
+      )
+    ).toBe(false);
+  });
+
+  it.each(['project', 'child'] as const)(
+    'refuses a changed %s before any Resume effect',
+    async (change) => {
+      const f = projectFixture();
+      const source = await f.controller.read();
+      if (change === 'project') f.switchProject();
+      else f.children[1].projectContext.workContextId = 'TEST-replaced-history';
+      await expect(
+        f.controller.submit(source, {
+          'TEST-member': source.members[0].availability.checkpoints[0].reference,
+        })
+      ).rejects.toThrow();
+      expect(f.invoke.mock.calls.every(([request]) => request.operation.endsWith('.read'))).toBe(
+        true
+      );
+    }
+  );
+});

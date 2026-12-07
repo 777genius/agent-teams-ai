@@ -58,7 +58,7 @@ export interface RuntimeLaunchObservation {
   context?: NativeContextEvidence;
 }
 export interface RuntimeLaunchPort {
-  read(memberId: string): RuntimeLaunchObservation;
+  read(memberId: string, expectedBinding?: RuntimeBinding): RuntimeLaunchObservation;
   captureAuthority?(memberId: string): () => void;
   assertModelReadiness?(
     memberId: string,

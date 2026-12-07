@@ -148,6 +148,10 @@ describe('captured Host member spawn observations', () => {
     expect(snapshot.statuses.bob).toMatchObject({ status: 'offline', bootstrapConfirmed: false });
     expect(snapshot.statuses.carol).toMatchObject({ status: 'offline' });
     expect(snapshot.statuses.bob!.launchState).toBe('stopped');
+    const progress = projectHostProvisioningProgress(handleId, projected);
+    expect(progress).toMatchObject({ state: 'disconnected', message: 'Team launch stopped.' });
+    expect(progress).not.toHaveProperty('error');
+    expect(progress.launchDiagnostics?.every((row) => row.severity === 'info')).toBe(true);
     expect(snapshot.statuses.bob).not.toHaveProperty('hostFailedMemberRetry');
     expect(snapshot.statuses.bob).not.toHaveProperty('error');
     expect(
@@ -190,6 +194,9 @@ describe('captured Host member spawn observations', () => {
         view.launch.members[0]!.status = 'unknown';
         view.launch.members[0]!.reason = 'custody-unresolved';
       } else view.launch.members[1]!.noAllocation = true;
+      expect(projectHostProvisioningProgress(handleId, view).message).not.toBe(
+        'Team launch stopped.'
+      );
       expect(projectHostMemberSpawnStatuses(handleId, view).statuses.bob).toMatchObject({
         status: 'error',
         launchState: 'failed_to_start',

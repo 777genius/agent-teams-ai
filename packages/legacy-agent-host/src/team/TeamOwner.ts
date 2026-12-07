@@ -572,6 +572,10 @@ export class TeamOwner {
   isOriginalHumanDirectDelivery(raw: ImmutableDelivery): boolean {
     return this.deliveryAuthority.isOriginalHumanDirect(raw);
   }
+  /** Read-only conversation proof, including original retained Runtime generations. */
+  isRetainedHumanDirectDelivery(raw: ImmutableDelivery, operationRef: string): boolean {
+    return this.deliveryAuthority.isRetainedHumanDirect(raw, operationRef);
+  }
   private finishBootstrap(state: OwnerState): void {
     const expected = {
       name: this.binding.teamName,

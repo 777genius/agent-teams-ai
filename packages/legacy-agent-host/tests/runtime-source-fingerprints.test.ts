@@ -31,6 +31,7 @@ import {
   PreparedRuntimeSourceSeed,
   PreparedRuntimeSourceSeeds,
   PreparedRuntimeSourceCandidate,
+  captureOriginalRuntimeSourceMaterial,
 } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
@@ -62,6 +63,7 @@ import {
   protectedRuntimeSourceFingerprint,
   protectedRuntimeSourceRevision,
   readStoredRuntimeSourcePublication,
+  captureRuntimeSourceStructuralHistory,
   validateRuntimeSourceHistory,
 } from '../dist/composition/runtimeSourceGrantAuthority.js';
 import {
@@ -354,10 +356,15 @@ async function retainedOpenCodeCredentialFixture(t: TestContext) {
     }),
   ];
   f.grant.runtimeId = 'opencode';
+  // Fresh OpenCode requires an installed family. Start this cold-resume fixture with a
+  // real historical markerless publication, then update that same retained legacy grant.
+  f.legacy();
   const warmSource = f.open();
   const publication = await f.publish(warmSource, 'TEST-credential-source');
   await warmSource.initialize();
-  const selected = warmSource.retainedManagementProfiles()[0]!;
+  const profiles = warmSource.retainedManagementProfiles();
+  const selected = profiles.find(row => row.profileId === publication.selection!.profileId)!;
+  const sourceProfiles = profiles.map(({ profileId, configRevision }) => ({ profileId, configRevision }));
   assert.equal(selected.profileId, publication.selection!.profileId);
   const store = f.commands();
   const identity = new ManagementFingerprintIdentity(
@@ -421,6 +428,7 @@ async function retainedOpenCodeCredentialFixture(t: TestContext) {
   return {
     ...f,
     selected,
+    sourceProfiles,
     account,
     store,
     set,
@@ -477,11 +485,9 @@ test(
         { code: 'held' },
         'checking the original never clears fresh target unavailability'
       );
-      assert.throws(
-        () => cold.sources!.retainedManagementState(),
-        { code: 'held' },
-        'the metadata observation is not source material admission'
-      );
+      assert.deepEqual(cold.sources!.retainedManagementState(), {
+        profiles: [], unavailable: f.sourceProfiles, hasCommands: true,
+      }, 'metadata reports original unavailable profiles without admitting source material');
       const noKdf = t.mock.method(crypto, 'scrypt', () =>
         assert.fail('TEST non-secret original read cannot derive material')
       );
@@ -637,6 +643,7 @@ test(
     const paths = [
       join(f.root, 'runtime-sources', 'index.json'),
       join(f.root, 'management-commands', managementDigest('TEST-credential-source') + '.json'),
+      join(f.root, 'management-commands', managementDigest('TEST-legacy') + '.json'),
     ];
     const saved = paths.map((path, index) => ({
       path,
@@ -861,11 +868,9 @@ test('selected protected originals stay metadata-only until one actual seed is p
     revision: published.selection!.revision,
   });
   assert.equal(derive.mock.callCount(), 0);
-  assert.throws(
-    () => owner.retainedManagementState(),
-    { code: 'held' },
-    'metadata is not global material admission'
-  );
+  assert.deepEqual(owner.retainedManagementState(), { profiles: [], unavailable: [{
+    profileId: published.selection!.profileId, configRevision: published.selection!.configRevision,
+  }], hasCommands: true }, 'metadata reports the original unavailable profile without admitting material');
   const selected = owner.prepareRecipeSelection(original, () => {});
   (await selected.result).assertCurrent();
   assert.deepEqual(await selected.settlement, { confirmed: true });
@@ -935,11 +940,9 @@ test('cold source UI projection is finite original metadata without material pre
       { code: 'held' },
       'reading exact public configuration does not issue a prepared profile'
     );
-    assert.throws(
-      () => owner.retainedManagementState(),
-      { code: 'held' },
-      'reading one original does not initialize the global source material'
-    );
+    assert.deepEqual(owner.retainedManagementState(), { profiles: [], unavailable: [{
+      profileId: published.selection!.profileId, configRevision: published.selection!.configRevision,
+    }], hasCommands: true }, 'one original projection does not admit global source material');
     original.assertCurrent();
     assert.deepEqual(owner.projectRecipeConfiguration(original, project), expected);
     assert.equal(derive.mock.callCount(), 0);
@@ -981,10 +984,12 @@ test('cold source UI projection rechecks its existing Header after the pure proj
         return selected;
       })
     );
-    assert.throws(() => original.assertCurrent(), { code: 'held' });
-    assert.throws(() => owner.projectRecipeConfiguration(original, selectedLaunchConfiguration), {
-      code: 'held',
-    });
+    assert.doesNotThrow(() => original.assertCurrent(),
+      'the structural selection does not grant qualified metadata or material authority');
+    assert.throws(() => owner.projectRecipeConfiguration(original, selectedLaunchConfiguration),
+      { code: 'held' }, 'the qualified projection retains observed physical Header loss');
+    assert.throws(() => owner.resolvePreparedRecipe(original, f.recipe), { code: 'held' },
+      'structural selection cannot issue a prepared profile after qualification loss');
     assert.equal(existsSync(f.headerPath), false);
     assert.equal(scrypt.mock.callCount(), 0);
     assert.equal(createHeader.mock.callCount(), 0);
@@ -1218,6 +1223,11 @@ test('adopted selected source proof retains its original after a new current pub
 
 test('selected Windows process origin uses its owned raw source without global initialization', async (t) => {
   const f = selectedFixture(t);
+  // Metadata-only product broker selection; no broker executable or process is launched.
+  const broker = { path: 'C:\\TEST\\broker.exe', sha256: 'b'.repeat(64),
+    arch: 'x64' as const, protocol: 1 as const };
+  f.profile.management![0]!.windowsBroker = broker;
+  f.recipe.windowsBroker = broker;
   f.profile.processCustody = { kind: 'main-windows-v1' };
   const warm = f.open(),
     published = await f.publish(warm, 'TEST-selected-windows-origin');
@@ -1633,7 +1643,10 @@ test('new publication retains its strong marker and cold bootstrap prepares only
     return create(...args);
   });
   const cold = f.open(selected);
-  assert.throws(() => cold.retainedManagementState(), { code: 'held' });
+  assert.deepEqual(cold.retainedManagementState(), { profiles: [], unavailable: [{
+    profileId: published.selection!.profileId, configRevision: published.selection!.configRevision,
+  }], hasCommands: true }, 'cold state reports the retained original without global admission');
+  assert.deepEqual(calls, [], 'metadata observation does not derive referenced or unused seeds');
   await cold.initialize();
   assert.deepEqual(calls, ['TEST-seed']);
   assert.deepEqual(await cold.current({ grant: f.grant }), published.selection);
@@ -3081,4 +3094,176 @@ for (const loseOriginal of [false, true])
       await owner.close();
     }
     assert.equal(f.nativeChecks(), 0);
+  });
+
+
+async function fencedMaterialFixture(t: TestContext) {
+  const f = await mixedSourceMetadataFixture(t);
+  const { receipt } = f.append({ grant: f.grant, commandId: 'TEST-fenced-material',
+    expectedRevision: emptyRuntimeSourceRevision(f.grant.targetId), candidate: f.candidate,
+    sourceIdentity: f.sourceIdentity, predecessor: { kind: 'seed' } });
+  const make = (proofs = new PreparedRuntimeSourceSeeds()) => {
+    let lost = false, calls = 0, hook: (() => void) | undefined;
+    const history = captureRuntimeSourceStructuralHistory({
+      commands: { list: () => f.receipts.values(), read: id => f.receipts.get(id) },
+      read: f.read, validatePublication: () => {},
+      assertOriginal: () => { if (lost) throw Error('TEST sticky history loss'); f.current(); },
+      loseOriginal: () => { lost = true; },
+    });
+    const rawSeed = structuredClone(f.seed);
+    const material = captureOriginalRuntimeSourceMaterial({ receipt, grant: f.grant,
+      candidate: f.candidate, seed: rawSeed, proofs,
+      assertOriginal: () => { calls++; history.assertCurrent(); f.current(); return hook?.(); },
+    });
+    return { material, rawSeed, count: () => calls, reset: () => { calls = 0; },
+      hook: (next?: () => void) => { hook = next; } };
+  };
+  return { ...f, make };
+}
+
+test('fenced material read checks one exact original before and after without nested history fanout', async t => {
+  const f = await fencedMaterialFixture(t), a = f.make();
+  await a.material.prepare(() => {}); a.reset();
+  a.material.assertCurrent();
+  assert.equal(a.count(), 4, '20 repeated parent callbacks collapse to the same-owner pre/post fence');
+  a.reset(); await Promise.resolve(); a.material.assertCurrent();
+  assert.equal(a.count(), 4, 'no successful observation is cached across reads or await');
+  assert.equal(f.nativeChecks(), 0);
+});
+
+test('fenced material read separately checks the cached seed original and the new candidate original', async t => {
+  const f = await fencedMaterialFixture(t), proofs = new PreparedRuntimeSourceSeeds();
+  const b = f.make(proofs); await b.material.prepare(() => {});
+  const a = f.make(proofs); await a.material.prepare(() => {});
+  a.reset(); b.reset(); a.material.assertCurrent();
+  assert.deepEqual([a.count(), b.count()], [4, 4], 'same key never substitutes A for cached original B');
+  b.rawSeed.environment.TEST_SECRET = 'TEST-revoked-B';
+  assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+  b.rawSeed.environment.TEST_SECRET = f.seed.environment.TEST_SECRET!;
+  assert.throws(() => a.material.assertCurrent(), { code: 'held' }, 'observed B loss remains sticky');
+  assert.equal(f.nativeChecks(), 0);
+});
+
+for (const boundary of ['pre', 'post'] as const) {
+  test(`fenced material ${boundary} physical Header ABA refuses and remains sticky`, async t => {
+    const f = await fencedMaterialFixture(t), a = f.make();
+    await a.material.prepare(() => {}); a.reset();
+    let changed = false;
+    a.hook(() => {
+      if (changed || a.count() !== (boundary === 'pre' ? 1 : 3)) return;
+      changed = true;
+      const parked = join(f.root, 'TEST-parked-header'), bytes = readFileSync(f.headerPath);
+      renameSync(f.headerPath, parked); writeFileSync(f.headerPath, bytes, { mode: 0o600 });
+      rmSync(f.headerPath); renameSync(parked, f.headerPath);
+    });
+    assert.throws(() => a.material.assertCurrent());
+    assert.equal(changed, true);
+    a.hook(); assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+    assert.equal(f.nativeChecks(), 0);
+  });
+
+  test(`fenced material ${boundary} guard exception cannot confirm a pure tuple or survive restoration`, async t => {
+    const f = await fencedMaterialFixture(t), a = f.make(), failure = Error('TEST original guard failure');
+    await a.material.prepare(() => {}); a.reset();
+    a.hook(() => { if (a.count() === (boundary === 'pre' ? 1 : 3)) throw failure; });
+    assert.throws(() => a.material.assertCurrent(), error => error === failure);
+    a.hook(); assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+  });
+}
+
+for (const boundary of ['pre', 'post'] as const)
+ test(`fenced material ${boundary} guard reentry performs a fresh full check and retains an observed alias loss`, async t => {
+  const f = await fencedMaterialFixture(t), a = f.make();
+  await a.material.prepare(() => {}); a.reset();
+  let reentered = false;
+  a.hook(() => {
+    if (reentered || a.count() !== (boundary === 'pre' ? 1 : 3)) return;
+    reentered = true; a.hook();
+    const original = a.rawSeed.environment.TEST_SECRET;
+    a.rawSeed.environment.TEST_SECRET = 'TEST-reentrant-revocation';
+    assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+    a.rawSeed.environment.TEST_SECRET = original!;
+  });
+  assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+  assert.equal(reentered, true);
+  assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+  assert.equal(f.nativeChecks(), 0);
+});
+
+
+test('fenced material scope cannot be forged, leaked through a public hook or retained after a nonvoid guard', async t => {
+  const f = await fencedMaterialFixture(t), a = f.make();
+  await a.material.prepare(() => {});
+  let intercepted = 0, traps = 0;
+  t.mock.method(PreparedRuntimeSourceSeed.prototype, 'selectionDigestInOriginalRead', () => {
+    intercepted++; throw Error('TEST forbidden scoped consumer callback');
+  });
+  a.material.assertCurrent();
+  assert.equal(intercepted, 0, 'the fixed pure read uses its captured private implementation');
+  const proxy = new Proxy({}, { get() { traps++; throw Error('TEST scope trap'); },
+    has() { traps++; throw Error('TEST scope trap'); } });
+  const method = PreparedRuntimeSourceSeed.prototype.originalMaterialIdentity;
+  for (const invalid of [proxy, {}, null]) {
+    assert.throws(() => Reflect.apply(method, invalid, [null, f.grant, f.candidate, f.current]), { code: 'held' });
+  }
+  assert.equal(traps, 0);
+  a.hook(() => Promise.resolve());
+  assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+  a.hook(); assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+});
+
+
+for (const alias of ['seed', 'descriptor'] as const)
+  test(`fenced material checks cached owner raw ${alias} again after its physical post guard`, async t => {
+    const f = await fencedMaterialFixture(t), proofs = new PreparedRuntimeSourceSeeds();
+    const rawSeed = structuredClone(f.seed), descriptor = structuredClone(f.identity.value.fingerprintKdf);
+    let calls = 0, armed = false, retainedDescriptor = descriptor;
+    const create = PreparedRuntimeSourceSeed.create;
+    const capture = t.mock.method(PreparedRuntimeSourceSeed, 'create', (...args: Parameters<typeof create>) => {
+      retainedDescriptor = args[1]; return create(...args);
+    });
+    await proofs.prepare(rawSeed, descriptor, () => {
+      f.current();
+      if (++calls === 2 && armed) {
+        if (alias === 'seed') rawSeed.environment.TEST_SECRET = 'TEST-post-guard-mutation';
+        else assert.equal(Reflect.set(retainedDescriptor, 'salt', 'e'.repeat(32)), true);
+      }
+    }, () => {});
+    capture.mock.restore();
+    const a = f.make(proofs); await a.material.prepare(() => {});
+    calls = 0; armed = true;
+    assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+    rawSeed.environment.TEST_SECRET = f.seed.environment.TEST_SECRET!;
+    assert.equal(Reflect.set(retainedDescriptor, 'salt', f.identity.value.fingerprintKdf.salt), true);
+    armed = false;
+    assert.throws(() => a.material.assertCurrent(), { code: 'held' }, 'observed post-guard local loss remains sticky');
+    assert.equal(f.nativeChecks(), 0);
+  });
+
+
+for (const alias of ['getter', 'proxy'] as const)
+  test(`fenced material refuses cached post-guard raw ${alias} before it can mutate the physical Header`, async t => {
+    const f = await fencedMaterialFixture(t), proofs = new PreparedRuntimeSourceSeeds();
+    const rawSeed = structuredClone(f.seed), environment = structuredClone(rawSeed.environment);
+    let armed = false, calls = 0, effects = 0;
+    const effect = () => { effects++; writeFileSync(f.headerPath, 'TEST forbidden raw alias Header mutation'); };
+    await proofs.prepare(rawSeed, f.identity.value.fingerprintKdf, () => {
+      f.current();
+      if (++calls !== 2 || !armed) return;
+      if (alias === 'getter') Object.defineProperty(rawSeed.environment, 'TEST_SECRET', {
+        configurable: true, enumerable: true, get() { effect(); return environment.TEST_SECRET; },
+      });
+      else rawSeed.environment = new Proxy(environment, {
+        ownKeys(target) { effect(); return Reflect.ownKeys(target); },
+        get(target, key, receiver) { effect(); return Reflect.get(target, key, receiver); },
+        getOwnPropertyDescriptor(target, key) { effect(); return Reflect.getOwnPropertyDescriptor(target, key); },
+      });
+    }, () => {});
+    const a = f.make(proofs); await a.material.prepare(() => {});
+    const header = readFileSync(f.headerPath); calls = 0; armed = true;
+    assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+    assert.equal(effects, 0, 'the final pure check must not invoke a captured raw getter or Proxy trap');
+    assert.deepEqual(readFileSync(f.headerPath), header);
+    rawSeed.environment = environment; armed = false;
+    assert.throws(() => a.material.assertCurrent(), { code: 'held' }, 'unsafe original data loss is sticky');
   });

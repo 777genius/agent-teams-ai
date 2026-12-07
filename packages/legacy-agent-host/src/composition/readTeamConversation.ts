@@ -16,10 +16,10 @@ interface ConversationOptions {
   principalId: string;
   entries: readonly RuntimeActivityEntry[];
   launches: ReadonlyMap<string, RetainedNativeLaunch>;
-  runtime: Pick<RuntimeOwner, 'readConversation'>;
+  runtime: Pick<RuntimeOwner, 'readConversation' | 'readCapturedSession'>;
   assertCurrent(): void;
 }
-/** Original current lead and validated retained lineage only; no Runtime scan or runnable recipe. */
+/** Captured conversation members and validated retained lineage only; no scan or runnable recipe. */
 export function readTeamConversation(
   options: ConversationOptions,
   captured: Readonly<TeamConversationCapture>,
@@ -30,8 +30,9 @@ export function readTeamConversation(
   if (!team || options.principalId !== captured.principalId ||
       runtimeDigest(team.definition.binding) !== runtimeDigest(captured.binding))
     throw new RuntimeOwnerError('forbidden');
-  const selected = captured.visible && captured.lead ? options.entries.filter(entry =>
-    entry.binding.teamId === captured.binding.teamId && entry.binding.memberId === captured.lead!.memberId) : [];
+  const members = captured.members ?? (captured.visible && captured.lead ? [captured.lead] : []);
+  const selected = options.entries.filter(entry => entry.binding.teamId === captured.binding.teamId &&
+    members.some(member => member.memberId === entry.binding.memberId));
   // Filter before lineage expansion and any member-record read, including metadata polling.
   const sources = readRuntimeActivitySources(selected, options.launches, captured.binding.teamId)
     .sort((a, b) => runtimeDigest(a.binding).localeCompare(runtimeDigest(b.binding)));
@@ -40,27 +41,39 @@ export function readTeamConversation(
   const messages: { value: JsonValue; order: string }[] = [];
   for (const source of sources) {
     options.assertCurrent();
-    if (!captured.lead || source.binding.memberId !== captured.lead.memberId ||
+    const member = members.find(row => row.memberId === source.binding.memberId);
+    if (!member ||
         source.binding.backendId !== captured.binding.backendId ||
         source.team.definition.binding.teamId !== captured.binding.teamId ||
         !source.costScope || !/^[a-f0-9]{64}$/u.test(source.costScope))
       throw new RuntimeOwnerError('hold');
     const original = source.team.definition.members.find(row => row.memberId === source.binding.memberId);
-    if (!original || original.role !== 'lead' || original.name !== captured.lead.name)
+    if (!original || original.name !== member.name)
       throw new RuntimeOwnerError('hold');
+    const lead = original.role === 'lead' && original.memberId === captured.lead?.memberId;
     const value = options.runtime.readConversation(source.binding, mode, source.recordRequired);
     if (runtimeDigest(value.binding) !== runtimeDigest(source.binding)) throw new RuntimeOwnerError('hold');
     revisions.push({ binding: runtimeDigest(source.binding), session: source.costScope, revision: value.revision });
     for (const gap of value.gaps) gaps.add(gap);
+    const record = !lead && mode === 'messages'
+      ? options.runtime.readCapturedSession(source.binding).record : undefined;
+    if (record && runtimeDigest(record.binding) !== runtimeDigest(source.binding))
+      throw new RuntimeOwnerError('hold');
     if (mode === 'metadata') continue;
     for (const message of value.messages ?? []) {
+      if (!lead) {
+        const inputs = record?.inputs.filter(input => input.intent.inputId === message.inputId &&
+          input.operationRef === message.operationRef) ?? [];
+        if (inputs.length !== 1 ||
+            !source.team.owner.isRetainedHumanDirectDelivery(inputs[0]!.intent, message.operationRef)) continue;
+      }
       const text = message.blocks.map(block => block.text).join('\n');
       if (!text.trim()) continue;
       messages.push({ order: message.observedAt + ':' + runtimeDigest(source.binding) + ':' +
         String(message.firstSequence).padStart(16, '0'),
       value: { from: original.name, to: 'user', text, timestamp: message.observedAt,
-        read: true, source: 'lead_session', messageId: message.messageId,
-        leadSessionId: 'host-lead-' + source.costScope } });
+        read: true, source: lead ? 'lead_session' : 'runtime_delivery', messageId: message.messageId,
+        ...(lead ? { leadSessionId: 'host-lead-' + source.costScope } : {}) } });
     }
     // Bound the accumulator while reading each source; never retain all source files together.
     messages.sort((a, b) => a.order.localeCompare(b.order));
@@ -71,7 +84,7 @@ export function readTeamConversation(
   }
   options.assertCurrent();
   return {
-    revision: runtimeDigest({ binding: captured.binding, lead: captured.lead ?? null,
+    revision: runtimeDigest({ binding: captured.binding, lead: captured.lead ?? null, members,
       visible: captured.visible, sources: revisions }),
     gaps: conversationGaps([...gaps]),
     ...(mode === 'messages' ? { messages: messages.map(row => row.value) } : {}),
