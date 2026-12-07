@@ -429,8 +429,13 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
       clearTimeout(timeout);
       reject(new Error('Owned command exited before observation'));
     });
-    child.stdout.once('data', (data) => {
-      if (!String(data).startsWith('TEST ready ')) {
+    let readyOutput = '';
+    child.stdout.on('data', (data) => {
+      readyOutput += String(data);
+      const newline = readyOutput.indexOf('\n');
+      if (newline < 0) return;
+      const line = readyOutput.slice(0, newline).replace(/\r$/u, '');
+      if (!line.startsWith('TEST ready ')) {
         clearTimeout(timeout);
         reject(new Error('Owned command emitted an invalid readiness marker'));
         return;
