@@ -126,6 +126,7 @@ async function run(): Promise<void> {
     completed.push('actual-browser-pkce-and-shared-status');
     stage = 'joined-scenario';
 
+    const savedOnlyCalls = upstream.arrivalCount;
     const owner = await prepareTeamThroughUi(desktop, fixture, authoredTeam);
     team = owner.selection;
     const owned = owner.bindings;
@@ -137,7 +138,6 @@ async function run(): Promise<void> {
     completed.push('gettok-first-lead-teammate-sync-and-same-runtime-detach');
 
     stage = 'saved-only-desktop-restart';
-    const savedOnlyCalls = upstream.arrivalCount;
     await desktop.stop();
     await desktop.start();
     await poll('saved-only restart restores the native connection', async () => {
@@ -149,7 +149,7 @@ async function run(): Promise<void> {
     assert.equal(
       upstream.arrivalCount,
       savedOnlyCalls,
-      'Saved-only restart must not dispatch inference'
+      'Saved-only creation and restart must not dispatch inference'
     );
     completed.push('saved-only-cold-reopen-retains-exact-funding-without-inference');
 
