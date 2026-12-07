@@ -101,6 +101,8 @@ export function windowsLocalProcessScript(roots: readonly string[]): string {
     '  foreach ($child in $childrenByParent[$parentId]) {',
     '    if ($selected.Count -ge 2048) { $partial = $true; $queue.Clear(); break }',
     '    $childId = [int]$child.ProcessId',
+    // Queue even when already selected: the ancestor pass may have preselected
+    // this intermediate, but its other children still need descendant traversal.
     '    [void]$selected.Add($childId)',
     '    $queue.Enqueue($childId)',
     '  }',
