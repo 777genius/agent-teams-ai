@@ -98,6 +98,7 @@ export async function readOriginalHostTeamOperation(
       payload = { memberId: source.memberId, expectedGeneration: source.expectedGeneration };
       break;
     case 'runtime.read':
+    case 'team.lifecycle.purge.lookup':
     case 'team.launch.configuration.read':
     case 'team.launch.restorations.read':
       method = original.method;
