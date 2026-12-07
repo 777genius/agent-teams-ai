@@ -86,6 +86,12 @@ export function setupGetTokNativeRuntime(options: {
         client,
         store,
         credentials: getTokCredentialStore(options.secureVault),
+        withEnrollmentLock: <T>(work: () => Promise<T>) =>
+          withFileLock(join(options.directory, 'enrollment'), work, {
+            acquireTimeoutMs: 120_000,
+            retryIntervalMs: 25,
+            preventLiveOwnerTakeover: true,
+          }),
         withCredentialLock: <T>(work: () => Promise<T>) =>
           withFileLock(join(options.directory, 'credential-exchange'), work, {
             acquireTimeoutMs: 120_000,

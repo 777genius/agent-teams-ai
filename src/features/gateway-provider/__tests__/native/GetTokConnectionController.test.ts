@@ -548,8 +548,9 @@ describe('GetTok native connection custody', () => {
     expect((await f.store.read()).currentGrantId).toBeUndefined();
   });
 
-  it('does not let a late older exchange overwrite newer same-grant credential custody', async () => {
+  it('does not let an older exchange overwrite a newer same-grant refresh', async () => {
     const f = await setup();
+    await f.connect();
     const second = f.createController();
     const completed = observeCallbackCompletion(f);
     const older = {
@@ -565,40 +566,26 @@ describe('GetTok native connection custody', () => {
       connection: { ...f.token().connection, revision: 3 },
     };
     const oldExchange = deferred<NativeTokenResult>();
-    const newExchange = deferred<NativeTokenResult>();
-    f.client.exchange
-      .mockImplementationOnce(async () => oldExchange.promise)
-      .mockImplementationOnce(async () => newExchange.promise);
-
+    f.client.exchange.mockReturnValueOnce(oldExchange.promise);
     try {
       await f.controller.signIn();
-      await second.signIn();
       f.callbacks[0].resolve('older-code');
       await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
-      f.callbacks[1].resolve('newer-code');
-      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(2));
-
-      newExchange.resolve(newer);
-      await vi.waitFor(() => expect(second.snapshot().phase).toBe('connected'));
+      f.secrets.set('grant-1', { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' });
+      f.client.refresh.mockResolvedValueOnce(newer);
+      await expect(second.token('grant-1')).resolves.toEqual(newer);
       oldExchange.resolve(older);
       await Promise.all(completed);
 
-      expect(f.secrets.get('grant-1')).toMatchObject({
-        accessToken: 'fixture-access-newer',
-        refreshToken: 'fixture-refresh-newer',
-        connection: { revision: 3 },
-      });
+      expect(f.secrets.get('grant-1')).toEqual(newer);
       expect((await f.store.read()).connections['grant-1']).toMatchObject({
         accountId: '1',
         revision: 3,
       });
-      // The superseded browser attempt must also restore the durable selection.
       expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
-      expect(second.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
       await expect(f.controller.current()).resolves.toMatchObject({ token: newer, grantId: 'grant-1' });
     } finally {
       oldExchange.resolve(older);
-      newExchange.resolve(newer);
       second.stop();
     }
   });
@@ -645,10 +632,11 @@ describe('GetTok native connection custody', () => {
     }
   });
 
-  it('does not mark successor account custody uncertain after an older exchange fails', async () => {
+  it('serializes foreign enrollment until the first uncertain exchange has settled', async () => {
     const f = await setup();
     await f.connect();
-    const other = f.createController();
+    const waiting = deferred<void>();
+    const other = f.createController(() => waiting.resolve());
     const completed = observeCallbackCompletion(f);
     const old = deferred<NativeTokenResult>();
     const successor = f.token('2', 'grant-2');
@@ -658,13 +646,19 @@ describe('GetTok native connection custody', () => {
       await f.controller.signIn();
       f.callbacks[0].resolve('older-code');
       await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+      const original = (await f.store.read()).enrollment;
+      expect(original?.phase).toBe('exchanging');
       await other.signIn();
       f.callbacks[1].resolve('successor-code');
+      await waiting.promise;
+      expect(f.client.exchange).toHaveBeenCalledTimes(1);
+      expect((await f.store.read()).enrollment).toEqual(original);
+      old.reject(new Error('synthetic old exchange failure'));
       await vi.waitFor(async () => {
+        expect(f.client.exchange).toHaveBeenCalledTimes(2);
         expect((await f.store.read()).currentGrantId).toBe('grant-2');
         expect(other.snapshot().phase).toBe('connected');
       });
-      old.reject(new Error('synthetic old exchange failure'));
       await Promise.all(completed);
       const local = await f.store.read();
       expect(local.currentGrantId).toBe('grant-2');
