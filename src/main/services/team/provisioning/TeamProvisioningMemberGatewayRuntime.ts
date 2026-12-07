@@ -16,6 +16,7 @@ import {
   buildCodexLaunchArgs,
 } from '@main/services/runtime/ProviderConnectionService';
 import { resolveTeamProviderId } from '@main/services/runtime/providerRuntimeEnv';
+import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { isLeadMember } from '@shared/utils/leadDetection';
 import { createLogger } from '@shared/utils/logger';
 
@@ -109,9 +110,12 @@ export async function resolveMemberGatewayRuntimeArgs(
   const teamName = input.teamName?.trim();
   if (!input.seams || !teamName) return null;
   const model = input.model?.trim();
-  const inheritableModel =
-    input.providerId === 'opencode' && model ? getInheritableGatewayModel(model) : model;
-  const savedGatewayRoute = model !== inheritableModel ? model : undefined;
+  const providerEntry = model?.split('/')[0];
+  const savedGatewayRoute =
+    input.providerId === 'opencode' && isManagedOpenCodeGatewayProviderId(providerEntry)
+      ? model
+      : undefined;
+  const inheritableModel = savedGatewayRoute ? getInheritableGatewayModel(savedGatewayRoute) : model;
   const connection = await input.seams.resolveMemberConnection(
     teamName,
     input.memberName,
