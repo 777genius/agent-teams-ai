@@ -170,17 +170,20 @@ test('node-pre-gyp local, HTTP, S3 and package consumers complete with tar 8', a
   });
 });
 
-test('app-builder-lib file archive creation and extraction retain prefix and strip', async () => {
+test('app-builder-lib toolset extraction uses installed tar 8 and strips prefix', async () => {
   await isolated(async (directory) => {
     const tar = tarFor(appBuilderRequire);
+    const electronGet = appBuilderRequire('./util/electronGet.js') as {
+      extractArchive(file: string, dir: string): Promise<void>;
+    };
+    assert.equal(typeof electronGet.extractArchive, 'function');
     const source = join(directory, 'source');
     const destination = join(directory, 'destination');
     await mkdir(source);
-    await mkdir(destination);
     await writeFile(join(source, 'payload.txt'), 'archive fixture');
-    const file = join(directory, 'payload.tar');
-    await tar.create({ cwd: source, file, portable: true, prefix: 'package' }, ['payload.txt']);
-    await tar.extract({ cwd: destination, file, strip: 1 });
+    const file = join(directory, 'payload.tar.gz');
+    await tar.create({ cwd: source, file, gzip: true, portable: true, prefix: 'package' }, ['payload.txt']);
+    await electronGet.extractArchive(file, destination);
     assert.equal(await readFile(join(destination, 'payload.txt'), 'utf8'), 'archive fixture');
   });
 });
