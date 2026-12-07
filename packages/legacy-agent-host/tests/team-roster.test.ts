@@ -68,7 +68,7 @@ function fixture(t: TestContext, edit?: (options: FilesystemTeamOwnerOptions) =>
 
 test('managed OpenCode provider identity is exact; arbitrary gateway-prefixed providers stay ordinary', () => {
   assert.equal(isManagedOpenCodeGatewayProviderId('gateway-team-lead-0123456789ab'), true);
-  assert.equal(isManagedOpenCodeGatewayProviderId('gateway-team_member-abcdef012345'), true);
+  assert.equal(isManagedOpenCodeGatewayProviderId('gateway-team-member-abcdef012345'), true);
   assert.equal(isManagedOpenCodeGatewayProviderId('gateway-company'), false);
   assert.equal(isManagedOpenCodeGatewayProviderId('gateway-team-lead-not-a-hash'), false);
   assert.equal(isManagedOpenCodeGatewayProviderId('custom-provider'), false);
