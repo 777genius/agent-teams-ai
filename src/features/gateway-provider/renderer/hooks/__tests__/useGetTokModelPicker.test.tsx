@@ -482,6 +482,34 @@ describe('GetTok source selection within the existing picker', () => {
         });
     }
   );
+  it.each([false, true])(
+    'disarms the exact pending receipt after shared binding recovery (route already selected=%s)',
+    async (alreadySelected) => {
+      target = createTarget([]);
+      savedModel = alreadySelected ? receipt.managedModelRoute : 'ordinary/model';
+      vi.mocked(target.bindings.refresh).mockRejectedValueOnce(new Error('synthetic read failure'));
+      await render();
+      await act(() => latest.choose(model));
+      expect(selectRuntime).not.toHaveBeenCalled();
+
+      target = {
+        ...target,
+        bindings: {
+          ...target.bindings,
+          bindings: [receipt],
+          boundMemberNames: new Set([receipt.memberName]),
+        },
+      };
+      await render();
+      if (alreadySelected) expect(selectRuntime).not.toHaveBeenCalled();
+      else
+        expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+      await act(async () => root.render(null));
+      expect(unbindGatewayMember).not.toHaveBeenCalled();
+      expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
+    }
+  );
+
   it('holds ordinary selection while an accepted managed model awaits recovery', async () => {
     target = createTarget([]);
     vi.mocked(target.bindings.refresh)
