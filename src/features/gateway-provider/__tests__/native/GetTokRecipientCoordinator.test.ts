@@ -169,10 +169,14 @@ describe('native recipient lifecycle through the gateway owner', () => {
   it('does not dispatch a new recipient when disconnect wins during model catalog lookup', async () => {
     const f = await setup();
     const catalog = deferred<Awaited<ReturnType<typeof f.client.models>>>();
-    f.client.models.mockReturnValueOnce(catalog.promise);
+    const entered = deferred<void>();
+    f.client.models.mockImplementationOnce(() => {
+      entered.resolve();
+      return catalog.promise;
+    });
     const pending = f.coordinator.ensure(request);
     const rejected = expect(pending).rejects.toThrow('GetTok account changed during setup.');
-    await vi.waitFor(() => expect(f.client.models).toHaveBeenCalledOnce());
+    await entered.promise;
     await f.controller.disconnect();
     catalog.resolve({
       contractVersion: 1,
