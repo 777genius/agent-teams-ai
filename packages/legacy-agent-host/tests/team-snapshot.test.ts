@@ -61,11 +61,11 @@ test('private conversation reads leave the original Team fence and recheck full 
     assert.equal(capture.members, undefined, 'agent reader cannot acquire human member conversation scope');
     return { revision: 'b'.repeat(64), gaps: [] };
   }).readChanges();
-  const namedAdmin = owner.connect('named-admin', capture => {
+  const namedAdmin = owner.connect('named-admin', (capture, mode) => {
     assert.equal(capture.visible, true);
     assert.equal(capture.members, undefined, 'named admin cannot acquire human member conversation scope');
     assert.deepEqual(capture.lead, { memberId: 'alice-id', name: 'alice' });
-    return { revision: 'c'.repeat(64), gaps: [] };
+    return { revision: 'c'.repeat(64), gaps: [], ...(mode === 'messages' ? { messages: [] } : {}) };
   });
   namedAdmin.readChanges();
   namedAdmin.readMessagesPage();

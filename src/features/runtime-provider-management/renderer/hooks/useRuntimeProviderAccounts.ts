@@ -69,10 +69,11 @@ export function useRuntimeProviderAccounts(input: {
           const selectionRequired =
             previous?.scope === scope &&
             (previous.selectionRequired ||
-              choices.some(
-                (choice) =>
-                  choice.unavailable && choice.connectionContextToken === previous.selectedToken
-              ));
+              (!response.error &&
+                Boolean(previous.selectedToken) &&
+                !available.some(
+                  (choice) => choice.connectionContextToken === previous.selectedToken
+                )));
           const selected =
             previous?.scope === scope
               ? available.find((choice) => choice.connectionContextToken === previous.selectedToken)
@@ -104,6 +105,7 @@ export function useRuntimeProviderAccounts(input: {
           setSnapshot((previous) => ({
             scope,
             choices: previous?.scope === scope ? previous.choices : [],
+            selectionRequired: previous?.scope === scope ? previous.selectionRequired : undefined,
             selectedToken,
             requestToken: selectedToken,
             error: error instanceof Error ? error.message : 'Failed to load OpenCode accounts.',

@@ -117,6 +117,30 @@ describe('transient OpenCode account selection', () => {
     await act(async () => observed.select('TEST-native'));
     expect(observed.connectionContextToken).toBe('TEST-native');
   });
+  it('requires explicit selection when the original account disappears from the catalog', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    serve();
+    await mount();
+    await act(async () => observed.select('TEST-managed'));
+
+    serve([choices[1]!]);
+    await act(async () => observed.refresh());
+    expect(observed.requiresSelection).toBe(true);
+    expect(observed.connectionContextToken).toBeUndefined();
+
+    mocks.loadView.mockRejectedValueOnce(new Error('Temporary account catalog failure'));
+    await act(async () => observed.refresh());
+    expect(observed.requiresSelection).toBe(true);
+    expect(observed.connectionContextToken).toBeUndefined();
+
+    await act(async () => observed.refresh());
+    expect(observed.requiresSelection).toBe(true);
+    expect(observed.connectionContextToken).toBeUndefined();
+
+    await act(async () => observed.select('TEST-native'));
+    expect(observed.connectionContextToken).toBe('TEST-native');
+    expect(observed.requiresSelection).toBe(false);
+  });
   it('automatically selects an available source without blocking a soft notice', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     serve([
