@@ -78,7 +78,8 @@ jobs:
           git -C desktop-fixture rev-parse HEAD > "$RUNNER_TEMP/native-desktop-source.txt"
           git apply --check desktop-fixture/scripts/e2e/gettok-native/gettok-denial-witness.patch
           git apply desktop-fixture/scripts/e2e/gettok-native/gettok-denial-witness.patch
-          test "$(git diff --name-only)" = "backend/internal/app/native_subscription_scenario_integration_test.go"
+          expected_patch_files="$(printf '%s\n' 'backend/internal/app/native_subscription_scenario_integration_test.go' 'integrations/payments-host/src/test/synthetic-host.ts')"
+          test "$(git diff --name-only)" = "$expected_patch_files"
           sha256sum desktop-fixture/scripts/e2e/gettok-native/gettok-denial-witness.patch > "$RUNNER_TEMP/native-fixture-patch-source.txt"
       - uses: ./.github/actions/setup-go
         with:
