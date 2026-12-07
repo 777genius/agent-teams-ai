@@ -332,11 +332,11 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
   await mkdir(directory, { recursive: true });
   await writeFile(
     childScript,
-    "process.stdout.write('TEST child ready ' + process.pid + '\\n'); setInterval(() => {}, 1000);\\n"
+    "process.stdout.write('TEST child ready ' + process.pid + '\\n'); setInterval(() => {}, 1000);"
   );
   await writeFile(
     siblingScript,
-    "process.stdout.write('TEST sibling ready ' + process.pid + '\\n'); setInterval(() => {}, 1000);\\n"
+    "process.stdout.write('TEST sibling ready ' + process.pid + '\\n'); setInterval(() => {}, 1000);"
   );
 
   const quoteWindows = (value: string) => '"' + value.replaceAll('"', '""') + '"';
