@@ -452,7 +452,13 @@ export class GetTokConnectionController {
     if (active) return active;
     if (connection.refreshUnknown) throw new Error('GetTok sign-in is required.');
     const current = await this.deps.credentials.read(grantId);
-    if (!current || current.connection.accountId !== connection.accountId)
+    // A usable token must match the confirmed durable receipt, even when
+    // another process has rotated the secure credential or receipt.
+    if (
+      !current ||
+      current.connection.accountId !== connection.accountId ||
+      current.connection.revision !== connection.revision
+    )
       throw new Error('Sign in again to GetTok.');
     if (Date.parse(current.expiresAt) > this.now() + 30_000) return current;
     const generation = this.generation;
