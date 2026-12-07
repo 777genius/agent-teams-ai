@@ -445,6 +445,29 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).not.toHaveBeenCalled();
   });
 
+  it('retires the exact owned receipt when roster save observes a list copy during cleanup', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const receipt = await draft.runBinding(async () => ({
+      ...original,
+      gatewayUsageRef: 'replacement-usage',
+      boundAt: '2026-10-21T00:00:00.000Z',
+    }));
+    draft.observe('team', [{ ...receipt }]);
+    draft.update({ teamName: 'team', memberNames: [], mode: 'roster' });
+    const gate = deferred<void>();
+    const saving = draft.run(() => gate.promise);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    gate.resolve();
+    await saving;
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: receipt.teamName,
+      memberName: receipt.memberName,
+      expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+    });
+  });
+
   it('cleans an unsaved receipt when the overlapping save fails', async () => {
     const { draft, unbind } = setup();
     const receipt = await draft.runBinding(async () => binding());
