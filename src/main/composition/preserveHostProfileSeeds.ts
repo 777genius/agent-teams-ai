@@ -244,14 +244,16 @@ function mergeHostProfileSeeds(
     try {
       sameSeedSettings(before, after, publicCatalog);
     } catch (error) {
-      if (
-        !observe ||
-        before.provider !== 'opencode' ||
-        !(error instanceof HostProfileSettingsChanged) ||
-        !accountChange(error.reason)
-      )
-        throw error;
-      observe(before, error.reason);
+      if (!(error instanceof HostProfileSettingsChanged)) throw error;
+      const recoverableOpenCodeChange =
+        before.provider === 'opencode' && accountChange(error.reason);
+      const recoverableCliUpdate =
+        (before.provider === 'claude' || before.provider === 'codex') &&
+        (error.reason === 'provider-route' || error.reason === 'seed-revision');
+      if (!observe || (!recoverableOpenCodeChange && !recoverableCliUpdate)) throw error;
+      // Keep the saved executable/session seed, but block only this provider account.
+      // A supported CLI update must not make the entire Host unavailable.
+      observe(before, error.reason === 'seed-revision' ? 'provider-route' : error.reason);
     }
   };
   const management = appendOriginals(
