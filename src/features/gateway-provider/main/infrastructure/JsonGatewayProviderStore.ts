@@ -1,3 +1,4 @@
+import { withFileLock } from '@main/services/team/fileLock';
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { mkdir, readFile } from 'fs/promises';
 import { dirname } from 'path';
@@ -180,16 +181,22 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     mutator: (draft: GatewayProviderState) => T | Promise<T>,
     assertCurrent?: () => void
   ): Promise<T> {
-    const run = this.queue.then(async () => {
-      assertCurrent?.();
-      const current = await this.readState();
-      assertCurrent?.();
-      const draft = structuredClone(current);
-      const result = await mutator(draft);
-      assertCurrent?.();
-      await this.writeState(draft, assertCurrent);
-      return result;
-    });
+    const run = this.queue.then(() =>
+      withFileLock(
+        this.filePath,
+        async () => {
+          assertCurrent?.();
+          const current = await this.readState();
+          assertCurrent?.();
+          const draft = structuredClone(current);
+          const result = await mutator(draft);
+          assertCurrent?.();
+          await this.writeState(draft, assertCurrent);
+          return result;
+        },
+        { preventLiveOwnerTakeover: true }
+      )
+    );
     this.queue = run.catch(() => undefined);
     return run;
   }

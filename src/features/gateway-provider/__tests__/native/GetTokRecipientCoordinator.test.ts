@@ -178,6 +178,47 @@ describe('native recipient lifecycle through the gateway owner', () => {
     ]);
   });
 
+  it('never replays a recipient cancelled before its first remote dispatch', async () => {
+    const f = await setup();
+    let current = true;
+    const mutate = f.store.mutate.bind(f.store);
+    vi.spyOn(f.store, 'mutate').mockImplementationOnce(async (change, options) => {
+      const result = await mutate(change, options);
+      current = false;
+      return result;
+    });
+    await expect(
+      f.coordinator.ensure(request, 'TEST-original-document', () => {
+        if (!current) throw new Error('Host source context changed');
+      })
+    ).rejects.toThrow('Host source context changed');
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+    expect((await f.store.read()).recipients).toEqual({});
+    await f.coordinator.retireUnused();
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+  });
+
+  it('retires a crash-surviving receipt that never claimed dispatch without allocating', async () => {
+    const f = await setup();
+    await f.store.mutate((stored) => {
+      stored.recipients['never-dispatched'] = {
+        bindingId: 'never-dispatched',
+        operationId: 'never-dispatched-operation',
+        expectedRevision: 0,
+        grantId: 'grant-1',
+        accountId: '1',
+        request,
+        phase: 'pending',
+        dispatchState: 'not_dispatched',
+      };
+    });
+    await f.coordinator.retireUnused();
+    expect((await f.store.read()).recipients).toEqual({});
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+  });
+
   it('does not dispatch a new recipient when disconnect wins during model catalog lookup', async () => {
     const f = await setup();
     const catalog = deferred<Awaited<ReturnType<typeof f.client.models>>>();

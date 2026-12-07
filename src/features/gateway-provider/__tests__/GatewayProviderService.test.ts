@@ -1,4 +1,4 @@
-import { mkdtemp } from 'fs/promises';
+import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { describe, expect, it, vi } from 'vitest';
@@ -54,6 +54,52 @@ async function createService(now: () => Date = () => new Date('2026-10-19T12:00:
 }
 
 describe('GatewayProviderService', () => {
+  it('retains both independent Gateway store owners’ writes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-concurrent-'));
+    const filename = join(dir, 'store.json');
+    const first = new JsonGatewayProviderStore(filename);
+    const second = new JsonGatewayProviderStore(filename);
+    const profile = (id: string) => ({
+      id,
+      displayName: id,
+      baseUrl: 'http://127.0.0.1:8080',
+      allowPrivateNetwork: false,
+      createdAt: '2026-12-06T00:00:00Z',
+      updatedAt: '2026-12-06T00:00:00Z',
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let entered!: () => void;
+    const firstEntered = new Promise<void>((resolve) => { entered = resolve; });
+    const firstWrite = first.mutate(async (draft) => {
+      entered();
+      await gate;
+      draft.profiles.push(profile('first'));
+    });
+    try {
+      await firstEntered;
+      const secondWrite = second.mutate((draft) => {
+        draft.profiles.push(profile('second'));
+      });
+      // A separate store instance must wait while the first owns the lock.
+      const early = await Promise.race([
+        secondWrite.then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 100)),
+      ]);
+      release();
+      await Promise.all([firstWrite, secondWrite]);
+      expect(early).toBe(false);
+      expect((await second.read()).profiles.map((value) => value.id).sort()).toEqual([
+        'first',
+        'second',
+      ]);
+    } finally {
+      release();
+      await firstWrite.catch(() => undefined);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('retires all deleted-team bindings while retaining history, credentials and other teams', async () => {
     const { service, store, apiKeys } = await createService();
     const profile = await service.saveProfile({

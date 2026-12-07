@@ -140,11 +140,50 @@ export class GetTokRecipientCoordinator {
               accountId: token.connection.accountId,
               request: structuredClone(request),
               phase: 'pending',
+              dispatchState: 'not_dispatched',
             };
             stored.recipients[next.bindingId] = next;
             return next;
           });
-          assertCurrent?.();
+          try {
+            assertCurrent?.();
+            if (operation.dispatchState === 'not_dispatched') {
+              await this.deps.store.mutate((stored) => {
+                assertCurrent?.();
+                const active = stored.connections[grantId];
+                const pending = stored.recipients[operation.bindingId];
+                if (
+                  stored.currentGrantId !== grantId ||
+                  !active ||
+                  active.revoked ||
+                  active.revocationPending ||
+                  pending?.operationId !== operation.operationId ||
+                  pending.phase !== 'pending' ||
+                  pending.dispatchState !== 'not_dispatched'
+                )
+                  throw new Error('GetTok setup receipt changed.');
+                pending.dispatchState = 'may_have_dispatched';
+              });
+            }
+            assertCurrent?.();
+          } catch (error) {
+            // This attempt has not called the server. Only remove a receipt
+            // known not to have had an earlier dispatch, even if writing its
+            // intent published before rejecting. Unknown legacy receipts stay.
+            if (operation.dispatchState === 'not_dispatched')
+              await this.deps.store
+                .mutate((stored) => {
+                  const pending = stored.recipients[operation.bindingId];
+                  if (
+                    pending?.operationId === operation.operationId &&
+                    pending.phase === 'pending' &&
+                    pending.revision === undefined
+                  )
+                    delete stored.recipients[operation.bindingId];
+                }, { terminal: true })
+                .catch(() => undefined);
+            throw error;
+          }
           // Calling ensureRecipient starts the one original remote request while
           // the grant is still ordered before any subsequent withdrawal.
           const response = this.deps.client.ensureRecipient(
@@ -279,6 +318,26 @@ export class GetTokRecipientCoordinator {
           const source = sources.find((item) => item.managed?.bindingId === operation.bindingId);
           const ref = operation.gatewayUsageRef ?? source?.gatewayUsageRef;
           if (ref && !(await this.deps.canRetireSource(ref))) continue;
+          if (
+            operation.phase === 'pending' &&
+            operation.revision === undefined &&
+            operation.dispatchState === 'not_dispatched' &&
+            !source
+          ) {
+            // A crashed owner durably created the receipt, but never claimed
+            // dispatch. Retiring it must not allocate a new remote recipient.
+            await this.deps.store.mutate((stored) => {
+              const pending = stored.recipients[key];
+              if (
+                pending?.operationId === operation.operationId &&
+                pending.phase === 'pending' &&
+                pending.dispatchState === 'not_dispatched' &&
+                pending.revision === undefined
+              )
+                delete stored.recipients[key];
+            }, { terminal: true });
+            continue;
+          }
           const needsReplay = operation.phase === 'pending' && operation.revision === undefined;
           const admission = needsReplay ? await this.deps.connection.current() : undefined;
           if (admission && admission.grantId !== operation.grantId)

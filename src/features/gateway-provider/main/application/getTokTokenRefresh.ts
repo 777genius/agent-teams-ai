@@ -50,7 +50,8 @@ export async function refreshGetTokToken(
       confirmed.connection.grantId !== grantId ||
       confirmed.connection.accountId !== receipt.accountId ||
       confirmed.connection.revision !== receipt.revision ||
-      Date.parse(confirmed.expiresAt) <= now() + 30_000
+      confirmed.connection.installationId !== latest?.connection.installationId ||
+      !(Date.parse(confirmed.expiresAt) > now() + 30_000)
     )
       return null;
     return confirmed;
