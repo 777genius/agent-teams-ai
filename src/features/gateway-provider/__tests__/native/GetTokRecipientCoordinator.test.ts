@@ -114,7 +114,7 @@ async function setup(savedMember?: boolean) {
   return { ...f, gateway, ordinary, managed, coordinator, receipts, ensure, canRetireSource };
 }
 describe('native recipient lifecycle through the gateway owner', () => {
-  it('retains a remote receipt without binding when its original Host context changes in flight', async () => {
+  it.each([false, true])('retains a remote receipt after context loss during dispatch (%s) or response wait', async (loseDuringDispatch) => {
     const f = await setup();
     const response = deferred<void>();
     let current = true;
@@ -122,8 +122,8 @@ describe('native recipient lifecycle through the gateway owner', () => {
       if (!current) throw new Error('Host source context changed');
     };
     f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
-      // Lose context synchronously during dispatch, before withCurrentGrant returns.
-      current = false;
+      // Cover both dispatch itself and the original in-flight response case.
+      if (loseDuringDispatch) current = false;
       const result = await f.ensure(args[0], args[1], args[2]);
       await response.promise;
       return result;
@@ -131,6 +131,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     const pending = f.coordinator.ensure(request, 'TEST-original-document', assertCurrent);
     const rejected = expect(pending).rejects.toThrow('Host source context changed');
     await vi.waitFor(() => expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1));
+    current = false;
     response.resolve();
     await rejected;
     expect(await f.gateway.listGatewayBindings()).toEqual([]);
