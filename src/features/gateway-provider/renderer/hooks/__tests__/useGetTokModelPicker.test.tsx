@@ -66,6 +66,7 @@ let target: GetTokPickerTarget;
 let draft: ReturnType<typeof createGatewayBindingDraft>;
 const selectRuntime = vi.fn();
 let runtimeSelectable: boolean;
+let providerSelectable: boolean;
 let selectionDisabledReason: string | null;
 let savedModel: string | undefined;
 let ownedBindings: ReturnType<typeof useGatewayMemberBindings>;
@@ -74,6 +75,7 @@ function Harness({ target, selectable }: { target: GetTokPickerTarget; selectabl
     target,
     onSelectionChange: selectRuntime,
     isRuntimeSelectable: () => selectable,
+    isProviderSelectable: () => providerSelectable,
     selectionDisabledReason,
     selectedModel: savedModel,
   });
@@ -99,14 +101,18 @@ function OwnedHarness() {
 async function renderOwned() {
   await act(async () => root.render(<OwnedHarness />));
 }
-function createTarget(bindings: GatewayMemberBindingDto[]): GetTokPickerTarget {
+function createTarget(
+  bindings: GatewayMemberBindingDto[],
+  teamName = 'alpha',
+  memberName = 'team-lead'
+): GetTokPickerTarget {
   draft = createGatewayBindingDraft(unbindGatewayMember, vi.fn());
-  draft.observe('alpha', bindings);
-  draft.update({ teamName: 'alpha', memberNames: ['team-lead'], mode: 'roster' });
+  draft.observe(teamName, bindings);
+  draft.update({ teamName, memberNames: [memberName], mode: 'roster' });
   return {
-    memberName: 'team-lead',
+    memberName,
     bindings: {
-      teamName: 'alpha',
+      teamName,
       bindings,
       boundMemberNames: new Set(bindings.map((binding) => binding.memberName)),
       pending: false,
@@ -124,6 +130,7 @@ beforeEach(() => {
   vi.mocked(listGatewayBindings).mockReset().mockResolvedValue([]);
   vi.mocked(unbindGatewayMember).mockReset().mockResolvedValue(undefined);
   runtimeSelectable = true;
+  providerSelectable = true;
   selectionDisabledReason = null;
   savedModel = undefined;
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -543,6 +550,98 @@ describe('GetTok source selection within the existing picker', () => {
     );
     expect(mocks.ensureRecipient).not.toHaveBeenCalled();
     expect(unbindGatewayMember).not.toHaveBeenCalled();
+  });
+
+  it('does not apply a managed choice after the same participant leaves and re-enters its editing epoch', async () => {
+    target = createTarget([]);
+    let finish!: () => void;
+    mocks.ensureRecipient.mockImplementationOnce(
+      async () =>
+        await new Promise<GatewayMemberBindingDto>((resolve) => {
+          finish = () => resolve(receipt);
+        })
+    );
+    await render();
+    let choosing!: Promise<void>;
+    await act(() => {
+      choosing = latest.choose(model);
+    });
+    await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
+
+    target = createTarget([], 'beta');
+    await render();
+    target = createTarget([]);
+    await render();
+
+    await act(async () => {
+      finish();
+      await choosing;
+    });
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+      teamName: receipt.teamName,
+      memberName: receipt.memberName,
+      expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+    });
+  });
+
+  it('preserves Main-confirmed saved funding when a managed choice crosses participant epochs', async () => {
+    target = createTarget([]);
+    const committed = { ...receipt, managedSaved: true as const };
+    mocks.ensureRecipient.mockResolvedValueOnce(committed);
+    let finish!: (bindings: readonly GatewayMemberBindingDto[]) => void;
+    vi.mocked(target.bindings.refresh).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    await render();
+    let choosing!: Promise<void>;
+    await act(() => {
+      choosing = latest.choose(model);
+    });
+    await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
+    target = createTarget([], 'beta');
+    await render();
+    target = createTarget([]);
+    await render();
+    await act(async () => {
+      finish([committed]);
+      await choosing;
+    });
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+  });
+
+  it('keeps an ordinary choice pending when its destination provider becomes unavailable after detach', async () => {
+    const selected = vi.fn();
+    let finish!: (bindings: readonly GatewayMemberBindingDto[]) => void;
+    vi.mocked(target.bindings.refresh).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    await render();
+    let switching!: Promise<void>;
+    await act(() => {
+      switching = latest.navigate('codex', selected, true, 'codex');
+    });
+    await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
+    providerSelectable = false;
+    await render();
+    await act(async () => {
+      finish([]);
+      await switching;
+    });
+    expect(selected).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    await act(() => latest.refresh());
+    expect(selected).not.toHaveBeenCalled();
+    providerSelectable = true;
+    await render();
+    await act(() => latest.refresh());
+    expect(selected).toHaveBeenCalledOnce();
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
   });
 
   it('does not enroll a managed recipient when the real runtime selection is unavailable', async () => {

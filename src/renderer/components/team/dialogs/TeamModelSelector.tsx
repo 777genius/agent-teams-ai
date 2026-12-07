@@ -835,6 +835,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
     selectedModel: value,
     onSelectionChange: onRuntimeSelectionChange,
     isRuntimeSelectable: () => multimodelEnabled && isProviderSelectable('opencode'),
+    isProviderSelectable: (destination) => isProviderSelectable(destination),
   });
   const preserveSelectedModel =
     preserveOrdinaryModel || getTok.managed || getTok.active || !getTok.bindingsReady;
@@ -843,7 +844,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   const onProviderChangeRef = useRef(onProviderChange);
   onProviderChangeRef.current = onProviderChange;
   const onValueChange = (nextModel: string): void => {
-    void getTok.navigate('ordinary', () => onOrdinaryValueChangeRef.current(nextModel));
+    void getTok.navigate('ordinary', () => onOrdinaryValueChangeRef.current(nextModel), true, selectedProviderId);
   };
   const creationPageActive = useContext(CreateTeamPageActivityContext);
   const multimodelEnabled = useStore((s) => s.appConfig?.general?.multimodelEnabled ?? true);
@@ -2822,6 +2823,13 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
           onValueChange={(nextValue) => {
             // Radix tab focus is inspection, not consent to withdraw saved funding.
             const inspectManaged = getTok.managed && nextValue !== 'gettok';
+            const destinationProviderId =
+              nextValue === OPENCODE_LOCAL_MODELS_TAB_ID ||
+              openCodeProviderTabs.some((tab) => tab.id === nextValue)
+                ? 'opencode'
+                : isTeamProviderId(nextValue)
+                  ? nextValue
+                  : undefined;
             void getTok.navigate(
               nextValue,
               () => {
@@ -2882,7 +2890,8 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                         (tab) => tab.id === nextValue && isOpenCodeSourceTabLoadable(tab)
                       )
                     ? isProviderSelectable('opencode')
-                    : isTeamProviderId(nextValue) && isProviderSelectable(nextValue))
+                    : isTeamProviderId(nextValue) && isProviderSelectable(nextValue)),
+              destinationProviderId
             );
           }}
         >
@@ -3167,7 +3176,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       void getTok.navigate(effectiveProviderId, () => {
                         setInspectedProviderId(null);
                         onProviderChangeRef.current(effectiveProviderId);
-                      })
+                      }, true, effectiveProviderId)
                     }
                   />
                   {activeProviderStatusPanel ? (
@@ -3183,7 +3192,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                         void getTok.navigate('opencode', () => {
                           setInspectedProviderId(null);
                           onProviderChangeRef.current('opencode');
-                        });
+                        }, true, 'opencode')
                       }}
                     />
                   ) : null}
