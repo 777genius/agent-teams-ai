@@ -315,7 +315,8 @@ async function run(): Promise<void> {
       member.gatewayUsageRef,
       fixture.modelId,
       3,
-      day
+      day,
+      managedMember
     );
     assert.equal(
       new Date().toISOString().slice(0, 10),
@@ -335,7 +336,8 @@ async function run(): Promise<void> {
       member.gatewayUsageRef,
       fixture.modelId,
       5,
-      day
+      day,
+      managedMember
     );
     assert.equal(first.id, second.id, 'A cumulative read must replace the same exact bucket');
     assert.equal(second.cost.billableUsd - first.cost.billableUsd, 2);
@@ -415,7 +417,8 @@ async function run(): Promise<void> {
       member.gatewayUsageRef,
       fixture.modelId,
       5,
-      day
+      day,
+      managedMember
     );
     assert.equal(retained.id, second.id);
     completed.push('retained-history-after-saved-editor-detach');
@@ -438,7 +441,7 @@ async function run(): Promise<void> {
     assert(afterRestart.some((binding) => binding.managed?.bindingId === lead.managed!.bindingId));
     assert(!afterRestart.some((binding) => binding.memberName === managedMember));
     assert.equal(
-      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
+      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day, managedMember)).id,
       second.id
     );
     const ordinaryStart = Date.now();
@@ -550,7 +553,7 @@ async function run(): Promise<void> {
     teamNeedsCleanup = false;
     assert.equal(upstream.arrivalCount, refusal.callsBefore);
     assert.equal(
-      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
+      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day, managedMember)).id,
       second.id,
       'Exhaustion must retain the retired teammate source without rewriting its cost'
     );
@@ -570,7 +573,7 @@ async function run(): Promise<void> {
       async () => (await nativeSnapshot(desktop.page)).phase === 'disconnected'
     );
     assert.equal(
-      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
+      (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day, managedMember)).id,
       second.id,
       'Disconnect must retain settled history even when a new analytics read is unavailable'
     );
