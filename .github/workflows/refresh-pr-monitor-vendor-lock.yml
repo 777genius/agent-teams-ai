@@ -225,8 +225,9 @@ jobs:
             echo "::error::The fetched default-branch tip is not a full commit SHA."
             exit 1
           fi
-          if ! git diff --quiet "$GITHUB_SHA" "$default_tip" -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
-            echo "::error::The cohort branch disappeared during publish and the default branch does not contain the same vendored inputs; create a follow-up PR."
+          # Compare the regenerated local commit, not the original event SHA.
+          if ! git diff --quiet HEAD "$default_tip" -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
+            echo "::error::The cohort branch disappeared during publish and the default branch does not contain the same regenerated vendored inputs; create a follow-up PR."
             exit 1
           fi
           echo "The cohort branch disappeared during publish; the default branch already contains the same inputs. No branch was recreated."
