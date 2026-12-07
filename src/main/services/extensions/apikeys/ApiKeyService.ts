@@ -15,7 +15,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { atomicWriteAsync } from '@main/utils/atomicWrite';
+import { withFileLock } from '@main/services/team/fileLock';
+import { atomicWriteAsync, syncDirectoryDurably } from '@main/utils/atomicWrite';
+import { syncFile } from '@main/utils/durableFileSync';
 import { createLogger } from '@shared/utils/logger';
 import { safeStorage } from 'electron';
 
@@ -64,7 +66,7 @@ export class ApiKeyService {
 
   constructor(
     claudeDir?: string,
-    private readonly policy: { requireSecureBackend?: boolean } = {}
+    private readonly policy: { requireSecureBackend?: boolean; sharedDurableStore?: boolean } = {}
   ) {
     const baseDir = claudeDir ?? path.join(os.homedir(), '.claude');
     this.filePath = path.join(baseDir, 'api-keys.json');
@@ -86,7 +88,9 @@ export class ApiKeyService {
   }
 
   async save(request: ApiKeySaveRequest): Promise<ApiKeyEntry> {
-    return this.serialize(async () => this.saveSnapshot(request, [...(await this.readStore())]));
+    return this.serialize(async () =>
+      this.saveSnapshot(request, [...(await this.readMutationStore())])
+    );
   }
 
   /** Main-only replacement of a feature's singleton credential, in one atomic snapshot. */
@@ -96,7 +100,7 @@ export class ApiKeyService {
   ): Promise<ApiKeyEntry> {
     return this.serialize(async () => {
       signal?.throwIfAborted();
-      const previous = await this.readStore();
+      const previous = await this.readMutationStore();
       signal?.throwIfAborted();
       const first = previous.find((key) => key.envVarName === request.envVarName);
       const keys = previous.filter(
@@ -171,7 +175,7 @@ export class ApiKeyService {
 
   async delete(id: string): Promise<void> {
     return this.serialize(async () => {
-      const keys = await this.readStore();
+      const keys = await this.readMutationStore();
       const filtered = keys.filter((k) => k.id !== id);
       if (filtered.length === keys.length) throw new Error(`API key not found: ${id}`);
       await this.writeStore(filtered);
@@ -179,7 +183,9 @@ export class ApiKeyService {
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.mutations.then(operation);
+    const result = this.mutations.then(() =>
+      this.policy.sharedDurableStore ? this.withSharedStoreLock(operation) : operation()
+    );
     this.mutations = result.then(
       () => undefined,
       () => undefined
@@ -468,7 +474,18 @@ export class ApiKeyService {
 
   // ── Storage I/O ─────────────────────────────────────────────────────────
 
+  private async withSharedStoreLock<T>(operation: () => Promise<T>): Promise<T> {
+    await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+    return withFileLock(this.filePath, operation, { preventLiveOwnerTakeover: true });
+  }
+
+  /** Shared mutations already own the file lock; never re-enter it. */
+  private readMutationStore(): Promise<StoredApiKey[]> {
+    return this.policy.sharedDurableStore ? this.loadStore() : this.readStore();
+  }
+
   private readStore(): Promise<StoredApiKey[]> {
+    if (this.policy.sharedDurableStore) return this.withSharedStoreLock(() => this.loadStore());
     if (this.cache) return Promise.resolve(this.cache);
     this.initialRead ??= this.loadStore().catch((error: unknown) => {
       this.initialRead = undefined;
@@ -488,6 +505,14 @@ export class ApiKeyService {
       // Fix file permissions if insecure
       await this.ensureFilePermissions();
 
+      // The dedicated shared vault has no legacy migration contract. Never
+      // republish a credential snapshot as a side effect of reading it.
+      if (this.policy.sharedDurableStore) {
+        await syncFile(this.filePath, true);
+        await syncDirectoryDurably(path.dirname(this.filePath));
+        return keys;
+      }
+
       // Migrate legacy entries (base64 → current method)
       const migrated = this.migrateKeys(keys);
       if (migrated) {
@@ -497,7 +522,9 @@ export class ApiKeyService {
       this.cache = keys;
     } catch (error) {
       const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
-      if (this.policy.requireSecureBackend && !missing) throw error;
+      if ((this.policy.requireSecureBackend || this.policy.sharedDurableStore) && !missing)
+        throw error;
+      if (this.policy.sharedDurableStore) return [];
       this.cache = [];
     }
     return this.cache;
@@ -539,6 +566,9 @@ export class ApiKeyService {
     await atomicWriteAsync(this.filePath, JSON.stringify(keys, null, 2), {
       mode: 0o600,
       ...options,
+      ...(this.policy.sharedDurableStore
+        ? { directoryMode: 0o700, durability: 'strict', syncDirectory: true }
+        : {}),
     });
 
     if (process.platform !== 'win32') {
@@ -549,7 +579,7 @@ export class ApiKeyService {
       }
     }
 
-    this.cache = keys;
+    if (!this.policy.sharedDurableStore) this.cache = keys;
   }
 
   /** Ensure the storage file has owner-only permissions */

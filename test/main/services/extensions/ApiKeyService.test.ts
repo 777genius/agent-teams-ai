@@ -16,6 +16,7 @@ vi.mock('electron', () => ({
 import { safeStorage } from 'electron';
 
 import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
+import * as atomicWrite from '@main/utils/atomicWrite';
 
 describe('ApiKeyService', () => {
   let tempDir: string;
@@ -33,6 +34,68 @@ describe('ApiKeyService', () => {
 
   afterEach(async () => {
     await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  it('preserves acknowledged shared vault records across warmed owners and concurrent mutations', async () => {
+    vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+    vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
+    vi.mocked(safeStorage.encryptString).mockImplementation((value) => Buffer.from(value));
+    vi.mocked(safeStorage.decryptString).mockImplementation((value) => value.toString());
+    const policy = { requireSecureBackend: true, sharedDurableStore: true };
+    const first = new ApiKeyService(tempDir, policy);
+    const second = new ApiKeyService(tempDir, policy);
+    const request = (envVarName: string, value: string) => ({
+      name: envVarName,
+      envVarName,
+      value,
+      scope: 'user' as const,
+    });
+    await Promise.all([first.list(), second.list()]);
+    const grant = await first.replaceByEnvVarName(request('GETTOK_AUTH_GRANT', 'original'));
+    const recipient = await second.save(request('GATEWAY_KEY_RECIPIENT', 'recipient'));
+    await expect(first.readValueById(recipient.id)).resolves.toBe('recipient');
+    await expect(second.readValueById(grant.id)).resolves.toBe('original');
+    const [rotated, other] = await Promise.all([
+      first.replaceByEnvVarName(request('GETTOK_AUTH_GRANT', 'rotated')),
+      second.save(request('GATEWAY_KEY_OTHER', 'other')),
+    ]);
+    expect(rotated.id).toBe(grant.id);
+    await first.delete(recipient.id);
+    await expect(second.readValueById(recipient.id)).resolves.toBeNull();
+    await expect(second.readValueById(grant.id)).resolves.toBe('rotated');
+    await expect(first.readValueById(other.id)).resolves.toBe('other');
+  });
+
+  it('requires directory durability for shared credential publication and deletion', async () => {
+    vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+    vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
+    vi.mocked(safeStorage.encryptString).mockImplementation((value) => Buffer.from(value));
+    vi.mocked(safeStorage.decryptString).mockImplementation((value) => value.toString());
+    const vault = new ApiKeyService(tempDir, {
+      requireSecureBackend: true,
+      sharedDurableStore: true,
+    });
+    const write = vi.spyOn(atomicWrite, 'atomicWriteAsync');
+    const request = {
+      name: 'GetTok credential',
+      envVarName: 'GETTOK_AUTH_GRANT',
+      value: 'original',
+      scope: 'user' as const,
+    };
+    try {
+      const saved = await vault.save(request);
+      write.mockRejectedValueOnce(new Error('directory sync failed'));
+      await expect(
+        vault.replaceByEnvVarName({ ...request, value: 'rotated' })
+      ).rejects.toThrow('directory sync failed');
+      await vault.delete(saved.id);
+      expect(write).toHaveBeenCalledTimes(3);
+      for (const call of write.mock.calls) {
+        expect(call[2]).toMatchObject({ durability: 'strict', syncDirectory: true });
+      }
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it('preserves the generic empty-store fallback for malformed stored JSON', async () => {

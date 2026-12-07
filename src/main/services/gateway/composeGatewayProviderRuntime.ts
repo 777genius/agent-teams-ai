@@ -38,7 +38,7 @@ export function composeGatewayProviderRuntime(deps: {
     deps.captureHost && createHostGatewayTeamOwnership(deps.captureHost, isLegacyMemberSaved);
   const secureVault = new ApiKeyService(
     join(deps.appDataPath, 'gateway-provider', 'gettok-secrets'),
-    { requireSecureBackend: true }
+    { requireSecureBackend: true, sharedDurableStore: true }
   );
   const gatewayProviderRuntime: GatewayProviderRuntime = setupGatewayProviderRuntime({
     ipcMain: deps.ipcMain,
