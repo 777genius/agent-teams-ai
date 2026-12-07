@@ -208,13 +208,24 @@ describe('Host source association in the existing gateway run metadata', () => {
       'original gateway launch'
     );
     const reloaded = new GatewayRunMetadataStore(file);
+    const completed = (await reloaded.reconcileRuns([])).find(
+      (run) => run.gatewayUsageRef === 'source-original'
+    );
+    expect(completed?.endedAt).toBeDefined();
     await reloaded.recordHostRuns(old, [runtime()]);
+    await reloaded.recordHostRuns(old, [{ ...runtime(), running: false }]);
     expect(
       (await reloaded.reconcileRuns([])).find((run) => run.gatewayUsageRef === 'source-original')
     ).toMatchObject({
       status: 'completed',
       terminationConfirmed: true,
+      endedAt: completed?.endedAt,
+      startedAt: runtime().startedAt,
     });
+    await expect(
+      reloaded.recordHostRuns(old, [{ ...runtime(), startedAt: '2026-12-07T00:00:00.000Z' }])
+    ).rejects.toThrow('start changed');
+    expect(await reloaded.hasUnfinishedRuns('source-original')).toBe(false);
     await expect(
       reloaded.recordHostRuns(old, [
         {
