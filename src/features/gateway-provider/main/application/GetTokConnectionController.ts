@@ -525,15 +525,50 @@ export class GetTokConnectionController {
           next.connection.accountId !== current.connection.accountId
         )
           throw new Error('GetTok refresh changed account.');
-        // Keep rotated custody even if account selection changed while waiting.
-        await this.deps.credentials.save(next);
-        await this.deps.store.mutate((stored) => {
-          if (stored.connections[grantId]) {
-            delete stored.connections[grantId].refreshUnknown;
-            stored.connections[grantId].revision = next.connection.revision;
+        // An exchange in another Desktop owner may have replaced this grant
+        // while the one-use refresh was in flight. Share its custody fence.
+        return await this.deps.withCredentialLock(async () => {
+          const receipt = (await this.deps.store.read()).connections[grantId];
+          if (
+            !receipt ||
+            receipt.accountId !== next.connection.accountId ||
+            receipt.revoked ||
+            receipt.revocationPending
+          )
+            throw new Error('GetTok connection changed during refresh.');
+          if (receipt.revision !== intentRevision) {
+            const confirmed = await this.deps.credentials.read(grantId);
+            if (
+              intentRevision !== undefined &&
+              receipt.revision > intentRevision &&
+              !receipt.refreshUnknown &&
+              confirmed?.connection.accountId === receipt.accountId &&
+              confirmed.connection.revision === receipt.revision &&
+              Date.parse(confirmed.expiresAt) > this.now() + 30_000
+            )
+              return confirmed;
+            throw new Error('GetTok connection changed during refresh.');
           }
+          if (!receipt.refreshUnknown || next.connection.revision < receipt.revision)
+            throw new Error('GetTok connection changed during refresh.');
+          // Keep rotated custody even if account selection changed while waiting.
+          await this.deps.credentials.save(next);
+          await this.deps.store.mutate((stored) => {
+            const pending = stored.connections[grantId];
+            if (
+              !pending ||
+              pending.accountId !== receipt.accountId ||
+              pending.revision !== receipt.revision ||
+              !pending.refreshUnknown ||
+              pending.revoked ||
+              pending.revocationPending
+            )
+              throw new Error('GetTok connection changed during refresh.');
+            delete pending.refreshUnknown;
+            pending.revision = next.connection.revision;
+          });
+          return next;
         });
-        return next;
       } catch {
         // A queued secure-store read can fail before any one-use token was
         // dispatched. Keep it retryable; never manufacture consumption.
