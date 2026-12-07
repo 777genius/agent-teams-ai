@@ -191,10 +191,16 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
     const source = join(directory, `node-v${version}`);
     await mkdir(join(source, 'include/node'), { recursive: true });
     await writeFile(join(source, 'include/node/fixture.h'), '#define FIXTURE 1\n');
-    await writeFile(join(source, 'include/node/ignored.txt'), 'not a header');
+    // The tar 8 reader sniffs at least 512 compressed bytes. A tiny archive
+    // would consume the trailer before the parser sees the tar end marker.
+    const ignored = Array.from({ length: 128 }, (_, i) =>
+      createHash('sha256').update(String(i)).digest('hex')
+    ).join('\n');
+    await writeFile(join(source, 'include/node/ignored.txt'), ignored);
     const archive = join(directory, 'headers.tgz');
     await tar.create({ cwd: directory, file: archive, gzip: true }, [`node-v${version}`]);
     const bytes = await readFile(archive);
+    assert(bytes.length > 1024, 'compressed body must exceed tar format sniffing');
     const checksum = createHash('sha256').update(bytes).digest('hex');
     const corruptTrailerBytes = Buffer.from(bytes);
     corruptTrailerBytes[corruptTrailerBytes.length - 1] ^= 0xff;
@@ -217,7 +223,7 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
           const trailerOffset = Math.max(0, archiveBytes.length - 8);
           response.write(archiveBytes.subarray(0, trailerOffset));
           // Deliver the gzip trailer after the tar end marker to prove the consumer drains to EOF.
-          setTimeout(() => response.end(archiveBytes.subarray(trailerOffset)), 25);
+          setTimeout(() => response.end(archiveBytes.subarray(trailerOffset)), 100);
         }
       } else {
         response.writeHead(404).end();
