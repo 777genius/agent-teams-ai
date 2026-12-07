@@ -34,6 +34,7 @@ import type {
   GatewayConnectionSpec,
   GatewayProviderState,
   GatewayUsageSource,
+  GatewayPurgeRetirementIntent,
 } from '../../core/domain/index';
 import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
 
@@ -609,6 +610,91 @@ export class GatewayProviderService {
     assertCurrent: () => void
   ): Promise<void> {
     return this.retireBindings(teamName, receipts, assertCurrent);
+  }
+
+  /** Persist the exact bindings that a logical Host team purge is allowed to retire. */
+  async prepareTeamPurgeRetirement(
+    input: Omit<GatewayPurgeRetirementIntent, 'receipts'>
+  ): Promise<void> {
+    const teamName = requireName(input.teamName, 'Team name');
+    const commandId = requireName(input.commandId, 'Command ID');
+    const expectedRevision = requireName(input.expectedRevision, 'Expected revision');
+    const ownerResourceRef = requireName(input.ownerResourceRef, 'Owner resource');
+    const contextId = requireName(input.contextId, 'Host context');
+    const handleId = requireName(input.handleId, 'Host handle');
+    await this.store.mutate((state) => {
+      const pending = (state.pendingTeamRetirements ??= []);
+      const existing = pending.find((intent) => intent.commandId === commandId);
+      if (existing) {
+        if (
+          existing.teamName !== teamName ||
+          existing.expectedRevision !== expectedRevision ||
+          existing.ownerResourceRef !== ownerResourceRef ||
+          existing.contextId !== contextId ||
+          existing.handleId !== handleId
+        )
+          throw new GatewayValidationError('The Host purge retirement intent changed.');
+        return;
+      }
+      pending.push({
+        commandId,
+        teamName,
+        expectedRevision,
+        ownerResourceRef,
+        contextId,
+        handleId,
+        receipts: state.bindings
+          .filter((binding) => binding.teamName === teamName)
+          .map(({ memberName, gatewayUsageRef, boundAt }) => ({
+            memberName,
+            gatewayUsageRef,
+            boundAt,
+          })),
+      });
+    });
+  }
+
+  /** Complete only the binding generations captured before the matching Host purge. */
+  async completeTeamPurgeRetirement(commandId: string): Promise<void> {
+    const id = requireName(commandId, 'Command ID');
+    const nowIso = this.clock.now().toISOString();
+    const removedCount = await this.store.mutate((state) => {
+      const pending = state.pendingTeamRetirements?.find((intent) => intent.commandId === id);
+      if (!pending) return 0;
+      const shouldRetire = (binding: GatewayProviderState['bindings'][number]) =>
+        binding.teamName === pending.teamName &&
+        pending.receipts.some(
+          (receipt) =>
+            receipt.memberName === binding.memberName &&
+            receipt.gatewayUsageRef === binding.gatewayUsageRef &&
+            receipt.boundAt === binding.boundAt
+        );
+      const removed = state.bindings.filter(shouldRetire);
+      state.bindings = state.bindings.filter((binding) => !shouldRetire(binding));
+      for (const binding of removed) this.retireSource(state, binding.gatewayUsageRef, nowIso);
+      state.pendingTeamRetirements = state.pendingTeamRetirements.filter(
+        (intent) => intent.commandId !== id
+      );
+      if (!state.pendingTeamRetirements.length) delete state.pendingTeamRetirements;
+      return removed.length;
+    });
+    if (removedCount) this.onBindingsChanged?.();
+  }
+
+  async cancelTeamPurgeRetirement(commandId: string): Promise<void> {
+    const id = requireName(commandId, 'Command ID');
+    await this.store.mutate((state) => {
+      if (!state.pendingTeamRetirements) return;
+      state.pendingTeamRetirements = state.pendingTeamRetirements.filter(
+        (intent) => intent.commandId !== id
+      );
+      if (!state.pendingTeamRetirements.length) delete state.pendingTeamRetirements;
+    });
+  }
+
+  async listPendingTeamPurgeRetirements(): Promise<GatewayPurgeRetirementIntent[]> {
+    const state = await this.store.read();
+    return structuredClone(state.pendingTeamRetirements ?? []);
   }
 
   private async retireBindings(
