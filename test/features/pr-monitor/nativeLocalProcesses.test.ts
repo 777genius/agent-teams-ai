@@ -125,9 +125,13 @@ describe('native current-user process sources', () => {
     expect(candidateQuery).toContain("$seedNames = @('node.exe'");
     expect(candidateQuery).toContain('HashSet[int]');
     expect(candidateQuery).toContain('$depth -lt 16');
+    expect(candidateQuery).toContain('$byPid[[int]$cursor.ParentProcessId]');
     expect(candidateQuery).toContain('$childrenByParent[$parentId]');
+    expect(candidateQuery).toContain('$expanded.Add($parentId)');
     expect(candidateQuery).toContain('Queue[int]');
+    expect(candidateQuery).toContain('Select-Object -First 128');
     expect(candidateQuery).toContain('Select-Object -First 2048');
+    expect(candidateQuery).toContain('$queue.Clear()');
     expect(script.indexOf('foreach ($candidate')).toBeLessThan(script.indexOf('GetOwnerSid'));
     expect(script.indexOf('if (!$admitted) { continue }')).toBeLessThan(
       script.indexOf('CreationDate, CommandLine FROM')
