@@ -4,15 +4,15 @@ import { isDeepStrictEqual } from 'node:util';
 
 import {
   assertRuntimeSourceQualification,
+  captureRetainedRuntimeSourceOriginal,
+  captureRuntimeSourcePublicationOriginal,
   captureWindowsLauncher,
   encodeLaunch,
-  matchesCapturedWindowsLauncher,
-  PreparedRuntimeSourceSeeds,
-  PreparedRuntimeSourceBase,
-  captureRetainedRuntimeSourceOriginal,
   hostLauncherSourceSelectionSchema,
+  matchesCapturedWindowsLauncher,
+  PreparedRuntimeSourceBase,
+  PreparedRuntimeSourceSeeds,
   prepareRetainedRuntimeSourceSelection,
-  captureRuntimeSourcePublicationOriginal,
   runtimeSourceProcessContextSchema,
   runtimeSourceProcessOriginSchema,
   runtimeSourceVersionProfile,
@@ -22,9 +22,9 @@ import {
   windowsLaunchSpec,
 } from '@agent-teams/legacy-agent-host/owned-process';
 import {
-  runtimeSourcePublishInputSchema,
   refreshRuntimeConfigurationInputSchema,
   runtimeSourceInputGrantSchema,
+  runtimeSourcePublishInputSchema,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import {
@@ -43,17 +43,17 @@ import type {
   WindowsPolicyPlugin,
 } from './matchesWindowsLaunchEnvironment';
 import type {
+  CapturedHostFingerprintIdentity,
   CapturedWindowsLauncher,
+  HostCustodyRequestContext,
+  HostCustodySettlement,
+  HostLauncherSelectionPreparation,
+  HostLauncherSourceSelection,
   NativeProcessProfile,
   ResolvedLaunchSpec,
   RetainedWindowsCustody,
   RuntimeSourceProcessContext,
   RuntimeSourceProcessOrigin,
-  CapturedHostFingerprintIdentity,
-  HostLauncherSourceSelection,
-  HostLauncherSelectionPreparation,
-  HostCustodyRequestContext,
-  HostCustodySettlement,
 } from '@agent-teams/legacy-agent-host/owned-process';
 import type {
   RuntimeConfigurationRefreshIntent,
@@ -475,7 +475,8 @@ export class CapturedWindowsRuntimeSources {
     const waiter = () => {
       if (waiterLost) unavailable();
       try {
-        const result: unknown = context.assertCurrent();
+        const witness: { assertCurrent(): unknown } = context;
+        const result = witness.assertCurrent();
         if (result !== undefined) {
           void Promise.resolve(result).catch(() => {});
           unavailable();
@@ -517,7 +518,7 @@ export class CapturedWindowsRuntimeSources {
           matchesWindowsSourceSelection(this.context, captured, profile, selection)
       );
       if (matches.length !== 1) unavailable();
-      const original = matches[0]!,
+      const original = matches[0],
         originalSnapshot = structuredClone(original);
       const result = Promise.withResolvers<void>(),
         settlement = Promise.withResolvers<HostCustodySettlement>();
@@ -674,7 +675,7 @@ export class CapturedWindowsRuntimeSources {
     );
     if (selected.length !== 1) unavailable();
     identity.assertCurrent();
-    selected[0]!.assertCurrent();
+    selected[0].assertCurrent();
     identity.assertCurrent();
   }
 
