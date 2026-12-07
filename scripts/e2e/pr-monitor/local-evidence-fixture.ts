@@ -420,7 +420,7 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
       void stopOwnedCommand(child).finally(() =>
         reject(new Error('Owned command tree did not become ready'))
       );
-    }, 10_000);
+    }, 15_000);
     child.once('error', (error) => {
       clearTimeout(timeout);
       reject(error);
