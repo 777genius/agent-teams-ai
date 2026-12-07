@@ -7,6 +7,7 @@ import { capturedHostTeamReadsFixture } from '../../../../test/features/agent-ba
 
 import {
   confirmedHostRosterRevision,
+  createGatewayDraftMembershipReader,
   createHostGatewayTeamOwnership,
 } from './HostGatewayTeamOwnership';
 
@@ -48,6 +49,19 @@ describe('confirmed Host roster receipt', () => {
 });
 
 describe('gateway ownership through the existing captured Host readers', () => {
+  it('forwards the original Host selection through the production draft-membership adapter', async () => {
+    const isMemberSaved = vi.fn(async () => true);
+    const legacy = vi.fn(async () => false);
+    const read = createGatewayDraftMembershipReader({ isMemberSaved }, legacy);
+    expect(await read('authored-team', 'alice', 'host-team:original-handle')).toBe(true);
+    expect(isMemberSaved).toHaveBeenCalledExactlyOnceWith(
+      'authored-team',
+      'alice',
+      'host-team:original-handle'
+    );
+    expect(legacy).not.toHaveBeenCalled();
+  });
+
   it('keeps a new draft name and its original context without inventing a handle or runtime', async () => {
     const f = fixture();
     const selected = await f.gateway.resolveTeamName('sandbox-draft');
