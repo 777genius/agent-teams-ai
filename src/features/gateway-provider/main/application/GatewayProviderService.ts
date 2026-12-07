@@ -659,7 +659,8 @@ export class GatewayProviderService {
     const id = requireName(commandId, 'Command ID');
     const nowIso = this.clock.now().toISOString();
     const removedCount = await this.store.mutate((state) => {
-      const pending = state.pendingTeamRetirements?.find((intent) => intent.commandId === id);
+      const intents = state.pendingTeamRetirements ?? [];
+      const pending = intents.find((intent) => intent.commandId === id);
       if (!pending) return 0;
       const shouldRetire = (binding: GatewayProviderState['bindings'][number]) =>
         binding.teamName === pending.teamName &&
@@ -672,9 +673,7 @@ export class GatewayProviderService {
       const removed = state.bindings.filter(shouldRetire);
       state.bindings = state.bindings.filter((binding) => !shouldRetire(binding));
       for (const binding of removed) this.retireSource(state, binding.gatewayUsageRef, nowIso);
-      state.pendingTeamRetirements = state.pendingTeamRetirements.filter(
-        (intent) => intent.commandId !== id
-      );
+      state.pendingTeamRetirements = intents.filter((intent) => intent.commandId !== id);
       if (!state.pendingTeamRetirements.length) delete state.pendingTeamRetirements;
       return removed.length;
     });
