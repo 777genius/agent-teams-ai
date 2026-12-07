@@ -19,7 +19,7 @@ export async function readNativeDenialWitness(
   filename: string,
   messageId: string,
   since: number
-): Promise<{ messageId: string; status: 429; code: string; observedAt: string } | null> {
+): Promise<{ messageId: string; status: 402; code: string; observedAt: string } | null> {
   let raw: string;
   try {
     const metadata = await lstat(filename);
@@ -42,17 +42,17 @@ export async function readNativeDenialWitness(
   assert(observed && typeof observed === 'object' && !Array.isArray(observed));
   assert.deepEqual(Object.keys(observed).sort(), ['code', 'messageId', 'observedAt', 'status']);
   if (observed.messageId !== messageId) return null;
-  assert.equal(observed.status, 429, 'Only the actual server throttle can witness exhaustion');
+  assert.equal(observed.status, 402, 'Only the actual terminal payment refusal can witness exhaustion');
   assert.equal(
     observed.code,
-    'NATIVE_ALLOWANCE_UNAVAILABLE',
-    'Only the pinned native admission refusal can witness the paid-period rejection'
+    'USAGE_LIMIT_EXCEEDED',
+    'Only the pinned subscription-limit refusal can witness the paid-period rejection'
   );
   assert(
     typeof observed.observedAt === 'string' && Number.isFinite(Date.parse(observed.observedAt))
   );
   if (Date.parse(observed.observedAt) < since) return null;
-  return { messageId, status: 429, code: observed.code, observedAt: observed.observedAt };
+  return { messageId, status: 402, code: observed.code, observedAt: observed.observedAt };
 }
 
 /** A nearby session error or an older failed turn cannot witness this dispatch. */
