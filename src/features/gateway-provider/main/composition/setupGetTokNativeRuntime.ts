@@ -182,11 +182,12 @@ export function setupGetTokNativeRuntime(options: {
   options.ipcMain.handle(GETTOK_CHANNELS.recipient, async (event, value: unknown) => {
     if (event.sender.isDestroyed()) throw new Error('The GetTok participant document closed.');
     const request = recipientRequest(value);
-    // The existing draft owner retains this pending operation through restore and
-    // retires its receipt if this document closes before the operation finishes.
-    return options.gateway.withDraftOwner(event.sender, async (owner) => {
+    // Use the same document owner for pending receipt recovery and admission.
+    // A reload must not dispatch new work or replace a saved binding.
+    return options.gateway.withDraftOwner(event.sender, async (owner, assertCurrent) => {
       await requireController();
-      return recipients!.ensure(request, owner);
+      assertCurrent();
+      return recipients!.ensure(request, owner, assertCurrent);
     });
   });
   options.onShutdown(() => {
