@@ -36,7 +36,7 @@ import {
   type DesktopFixture,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
-import { assertPaidRunOwnership } from '../../scripts/e2e/gettok-native/usageProof.mts';
+import { assertPaidRunOwnership, matchesPaidBucketCost } from '../../scripts/e2e/gettok-native/usageProof.mts';
 
 await test('structured evidence redaction preserves typed false values and exact source pins', () => {
   const value = redactNativeEvidence(
@@ -61,6 +61,15 @@ await test('structured evidence redaction preserves typed false values and exact
     credentials: { password: '[REDACTED]', accessToken: '[REDACTED]' },
   });
   assert.doesNotThrow(() => JSON.parse(JSON.stringify(value)));
+});
+
+await test('paid bucket evidence requires an actual finite cost within tolerance', () => {
+  for (const invalid of [undefined, null, '', '5', Number.NaN, Infinity, -Infinity, 4])
+    assert.equal(matchesPaidBucketCost(invalid, 5), false);
+  assert.equal(matchesPaidBucketCost(5, Number.NaN), false);
+  assert.equal(matchesPaidBucketCost(5, 5), true);
+  assert.equal(matchesPaidBucketCost(5 + 1e-9, 5), true);
+  assert.equal(matchesPaidBucketCost(0, 0), true);
 });
 
 await test('paid source evidence rejects a conflicting run even when a correct run exists', () => {
