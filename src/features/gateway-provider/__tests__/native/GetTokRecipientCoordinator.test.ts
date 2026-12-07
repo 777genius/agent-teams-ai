@@ -42,7 +42,10 @@ function vault() {
     readValueById: vi.fn(async (id: string) => values.get(id) ?? null),
   };
 }
-async function setup(savedMember?: boolean) {
+async function setup(
+  savedMember?: boolean,
+  isMemberSaved?: (teamName: string, memberName: string, ownershipSelection?: string) => Promise<boolean>
+) {
   const f = await fixture();
   fixtures.push(f);
   await f.connect();
@@ -58,7 +61,7 @@ async function setup(savedMember?: boolean) {
       ? {}
       : {
           drafts: {
-            isMemberSaved: async () => savedMember === true,
+            isMemberSaved: isMemberSaved ?? (async () => savedMember === true),
             hasSourceHistory: async () => false,
             configurationOperation: async (_team: string, action: () => Promise<void>) =>
               action(),
@@ -411,6 +414,24 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.gateway.listGatewayUsageSources())[0].fundingSource).toBe('gettok');
     expect(JSON.stringify(binding)).not.toContain('synthetic-key');
   });
+  it('preserves plain-name draft ownership when an unrelated Host owner is unavailable', async () => {
+    const selection = ' alpha ';
+    const isMemberSaved = vi.fn(async (_team: string, _member: string, selected?: string) => {
+      if (selected !== selection) throw new Error('Host team ownership is unavailable.');
+      return false;
+    });
+    const f = await setup(false, isMemberSaved);
+    const binding = await f.coordinator.ensure(request, 'editor-original', undefined, selection);
+    expect(isMemberSaved).toHaveBeenCalledExactlyOnceWith(
+      request.teamName,
+      request.memberName,
+      selection
+    );
+    expect(binding.managedSaved).toBeUndefined();
+    expect(await f.gateway.listGatewayBindings()).toEqual([binding]);
+    expect(f.client.ensureRecipient).toHaveBeenCalledOnce();
+  });
+
   it.each([false, true])(
     'only marks a managed draft as saved when Main confirms persisted membership (%s)',
     async (savedMember) => {
