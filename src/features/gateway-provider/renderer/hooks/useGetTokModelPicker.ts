@@ -87,14 +87,25 @@ export function useGetTokModelPicker(input: {
       ownedRoute &&
       bindingsReady &&
       input.selectedModel !== undefined &&
-      input.selectedModel !== ownedRoute &&
+      !busy &&
       !operation.current &&
       input.onSelectionChange &&
       !input.selectionDisabledReason &&
       input.isRuntimeSelectable?.() !== false
     ) {
+      const pending = pendingManaged.current;
+      const matchesPending =
+        pending?.context === context && binding && hasManagedReceipt([binding], pending.receipt);
+      if (input.selectedModel === ownedRoute) {
+        if (matchesPending) pendingManaged.current = null;
+        appliedReconciliation.current = null;
+        return;
+      }
       const identity = JSON.stringify([context, ownedRoute, input.selectedModel]);
       if (appliedReconciliation.current !== identity) {
+        // Main has now confirmed the exact receipt. Disarm only its pending
+        // cleanup before the recovered model becomes part of the editor draft.
+        if (matchesPending) pendingManaged.current = null;
         appliedReconciliation.current = identity;
         input.onSelectionChange('opencode', ownedRoute);
       }
@@ -104,7 +115,9 @@ export function useGetTokModelPicker(input: {
   }, [
     context,
     ownedRoute,
+    binding,
     bindingsReady,
+    busy,
     input.selectedModel,
     input.onSelectionChange,
     input.selectionDisabledReason,
