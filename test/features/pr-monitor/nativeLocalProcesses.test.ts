@@ -116,13 +116,19 @@ describe('native current-user process sources', () => {
     expect(script).not.toContain('SeDebugPrivilege');
     expect(script).not.toContain('WriteProcessMemory');
     const candidateQuery = script.slice(
-      script.indexOf('$candidates ='),
+      script.indexOf('$processes ='),
       script.indexOf('foreach ($candidate')
     );
     expect(candidateQuery).toContain('SessionId = $sessionId');
+    expect(candidateQuery).toContain('ProcessId, ParentProcessId, Name');
     expect(candidateQuery).not.toContain('CommandLine');
-    expect(script).not.toContain('candidateNames');
-    expect(script).not.toContain('Name -notin');
+    expect(candidateQuery).toContain("$seedNames = @('node.exe'");
+    expect(candidateQuery).toContain('HashSet[int]');
+    expect(candidateQuery).toContain('$depth -lt 16');
+    expect(candidateQuery).toContain('$childrenByParent[$parentId]');
+    expect(candidateQuery).toContain('Queue[int]');
+    expect(candidateQuery).toContain('Select-Object -First 2048');
+    expect(candidateQuery.indexOf('if (!$admitted) { continue }')).toBeGreaterThan(-1);
     expect(script.indexOf('foreach ($candidate')).toBeLessThan(script.indexOf('GetOwnerSid'));
     expect(script.indexOf('if (!$admitted) { continue }')).toBeLessThan(
       script.indexOf('CreationDate, CommandLine FROM')
