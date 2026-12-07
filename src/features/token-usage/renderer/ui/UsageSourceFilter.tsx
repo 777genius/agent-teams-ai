@@ -8,10 +8,10 @@ import type { TokenUsageSourceFilter } from '../../contracts';
 export function UsageSourceFilter({
   value,
   onChange,
-}: {
+}: Readonly<{
   value: TokenUsageSourceFilter;
   onChange(value: TokenUsageSourceFilter): void;
-}) {
+}>) {
   const { t } = useAppTranslation('dashboard');
   return (
     <div className="flex flex-wrap items-center gap-3">
