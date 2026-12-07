@@ -71,6 +71,36 @@ await test('native one-shot deadline does not retry or accept a stalled command'
   );
 });
 
+await test('upstream arrival evidence includes rejected routes and malformed requests', async () => {
+  const upstream = await startMockUpstream({ host: '127.0.0.1' });
+  try {
+    const unknown = await fetch(upstream.baseUrl + '/wrong-fallback-route', {
+      method: 'POST',
+      body: '{}',
+    });
+    assert.equal(unknown.status, 404);
+    await unknown.arrayBuffer();
+    const malformed = await fetch(upstream.baseUrl + '/v1/chat/completions', {
+      method: 'POST',
+      body: '{',
+    });
+    assert.equal(malformed.status, 400);
+    await malformed.arrayBuffer();
+    assert.equal(upstream.arrivalCount, 2);
+    assert.equal(upstream.calls.length, 0);
+    const valid = await fetch(upstream.baseUrl + '/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({ model: 'fixture', messages: [] }),
+    });
+    assert.equal(valid.status, 200);
+    await valid.arrayBuffer();
+    assert.equal(upstream.arrivalCount, 3);
+    assert.equal(upstream.calls.length, 1);
+  } finally {
+    await upstream.close();
+  }
+});
+
 await test('bounded Host roster read times out without retrying the renderer', async () => {
   let reads = 0;
   let settle!: (value: string) => void;
