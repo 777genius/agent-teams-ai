@@ -78,8 +78,9 @@ async function run(): Promise<void> {
   let pendingPass: {
     team: string;
     completed: string[];
-    actualUpstreamCalls: NonNullable<typeof upstream>['calls'];
-    actualRuntimeEvents: NonNullable<typeof upstream>['events'];
+    upstreamArrivalCount: number;
+    actualUpstreamCalls: Awaited<ReturnType<typeof startMockUpstream>>['calls'];
+    actualRuntimeEvents: Awaited<ReturnType<typeof startMockUpstream>>['events'];
   } | undefined;
 
   try {
@@ -136,7 +137,7 @@ async function run(): Promise<void> {
     completed.push('gettok-first-lead-teammate-sync-and-same-runtime-detach');
 
     stage = 'saved-only-desktop-restart';
-    const savedOnlyCalls = upstream.calls.length;
+    const savedOnlyCalls = upstream.arrivalCount;
     await desktop.stop();
     await desktop.start();
     await poll('saved-only restart restores the native connection', async () => {
@@ -146,7 +147,7 @@ async function run(): Promise<void> {
     assert.deepEqual(await assertSecureCustody(desktop), identity);
     await assertColdSavedTeam(desktop, owner);
     assert.equal(
-      upstream.calls.length,
+      upstream.arrivalCount,
       savedOnlyCalls,
       'Saved-only restart must not dispatch inference'
     );
@@ -160,7 +161,7 @@ async function run(): Promise<void> {
       JSON.stringify([binding.memberName, binding.gatewayUsageRef, binding.boundAt]);
     const originalSources = originalBindings.map(sourceIdentity).sort();
     const canceledName = 'canceled-draft';
-    const callsBeforeCancel = upstream.calls.length;
+    const callsBeforeCancel = upstream.arrivalCount;
     await addManagedMemberThroughUi(desktop, fixture, team, canceledName, true);
     await poll('cancel retires only its provisional managed receipt', async () =>
       !(await bindings(desktop.page, team)).some((binding) => binding.memberName === canceledName)
@@ -169,7 +170,7 @@ async function run(): Promise<void> {
       (await bindings(desktop.page, team)).map(sourceIdentity).sort(),
       originalSources
     );
-    assert.equal(upstream.calls.length, callsBeforeCancel);
+    assert.equal(upstream.arrivalCount, callsBeforeCancel);
     await assertColdSavedTeam(desktop, owner);
 
     const addedName = 'saved-added';
@@ -201,7 +202,7 @@ async function run(): Promise<void> {
     );
     assert(!addedSaved?.members.some((entry) => entry.name === canceledName));
     assert.equal(
-      upstream.calls.length,
+      upstream.arrivalCount,
       callsBeforeCancel,
       'Saved additions must not dispatch inference'
     );
@@ -540,14 +541,14 @@ async function run(): Promise<void> {
     const refusal = await expectAllowanceRefusal(
       desktop,
       executionTeam,
-      () => upstream!.calls.length,
+      () => upstream!.arrivalCount,
       fixture.denialWitness
     );
     await withDeadline('native team stop command settlement', () =>
       invoke(desktop.page, 'teams', 'stop', team)
     );
     teamNeedsCleanup = false;
-    assert.equal(upstream.calls.length, refusal.callsBefore);
+    assert.equal(upstream.arrivalCount, refusal.callsBefore);
     assert.equal(
       (await expectBucket(desktop, owner, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
       second.id,
@@ -582,6 +583,7 @@ async function run(): Promise<void> {
     pendingPass = {
       team,
       completed: [...completed],
+      upstreamArrivalCount: upstream.arrivalCount,
       actualUpstreamCalls: [...upstream.calls],
       actualRuntimeEvents: [...upstream.events],
     };
@@ -595,6 +597,7 @@ async function run(): Promise<void> {
       ...(upstream
         ? {
             upstreamObservation: 'before-cleanup',
+            upstreamArrivalCount: upstream.arrivalCount,
             actualUpstreamCalls: upstream.calls,
             actualRuntimeEvents: upstream.events,
           }
@@ -635,6 +638,7 @@ async function run(): Promise<void> {
               if (upstream)
                 await desktop.evidence('upstream-observations.json', {
                   upstreamObservation: 'after-upstream-close',
+                  upstreamArrivalCount: upstream.arrivalCount,
                   actualUpstreamCalls: upstream.calls,
                   actualRuntimeEvents: upstream.events,
                 });
