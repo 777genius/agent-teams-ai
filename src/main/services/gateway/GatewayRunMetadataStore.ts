@@ -339,7 +339,11 @@ export class GatewayRunMetadataStore {
     await this.chain;
     return (await this.read()).filter(
       (snapshot): snapshot is GatewayLaunchSnapshot & { host: GatewayHostCorrelation } =>
-        Boolean(snapshot.host) && !snapshot.endedAt
+        Boolean(snapshot.host) &&
+        (!snapshot.endedAt ||
+          (snapshot.hostCapturedStopped &&
+            snapshot.hostDispatched &&
+            Boolean(snapshot.hostCapturedBinding)))
     );
   }
 
