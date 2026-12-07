@@ -4,7 +4,12 @@ import path from 'node:path';
 
 import { buildInflightRows, fitInflightWindow } from '@pr-monitor/core';
 
-import { compareFirstKeyboardGeometry, isRecord, VisualBoard } from './visual-driver.ts';
+import {
+  compareFirstKeyboardGeometry,
+  isRecord,
+  VisualBoard,
+  type TimelinePan,
+} from './visual-driver.ts';
 import { compareScreenshots } from './visual-pixels.ts';
 
 import type { OriginalServer } from './visual-original.ts';
@@ -28,6 +33,8 @@ export interface TooltipFamilyReceipt {
   embeddedText: string;
   contentAdaptation?: string;
   tabSteps: number[];
+  focusReentryTabSteps?: number[];
+  timelinePans?: (TimelinePan | null)[];
   keyboardAndHoverUnclipped: boolean;
   escapeRetainedFocus: boolean;
   hoverMatchesKeyboard: boolean;
@@ -65,9 +72,9 @@ export function qualifyTooltipContent(
       'The legacy forecast hint names workflow order without assuming the upstream ci.yml filename.';
   } else if (name === '32-freshness') {
     replacements = [
-      ['Agents on the Mac', 'Agents on this device'],
+      ['Agents on the Mac', 'Local agents'],
       ['Server connection', 'Desktop updates'],
-      ['demo, not live', 'host-managed'],
+      ['demo, not live', 'managed locally'],
     ];
     reason = 'The fresh fixture uses the plan’s Desktop source and host-managed transport labels.';
   }
@@ -146,6 +153,7 @@ export async function qualifyRefreshVariants(
   capture: CapturePair,
   output: string
 ): Promise<void> {
+  const refreshTooltipSelector = '.tb-controls button[aria-describedby]';
   server.holdRefresh();
   for (const board of boards) await board.click(board.button('Refresh'));
   for (const board of boards) {
@@ -153,7 +161,7 @@ export async function qualifyRefreshVariants(
       `Boolean(${board.button('Refreshing')})`,
       'original refresh remains pending while its external callback is held'
     );
-    await board.tooltipWitness(board.button('Refreshing'));
+    await board.tooltipWitness(refreshTooltipSelector);
   }
   assert.equal(
     server.pendingRefreshCount(),
@@ -169,7 +177,7 @@ export async function qualifyRefreshVariants(
       'original refresh exposes its callback failure'
     );
     await board.keyboardFocus(board.button('Refresh failed'));
-    const witness = await board.tooltipWitness(board.button('Refresh failed'));
+    const witness = await board.tooltipWitness(refreshTooltipSelector);
     assert.equal(witness.focused, true);
     assert.equal(witness.text, 'Error: refresh failed: 503');
     errors.push(witness.text);
@@ -210,47 +218,119 @@ export async function qualifyRefreshVariants(
   );
 }
 
+export interface TooltipTarget {
+  /** Executable CDP expression used only for native input/focus and state assertions. */
+  expression: (board: VisualBoard) => string;
+  /** CSS selector passed as a structured CDP argument to the static tooltip probe. */
+  selector: (board: VisualBoard) => string | Promise<string>;
+}
+
+/** Start both Tab routes at the same real control, after the overflow-hidden Next live strip. */
+export async function prepareTooltipFamilyBaseline(
+  boards: VisualBoard[],
+  output: string,
+  phase: 'original' | 'supplemental' = 'original'
+): Promise<void> {
+  assert.equal(boards.length, 2);
+  const observations = [];
+  for (const board of boards) {
+    const before = await board.tooltipBaselineWitness();
+    assert.equal(
+      before.nextScrollLeft,
+      0,
+      'Next live was already scrolled before tooltip families'
+    );
+    assert.equal(before.displayOpen, false, 'Display was already open before tooltip families');
+    // A previous native run reached the first family in 6 vs 19 Tabs and
+    // scrolled only one Next live strip. The corner/root focus difference
+    // may give different traversal starts; establish actual shared focus.
+    await board.click(board.button('Display'));
+    await board.cdp.waitFor(
+      'document.querySelector(".display-pop")',
+      'Display opens for shared focus'
+    );
+    await board.key('Escape');
+    await board.cdp.waitFor(
+      '!document.querySelector(".display-pop")',
+      'Display closes for shared focus'
+    );
+    const after = await board.tooltipBaselineWitness();
+    assert.deepEqual(
+      after,
+      { displayFocused: true, displayOpen: false, nextScrollLeft: 0 },
+      'Tooltip families must begin from actual Display focus and an unscrolled Next live strip'
+    );
+    await board.neutralPointer();
+    observations.push({ before, after });
+  }
+  await writeFile(
+    path.join(
+      output,
+      phase === 'original'
+        ? 'tooltip-family-baseline.json'
+        : 'tooltip-family-baseline-supplemental.json'
+    ),
+    JSON.stringify({ phase, original: observations[0], embedded: observations[1] }, null, 2)
+  );
+}
+
 export async function qualifyTooltipFamily(
   boards: VisualBoard[],
   capture: CapturePair,
   name: string,
-  target: (board: VisualBoard) => string,
+  target: TooltipTarget,
   captureImage = true
 ): Promise<TooltipFamilyReceipt> {
   const keyboardText: string[] = [];
   const tabSteps: number[] = [];
+  const focusReentryTabSteps: number[] = [];
+  const timelinePans: (TimelinePan | null)[] = [];
   for (const board of boards) {
-    tabSteps.push(await board.keyboardFocus(target(board)));
+    const expression = target.expression(board);
+    const selector = await target.selector(board);
+    tabSteps.push(await board.keyboardFocus(expression));
+    timelinePans.push(await board.revealTimelineTarget(expression));
     // Focus can scroll the panel or timeline, and React Aria closes a tooltip whose
     // ancestor scrolls; the pinned original and the embedded board both do this.
-    // Leave and re-enter with the same real keys once the viewport is stable.
-    await board.key('Tab', 8);
-    await board.key('Tab');
+    // The first board control has no preceding board target. Shift+Tab there
+    // wraps the standalone window to its last row, but reaches host chrome in
+    // the embedded window. Keep the proven reverse route for timeline markers
+    // so the next marker cannot pan the current one back under the sticky gutter.
+    if (name === '32-needs-summary') {
+      focusReentryTabSteps.push(await board.keyboardFocus(expression));
+    } else {
+      await board.key('Tab', 8);
+      await board.key('Tab');
+      focusReentryTabSteps.push(2);
+    }
+    await board.assertTimelineTargetVisible(expression);
     assert.equal(
-      await board.cdp.evaluate(`document.activeElement===(${target(board)})`),
+      await board.cdp.evaluate(`document.activeElement===(${expression})`),
       true,
       'Keyboard re-entry did not return to the tooltip trigger'
     );
-    const witness = await board.tooltipWitness(target(board));
+    const witness = await board.tooltipWitness(selector);
     assert.equal(witness.focused, true, 'Tooltip was shown without keyboard focus');
     keyboardText.push(witness.text);
   }
   const contentAdaptation = qualifyTooltipContent(name, keyboardText[0]!, keyboardText[1]!);
   if (captureImage) await capture(name + '-focus');
   for (const [index, board] of boards.entries()) {
+    const expression = target.expression(board);
+    const selector = await target.selector(board);
     await board.key('Escape');
     await board.cdp.waitFor(
-      `!(${target(board)})?.getAttribute('aria-describedby')`,
+      `!(${expression})?.getAttribute('aria-describedby')`,
       'Escape dismisses the focused tooltip'
     );
     assert.equal(
-      await board.cdp.evaluate(`document.activeElement===(${target(board)})`),
+      await board.cdp.evaluate(`document.activeElement===(${expression})`),
       true,
       'Tooltip dismissal lost trigger focus'
     );
-    await board.point(target(board), 'hover');
+    await board.point(expression, 'hover');
     assert.equal(
-      (await board.tooltipWitness(target(board))).text,
+      (await board.tooltipWitness(selector)).text,
       keyboardText[index],
       'Mouse and keyboard expose different tooltip content'
     );
@@ -266,6 +346,8 @@ export async function qualifyTooltipFamily(
     embeddedText: keyboardText[1]!,
     ...(contentAdaptation ? { contentAdaptation } : {}),
     tabSteps,
+    focusReentryTabSteps,
+    ...(timelinePans.some(Boolean) ? { timelinePans } : {}),
     keyboardAndHoverUnclipped: true,
     escapeRetainedFocus: true,
     hoverMatchesKeyboard: true,
@@ -369,16 +451,32 @@ export async function qualifyRunSheetFocusRestoration(
   assert.equal(boards.length, 2);
   const observations = [];
   for (const board of boards) {
-    const trigger = board.element(`.panel[aria-label="PR ${expectedPr}"] button.path-item`);
+    // :has() selects the actual graph action, not a forecast/decorative path item.
+    const triggerSelector = '.panel[aria-label^="PR "] button.path-item:has(.path-open)';
+    const trigger = board.element(triggerSelector);
     const close = board.element('.sheet [aria-label="Close run graph"]');
     await board.keyboardFocus(trigger);
-    assert.equal(await board.cdp.evaluate(`document.activeElement===(${trigger})`), true);
-    // This qualification covers focus restoration, not Enter-key synthesis. Open
-    // through the real pointer path after establishing the native focus witness;
-    // the sheet captures this exact trigger and must restore it on Escape.
-    await board.click(trigger);
-    await board.cdp.waitFor(board.element('.sheet'), 'RunSheet opens from its focused trigger');
-    assert.equal(await board.cdp.evaluate(`document.activeElement===(${trigger})`), true);
+    const focused = await board.runSheetOpenerWitness(triggerSelector);
+    assert(
+      isRecord(focused) && focused.focused && focused.disabled === false && focused.hasGraphAction,
+      'RunSheet opener was not the enabled, focused graph action: ' + JSON.stringify(focused)
+    );
+    // Supply the native Enter virtual-key identity explicitly. This is a real
+    // keyboard activation; do not call HTMLElement.click() as a test shortcut.
+    for (const type of ['keyDown', 'keyUp']) {
+      await board.cdp.send('Input.dispatchKeyEvent', {
+        type,
+        key: 'Enter',
+        code: 'Enter',
+        windowsVirtualKeyCode: 13,
+        nativeVirtualKeyCode: 13,
+        ...(type === 'keyDown' ? { text: '\r', unmodifiedText: '\r' } : {}),
+      });
+    }
+    await board.cdp.waitFor(
+      `Boolean(${board.element('.sheet')})`,
+      'RunSheet opens from its focused trigger after native Enter activation'
+    );
     await board.keyboardFocus(close);
     const before = await board.cdp.evaluate(
       `({inGraph:Boolean(${board.element('.sheet')}?.contains(document.activeElement)),onClose:document.activeElement===(${close}),onTrigger:document.activeElement===(${trigger})})`
@@ -532,7 +630,7 @@ export async function qualifyFirstKeyboardTruncation(
     false,
     'Pinned original no longer has the documented pointer-only truncation behavior'
   );
-  const actual = await embedded.tooltipWitness(embedded.element(selector));
+  const actual = await embedded.tooltipWitness(selector);
   assert.equal(actual.focused, true);
   assert.equal(
     actual.text,
@@ -592,7 +690,7 @@ export async function qualifyFirstKeyboardTruncation(
     await board.point(board.element(selector), 'hover');
     await board.neutralPointer();
     await board.point(board.element(selector), 'hover');
-    await board.tooltipWitness(board.element(selector));
+    await board.tooltipWitness(selector);
   }
   await capture('26-truncated-text-hover');
   for (const board of [original, embedded]) {

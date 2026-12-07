@@ -35,7 +35,7 @@
     "supportedProviders": "Provedores de IA compatíveis",
     "providers": "Provedores",
     "models": "Modelos",
-    "slogan": "Faça muito fazendo muito pouco",
+    "slogan": "Você lidera. Suas equipes de IA executam.",
     "platformDefault": "Para sua plataforma",
     "guidesSetup": "Guias e configuração",
     "videoFrameLabel": "Assistir demo do Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "Veja em ação",
-    "sectionSubtitle": "Capturas reais do app — quadro kanban, revisão de código, equipes de agentes e mais."
+    "sectionSubtitle": "Veja funções, comunicação entre equipes, tarefas delegadas e progresso no app."
   },
   "common": {
     "learnMore": "Saiba mais",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - Orquestração de agentes IA para desenvolvedores",
-    "homeDescription": "App desktop gratuito e open source para equipes de agentes IA. Comece com um modelo gratuito sem autenticação, depois conecte Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro quando precisar.",
+    "homeTitle": "Agent Teams — Lidere suas equipes de agentes de IA",
+    "homeDescription": "Defina objetivos, escolha funções, delegue trabalho e defina as entregas entre equipes de agentes de IA. Peça ao líder resultados, impedimentos e decisões. App gratuito e de código aberto.",
     "downloadTitle": "Baixar Agent Teams para macOS, Windows e Linux",
-    "downloadDescription": "Baixe o Agent Teams para macOS, Windows e Linux. App desktop gratuito e open source para equipes de agentes Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "Baixe Agent Teams para macOS, Windows e Linux. Defina objetivos, delegue às equipes de IA e coordene as entregas. Gratuito e de código aberto.",
+    "keywords": "equipes de agentes de IA, funções dos agentes, delegação de tarefas, comunicação entre equipes, coordenação multiagente, Claude Code, Codex, Gemini, OpenCode"
   },
   "error": {
     "notFoundTitle": "Página não encontrada",

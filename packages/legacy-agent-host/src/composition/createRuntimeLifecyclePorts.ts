@@ -84,7 +84,11 @@ export function registerRuntimeOpening<T>(
   return pending;
 }
 
-/** Unknown work conservatively belongs to every Team; an explicit read excludes only itself. */
+/**
+ * Unknown work conservatively belongs to every Team; an explicit read excludes only itself.
+ * A model-probe status read never changes runtime custody, so a caller polling a running probe
+ * must not make that same probe look like a competing opening.
+ */
 export function hasRuntimeOpening(
   opening: ReadonlySet<Promise<unknown>>,
   teamId: string,
@@ -93,6 +97,7 @@ export function hasRuntimeOpening(
   for (const pending of opening) {
     if (pending === exclude) continue;
     const scope = (pending as ScopedOpening)[openingScope];
+    if (scope?.operation === 'probe.read') continue;
     if (!scope || scope.teamId === teamId) return true;
   }
   return false;

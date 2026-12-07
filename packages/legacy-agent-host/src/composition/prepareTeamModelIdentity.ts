@@ -181,11 +181,13 @@ export function teamModelProbeMechanism(base: RuntimeMemberProfile): TeamModelPr
     (base.protocolRevision !== '2.1.4' || !base.embedded)
   )
     throw new TeamLaunchError('invalid', 'probe-v2-unsupported');
-  const modelProbeTimeoutMs = 90000;
-  const timeoutMs = Math.min(
-    base.limits.timeoutMs,
-    base.provider === 'opencode' && base.nativeGeneration === 'v2' ? modelProbeTimeoutMs : 30000
-  );
+  // A model check is valid for admission + this window, and the Host checks provider groups one after
+  // another: the proof of a fast Claude or Codex group must still be current when a slower group (a cold
+  // OpenCode start is ~75 s) ends. 180 s is the schema maximum. An OpenCode V2 probe keeps its 90 s
+  // allowance: that outer allowance never increases for the embedded engine.
+  const openCodeV2 = base.provider === 'opencode' && base.nativeGeneration === 'v2';
+  const modelProbeTimeoutMs = openCodeV2 ? 90000 : 180000;
+  const timeoutMs = Math.min(base.limits.timeoutMs, openCodeV2 ? modelProbeTimeoutMs : 30000);
   const common = {
     cwd: base.cwd,
     executable: { ...base.executable },

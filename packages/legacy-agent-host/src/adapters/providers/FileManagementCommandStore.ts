@@ -40,12 +40,36 @@ const ordinaryReceiptBytes = 64 * 1024;
 const sourceReceiptBytes = 4 * 1024 * 1024 + ordinaryReceiptBytes;
 type DecodedCommand = { path: string; bytes: Buffer; value: StoredManagementCommand };
 
+/**
+ * Decoded receipts that were fully read, digest-checked and schema-parsed moments ago. Callers re-run
+ * `list()` hundreds of times per operation; re-reading every unchanged receipt each time dominated launch
+ * preparation. The snapshot never replaces the filesystem check: every call still lstat()s the file and
+ * the entry is reused only while (dev, ino, size, mtime, ctime) are identical, the entry is younger than
+ * `snapshotWindowMs`, and the file was not modified within `racyWindowMs` of being verified.
+ */
+interface VerifiedCommand {
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  verifiedAt: number;
+  value: StoredManagementCommand;
+  expectedPath: string;
+}
+const snapshotWindowMs = 3000;
+const racyWindowMs = 1000;
+const snapshotByteBudget = 2 * sourceReceiptBytes;
+
 /** One profile writer lease owns these atomic, private receipts. No auth values or native URLs. */
 export class FileManagementCommandStore implements ManagementCommandStore {
   private readonly directory: string;
   private readonly identity: { dev: number; ino: number };
   // Two pure decodes share the original single-receipt byte budget; never filesystem authority.
   private decoded: DecodedCommand[] = [];
+  // Per-instance, in memory only: a new store (Host restart, new writer lease, other directory) starts empty.
+  private readonly verified = new Map<string, VerifiedCommand>();
+  private verifiedBytes = 0;
 
   constructor(root: string, private readonly readOnly = false) {
     if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root)
@@ -73,6 +97,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       path = this.path(commandId);
     } catch (error) {
       this.decoded = [];
+      this.dropVerified();
       throw error;
     }
     try {
@@ -81,7 +106,9 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       return parsed;
     } catch (error) {
       this.decoded = [];
+      this.verified.delete(path);
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      this.dropVerified();
       throw new ManagementCommandError('held');
     }
   }
@@ -89,6 +116,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   write(record: StoredManagementCommand): void {
     if (this.readOnly) throw new ManagementCommandError('held');
     this.checkDirectory();
+    this.dropVerified();
     const body = storedManagementCommandSchema.parse(record);
     const path = this.path(body.commandId);
     // A retained path must remain a valid receipt; never overwrite a symlink/corrupt record.
@@ -148,7 +176,9 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   *list(): Iterable<StoredManagementCommand> {
     try {
       this.checkDirectory();
-      for (const name of readdirSync(this.directory)) {
+      const names = readdirSync(this.directory);
+      this.pruneVerified(names);
+      for (const name of names) {
         if (/^\.tmp-[a-f0-9-]{36}$/.test(name)) {
           const temporary = lstatSync(join(this.directory, name));
           if (!temporary.isFile() || temporary.isSymbolicLink())
@@ -158,11 +188,13 @@ export class FileManagementCommandStore implements ManagementCommandStore {
         if (!/^[a-f0-9]{64}\.json$/.test(name)) throw new ManagementCommandError('held');
         const path = join(this.directory, name);
         const saved = this.parse(path);
-        if (this.path(saved.commandId) !== path) throw new ManagementCommandError('held');
+        const expected = this.verified.get(path)?.expectedPath ?? this.path(saved.commandId);
+        if (expected !== path) throw new ManagementCommandError('held');
         yield saved;
       }
     } catch (error) {
       this.decoded = [];
+      this.dropVerified();
       throw error;
     }
   }
@@ -182,6 +214,14 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       if (!before.isFile() || before.isSymbolicLink() || before.size > BigInt(sourceReceiptBytes) ||
           (process.platform !== 'win32' && (before.mode & 0o077n) !== 0n))
         throw new ManagementCommandError('held');
+      const reusable = this.verified.get(path);
+      if (reusable && this.matchesVerified(reusable, before)) {
+        // No per-file directory re-check: a swapped directory would present other inodes for every
+        // name, which the signature comparison above already rejects; list() checked it at its start.
+        completed = previous; // The two-entry decode cache is untouched by a snapshot hit.
+        return structuredClone(reusable.value);
+      }
+      this.verified.delete(path);
       fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       if (!sameRecordFile(before, fstatSync(fd, { bigint: true })))
         throw new ManagementCommandError('held');
@@ -214,6 +254,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
         decoded = { path, bytes, value: storedManagementCommandSchema.parse(body) };
       }
       const result = structuredClone(decoded.value);
+      this.rememberVerified(path, before, decoded.value);
       completed = [decoded];
       const retained = previous.find(entry => entry.path !== path);
       if (retained && retained.bytes.length + decoded.bytes.length <= sourceReceiptBytes)
@@ -227,6 +268,47 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       if (fd !== undefined) closeSync(fd);
       this.decoded = completed;
     }
+  }
+  private matchesVerified(entry: VerifiedCommand, stat: BigIntStats): boolean {
+    return (
+      performance.now() - entry.verifiedAt < snapshotWindowMs &&
+      entry.dev === stat.dev &&
+      entry.ino === stat.ino &&
+      entry.size === stat.size &&
+      entry.mtimeNs === stat.mtimeNs &&
+      entry.ctimeNs === stat.ctimeNs
+    );
+  }
+  private rememberVerified(path: string, stat: BigIntStats, value: StoredManagementCommand): void {
+    // A file touched within the racy window could still change inside one timestamp tick: never trust it.
+    if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < racyWindowMs) return;
+    const previous = this.verified.get(path);
+    if (previous) this.verifiedBytes -= Number(previous.size);
+    this.verified.delete(path);
+    if (this.verifiedBytes + Number(stat.size) > snapshotByteBudget) return;
+    this.verified.set(path, {
+      dev: stat.dev,
+      ino: stat.ino,
+      size: stat.size,
+      mtimeNs: stat.mtimeNs,
+      ctimeNs: stat.ctimeNs,
+      verifiedAt: performance.now(),
+      value: structuredClone(value),
+      expectedPath: this.path(value.commandId),
+    });
+    this.verifiedBytes += Number(stat.size);
+  }
+  private pruneVerified(names: readonly string[]): void {
+    const present = new Set(names.map((name) => join(this.directory, name)));
+    for (const [path, entry] of this.verified)
+      if (!present.has(path)) {
+        this.verified.delete(path);
+        this.verifiedBytes -= Number(entry.size);
+      }
+  }
+  private dropVerified(): void {
+    this.verified.clear();
+    this.verifiedBytes = 0;
   }
   private checkDirectory(): void {
     const stat = lstatSync(this.directory);

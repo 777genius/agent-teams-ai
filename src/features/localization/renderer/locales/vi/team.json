@@ -123,7 +123,8 @@
       "create": "Tạo",
       "creating": "Đang tạo...",
       "openExisting": "Mở đội ngũ hiện có",
-      "skipPreflightAndCreate": "Bỏ qua kiểm tra trước và tạo"
+      "skipPreflightAndCreate": "Bỏ qua kiểm tra trước và tạo",
+      "queued": "Sẽ tạo khi kiểm tra đạt..."
     },
     "conflict": {
       "description": "Chạy hai đội ngũ trong cùng một thư mục là rủi ro - chúng có thể xung đột khi chỉnh sửa cùng các tệp. Hãy cân nhắc dùng một thư mục khác hoặc một git worktree để cô lập.",
@@ -1454,7 +1455,9 @@
       "relaunching": "Đang khởi chạy lại...",
       "saveChanges": "Lưu thay đổi",
       "saving": "Đang lưu...",
-      "skipPreflightAndLaunch": "Bỏ qua kiểm tra trước và khởi chạy"
+      "skipPreflightAndLaunch": "Bỏ qua kiểm tra trước và khởi chạy",
+      "queuedLaunch": "Sẽ khởi chạy khi kiểm tra đạt...",
+      "queuedRelaunch": "Sẽ khởi chạy lại khi kiểm tra đạt..."
     },
     "workspaceTrust": {
       "description": "Các lệnh của dự án và máy chủ MCP có thể chạy khi nhóm khởi động."
@@ -3322,5 +3325,9 @@
     "retryLaunch": "Thử khởi chạy lại",
     "recoveryProject": "Kiểm tra lần khởi chạy chưa hoàn tất trong dự án “{{project}}” trước khi chỉnh sửa nhóm.",
     "openProject": "Mở dự án"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Biểu mẫu đã thay đổi nên thao tác đang chờ đã bị hủy. Nhấp lại để tiếp tục.",
+    "timeout": "Việc kiểm tra mất quá nhiều thời gian nên thao tác đang chờ đã bị hủy. Nhấp lại để thử lại."
   }
 }

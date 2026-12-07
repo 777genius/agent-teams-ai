@@ -1,15 +1,9 @@
 import { isAbsolute, resolve } from 'node:path';
-import { captureManagedProviderRuntimePreferences } from '@features/runtime-provider-management/main/readiness';
 import { isDeepStrictEqual } from 'node:util';
+
+import { runtimeSourceManagementTargetId } from '@agent-teams/legacy-agent-host/runtime-sources';
 import { captureProviderOAuthIntent } from '@features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore';
-import type {
-  ProviderOAuthIntent,
-  CapturedOAuthSelectedRoute,
-} from '@features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore';
-import type {
-  CapturedRuntimeProviderManagementDependencies,
-  createCapturedRuntimeProviderManagementClient,
-} from '@features/runtime-provider-management/main';
+import { captureManagedProviderRuntimePreferences } from '@features/runtime-provider-management/main/readiness';
 
 import {
   assertBackendRequestGuard,
@@ -19,23 +13,30 @@ import {
 import { refreshCapturedRuntimeConfiguration } from '../application/refreshCapturedRuntimeConfiguration';
 import { captureProviderManagement } from '../infrastructure/CapturedProviderManagement';
 import {
-  capturedRuntimeSourceGrant,
   capturedLegacyRuntimeSourceGrant,
+  capturedRuntimeSourceGrant,
 } from '../infrastructure/capturedRuntimeSourceGrant';
-import { runtimeSourceManagementTargetId } from '@agent-teams/legacy-agent-host/runtime-sources';
 import { captureRuntimeSources } from '../infrastructure/CapturedRuntimeSources';
 import {
   prepareMainWindowsRuntimeConfiguration,
   prepareMainWindowsRuntimeSource,
   prepareMainWindowsRuntimeSourceRecovery,
 } from '../infrastructure/CapturedWindowsRuntimeSources';
+import { assertRetainedDesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
 
 import type { BackendRequestGuard } from '../application/backendBinding';
 import type { CapturedProviderManagement } from '../infrastructure/CapturedProviderManagement';
-import { assertRetainedDesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
 import type { DesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
 import type { DesktopBackendCompositionContext } from './DesktopBackendCompositionContext';
 import type { RuntimeSourceSummary } from '@agent-teams/legacy-agent-host/runtime-sources';
+import type {
+  CapturedRuntimeProviderManagementDependencies,
+  createCapturedRuntimeProviderManagementClient,
+} from '@features/runtime-provider-management/main';
+import type {
+  CapturedOAuthSelectedRoute,
+  ProviderOAuthIntent,
+} from '@features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore';
 
 /** Original management captures keep consulting the feature's live owner fences. */
 export class DesktopBackendManagementTargets {
@@ -100,12 +101,16 @@ export class DesktopBackendManagementTargets {
     await this.context.initialize();
     assertBackendRequestGuard(guard);
     if (this.context.sealed) throw new BackendRoutingError('shutting-down');
-    const selected = this.context.descriptor?.management?.find(
-      (entry) =>
-        entry.runtimeId === runtimeId &&
-        entry.contextId === contextId &&
-        entry.projectPath === selectedPath
+    const rows = this.context.descriptor?.management?.filter(
+      (entry) => entry.runtimeId === runtimeId && entry.contextId === contextId
     );
+    // A descriptor that lists no project rows serves every project through its global row (one Host
+    // profile); a descriptor that lists project rows stays exact.
+    const selected =
+      rows?.find((entry) => entry.projectPath === selectedPath) ??
+      (rows?.some((entry) => entry.projectPath !== null)
+        ? undefined
+        : rows?.find((entry) => entry.projectPath === null));
     return this.captureCurrentManagementTarget(selected, guard);
   }
 
@@ -124,14 +129,14 @@ export class DesktopBackendManagementTargets {
     await this.context.initialize();
     assertBackendRequestGuard(guard);
     const descriptor = this.context.descriptor;
-    const matches = descriptor?.management?.filter(
-      (entry) =>
-        entry.contextId === contextId &&
-        entry.projectPath === path &&
-        entry.runtimeId === 'opencode'
+    const rows = descriptor?.management?.filter(
+      (entry) => entry.contextId === contextId && entry.runtimeId === 'opencode'
     );
+    // Match discovery's global-only fallback, without relaxing exact project routing.
+    const selectedPath = rows?.some((entry) => entry.projectPath !== null) ? path : null;
+    const matches = rows?.filter((entry) => entry.projectPath === selectedPath);
     if (!descriptor || matches?.length !== 1) throw new BackendRoutingError('hold');
-    const selected = matches[0]!;
+    const selected = matches[0];
     const owner = this.context.clients.get(ownerKey(selected.owner));
     const original = structuredClone(descriptor),
       issuer = this.context.retainedDescriptor;

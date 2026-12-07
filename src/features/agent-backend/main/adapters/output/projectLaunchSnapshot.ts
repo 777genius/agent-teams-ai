@@ -59,6 +59,10 @@ export function projectLaunchSnapshot(value: unknown): BackendLaunchSnapshot {
       controlAvailable: boolean(attempt.controlAvailable),
       noAllocation: boolean(attempt.noAllocation),
       reason: choice(attempt.reason, [
+        // The Host reports these while a launch is still preparing its members' model readiness,
+        // which is what a relaunch of a saved team returns from team.launch.start.
+        'preparing',
+        'preparation-unsettled',
         'opening',
         'runtime-unconfigured',
         'observation-unavailable',

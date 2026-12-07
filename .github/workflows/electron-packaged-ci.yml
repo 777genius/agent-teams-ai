@@ -104,7 +104,7 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if git diff --quiet "$PR_BASE_SHA" "$PR_HEAD_SHA" -- src/features/pr-monitor src/renderer/components/team/TeamDetailView.tsx src/renderer/components/team/ProjectScopedTeamDetailView.tsx scripts/e2e/pr-monitor-desktop.ts scripts/e2e/pr-monitor vendor/pr-monitor package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/electron-packaged-ci.yml; then
+          if git diff --quiet "$PR_BASE_SHA" "$PR_HEAD_SHA" -- src/features/pr-monitor src/renderer/components/team/TeamDetailView.tsx src/renderer/components/team/ProjectScopedTeamDetailView.tsx scripts/e2e/pr-monitor-desktop.ts electron.vite.config.ts scripts/e2e/pr-monitor vendor/pr-monitor package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/electron-packaged-ci.yml; then
             echo 'run=false' >> "$GITHUB_OUTPUT"
           else
             echo 'run=true' >> "$GITHUB_OUTPUT"

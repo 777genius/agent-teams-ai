@@ -1,22 +1,24 @@
-import {
-  getCopyableOAuthAuthorizationUrl,
-  isSafeOAuthAuthorizationUrl,
-  sanitizeOAuthInstructions,
-} from './runtimeProviderOAuthPresentation';
-import { canonicalManagementValue } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
-import type * as Dto from '../../contracts';
-import type { ProviderOAuthSnapshot } from '@agent-teams/legacy-agent-host/management/contracts';
-import type { CapturedProviderManagement } from '@features/agent-backend/main';
 import { createHash } from 'node:crypto';
 import { type BigIntStats, constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 
+import { canonicalManagementValue } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import {
   type SecretFingerprintKdf,
   secretFingerprintKdfSchema,
 } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import { atomicCreateAsync } from '@main/utils/atomicWrite';
+
+import {
+  getCopyableOAuthAuthorizationUrl,
+  isSafeOAuthAuthorizationUrl,
+  sanitizeOAuthInstructions,
+} from './runtimeProviderOAuthPresentation';
+
+import type * as Dto from '../../contracts';
+import type { ProviderOAuthSnapshot } from '@agent-teams/legacy-agent-host/management/contracts';
+import type { CapturedProviderManagement } from '@features/agent-backend/main';
 
 export interface ProviderOAuthIntent {
   schemaVersion: 1;

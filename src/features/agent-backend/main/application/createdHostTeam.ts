@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
 
 import { hostTeamSelectionKey } from '../../contracts';
@@ -54,6 +55,15 @@ function preparation(
   return { preparationId, draft: captureConfiguredHostTeamDraft(contextId, product) };
 }
 
+/**
+ * Budget of one Host start request. The first request also fixes the readiness epoch that every provider
+ * group's proof lives in ("anchored before aggregate preparation, never renewed"); the groups run one after
+ * another, so it is the largest epoch the protocol accepts (READINESS_EPOCH_MAX_MS), not one group's share.
+ */
+const GROUP_BUDGET_MS = READINESS_EPOCH_MAX_MS - 1_000;
+/** Sanity cap for the whole sequential flow over every provider group. */
+const OVERALL_BUDGET_MS = 6 * 60_000;
+
 /** A bounded foreground check; existing Host probe records own spend, results and cleanup. */
 export async function prepareCreatedHostTeam(options: {
   target: CapturedTeamCreationPort;
@@ -66,16 +76,22 @@ export async function prepareCreatedHostTeam(options: {
   const input = preparation(options.contextId, options.preparationId, options.draft);
   const signature = createdTeamSelectionSignature(options.draft as TeamCreateRequest);
   const current = () => assertBackendRequestGuard(options.guard);
-  const deadline = performance.now() + 90_000;
+  // The Host checks one provider group per start request, strictly one after another. Every start
+  // request therefore gets its own request budget (below the protocol cap) and the overall flow only
+  // has a sanity cap; one shared clock made a third group time out even though each group was fine.
+  const startedAt = performance.now();
+  let groupDeadline = startedAt + GROUP_BUDGET_MS;
   const readiness =
     input.draft.savedSettings.providerId === 'opencode' ||
     input.draft.members.some((row) => row.memberSettings.providerId === 'opencode')
-      ? { remainingMs: () => deadline - performance.now() }
+      ? { remainingMs: () => groupDeadline - performance.now() }
       : undefined;
-  const prepare = () =>
-    readiness
+  const prepare = () => {
+    groupDeadline = performance.now() + GROUP_BUDGET_MS;
+    return readiness
       ? options.target.prepare('prepare', input, readiness)
       : options.target.prepare('prepare', input);
+  };
   let active = false;
   try {
     current();
@@ -117,7 +133,7 @@ export async function prepareCreatedHostTeam(options: {
           message:
             'Captured Host model verification did not complete successfully. Refresh the unchanged form.',
         };
-      if (performance.now() >= deadline)
+      if (performance.now() >= groupDeadline || performance.now() - startedAt >= OVERALL_BUDGET_MS)
         return {
           ready: false,
           message: 'Captured Host model verification timed out. Refresh status before retrying.',

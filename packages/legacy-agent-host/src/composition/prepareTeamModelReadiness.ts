@@ -10,6 +10,7 @@ export {
   prepareCapturedLaunchReadiness,
   captureLaunchModelReadiness,
 } from './prepareOwnedTeamModelReadiness.js';
+import { READINESS_EPOCH_MAX_MS } from '../management/readinessEpoch.js';
 import {
   PreparedModelReadinessSource,
   inspectInitialRuntimeModelAdmission,
@@ -72,7 +73,7 @@ const id = z
 export const localModelReadinessTransferSchema = z
   .object({
     preparationId: id,
-    remainingMs: z.number().int().min(1).max(100000),
+    remainingMs: z.number().int().min(1).max(READINESS_EPOCH_MAX_MS),
     probes: z
       .array(
         z.object({ commandId: id, selection: z.lazy(() => teamModelProbeSelectionSchema) }).strict()

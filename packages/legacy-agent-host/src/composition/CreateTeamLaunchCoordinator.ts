@@ -1,4 +1,6 @@
 import { prepareCreateTeamModels } from './createTeamCreationMethods.js';
+import { CreateTeamCaptureCache } from './createTeamCaptureCache.js';
+import type { CapturedCreateTeamDraft } from './captureCreateTeamDraft.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { localModelReadinessCaptureSchema } from '../team-launch/launchReadiness.js';
 import type { LocalModelReadinessCapture } from '../team-launch/launchReadiness.js';
@@ -41,6 +43,7 @@ import {
 /** Coordinates existing owners. Probe, registry, roster and launch retain their original journals. */
 export class CreateTeamLaunchCoordinator {
   private readonly submitting = new Set<string>();
+  private readonly captures = new CreateTeamCaptureCache<CapturedCreateTeamDraft>();
 
   constructor(
     private readonly options: {
@@ -302,6 +305,7 @@ export class CreateTeamLaunchCoordinator {
     return prepareCreateTeamModels.call(
       {
         options: this.options,
+        captures: this.captures,
         input: this.input.bind(this),
         original: this.original.bind(this),
         probeCommand: this.probeCommand.bind(this),
@@ -340,6 +344,7 @@ export class CreateTeamLaunchCoordinator {
 
   private async cancelPreparation(raw: unknown): Promise<CreateTeamLaunchPreparationSnapshot> {
     const input = this.input(raw);
+    this.captures.delete(input.preparationId);
     const actor = structuredClone({
       owner: this.options.profile.owner,
       principalId: this.options.profile.principalId,
@@ -603,6 +608,8 @@ export class CreateTeamLaunchCoordinator {
     });
     const { captured: selected, snapshot: prepared, contexts } = preparedModels;
     const { input } = selected;
+    // The Team is being created from this draft; its preflight capture is no longer needed.
+    this.captures.delete(prepared.preparationId);
     if (!prepared.ready) throw new TeamLaunchError('conflict', 'creation-probe-required');
     if (captureCutoff !== undefined && Date.now() >= captureCutoff)
       throw new TeamLaunchError('hold', 'creation-readiness-expired');

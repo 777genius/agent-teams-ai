@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -136,5 +137,66 @@ describe('captured Create application boundary', () => {
     ).rejects.toThrow();
     expect(target.submit).not.toHaveBeenCalled();
     expect(JSON.stringify(checked)).not.toContain('profileId');
+  });
+  it('gives every provider group a request budget up to the readiness epoch so three slow groups outlast the old 100 s clock', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'Date'] });
+    try {
+      const groups = ['team-lead', 'alice', 'bob'];
+      let started = 0;
+      let startedAt = 0;
+      const budgets: number[] = [];
+      const view = () => ({
+        preparationId: 'TEST-preparation',
+        draftDigest: 'a'.repeat(64),
+        ready: started === groups.length && performance.now() - startedAt >= 80_000,
+        probes: groups.map((memberName, index) => {
+          const done =
+            index < started - 1 || (index === started - 1 && performance.now() - startedAt >= 80_000);
+          return {
+            memberName,
+            commandId: `TEST-probe-${index}`,
+            model: 'TEST-model',
+            phase: index >= started ? ('not-started' as const) : done ? ('completed' as const) : ('running' as const),
+            ok: done,
+            expiresAt: Date.now() + 180_000,
+          };
+        }),
+      });
+      const target: CapturedTeamCreationPort = {
+        prepare: vi.fn(async (action, _input, readiness) => {
+          if (action === 'prepare') {
+            started += 1;
+            startedAt = performance.now();
+            if (readiness) budgets.push(readiness.remainingMs());
+          }
+          return view();
+        }),
+        submit: vi.fn(),
+      };
+      const request = structuredClone(draft);
+      request.members = [
+        { name: 'alice', providerId: 'opencode', model: 'x/TEST' },
+      ] as TeamCreateRequest['members'];
+      const checked = await prepareCreatedHostTeam({
+        target,
+        contextId: 'local',
+        preparationId: 'TEST-preparation',
+        draft: request,
+        guard: { isCurrent: () => true },
+        wait: async () => {
+          vi.advanceTimersByTime(5_000);
+        },
+      });
+      // 3 groups x 80 s = 240 s of flow: it timed out at the old 90-100 s clock.
+      expect(checked.ready).toBe(true);
+      expect(started).toBe(3);
+      expect(budgets).toHaveLength(3);
+      for (const budget of budgets) {
+        expect(budget).toBeLessThanOrEqual(READINESS_EPOCH_MAX_MS);
+        expect(budget).toBeGreaterThan(READINESS_EPOCH_MAX_MS - 10_000);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

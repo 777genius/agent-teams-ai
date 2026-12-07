@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+
 import { runtimeSourceFamilyAddress } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import { BackendRoutingError, ownerKey } from '../application/backendBinding';
@@ -8,6 +9,7 @@ import {
   assertRetainedDesktopBackendDescriptor,
   readRetainedDesktopOwnerOriginal,
 } from './loadDesktopBackendDescriptor';
+
 import type {
   DesktopBackendDescriptor,
   RetainedDesktopBackendDescriptor,

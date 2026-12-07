@@ -100,6 +100,7 @@ import {
 } from '@features/user-attention/main';
 import {
   inspectOpenCodeLocalModelRuntimeReadiness,
+  probeOpenCodeBinaryVersion,
   registerRuntimeProviderManagementIpc,
   removeRuntimeProviderManagementIpc,
   type RuntimeProviderManagementFeatureFacade,
@@ -252,6 +253,8 @@ import {
   createDesktopWorkSyncSourceAdmission,
 } from './composition/createDesktopStoppedImportContext';
 import { createDesktopOpenCodeLifecycle } from './composition/createDesktopOpenCodeLifecycle';
+import { resolveDefaultHostSelection } from './composition/resolveDefaultHostSelection';
+import { CodexBinaryResolver } from './services/infrastructure/codexAppServer';
 import { createDesktopProviderManagementFeatures } from './composition/createDesktopProviderManagementFeatures';
 import {
   captureDesktopAgentBackendHttpScope,
@@ -356,7 +359,9 @@ import {
 } from './utils/safeWebContentsSend';
 import {
   captureStartupMemorySnapshot,
+  finishCurrentStartupStep,
   formatStartupMemorySnapshot,
+  updateStartupTimeline,
 } from './utils/startupTelemetry';
 import {
   captureMainException,
@@ -384,6 +389,7 @@ import {
   NotificationManager,
   isSupportedOpenCodeRuntimeBinaryPath,
   OpenCodeRuntimeInstallerService,
+  resolveVerifiedOpenCodeRuntimeBinaryPath,
   OpenCodeReadinessBridge,
   OpenCodeTeamRuntimeAdapter,
   PtyTerminalService,
@@ -410,12 +416,7 @@ import {
   applyCursorAgentAttributionEnv,
 } from './services';
 import type { FileChangeEvent } from '@main/types';
-import type {
-  AppStartupMemorySnapshot,
-  AppStartupStatus,
-  AppStartupStep,
-  TeamChangeEvent,
-} from '@shared/types';
+import type { AppStartupStatus, AppStartupStep, TeamChangeEvent } from '@shared/types';
 
 export { disposeInternalStorageAfterWriterDrains };
 export type { InternalStorageShutdownServices } from '@main/utils/shutdownStep';
@@ -1258,70 +1259,19 @@ function registerAppStartupHandlers(): void {
   registerWindowZoomHandler(ipcMain, () => mainWindow, syncTrafficLightPosition);
 }
 
-function cloneStartupSteps(): AppStartupStep[] {
-  return appStartupSteps.map((step) => ({ ...step }));
-}
-
-function updateStartupTimeline(
-  update: Partial<AppStartupStatus>,
-  now: number,
-  memory: AppStartupMemorySnapshot
-): void {
-  if (!update.phase && !update.message) {
-    return;
-  }
-
-  const phase = update.phase ?? appStartupStatus.phase;
-  const message = update.message ?? appStartupStatus.message;
-  const current = appStartupSteps[appStartupSteps.length - 1];
-
-  if (current?.phase !== phase) {
-    if (current && !current.finishedAt) {
-      current.finishedAt = now;
-      current.durationMs = now - current.startedAt;
-      current.updatedAt = now;
-      current.memoryAtEnd = memory;
-    }
-    appStartupSteps.push({
-      phase,
-      message,
-      startedAt: now,
-      updatedAt: now,
-      memoryAtStart: memory,
-    });
-    if (appStartupSteps.length > 32) {
-      appStartupSteps = appStartupSteps.slice(-32);
-    }
-  } else {
-    current.message = message;
-    current.updatedAt = now;
-  }
-}
-
-function finishCurrentStartupStep(now: number, memory: AppStartupMemorySnapshot): void {
-  const current = appStartupSteps[appStartupSteps.length - 1];
-  if (!current || current.finishedAt) {
-    return;
-  }
-  current.finishedAt = now;
-  current.durationMs = now - current.startedAt;
-  current.updatedAt = now;
-  current.memoryAtEnd = memory;
-}
-
 function publishStartupStatus(update: Partial<AppStartupStatus>): void {
   const now = Date.now();
   const memory = captureStartupMemorySnapshot();
-  updateStartupTimeline(update, now, memory);
+  appStartupSteps = updateStartupTimeline(appStartupSteps, appStartupStatus, update, now, memory);
   if (update.ready === true || update.error) {
-    finishCurrentStartupStep(now, memory);
+    finishCurrentStartupStep(appStartupSteps, now, memory);
   }
   appStartupStatus = {
     ...appStartupStatus,
     ...update,
     updatedAt: now,
     memory,
-    steps: cloneStartupSteps(),
+    steps: appStartupSteps.map((step) => ({ ...step })),
   };
   if (update.phase || update.ready === true || update.error) {
     logger.info(
@@ -1707,6 +1657,38 @@ function reconfigureLocalContextForClaudeRoot(): void {
   }
 }
 
+/**
+ * The Host is the default launch path. Its profile comes from the app's own resolved runtimes and is
+ * built before the window opens, so the renderer never asks for backend handlers that are not registered
+ * yet. If any input is missing the whole session stays on the legacy path (never a mix per team).
+ */
+let startupHostSelection: { path: string; sha256: string } | null = null;
+
+async function selectHostForStartup(): Promise<void> {
+  const selection = await resolveDefaultHostSelection({
+    userDataPath: app.getPath('userData'),
+    appRoot: app.isPackaged ? process.resourcesPath : app.getAppPath(),
+    packaged: app.isPackaged,
+    platform: process.platform,
+    arch: process.arch,
+    env: process.env,
+    resolveClaude: () => ClaudeBinaryResolver.resolveNative(),
+    resolveCodex: () => CodexBinaryResolver.resolve(),
+    codexVersion: (binary) => CodexBinaryResolver.resolveVersion(binary),
+    resolveOpenCode: async () => {
+      const binary = await resolveVerifiedOpenCodeRuntimeBinaryPath();
+      if (!binary) return null;
+      const probe = await probeOpenCodeBinaryVersion(binary);
+      return probe.ok && probe.version ? { path: binary, version: probe.version } : null;
+    },
+  });
+  startupHostSelection = selection.selected;
+  if (!selection.selected)
+    logger.warn('Host launch path unavailable; using the legacy path', {
+      reason: selection.reason,
+    });
+}
+
 /** Initializes all services. */
 const announcementsLifecycle = new AnnouncementsLifecycle();
 
@@ -1745,6 +1727,7 @@ async function initializeServices(): Promise<void> {
   // with fs.watch() setup (especially slow on Windows NTFS with recursive watchers).
   contextRegistry.registerContext(localContext);
   initializeAgentBackendConnection(contextRegistry, {
+    hostSelection: startupHostSelection,
     getMainWindow: () => mainWindow,
     rendererIndexPath: resolveRendererIndexPath(__dirname),
     nativeNextPromptProviders: selectNativeNextPromptProviders(
@@ -3548,6 +3531,7 @@ void app.whenReady().then(async () => {
     });
 
     const config = configManager.getConfig();
+    await selectHostForStartup();
 
     // Sync Sentry telemetry opt-in flag from persisted config
     syncTelemetryFlag(config.general.telemetryEnabled);

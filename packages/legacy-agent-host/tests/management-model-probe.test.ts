@@ -10,7 +10,8 @@ import { inspect } from 'node:util';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
-import { ModelProbeOwner, nativeCoordinationPurpose, nativeLocalReadinessPurpose } from '../dist/management/ModelProbeOwner.js';
+import { ModelProbeOwner, nativeCoordinationPurpose, nativeLocalReadinessPurpose, probeCleanupReserveMs } from '../dist/management/ModelProbeOwner.js';
+import { PURPOSE_PROBE_MAX_MS } from '../dist/management/readinessEpoch.js';
 import { OpenCodeManagementHost } from '../dist/adapters/providers/OpenCodeManagementHost.js';
 import { createOpenCodeLocalModelReadiness } from '../dist/adapters/providers/OpenCodeLocalModelReadiness.js';
 import { closeCoordinationByDeadline, OpenCodeCoordinationEndpoint, coordinationPrompt } from '../dist/adapters/providers/OpenCodeCoordinationEndpoint.js';
@@ -187,6 +188,24 @@ test('a qualified model with bounded native components survives cold probe repla
   assert.equal(cold.start(input).modelId, input.modelId);
   assert.equal(f.runs(), 1);
   assert.throws(() => cold.start({ ...input, commandId: 'c'.repeat(257) }));
+});
+
+test('a purpose-bound probe may use a cold-start allowance up to the shared maximum and no more', async (t) => {
+  const within = fixture({ timeoutMs: PURPOSE_PROBE_MAX_MS });
+  t.after(within.cleanup);
+  const before = Date.now(), accepted = within.owner.startNativeCoordination({ ...start, context: 'd'.repeat(64) }, () => true);
+  assert.ok(accepted.expiresAt >= before + PURPOSE_PROBE_MAX_MS, 'a 180 s coordination probe is admitted with its whole window');
+  const above = fixture({ timeoutMs: PURPOSE_PROBE_MAX_MS + 1 });
+  t.after(above.cleanup);
+  assert.throws(() => above.owner.startNativeCoordination({ ...start, context: 'd'.repeat(64) }, () => true), { code: 'invalid' });
+  assert.equal(above.runs(), 0, 'an allowance above the maximum never reaches the native probe');
+  const endpoint = new OpenCodeCoordinationEndpoint(), abort = new AbortController();
+  try {
+    await endpoint.start(Date.now() + PURPOSE_PROBE_MAX_MS - 1000, abort.signal, () => true);
+    assert.ok(endpoint.url.startsWith('http://127.0.0.1:'));
+  } finally { abort.abort(); await endpoint.close().catch(() => undefined); }
+  const refused = new OpenCodeCoordinationEndpoint();
+  await assert.rejects(() => refused.start(Date.now() + PURPOSE_PROBE_MAX_MS + 5000, new AbortController().signal, () => true));
 });
 
 test('model probe claims before native work and returns original result without a second model request on replay', async (t) => {
@@ -477,6 +496,24 @@ test('expiry and orderly shutdown cancel only their original probe', async (t) =
   const late = closeCoordinationByDeadline(Promise.resolve(true), deadline);
   t.mock.timers.setTime(deadline + 1); // Move Date without dispatching the queued timer callback.
   assert.equal(await late, false);
+});
+
+test('a deadline-bound probe is cancelled early enough for cleanup to finish inside its admitted window', async (t) => {
+  const admittedAt = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: admittedAt });
+  const f = fixture({ timeoutMs: 60_000, blockClose: true });
+  t.after(f.cleanup);
+  const input = { ...start, context: 'f'.repeat(64) };
+  const admitted = f.owner.startNativeCoordination(input, () => true);
+  t.mock.timers.tick(60_000 - probeCleanupReserveMs - 1);
+  assert.equal(f.closes(), 0);
+  t.mock.timers.tick(1);
+  await until(() => f.closes() === 1);
+  // Cleanup starts while the admitted window is still open, so a confirmed stop is not "late".
+  assert.ok(Date.now() < admitted.expiresAt);
+  f.close.resolve(true);
+  await until(() => f.owner.read(lookup)?.phase === 'cancelled');
+  assert.equal(f.base.read(start.commandId)?.resourceHeld, false);
 });
 
 test('initial probe publication followed by an exception preserves live and cold resource custody', async (t) => {

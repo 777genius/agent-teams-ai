@@ -35,7 +35,7 @@
     "supportedProviders": "সমর্থিত AI providers",
     "providers": "প্রদানকারী",
     "models": "মডেল",
-    "slogan": "খুব কম কাজ করে অনেক কিছু করুন",
+    "slogan": "লক্ষ্য ঠিক করুন। কাজ দিন AI টিমকে।",
     "platformDefault": "আপনার platform-এর জন্য",
     "guidesSetup": "Guides এবং setup",
     "videoFrameLabel": "Agent Teams demo দেখুন",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "কর্ম সম্পর্কে দেখ",
-    "sectionSubtitle": "অ্যাপটির বাস্তব স্ক্রিনশট —কানবান বোর্ড, কোড পর্যালোচনা, এজেন্ট দল এবং আরও অনেক কিছু ।"
+    "sectionSubtitle": "টিম, ভূমিকা ও তাদের যোগাযোগ দেখুন — কাজের অগ্রগতি, বার্তা আর রিভিউসহ।"
   },
   "common": {
     "learnMore": "অারো জানুন",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - AI ডেভেলপারের জন্য এজেন্ট অর্পেশন",
-    "homeDescription": "মুক্ত, ওপেন সোর্স ডেস্কটপ অ্যাপ্লিকেশন AI এজেন্ট টিম. কোনো পরিচয় সহ মুক্ত মডেলের সাথে আরম্ভ করা হবে না Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro যখন তোমার আরও মডেল দরকার.",
+    "keywords": "AI এজেন্ট টিম, এজেন্টের ভূমিকা, কাজ অর্পণ, টিমের যোগাযোগ, টিমের সমন্বয়, Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro",
+    "homeTitle": "Agent Teams — আপনার AI টিমকে দিকনির্দেশ দিন",
+    "homeDescription": "লক্ষ্য ঠিক করুন, AI এজেন্টের ভূমিকা বেছে নিন আর টিমগুলোকে কাজ দিন। বিনামূল্যের ওপেন সোর্স ডেস্কটপ অ্যাপে টিমের যোগাযোগ ও কাজের সমন্বয়।",
     "downloadTitle": "ডাউনলোড করা হয়েছে Agent Teams ম্যাকমাসো, Windows, লিনাক্স এবং লিনাক্সের জন্য",
-    "downloadDescription": "ডাউনলোড করা হয়েছে Agent Teams ম্যাককোনস, উইন্ডোজ এবং লিনাক্সের জন্য। ডেস্কটপ শেয়ার ব্যবস্থা Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro এজেন্ট টিম."
+    "downloadDescription": "লক্ষ্য ঠিক করুন, AI এজেন্টের ভূমিকা বেছে নিন আর টিমগুলোকে কাজ দিন। বিনামূল্যের ওপেন সোর্স ডেস্কটপ অ্যাপে টিমের যোগাযোগ ও কাজের সমন্বয়। Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
   },
   "error": {
     "notFoundTitle": "পৃষ্ঠা পাওয়া যায়নি",

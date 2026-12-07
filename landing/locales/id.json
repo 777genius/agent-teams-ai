@@ -35,7 +35,7 @@
     "supportedProviders": "Penyedia AI yang didukung",
     "providers": "Penyedia",
     "models": "Model",
-    "slogan": "Selesaikan banyak hal dengan sangat sedikit aksi",
+    "slogan": "Anda tentukan tujuan, tim AI berkolaborasi",
     "platformDefault": "Untuk platform Anda",
     "guidesSetup": "Panduan dan penyiapan",
     "videoFrameLabel": "Tonton demo Agent Teams",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "Lihat dalam aksi",
-    "sectionSubtitle": "Gambar layar nyata dari aplikasi - papan kanban, ulasan kode, tim agen, dan banyak lagi."
+    "sectionSubtitle": "Tangkapan layar asli: tim, peran, delegasi pekerjaan, dan komunikasi antaragen."
   },
   "common": {
     "learnMore": "Pelajari lagi",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - AI Agen Orkestra untuk Pengembang",
-    "homeDescription": "Aplikasi desktop open-source bebas untuk AI Agen tim. Mulai dengan model bebas tanpa auth, kemudian hubungkan Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro ketika Anda membutuhkan lebih banyak model.",
+    "homeTitle": "Agent Teams - Anda memimpin, tim AI bekerja sama",
+    "homeDescription": "Tentukan tujuan, bagi peran, dan delegasikan pekerjaan kepada tim agen AI, lalu tentukan tim tujuan serah terima. Minta laporan hasil, kendala, dan keputusan dari pemimpin tim. Aplikasi desktop gratis dan sumber terbuka.",
+    "keywords": "tim agen AI, peran agen, delegasi tugas, komunikasi tim, kolaborasi multiagen, Claude Code, Codex, OpenCode",
     "downloadTitle": "Unduh Agent Teams untuk macOS, Windows, dan Linux",
-    "downloadDescription": "Unduh Agent Teams untuk macOS, Windows, dan Linux. Aplikasi desktop open-source gratis untuk tim agen Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "Unduh Agent Teams untuk macOS, Windows, dan Linux. Tentukan tujuan, pilih tim dan peran, serta atur komunikasi. Mendukung Claude Code, Codex, dan OpenCode."
   },
   "error": {
     "notFoundTitle": "Halaman tak ditemukan",

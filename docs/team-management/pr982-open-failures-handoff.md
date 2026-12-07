@@ -1,28 +1,39 @@
-# PR 982 (Stage 1 host migration): historical failure handoff
+# PR 982 (Stage 1 host migration): open failures after the e2e pass
 
-> **Status note — 2026-12-05.** The original findings below were measured on PR head
-> `f96182cd1` and are historical reproduction notes, not a current acceptance ledger.
-> Re-check every item against the live #982 head before treating it as open or fixed.
->
-> - Main PR #982 remains OPEN/unmerged at `4c18d00d46f308e2e6f711655b300153b72c2901`.
-> - Safe integration child #1340 targets `feat/provider-migration-stage-1`; its current head and exact-head CI are tracked on the PR, not inferred from this historical note.
-> - The retained source branch `fix/pr982-e2e-batch3` remains untouched. The initial safe integration excluded its `binding.profileDigest` → `binding.mainEpoch` substitution pending contract verification. The current `hostCustodyBindingSchema` defines `mainEpoch` and `hostIncarnation` (not `profileDigest`); the owner-loss scenario explicitly expects a new Host incarnation under the same Main epoch. The corrected `mainEpoch` equality is now integrated and will be qualified by exact-head native CI.
-> - The pending project-context UI candidate that mounted `TeamDetailView` with the logical team name was excluded after review: pending IPC does not expose the physical execution identity until verified. Keep the pending presentation until the ready view supplies `executionTeamName`.
-> - The joined branch separates heavy native diagnostics and adjusts the strict broker TypeScript project boundaries. Exact-host fixture CI, not the old failure log, decides whether the strict build is now fixed.
-> - Root `.nvmrc` and `.node-version` are aligned to Node `24.22.1`, satisfying the Host/ledger engine ranges and the packaged gate's bundled-undici floor. The Sentry Linux native matrix explicitly selects Node `26.12.1` for its Node 26 qualification and separately selects Node `24.21.0` for its Node 24 lane. The joined branch updates `vue-i18n`/`@intlify` pins to `11.4.25`; exact-head audit is still required.
-> - The old Alice/Bob artifact showed a first-observation delivery retry being rejected before the peer challenge. The joined branch now admits that exact original seed retry only when no challenge/report effect has started, adds focused fixture tests, and runs them before the genuine Electron/OpenCode peer E2E. The real peer E2E must pass on the joined head before this is considered closed.
+Measured on PR head f96182cd1 (CI) and reproduced locally. Everything marked FIXED is already
+in the branch fix/pr982-e2e-batch3 (on top of f96182cd1). Everything marked OPEN needs a decision
+or knowledge of the Stage 1 design; none of it was guessed at.
 
-The sections below preserve the original reproduction details and open questions from the `f96182cd1` investigation. They must not be read as current-head verification.
+## Agreed direction (owner decision, 2026-12-05)
+
+Migrate the implementation behind the existing product, not the product:
+same Launch button, saved teams, member/model/provider settings, accounts, Stop/Resume/Restart.
+The new Host becomes the default path automatically. The Host descriptor/profile is an internal detail
+built from existing settings through the existing resolvers and provider-management adapters
+(captureDesktopRetainedLegacyRuntime already reuses ClaudeBinaryResolver, CodexBinaryResolver, the OpenCode
+installer, ConfigManager and ProviderConnectionService); integrity pins for binaries/config stay.
+Existing teams are imported automatically with the existing stopped-import code (originals are kept until a
+confirmed migration; never co-owned by Legacy and Host). Legacy stays read-only for migration until proven
+unnecessary. Planned slices: (1) automatic Host profile from existing settings, (2) import/compatibility glue,
+(3) switch the existing Launch to the Host by default, packaging, safe fallback.
+
+Consequences for the open items in this file:
+- Items 1, 5 and 7 below (Launch visibility with unknown liveness, installer after restart, OAuth restore) decide
+  whether slice 3 is safe: with Host as default they hit every user. The conservative `isAlive === false`
+  rule exists to avoid double ownership; slice 3 has to supply a proof of "not running" for migrated teams.
+- The stopped-import lanes (import, import-lifecycle) are red in CI; slice 2 depends on them.
+- A live-account verification harness is only worth building after slice 1 (no hand-made descriptor).
 
 ## How to reproduce quickly
 
-- Root `.nvmrc`/`.node-version` use Node 24.22.1 so packaged CI receives the patched bundled undici. The Host process-fixture and Host-emulated workflows deliberately pin Node 24.21.0 and assert that exact runner tuple; reproduce those native lanes with their workflow pin. Rebuild better-sqlite3 for the selected Node first:
-  `node scripts/ci/rebuild-better-sqlite3-node.cjs`. On Node 26 or with an Electron-ABI sqlite many vitest files fail for environment reasons only.
-- Build the Linux process launcher before preparing Host inputs: `node scripts/build/buildLinuxNodeExec.mjs`.
+- Host native tests in this handoff must use exactly Node 24.21.0 (the fixtures assert it). Root `.nvmrc`/`.node-version` use Node 24.22.1 for packaged and Landing gates; Sentry's Linux registered matrix separately qualifies Node 26.12.1 and Node 24.21.0. Rebuild better-sqlite3 for the selected Node first:
+  `node scripts/ci/rebuild-better-sqlite3-node.cjs`. On Node 26 or with an Electron-ABI sqlite many
+  vitest files fail for environment reasons only.
 - Build first: `pnpm --filter agent-teams-mcp build && pnpm --filter @agent-teams/legacy-agent-host build`.
+- Build the Linux process launcher before preparing Host inputs: `node scripts/build/buildLinuxNodeExec.mjs`.
 - Frontend shard as CI runs it:
   `pnpm exec vitest run --maxWorkers=2 --shard=2/4 --exclude '**/*.live.test.*' --exclude '**/*.live-e2e.test.*' --exclude '**/*.native.test.*'`
-- Offline Host Desktop lane (Linux): build the Linux launcher, then prepare the same pinned inputs as `.github/actions/prepare-host-emulated-inputs`. The composite action writes `host-emulated-inputs.json` under `$RUNNER_TEMP` and appends variables to `$GITHUB_ENV`; a local shell does not inherit that file, so load the JSON values explicitly without shell-evaluating them:
+- Offline Host Desktop lane (Linux): build the launcher, then prepare the same pinned inputs as `.github/actions/prepare-host-emulated-inputs`. The composite action writes `host-emulated-inputs.json` under `$RUNNER_TEMP` and appends variables to `$GITHUB_ENV`; a local shell does not inherit that file, so export the generated values from the JSON before starting the smoke:
 
   ```bash
   while IFS='=' read -r key encoded; do
@@ -31,11 +42,11 @@ The sections below preserve the original reproduction details and open questions
     import { readFileSync } from "node:fs";
     const input = JSON.parse(readFileSync(process.argv[1], "utf8"));
     for (const [key, value] of Object.entries(input.values))
-      process.stdout.write(`${key}=${Buffer.from(String(value)).toString("base64")}\\n`);
+      process.stdout.write(`${key}=${Buffer.from(String(value)).toString("base64")}\n`);
   ' "$RUNNER_TEMP/host-emulated-inputs.json")
   ```
 
-  Then run the complete CI display wrapper (do not replace it with bare `xvfb-run`):
+  Run the complete CI display wrapper (not bare `xvfb-run`):
 
   ```bash
   LEGACY_DESKTOP_BACKEND_GO=1 LEGACY_DESKTOP_EMULATED_ONLY=1 LEGACY_DESKTOP_PROOF_MODE=emulated-claude-runtime-ui \
@@ -47,13 +58,16 @@ The sections below preserve the original reproduction details and open questions
 
 ## FIXED in this branch
 
-- Project-scoped pending UI: the earlier candidate that mounted the full TeamDetailView while a launch was pending was excluded from safe integration. The logical name is not the verified physical execution identity; keep the pending presentation until the ready response supplies that identity.
+- Launch screen regression: while this project owns the launching run, ProjectScopedTeamDetailView
+  renders the full team screen again (members, tasks, chat, banner) instead of only a progress bar.
 - Strict broker tsconfig: src/features/agent-backend was pulled into tools/owned-process-broker
   through nativeGateContext -> nativeGateDiagnostics -> nativeCapturedScenario (197 TS errors on
   Host process fixtures and owned native, all platforms). Heavy diagnostics split into
   nativeEmulatedSourceDiagnostics.ts, tsconfig excludes/includes adjusted.
-  The batch3 candidate's `binding.profileDigest` → `binding.mainEpoch` substitution was initially excluded pending verification. It is now confirmed by `hostCustodyBindingSchema` and the intended owner-loss invariant: `hostIncarnation` changes across Host restart while `mainEpoch` remains stable. The integrated assertion compares `mainEpoch`; native CI must still pass.
-- Landing audit candidate: `vue-i18n` and pinned `@intlify` overrides move to 11.4.25. The old failure was measured with Node 26.12.1 and installed vue-i18n 11.4.21; only the new exact-head audit can qualify the updated lockfile and Node 24.22.1 root pin (Host workflows retain their explicit Node 24.21.0 pin).
+  NOTE: nativeEmulatedOwnerLossScenario.ts compared `binding.profileDigest`, which no longer exists;
+  I replaced it with `binding.mainEpoch`. That is a guess at the intent, please confirm.
+- Landing audit: vue-i18n and the pinned @intlify overrides 11.4.16 -> 11.4.25 (new advisories,
+  same pin is on main, so `build` and `Exact-SHA production-domain static artifacts` fail there too).
 - native-prompt-suggestions-host.native.ts now calls `team.launch.capture {initial:true}` before
   `team.launch.start` (verified with the real Claude CLI).
 - member-attachment-delivery tests: bounds and the Codex profile are selected through the fixture
@@ -97,7 +111,10 @@ The sections below preserve the original reproduction details and open questions
    alice fails with "OpenCode existing host is unhealthy or its process identity changed" (orchestrator).
    Failed in 3 of the last 6 completed runs. Artifacts: opencode-alice-bob-local-model-*.
 7. Offline Host Desktop (darwin-arm64, opencode-v2-resume): "captured group cleanup unconfirmed; receipt
-   retains debt and no further signal is authorized" (desktop-proof-evidence.ts:80). Not reproduced locally.
+   retains debt and no further signal is authorized" (desktop-proof-evidence.ts:80). The same message appeared on
+   Linux right after the live-membership assertion in item 8 failed (mixed Create + Launch had already completed
+   with the real Claude, Codex and OpenCode binaries against scripted model servers), so it may be a consequence
+   of an earlier failed step and not a separate cleanup bug. Not reproduced on darwin.
 8. live-membership smoke (opencode-v2-management lane on Linux): the poll "original global and project source
    capture while Create is open" times out because only the global seed protected record exists. Contract
    decision for the author (should a project record exist at that point?).
@@ -147,8 +164,151 @@ Frontend shard failures other than the ones listed above (all reproduced locally
   count assertion (only assert it when the body passed).
 - OPEN, shard 4/4 and others may also contain env-only noise: the sqlite module must be rebuilt for Node.
 
+## What the Host path has and has not been verified with
+
+The Host path is opt-in: the app uses it only when AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH and
+AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 are set (AGENT_TEAMS_HOST_CANDIDATE=1 for dev:mcp); nothing in product
+code writes that descriptor, only test fixtures do. The existing native lanes run the real Claude, Codex and
+OpenCode binaries against local scripted model servers. There is no harness that runs the Host path with real
+accounts. Everything under "Verified OK with real agents" below was run on the legacy path.
+
+## Host-mode launch readiness (found with the dev Host switch)
+
+With the Host selected, the Create/Launch dialog stays blocked ("Runtime environment is not available - launch is blocked") even when
+the Host's own model probes pass (Claude `opus`, Codex `gpt-6-astra`: `ok: true`). Measured: catalogs are well formed and fresh, the Codex
+account snapshot via the Host is healthy (`launchAllowed`, ChatGPT), Claude is `authenticated`/`authoritative`, but
+`capabilities.teamLaunch` is `false`. `src/main/ipc/cliInstaller.ts` (`projectProviderAuthority`) only reports `teamLaunch` when the
+provider status already has `teamLaunch === true`, and the Host-fed status sources hard-code `false`
+(`CapturedRuntimeProviderStatusClient.ts` for Codex and OpenCode, `capturedClaudeMetadata.ts` for Claude); Codex is also `model_only`,
+`unknown`, unauthenticated there, with the account truth merged later in the renderer. So `hasEffectiveProviderLaunchAuthority` can never
+become true in Host mode. It looked ready once only because the legacy CLI status (`teamLaunch: true`) was still shown before the
+Host-fed status replaced it (and a catalog older than 30 s is projected stale). Suggested rule, no new subsystem: `teamLaunch` is true
+when the descriptor has a management target for the runtime, the provider is authenticated and its catalog is fresh; the Host's
+create/launch preflight stays the proof of execution. Needs a decision because those sources and their tests state the opposite on purpose.
+
 ## Verified OK with real agents (legacy path, PR head c6659ae10 plus the fixes above)
 
 Mixed Claude + Codex + OpenCode team (3-task pipeline, review approved, cross-provider DMs in all
 directions, user DMs to all providers, Stop + Relaunch with history), live add/remove of members,
 OpenCode-only team, cross-team messages between two leads.
+
+## Stale member status after Stop/Relaunch and capture timing (findings)
+
+Live check on the default Host path, mixed Claude lead + Codex member, one Electron, after the launch projection fix (#1350):
+
+- **The "spawn failed / stopped" label is the Host's own report, not a binding bug.** For a member whose runtime is `closed`/`released` the Host launch projection reports `status: failed, reason: stopped` (`team-launch/projectLaunchRestorations.ts`). The renderer maps every Host `failed` to `error / failed_to_start` (`createHostMemberSpawnStatuses.ts`), so a stopped team shows its member as "spawn failed" and keeps doing so for the first ~1-2 minutes of the next launch until the new attempt reports `pending-bootstrap`, then `ready`. After the launch completes both store keys for the team (the logical `host-team:` key and the project instance key) end `online/confirmed_alive`. The earlier "stuck" status was the unrecovered `Launch result unknown` of the old projection, which #1350 fixed. The two keys are the intended logical/instance split (`useTeamProvisioningPresentation`, `logicalTeamName`), not a duplicated team.
+- **Not changed on purpose:** the Host cannot tell a user stop from a crash (`closed` either way), so hiding `failed/stopped` in the renderer would also hide a member that died mid-run. A safe presentation fix has to combine it with the team-level alive state; left as an open item.
+- **Launch error banner:** `launchTeam` already clears the logical team's transient state at the start of an attempt (`clearTeamScopedTransientState`); the stale banner seen earlier came from the old `Launch result unknown`. Not reproduced after #1350.
+- **`team.launch.capture` 100+ s:** one scrypt derivation (N=32768, r=8, p=3, single queue in `management/secretFingerprint.ts`) measures ~0.3 s on this machine under load 12, so ~25 derivations are ~8 s. The scrypt count alone does not explain 100-167 s. The `model-preflight` and `final` passes of `prepareRuntimeCaptureProfiles` take different mode/source/templates (the final pass already reuses `previous: prepared.profileProofs`), so they are not provably identical and were not merged. Real cause still unmeasured: needs timing around the capture steps on a saved team.
+- **Codex default model:** the Host's Codex template model was a fixed `gpt-5.5` that a ChatGPT account can refuse; it now comes from the user's own `CODEX_HOME/config.toml` (#1354). That also removed the Codex model check failure that left the Launch dialog on "Needs attention".
+- **Launch dialog flicker:** while another provider's status loads, an already verified provider briefly returns to "Needs attention" (~10 s) and then back to "Ready". The proof is keyed by a draft signature that includes every provider's check list; not changed (safety-critical gate), observed only as a transient.
+- **Parallel agents:** a global `pkill -f legacy-agent-host/dist/cli.js` from one agent kills every other agent's Host. Scope cleanup to the process's own worktree path.
+
+## Create preflight with several OpenCode groups does not fit the 90 s foreground budget (measured)
+
+Setup: Claude lead plus two OpenCode members (openai/gpt-6.2-astra, openai/gpt-5.4-mini), Host default path, dev app, machine load 4-7, after #1356 (capture reuse) and #1357 (readiness gate).
+
+Per `prepareCreateTeamModels` call (timestamps from temporary logs in dist, not committed):
+
+| call | total | prepareProfileTarget (per earlier group) | prepareTeamProbeAdmission | startPrepared | other |
+|---|---|---|---|---|---|
+| start, group 1 (Claude) | 21-26 s | none | 8.6-10.7 s | 2.7-3.1 s | draft capture before the loop |
+| start, group 2 (OpenCode) | 24-28 s | ~2.2 s | 11-14 s | 7.9 s (+2.1 s in prepareContextual) | |
+| read (each poll) | 3.4 s with one group, 7 s with two | ~2 s per group, repeated on every poll | none | none | final captured.assertCurrent ~0.25 s |
+
+The app starts one new group per `prepare` and only after the previous probe finished (createdHostTeam.ts, `advanced` in createTeamCreationMethods.ts), so three groups cost about 3 x (admission + startPrepared) plus the probes plus the poll overhead, and the third group starts after about 95 s.
+
+What it is not: scrypt. After #1356 a whole start performs about 13 derivations (3.3 s total), none of them inside admission or startPrepared.
+
+Where the time goes (CPU profile of the Host main thread during one start, 54 s sampled; about 23 s of it is overhead of the temporary fs/stack counter used to attribute calls, so only the call chain is reliable, not the absolute numbers). Inclusive chain:
+
+`captureCreateTeamDraft.current -> materialCurrent -> PreparedRuntimeRecipeTemplates.assertCurrent/digest -> prepareTeamModelIdentity.current/assertCurrent -> runtimeSourceGrantAuthority.read/assertCurrent -> FileManagementCommandStore.list -> parse` (each `list` re-reads, canonicalizes and zod-validates every command file; `canonicalManagementValue`, `structuredClone` and zod are the self-time leaders after the profiler overhead), plus `captureOpenCodeMcpPolicyPlugin/readCapturedMcpBytes` doing many lstat calls per member inside `captureRuntimeMcp`.
+
+So the dominant cost is `assertCurrent()` of the captured draft being re-run many times per call (about 180 `store.list()` per 2 s while a start runs), each time re-verifying the whole source/recipe/grant chain.
+
+Exact next change (not done, it touches the exactness checks and needs a clean profile first):
+1. Re-profile without the fs wrapper (inspector Profiler via a flag file in cli.js works, see this section) to get honest self times.
+2. Make one `captured.assertCurrent()` pass verify the store once: give `FileManagementCommandStore.list()` a per-pass snapshot keyed by the directory listing plus each file's (dev, ino, size, mtimeMs, ctimeMs) so unchanged files skip read, canonicalize and zod, while any changed or added file still goes through the full parse and fails closed.
+3. In `readInitialRuntimeEditable`-style chains and `prepareProfileTarget` on reads, reuse the target prepared by the same command's `start` for the same (profileId, configRevision) while `assertOriginal` still holds, instead of preparing it again on every poll.
+4. Re-measure the 3-group preflight; target is each start under 10 s.
+
+Side findings: the Host answers `hold` without a UI explanation when the project path is not canonical (/tmp/... vs /private/tmp/...); the dev app picks the next free CDP port when the old instance is still shutting down, so helper scripts must read the actual port.
+
+## Command-store snapshot: what it fixes and what it does not (measured)
+
+`FileManagementCommandStore` now keeps an in-memory snapshot of fully verified receipts (read, digest-checked, zod-parsed). A later `list()`/`read()` still `lstat`s every file and reuses a receipt only while (dev, ino, size, mtimeNs, ctimeNs) are identical, the entry is younger than 3 s, and the file was not modified within 1 s of being verified (racy-file rule). Any write through the store, any error, a different store instance (Host restart, new lease) or an elapsed window falls back to the full read. Microbenchmark, 60 receipts of 20 KB: 10.7 ms per `list()` before, 0.7 ms after.
+
+Live check (Claude lead + two OpenCode members, default Host path, sandboxed XDG_DATA_HOME): the command store holds only 2 receipts in a fresh data dir, so `list()` was already cheap there (about 4% of the time, about 70,000 calls in 100 s costing 3.8 s with the snapshot). The three-group preflight still did not reach Ready: the Claude probe completed in about 40 s, while the first OpenCode probe spent about 74 s between its start and the OpenCode server loading its first config, then its session was created only 10 s before the probe deadline and the probe was cancelled (held). So in a lean store the dominant cost is the Host-side preparation before the OpenCode server is used, not command-file reads. That interval is the next thing to profile (honest inspector profile without an fs counter); the snapshot is independent of it and helps stores with many receipts (many teams or commands).
+
+## Create preflight with three provider groups (measured 2026-12-06, macOS dev app, Host default)
+
+- **Claude + Codex:** Ready about 54 s after the click, team created and Running. This works.
+- **Claude + Codex + OpenCode (`openai/gpt-6.2-astra`):** the Host answers `hold` when it starts the OpenCode
+  group and the app reports "Captured Host creation check unavailable". Claude took ~21 s and Codex ~36 s, so
+  the OpenCode admission, start and probe begin late in the flow.
+- **Cause:** an OpenCode group's proof lives in the readiness epoch that the first start request fixes
+  ("anchored before aggregate preparation, never renewed", `prepared.anchor.expiresAt`). The protocol caps that
+  epoch at 100 s (`remainingMs <= 100000`, about a dozen sites: readiness origin, transfer, roster membership,
+  launch capture). A sequential Claude + Codex + OpenCode flow does not fit it on this machine.
+- **Done in the app layer (PR #1361):** every start request has its own 99 s request budget with a 6 min flow
+  cap, and the generated profile gives all model checks one 120 s window. This removes the shared 90 s clock and
+  the early expiry of the first group's proof, but it cannot extend the OpenCode epoch.
+- **Needs an owner decision on the Host side:** raise the 100 s epoch consistently, or give each provider group
+  its own epoch, or let one start request advance independent groups concurrently (the Host serializes groups on
+  purpose, one group per start request).
+- **Test hazard found while reproducing:** the "Sync model with teammates" toggle in the Create form resets the
+  member providers to the lead's provider when it is switched on again, so a "mixed" team created through the
+  form must be checked for its real member providers before it is used as evidence.
+
+## Tests that fail on a clean macOS checkout (not caused by the preflight work)
+
+`protected-create-team-preparation.test.ts` (3 failures) and `team-create-launch.test.ts` fail on the base commit
+as well, with `Provider management command held` from `runtimeSourceGrantAuthority.metadataCurrent` and a
+derivation count mismatch (6 !== 4). The held path goes through `captureOriginalFingerprintIdentity`, the file
+identity check that relies on Linux-only primitives (see the PR252 notes). Classified as an environment issue on
+macOS; not verified on Linux, so confirm on a Linux CI run.
+
+## Create preflight with a slow provider group: state after the per-group epoch change (D9)
+
+- Merged by this change: one `READINESS_EPOCH_MAX_MS` (240 s) for the Host schemas and the Desktop Create budget; a Claude/Codex/OpenCode V1 group's proof is valid for 180 s (`teamModelProbeMechanism`), the OpenCode V2 allowance stays 90 s.
+- Live evidence (Claude lead + Codex + OpenCode `openai/gpt-6.2-astra`, Sync model with teammates OFF): Claude proof done at +10 s, Codex at +41 s, both with 180 s windows. The OpenCode group is cancelled at exactly 90 s after its own admission (cold `opencode serve`: admission + start + model call does not fit the V2 90 s outer allowance), so the form never reaches Ready on a cold server.
+- Still missing: the same run on a WARM OpenCode server (start the app, let one OpenCode check finish, then Create), a reply from every member, Stop + Relaunch, and Claude + 2 OpenCode models.
+- Next real change if the warm run also fails: the 90 s V2 allowance (`prepareTeamModelIdentity.ts`, guarded by `opencode-v2-model-probe.test.ts` "never increases") or the cold-start cost itself (admission 11-37 s).
+- Run later: `pnpm stage:legacy-host-node`, then `AGENT_TEAMS_ELECTRON_USER_DATA_DIR=<dir> XDG_DATA_HOME=<sandbox with a symlink to auth.json> pnpm dev:mcp --remoteDebuggingPort <port>`; paste the members JSON into Create, switch "Sync model with teammates" OFF, click Create, and read `userData/agent-backend/host/store/management-commands` for provider/phase/expiresAt of each group.
+- Side finding: a Host process (`legacy-agent-host/dist/cli.js`) stayed at ~94% CPU for 20 minutes after the cancelled OpenCode probe, while the renderer was idle (9%); look for a poll/retry loop after a cancelled V2 probe before the next live run.
+
+## Host Create tests that failed before the stage-1 PRs: real causes (H4, Linux)
+
+These are NOT macOS-only. They fail identically on Linux (Node 24.21, Hetzner) at 1438e87f and earlier.
+Earlier note above ("environment issue on macOS") is superseded by this section.
+
+Fixed here (`protected-create-team-preparation` 16/19 to 17/19, `team-create-launch` 12/16 to 15/16):
+
+- Fixture drift. `tests/fixtures/runtime-source-selection.ts` built `RuntimeSourceIndex` with only
+  `captureFingerprintIdentity`. A source published with a KDF header is re-qualified through
+  `captureOriginalFingerprintIdentity` (wired in `createHostProviderManagementComposition`); without it
+  every original read held (`runtimeSourceGrantAuthority.metadataCurrent`, `?? held()`). The fixture now passes
+  `ManagementFingerprintIdentity.captureOriginal`, as `runtime-source-selection.test.ts` and production do.
+- Product defect. A captured recipe reference also carries its `memberId`. `captureRecipeLauncherSourceSelection`
+  and the saved-team draft recipe (`savedTeamModelProbe.ts`) passed it into the strict `{ sourceId, revision }`
+  selection schema: a saved team whose member has a published runtime source failed its model probe with a
+  ZodError (`unrecognized key memberId`). The reference is normalized once (the member is passed separately) and
+  `assertCurrent` compares the normalized form.
+- Test drift. "Create compiles the same mixed-provider form ..." compared two captures with `deepEqual`; each
+  capture carries its own liveness closures (distinct references), so the test now compares the plain values.
+
+Still failing on Linux (not changed, with what is known):
+
+- `protected-create-team-preparation`: "the first Create cutoff survives identical retries ..." asserts 4 derivations
+  and observes 6 (`tests/protected-create-team-preparation.test.ts:435`). Not a held error. Either the expected
+  count predates the Create capture/target changes, or two derivations that should be shared are repeated; decide
+  with the owner of the Create preparation which count is the contract.
+- `protected-create-team-preparation`: "historical source-associated Create exposes only original read and cleanup when
+  material is unavailable" holds in the fixture's second `publish` (`RuntimeSourceIndex.current` to
+  `bindLegacyRuntimeSourceGrant`, `runtimeRecipe.ts`) after `seedLegacy(f, true)`. The legacy grant binding rejects the
+  later publication in this fixture; needs a decision whether a legacy-seeded fixture may publish again.
+- `team-create-launch`: "an interrupted published Create preserves B ..." fails at the last `submit` (test line 797)
+  with `Runtime operation hold` from `assertRosterEditable` / `RuntimeOwner.assertMemberReleased` inside
+  `readCreatedLaunchAdmission`. After a fresh Launch on C has opened the members, a repeated Create `submit` now
+  holds because custody is not released; the test still expects an idempotent `partialCreated: true`. Product intent
+  (idempotent re-submit of a partially created team vs. holding while its members run) must be decided first.

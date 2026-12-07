@@ -85,6 +85,11 @@ async function runRendererBundleGuard() {
   });
 }
 
+async function stageHostResources(target) {
+  const { stageHost } = await import('../legacy-agent-host/stage-host.ts');
+  await stageHost(target);
+}
+
 async function runElectronBuilder(args) {
   if (resolveManagedGitTarget(args, process.platform, process.arch) === 'linux-x64')
     stageLinuxNodeExec();
@@ -99,6 +104,7 @@ export async function main(argv, {
   guard = runRendererBundleGuard,
   packageInvocation = runElectronBuilderInvocation,
   stageGit = stageManagedGit,
+  stageHost = stageHostResources,
 } = {}) {
   const invocations = buildElectronBuilderInvocations(argv, platform, arch);
 
@@ -120,7 +126,10 @@ export async function main(argv, {
 
   for (const invocation of invocations) {
     // Run after the source build, before copying extraResources/signing the app.
-    await stageGit(resolveManagedGitTarget(invocation.args, platform, arch));
+    const target = resolveManagedGitTarget(invocation.args, platform, arch);
+    await stageGit(target);
+    // The pinned Node and the compiled Host the app runs by default; same target key as the Git stage.
+    await stageHost(target);
     await packageInvocation(invocation);
   }
 }

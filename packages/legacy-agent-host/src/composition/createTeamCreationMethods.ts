@@ -12,6 +12,7 @@ import { nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
 import { captureCreateTeamDraftOriginal } from './captureCreateTeamDraft.js';
 import { captureRetainedCreateTeamDraft } from './savedTeamModelProbe.js';
 import type { CapturedCreateTeamDraft } from './captureCreateTeamDraft.js';
+import type { CreateTeamCaptureCache } from './createTeamCaptureCache.js';
 import { createTeamLaunchPreparationInputSchema } from '../team-registry/createLaunchContracts.js';
 import type { CreateTeamLaunchPreparationSnapshot } from '../team-registry/createLaunchContracts.js';
 import type { ProviderModelProbeSnapshot } from '../management/contracts.js';
@@ -177,6 +178,8 @@ export function createTeamRegistryMethods(options: {
 
 interface CreateTeamModelPreparationContext {
   readonly options: ConstructorParameters<typeof CreateTeamLaunchCoordinator>[0];
+  /** Protected draft captures of this Host incarnation, reusable by observational reads only. */
+  readonly captures?: CreateTeamCaptureCache<CapturedCreateTeamDraft>;
   input(raw: unknown): ReturnType<typeof createTeamLaunchPreparationInputSchema.parse>;
   original(
     input: ReturnType<typeof createTeamLaunchPreparationInputSchema.parse>,
@@ -198,7 +201,7 @@ export async function prepareCreateTeamModels(
   action: 'start' | 'read',
   raw: unknown,
   origin?: LocalModelReadinessPreparation,
-  assertSubmissionCurrent: () => void = () => {},
+  submissionCurrent?: () => void,
   followAcknowledgedRead = false
 ): Promise<{
   snapshot: CreateTeamLaunchPreparationSnapshot;
@@ -206,6 +209,11 @@ export async function prepareCreateTeamModels(
   contexts: ReadonlyMap<string, string>;
   assertOriginal(): void;
 }> {
+  const assertSubmissionCurrent = submissionCurrent ?? (() => {});
+  // A preflight START or read (never a submission) may reuse the capture this Host already prepared
+  // for the same preparation: each model group advances through its own START, and every one of
+  // them would otherwise repeat the whole protected capture.
+  const reusablePreflight = submissionCurrent === undefined;
   const admittedAt = Date.now(),
     input = this.input(raw),
     owner = this.options.management.probes;
@@ -288,7 +296,12 @@ export async function prepareCreateTeamModels(
         Date.now() < saved.expiresAt;
     }
   }
-  const draftOriginal = needsProtected
+  const reusedCapture =
+    needsProtected && reusablePreflight
+      ? this.captures?.peek(input.preparationId, input, templates)
+      : undefined;
+  const draftOriginal =
+    needsProtected && !reusedCapture
     ? captureCreateTeamDraftOriginal(
         this.options.profile,
         input,
@@ -317,7 +330,19 @@ export async function prepareCreateTeamModels(
     bindAnchor(originalAnchor?.context ?? anchorContext);
     let captured: CapturedCreationDraft = legacy!;
     let protectedCapture: CapturedCreateTeamDraft | undefined;
-    if (draftOriginal) {
+    if (reusedCapture) {
+      // The capture keeps owning its sources, Header and templates: its own check decides currency.
+      try {
+        assertPreparation();
+        anchorUnchanged();
+        reusedCapture.assertCurrent();
+      } catch (error) {
+        this.captures?.delete(input.preparationId);
+        throw error;
+      }
+      protectedCapture = reusedCapture;
+      captured = protectedCapture;
+    } else if (draftOriginal) {
       assertPreparation();
       if (!this.options.prepareTemplates && this.options.initializeSources)
         await this.options.initializeSources();
@@ -329,6 +354,7 @@ export async function prepareCreateTeamModels(
         this.options.prepareTemplates
       );
       captured = protectedCapture;
+      if (reusablePreflight) this.captures?.put(input.preparationId, input, templates, protectedCapture);
     }
     assertPreparation();
     if (legacy) {

@@ -34,14 +34,11 @@
   --cyber-monterey-after-bg:
     linear-gradient(180deg, rgba(2, 5, 13, 0.92) 0%, rgba(2, 5, 13, 0.62) 15%, rgba(2, 5, 13, 0.08) 44%, rgba(2, 5, 13, 0.68) 100%),
     radial-gradient(circle at 64% 42%, transparent 0 26%, rgba(2, 5, 13, 0.24) 70%, rgba(2, 5, 13, 0.54) 100%);
-  --cyber-monterey-video-opacity: 1;
-  --cyber-monterey-video-filter: blur(0.8px) saturate(1.12) contrast(1.04);
-  --cyber-monterey-video-blend: normal;
-  --cyber-monterey-video-position: 74% 50%;
-  --cyber-monterey-video-scale: 1.16;
-  --cyber-monterey-canvas-opacity: 0.36;
-  --cyber-monterey-canvas-filter: blur(0.5px) saturate(0.92) brightness(0.78) contrast(1.08);
-  --cyber-monterey-canvas-blend: normal;
+  --cyber-monterey-poster-opacity: 1;
+  --cyber-monterey-poster-filter: blur(0.8px) saturate(1.12) contrast(1.04);
+  --cyber-monterey-poster-blend: normal;
+  --cyber-monterey-poster-position: 74% 50%;
+  --cyber-monterey-poster-scale: 1.16;
   --cyber-background-bg:
     radial-gradient(circle at 72% 28%, rgba(0, 234, 255, 0.1), transparent 30%),
     radial-gradient(circle at 88% 62%, rgba(255, 43, 255, 0.1), transparent 32%),
@@ -199,7 +196,7 @@
   display: none;
 }
 
-.cyber-hero__monterey-video {
+.cyber-hero__monterey-poster {
   position: absolute;
   inset: 0;
   z-index: 0;
@@ -208,77 +205,13 @@
   min-width: 100%;
   min-height: 100%;
   overflow: hidden;
-  opacity: var(--cyber-monterey-video-opacity);
-  filter: var(--cyber-monterey-video-filter);
-  mix-blend-mode: var(--cyber-monterey-video-blend);
+  opacity: var(--cyber-monterey-poster-opacity);
+  filter: var(--cyber-monterey-poster-filter);
+  mix-blend-mode: var(--cyber-monterey-poster-blend);
   background:
-    var(--cyber-monterey-video-poster) var(--cyber-monterey-video-position) / cover no-repeat,
+    var(--cyber-monterey-poster-image) var(--cyber-monterey-poster-position) / cover no-repeat,
     var(--cyber-monterey-bg);
-  transform: translate3d(0, calc(var(--hero-scroll) * 0.08px), 0) scale(var(--cyber-monterey-video-scale));
-  will-change: opacity, transform;
-}
-
-.cyber-hero__monterey-video::after {
-  display: none;
-}
-
-.cyber-hero__monterey-video-player {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-width: 100%;
-  min-height: 100%;
-  opacity: 0;
-  background: transparent;
-  object-fit: cover;
-  object-position: var(--cyber-monterey-video-position);
-  --media-object-fit: cover;
-  --media-object-position: var(--cyber-monterey-video-position);
-  transition: opacity 0.45s ease;
-}
-
-.cyber-hero__monterey-video-player::part(video) {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: var(--cyber-monterey-video-position);
-}
-
-.cyber-hero__monterey-video-player--ready {
-  opacity: 1;
-}
-
-.cyber-hero__monterey-canvas {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  filter: var(--cyber-monterey-canvas-filter);
-  mix-blend-mode: var(--cyber-monterey-canvas-blend);
-  transform: scale(1.035);
-  transition: opacity 1.65s cubic-bezier(0.22, 0.72, 0.2, 1);
-}
-
-.cyber-hero__monterey--live .cyber-hero__monterey-canvas {
-  opacity: var(--cyber-monterey-canvas-opacity);
-}
-
-.cyber-hero__monterey a[data-n] {
-  left: 14px !important;
-  right: auto !important;
-  bottom: 12px !important;
-  z-index: 5 !important;
-  padding: 0 !important;
-  color: rgba(244, 247, 255, 0.46) !important;
-  font: 700 10px/1 var(--font-family-mono, monospace) !important;
-  letter-spacing: 0.14em !important;
-  opacity: 0.32 !important;
-  text-shadow: none !important;
+  transform: scale(var(--cyber-monterey-poster-scale));
 }
 
 .cyber-hero__background {
@@ -1251,7 +1184,6 @@
 .cyber-agent--sending .cyber-agent__card,
 .cyber-agent--receiving .cyber-agent__card {
   border-color: var(--agent-accent);
-  animation: cyberPanelPulse 1.3s ease-in-out infinite;
 }
 
 .cyber-message {
@@ -1803,20 +1735,6 @@
   }
 }
 
-@keyframes cyberPanelPulse {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.06) inset,
-      0 0 20px var(--agent-accent-soft);
-  }
-  50% {
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.1) inset,
-      0 0 36px var(--agent-accent-soft);
-  }
-}
-
 @keyframes cyberActionButtonShine {
   0%,
   54% {
@@ -2040,10 +1958,6 @@
 
   .cyber-hero__monterey {
     opacity: 0.58;
-  }
-
-  .cyber-hero__monterey-canvas {
-    display: none;
   }
 
   .cyber-hero__container {

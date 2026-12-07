@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 
+import { PURPOSE_PROBE_MAX_MS } from '../../management/readinessEpoch.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -57,7 +58,7 @@ export class OpenCodeCoordinationEndpoint {
 
   async start(deadline: number, signal: AbortSignal, isCurrent: () => boolean): Promise<void> {
     if (this.started || this.sealed || !Number.isSafeInteger(deadline) ||
-        deadline <= Date.now() || deadline - Date.now() > 90000) return unavailable();
+        deadline <= Date.now() || deadline - Date.now() > PURPOSE_PROBE_MAX_MS) return unavailable();
     this.started = true; this.deadline = deadline; this.current = isCurrent; this.signal = signal;
     this.check();
     signal.addEventListener('abort', () => this.seal(), { once: true });

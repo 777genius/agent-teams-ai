@@ -12,13 +12,14 @@ import {
   resolveRuntimeProviderOnboardingPlan,
   RUNTIME_PROVIDER_ONBOARDING_PLANS,
 } from '../../core/domain';
-import { canConnectCompletedProvider } from './runtimeProviderConnectionUi';
 import {
   createRuntimeProviderOnboardingProgressRepository,
   type RuntimeProviderOnboardingProgressRepository,
 } from '../adapters/runtimeProviderOnboardingProgressRepository';
 
+import { canConnectCompletedProvider } from './runtimeProviderConnectionUi';
 import {
+  createOnboardingStepRecorder,
   DEFAULT_WIZARD_PLAN_IDS,
   findDirectoryEntry,
   getAutomaticModelProbeLimit,
@@ -28,12 +29,11 @@ import {
   getSupportedWizardPlanIds,
   getSupportedWizardProgress,
   isCopilotExplicitModelUnsupported,
-  toggleSupportedWizardPlan,
   openOnboardingCredentialPage,
-  createOnboardingStepRecorder,
-  type UseRuntimeProviderOnboardingOptions,
-  type RuntimeProviderOnboardingState,
   type RuntimeProviderOnboardingActions,
+  type RuntimeProviderOnboardingState,
+  toggleSupportedWizardPlan,
+  type UseRuntimeProviderOnboardingOptions,
 } from './runtimeProviderOnboardingInternals';
 import { useRuntimeProviderManagement } from './useRuntimeProviderManagement';
 
@@ -43,11 +43,12 @@ import type {
   RuntimeProviderOnboardingProgress,
   RuntimeProviderOnboardingStage,
 } from '../../core/domain';
+
 export type {
-  RuntimeProviderOnboardingMode,
-  RuntimeProviderOnboardingState,
   RuntimeProviderOnboardingActions,
+  RuntimeProviderOnboardingMode,
   RuntimeProviderOnboardingPlanStatus,
+  RuntimeProviderOnboardingState,
 } from './runtimeProviderOnboardingInternals';
 
 export function useRuntimeProviderOnboarding({

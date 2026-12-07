@@ -252,6 +252,14 @@ export function createCapturedRuntimeProviderStatusClient(
           );
           if (!current()) throw new Error('Native status context changed');
           const catalog = projectCapturedCodexCatalog(value, false);
+          // The same captured read answers who is signed in. That settles authentication, but it never
+          // grants launch: teamLaunch stays false and execution is proven by the Host's own model check.
+          const authMethod: 'chatgpt' | 'api_key' | null =
+            value.account?.type === 'chatgpt'
+              ? 'chatgpt'
+              : value.account?.type === 'apiKey'
+                ? 'api_key'
+                : null;
           return {
             ...createDefaultProviderStatus('codex'),
             canLoginFromUi: true,
@@ -267,9 +275,10 @@ export function createCapturedRuntimeProviderStatusClient(
             },
             runtimeCapabilities: { modelCatalog: { dynamic: true, source: 'app-server' } },
             supported: true,
-            authenticated: false,
-            statusCheckOutcome: 'model_only',
-            verificationState: 'unknown',
+            authenticated: authMethod !== null,
+            authMethod,
+            statusCheckOutcome: authMethod === null ? 'model_only' : 'authoritative',
+            verificationState: authMethod === null ? 'unknown' : 'verified',
             modelCatalogRefreshState: 'ready',
             models: catalog.models.map((model) => model.id),
             modelCatalog: catalog,

@@ -120,4 +120,4 @@ La sección de procesos en vivo muestra las URL y los procesos en ejecución cua
 
 ## Comunicación entre equipos
 
-Los agentes pueden enviar mensajes a otros equipos cuando los equipos están vinculados. Usa esto para traspasos, bibliotecas compartidas o comprobaciones de estado entre escuadrones.
+Los agentes se dirigen a un equipo por su nombre, como `orders-api`. Los mensajes dirigidos al equipo llegan a su líder. Un equipo con historiales separados por proyecto necesita una copia preparada en el proyecto del remitente. Abre el equipo receptor en ese proyecto y completa su primer lanzamiento correctamente antes de enviar mensajes. En la aplicación también puedes elegir a un miembro concreto como destinatario. Las relaciones entre equipos forman un mapa visual de la organización.

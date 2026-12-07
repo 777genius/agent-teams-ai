@@ -3741,7 +3741,9 @@ describe('LaunchTeamDialog', () => {
     });
     expect(onLaunch).not.toHaveBeenCalled();
     await act(async () => vi.runOnlyPendingTimersAsync());
-    expect(launchButton?.disabled).toBe(true);
+    // The button stays clickable while checks run (a click queues the launch for this draft); the safety
+    // property is that nothing launched on the expired authority.
+    expect(onLaunch).not.toHaveBeenCalled();
     expect(launchHost.textContent).not.toContain('All selected providers are ready.');
     expect(launchHost.textContent).toContain('Runtime environment is not available');
     expect(launchHost.textContent).toContain('verified model catalog is unavailable or stale');
@@ -3789,7 +3791,8 @@ describe('LaunchTeamDialog', () => {
     });
     expect(onCreate).not.toHaveBeenCalled();
     await act(async () => vi.runOnlyPendingTimersAsync());
-    expect(createButton?.disabled).toBe(true);
+    // Still clickable (queued submit); nothing was created on the expired authority.
+    expect(onCreate).not.toHaveBeenCalled();
     expect(createButton?.getAttribute('aria-describedby')).toBe(
       'create-team-launch-authority-blocker'
     );
@@ -3825,6 +3828,7 @@ describe('LaunchTeamDialog', () => {
       ],
     } as any;
 
+    const codexMismatchOnCreate = vi.fn(async () => {});
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
@@ -3838,7 +3842,7 @@ describe('LaunchTeamDialog', () => {
           activeTeams: [],
           defaultProjectPath: '/tmp/project',
           onClose: vi.fn(),
-          onCreate: vi.fn(async () => {}),
+          onCreate: codexMismatchOnCreate,
           onOpenTeam: vi.fn(),
         })
       );
@@ -3858,7 +3862,13 @@ describe('LaunchTeamDialog', () => {
     const createButton = host.querySelector<HTMLButtonElement>(
       'button[aria-describedby="create-team-launch-authority-blocker"]'
     );
-    expect(createButton?.disabled).toBe(true);
+    // Clickable while checks run: a click queues the create, it never creates on the unconfirmed runtime.
+    expect(createButton).not.toBeNull();
+    await act(async () => {
+      createButton?.click();
+      await flush();
+    });
+    expect(codexMismatchOnCreate).not.toHaveBeenCalled();
     expect(host.textContent).toContain('Runtime environment is not available - launch is blocked');
     expect(host.textContent).toContain(
       'ChatGPT account is connected, but the Codex runtime has not confirmed launch readiness'
@@ -4122,12 +4132,15 @@ describe('LaunchTeamDialog', () => {
       projectPathSelectorMock.onSelect('/tmp/unresolved-project');
       await flush();
     });
-    expect(submit().disabled).toBe(true);
+    // Only checks are pending, so the button stays clickable: a click queues the launch for this draft
+    // and nothing is launched or saved until the selection resolves.
+    expect(submit().disabled).toBe(false);
     expect(host.textContent).not.toContain('All selected providers are ready.');
     await act(async () => {
       submit().click();
       await flush();
     });
+    expect(host.textContent).toContain('Launching when checks pass...');
     expect(onLaunch).not.toHaveBeenCalled();
     expect(api.teams.replaceMembers).not.toHaveBeenCalled();
     await act(async () => {
@@ -7759,7 +7772,8 @@ describe('LaunchTeamDialog', () => {
     });
 
     expect(vi.mocked(runProviderPrepareDiagnostics)).toHaveBeenCalledTimes(1);
-    expect(initialLaunchButton?.hasAttribute('disabled')).toBe(true);
+    // Pending checks no longer disable the button (a click queues the launch).
+    expect(initialLaunchButton?.hasAttribute('disabled')).toBe(false);
 
     storeState.cliStatus = {
       flavor: 'agent_teams_orchestrator',
@@ -8694,7 +8708,11 @@ describe('LaunchTeamDialog', () => {
           }
           await flush();
         });
-        expect(submit().disabled).toBe(true);
+        // The button stays clickable (queued submit); a click on the invalidated proof must not create.
+        await act(async () => {
+          submit().click();
+          await flush();
+        });
         expect(onCreate).not.toHaveBeenCalled();
         expect(api.teams.prepareProvisioning).toHaveBeenCalledTimes(observations);
       } finally {
@@ -8742,7 +8760,9 @@ describe('LaunchTeamDialog', () => {
     });
     expect(runProviderPrepareDiagnostics).toHaveBeenCalled();
     const submit = () => host.querySelector<HTMLButtonElement>('button.min-w-32')!;
-    expect(submit().disabled).toBe(true);
+    // The pending preflight keeps the button clickable (a click queues the create, nothing is created yet).
+    expect(submit().disabled).toBe(false);
+    expect(onCreate).not.toHaveBeenCalled();
     createTeamDraftMock.state.launchTeam = false;
     await act(async () => {
       render();
@@ -8933,7 +8953,8 @@ describe('LaunchTeamDialog', () => {
       render();
       await flush();
     });
-    expect(submit().disabled).toBe(true);
+    // An unresolved selection is a pending state: the button stays clickable and a click only queues.
+    expect(submit().disabled).toBe(false);
     expect(host.textContent).not.toContain('All selected providers are ready.');
     await act(async () => {
       submit().click();

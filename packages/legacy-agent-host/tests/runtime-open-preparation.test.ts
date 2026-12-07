@@ -301,6 +301,70 @@ test(
   }
 );
 
+for (const withEvents of [false, true]) {
+  for (const restoring of [false, true])
+    test(
+      `provider rechecks the original Runtime preclaim inside its commit fence (events=${withEvents}, restore=${restoring})`,
+      { timeout: 10000 },
+      async (t) => {
+        const f = fixture(t, withEvents);
+        const request = restoring ? await retained(f) : undefined;
+        if (!restoring) f.arm();
+        const target = request?.binding ?? binding();
+        const opening = f.track(
+          request
+            ? f.owner.restoreSession(request)
+            : f.owner.openSession({ binding: target, config: config() })
+        );
+        const context = await f.entered();
+        let checks = 0;
+        f.providerCheck(() => {
+          context.assertCurrent();
+          context.assertCurrent();
+          checks++;
+        });
+        f.release();
+        const record = await opening;
+        assert.equal(record.phase, 'allocated');
+        assert.equal(record.nativeReady, true);
+        assert.ok(checks > 0);
+        assert.equal(f.count().opens, restoring ? 2 : 1);
+        assert.equal(
+          f.targetWrites(restoring ? 2 : 1).filter((row) => row.phase === 'opening').length,
+          1
+        );
+        assert.throws(() => context.assertCurrent(), held);
+        await f.owner.stopSession(target);
+      }
+    );
+
+  test(
+    `nested provider preclaim recheck retains sticky authority loss (events=${withEvents})`,
+    { timeout: 10000 },
+    async (t) => {
+      const f = fixture(t, withEvents);
+      f.arm();
+      const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+      const context = await f.entered();
+      f.providerCheck(() => {
+        context.assertCurrent();
+        f.admit(false);
+        try {
+          assert.throws(() => context.assertCurrent(), { code: 'forbidden' });
+        } finally {
+          f.admit(true);
+        }
+        context.assertCurrent();
+      });
+      f.release();
+      await assert.rejects(opening, held);
+      assert.deepEqual(f.targetWrites(), []);
+      assert.deepEqual(f.count(), { prepares: 1, opens: 0 });
+      assert.throws(() => context.assertCurrent(), held);
+    }
+  );
+}
+
 for (const withEvents of [false, true])
   for (const withPrior of [false, true])
     test(

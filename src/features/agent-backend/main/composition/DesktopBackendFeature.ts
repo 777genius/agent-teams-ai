@@ -18,18 +18,18 @@ import { refreshCapturedRuntimeConfiguration } from '../application/refreshCaptu
 import { CapturedHostClient } from '../infrastructure/CapturedHostClient';
 import { captureCreatedTeamConversation } from '../infrastructure/CapturedLocalModelReadiness';
 import {
-  capturedRuntimeSourceGrant,
   capturedLegacyRuntimeSourceGrant,
+  capturedRuntimeSourceGrant,
 } from '../infrastructure/capturedRuntimeSourceGrant';
 import { CapturedScheduledRuns } from '../infrastructure/CapturedScheduledRuns';
 import { CapturedTeamRegistry } from '../infrastructure/CapturedTeamRegistry';
 import { captureMainWindowsCustody } from '../infrastructure/CapturedWindowsCustody';
 import { FileHandleBindingStore } from '../infrastructure/FileHandleBindingStore';
 import {
+  assertRetainedDesktopBackendDescriptor,
   captureDesktopHostSourceInstallation,
   loadRetainedDesktopBackendDescriptor,
   readRetainedDesktopOwnerOriginal,
-  assertRetainedDesktopBackendDescriptor,
 } from '../infrastructure/loadDesktopBackendDescriptor';
 import {
   type CapturedConnectionUnavailable,

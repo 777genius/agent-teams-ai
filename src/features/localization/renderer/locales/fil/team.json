@@ -123,7 +123,8 @@
       "create": "Lumikha",
       "creating": "Lumilikha...",
       "openExisting": "Buksan ang Umiiral na Team",
-      "skipPreflightAndCreate": "Laktawan ang preflight at lumikha"
+      "skipPreflightAndCreate": "Laktawan ang preflight at lumikha",
+      "queued": "Gagawin pagkatapos pumasa ang mga pagsusuri..."
     },
     "conflict": {
       "description": "Mapanganib ang pagpapatakbo ng dalawang team sa parehong directory - maaaring magkasalungat sila sa pag-edit ng parehong mga file. Isaalang-alang ang paggamit ng ibang directory o git worktree para sa isolation.",
@@ -1454,7 +1455,9 @@
       "relaunching": "Inilulunsad muli...",
       "saveChanges": "I-save ang mga Pagbabago",
       "saving": "Sine-save...",
-      "skipPreflightAndLaunch": "Laktawan ang paunang pagsusuri at ilunsad"
+      "skipPreflightAndLaunch": "Laktawan ang paunang pagsusuri at ilunsad",
+      "queuedLaunch": "Ilulunsad pagkatapos pumasa ang mga pagsusuri...",
+      "queuedRelaunch": "Ilulunsad muli pagkatapos pumasa ang mga pagsusuri..."
     },
     "workspaceTrust": {
       "description": "Maaaring tumakbo ang mga command ng proyekto at MCP server kapag nagsimula ang team."
@@ -3322,5 +3325,9 @@
     "retryLaunch": "Subukang ilunsad muli",
     "recoveryProject": "Suriin ang hindi natapos na paglulunsad sa project na “{{project}}” bago i-edit ang team.",
     "openProject": "Buksan ang project"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Nagbago ang form, kaya kinansela ang naghihintay na aksyon. I-click muli para magpatuloy.",
+    "timeout": "Masyadong natagalan ang mga pagsusuri, kaya kinansela ang naghihintay na aksyon. I-click muli para subukan ulit."
   }
 }

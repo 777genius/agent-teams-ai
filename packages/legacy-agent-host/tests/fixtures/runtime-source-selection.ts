@@ -4,6 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FileRuntimeSourceIndex } from '../../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../../dist/adapters/providers/FileManagementCommandStore.js';
+import { ManagementFingerprintIdentity } from '../../dist/composition/ManagementFingerprintIdentity.js';
 import { RuntimeSourceIndex } from '../../dist/composition/RuntimeSourceIndex.js';
 import { teamModelProbeProfile } from '../../dist/composition/teamLaunchModelProbe.js';
 import { runtimeSourceProcessContextSchema } from '../../dist/owned-process/runtimeSourceSelections.js';
@@ -53,11 +54,18 @@ export async function runtimeSourceSelectionFixture(
       workspaceId: scope.workspaceId,
     })),
   };
+  // Sources published with a KDF header are re-read through the original-receipt port, exactly as the
+  // production composition wires it (createHostProviderManagementComposition); without it the selected
+  // source cannot be re-qualified and every original read holds.
+  const originals = new ManagementFingerprintIdentity(
+    profile.owner.storageRoot,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId },
+    assertWriter,
+    new FileManagementCommandStore(profile.owner.storageRoot)
+  );
   const index = new RuntimeSourceIndex(profile, assertWriter, {
     captureFingerprintIdentity,
-    // The fixture has one exact Host owner; replayed published receipts must
-    // re-read that same Header rather than failing due to a missing test port.
-    captureOriginalFingerprintIdentity: () => captureFingerprintIdentity(),
+    captureOriginalFingerprintIdentity: (saved) => originals.captureOriginal(saved),
   });
   await index.initialize();
   return {

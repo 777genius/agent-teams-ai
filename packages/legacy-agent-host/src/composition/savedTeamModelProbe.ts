@@ -401,7 +401,11 @@ export function captureTeamModelProbeSelection(options: {
     input,
     sameProvider
       ? originalReference
-        ? { kind: 'reference', reference: originalReference }
+        ? // The captured reference also carries its member; the selection schema is strict.
+          {
+            kind: 'reference',
+            reference: { sourceId: originalReference.sourceId, revision: originalReference.revision },
+          }
         : { kind: 'absent' }
       : { kind: 'current' },
     sameProvider ? sourceProjectPath : undefined

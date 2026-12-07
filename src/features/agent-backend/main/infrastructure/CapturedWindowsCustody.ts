@@ -5,8 +5,8 @@ import { basename, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
-  captureWindowsLauncher,
   captureExistingHostFingerprintIdentityReader,
+  captureWindowsLauncher,
   matchesCapturedWindowsLauncher,
   nativeProcessProfileSchema,
   readCapturedMcpBytes,
@@ -15,8 +15,8 @@ import {
   windowsBrokerReference,
 } from '@agent-teams/legacy-agent-host/owned-process';
 import {
-  captureProfileOriginal,
   CapturedProfileOriginal,
+  captureProfileOriginal,
   decodeDesktopBackendDescriptor,
   hostOwnerSchema,
 } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
@@ -36,9 +36,9 @@ import type {
   SelectedWindowsProcessProfile,
   WindowsSourceLaunchSelection,
 } from './CapturedWindowsRuntimeSources';
+import type { CapturedDesktopOwnerOriginal } from './loadDesktopBackendDescriptor';
 import type { WindowsPolicyPlugin } from './matchesWindowsLaunchEnvironment';
 import type { SelectedHostProfile } from './selectedHostProfile';
-import type { CapturedDesktopOwnerOriginal } from './loadDesktopBackendDescriptor';
 import type { RuntimeSourceGrant } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 function unavailable(): never {

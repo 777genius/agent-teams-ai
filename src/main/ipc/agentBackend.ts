@@ -79,6 +79,11 @@ interface BackendShellOptions {
   userDataPath: string;
   /** Captured main-process environment, never renderer arguments. */
   env: Readonly<Record<string, string | undefined>>;
+  /**
+   * Descriptor Main generated from the app's own resolved runtimes. Null keeps the legacy path for the
+   * whole session. An explicit descriptor in `env` still wins, so test launches stay in control.
+   */
+  hostSelection?: { path: string; sha256: string } | null;
   publishHttpNativePromptSuggestion?: (candidate: NativeNextPromptCandidate) => void;
   /** Per-provider opt-ins captured from trusted Main config before first Host spawn. */
   nativeNextPromptProviders?: readonly NativeNextPromptProvider[];
@@ -574,8 +579,8 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
     env.NODE_ENV === 'development'
       ? getDevRendererLocation(env).url
       : pathToFileURL(options.rendererIndexPath).href;
-  const path = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH;
-  const sha256 = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256;
+  const path = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH ?? options.hostSelection?.path;
+  const sha256 = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 ?? options.hostSelection?.sha256;
   initializeLinuxChildLaunch(env);
   const feature = new DesktopBackendFeature({
     // Partial/invalid configuration must fail closed, not select another backend.

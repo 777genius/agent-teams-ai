@@ -8,13 +8,13 @@ import {
 
 import { BackendRoutingError, ownerKey } from '../application/backendBinding';
 
+import type { CapturedHostClientOptions } from './CapturedHostClientState';
 import type {
   CapturedHostOwner,
   CapturedProfileOriginal,
   DesktopBackendDescriptor,
   DesktopBackendDescriptorSelection,
 } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
-import type { CapturedHostClientOptions } from './CapturedHostClientState';
 
 export type {
   DesktopBackendDescriptor,

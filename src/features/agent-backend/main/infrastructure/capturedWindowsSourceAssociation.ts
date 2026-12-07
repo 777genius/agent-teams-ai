@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+
 import {
   assertRuntimeSourceScopeAvailable,
   providerManagementProfileSchema,
@@ -6,6 +7,7 @@ import {
   runtimeRecipeRawSelection,
   runtimeSourceRecipeIdentity,
 } from '@agent-teams/legacy-agent-host/owned-process';
+
 import type {
   CapturedHostFingerprintIdentity,
   HostLauncherSourceSelection,

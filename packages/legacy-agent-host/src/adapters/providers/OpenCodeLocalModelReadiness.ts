@@ -1,3 +1,4 @@
+import { PURPOSE_PROBE_MAX_MS } from '../../management/readinessEpoch.js';
 import { captureOpenCodeReadinessOrigin } from './OpenCodeReadinessOrigin.js';
 import { captureOpenCodeConfigurationSource } from './OpenCodeConfigurationSource.js';
 import { OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
@@ -222,7 +223,7 @@ export function createOpenCodeLocalModelReadiness(
     return applicable;
   };
   const ordinary = adapters.ordinary(observeProvider, current); // Construction is effect-free.
-  const timeoutMs = Math.min(profile.modelProbeTimeoutMs ?? 90000, ordinary.timeoutMs, 90000);
+  const timeoutMs = Math.min(profile.modelProbeTimeoutMs ?? 90000, ordinary.timeoutMs, PURPOSE_PROBE_MAX_MS);
   const abort = new AbortController();
   let deadline = 0, running: Promise<boolean> | undefined, closing: Promise<boolean> | undefined;
   let ordinaryStarted = false, ordinaryClean = false, evidenceFinalizing = false;

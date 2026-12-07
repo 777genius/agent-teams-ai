@@ -89,19 +89,20 @@ import { resolveUiOwnedProviderBackendId } from '@renderer/utils/providerBackend
 import { getAvailableTeamEffortValue } from '@renderer/utils/teamEffortOptions';
 import { normalizeExplicitTeamModelForUi } from '@renderer/utils/teamModelAvailability';
 import { isTeamProviderRuntimeStatusLoading } from '@renderer/utils/teamProviderRuntimeStatusLoading';
+import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
 import { isEphemeralProjectPath } from '@shared/utils/ephemeralProjectPath';
 import { getAnthropicRuntimeDefaultLaunchModel } from '@shared/utils/providerDefaultModel';
 import { resolveTeamLeadColorName } from '@shared/utils/teamMemberColors';
 import { isTeamProviderId } from '@shared/utils/teamProvider';
 import { bindTeamProvisioningContext } from '@shared/utils/teamProvisioningContext';
-import { AlertTriangle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
+import { AlertTriangle, Info, Loader2, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { AdvancedCliSection } from './AdvancedCliSection';
 import { AnthropicFastModeSelector } from './AnthropicFastModeSelector';
 import { assignCreatedTeamToOrganization } from './assignCreatedTeamToOrganization';
 import { CodexFastModeSelector } from './CodexFastModeSelector';
-import { CodexReconnectPrompt, shouldShowCodexReconnectPrompt } from './CodexReconnectPrompt';
+import { shouldShowCodexReconnectPrompt } from './CodexReconnectPrompt';
 import { captureCreatedTeamHandoff } from './createdTeamHandoff';
 import { consumeTeamCopySeedOnce } from './createTeamCopySeed';
 import { CreateTeamHeaderActions } from './CreateTeamHeaderActions';
@@ -113,6 +114,10 @@ import {
   getOrganizationUnitLabel,
 } from './createTeamOrganizationPlacement';
 import { CreateTeamPageActivityContext } from './createTeamPageActivityContext';
+import {
+  CREATE_LAUNCH_AUTHORITY_BLOCKER_ID,
+  CreateTeamPreparationStatus,
+} from './CreateTeamPreparationStatus';
 import { CreateTeamPromptField } from './CreateTeamPromptField';
 import {
   sanitizeTeamName,
@@ -130,7 +135,6 @@ import {
   type ScheduledIdleHandle,
   scheduleIdle,
 } from './dialogIdleScheduling';
-import { ExperimentalLocalModelOverrideCheckbox } from './ExperimentalLocalModelOverride';
 import { resolveExperimentalLocalModelOverride } from './experimentalLocalModelOverrideState';
 import { LaunchAfterCreateControl } from './LaunchAfterCreateControl';
 import { getProviderLabel } from './launchTeamDialogHelpers';
@@ -157,7 +161,6 @@ import {
   createLaunchGuard,
   useAuthorityGatedCliStatus,
 } from './providerLaunchAuthority';
-import { ProviderLaunchAuthorityNotice } from './ProviderLaunchAuthorityNotice';
 import { isSameProviderPrepareAttempt } from './providerPrepareAttemptIdentity';
 import {
   mergeReusableProviderPrepareModelResults,
@@ -175,13 +178,10 @@ import { ProvisioningProviderRuntimeSettingsDialog } from './ProvisioningProvide
 import {
   deriveEffectiveProvisioningPrepareState,
   getPrimaryProvisioningFailureDetail,
-  getProvisioningFailureHint,
   getProvisioningProviderBackendSummary,
   getProvisioningProviderProgressMessage,
   getProvisioningProviderReadyById,
   type ProvisioningProviderCheck,
-  ProvisioningProviderStatusList,
-  shouldHideProvisioningProviderStatusList,
   updateProviderCheck,
 } from './ProvisioningProviderStatusList';
 import { readLaunchPrepareModelIssues } from './readLaunchPrepareModelIssues';
@@ -202,10 +202,12 @@ import { useCreateTeamSubmission } from './useCreateTeamSubmission';
 import { useCreateTeamTemplateSelection } from './useCreateTeamTemplateSelection';
 import { useCustomProjectFolder } from './useCustomProjectFolder';
 import { useDialogMemberModelScope } from './useDialogMemberModelScope';
+import { useHostBackendSelected } from './useHostBackendSelected';
 import { useMemberWorkspaceInfo } from './useMemberWorkspaceInfo';
 import { useOpenCodeProviderScopedDialogModelState } from './useOpenCodeProviderScopedModelAuthority';
 import { useProjectScopedRuntimeProviderStatuses } from './useProjectScopedRuntimeProviderStatuses';
 import { useProvisioningPreparePresentationState } from './useProvisioningPreparePresentationState';
+import { useQueuedSubmit } from './useQueuedSubmit';
 import {
   getWorktreeGitBlockingMessage,
   getWorktreeGitControlDisabledReason,
@@ -214,6 +216,7 @@ import {
 } from './WorktreeGitReadinessBanner';
 
 import type { CreateTeamDialogProps } from './CreateTeamDialog.types';
+import type { QueuedSubmitState } from './useQueuedSubmit';
 import type {
   OrganizationPlacementSelection,
   OrganizationStructurePayload,
@@ -238,7 +241,6 @@ const TEAM_COLOR_NAMES = [
   'pink',
 ] as const;
 const APP_TEAM_RUNTIME_DISALLOWED_TOOLS = 'TeamDelete,TodoWrite,TaskCreate,TaskUpdate';
-const CREATE_LAUNCH_AUTHORITY_BLOCKER_ID = 'create-team-launch-authority-blocker';
 export const CreateTeamDialog = ({
   open,
   presentation = 'dialog',
@@ -1900,6 +1902,11 @@ export const CreateTeamDialog = ({
       Date.now(),
       loadingCliStatus?.providers
     );
+  // On the Host path the captured Host checks every selected model itself (pending or proven), and the
+  // launch guard stays blocked until that proof exists. The status-based availability check cannot know
+  // model availability there, so it must not be shown or enforced.
+  const hostBackendSelected = useHostBackendSelected(open);
+  const hostVerifiedSelection = launchTeam && hostBackendSelected;
   const hasCreateFormErrors =
     (launchTeam && createdReadiness.blocksSubmission) ||
     gatewayBindings.pending ||
@@ -1907,7 +1914,7 @@ export const CreateTeamDialog = ({
     isNameTakenByExistingTeam ||
     isNameProvisioning ||
     !requestValidation.valid ||
-    (!runtimeSelectionUnresolved && !!modelValidationError) ||
+    (!runtimeSelectionUnresolved && !!modelValidationError && !hostVerifiedSelection) ||
     (launchTeam && runtimeSelectionUnresolved) ||
     (launchAuthorityBlocked && !launchPreflightCanResolveBlockers && !canSkipPreflight()) ||
     teammateRuntimeCompatibility.blocksSubmission ||
@@ -2009,7 +2016,10 @@ export const CreateTeamDialog = ({
     [members, persistCurrentMemberRuntimePreferences, setMembers, setSyncModelsWithLead]
   );
   const activeError =
-    localError ?? modelValidationError ?? provisioningErrorsByTeam[request.teamName] ?? null;
+    localError ??
+    (hostVerifiedSelection ? null : modelValidationError) ??
+    provisioningErrorsByTeam[request.teamName] ??
+    null;
   const effectivePrepare = useMemo(
     () =>
       deriveEffectiveProvisioningPrepareState({
@@ -2105,7 +2115,7 @@ export const CreateTeamDialog = ({
       setLocalError(messages.join(' · ') || t('create.validation.checkFormFields'));
       return;
     }
-    if (modelValidationError && !runtimeSelectionUnresolved) {
+    if (modelValidationError && !runtimeSelectionUnresolved && !hostVerifiedSelection) {
       setLocalError(modelValidationError);
       return;
     }
@@ -2340,13 +2350,77 @@ export const CreateTeamDialog = ({
       worktreeGitReadiness,
     ]
   );
+  // The button is the same disabled condition as before, split into "still waiting for checks" (a click
+  // queues the submit for this exact draft) and a definitive block (a click is not possible).
+  const createSubmitDisabled =
+    !canCreate ||
+    !draftLoaded ||
+    gatewayBindings.pending ||
+    isSubmitting ||
+    (launchTeam && !launchPreflightSelectionReady) ||
+    (launchTeam && prepareState === 'loading' && !canSkipPreflight()) ||
+    hasCreateFormErrors ||
+    prepareBlocksCreate;
+  const createSubmitDefinitelyBlocked =
+    !canCreate ||
+    !draftLoaded ||
+    isSubmitting ||
+    !!teamNameInlineError ||
+    isNameTakenByExistingTeam ||
+    isNameProvisioning ||
+    !requestValidation.valid ||
+    (!runtimeSelectionUnresolved && !!modelValidationError && !hostVerifiedSelection) ||
+    teammateRuntimeCompatibility.blocksSubmission ||
+    worktreeGitBlocksSubmission ||
+    (launchTeam && customProjectFolder.blocksSubmit) ||
+    prepareBlocksCreate;
+  const createSubmitState: QueuedSubmitState =
+    launchTeam && !createSubmitDisabled && prepareState !== 'idle'
+      ? 'ready'
+      : !launchTeam
+        ? createSubmitDisabled
+          ? 'blocked'
+          : 'ready'
+        : createSubmitDefinitelyBlocked
+          ? 'blocked'
+          : 'pending';
+  const queuedCreate = useQueuedSubmit({
+    enabled: open && launchTeam,
+    draftKey: createdTeamSelectionSignature(request),
+    state: createSubmitState,
+    submit: handleSubmit,
+    onCancel: (reason) =>
+      setLocalError(
+        reason === 'blocked'
+          ? (effectivePrepare.message ?? t('launch.prepare.failed'))
+          : reason === 'timeout'
+            ? t('queuedSubmit.timeout')
+            : t('queuedSubmit.draftChanged')
+      ),
+  });
+  const handleSubmitClick = (): void => {
+    if (queuedCreate.queued) {
+      queuedCreate.cancel();
+      return;
+    }
+    if (createSubmitState !== 'pending') {
+      handleSubmit();
+      return;
+    }
+    if (prepareState === 'idle' && launchPreflightSelectionReady) {
+      setPrepareState('loading');
+      setPrepareMessage(t('create.prepare.checkingProviders'));
+    }
+    setLocalError(null);
+    queuedCreate.request();
+  };
   const createActionLabel = isSubmitting
     ? t('create.actions.creating')
-    : launchTeam && (presentedPrepareState === 'loading' || canSkipPreflight())
-      ? canSkipPreflight()
+    : queuedCreate.queued
+      ? t('create.actions.queued')
+      : launchTeam && canSkipPreflight()
         ? t('create.actions.skipPreflightAndCreate')
-        : t('create.prepare.checkingProviders')
-      : t('create.actions.create');
+        : t('create.actions.create');
   const providerSettingsOverlay = (
     <ProvisioningProviderRuntimeSettingsDialog
       openProviderId={active ? providerSettingsProviderId : null}
@@ -2387,6 +2461,7 @@ export const CreateTeamDialog = ({
                     cliProviderStatusLoading={cliProviderStatusLoading}
                     multimodelEnabled={multimodelEnabled}
                     codexSnapshotPending={codexSnapshotPending}
+                    hasCapturedTeamReadiness={createdReadiness.permits}
                     openCodePreparationEvidence={openCodePreparationEvidence}
                     providerIds={selectedMemberProviders}
                     className="mb-2"
@@ -2401,157 +2476,26 @@ export const CreateTeamDialog = ({
                     showReadyProviders
                   />
                 ) : null}
-                {canCreate && launchTeam && presentedPrepareState === 'loading' ? (
-                  <>
-                    <div className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
-                      <span className="inline-block size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                      <div>
-                        <span>
-                          {effectivePrepare.message ?? t('create.prepare.preparingEnvironment')}
-                        </span>
-                        <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)] opacity-70">
-                          {t('launch.prepare.preflight', {
-                            action: t('launch.prepare.action.launch'),
-                          })}
-                        </p>
-                      </div>
-                    </div>
-                    <ProvisioningProviderStatusList
-                      checks={prepareChecks}
-                      className="mt-2"
-                      onOpenProviderSettings={(providerId) =>
-                        setProviderSettingsProviderId(providerId)
-                      }
-                    />
-                  </>
-                ) : null}
-                {canCreate && launchTeam ? (
-                  <TeammateRuntimeCompatibilityNotice
-                    analysis={teammateRuntimeCompatibility}
-                    showMemberErrors
-                  />
-                ) : null}
-                {canCreate &&
-                launchTeam &&
-                presentedPrepareState === 'ready' &&
-                !teammateRuntimeCompatibility.blocksSubmission &&
-                !launchAuthorityBlocked ? (
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                      <CheckCircle2 className="size-3.5 shrink-0" />
-                      <span>
-                        {prepareChecks.some((check) => check.status === 'notes') ||
-                        prepareWarnings.length > 0
-                          ? t('create.prepare.selectedProvidersReadyWithNotes')
-                          : t('create.prepare.selectedProvidersReady')}
-                      </span>
-                    </div>
-                    {effectivePrepare.message ? (
-                      <p className="mt-0.5 pl-5 text-[11px] text-[var(--color-text-muted)]">
-                        {effectivePrepare.message}
-                      </p>
-                    ) : null}
-                    <ProvisioningProviderStatusList
-                      checks={prepareChecks}
-                      className="mt-1"
-                      onOpenProviderSettings={(providerId) =>
-                        setProviderSettingsProviderId(providerId)
-                      }
-                    />
-                    {prepareWarnings.length > 0 && prepareChecks.length === 0 ? (
-                      <div className="mt-0.5 space-y-0.5 pl-5">
-                        {prepareWarnings.map((warning, index) => (
-                          <p
-                            key={`${index}:${warning}`}
-                            className="text-[11px] text-sky-700 dark:text-sky-300"
-                          >
-                            {warning}
-                          </p>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                {canCreate &&
-                launchTeam &&
-                presentedPrepareState !== 'idle' &&
-                presentedPrepareState !== 'loading' &&
-                launchAuthorityBlocked ? (
-                  <ProviderLaunchAuthorityNotice
-                    id={CREATE_LAUNCH_AUTHORITY_BLOCKER_ID}
-                    action={t('launch.prepare.action.launch')}
-                    blockers={launchAuthorityBlockers}
-                    onOpenProviderSettings={setProviderSettingsProviderId}
-                  />
-                ) : null}
-                {canCreate && launchTeam && presentedPrepareState === 'failed' ? (
-                  <div className="text-xs">
-                    <div className="flex items-start gap-2 text-red-700 dark:text-red-300">
-                      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                      <div className="min-w-0">
-                        <p className="font-medium">
-                          {t('launch.prepare.blocked', {
-                            action: t('launch.prepare.action.launch'),
-                          })}
-                        </p>
-                        <p className="mt-0.5 text-red-700/80 dark:text-red-300/80">
-                          {effectivePrepare.message ?? t('launch.prepare.failed')}
-                        </p>
-                        <p className="mt-0.5 text-[10px] text-[var(--color-text-muted)] opacity-70">
-                          {t('launch.prepare.preflight', {
-                            action: t('launch.prepare.action.launch'),
-                          })}
-                        </p>
-                      </div>
-                    </div>
-                    {!shouldHideProvisioningProviderStatusList(prepareChecks, prepareMessage) ? (
-                      <ProvisioningProviderStatusList
-                        checks={prepareChecks}
-                        className="mt-2"
-                        suppressDetailsMatching={prepareMessage}
-                        onOpenProviderSettings={(providerId) =>
-                          setProviderSettingsProviderId(providerId)
-                        }
-                      />
-                    ) : null}
-                    {prepareWarnings.length > 0 && prepareChecks.length === 0 ? (
-                      <div className="mt-1 space-y-0.5 pl-6">
-                        {prepareWarnings.map((warning, index) => (
-                          <p
-                            key={`${index}:${warning}`}
-                            className="text-[11px]"
-                            style={{ color: 'var(--warning-text)' }}
-                          >
-                            {warning}
-                          </p>
-                        ))}
-                      </div>
-                    ) : null}
-                    <p className="mt-1 pl-6 text-[11px] text-[var(--color-text-muted)]">
-                      {getProvisioningFailureHint(effectivePrepare.message, prepareChecks, t)}
-                    </p>
-                    {experimentalLocalModelOverrideAvailable ? (
-                      <ExperimentalLocalModelOverrideCheckbox
-                        id="create-experimental-local-model"
-                        checked={allowExperimentalLocalModels}
-                        onCheckedChange={setAllowExperimentalLocalModels}
-                        label={t('launch.prepare.experimentalLocalModelOverride')}
-                        hint={t('launch.prepare.experimentalLocalModelOverrideHint')}
-                      />
-                    ) : null}
-                    {showCodexReconnectPrompt ? (
-                      <div className="pl-6">
-                        <CodexReconnectPrompt
-                          authUrl={codexAccount.snapshot?.login.authUrl ?? null}
-                          userCode={codexAccount.snapshot?.login.userCode ?? null}
-                          reconnectBusy={codexAccount.loading}
-                          onReconnect={() => handleCodexReconnect('browser')}
-                          onDeviceCodeReconnect={() => handleCodexReconnect('device_code')}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
+                <CreateTeamPreparationStatus
+                  canCreate={canCreate}
+                  launchTeam={launchTeam}
+                  presentedPrepareState={presentedPrepareState}
+                  effectivePrepare={effectivePrepare}
+                  prepareChecks={prepareChecks}
+                  prepareWarnings={prepareWarnings}
+                  prepareMessage={prepareMessage}
+                  teammateRuntimeCompatibility={teammateRuntimeCompatibility}
+                  launchAuthorityBlocked={launchAuthorityBlocked}
+                  launchAuthorityBlockers={launchAuthorityBlockers}
+                  setProviderSettingsProviderId={setProviderSettingsProviderId}
+                  experimentalLocalModelOverrideAvailable={experimentalLocalModelOverrideAvailable}
+                  allowExperimentalLocalModels={allowExperimentalLocalModels}
+                  setAllowExperimentalLocalModels={setAllowExperimentalLocalModels}
+                  showCodexReconnectPrompt={showCodexReconnectPrompt}
+                  codexAccount={codexAccount}
+                  handleCodexReconnect={handleCodexReconnect}
+                  t={t}
+                />
               </div>
               <div className="flex shrink-0 flex-col items-end gap-2">
                 <WorkspaceTrustLaunchNotice status={workspaceTrustStatus} />
@@ -2579,18 +2523,15 @@ export const CreateTeamDialog = ({
                         : undefined
                     }
                     disabled={
-                      !canCreate ||
-                      !draftLoaded ||
-                      gatewayBindings.pending ||
-                      isSubmitting ||
-                      (launchTeam && !launchPreflightSelectionReady) ||
-                      (launchTeam && prepareState === 'loading' && !canSkipPreflight()) ||
-                      hasCreateFormErrors ||
-                      prepareBlocksCreate
+                      createSubmitState === 'ready' || createSubmitState === 'pending'
+                        ? isSubmitting
+                        : createSubmitDisabled
                     }
-                    onClick={handleSubmit}
+                    onClick={handleSubmitClick}
                   >
-                    {isSubmitting ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : null}
+                    {isSubmitting || queuedCreate.queued ? (
+                      <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                    ) : null}
                     {createActionLabel}
                   </Button>
                 </div>

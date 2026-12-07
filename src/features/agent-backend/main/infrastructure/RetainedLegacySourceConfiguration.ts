@@ -178,7 +178,7 @@ export function captureRetainedLegacySourceConfiguration(
     for (const name of names) {
       const bytes = read(name),
         next = pending.get(name);
-      if (!matches(name, bytes, expected.get(name)!) && !(next && matches(name, bytes, next)))
+      if (!matches(name, bytes, expected.get(name)) && !(next && matches(name, bytes, next)))
         throw new RetainedLegacyLaunchRefusal('source-changed');
     }
   };

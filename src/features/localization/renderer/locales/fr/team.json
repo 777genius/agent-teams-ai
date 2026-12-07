@@ -123,7 +123,8 @@
       "create": "Créer",
       "creating": "Création...",
       "openExisting": "Équipe ouverte existante",
-      "skipPreflightAndCreate": "Sauter le prévol et créer"
+      "skipPreflightAndCreate": "Sauter le prévol et créer",
+      "queued": "Création une fois les vérifications réussies..."
     },
     "conflict": {
       "description": "Exécuter deux équipes dans le même répertoire est risqué - elles peuvent entrer en conflit avec l'édition des mêmes fichiers. Envisagez d'utiliser un répertoire différent ou un worktree git pour l'isolement.",
@@ -1454,7 +1455,9 @@
       "relaunching": "Relance...",
       "saveChanges": "Enregistrer les modifications",
       "saving": "Sauver...",
-      "skipPreflightAndLaunch": "Ignorer la vérification et lancer"
+      "skipPreflightAndLaunch": "Ignorer la vérification et lancer",
+      "queuedLaunch": "Lancement une fois les vérifications réussies...",
+      "queuedRelaunch": "Relance une fois les vérifications réussies..."
     },
     "workspaceTrust": {
       "description": "Des commandes du projet et des serveurs MCP peuvent s'exécuter au démarrage de l'équipe."
@@ -3322,5 +3325,9 @@
     "retryLaunch": "Relancer",
     "recoveryProject": "Vérifiez le démarrage inachevé dans le projet « {{project}} » avant de modifier cette équipe.",
     "openProject": "Ouvrir le projet"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Le formulaire a changé, l'action en attente a donc été annulée. Cliquez à nouveau pour continuer.",
+    "timeout": "Les vérifications ont pris trop de temps, l'action en attente a donc été annulée. Cliquez à nouveau pour réessayer."
   }
 }
