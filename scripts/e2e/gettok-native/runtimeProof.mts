@@ -274,6 +274,7 @@ export async function expectManagedNativeRestartHold(
     action: 'restart',
   };
   const callsBefore = upstream.calls.length;
+  const arrivalsBefore = upstream.arrivalCount;
   const eventsBefore = upstream.events.length;
   const sent = await sendTurn(
     desktop,
@@ -300,6 +301,11 @@ export async function expectManagedNativeRestartHold(
   });
   assert(calls.every((call) => call.inputTokens === 0 && call.outputTokens === 0));
   const afterHold = await observe();
+  assert.equal(
+    upstream.arrivalCount - arrivalsBefore,
+    2,
+    'Native hold must not cause any additional upstream arrival, including rejected requests'
+  );
   assertNativeRestartPreserved(before, afterHold);
   assert.deepEqual(
     afterHold.runtime.inputs,
@@ -317,6 +323,7 @@ export async function expectManagedNativeRestartHold(
     toolCallId: events[0]!.toolCallId,
     refusal: events[1]!.refusal,
     existingLeadInferenceRequests: calls.length,
+    upstreamArrivalsDuringHold: 2,
     rosterUnchanged: true,
     fundingBindingsUnchanged: true,
     continuedGeneration: continued.runtime.generation,
