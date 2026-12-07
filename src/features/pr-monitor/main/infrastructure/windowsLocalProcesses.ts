@@ -63,14 +63,44 @@ export function windowsLocalProcessScript(roots: readonly string[]): string {
     'Add-Type -TypeDefinition $source',
     '$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
     '$sessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId',
-    // Restrict the CIM scan to this Windows session, but retain every process
-    // in it. Intermediate cmd/PowerShell/git processes are required to preserve
-    // same-worktree ancestor attribution for agent-launched tools. Avoiding
-    // unrelated sessions keeps the owner/CWD probes bounded on Windows ARM64.
+    // First read only process identity/name/parentage in this interactive
+    // session. Seed known agent/runtime executables, then retain their complete
+    // descendant trees and bounded ancestor chains. This avoids expensive
+    // owner/CWD probes for unrelated desktop processes without dropping
+    // cmd/PowerShell/git intermediates needed for same-worktree attribution.
+    '$processes = @(Get-CimInstance -Query "SELECT ProcessId, ParentProcessId, Name FROM Win32_Process WHERE SessionId = $sessionId")',
+    '$byPid = @{}; $childrenByParent = @{}',
+    'foreach ($process in $processes) {',
+    '  $processId = [int]$process.ProcessId',
+    '  $byPid[$processId] = $process',
+    '  $parentId = [int]$process.ParentProcessId',
+    '  if (!$childrenByParent.ContainsKey($parentId)) { $childrenByParent[$parentId] = New-Object Collections.Generic.List[object] }',
+    '  $childrenByParent[$parentId].Add($process)',
+    '}',
+    "$seedNames = @('node.exe', 'node', 'bun.exe', 'bun', 'python.exe', 'python', 'python3.exe', 'claude.exe', 'claude', 'codex.exe', 'codex', 'opencode.exe', 'opencode', 'cursor.exe', 'cursor', 'cursor-agent.exe', 'cursor-agent', 'windsurf.exe', 'windsurf', 'gemini.exe', 'gemini', 'kiro.exe', 'kiro', 'kiro-cli.exe', 'kiro-cli', 'kimi.exe', 'kimi', 'pi.exe', 'pi', 'copilot.exe', 'copilot', 'devin.exe', 'devin', 'grok.exe', 'grok', 'aider.exe', 'aider')",
+    '$seeds = @($processes | Where-Object { $_.Name -in $seedNames })',
+    '$selected = New-Object "System.Collections.Generic.HashSet[int]"',
+    'foreach ($seed in $seeds) {',
+    '  $cursor = $seed',
+    '  for ($depth = 0; $cursor -and $depth -lt 16; $depth++) {',
+    '    [void]$selected.Add([int]$cursor.ProcessId)',
+    '    $cursor = $byPid[[int]$cursor.ParentProcessId]',
+    '  }',
+    '}',
+    '$queue = New-Object "System.Collections.Generic.Queue[int]"',
+    'foreach ($seed in $seeds) { $queue.Enqueue([int]$seed.ProcessId) }',
+    'while ($queue.Count -gt 0) {',
+    '  $parentId = $queue.Dequeue()',
+    '  foreach ($child in $childrenByParent[$parentId]) {',
+    '    $childId = [int]$child.ProcessId',
+    '    if ($selected.Add($childId)) { $queue.Enqueue($childId) }',
+    '  }',
+    '}',
     '$rows = New-Object Collections.Generic.List[object]',
     '$partial = $false; $inspected = 0',
     // CommandLine is deliberately absent until ownership and cwd are admitted.
-    '$candidates = @(Get-CimInstance -Query "SELECT Handle, ProcessId FROM Win32_Process WHERE SessionId = $sessionId")',
+    'if ($selected.Count -gt 2048) { $partial = $true }',
+    '$candidates = @($processes | Where-Object { $selected.Contains([int]$_.ProcessId) } | Select-Object -First 2048)',
     'foreach ($candidate in $candidates) {',
     '  try {',
     '    $owner = Invoke-CimMethod -InputObject $candidate -MethodName GetOwnerSid',
