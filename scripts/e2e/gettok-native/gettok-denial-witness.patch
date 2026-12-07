@@ -133,7 +133,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +							Code string `json:"code"`
 +						}
 +						if json.Unmarshal(responseBody.body, &refusal) == nil &&
-+							(refusal.Code == "USAGE_LIMIT_EXCEEDED" || refusal.Code == "NATIVE_ALLOWANCE_UNAVAILABLE") {
++							refusal.Code == "NATIVE_ALLOWANCE_UNAVAILABLE" {
 +							_, _ = io.Copy(io.Discard, io.LimitReader(observedBody, int64(64*1024+1-len(requestBody.body))))
 +						}
 +					}
@@ -148,7 +148,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +		var refusal struct {
 +			Code string `json:"code"` // original public refusal code
 +		}
-+		if json.Unmarshal(responseBody.body, &refusal) != nil || (refusal.Code != "USAGE_LIMIT_EXCEEDED" && refusal.Code != "NATIVE_ALLOWANCE_UNAVAILABLE") {
++		if json.Unmarshal(responseBody.body, &refusal) != nil || refusal.Code != "NATIVE_ALLOWANCE_UNAVAILABLE" {
 +			return
 +		}
 +		// A pre-body rejection still needs its original prompt tag. A body already
@@ -237,7 +237,8 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +func nativeJoinedDenialWitness(t *testing.T) {
 +	const messageID = "12345678-1234-1234-1234-123456789abc"
 +	const prompt = `{"messages":[{"role":"user","content":"HOST_GETTOK_DENIAL_` + messageID + ` private-prompt"}]}`
-+	const rejected = `{"code":"USAGE_LIMIT_EXCEEDED","message":"private-response"}`
++	const rejected = `{"code":"NATIVE_ALLOWANCE_UNAVAILABLE","message":"private-response"}`
+	const otherAllowanceRefusal = `{"code":"USAGE_LIMIT_EXCEEDED","message":"private-response"}`
 +	for _, scenario := range []struct {
 +		name string // individual observation boundary
 +		status int // actual handler status
@@ -250,6 +251,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +		{"after admission read", http.StatusTooManyRequests, `{"code":"NATIVE_ALLOWANCE_UNAVAILABLE"}`, prompt, true, true},
 +		{"successful stream", http.StatusOK, rejected, prompt, true, false},
 +		{"unrelated throttle", http.StatusTooManyRequests, `{"code":"RATE_LIMIT"}`, prompt, false, false},
+		{"different usage code", http.StatusTooManyRequests, otherAllowanceRefusal, prompt, false, false},
 +		{"missing public tag", http.StatusTooManyRequests, rejected, `{"messages":[]}`, false, false},
 +		{"tag only in history", http.StatusTooManyRequests, rejected, `{"messages":[{"role":"user","content":"HOST_GETTOK_DENIAL_` + messageID + `"},{"role":"assistant","content":"done"},{"role":"user","content":"unrelated"}]}`, false, false},
 +		{"current tag with different history tag", http.StatusTooManyRequests, rejected, `{"messages":[{"role":"user","content":"HOST_GETTOK_DENIAL_22345678-1234-1234-1234-123456789abc"},{"role":"assistant","content":"done"},{"role":"user","content":"HOST_GETTOK_DENIAL_` + messageID + `"}]}`, true, true},
@@ -359,3 +361,17 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +func (body *nativeJoinedIncompleteBody) Close() error { return nil }
  
  // nativeJoinedRoot resolves checked-out sources independently of test working
+
+@@ -457,4 +773,5 @@
+	require.NoError(t, json.Unmarshal([]byte(paidIdentity), &paid))
+	require.NoError(t, paid.Terms.Validate())
++	require.GreaterOrEqual(t, paid.Terms.MaxAccepted, 8, "accepted-request capacity must not mask paid-period exhaustion")
+	groupID, err := strconv.ParseInt(fixture.GroupID, 10, 64)
+	require.NoError(t, err)
+
+diff --git a/integrations/payments-host/src/test/synthetic-host.ts b/integrations/payments-host/src/test/synthetic-host.ts
+--- a/integrations/payments-host/src/test/synthetic-host.ts
++++ b/integrations/payments-host/src/test/synthetic-host.ts
+@@ -202,1 +202,1 @@
+-    maxInputBytes: 65536, maxOutputTokens: 32000, maxAccepted: 2, maxRequestCostUsd: 66,
++    maxInputBytes: 65536, maxOutputTokens: 32000, maxAccepted: 8, maxRequestCostUsd: 66,
