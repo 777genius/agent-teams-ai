@@ -53,7 +53,7 @@ export async function prepareOpenCodeRuntimeAdapterLaunch<
   // Persisted OpenCode routes carry a participant's credential identity. Only the raw
   // model may participate in ordinary model inheritance on a subsequent launch.
   const request =
-    params.request.providerId === 'opencode' && params.request.model
+    params.request.providerId === 'opencode' && params.request.model && explicitLeadRoute
       ? {
           ...params.request,
           model: getInheritableGatewayModel(params.request.model),
