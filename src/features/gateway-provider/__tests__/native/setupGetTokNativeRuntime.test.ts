@@ -154,6 +154,7 @@ describe('GetTok initiating renderer ownership', () => {
     const resolveTeamName = vi.fn(async () => ({
       teamName: 'authored-team',
       selection,
+      ownershipSelection: 'host-team:logical',
       assertCurrent,
     }));
     const f = await setup({ resolveTeamName });
@@ -186,7 +187,7 @@ describe('GetTok initiating renderer ownership', () => {
       { ...request, teamName: 'authored-team' },
       expect.any(String),
       assertCurrent,
-      selection
+      'host-team:logical'
     );
   });
 
