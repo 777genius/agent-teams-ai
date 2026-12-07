@@ -75,6 +75,41 @@ describe('useGatewayMemberBindings', () => {
     expect(latest.boundMemberNames.has('old-member')).toBe(false);
   });
 
+  it('requires fresh binding facts after leaving and re-entering the same team', async () => {
+    list.mockResolvedValueOnce([binding('old-member')]);
+    await render('team-a');
+    expect(latest.pending).toBe(false);
+    expect(latest.boundMemberNames.has('old-member')).toBe(true);
+
+    let finishOther!: (value: Awaited<ReturnType<typeof listGatewayBindings>>) => void;
+    let finishCurrent!: (value: Awaited<ReturnType<typeof listGatewayBindings>>) => void;
+    list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishOther = resolve;
+        })
+    );
+    list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishCurrent = resolve;
+        })
+    );
+    await render('team-b');
+    expect(latest.pending).toBe(true);
+    await render('team-a');
+    expect(latest.pending).toBe(true);
+    expect(latest.boundMemberNames.size).toBe(0);
+    expect(latest.bindings).toEqual([]);
+
+    await act(async () => finishOther([binding('other-member')]));
+    expect(latest.pending).toBe(true);
+    await act(async () => finishCurrent([binding('new-member')]));
+    expect(latest.pending).toBe(false);
+    expect(latest.boundMemberNames.has('new-member')).toBe(true);
+    expect(latest.boundMemberNames.has('old-member')).toBe(false);
+  });
+
   it('preserves models when binding lookup fails', async () => {
     list.mockRejectedValue(new Error('Binding lookup failed'));
     await render('team-a');

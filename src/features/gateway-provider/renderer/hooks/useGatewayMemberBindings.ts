@@ -127,7 +127,7 @@ export function useGatewayMemberBindings(
     };
   }, [lookupContext]);
   const [state, setState] = useState<{
-    teamName: string;
+    lookupContext: typeof lookupContext;
     names: ReadonlySet<string>;
     bindings: GatewayMemberBindingDto[];
     error: string | null;
@@ -147,7 +147,7 @@ export function useGatewayMemberBindings(
       if (isCurrent() && session.getCleanupState(name).revision === cleanupRevision) {
         if (draftMode) session.observe(name, bindings);
         setState({
-          teamName: name,
+          lookupContext,
           names: new Set(bindings.map((binding) => binding.memberName)),
           bindings,
           error: null,
@@ -158,7 +158,7 @@ export function useGatewayMemberBindings(
     } catch (error) {
       if (isCurrent()) {
         setState({
-          teamName: name,
+          lookupContext,
           names: NO_MEMBERS,
           bindings: [],
           error: error instanceof Error ? error.message : String(error),
@@ -175,7 +175,8 @@ export function useGatewayMemberBindings(
       sequence.current += 1;
     };
   }, [refresh, name, cleanupState.revision]);
-  const current = state?.teamName === name ? state : null;
+  // A rename away and back must not reuse a previous editor's funding facts.
+  const current = state?.lookupContext === lookupContext ? state : null;
   return useMemo(
     () => ({
       teamName: name,
