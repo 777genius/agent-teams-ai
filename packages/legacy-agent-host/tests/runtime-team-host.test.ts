@@ -137,6 +137,26 @@ function observeOriginalReadiness(t: TestContext, selectedDigest: () => string |
 }
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+test('invalid Stop command identity cannot close or relabel the original Runtime', async t => {
+  const f = await fixture(t);
+  const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as {
+    ok: boolean; value: { generation: string } };
+  assert.equal(opened.ok, true, JSON.stringify(opened));
+  const target = { memberId: 'alice-id', expectedGeneration: opened.value.generation };
+  const runtime = new FileRuntimeStore(f.root);
+  const binding = { ...f.runtimeBinding, generation: opened.value.generation };
+  const before = runtime.fenced(binding, tx => tx.get());
+  assert.equal(before?.phase, 'allocated');
+  assert.deepEqual(await f.rpc('runtime.stop', target, { commandId: 'TEST-stop\0invalid' }),
+    { ok: false, code: 'invalid', outcome: 'rejected' });
+  const after = runtime.fenced(binding, tx => tx.get());
+  assert.equal(after?.phase, 'allocated');
+  assert.equal(after?.explicitStop, before?.explicitStop);
+  assert.equal(f.session().closeCalls, 0);
+  const stopped = await f.rpc('runtime.stop', target, { commandId: 'TEST-stop-valid' }) as { ok: boolean };
+  assert.equal(stopped.ok, true, JSON.stringify(stopped));
+  assert.equal(f.session().closeCalls, 1);
+});
 test('human member native replies survive original and restored cold conversation reads without redispatch', async t => {
   const f = await fixture(t, { checkpointHistory: true, changeProfile(selected) {
     // Preserve the non-lead role that the mixed Desktop failure actually used.
