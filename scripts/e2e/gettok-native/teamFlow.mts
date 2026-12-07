@@ -241,6 +241,7 @@ export async function prepareTeamThroughUi(
     leadModelMatchesSelection: saved?.model === lead.managed?.modelId,
     leadModelMatchesRoute: saved?.model === lead.managedModelRoute,
     memberModelMatchesSelection: savedMember?.model === member.managed?.modelId,
+    memberModelMatchesRoute: savedMember?.model === member.managedModelRoute,
     memberProviderMatchesSelection: savedMember?.providerId === member.managed?.runtimeId,
   });
   assert.equal(savedBindings.length, current.length, 'Saving must preserve the selected funding');
@@ -254,10 +255,13 @@ export async function prepareTeamThroughUi(
     'The saved lead model must still belong to the selected native binding'
   );
   assert.equal(savedMember?.providerId, 'opencode');
+  // The picker persists the owner-issued managed route, not an unbound raw model.
+  assert(member.managedModelRoute, 'The selected teammate must have a managed route');
+  assert.equal(member.managed?.modelId, fixture.modelId);
   assert.equal(
     savedMember?.model,
-    member.managed!.modelId,
-    'Saving the funded teammate must preserve the explicitly selected native model'
+    member.managedModelRoute,
+    'Saving the funded teammate must preserve its exact selected native route'
   );
   assert.equal(
     saved.members.find((item) => item.name === ordinaryMember)?.model,
