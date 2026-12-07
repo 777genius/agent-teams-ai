@@ -166,7 +166,8 @@ function fixture(t: TestContext, provider: 'codex' | 'opencode' = 'codex') {
   };
   const pending = (
     input: PublishRuntimeSource,
-    phase: StoredRuntimeSourceCommand['phase'] = 'prepared'
+    phase: StoredRuntimeSourceCommand['phase'] = 'prepared',
+    originalSeed?: Pick<StoredRuntimeSourceCommand, 'selectionDigest' | 'selectionFingerprintKdf'>
   ) => {
     input = publishRuntimeSourceSchema.parse(input);
     const selection = {
@@ -177,12 +178,14 @@ function fixture(t: TestContext, provider: 'codex' | 'opencode' = 'codex') {
       ...(input.intent ? { intent: input.intent } : {}),
     };
     const store = new FileManagementCommandStore(root);
-    const protectedOriginal = [...store.list()].find(
-      (row): row is StoredRuntimeSourceCommand =>
-        row.kind === 'runtime.source' &&
-        row.sourceId === grant.targetId &&
-        row.selectionFingerprintKdf !== undefined
-    );
+    const protectedOriginal =
+      originalSeed ??
+      [...store.list()].find(
+        (row): row is StoredRuntimeSourceCommand =>
+          row.kind === 'runtime.source' &&
+          row.sourceId === grant.targetId &&
+          row.selectionFingerprintKdf !== undefined
+      );
     const receipt: StoredRuntimeSourceCommand = {
       schemaVersion: 1,
       kind: 'runtime.source',
@@ -383,7 +386,17 @@ test('only explicit recovery reads an original prepared never-allocated snapshot
 test('configuration version check uses its exact published predecessor or original prepared snapshot', async (t) => {
   const f = fixture(t, 'opencode'),
     owner = f.open();
-  const seedRevision = (await owner.current({ grant: f.grant })).revision;
+  // Fresh OpenCode must use its installed source family; this test exercises retained legacy bytes.
+  await assert.rejects(owner.current({ grant: f.grant }), { code: 'held' });
+  const header = f.captureFingerprintIdentity();
+  const assertHeader = () => header.assertCurrent();
+  const seed = await f.proofs.prepare(
+    f.profile.management![0]!,
+    header.value.fingerprintKdf,
+    assertHeader,
+    assertHeader
+  );
+  const seedRevision = seed.selectionDigest(f.grant);
   const initial = await prepareRuntimeSourcePublicationSelection(
     f.context(),
     f.grant,
@@ -403,10 +416,19 @@ test('configuration version check uses its exact published predecessor or origin
     undefined
   );
   const candidate = f.candidate('TEST-A');
-  const published = await owner.publish(
-    { grant: f.grant, commandId: 'TEST-A', expectedRevision: seedRevision, candidate },
-    () => {}
-  );
+  const publication = {
+    grant: f.grant,
+    commandId: 'TEST-A',
+    expectedRevision: seedRevision,
+    candidate,
+  };
+  // Retain the original prepared journal under its actual protected seed before resuming it.
+  f.pending(publication, 'prepared', {
+    selectionDigest: seedRevision,
+    selectionFingerprintKdf: seed.fingerprintKdf,
+  });
+  assert.equal((await owner.current({ grant: f.grant })).revision, seedRevision);
+  const published = await owner.publish(publication, () => {});
   const request = { commandId: 'TEST-config', expectedRevision: published.selection!.revision };
   assert.deepEqual(
     readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, f.proofs)
