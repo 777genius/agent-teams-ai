@@ -231,8 +231,12 @@ export function projectLaunchRecord(
     attempt.noAllocation = false;
     if (source.phase === 'closed' && source.custody === 'released') {
       attempt.status = 'failed';
+      // The Runtime records explicit intent only while the original allocated
+      // session is healthy. Its confirmed close does not depend on whether a
+      // Team refresh has already persisted context/readiness for that attempt.
+      // In particular, Cancel before context confirmation is not a spawn failure.
       attempt.reason = source.explicitStop?.bindingDigest === runtimeDigest(definition.binding) &&
-        source.closeClaimed === true && attempt.everReady &&
+        source.closeClaimed === true &&
         runtimeDigest(source.binding) === runtimeDigest(definition.binding) &&
         source.config?.configRevision === definition.configRevision
         ? 'explicit-stop' : 'stopped';

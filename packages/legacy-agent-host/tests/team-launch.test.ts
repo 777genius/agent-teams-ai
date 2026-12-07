@@ -1684,7 +1684,7 @@ test('current owner refresh still persists actual stopped readiness transition',
   assert.equal(attempt.controlAvailable, false);
 });
 
-test('only exact prior-ready explicit Stop with released custody projects its affirmative stop reason', async (t) => {
+test('only exact explicit Stop with released custody projects its affirmative stop reason', async (t) => {
   const f = await setup(t, ['A']), current = f.make('host-1');
   current.launch.start('TEST-ready-before-ui-stop');
   await settle(current.launch);
@@ -1700,3 +1700,34 @@ test('only exact prior-ready explicit Stop with released custody projects its af
   assert.equal(current.launch.read().members[0]!.attempt.reason, 'stopped',
     'historical or automatic closure without the explicit intent stays conservative');
 });
+
+for (const observedReady of [false, true]) {
+  test(`confirmed Stop is intentional before persisted Team readiness (read-ready=${observedReady})`, async (t) => {
+    const f = await setup(t, ['A']), current = f.make('host-1');
+    f.contextAccepted.delete('A');
+    current.launch.start('TEST-cancel-before-context');
+    await settle(current.launch);
+    const path = join(f.root, 'teams/TEST-team/.host-owner/launches', runtimeDigest(f.definition.launchId) + '.json');
+    const before = await readFile(path, 'utf8');
+    const attempt = (JSON.parse(before) as TeamLaunchRecord).members[0]!.attempts[0]!;
+    assert.equal(attempt.everReady, false);
+    assert.equal(current.launch.read().members[0]!.attempt.reason, 'context-unconfirmed');
+    assert.equal(current.runtime.readSession(binding('A')).record?.nativeReady, true);
+    if (observedReady) {
+      f.contextAccepted.add('A');
+      assert.equal(current.launch.read().status, 'ready');
+      assert.equal(await readFile(path, 'utf8'), before, 'read-only projection cannot publish readiness');
+    }
+    const stopped = await current.runtime.stopSession(binding('A'), undefined, 'TEST-cancel-owned');
+    assert.equal(stopped.phase, 'closed');
+    assert.equal(stopped.custody, 'released');
+    assert.equal(stopped.explicitStop?.commandId, 'TEST-cancel-owned');
+    current.launch.refresh();
+    const projected = current.launch.read().members[0]!.attempt;
+    assert.equal(projected.reason, 'explicit-stop');
+    assert.equal(projected.everReady, false, 'Stop does not invent historical readiness');
+    assert.equal(projected.usable, false);
+    assert.equal(f.make('host-2').launch.read().members[0]!.attempt.reason, 'explicit-stop');
+    assert.equal(f.opens.get('A'), 1);
+  });
+}
