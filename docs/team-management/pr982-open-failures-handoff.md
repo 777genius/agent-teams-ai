@@ -26,7 +26,7 @@ Consequences for the open items in this file:
 
 ## How to reproduce quickly
 
-- Host native tests in this handoff must use exactly Node 24.21.0 (the fixtures assert it). Root `.nvmrc`/`.node-version` use Node 24.22.1 for packaged and Landing gates; Sentry's Linux registered matrix separately qualifies Node 26.12.1 and Node 24.21.0. Rebuild better-sqlite3 for the selected Node first:
+- Host native tests in this handoff must use exactly Node 24.21.0 (the fixtures assert it). Root `.nvmrc`/`.node-version` use Node 24.22.3 for frozen dependency installation, packaged and Landing gates (vendored PR Monitor requires at least 24.22.3 and bundled undici is 7.30.2). Host process, emulated Desktop and Stage1 V2 lanes install with the root Node, then select the exact original 24.21.0 runtime for their proof. Sentry's Linux registered matrix separately qualifies Node 26.12.1 and Node 24.21.0. Rebuild better-sqlite3 for the selected Node first:
   `node scripts/ci/rebuild-better-sqlite3-node.cjs`. On Node 26 or with an Electron-ABI sqlite many
   vitest files fail for environment reasons only.
 - Build first: `pnpm --filter agent-teams-mcp build && pnpm --filter @agent-teams/legacy-agent-host build`.

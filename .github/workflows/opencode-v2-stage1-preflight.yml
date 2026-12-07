@@ -92,7 +92,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 24.21.0
+          node-version-file: .node-version
           cache: pnpm
       - name: Prove retry classification on the exact source HEAD
         run: node --test test/scripts/installDependenciesWithRetry.test.mjs
@@ -101,6 +101,10 @@ jobs:
         env:
           PNPM_CONFIG_PACKAGE_IMPORT_METHOD: ${{ runner.os == 'Windows' && 'copy' || 'auto' }}
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
+      - name: Restore the exact Host runtime for the original proof
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
       - name: Build Stage1 Host without launching providers
         run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Typecheck Host TEST contracts
@@ -156,10 +160,14 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 24.21.0
+          node-version-file: .node-version
           cache: pnpm
       - name: Install pinned Host workspace dependencies
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
+      - name: Restore the exact Host runtime for the original proof
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
       - name: Build Host V2 SPI with real pinned private driver
         run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Check native TEST proof syntax
@@ -232,12 +240,16 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 24.21.0
+          node-version-file: .node-version
           package-manager-cache: false
       - name: Install exact private Stage1 Session SPI dependencies
         env:
           AGENT_TEAMS_INSTALL_PROFILE: node-ci
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
+      - name: Restore the exact Host runtime for the original proof
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
       - name: Build isolated Stage1 V2 Session SPI for TEST-only HTTP proof
         run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Check isolated durable-HTTP TEST harness syntax
@@ -386,13 +398,17 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 24.21.0
+          node-version-file: .node-version
           cache: pnpm
       - name: Install exact source workspace dependencies
         # Windows x64 native TypeScript resolves hard links into the store without its lib.d.ts.
         env:
           PNPM_CONFIG_PACKAGE_IMPORT_METHOD: ${{ matrix.platform == 'win32-x64' && 'copy' || 'auto' }}
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
+      - name: Restore the exact Host runtime for the original proof
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
       - name: Build original Host and its pinned provider implementation
         run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Check original graph and custody boundaries
