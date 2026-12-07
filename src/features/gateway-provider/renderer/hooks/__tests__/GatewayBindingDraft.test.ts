@@ -174,7 +174,8 @@ describe('gateway binding draft ownership', () => {
         modelId: 'first',
       },
     };
-    await draft.runBinding(async () => saved);
+    const response = deferred<GatewayMemberBindingDto>();
+    const registering = draft.runBinding(() => response.promise);
     const external = {
       ...saved,
       gatewayUsageRef: 'newer-external-source',
@@ -182,6 +183,9 @@ describe('gateway binding draft ownership', () => {
       managed: { ...saved.managed, bindingId: 'external-binding', modelId: 'second' },
     };
     draft.observe('team', [external]);
+    // The older committed response arrives after the newer list observation.
+    response.resolve(saved);
+    await registering;
     draft.update({ teamName: 'team', memberNames: [], mode: 'roster' });
     await draft.run(async () => undefined);
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
@@ -466,6 +470,32 @@ describe('gateway binding draft ownership', () => {
       memberName: receipt.memberName,
       expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
     });
+  });
+
+  it('retires both the provisional receipt and a distinct stale list receipt after roster removal', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const provisional = await draft.runBinding(async () => ({
+      ...original,
+      gatewayUsageRef: 'new-provisional',
+      boundAt: '2026-10-21T00:00:00.000Z',
+    }));
+    // Main's list still shows the original saved source.
+    draft.observe('team', [original]);
+    draft.update({ teamName: 'team', memberNames: [], mode: 'roster' });
+    const gate = deferred<void>();
+    const saving = draft.run(() => gate.promise);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    gate.resolve();
+    await saving;
+    expect(unbind).toHaveBeenCalledTimes(2);
+    for (const receipt of [original, provisional])
+      expect(unbind).toHaveBeenCalledWith({
+        teamName: receipt.teamName,
+        memberName: receipt.memberName,
+        expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+      });
   });
 
   it('cleans an unsaved receipt when the overlapping save fails', async () => {
