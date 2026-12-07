@@ -869,6 +869,38 @@ describe('GetTok native connection custody', () => {
     expect(f.controller.snapshot().phase).toBe('disconnected');
   });
 
+  it('orders a foreign Desktop withdrawal after a managed publication in the shared grant fence', async () => {
+    const f = await setup();
+    await f.connect();
+    const other = f.createController();
+    const selected = await f.controller.current();
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const published = f.controller.withCurrentGrant(
+      selected.grantId,
+      selected.token.connection.accountId,
+      selected.generation,
+      async () => {
+        entered.resolve();
+        await release.promise;
+        expect((await f.store.read()).currentGrantId).toBe(selected.grantId);
+      }
+    );
+    await entered.promise;
+    let withdrawal: Promise<void> | undefined;
+    try {
+      withdrawal = other.disconnect();
+      await Promise.resolve();
+      expect((await f.store.read()).currentGrantId).toBe(selected.grantId);
+    } finally {
+      release.resolve();
+      await published;
+      await withdrawal;
+    }
+    expect((await f.store.read()).currentGrantId).toBeUndefined();
+    expect((await f.store.read()).connections[selected.grantId].revoked).toBe(true);
+  });
+
   it('keeps a successor browser attempt when completed selection cleanup later fails', async () => {
     const f = await setup();
     await f.connect();

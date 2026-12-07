@@ -39,6 +39,8 @@ export interface GetTokLocalState {
       accountId: string;
       revision: number;
       revocationPending?: boolean;
+      /** Only automatic switch cleanup that has not dispatched can be canceled. */
+      revocationQueuedForSwitch?: boolean;
       revoked?: boolean;
       refreshUnknown?: boolean;
       /** Identity of the durable one-use refresh intent (legacy receipts may omit it). */
@@ -178,7 +180,9 @@ export class JsonGetTokConnectionStore {
           !decimalId(connection.accountId) ||
           !revision(connection.revision) ||
           (connection.refreshAttemptId !== undefined && !opaque(connection.refreshAttemptId)) ||
-          (['revoked', 'revocationPending', 'refreshUnknown'] as const).some(
+          (connection.revocationQueuedForSwitch === true &&
+            (!connection.revocationPending || connection.revoked)) ||
+          (['revoked', 'revocationPending', 'revocationQueuedForSwitch', 'refreshUnknown'] as const).some(
             (key) => connection[key] !== undefined && typeof connection[key] !== 'boolean'
           )
         )
