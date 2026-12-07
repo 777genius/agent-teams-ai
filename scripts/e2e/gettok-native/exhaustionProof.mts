@@ -127,7 +127,9 @@ export async function expectAllowanceRefusal(
     sent.deliveredToInbox || sent.deliveredViaStdin || sent.runtimeDelivery?.accepted,
     'The current turn must be accepted or carry an explicit allowlisted allowance refusal'
   );
-  let lastDelivery: OpenCodeRuntimeDeliveryStatus | null = null;
+  // A callback mutation is not visible to TypeScript's outer control-flow analysis.
+  // Keep the last safe status in an explicit mutable holder for timeout evidence.
+  const lastDelivery: { current: OpenCodeRuntimeDeliveryStatus | null } = { current: null };
   let refusal: { code: string; message: string; messageId: string; responseState?: string; ledgerStatus?: string };
   try {
     refusal = await poll(
@@ -146,7 +148,7 @@ export async function expectAllowanceRefusal(
           sent.messageId
         );
         if (!delivery) return false;
-        lastDelivery = delivery;
+        lastDelivery.current = delivery;
         assert.equal(delivery.messageId, sent.messageId);
         assert.notEqual(delivery.ledgerStatus, 'responded', 'An exhausted turn cannot succeed');
         const failed =
@@ -166,15 +168,16 @@ export async function expectAllowanceRefusal(
       }
     );
   } catch (error) {
-    if (lastDelivery) {
+    if (lastDelivery.current) {
+      const delivery = lastDelivery.current;
       await desktop.evidence('native-exhaustion-last-delivery.json', {
-        messageId: lastDelivery.messageId,
-        responseState: lastDelivery.responseState,
-        ledgerStatus: lastDelivery.ledgerStatus,
-        attempted: lastDelivery.attempted,
-        delivered: lastDelivery.delivered,
-        accepted: lastDelivery.accepted,
-        refusalCode: matchedAllowanceRefusal(lastDelivery)?.code ?? null,
+        messageId: delivery.messageId,
+        responseState: delivery.responseState,
+        ledgerStatus: delivery.ledgerStatus,
+        attempted: delivery.attempted,
+        delivered: delivery.delivered,
+        accepted: delivery.accepted,
+        refusalCode: matchedAllowanceRefusal(delivery)?.code ?? null,
         upstreamCallsBefore: callsBefore,
         upstreamCallsAfter: upstreamCallCount(),
       });
