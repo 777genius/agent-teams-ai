@@ -250,21 +250,21 @@ export class GatewayRunMetadataStore {
           snapshot.hostCapturedBinding &&
           hostGatewayRunId(snapshot.hostCapturedBinding) === appRunId
         );
-        if (snapshot.endedAt && !exactSettledCapture)
-          throw new Error('A completed Host gateway launch cannot acquire another runtime.');
-        if (exactSettledCapture && Date.parse(item.startedAt) > Date.parse(snapshot.endedAt!))
-          throw new Error('The captured Host runtime started after its confirmed stop.');
         const known = snapshot.runs.find((run) => run.appRunId === appRunId);
         if (known) {
           if (known.startedAt !== item.startedAt)
             throw new Error('The original Host runtime start changed.');
-          if (exactSettledCapture) {
-            known.endedAt = snapshot.endedAt;
-            known.status = 'completed';
-            known.terminationConfirmed = true;
-          } else if (!known.terminationConfirmed) known.status = item.running ? 'running' : 'unknown';
+          // Exact replay is not a new runtime, and cannot rewrite a confirmed stop.
+          if (known.terminationConfirmed) continue;
+          if (snapshot.endedAt)
+            throw new Error('A completed Host gateway launch has an unconfirmed runtime.');
+          known.status = item.running ? 'running' : 'unknown';
           continue;
         }
+        if (snapshot.endedAt && !exactSettledCapture)
+          throw new Error('A completed Host gateway launch cannot acquire another runtime.');
+        if (exactSettledCapture && Date.parse(item.startedAt) > Date.parse(snapshot.endedAt!))
+          throw new Error('The captured Host runtime started after its confirmed stop.');
         snapshot.hostBindings ??= [];
         if (
           snapshot.hostBindings.some(
