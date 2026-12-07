@@ -141,7 +141,8 @@ describe('gateway Host selection translation', () => {
     const bindGatewayMember = vi.fn(async () => receipt);
     const unbindGatewayMember = vi.fn(async () => undefined);
     const assertCurrent = vi.fn();
-    const resolveTeamName = vi.fn(async () => ({ teamName: 'authored-team', assertCurrent }));
+    const selection = 'host-team:original-handle';
+    const resolveTeamName = vi.fn(async () => ({ teamName: 'authored-team', assertCurrent, selection }));
     registerGatewayProviderIpc(
       {
         handle: (name: string, handler: (event: unknown, request: unknown) => unknown) =>
@@ -154,7 +155,6 @@ describe('gateway Host selection translation', () => {
       } as unknown as GatewayProviderFeatureFacade,
       resolveTeamName
     );
-    const selection = 'host-team:original-handle';
     const invoke = (channel: string, request: unknown) =>
       handlers.get(channel)!({ sender: new EventEmitter() }, request);
     expect(await invoke(GATEWAY_PROVIDER_CHANNELS.listBindings, selection)).toEqual([
@@ -177,7 +177,8 @@ describe('gateway Host selection translation', () => {
         apiKey: 'synthetic-key',
       },
       expect.any(String),
-      assertCurrent
+      assertCurrent,
+      selection
     );
     const expectedBinding = { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt };
     await invoke(GATEWAY_PROVIDER_CHANNELS.unbindMember, {
@@ -187,7 +188,8 @@ describe('gateway Host selection translation', () => {
     });
     expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith(
       { teamName: 'authored-team', memberName: 'alice', expectedBinding },
-      assertCurrent
+      assertCurrent,
+      selection
     );
     expect(resolveTeamName.mock.calls).toEqual([[selection], [selection], [selection]]);
   });
