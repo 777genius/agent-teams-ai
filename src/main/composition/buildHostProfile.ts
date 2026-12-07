@@ -105,7 +105,8 @@ function claudeTemplate(facts: HostProfileFacts) {
     accountBinding: facts.claude.accountBinding,
     executable: { ...facts.claude.executable },
     environment: { ...facts.claude.environment },
-    nativeTools: [] as string[],
+    // Expose coding tools without granting them automatic approval. Subagents are added by the Host.
+    nativeTools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'AskUserQuestion'],
     autoAllowedTools: [] as string[],
     limits: { ...limits },
   };
