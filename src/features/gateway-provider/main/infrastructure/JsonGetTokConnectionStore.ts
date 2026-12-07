@@ -27,7 +27,12 @@ export interface GetTokLocalState {
   installationId: string;
   resource?: string;
   currentGrantId?: string;
-  enrollment?: { previousGrantId?: string; phase: 'exchanging' | 'unknown' };
+  enrollment?: {
+    previousGrantId?: string;
+    previousRevision?: number;
+    attemptId?: string;
+    phase: 'exchanging' | 'unknown';
+  };
   connections: Record<
     string,
     {
@@ -36,6 +41,8 @@ export interface GetTokLocalState {
       revocationPending?: boolean;
       revoked?: boolean;
       refreshUnknown?: boolean;
+      /** Identity of the durable one-use refresh intent (legacy receipts may omit it). */
+      refreshAttemptId?: string;
     }
   >;
   recipients: Record<string, GetTokRecipientOperation>;
@@ -170,6 +177,7 @@ export class JsonGetTokConnectionStore {
           !record(connection) ||
           !decimalId(connection.accountId) ||
           !revision(connection.revision) ||
+          (connection.refreshAttemptId !== undefined && !opaque(connection.refreshAttemptId)) ||
           (['revoked', 'revocationPending', 'refreshUnknown'] as const).some(
             (key) => connection[key] !== undefined && typeof connection[key] !== 'boolean'
           )
@@ -186,7 +194,10 @@ export class JsonGetTokConnectionStore {
         (!record(state.enrollment) ||
           !['exchanging', 'unknown'].includes(state.enrollment.phase) ||
           (state.enrollment.previousGrantId !== undefined &&
-            !opaque(state.enrollment.previousGrantId)))
+            !opaque(state.enrollment.previousGrantId)) ||
+          (state.enrollment.previousRevision !== undefined &&
+            !revision(state.enrollment.previousRevision)) ||
+          (state.enrollment.attemptId !== undefined && !opaque(state.enrollment.attemptId)))
       )
         throw new Error('Invalid GetTok enrollment receipt.');
       for (const [bindingId, operation] of Object.entries(state.recipients)) {

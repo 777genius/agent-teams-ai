@@ -146,7 +146,11 @@ export class GetTokConnectionController {
       await this.deps.store.mutate((stored) => {
         if (this.enrollmentAttempt)
           throw new Error('The previous GetTok sign-in is still being resolved.');
-        if (stored.enrollment?.phase === 'exchanging') stored.enrollment.phase = 'unknown';
+        if (
+          stored.enrollment?.phase === 'exchanging' &&
+          stored.enrollment.attemptId === local.enrollment?.attemptId
+        )
+          stored.enrollment.phase = 'unknown';
       });
       if (startingGeneration !== this.generation) return;
     }
@@ -224,6 +228,7 @@ export class GetTokConnectionController {
     priorPhase: GetTokSnapshot['phase'];
   }) {
     const { callback, attempt, generation } = input;
+    const enrollmentId = randomBytes(16).toString('hex');
     let exchanging = false;
     let custodyCommitted = false;
     try {
@@ -231,18 +236,23 @@ export class GetTokConnectionController {
       const mayExchange = await this.serialize(async () => {
         if (attempt.signal.aborted || this.generation !== generation) return false;
         this.enrollmentAttempt = attempt;
-        const previousGrantId = await this.deps.store.mutate((stored) => {
-          const previous = stored.currentGrantId;
-          stored.enrollment = { previousGrantId: previous, phase: 'exchanging' };
-          return previous;
+        await this.deps.store.mutate((stored) => {
+          const previousGrantId = stored.currentGrantId;
+          stored.enrollment = {
+            previousGrantId,
+            previousRevision: previousGrantId
+              ? stored.connections[previousGrantId]?.revision
+              : undefined,
+            attemptId: enrollmentId,
+            phase: 'exchanging',
+          };
         });
         // Cancellation can win while the durable intent is being written. The
         // authorization code is still unused, so remove only this attempt's intent.
         if (attempt.signal.aborted || this.generation !== generation) {
           await this.deps.store.mutate((stored) => {
             if (
-              stored.enrollment?.phase === 'exchanging' &&
-              stored.enrollment.previousGrantId === previousGrantId
+              stored.enrollment?.attemptId === enrollmentId
             )
               delete stored.enrollment;
           });
@@ -268,11 +278,18 @@ export class GetTokConnectionController {
             previous.accountId === token.connection.accountId &&
             previous.revision >= token.connection.revision
           ) {
+            const confirmed =
+              latest.enrollment?.attemptId === enrollmentId
+                ? await this.deps.store.mutate((stored) => {
+                    if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
+                    return structuredClone(stored);
+                  })
+                : latest;
             exchanging = false;
             custodyCommitted = true;
             if (this.attempt === attempt && this.generation === generation)
               this.publish({
-                ...restoredConnection(latest, this.tokenRefreshes),
+                ...restoredConnection(confirmed, this.tokenRefreshes),
                 status: null,
                 models: [],
                 stale: true,
@@ -306,8 +323,8 @@ export class GetTokConnectionController {
                 if (stored.currentGrantId === grantId) delete stored.currentGrantId;
                 for (const recipient of Object.values(stored.recipients))
                   if (recipient.grantId === grantId) recipient.phase = 'revoked';
-                // This known remote refusal has no unresolved enrollment to recover.
-                delete stored.enrollment;
+                // Clear only the intent this exchange owns, never a successor.
+                if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
               }, { terminal: true });
               exchanging = false;
               await this.deps.credentials.clear(token.connection.grantId);
@@ -357,7 +374,7 @@ export class GetTokConnectionController {
               stored.currentGrantId = token.connection.grantId;
             if ((withdrawn || input.recoveringRevocation) && retainCurrent)
               delete stored.currentGrantId;
-            delete stored.enrollment;
+            if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
             return restoredConnection(stored, this.tokenRefreshes, input.priorPhase);
           });
           // Custody is confirmed now; a later cleanup failure cannot turn this
@@ -400,9 +417,14 @@ export class GetTokConnectionController {
       }
       if (exchanging) {
         await this.deps.store.mutate((stored) => {
-          if (stored.enrollment) stored.enrollment.phase = 'unknown';
-          if (stored.currentGrantId && stored.connections[stored.currentGrantId])
-            stored.connections[stored.currentGrantId].refreshUnknown = true;
+          const enrollment = stored.enrollment;
+          if (enrollment?.attemptId !== enrollmentId) return;
+          enrollment.phase = 'unknown';
+          const previous = enrollment.previousGrantId
+            ? stored.connections[enrollment.previousGrantId]
+            : undefined;
+          if (previous && previous.revision === enrollment.previousRevision)
+            previous.refreshUnknown = true;
         });
       }
       if (this.generation === generation || exchanging) {
@@ -414,9 +436,10 @@ export class GetTokConnectionController {
           this.publish({
             ...restoredConnection(current, this.tokenRefreshes, input.priorPhase),
             stale: true,
-            message: exchanging
-              ? 'The sign-in result could not be confirmed. Sign in again to recover it.'
-              : 'Sign-in did not finish. Please try again.',
+            message:
+              exchanging && current.enrollment?.attemptId === enrollmentId
+                ? 'The sign-in result could not be confirmed. Sign in again to recover it.'
+                : 'Sign-in did not finish. Please try again.',
           });
       }
     } finally {

@@ -1,7 +1,12 @@
+import { randomUUID } from 'node:crypto';
+
 import { assertToken } from './getTokConnectionState';
 
 import type { GetTokCredentialStore } from '../infrastructure/getTokCredentialStore';
-import type { JsonGetTokConnectionStore } from '../infrastructure/JsonGetTokConnectionStore';
+import type {
+  GetTokLocalState,
+  JsonGetTokConnectionStore,
+} from '../infrastructure/JsonGetTokConnectionStore';
 import type { createNativeClient, NativeTokenResult } from '@get-tok/native-client';
 
 interface RefreshDependencies {
@@ -19,10 +24,37 @@ export async function refreshGetTokToken(
   now: () => number,
   onReauthRequired: () => void
 ): Promise<NativeTokenResult> {
+  const attemptId = randomUUID();
   let mayHaveDispatched = false;
   let intentWriteApplied = false;
   let intentRevision: number | undefined;
   let latest: NativeTokenResult | null = null;
+  // Call only under the shared credential fence: a newer durable receipt and
+  // matching secure token together prove that an older failure is superseded.
+  const newerConfirmed = async (
+    receipt: GetTokLocalState['connections'][string] | undefined
+  ): Promise<NativeTokenResult | null> => {
+    if (
+      !receipt ||
+      intentRevision === undefined ||
+      receipt.revision <= intentRevision ||
+      receipt.accountId !== latest?.connection.accountId ||
+      receipt.refreshUnknown ||
+      receipt.revoked ||
+      receipt.revocationPending
+    )
+      return null;
+    const confirmed = await deps.credentials.read(grantId);
+    if (
+      !confirmed ||
+      confirmed.connection.grantId !== grantId ||
+      confirmed.connection.accountId !== receipt.accountId ||
+      confirmed.connection.revision !== receipt.revision ||
+      Date.parse(confirmed.expiresAt) <= now() + 30_000
+    )
+      return null;
+    return confirmed;
+  };
   try {
     latest = await deps.credentials.read(grantId);
     const state = await deps.store.read();
@@ -53,6 +85,7 @@ export async function refreshGetTokToken(
         throw new Error('GetTok connection changed during refresh.');
       intentRevision = pending.revision;
       pending.refreshUnknown = true;
+      pending.refreshAttemptId = attemptId;
       intentWriteApplied = true;
     });
     mayHaveDispatched = true;
@@ -75,19 +108,15 @@ export async function refreshGetTokToken(
       )
         throw new Error('GetTok connection changed during refresh.');
       if (receipt.revision !== intentRevision) {
-        const confirmed = await deps.credentials.read(grantId);
-        if (
-          intentRevision !== undefined &&
-          receipt.revision > intentRevision &&
-          !receipt.refreshUnknown &&
-          confirmed?.connection.accountId === receipt.accountId &&
-          confirmed.connection.revision === receipt.revision &&
-          Date.parse(confirmed.expiresAt) > now() + 30_000
-        )
-          return confirmed;
+        const confirmed = await newerConfirmed(receipt);
+        if (confirmed) return confirmed;
         throw new Error('GetTok connection changed during refresh.');
       }
-      if (!receipt.refreshUnknown || next.connection.revision < receipt.revision)
+      if (
+        !receipt.refreshUnknown ||
+        receipt.refreshAttemptId !== attemptId ||
+        next.connection.revision < receipt.revision
+      )
         throw new Error('GetTok connection changed during refresh.');
       // Keep rotated custody even if account selection changed while waiting.
       await deps.credentials.save(next);
@@ -98,11 +127,13 @@ export async function refreshGetTokToken(
           pending.accountId !== receipt.accountId ||
           pending.revision !== receipt.revision ||
           !pending.refreshUnknown ||
+          pending.refreshAttemptId !== attemptId ||
           pending.revoked ||
           pending.revocationPending
         )
           throw new Error('GetTok connection changed during refresh.');
         delete pending.refreshUnknown;
+        delete pending.refreshAttemptId;
         pending.revision = next.connection.revision;
       });
       return next;
@@ -118,10 +149,16 @@ export async function refreshGetTokToken(
         try {
           const rolledBack = await deps.store.mutate((stored) => {
             const pending = stored.connections[grantId];
-            if (!pending || pending.accountId !== latest?.connection.accountId) return false;
-            if (!pending.refreshUnknown) return true;
-            if (pending.revision !== intentRevision) return false;
+            // A failed pre-rename write may never have published our marker.
+            // Never clear another worker's intent, even for the same revision.
+            if (!pending || pending.refreshAttemptId !== attemptId) return true;
+            if (
+              pending.accountId !== latest?.connection.accountId ||
+              pending.revision !== intentRevision
+            )
+              return false;
             delete pending.refreshUnknown;
+            delete pending.refreshAttemptId;
             return true;
           });
           if (!rolledBack)
@@ -133,15 +170,14 @@ export async function refreshGetTokToken(
       }
       throw new Error('GetTok refresh could not start. Retry the connection.');
     }
-    await deps.store.mutate((stored) => {
-      const pending = stored.connections[grantId];
-      if (
-        pending &&
-        pending.accountId === latest?.connection.accountId &&
-        pending.revision === intentRevision
+    // The original intent was durable before dispatch. A failure cannot
+    // manufacture a marker for a successor or invalidate newer confirmed custody.
+    const replacement = await deps
+      .withCredentialLock(async () =>
+        newerConfirmed((await deps.store.read()).connections[grantId])
       )
-        pending.refreshUnknown = true;
-    });
+      .catch(() => null);
+    if (replacement) return replacement;
     onReauthRequired();
     throw new Error('GetTok sign-in is required.');
   }

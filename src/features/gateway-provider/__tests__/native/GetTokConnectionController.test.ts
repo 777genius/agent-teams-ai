@@ -263,6 +263,31 @@ describe('GetTok native connection custody', () => {
     expect(f.client.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('does not roll back another owner refresh intent after a pre-rename write failure', async () => {
+    const f = await setup();
+    await f.connect();
+    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+    f.secrets.set('grant-1', expired);
+    const mutate = f.store.mutate.bind(f.store);
+    vi.spyOn(f.store, 'mutate').mockImplementationOnce(async (change) => {
+      // The mutator ran, but its write never published. Another owner acquired
+      // the store and published its own intent before the first rollback.
+      await change(await f.store.read());
+      await mutate((stored) => {
+        stored.connections['grant-1'].refreshUnknown = true;
+        stored.connections['grant-1'].refreshAttemptId = 'foreign-refresh';
+      });
+      throw new Error('synthetic pre-rename failure');
+    });
+    await expect(f.controller.token('grant-1')).rejects.toThrow('refresh could not start');
+    expect(f.client.refresh).not.toHaveBeenCalled();
+    expect((await f.store.read()).connections['grant-1']).toMatchObject({
+      refreshUnknown: true,
+      refreshAttemptId: 'foreign-refresh',
+      revision: 1,
+    });
+  });
+
   it('completes local withdrawal when secure saving fails after reissuing the selected grant', async () => {
     const f = await setup();
     await f.connect();
@@ -578,7 +603,7 @@ describe('GetTok native connection custody', () => {
     }
   });
 
-  it('keeps newer same-grant exchange custody when an older refresh completes late', async () => {
+  it.each([false, true])('keeps newer custody after an older refresh settles (failure: %s)', async (fails) => {
     const f = await setup();
     await f.connect();
     const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
@@ -603,8 +628,10 @@ describe('GetTok native connection custody', () => {
       await second.signIn();
       f.callbacks[0].resolve('newer-exchange');
       await vi.waitFor(() => expect(second.snapshot().phase).toBe('connected'));
-      response.resolve(older);
+      if (fails) response.reject(new Error('synthetic older refresh failure'));
+      else response.resolve(older);
       await expect(refresh).resolves.toEqual(newer);
+      expect(f.controller.snapshot().phase).toBe('connected');
       expect(f.secrets.get('grant-1')).toEqual(newer);
       expect((await f.store.read()).connections['grant-1']).toMatchObject({
         accountId: '1',
@@ -615,6 +642,38 @@ describe('GetTok native connection custody', () => {
       response.resolve(older);
       await refresh.catch(() => undefined);
       second.stop();
+    }
+  });
+
+  it('does not mark successor account custody uncertain after an older exchange fails', async () => {
+    const f = await setup();
+    await f.connect();
+    const other = f.createController();
+    const completed = observeCallbackCompletion(f);
+    const old = deferred<NativeTokenResult>();
+    const successor = f.token('2', 'grant-2');
+    f.client.exchange.mockImplementationOnce(() => old.promise).mockResolvedValueOnce(successor);
+    f.client.status.mockResolvedValue(status('2', 'grant-2'));
+    try {
+      await f.controller.signIn();
+      f.callbacks[0].resolve('older-code');
+      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+      await other.signIn();
+      f.callbacks[1].resolve('successor-code');
+      await vi.waitFor(async () => {
+        expect((await f.store.read()).currentGrantId).toBe('grant-2');
+        expect(other.snapshot().phase).toBe('connected');
+      });
+      old.reject(new Error('synthetic old exchange failure'));
+      await Promise.all(completed);
+      const local = await f.store.read();
+      expect(local.currentGrantId).toBe('grant-2');
+      expect(local.enrollment).toBeUndefined();
+      expect(local.connections['grant-2'].refreshUnknown).toBeUndefined();
+      await expect(other.current()).resolves.toMatchObject({ grantId: 'grant-2', token: successor });
+    } finally {
+      old.reject(new Error('synthetic cleanup'));
+      other.stop();
     }
   });
 
