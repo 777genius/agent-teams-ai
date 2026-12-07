@@ -5,6 +5,7 @@ import path from 'node:path';
 import { captureNativeLaunchDiagnostics } from './launchDiagnostics.mts';
 import {
   invoke,
+  invokeBounded,
   poll,
   withDeadline,
   type DesktopFixture,
@@ -74,7 +75,7 @@ export async function configureOrdinaryRuntime(
   );
 }
 export function bindings(page: Page, team: string): Promise<GatewayMemberBindingDto[]> {
-  return invoke(page, 'gatewayProvider', 'listGatewayBindings', team);
+  return invokeBounded(page, 'gatewayProvider', 'listGatewayBindings', team);
 }
 async function openModel(row: Locator): Promise<void> {
   if (!(await row.locator('[data-testid="team-model-selector-provider-tabs"]').count()))
@@ -467,12 +468,19 @@ export async function launchOwnedTeam(
     await poll(
       'actual OpenCode team readiness',
       async () => {
-        const progress = await invoke<{ state: string; error?: string; message?: string }>(
-          page,
-          'teams',
-          'getProvisioningStatus',
-          launched.runId
-        );
+        let progress: { state: string; error?: string; message?: string };
+        try {
+          progress = await invoke<{ state: string; error?: string; message?: string }>(
+            page,
+            'teams',
+            'getProvisioningStatus',
+            launched.runId
+          );
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('Stale Host launch read'))
+            return false;
+          throw error;
+        }
         await desktop.evidence('runtime-progress.json', progress);
         assert(
           !['failed', 'cancelled', 'disconnected'].includes(progress.state),
