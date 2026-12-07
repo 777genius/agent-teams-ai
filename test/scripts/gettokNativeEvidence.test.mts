@@ -35,6 +35,28 @@ import {
   type DesktopFixture,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
+import { assertPaidRunOwnership } from '../../scripts/e2e/gettok-native/usageProof.mts';
+
+await test('paid source evidence rejects a conflicting run even when a correct run exists', () => {
+  type Run = Parameters<typeof assertPaidRunOwnership>[0][number];
+  const original = {
+    gatewayUsageRef: 'paid-source',
+    teamName: 'original-team',
+    agentName: 'alice',
+    fundingSource: 'gettok',
+    runtimeKind: 'opencode',
+  } as Run;
+  const check = (runs: readonly Run[]) =>
+    assertPaidRunOwnership(runs, 'paid-source', 'original-team', 'alice');
+  check([original, { ...original, gatewayUsageRef: 'other-source', agentName: 'bob' }]);
+  for (const conflict of [
+    { ...original, agentName: 'bob' },
+    { ...original, teamName: 'other-team' },
+    { ...original, fundingSource: undefined },
+  ])
+    assert.throws(() => check([original, conflict]), /Every run for the paid source/);
+  assert.throws(() => check([]), /actual OpenCode run/);
+});
 
 await test('native one-shot deadline does not retry or accept a stalled command', async () => {
   let attempts = 0;
