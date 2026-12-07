@@ -322,59 +322,75 @@ test('original scheduled stderr is retained before SessionRef even when opening 
 });
 
 test('scheduled diagnostics refuse replaced selection, Team authority, workspace, writer and Host seal', async t => {
-  const f = await fixture(t, { separateWorkspace: true }), request = f.request('TEST-source-grant');
-  assert.equal((await f.rpc('schedule.run.start', request, request.runId)).ok, true);
-  await until(() => f.sessions[0]?.inputs.length === 1);
-  const context = f.contexts[0]!, binding = structuredClone(context.binding), store = new FileRuntimeStore(f.root);
-  const observe = context.observeProcessOutput; assert.ok(observe);
-  observe({ kind: 'process-output', stream: 'stderr', text: 'TEST original source' });
-  const refuse = (label: string, change: () => void, restore: () => void) => {
-    const activity = store.readActivity(binding), state = store.fenced(binding, tx => tx.get());
-    const conversation = store.readConversation(binding);
-    try {
-      change();
-      assert.doesNotThrow(() => observe({ kind: 'process-output', stream: 'stderr', text: `TEST refused ${label}` }));
-    } finally { restore(); }
-    assert.deepEqual(store.readActivity(binding), activity, label);
-    assert.deepEqual(store.fenced(binding, tx => tx.get()), state, label);
-    assert.deepEqual(store.readConversation(binding), conversation, label);
-  };
-  const executable = context.profile.executable, originalRequest = structuredClone(context.request);
-  refuse('selected executable', () => { context.profile.executable = { ...executable, sha256: 'd'.repeat(64) }; },
-    () => { context.profile.executable = executable; });
-  refuse('open request', () => { Object.assign(context.request, { configRevision: 'TEST-replaced-request' }); },
-    () => { Object.assign(context.request, originalRequest); });
-  refuse('original binding', () => { context.binding.generation = 'TEST-neighbor'; },
-    () => { Object.assign(context.binding, binding); });
-  const statePath = join(f.root, 'teams/test-scheduled/.host-owner/state.json'), originalState = readFileSync(statePath, 'utf8');
-  for (const kind of ['revision', 'revocation'] as const) {
-    const state = JSON.parse(originalState) as { grants: { principalId: string; revision?: number; revoked?: boolean }[] };
-    const grant = state.grants.find(row => row.principalId === 'human')!;
-    if (kind === 'revision') grant.revision = (grant.revision ?? 1) + 1;
-    else grant.revoked = true;
-    refuse(`Team ${kind}`, () => { writeFileSync(statePath, JSON.stringify(state)); },
-      () => { writeFileSync(statePath, originalState); });
+  // Each negative needs a fresh issued original: a witnessed source loss is permanent.
+  for (const scenario of ['selected executable', 'open request', 'original binding', 'Team revision',
+    'Team revocation', 'retained workspace', 'writer root', 'Host seal'] as const) {
+    await t.test(scenario, async t => {
+      const f = await fixture(t, { separateWorkspace: true }), request = f.request('TEST-source-grant');
+      assert.equal((await f.rpc('schedule.run.start', request, request.runId)).ok, true);
+      await until(() => f.sessions[0]?.inputs.length === 1);
+      const context = f.contexts[0]!, binding = structuredClone(context.binding), store = new FileRuntimeStore(f.root);
+      const observe = context.observeProcessOutput; assert.ok(observe);
+      const texts = () => store.readActivity(binding)!.events
+        .filter(row => row.data.kind === 'process-output').map(row => row.data.text);
+      observe({ kind: 'process-output', stream: 'stderr', text: 'TEST original source' });
+      assert.deepEqual(texts(), ['TEST original source'], 'each refusal starts with a live original observer');
+      const refuse = (label: string, change: () => void, restore: () => void) => {
+        const activity = store.readActivity(binding), state = store.fenced(binding, tx => tx.get());
+        const conversation = store.readConversation(binding);
+        try {
+          change();
+          assert.doesNotThrow(() => observe({ kind: 'process-output', stream: 'stderr', text: `TEST refused ${label}` }));
+        } finally { restore(); }
+        assert.deepEqual(store.readActivity(binding), activity, label);
+        assert.deepEqual(store.fenced(binding, tx => tx.get()), state, label);
+        assert.deepEqual(store.readConversation(binding), conversation, label);
+      };
+      if (scenario === 'selected executable') {
+        const executable = context.profile.executable;
+        refuse(scenario, () => { context.profile.executable = { ...executable, sha256: 'd'.repeat(64) }; },
+          () => { context.profile.executable = executable; });
+        // Restoring bytes cannot revive an identity that witnessed replacement.
+        refuse('restored but retired selection', () => {}, () => {});
+      } else if (scenario === 'open request') {
+        const originalRequest = structuredClone(context.request);
+        refuse(scenario, () => { Object.assign(context.request, { configRevision: 'TEST-replaced-request' }); },
+          () => { Object.assign(context.request, originalRequest); });
+      } else if (scenario === 'original binding') {
+        refuse(scenario, () => { context.binding.generation = 'TEST-neighbor'; },
+          () => { Object.assign(context.binding, binding); });
+      } else if (scenario === 'Team revision' || scenario === 'Team revocation') {
+        const statePath = join(f.root, 'teams/test-scheduled/.host-owner/state.json'), originalState = readFileSync(statePath, 'utf8');
+        const state = JSON.parse(originalState) as { grants: { principalId: string; revision?: number; revoked?: boolean }[] };
+        const grant = state.grants.find(row => row.principalId === 'human')!;
+        if (scenario === 'Team revision') grant.revision = (grant.revision ?? 1) + 1;
+        else grant.revoked = true;
+        refuse(scenario, () => { writeFileSync(statePath, JSON.stringify(state)); },
+          () => { writeFileSync(statePath, originalState); });
+      } else if (scenario === 'retained workspace' || scenario === 'writer root') {
+        // These are private fixture directories; replace and restore without yielding to other work.
+        const path = scenario === 'retained workspace' ? request.config.cwd : f.root;
+        const original = `${path}-original`;
+        refuse(scenario, () => { renameSync(path, original); mkdirSync(path); },
+          () => { rmSync(path, { recursive: true, force: true }); renameSync(original, path); });
+      } else {
+        // A separate, still-current original proves the seal rather than an earlier refusal.
+        observe({ kind: 'process-output', stream: 'stderr', text: 'TEST second original source' });
+        assert.deepEqual(texts(), ['TEST original source', 'TEST second original source']);
+      }
+      const close = f.sessions[0]!.close; let closing = 0;
+      f.sessions[0]!.close = async () => {
+        const state = store.fenced(binding, tx => tx.get())!;
+        assert.equal(state.phase, 'closing'); assert.equal(state.custody, 'owned');
+        const activity = store.readActivity(binding);
+        observe({ kind: 'process-output', stream: 'stderr', text: 'TEST sealed Host closing' });
+        assert.deepEqual(store.readActivity(binding), activity, 'Host seal revokes diagnostics before original custody releases');
+        closing++; return close();
+      };
+      assert.equal((await f.dispose()).cleanup, 'completed'); assert.equal(closing, 1);
+      assert.equal(f.opens(), 1); assert.equal(f.sessions[0]!.inputs.length, 1);
+    });
   }
-  // These are private fixture directories; replace and restore without yielding to other work.
-  for (const [label, path] of [['retained workspace', request.config.cwd], ['writer root', f.root]] as const) {
-    const original = `${path}-original`;
-    refuse(label, () => { renameSync(path, original); mkdirSync(path); },
-      () => { rmSync(path, { recursive: true, force: true }); renameSync(original, path); });
-  }
-  observe({ kind: 'process-output', stream: 'stderr', text: 'TEST restored original source' });
-  assert.deepEqual(store.readActivity(binding)!.events.filter(row => row.data.kind === 'process-output').map(row => row.data.text),
-    ['TEST original source', 'TEST restored original source']);
-  const close = f.sessions[0]!.close; let closing = 0;
-  f.sessions[0]!.close = async () => {
-    const state = store.fenced(binding, tx => tx.get())!;
-    assert.equal(state.phase, 'closing'); assert.equal(state.custody, 'owned');
-    const activity = store.readActivity(binding);
-    observe({ kind: 'process-output', stream: 'stderr', text: 'TEST sealed Host closing' });
-    assert.deepEqual(store.readActivity(binding), activity, 'Host seal revokes diagnostics before original custody releases');
-    closing++; return close();
-  };
-  assert.equal((await f.dispose()).cleanup, 'completed'); assert.equal(closing, 1);
-  assert.equal(f.opens(), 1); assert.equal(f.sessions[0]!.inputs.length, 1);
 });
 
 test('scheduled stderr keeps the first 16 KiB on UTF-8 boundaries and one warning across cold reads', async t => {
