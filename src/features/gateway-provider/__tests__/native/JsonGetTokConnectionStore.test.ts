@@ -111,6 +111,61 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect(Buffer.byteLength(await fs.readFile(filename))).toBeLessThanOrEqual(1024 * 1024);
   });
 
+  it('reserves pending allocation completion separately from withdrawal capacity', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    const cap = 1024 * 1024 - 64 * 1024;
+    const receipt = (index: number) => ({
+      bindingId: `pending-${index}`,
+      operationId: `operation-${index}`,
+      expectedRevision: 0,
+      accountId: '1',
+      grantId: 'grant-1',
+      request: {
+        teamName: 'alpha',
+        memberName: `lead-${index}`,
+        modelId: 'test-model',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode' as const,
+      },
+      phase: 'pending' as const,
+      dispatchState: 'not_dispatched' as const,
+    });
+    const baseline = await f.store.read();
+    let rawBytes = Buffer.byteLength(JSON.stringify(baseline));
+    const pending: typeof baseline.recipients = {};
+    for (let index = 0; ; index++) {
+      const next = receipt(index);
+      const size = Buffer.byteLength(JSON.stringify(next.bindingId)) +
+        Buffer.byteLength(JSON.stringify(next)) + 2;
+      if (rawBytes + size > cap) break;
+      pending[next.bindingId] = next;
+      rawBytes += size;
+    }
+    expect(Buffer.byteLength(JSON.stringify({ ...baseline, recipients: pending }))).toBeLessThan(cap);
+    await expect(f.store.mutate((state) => {
+      state.recipients = pending;
+    })).rejects.toThrow('GetTok state exceeds its limit.');
+    expect((await f.store.read()).recipients).toEqual(baseline.recipients);
+
+    const next = receipt(0);
+    await f.store.mutate((state) => {
+      state.recipients[next.bindingId] = next;
+    });
+    await f.store.mutate((state) => {
+      Object.assign(state.recipients[next.bindingId], {
+        phase: 'bound',
+        dispatchState: 'may_have_dispatched',
+        keyId: '9'.repeat(64),
+        revision: Number.MAX_SAFE_INTEGER,
+        gatewayUsageRef: 'f'.repeat(64),
+      });
+    });
+    expect((await f.store.read()).recipients[next.bindingId].phase).toBe('bound');
+  });
+
   it('leaves authorization recoverable when cancellation cannot confirm a failed exchange receipt', async () => {
     const f = await fixture();
     fixtures.push(f);
