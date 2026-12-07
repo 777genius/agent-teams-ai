@@ -191,6 +191,21 @@ describe('managed GetTok lead credential isolation', () => {
       expect(members[1].model).toBeUndefined();
     }
   );
+  it('preserves a provider-shaped lead route when no managed source proves ownership', async () => {
+    const route = 'gateway-alpha-team-lead-0123456789ab/gpt-5';
+    const resolveLeadGatewayModel = vi.fn(async () => undefined);
+    const result = await prepareOpenCodeRuntimeAdapterLaunch(
+      {
+        request: launchRequest({ model: route }),
+        members: [{ name: 'ordinary', role: 'Developer', providerId: 'opencode' }],
+      },
+      createPorts({ resolveLeadGatewayModel })
+    );
+    expect(resolveLeadGatewayModel).toHaveBeenCalledOnce();
+    expect(result.launchRequest.model).toBe(route);
+    expect(result.runtimeLaunchMembers[0]).toMatchObject({ name: 'team-lead', model: route });
+  });
+
   it.each(['', ' ', '\t\n'])(
     'rebuilds a persisted lead route without inheriting it into an ordinary teammate (padding %j)',
     async (padding) => {
