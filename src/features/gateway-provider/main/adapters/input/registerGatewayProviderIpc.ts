@@ -19,7 +19,7 @@ function requireString(value: unknown, label: string): string {
 /** One captured team selection; its original context survives asynchronous credential work. */
 export type GatewayTeamNameResolver = (
   teamName: string
-) => Promise<{ teamName: string; assertCurrent(): void }>;
+) => Promise<{ teamName: string; selection?: string; assertCurrent(): void }>;
 
 export function registerGatewayProviderIpc(
   ipcMain: IpcMain,
@@ -108,7 +108,8 @@ export function registerGatewayProviderIpc(
             apiKey,
           },
           owner.id,
-          selected?.assertCurrent
+          selected?.assertCurrent,
+          selected?.selection
         );
         selected?.assertCurrent();
         return { ...binding, teamName };
@@ -149,7 +150,8 @@ export function registerGatewayProviderIpc(
       selected.assertCurrent();
       await feature.unbindGatewayMember(
         { ...captured, teamName: selected.teamName },
-        selected.assertCurrent
+        selected.assertCurrent,
+        selected.selection
       );
       selected.assertCurrent();
     })();
