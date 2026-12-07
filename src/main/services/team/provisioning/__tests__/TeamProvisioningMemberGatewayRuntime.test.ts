@@ -495,6 +495,32 @@ describe('native GetTok recipient runtime', () => {
     ).rejects.toThrow('OpenCode runtime');
     expect(seams.configureOpenCodeLocalProvider).not.toHaveBeenCalled();
   });
+  it('rejects a saved route when the resolved connection now belongs to another source', async () => {
+    const resolved = connection({
+      gatewayUsageRef: 'new-usage-ref',
+      spec: { ...connection().spec, model: 'gpt-5' },
+    });
+    const staleProviderId = toOpenCodeGatewayProviderId({
+      teamName: resolved.teamName,
+      memberName: resolved.memberName,
+      gatewayUsageRef: 'old-usage-ref',
+    });
+    const seams = seamsWithConnection(resolved);
+
+    await expect(
+      resolveMemberGatewayRuntimeArgs({
+        seams,
+        teamName: 'team-a',
+        memberName: 'builder',
+        providerId: 'opencode',
+        model: `${staleProviderId}/gpt-5`,
+      })
+    ).rejects.toThrow('no longer owns');
+
+    expect(seams.markRuntimeArtifactActive).not.toHaveBeenCalled();
+    expect(seams.configureOpenCodeLocalProvider).not.toHaveBeenCalled();
+  });
+
   it('cannot launch a stale credential-bearing route after the participant was unbound', async () => {
     await expect(
       resolveMemberGatewayRuntimeArgs({

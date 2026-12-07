@@ -5,7 +5,7 @@ import { GetTokSubscriptionStatus } from './GetTokSubscriptionStatus';
 
 import type { GetTokModelPicker } from '../hooks/useGetTokModelPicker';
 
-export function GetTokProviderTab({ supported, busy }: { supported: boolean; busy: boolean }) {
+export function GetTokProviderTab({ supported, busy }: { readonly supported: boolean; readonly busy: boolean }) {
   if (!supported) return null;
   return (
     <TabsTrigger
@@ -25,7 +25,7 @@ export function GetTokProviderTab({ supported, busy }: { supported: boolean; bus
   );
 }
 
-export function GetTokPickerFeedback({ picker }: { picker: GetTokModelPicker }) {
+export function GetTokPickerFeedback({ picker }: { readonly picker: GetTokModelPicker }) {
   if (!picker.busy && !picker.error) return null;
   return (
     <div className="space-y-2 p-3 text-xs">
@@ -58,8 +58,8 @@ export function GetTokModelPane({
   picker,
   disabledReason,
 }: {
-  picker: GetTokModelPicker;
-  disabledReason?: string | null;
+  readonly picker: GetTokModelPicker;
+  readonly disabledReason?: string | null;
 }) {
   const { snapshot } = picker;
   const connected = snapshot.phase === 'connected';

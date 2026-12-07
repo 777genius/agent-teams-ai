@@ -186,18 +186,18 @@ const nativeMemberModel: GetTokModelOption = {
 };
 let pendingNativeSelection: Promise<void> | undefined;
 
-function NativeMemberDraftRow(
-  props: React.ComponentProps<typeof MemberDraftRow>
-): React.JSX.Element {
+const NativeMemberDraftRow = (
+  props: Readonly<React.ComponentProps<typeof MemberDraftRow>>
+): React.JSX.Element => {
   const gatewayBindings = useGatewayMemberBindings('alpha', {
     memberNames: [props.member.name],
     mode: 'roster',
   });
   return <MemberDraftRow {...props} gatewayBindings={gatewayBindings} />;
-}
+};
 
 /** This row fixture keeps the real funding hook and draft owner, with provider readiness fixed. */
-function NativeMemberPicker(props: TeamModelSelectorProps): React.JSX.Element {
+const NativeMemberPicker = (props: Readonly<TeamModelSelectorProps>): React.JSX.Element => {
   const picker = useGetTokModelPicker({
     target: props.getTokRecipient,
     onSelectionChange: props.onRuntimeSelectionChange,
@@ -216,7 +216,7 @@ function NativeMemberPicker(props: TeamModelSelectorProps): React.JSX.Element {
       Select native fixture
     </button>
   );
-}
+};
 
 function renderMemberDraftRow(
   props: Partial<React.ComponentProps<typeof MemberDraftRow>> = {},

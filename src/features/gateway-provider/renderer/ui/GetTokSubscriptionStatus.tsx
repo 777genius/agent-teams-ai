@@ -9,16 +9,16 @@ import { getTokSubscriptionView } from '../view-models/getTokSubscriptionView';
 
 import type { GetTokSnapshot } from '../../contracts';
 
-interface Props {
+type Props = Readonly<{
   snapshot: GetTokSnapshot;
   variant?: 'card' | 'compact';
-  onSignIn(): Promise<void> | void;
-  onCancel(): Promise<void> | void;
-  onDisconnect(): Promise<void> | void;
-  onRefresh(): Promise<void> | void;
-  onPortal(): Promise<void> | void;
-  onSettings?(): void;
-}
+  onSignIn: () => Promise<void> | void;
+  onCancel: () => Promise<void> | void;
+  onDisconnect: () => Promise<void> | void;
+  onRefresh: () => Promise<void> | void;
+  onPortal: () => Promise<void> | void;
+  onSettings?: () => void;
+}>;
 
 export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...actions }: Props) {
   const view = getTokSubscriptionView(snapshot);
@@ -189,10 +189,10 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
 function ConnectedGetTokStatus({
   variant,
   onSettings,
-}: {
+}: Readonly<{
   variant: 'card' | 'compact';
   onSettings?: () => void;
-}) {
+}>) {
   const connection = useGetTokConnection();
   if (!connection.supported) return null;
   return (

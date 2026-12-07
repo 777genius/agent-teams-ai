@@ -28,9 +28,9 @@ function recipientRequest(value: unknown): GetTokRecipientRequest {
   ] as const)
     if (
       typeof v[key] !== 'string' ||
-      !(v[key] as string).trim() ||
-      (v[key] as string).length > limit ||
-      /[\x00-\x1f]/.test(v[key] as string)
+      !v[key].trim() ||
+      v[key].length > limit ||
+      /[\x00-\x1f]/.test(v[key])
     )
       throw new Error('Invalid GetTok participant.');
   if (
