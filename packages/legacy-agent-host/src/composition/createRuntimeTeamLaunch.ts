@@ -168,7 +168,7 @@ export function createRuntimeTeamLaunch(
       read(memberId, expectedBinding) {
         const matches = (row: MemberEntry | RuntimeMemberObservation) =>
           row.profile.memberId === memberId &&
-          (!expectedBinding || runtimeDigest(row.binding) === runtimeDigest(expectedBinding));
+          (!expectedBinding || isDeepStrictEqual(row.binding, expectedBinding));
         const entry = entries.find(matches);
         if (!entry) {
           const observation = options.readObservations?.().find(matches);

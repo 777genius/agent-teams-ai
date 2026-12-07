@@ -8,6 +8,8 @@ import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host'
 import { prepareHostSelection } from '@main/composition/prepareHostSelection';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import lock from '../../../legacy-host.lock.json';
+
 let root: string;
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-restart-')));
@@ -26,8 +28,19 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
 function prepare(metadata: unknown, claude = false) {
-  const nodePath = process.env.AGENT_BACKEND_TEST_NODE ?? (process.versions.node.startsWith('24.')
-    ? process.execPath : join(process.cwd(), 'resources/legacy-agent-host/node/v24.21.0/darwin-arm64/node'));
+  const nodePath =
+    process.env.AGENT_BACKEND_TEST_NODE ??
+    (process.versions.node.startsWith('24.')
+      ? process.execPath
+      : join(
+          process.cwd(),
+          'resources',
+          'legacy-agent-host',
+          'node',
+          `v${lock.nodeVersion}`,
+          `${process.platform}-${process.arch}`,
+          process.platform === 'win32' ? 'node.exe' : 'node'
+        ));
   return prepareHostSelection({
     userDataPath: join(root, 'userdata'), homeDir: root, nodePath,
     hostEntryPath: join(root, 'inert-native'), opencodePath: join(root, 'inert-native'),

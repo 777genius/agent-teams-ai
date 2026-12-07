@@ -85,7 +85,13 @@ describe('exact current Host launch observation', () => {
           members: [
             {
               memberId: binding.memberId,
-              binding: restored,
+              binding: {
+                generation: restored.generation,
+                memberId: restored.memberId,
+                runId: restored.runId,
+                teamId: restored.teamId,
+                backendId: restored.backendId,
+              },
               configRevision: 'TEST-config',
               configurationDigest: 'a'.repeat(64),
               contextDigest: 'b'.repeat(64),
