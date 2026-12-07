@@ -29,7 +29,8 @@ export interface GatewayProviderFeatureFacade {
   bindGatewayMember(
     request: GatewayBindMemberRequest,
     draftOwner?: string,
-    assertCurrent?: () => void
+    assertCurrent?: () => void,
+    ownershipSelection?: string
   ): Promise<GatewayMemberBindingDto>;
   bindManagedGetTokMember(
     request: GatewayBindMemberRequest,
@@ -42,7 +43,8 @@ export interface GatewayProviderFeatureFacade {
   recoverGatewayDraftBindings(owner?: string): Promise<void>;
   unbindGatewayMember(
     request: GatewayUnbindMemberRequest,
-    assertCurrent?: () => void
+    assertCurrent?: () => void,
+    ownershipSelection?: string
   ): Promise<void>;
   retireTeamGatewayBindings(teamName: string, assertCurrent?: () => void): Promise<void>;
   retireMemberGatewayBindings(
@@ -93,11 +95,12 @@ export function createGatewayProviderFeature(deps: {
     deleteGatewayProfile: (id) => service.deleteProfile(id),
     probeGatewayModels: (request) => service.probeModels(request),
     listGatewayBindings: (teamName) => service.listBindings(teamName),
-    bindGatewayMember: (request, owner, assertCurrent) =>
-      service.bindMember(request, owner, undefined, undefined, assertCurrent),
+    bindGatewayMember: (request, owner, assertCurrent, ownershipSelection) =>
+      service.bindMember(request, owner, undefined, undefined, assertCurrent, undefined, ownershipSelection),
     bindManagedGetTokMember: (request, managed, owner, expectedBinding, assertCurrent, endpoint) =>
       service.bindMember(request, owner, managed, expectedBinding, assertCurrent, endpoint),
-    unbindGatewayMember: (request, assertCurrent) => service.unbindMember(request, assertCurrent),
+    unbindGatewayMember: (request, assertCurrent, ownershipSelection) =>
+      service.unbindMember(request, assertCurrent, ownershipSelection),
     recoverGatewayDraftBindings: (owner) => service.recoverDraftBindings(owner),
     retireTeamGatewayBindings: (teamName, assertCurrent) =>
       service.unbindTeam(teamName, assertCurrent),
