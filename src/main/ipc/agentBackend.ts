@@ -569,7 +569,8 @@ export function captureDesktopRuntimeSources(
 /** Absence is an explicit policy decision, never a fallback from a failed captured source. */
 export async function captureDesktopRuntimeInstallation(
   event: IpcMainInvokeEvent,
-  runtimeId: 'opencode' | 'codex'
+  runtimeId: 'opencode' | 'codex',
+  options?: Parameters<typeof captureRuntimeInstallation>[4]
 ) {
   const original = active;
   if (!original?.selected) return { kind: 'legacy' as const };
@@ -577,7 +578,8 @@ export async function captureDesktopRuntimeInstallation(
     original.feature,
     original.captureSelection(),
     captureDesktopStatusRequest(event),
-    runtimeId
+    runtimeId,
+    options
   );
 }
 

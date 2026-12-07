@@ -26,6 +26,36 @@ describe('Main runtime package acquisition scope', () => {
     expect(captureRuntimeSources).not.toHaveBeenCalled();
   });
 
+  it('retains the selected project and account without falling back to global acquisition', async () => {
+    const runtimeInstallationMode = vi.fn(async () => 'package-only' as const);
+    const captureRuntimeSources = vi.fn(async () => {
+      throw new Error('Original account changed');
+    });
+    const feature = { runtimeInstallationMode, captureRuntimeSources };
+    const context = { contextId: 'local', isCurrent: () => true };
+    const options = {
+      projectPath: '/tmp/TEST-project',
+      connectionContextToken: 'TEST-original-account',
+    };
+    let current = true;
+    const scope = await captureRuntimeInstallation(feature, context, () => current, 'opencode', options);
+    expect(scope.kind).toBe('captured');
+    if (scope.kind !== 'captured') throw new Error('Expected captured source');
+    options.connectionContextToken = 'TEST-other-account';
+    await expect(scope.captureSources()).rejects.toThrow('Original account changed');
+    expect(captureRuntimeSources).toHaveBeenCalledExactlyOnceWith(
+      'local',
+      '/tmp/TEST-project',
+      'opencode',
+      { isCurrent: expect.any(Function) },
+      'TEST-original-account'
+    );
+    expect(runtimeInstallationMode).not.toHaveBeenCalled();
+    current = false;
+    await expect(scope.captureSources()).rejects.toThrow('context changed');
+    expect(captureRuntimeSources).toHaveBeenCalledTimes(1);
+  });
+
   it('does not recover a failed configured source through package-only acquisition', async () => {
     const feature = {
       runtimeInstallationMode: vi.fn(async (): Promise<'captured' | 'package-only'> => 'captured'),

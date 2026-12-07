@@ -26,6 +26,7 @@ const selected = vi.hoisted(() => ({
   current: (() => true) as (() => boolean) | null,
   sources: undefined as CapturedRuntimeSources | undefined,
   sourceCaptures: vi.fn(),
+  installationCaptures: vi.fn(),
   packageOnly: false,
   supportOnly: false,
   captureError: null as Error | null,
@@ -37,7 +38,8 @@ vi.mock('./agentBackend', () => ({
     selected.sourceCaptures(...args);
     return selected.sources ? Promise.resolve(selected.sources) : undefined;
   },
-  captureDesktopRuntimeInstallation: async () => {
+  captureDesktopRuntimeInstallation: async (...args: unknown[]) => {
+    selected.installationCaptures(...args);
     if (selected.supportOnly) {
       if (!selected.current?.()) throw new Error('Runtime installation sender is unavailable');
       return { kind: 'support-only', isCurrent: selected.current };
@@ -64,6 +66,7 @@ afterEach(() => {
   selected.current = () => true;
   selected.sources = undefined;
   selected.sourceCaptures.mockClear();
+  selected.installationCaptures.mockClear();
   selected.packageOnly = false;
   selected.supportOnly = false;
   selected.captureError = null;
@@ -563,6 +566,53 @@ describe('OpenCode runtime install IPC', () => {
       })
     ).resolves.toMatchObject({ success: false });
     expect(install).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards the selected account to Main but not to native package acquisition', async () => {
+    const f = statusFixture();
+    sourceFixture();
+    f.install.mockResolvedValue({
+      installed: false,
+      source: 'missing',
+      state: 'failed',
+      error: 'TEST native acquisition unavailable',
+    });
+    const context = {
+      projectPath: '/tmp/TEST-project',
+      connectionContextToken: 'TEST-original-account',
+    };
+    await expect(f.invokeInstall({ generation: 'v2', ...context })).resolves.toMatchObject({
+      success: true,
+      data: { state: 'failed', error: 'TEST native acquisition unavailable' },
+    });
+    expect(selected.installationCaptures).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Object),
+      'opencode',
+      context
+    );
+    expect(f.install).toHaveBeenCalledExactlyOnceWith({ generation: 'v2' }, 'captured-host');
+  });
+
+  it('rejects scoped installs when Main cannot provide the original captured source', async () => {
+    const f = statusFixture();
+    const options = { generation: 'v2', connectionContextToken: 'TEST-original-account' };
+    await expect(f.invokeInstall(options)).resolves.toMatchObject({ success: false });
+    selected.packageOnly = true;
+    await expect(f.invokeInstall(options)).resolves.toMatchObject({ success: false });
+    selected.packageOnly = false;
+    selected.supportOnly = true;
+    await expect(f.invokeInstall({ ...options, supportOnly: true })).resolves.toMatchObject({
+      success: false,
+    });
+    expect(f.install).not.toHaveBeenCalled();
+    selected.installationCaptures.mockClear();
+    await expect(f.invokeInstall({ ...options, projectPath: 'relative' })).resolves.toMatchObject({
+      success: false,
+    });
+    await expect(f.invokeInstall({ ...options, connectionContextToken: '' })).resolves.toMatchObject({
+      success: false,
+    });
+    expect(selected.installationCaptures).not.toHaveBeenCalled();
   });
 
   it('uses Host acquisition policy only after Main captures the original runtime source', async () => {
