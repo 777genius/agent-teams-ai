@@ -196,18 +196,29 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
     await tar.create({ cwd: directory, file: archive, gzip: true }, [`node-v${version}`]);
     const bytes = await readFile(archive);
     const checksum = createHash('sha256').update(bytes).digest('hex');
+    const corruptTrailerBytes = Buffer.from(bytes);
+    corruptTrailerBytes[corruptTrailerBytes.length - 1] ^= 0xff;
+    const corruptTrailerChecksum = createHash('sha256').update(corruptTrailerBytes).digest('hex');
+    let corruptGzipTrailer = false;
     let corruptChecksum = false;
     let interruptDownload = false;
     let archiveRequests = 0;
     const server = createServer((request, response) => {
       if (request.url?.endsWith('SHASUMS256.txt')) {
+        const servedChecksum = corruptGzipTrailer ? corruptTrailerChecksum : checksum;
         response.end(
-          `${corruptChecksum ? '0'.repeat(64) : checksum}  node-v${version}-headers.tar.gz\n`
+          `${corruptChecksum ? '0'.repeat(64) : servedChecksum}  node-v${version}-headers.tar.gz\n`
         );
       } else if (request.url?.endsWith('.tar.gz')) {
         archiveRequests++;
         if (interruptDownload) response.destroy();
-        else response.end(bytes);
+        else {
+          const archiveBytes = corruptGzipTrailer ? corruptTrailerBytes : bytes;
+          const trailerOffset = Math.max(0, archiveBytes.length - 8);
+          response.write(archiveBytes.subarray(0, trailerOffset));
+          // Deliver the gzip trailer after the tar end marker to prove the consumer drains to EOF.
+          setTimeout(() => response.end(archiveBytes.subarray(trailerOffset)), 25);
+        }
       } else {
         response.writeHead(404).end();
       }
@@ -232,6 +243,20 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
         readFile(join(directory, 'valid', version, 'include/node/ignored.txt')),
         { code: 'ENOENT' }
       );
+      corruptGzipTrailer = true;
+      await assert.rejects(
+        execute(
+          process.execPath,
+          [...args.slice(0, -1), `--devdir=${join(directory, 'invalid-gzip-trailer')}`],
+          { timeout: 30_000 }
+        ),
+        /incorrect (?:length|data) check|Z_DATA_ERROR|unexpected end/i
+      );
+      await assert.rejects(
+        readFile(join(directory, 'invalid-gzip-trailer', version, 'include/node/fixture.h')),
+        { code: 'ENOENT' }
+      );
+      corruptGzipTrailer = false;
       corruptChecksum = true;
       await assert.rejects(
         execute(
@@ -267,7 +292,7 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
         readFile(join(directory, 'interrupted', version, 'include/node/fixture.h')),
         { code: 'ENOENT' }
       );
-      assert.equal(archiveRequests, 3, 'all fresh dev directories must download headers');
+      assert.equal(archiveRequests, 4, 'all fresh dev directories must download headers');
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve()))

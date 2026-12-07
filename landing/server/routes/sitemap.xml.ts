@@ -48,10 +48,6 @@ ${entries
     }
   )
   .join("\n")}
-  <url>
-    <loc>${escapeXml(toSiteUrl("/privacy"))}</loc>
-    <lastmod>${buildDate}</lastmod>
-  </url>
 </urlset>
 `;
 

@@ -15,15 +15,11 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 type BehaviorProbe = typeof import('./transitive-security-probe');
-type NativeTarProbe = typeof import('./transitive-security-native-tar-probe');
 // Node's native stripping requires the .ts URL; the erased type import keeps
 // this compatible with the application's existing bundler typecheck settings.
 const { verifyBracesBehavior, verifyCacheBehavior } = (await import(
   new URL('./transitive-security-probe.ts', import.meta.url).href
 )) as BehaviorProbe;
-const { verifyNodePreGypBehavior } = (await import(
-  new URL('./transitive-security-native-tar-probe.ts', import.meta.url).href
-)) as NativeTarProbe;
 
 interface Backport {
   name: string;
@@ -36,19 +32,15 @@ interface Backport {
 export const BACKPORTS = JSON.parse(
   readFileSync(new URL('./transitive-security-manifest.json', import.meta.url), 'utf8')
 ) as Backport[];
-// Compatibility patches use the same source custody without granting audit exceptions.
-export const COMPATIBILITY = JSON.parse(
-  readFileSync(new URL('./transitive-security-compatibility.json', import.meta.url), 'utf8')
-) as Omit<Backport, 'advisory'>[];
 const script = fileURLToPath(import.meta.url);
 const repository = resolve(dirname(script), '../..');
 const sha = (source: string | Buffer) => createHash('sha256').update(source).digest('hex');
-const specFor = (name: string): Omit<Backport, 'advisory'> => {
-  const spec = [...BACKPORTS, ...COMPATIBILITY].find((item) => item.name === name);
+const specFor = (name: string): Backport => {
+  const spec = BACKPORTS.find((item) => item.name === name);
   if (!spec) throw new Error(`Unsupported security backport: ${name}`);
   return spec;
 };
-function assertMetadata(root: string, spec: Omit<Backport, 'advisory'>): void {
+function assertMetadata(root: string, spec: Backport): void {
   const metadata = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as Record<
     string,
     unknown
@@ -89,14 +81,13 @@ function applyHunks(source: string, patch: string): string {
   const sourceLines = source.split('\n');
   let offset = 0;
   for (let index = 0; index < lines.length; index++) {
-    const header = /^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(lines[index] ?? '');
+    const header = /^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(lines[index]);
     if (!header) continue;
     const position = Number(header[1]) - 1 + offset;
     const before: string[] = [],
       after: string[] = [];
-    for (index++; index < lines.length && /^[ +-]/.test(lines[index] ?? ''); index++) {
+    for (index++; index < lines.length && /^[ +-]/.test(lines[index]); index++) {
       const line = lines[index];
-      if (line === undefined) break;
       if (line[0] !== '+') before.push(line.slice(1));
       if (line[0] !== '-') after.push(line.slice(1));
     }
@@ -198,24 +189,17 @@ if (process.argv[1] && resolve(process.argv[1]) === script) {
   try {
     if (process.argv[2] === '--probe' && process.argv.length === 5) {
       const [, , , name, root] = process.argv;
-      if (!name || !root) throw new Error('The probe requires a package name and directory');
       if (name === 'braces') verifyBracesBehavior(resolve(root));
       else if (name === 'http-cache-semantics') verifyCacheBehavior(resolve(root));
-      else if (name === '@mapbox/node-pre-gyp') await verifyNodePreGypBehavior(resolve(root));
       else throw new Error(`Unsupported probe: ${name}`);
     } else {
       if (process.argv.length > 3 || (process.argv[2] && process.argv[2] !== '--apply'))
         throw new Error('Usage: transitive-security.ts [--apply]');
-      // pnpm applies the identical compatibility diff through patchedDependencies.
-      const compatibility = (process.env.npm_config_user_agent ?? '').startsWith('npm/')
-        ? COMPATIBILITY
-        : [];
-      for (const spec of [...BACKPORTS, ...compatibility]) {
+      for (const spec of BACKPORTS) {
         const targets = installedBackportPackages(spec.name, process.cwd());
         for (const target of targets)
           (process.argv[2] === '--apply' ? applyBackport : verifyBackport)(spec.name, target);
-        const kind = 'advisory' in spec ? 'security backport' : 'compatibility patch';
-        console.log(`Verified ${spec.name} ${kind} in ${targets.length} package(s)`);
+        console.log(`Verified ${spec.name} security backport in ${targets.length} package(s)`);
       }
     }
   } catch (error) {
