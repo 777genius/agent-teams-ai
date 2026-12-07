@@ -198,6 +198,36 @@ describe('GetTok native connection custody', () => {
     expect(f.client.revoke).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [1, 2],
+    [2, 1],
+  ])(
+    'refuses a still-valid token when its revision differs from durable custody (%s, %s)',
+    async (receiptRevision, credentialRevision) => {
+      const f = await setup();
+      await f.connect();
+      await f.store.mutate((local) => {
+        local.connections['grant-1'].revision = receiptRevision;
+      });
+      const token = f.token();
+      f.secrets.set('grant-1', {
+        ...token,
+        connection: { ...token.connection, revision: credentialRevision },
+      });
+
+      await expect(f.controller.token('grant-1')).rejects.toThrow('Sign in again');
+      expect(f.client.refresh).not.toHaveBeenCalled();
+
+      const confirmed = {
+        ...token,
+        connection: { ...token.connection, revision: receiptRevision },
+      };
+      f.secrets.set('grant-1', confirmed);
+      await expect(f.controller.token('grant-1')).resolves.toEqual(confirmed);
+      expect(f.client.refresh).not.toHaveBeenCalled();
+    }
+  );
+
   it('retries a queued credential read failure without consuming a refresh token', async () => {
     const f = await setup();
     await f.connect();
