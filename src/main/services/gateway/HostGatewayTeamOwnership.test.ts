@@ -88,6 +88,34 @@ describe('gateway ownership through the existing captured Host readers', () => {
     );
   });
 
+  it('keeps plain Gateway names usable with a partial Host catalog', async () => {
+    const f = fixture();
+    f.addTeam({ name: 'unrelated-host-team' });
+    const complete = f.snapshot();
+    f.setSnapshot({
+      ...complete,
+      unavailableOwners: [
+        {
+          kind: 'owner',
+          ownerResourceRef: 'TEST-unavailable',
+          code: 'unavailable',
+          outcome: 'unknown',
+        },
+      ],
+    });
+    const selected = await f.gateway.resolveTeamName('ordinary-gateway-team');
+    expect(selected).toMatchObject({
+      teamName: 'ordinary-gateway-team',
+      selection: 'ordinary-gateway-team',
+    });
+    expect(await f.gateway.isMemberSaved(
+      'ordinary-gateway-team',
+      'alice',
+      selected.selection
+    )).toBe(false);
+    expect(f.legacyMemberSaved).toHaveBeenCalledWith('ordinary-gateway-team', 'alice');
+  });
+
   it('does not fall back if capturing the configured Host fails', async () => {
     const legacyMemberSaved = vi.fn(async () => true);
     const gateway = createHostGatewayTeamOwnership(async () => {
@@ -218,7 +246,10 @@ describe('gateway ownership through the existing captured Host readers', () => {
       'ownership is unavailable'
     );
     await expect(f.gateway.readUsageAliases()).rejects.toThrow('ownership is unavailable');
-    await expect(f.gateway.resolveTeamName('sandbox')).rejects.toThrow('ownership is unavailable');
+    expect(await f.gateway.resolveTeamName('sandbox')).toMatchObject({
+      teamName: 'sandbox',
+      selection: 'sandbox',
+    });
     f.setSnapshot(complete);
     f.afterRead((method) => {
       if (method === 'team.roster.read') f.revokeContext();
