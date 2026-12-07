@@ -86,6 +86,12 @@ export function setupGetTokNativeRuntime(options: {
         client,
         store,
         credentials: getTokCredentialStore(options.secureVault),
+        withCredentialLock: <T>(work: () => Promise<T>) =>
+          withFileLock(join(options.directory, 'credential-exchange'), work, {
+            acquireTimeoutMs: 120_000,
+            retryIntervalMs: 25,
+            preventLiveOwnerTakeover: true,
+          }),
         openExternal: options.openExternal,
         publish,
         // Status reads can complete while keychain preflight still owns sign-in.

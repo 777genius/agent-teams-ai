@@ -442,6 +442,50 @@ describe('GetTok native connection custody', () => {
     expect((await f.store.read()).currentGrantId).toBeUndefined();
   });
 
+  it('does not let a late older exchange overwrite newer same-grant credential custody', async () => {
+    const f = await setup();
+    const second = f.createController();
+    const completed = observeCallbackCompletion(f);
+    const older = {
+      ...f.token(),
+      accessToken: 'fixture-access-older',
+      refreshToken: 'fixture-refresh-older',
+      connection: { ...f.token().connection, revision: 2 },
+    };
+    const newer = {
+      ...f.token(),
+      accessToken: 'fixture-access-newer',
+      refreshToken: 'fixture-refresh-newer',
+      connection: { ...f.token().connection, revision: 3 },
+    };
+    const oldExchange = deferred<NativeTokenResult>();
+    const newExchange = deferred<NativeTokenResult>();
+    f.client.exchange
+      .mockImplementationOnce(async () => oldExchange.promise)
+      .mockImplementationOnce(async () => newExchange.promise);
+
+    await Promise.all([f.controller.signIn(), second.signIn()]);
+    f.callbacks[0].resolve('older-code');
+    await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+    f.callbacks[1].resolve('newer-code');
+    await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(2));
+
+    newExchange.resolve(newer);
+    await vi.waitFor(() => expect(f.secrets.get('grant-1')?.connection.revision).toBe(3));
+    oldExchange.resolve(older);
+    await Promise.all(completed);
+
+    expect(f.secrets.get('grant-1')).toMatchObject({
+      accessToken: 'fixture-access-newer',
+      refreshToken: 'fixture-refresh-newer',
+      connection: { revision: 3 },
+    });
+    expect((await f.store.read()).connections['grant-1']).toMatchObject({
+      accountId: '1',
+      revision: 3,
+    });
+  });
+
   it('a cancelled late exchange cannot replace the selected account and is revoked', async () => {
     const f = await setup();
     await f.connect();
