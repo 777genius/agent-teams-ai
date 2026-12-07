@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 
 import { sendTurn } from './runtimeProof.mts';
-import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
+import { invoke, invokeBounded, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
 import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 
 import type {
@@ -11,6 +11,7 @@ import type {
   BackendOperationResult,
   BackendRuntimeSnapshot,
 } from '../../../src/features/agent-backend/contracts/operations.ts';
+import type { BackendRosterConfiguration } from '../../../src/features/agent-backend/contracts/roster.ts';
 import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 
@@ -19,7 +20,7 @@ export async function readNativeDenialWitness(
   filename: string,
   messageId: string,
   since: number
-): Promise<{ messageId: string; status: 429; code: string; observedAt: string } | null> {
+): Promise<{ messageId: string; status: 429; code: 'NATIVE_ALLOWANCE_UNAVAILABLE'; observedAt: string } | null> {
   let raw: string;
   try {
     const metadata = await lstat(filename);
@@ -43,9 +44,10 @@ export async function readNativeDenialWitness(
   assert.deepEqual(Object.keys(observed).sort(), ['code', 'messageId', 'observedAt', 'status']);
   if (observed.messageId !== messageId) return null;
   assert.equal(observed.status, 429, 'Only the actual server throttle can witness exhaustion');
-  assert(
-    observed.code === 'USAGE_LIMIT_EXCEEDED' || observed.code === 'NATIVE_ALLOWANCE_UNAVAILABLE',
-    'A generic failure cannot witness a subscription refusal'
+  assert.equal(
+    observed.code,
+    'NATIVE_ALLOWANCE_UNAVAILABLE',
+    'Only the pinned native admission refusal can witness the paid-period rejection'
   );
   assert(
     typeof observed.observedAt === 'string' && Number.isFinite(Date.parse(observed.observedAt))
@@ -58,7 +60,8 @@ export async function readNativeDenialWitness(
 export function currentHostTurnFailure(
   messageId: string,
   receipt: BackendCommandReceipt,
-  runtime: BackendRuntimeSnapshot
+  runtime: BackendRuntimeSnapshot,
+  expectedLeadMemberId: string
 ): NonNullable<BackendCommandReceipt['messageDelivery']> | null {
   assert.equal(receipt.commandId, messageId);
   assert.equal(receipt.operation, 'message.send');
@@ -66,6 +69,7 @@ export function currentHostTurnFailure(
   assert.equal(receipt.messageId, messageId);
   const selected = receipt.messageDelivery;
   assert.equal(selected.inputId, receipt.deliveryId);
+  assert.equal(selected.memberId, expectedLeadMemberId, 'The refused delivery must belong to the independently read team lead');
   assert.equal(runtime.memberId, selected.memberId);
   assert.equal(runtime.generation, selected.generation);
   const inputs = runtime.inputs.filter((input) => input.inputId === selected.inputId);
@@ -107,6 +111,11 @@ export async function expectExhaustedPeriod(
     if (period.used === null || Number(period.used) !== 10) return false;
     assert.notEqual(period.remaining, null);
     assert.equal(Number(period.remaining), 0);
+    for (const window of snapshot.status.windows) {
+      if (window.kind === 'paid_period' || window.unlimited) continue;
+      assert.notEqual(window.remaining, null, `${window.kind} remaining allowance must be known`);
+      assert(Number(window.remaining) > 0, `${window.kind} must not be the exhausted limit`);
+    }
     assert.equal(snapshot.status.available, false);
     return snapshot;
   });
@@ -121,6 +130,17 @@ export async function expectAllowanceRefusal(
 ): Promise<{ callsBefore: number; callsAfter: number }> {
   const callsBefore = upstreamCallCount();
   const handle = { handleId: parseHostTeamSelectionKey(team) };
+  const rosterResult = await invokeBounded<BackendOperationResult>(
+    desktop.page,
+    'agentBackend',
+    'invoke',
+    { handle, commandId: randomUUID(), operation: 'team.roster.read', payload: {} }
+  );
+  assert(rosterResult.ok && rosterResult.value && 'members' in rosterResult.value);
+  const roster = rosterResult.value as BackendRosterConfiguration;
+  const leads = roster.members.filter((member) => member.name === 'team-lead');
+  assert.equal(leads.length, 1, 'The original roster must identify exactly one lead');
+  const expectedLeadMemberId = leads[0]!.memberId;
   const messageId = randomUUID();
   const startedAt = Date.now();
   const sent = await sendTurn(
@@ -163,7 +183,12 @@ export async function expectAllowanceRefusal(
         }
       );
       assert(observed.ok && observed.value && 'inputs' in observed.value);
-      const failure = currentHostTurnFailure(sent.messageId!, receipt, observed.value);
+      const failure = currentHostTurnFailure(
+        sent.messageId!,
+        receipt,
+        observed.value,
+        expectedLeadMemberId
+      );
       if (!failure) return false;
       const matched = await readNativeDenialWitness(denialWitness, messageId, startedAt);
       if (!matched) return false;
