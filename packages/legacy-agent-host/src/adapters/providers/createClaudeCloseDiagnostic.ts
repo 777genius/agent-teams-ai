@@ -101,13 +101,22 @@ export function createClaudeManagementDiagnostic(
     namespaceHash: hash([selected.environment.HOME, selected.environment.CLAUDE_CONFIG_DIR ?? null]),
     commandHash: commandId === undefined ? null : hash(commandId) });
   let count = 0;
+  let terminalOverflow = 0;
   return (stage, error) => {
     try {
-      if (count >= 4 || !managementStages.has(stage)) return;
-      count++;
+      if (!managementStages.has(stage)) return;
       const code = error instanceof ManagementCommandError && managementCodes.has(error.code)
         ? 'management.' + error.code
         : error instanceof Error && nativeCodes.has(error.message) ? error.message : 'unavailable';
+      if (count >= 4) {
+        // Detailed refusal observations cannot hide terminal cleanup failures.
+        const terminal = stage === 'host-cleanup' ||
+          (stage === 'host-probe' && code === 'claude.probe.cleanup-unconfirmed') ||
+          (stage === 'host-metadata' && code === 'claude.metadata.cleanup-unconfirmed');
+        if (!terminal || terminalOverflow >= 2) return;
+        terminalOverflow++;
+      }
+      count++;
       write(`legacy-agent-host: claude-management ${JSON.stringify({ ...identity, stage, code })}\n`);
     } catch { /* Observations never change admission, model results or physical cleanup. */ }
   };

@@ -126,6 +126,26 @@ test('finite Claude refusal predicates reach Main while unknown provider text st
   assert.equal(JSON.stringify(values).includes('TEST-private-provider-error'), false);
 });
 
+test('detailed Claude refusals cannot exhaust the bounded terminal cleanup diagnostics', () => {
+  const values: { stage: string; code: string }[] = [];
+  const decode = decodeClaudeCloseDiagnostics(() => {}, value => { values.push(value); });
+  const observe = createClaudeManagementDiagnostic({ profileId: 'TEST-profile', configRevision: 'TEST-revision', environment: {} },
+    undefined, line => decode(Buffer.from(line)));
+  observe('host-probe-entry', new Error('claude.probe.started'));
+  for (const reason of ['assistant-session', 'assistant-model', 'assistant-invalid'])
+    observe('host-probe-result', new Error(`claude.probe.refused.${reason}`));
+  observe('host-probe-result', new Error('claude.probe.refused'));
+  observe('host-probe', new Error('claude.probe.cleanup-unconfirmed'));
+  observe('host-cleanup', new Error('cleanup-unconfirmed'));
+  observe('host-cleanup', new Error('TEST-private'));
+  assert.equal(values.length, 6);
+  assert.deepEqual(values.slice(-2).map(({ stage, code }) => ({ stage, code })), [
+    { stage: 'host-probe', code: 'claude.probe.cleanup-unconfirmed' },
+    { stage: 'host-cleanup', code: 'cleanup-unconfirmed' },
+  ]);
+  assert.equal(JSON.stringify(values).includes('TEST-private'), false);
+});
+
 test('retains original auth cleanup refusal through existing bounded management framing', () => {
   const values: unknown[] = [];
   const decode = decodeClaudeCloseDiagnostics(() => {}, value => { values.push(value); });
@@ -749,8 +769,10 @@ test('original V1 native catch retains finite cause before normalization without
   const values: Record<string, unknown>[] = [], lines: string[] = [];
   const decode = decodeClaudeCloseDiagnostics(() => {}, undefined, value => { values.push({ ...value }); });
   const subject = (failure?: unknown, sinkThrows = false) => {
+    let elapsed = 0;
     const host = original.runInNewContext({
-      OpenCodeManagementError: ManagementError, projectOpenCodeNativeFailure, performance, AbortSignal, URL, delay: async () => {},
+      OpenCodeManagementError: ManagementError, projectOpenCodeNativeFailure,
+      performance: { now: () => elapsed }, AbortSignal, URL, delay: async (ms: number) => { elapsed += ms; },
       createOpenCodeMetadataDiagnostic: (profile: { profileId: string; configRevision: string }) =>
         createOpenCodeMetadataDiagnostic(profile, undefined, line => {
           if (sinkThrows) throw Error('TEST-private-sink');
