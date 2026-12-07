@@ -672,7 +672,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
   it('cancels only the original paid preparation without checking new funding or ending a launched member', async () => {
     const f = await fixture(),
       preparation = f.operation('team.creation.prepare');
-    const snapshot = (phase: 'running' | 'cancelled') => ({
+    const snapshot = (phase: 'running' | 'cancelled' | 'not-started') => ({
       preparationId: 'TEST-preparation',
       draftDigest: 'a'.repeat(64),
       ready: false,
@@ -695,14 +695,25 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         },
       ],
     });
-    await f.runtime.operations(preparation, async () => snapshot('running'));
+    const preparing = {
+      ...snapshot('running'),
+      probes: [snapshot('running').probes[0], snapshot('not-started').probes[1]],
+    };
+    await f.runtime.operations(preparation, async () => preparing);
+    await f.runtime.operations({ ...preparation, method: 'team.creation.probe.read' }, async () =>
+      preparing
+    );
+    expect((await f.metadata.readPendingHostLaunches()).filter(
+      (row) => row.host.operation === 'creation-probe'
+    )).toHaveLength(2);
     await f.runtime.operations(f.operation(), async () => f.creation());
     f.expire();
     const checks = f.validate.mock.calls.length,
       writes = f.connector.configureGatewayProvider.mock.calls.length;
-    await f.runtime.operations({ ...preparation, method: 'team.creation.probe.cancel' }, async () =>
-      snapshot('cancelled')
-    );
+    await f.runtime.operations({ ...preparation, method: 'team.creation.probe.cancel' }, async () => ({
+      ...snapshot('cancelled'),
+      probes: [snapshot('cancelled').probes[0], snapshot('not-started').probes[1]],
+    }));
     const rows = await f.metadata.readPendingHostLaunches();
     expect(rows).toHaveLength(3);
     expect(rows.every((row) => row.host.operation === 'launch')).toBe(true);

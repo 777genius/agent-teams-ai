@@ -62,7 +62,7 @@ async function creationFixture(t: Parameters<typeof fixture>[0], defaultManaged 
       cwd: root,
       providerId: 'opencode',
       model: `${managedProvider}/TEST-model`,
-      syncModelsWithLead: true,
+      syncModelsWithLead: !defaultManaged,
     })
   );
   const template = [...f.entries.values()].find((row) => row.binding.memberId === 'A')!.baseProfile;
@@ -139,31 +139,35 @@ async function creationFixture(t: Parameters<typeof fixture>[0], defaultManaged 
 }
 
 test('native managed creation rejects explicit, inherited and private-default routes before any owner publication or preparation', async (t) => {
-  for (const selection of ['explicit', 'inherited', 'private-default'] as const) {
+  for (const selection of ['explicit', 'inherited', 'private-unqualified', 'private-default'] as const) {
     await t.test(selection, async (t) => {
-      const f = await creationFixture(t, selection === 'private-default');
+      const f = await creationFixture(
+        t,
+        selection === 'private-default' || selection === 'private-unqualified'
+      );
       const input = {
         ...f.input,
         member: {
           ...f.input.member,
           ...(selection === 'explicit'
             ? { model: `${managedProvider}/TEST-explicit` }
-            : selection === 'private-default'
+            : selection === 'private-unqualified'
               ? { model: 'TEST-private-default' }
               : {}),
         },
       };
       const before = [
         f.store.read('state.json'),
-        f.store.read('config.json'),
+        f.store.read('../config.json'),
         f.store.read(`launches/${runtimeDigest('TEST-run')}.json`),
       ];
+      assert.ok(before[1], 'The original product configuration must exist');
       await assert.rejects(f.create(f.lead, 'create', input, f.source), held);
       assert.deepEqual(f.counts(), { profileProofs: 0, templateProofs: 0, preflight: 0 });
       assert.deepEqual(
         [
           f.store.read('state.json'),
-          f.store.read('config.json'),
+          f.store.read('../config.json'),
           f.store.read(`launches/${runtimeDigest('TEST-run')}.json`),
         ],
         before

@@ -153,6 +153,34 @@ describe('Host source association in the existing gateway run metadata', () => {
     expect(await lookup()).toEqual([]);
   });
 
+  it('finds the exact stopped capture owner before recording a runtime, including after restart', async () => {
+    const { store, file } = await fixture();
+    const id = await store.snapshotHostLaunch(intent());
+    await store.markHostDispatched([id]);
+    await store.recordHostCapture(id, runtime().binding, 'TEST-handle');
+    await store.confirmHostRunsStopped(id, [runtime().binding]);
+    const reloaded = new GatewayRunMetadataStore(file);
+    const lookup = (binding = runtime().binding) =>
+      reloaded.readHostBindingOwners('owner-original', 'context-original', [binding]);
+    expect(await lookup()).toEqual([
+      expect.objectContaining({
+        id,
+        gatewayUsageRef: 'source-original',
+        hostCapturedStopped: true,
+        runs: [],
+        endedAt: expect.any(String),
+      }),
+    ]);
+    expect(await lookup({ ...runtime().binding, generation: 'other-generation' })).toEqual([]);
+    expect(await reloaded.hasUnfinishedRuns('source-original')).toBe(false);
+    await reloaded.recordHostRuns(id, [runtime()], 'TEST-handle');
+    expect((await lookup()).map((row) => row.id)).toEqual([id]);
+    expect((await reloaded.reconcileRuns([]))[0]).toMatchObject({
+      gatewayUsageRef: 'source-original',
+      terminationConfirmed: true,
+    });
+  });
+
   it('keeps lead, teammate, preparation and launch receipts independent', async () => {
     const { store } = await fixture();
     const requests = [

@@ -45,8 +45,13 @@ export async function observeHostProbe(
     if (!parsed.success || parsed.data.preparationId !== operation.commandId) return;
     for (const row of rows) {
       const probe = parsed.data.probes.find((probe) => probe.memberName === row.memberName);
-      if (probe && ['completed', 'cancelled'].includes(probe.phase))
-        await metadata.confirmLaunchStopped(row.id);
+      // Host cancellation retires same-context pending preparations before
+      // returning not-started. Ordinary prepare/read can still advance them.
+      const terminal =
+        probe &&
+        (['completed', 'cancelled'].includes(probe.phase) ||
+          (operation.method === 'team.creation.probe.cancel' && probe.phase === 'not-started'));
+      if (terminal) await metadata.confirmLaunchStopped(row.id);
     }
     return;
   }

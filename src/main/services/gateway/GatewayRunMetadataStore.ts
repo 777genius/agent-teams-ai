@@ -378,8 +378,13 @@ export class GatewayRunMetadataStore {
         if (host?.ownerResourceRef !== ownerResourceRef || host.contextId !== contextId)
           return false;
         const candidates = [...(snapshot.hostBindings ?? [])];
+        if (
+          snapshot.hostDispatched &&
+          snapshot.hostCapturedBinding &&
+          (!snapshot.endedAt || snapshot.hostCapturedStopped)
+        )
+          candidates.push(snapshot.hostCapturedBinding);
         if (!snapshot.endedAt && snapshot.hostDispatched) {
-          if (snapshot.hostCapturedBinding) candidates.push(snapshot.hostCapturedBinding);
           const original =
             host.original ??
             snapshots.find(
