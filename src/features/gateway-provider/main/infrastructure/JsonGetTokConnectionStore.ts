@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
+import { withFileLock } from '@main/services/team/fileLock';
 import { atomicCreateAsync, atomicWriteAsync, syncDirectoryDurably } from '@main/utils/atomicWrite';
 import { syncFile } from '@main/utils/durableFileSync';
 
@@ -64,13 +65,13 @@ export class JsonGetTokConnectionStore {
   constructor(private readonly file: string) {}
 
   read(): Promise<GetTokLocalState> {
-    const work = this.queue.then(async () => {
-      const state = await this.load();
-      // A fresh owner cannot infer crash durability from a visible pathname.
-      // Failed writes likewise require confirmation before receipts are exposed.
-      if (this.confirmationRequired) return this.confirm(state);
-      return state;
-    });
+    const work = this.queue.then(() =>
+      withFileLock(this.file, async () => {
+        // Another process may have published a replacement whose directory sync
+        // failed. Even a previously warmed reader must confirm visible custody.
+        return this.confirm(await this.load());
+      }, { preventLiveOwnerTakeover: true })
+    );
     this.queue = work.catch(() => undefined);
     return work;
   }
@@ -78,13 +79,15 @@ export class JsonGetTokConnectionStore {
     change: (state: GetTokLocalState) => T | Promise<T>,
     options?: { terminal: true }
   ): Promise<T> {
-    const work = this.queue.then(async () => {
-      const loaded = await this.load();
-      const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
-      const result = await change(state);
-      await this.persist(state, options?.terminal === true);
-      return result;
-    });
+    const work = this.queue.then(() =>
+      withFileLock(this.file, async () => {
+        const loaded = await this.load();
+        const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
+        const result = await change(state);
+        await this.persist(state, options?.terminal === true);
+        return result;
+      }, { preventLiveOwnerTakeover: true })
+    );
     this.queue = work.catch(() => undefined);
     return work;
   }
@@ -114,6 +117,7 @@ export class JsonGetTokConnectionStore {
   }
   /** Confirm visible custody without republishing a snapshot over another owner. */
   private async confirm(initial: GetTokLocalState): Promise<GetTokLocalState> {
+    this.confirmationRequired = true;
     try {
       await stat(this.file);
     } catch (error) {
