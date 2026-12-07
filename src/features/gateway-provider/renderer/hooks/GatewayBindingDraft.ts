@@ -131,8 +131,11 @@ export function createGatewayBindingDraft(
     const baseline = initial.get(teamName);
     if (replaceRoster) {
       for (const binding of latest.get(teamName) ?? []) {
-        if (baseline?.has(binding.memberName) && !names.includes(binding.memberName))
-          owned.set(key(binding), binding);
+        if (baseline?.has(binding.memberName) && !names.includes(binding.memberName)) {
+          const existing = owned.get(key(binding));
+          // Keep the original owner object for an exact receipt whose cleanup may already be queued.
+          if (!existing || receiptId(existing) !== receiptId(binding)) owned.set(key(binding), binding);
+        }
       }
     }
     const saved = new Map(replaceRoster ? undefined : baseline);
