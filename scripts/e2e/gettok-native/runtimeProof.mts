@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { invoke, nativeSnapshot, poll, withDeadline, type DesktopFixture } from './support.mts';
+import { invoke, invokeBounded, nativeSnapshot, poll, withDeadline, type DesktopFixture } from './support.mts';
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 import {
@@ -217,7 +217,7 @@ export async function expectManagedNativeRestartHold(
     operation: 'team.roster.read' | 'team.launch.read' | 'runtime.read',
     payload: object = {}
   ) => {
-    const result = await invoke<BackendOperationResult>(desktop.page, 'agentBackend', 'invoke', {
+    const result = await invokeBounded<BackendOperationResult>(desktop.page, 'agentBackend', 'invoke', {
       handle,
       commandId: randomUUID(),
       operation,
@@ -247,7 +247,7 @@ export async function expectManagedNativeRestartHold(
     assert('inputs' in runtime && 'generation' in runtime);
     assert.equal(runtime.memberId, selected[0]!.memberId);
     assert.equal(runtime.generation, selected[0]!.generation);
-    const bindings = await invoke<GatewayMemberBindingDto[]>(
+    const bindings = await invokeBounded<GatewayMemberBindingDto[]>(
       desktop.page,
       'gatewayProvider',
       'listGatewayBindings',
@@ -366,16 +366,19 @@ export async function assertSecureCustody(desktop: DesktopFixture): Promise<Conn
     'Every native secret must use the actual OS-backed encryption method'
   );
   if (process.platform !== 'win32') assert.equal((await stat(vaultFile)).mode & 0o077, 0);
-  const publicKeys = await invoke<{ id: string; envVarName: string }[]>(
+  const publicKeys = await invokeBounded<{ id: string; envVarName: string }[]>(
     desktop.page,
     'apiKeys',
-    'list'
+    'list',
+    undefined
   );
   assert(
     !publicKeys.some((item) => vault.some((secret) => secret.id === item.id)),
     'The generic renderer key editor must never expose managed vault records'
   );
-  assertNoSecretFields(await nativeSnapshot(desktop.page));
+  assertNoSecretFields(
+    await withDeadline('renderer native snapshot during custody proof', () => nativeSnapshot(desktop.page))
+  );
   await desktop.evidence('native-secure-custody.json', {
     identity,
     encryptedRecordCount: vault.length,
