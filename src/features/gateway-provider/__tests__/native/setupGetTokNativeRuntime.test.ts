@@ -111,6 +111,7 @@ async function setup(
 describe('GetTok initiating renderer ownership', () => {
   it('rejects an overlong participant name before resolving or allocating a recipient', async () => {
     const f = await setup();
+    const startupModelReads = f.client.models.mock.calls.length;
     await expect(
       f.invoke(GETTOK_CHANNELS.recipient, {
         teamName: 'alpha',
@@ -121,7 +122,7 @@ describe('GetTok initiating renderer ownership', () => {
         runtimeId: 'opencode',
       })
     ).rejects.toThrow('Invalid GetTok participant.');
-    expect(f.client.models).not.toHaveBeenCalled();
+    expect(f.client.models).toHaveBeenCalledTimes(startupModelReads);
     expect(f.client.ensureRecipient).not.toHaveBeenCalled();
   });
 
@@ -131,6 +132,7 @@ describe('GetTok initiating renderer ownership', () => {
       assertCurrent: vi.fn(),
     }));
     const f = await setup({ resolveTeamName });
+    const startupModelReads = f.client.models.mock.calls.length;
     await expect(
       f.invoke(GETTOK_CHANNELS.recipient, {
         teamName: 'host-team:original',
@@ -142,7 +144,7 @@ describe('GetTok initiating renderer ownership', () => {
       })
     ).rejects.toThrow('Invalid GetTok participant.');
     expect(resolveTeamName).toHaveBeenCalledOnce();
-    expect(f.client.models).not.toHaveBeenCalled();
+    expect(f.client.models).toHaveBeenCalledTimes(startupModelReads);
     expect(f.client.ensureRecipient).not.toHaveBeenCalled();
   });
 
