@@ -370,8 +370,12 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 diff --git a/integrations/payments-host/src/test/synthetic-host.ts b/integrations/payments-host/src/test/synthetic-host.ts
 --- a/integrations/payments-host/src/test/synthetic-host.ts
 +++ b/integrations/payments-host/src/test/synthetic-host.ts
-@@ -199,5 +199,5 @@
+@@ -199,7 +199,7 @@
+   await writeFile(catalogFile, JSON.stringify([{ planId, offer, expectedMinorUnits: '1000', allowanceUsd: 10, terms: {
+     planName: 'Native synthetic monthly', offerId: offer.offerId, offerVersion: offer.version, policyVersion: offer.policyVersion,
      groupIds: [groupId], groupRates: { [String(groupId)]: 1 }, models: [model],
 -    maxInputBytes: 65536, maxOutputTokens: 32000, maxAccepted: 2, maxRequestCostUsd: 66,
 +    maxInputBytes: 65536, maxOutputTokens: 32000, maxAccepted: 8, maxRequestCostUsd: 66,
    } }]), { mode: 0o600, flag: 'wx' });
+   await writeFile(readyFile, JSON.stringify({ hostUrl: `http://127.0.0.1:${host.port}`, catalogFile,
+     serviceSecret, callbackSecret, offerId: offer.offerId, scope, producerNamespace, consumerId, checkoutOrigin,
