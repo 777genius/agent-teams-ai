@@ -243,14 +243,15 @@ export function createHostGatewayRuntime(deps: {
     if (!launch || !handleId) return;
     const payload = record(operation.payload) ? operation.payload : {};
     if (typeof payload.launchId === 'string' && launch.launchId !== payload.launchId) return;
+    const originalWasStart = operation.method === 'team.launch.start';
     for (const row of rows) {
-      if (row.endedAt) continue;
-      // A launch read from a different start command is not evidence for this command.
       if (
-        row.host.original?.method === 'team.launch.start' &&
-        launch.admission?.commandId !== row.host.commandId
+        row.endedAt &&
+        !(row.hostCapturedStopped && row.hostDispatched && row.hostCapturedBinding)
       )
         continue;
+      // A launch read from a different start command is not evidence for any participant.
+      if (originalWasStart && launch.admission?.commandId !== row.host.commandId) continue;
       const memberId =
         row.host.memberId ?? names.find((member) => member.name === row.memberName)?.memberId;
       const member = launch.members.find((member) => member.memberId === memberId);
@@ -385,7 +386,14 @@ export function createHostGatewayRuntime(deps: {
         for (const snapshot of rows)
           if (!snapshot.hostDispatched)
             await metadata.abortUnspawnedLaunch(snapshot.id, 'undispatched-only');
-        if (!rows.some((row) => row.hostDispatched && !row.endedAt)) continue;
+        if (
+          !rows.some(
+            (row) =>
+              row.hostDispatched &&
+              (!row.endedAt || (row.hostCapturedStopped && Boolean(row.hostCapturedBinding)))
+          )
+        )
+          continue;
         try {
           const expected = rows[0]?.host.expectedBinding;
           const result = await deps.readOperation(
@@ -659,7 +667,9 @@ export function createHostGatewayRuntime(deps: {
             (error instanceof BackendRoutingError || error instanceof HostClientError) &&
             error.outcome === 'not-dispatched'
           )
-            await Promise.all(ids.map((id) => metadata.abortUnspawnedLaunch(id, 'not-dispatched')));
+            await Promise.allSettled(
+              ids.map((id) => metadata.abortUnspawnedLaunch(id, 'not-dispatched'))
+            );
           throw error;
         }
         if (
@@ -668,7 +678,9 @@ export function createHostGatewayRuntime(deps: {
           result.ok === false &&
           result.outcome === 'not-dispatched'
         )
-          await Promise.all(ids.map((id) => metadata.abortUnspawnedLaunch(id, 'not-dispatched')));
+          await Promise.allSettled(
+            ids.map((id) => metadata.abortUnspawnedLaunch(id, 'not-dispatched'))
+          );
         await metadataOperation(managed, async () => {
           const rows = ids.length ? await originalRows(operation) : [];
           if (operationKind(operation.method) === 'launch')
