@@ -27,18 +27,26 @@ export function HostRuntimeSetupNotice({
     subscribeContextScopedRequestEpoch,
     captureContextScopedRequestEpoch
   );
-  const [observedReason, setReason] = useState<HostUnavailableReason>();
+  const [observed, setObserved] = useState<{
+    contextId: string;
+    epoch: number;
+    reason: HostUnavailableReason;
+  }>();
   const [health, setHealth] = useState<{ contextId: string; epoch: number; failed: boolean }>();
   const [restarting, setRestarting] = useState(false);
   const [restartFailed, setRestartFailed] = useState(false);
   useEffect(() => {
     let current = true;
-    setReason(undefined);
+    setObserved(undefined);
     if (switching) return;
     void api.agentBackend?.getConnections().then(
       (snapshot) => {
         if (current && isContextScopedRequestEpochCurrent(epoch))
-          setReason(snapshot.unavailableReason);
+          setObserved(
+            snapshot.unavailableReason
+              ? { contextId, epoch, reason: snapshot.unavailableReason }
+              : undefined
+          );
       },
       () => {
         /* A failed read is not evidence of a missing component. */
@@ -76,7 +84,11 @@ export function HostRuntimeSetupNotice({
     };
   }, [runtimeHealthFailed, contextId, switching, epoch]);
   const currentHealthFailed =
-    health?.contextId === contextId && health.epoch === epoch && health.failed;
+    !switching && health?.contextId === contextId && health.epoch === epoch && health.failed;
+  const observedReason =
+    !switching && observed?.contextId === contextId && observed.epoch === epoch
+      ? observed.reason
+      : undefined;
   const reason = observedReason ?? (currentHealthFailed ? 'initialization-failed' : undefined);
   if (!reason) return null;
   const missingComponent =

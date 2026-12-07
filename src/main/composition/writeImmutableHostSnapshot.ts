@@ -1,6 +1,29 @@
-import { createHash } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  closeSync,
+  fsyncSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
+
+const MAX_CAPTURED_SNAPSHOT_BYTES = 256 * 1024;
+
+function syncDirectory(directory: string): void {
+  if (process.platform === 'win32') return;
+  const descriptor = openSync(directory, 'r');
+  try {
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+}
 
 /** Captured Host originals are immutable, including across app restarts and settings updates. */
 export function writeImmutableHostSnapshot(
@@ -8,17 +31,46 @@ export function writeImmutableHostSnapshot(
   kind: 'profile' | 'descriptor',
   bytes: string
 ): { path: string; sha256: string } {
+  if (Buffer.byteLength(bytes, 'utf8') > MAX_CAPTURED_SNAPSHOT_BYTES)
+    throw new Error('The original Host snapshot exceeds the captured profile limit');
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const directory = join(root, 'snapshots');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const path = join(realpathSync(directory), `${kind}-${sha256}.json`);
+  const canonicalDirectory = realpathSync(directory);
+  const path = join(canonicalDirectory, `${kind}-${sha256}.json`);
+  const temporary = join(canonicalDirectory, `.${kind}-${sha256}-${randomUUID()}.tmp`);
+  let descriptor: number | undefined;
+  let created = false;
   try {
-    writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    descriptor = openSync(temporary, 'wx', 0o600);
+    writeFileSync(descriptor, bytes, 'utf8');
+    fsyncSync(descriptor);
+    closeSync(descriptor);
+    descriptor = undefined;
+    try {
+      // A hard link publishes the fully synced file atomically and fails rather than replacing.
+      linkSync(temporary, path);
+      created = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    const stat = lstatSync(path);
+    if (
+      !stat.isFile() ||
+      stat.isSymbolicLink() ||
+      (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) ||
+      readFileSync(path, 'utf8') !== bytes
+    )
+      throw new Error('The original Host snapshot is unavailable');
+    if (created) syncDirectory(canonicalDirectory);
+    return { path, sha256 };
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+    try {
+      unlinkSync(temporary);
+      if (created) syncDirectory(canonicalDirectory);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
   }
-  const stat = lstatSync(path);
-  if (!stat.isFile() || stat.isSymbolicLink() || readFileSync(path, 'utf8') !== bytes)
-    throw new Error('The original Host snapshot is unavailable');
-  return { path, sha256 };
 }

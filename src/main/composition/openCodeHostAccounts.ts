@@ -34,6 +34,11 @@ function readObject(file: string, jsonc = false): Record<string, unknown> | null
     return value as Record<string, unknown>;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    if (
+      error instanceof SyntaxError ||
+      (error instanceof Error && error.message === 'Invalid OpenCode metadata')
+    )
+      return null;
     throw error;
   }
 }

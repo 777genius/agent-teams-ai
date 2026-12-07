@@ -35,7 +35,7 @@ export async function captureDefaultHostOpenCode(
   if (native.kind !== 'recognized' || native.generation !== 'v2') return {};
   const engine = getOpenCodeV2EngineVersion(native.version);
   if (!native.productionEligible || !engine || !getLatestQualifiedOpenCodeV2Version(platform, arch))
-    throw new Error('OpenCode V2 is not qualified for this platform');
+    return {};
   const embedded = await support
     .captureInstalled(native.version, engine)
     .then((value) => runtimeSourceNativeSelectionSchema.shape.embedded.unwrap().parse(value))

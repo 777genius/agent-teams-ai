@@ -108,6 +108,10 @@ export async function resolveDefaultHostSelection(
         selected: null,
         reason: supportMissing ? 'opencode-support-missing' : 'providers-unavailable',
       };
+    const openCodePublicProviders =
+      !input.prepare && opencode.opencodePath
+        ? await loadSavedOpenCodeProviderDefinitions(homedir()).catch(() => undefined)
+        : undefined;
     const selected = (input.prepare ?? prepareHostSelection)({
       userDataPath: input.userDataPath,
       nodePath,
@@ -115,9 +119,7 @@ export async function resolveDefaultHostSelection(
       ...(claudePath ? { claudePath } : {}),
       ...codex,
       ...opencode,
-      ...(!input.prepare && opencode.opencodePath
-        ? { openCodePublicProviders: await loadSavedOpenCodeProviderDefinitions(homedir()) }
-        : {}),
+      ...(openCodePublicProviders !== undefined ? { openCodePublicProviders } : {}),
     });
     return { selected };
   } catch (error) {

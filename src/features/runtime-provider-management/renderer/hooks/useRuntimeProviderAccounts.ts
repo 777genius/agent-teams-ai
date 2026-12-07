@@ -40,9 +40,9 @@ export function useRuntimeProviderAccounts(input: {
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(input.enabled);
   const refresh = useCallback(() => {
-    setSnapshot(null);
+    setSnapshot((current) => (current ? { ...current, error: null } : current));
     setRevision((value) => value + 1);
-  }, []);
+  }, [scope]);
   const selectedToken = snapshot?.scope === scope ? snapshot.selectedToken : undefined;
   useEffect(() => {
     if (!input.enabled) {

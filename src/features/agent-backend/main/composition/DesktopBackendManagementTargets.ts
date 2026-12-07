@@ -62,14 +62,13 @@ export class DesktopBackendManagementTargets {
       const current = await sources.current();
       if (
         current.profileId === selected.row.profileId &&
-        current.configRevision === selected.row.configRevision
+        current.configRevision === selected.row.configRevision &&
+        sources.capturePreferences
       ) {
         const result = await sources.refreshConfiguration({
           commandId: randomUUID(),
           expectedRevision: current.revision,
-          ...(sources.capturePreferences
-            ? { openCodePreferences: await sources.capturePreferences() }
-            : {}),
+          openCodePreferences: await sources.capturePreferences(),
         });
         if (result.phase !== 'published') throw new BackendRoutingError('hold');
       }

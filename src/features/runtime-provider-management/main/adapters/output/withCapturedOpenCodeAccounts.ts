@@ -60,7 +60,23 @@ export function withCapturedOpenCodeAccounts(
         ...input,
         connectionContextToken: accounts.selectedConnectionContextToken,
       });
-      return { ...result, ...(result.view ? { view: { ...result.view, ...accounts } } : {}) };
+      const view = result.view ?? {
+        runtimeId: 'opencode' as const,
+        title: 'OpenCode',
+        runtime: {
+          state: 'needs-setup' as const,
+          cliPath: null,
+          version: null,
+          managedProfile: 'active' as const,
+          localAuth: 'disabled' as const,
+        },
+        providers: [],
+        defaultModel: null,
+        fallbackModel: null,
+        diagnostics: [],
+        projectPath: input.projectPath ?? null,
+      };
+      return { ...result, view: { ...view, ...accounts } };
     },
     async loadProviderDirectory(input) {
       if (input.runtimeId !== 'opencode') return port.loadProviderDirectory(input);
@@ -88,10 +104,20 @@ export function withCapturedOpenCodeAccounts(
         ...input,
         connectionContextToken: accounts.selectedConnectionContextToken,
       });
-      return {
-        ...result,
-        ...(result.directory ? { directory: { ...result.directory, ...accounts } } : {}),
+      const directory = result.directory ?? {
+        runtimeId: 'opencode' as const,
+        entries: [],
+        totalCount: 0,
+        returnedCount: 0,
+        query: input.query ?? null,
+        filter: input.filter ?? 'all',
+        limit: input.limit ?? 50,
+        cursor: null,
+        nextCursor: null,
+        diagnostics: [],
+        fetchedAt: new Date().toISOString(),
       };
+      return { ...result, directory: { ...directory, ...accounts } };
     },
   };
 }

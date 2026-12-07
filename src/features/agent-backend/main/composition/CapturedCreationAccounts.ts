@@ -6,7 +6,7 @@ import type { TeamCreateRequest } from '@shared/types/team';
 
 /** Only the original foreground preparation carries a choice into Host's durable recipe capture. */
 export class CapturedCreationAccounts {
-  private readonly prepared = new Map<string, { profileId: string; guard: BackendRequestGuard }>();
+  private readonly prepared = new Map<string, { profileId: string }>();
   constructor(
     private readonly resolve: (
       contextId: string,
@@ -36,14 +36,15 @@ export class CapturedCreationAccounts {
     if (prior && prior.profileId !== profileId) throw new BackendRoutingError('binding-conflict');
     if (!prior && this.prepared.size >= 256)
       this.prepared.delete(this.prepared.keys().next().value!);
-    this.prepared.set(key, prior ?? { profileId, guard });
+    this.prepared.set(key, prior ?? { profileId });
   }
 
   wrap<T extends CapturedTeamCreationPort>(contextId: string, target: T): T {
     const selected = (input: Parameters<T['prepare']>[1]) => {
       const original = this.prepared.get(JSON.stringify([contextId, input.preparationId]));
       if (!original) return input;
-      assertBackendRequestGuard(original.guard);
+      // The preparation's captured target owns the live request fence. The guard used to
+      // resolve the account is intentionally short-lived and must not invalidate a later submit.
       return { ...input, managementProfileId: original.profileId };
     };
     return {
