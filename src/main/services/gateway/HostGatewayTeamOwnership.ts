@@ -160,6 +160,21 @@ export function createHostGatewayTeamOwnership(
   };
 }
 
+/** Preserve the exact Host selection through the production Gateway draft-membership adapter. */
+export function createGatewayDraftMembershipReader(
+  hostOwnership: Pick<ReturnType<typeof createHostGatewayTeamOwnership>, 'isMemberSaved'> | undefined,
+  isLegacyMemberSaved: (teamName: string, memberName: string) => Promise<boolean>
+) {
+  return (
+    teamName: string,
+    memberName: string,
+    ownershipSelection?: string
+  ): Promise<boolean> =>
+    hostOwnership
+      ? hostOwnership.isMemberSaved(teamName, memberName, ownershipSelection)
+      : isLegacyMemberSaved(teamName, memberName);
+}
+
 /** A mutable launch/roster read is not a receipt for a completed original mutation. */
 export function confirmedHostRosterRevision(
   result: unknown,
