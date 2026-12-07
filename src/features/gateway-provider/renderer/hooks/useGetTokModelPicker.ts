@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { api } from '@renderer/api';
 
@@ -36,7 +36,6 @@ export function useGetTokModelPicker(input: {
   initiallyInspectGetTok?: boolean;
   onSelectionChange?(providerId: TeamProviderId, model: string): void;
   isRuntimeSelectable?(): boolean;
-  isProviderSelectable?(providerId: TeamProviderId): boolean;
   selectionDisabledReason?: string | null;
   selectedModel?: string;
 }) {
@@ -63,27 +62,22 @@ export function useGetTokModelPicker(input: {
     receipt: GatewayMemberBindingDto;
     apply: () => void;
     detached: boolean;
-    providerId?: TeamProviderId;
   } | null>(null);
   const pendingManaged = useRef<{
     context: string;
-    epoch: number;
     receipt: GatewayMemberBindingDto;
     route: string;
     discard?: () => Promise<void>;
   } | null>(null);
   const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
   const contextRef = useRef(context);
+  contextRef.current = context;
   const contextEpoch = useRef({ context, value: 0 });
+  if (contextEpoch.current.context !== context) {
+    contextEpoch.current = { context, value: contextEpoch.current.value + 1 };
+  }
   const inputRef = useRef(input);
-  // Publish identity only after commit; an abandoned/suspended render must not
-  // invalidate an operation belonging to the currently visible participant.
-  useLayoutEffect(() => {
-    if (contextEpoch.current.context !== context)
-      contextEpoch.current = { context, value: contextEpoch.current.value + 1 };
-    contextRef.current = context;
-    inputRef.current = input;
-  });
+  inputRef.current = input;
   const appliedReconciliation = useRef<string | null>(null);
   const ownedRoute = binding?.managed?.kind === 'gettok' ? binding.managedModelRoute : undefined;
   useEffect(() => {
@@ -101,10 +95,7 @@ export function useGetTokModelPicker(input: {
     ) {
       const pending = pendingManaged.current;
       const matchesPending =
-        pending?.context === context &&
-        pending.epoch === contextEpoch.current.value &&
-        binding &&
-        hasManagedReceipt([binding], pending.receipt);
+        pending?.context === context && binding && hasManagedReceipt([binding], pending.receipt);
       if (input.selectedModel === ownedRoute) {
         if (matchesPending) pendingManaged.current = null;
         appliedReconciliation.current = null;
@@ -135,14 +126,6 @@ export function useGetTokModelPicker(input: {
   useEffect(() => {
     pendingOrdinary.current = null;
     setError(null);
-    const pending = pendingManaged.current;
-    if (
-      pending &&
-      (pending.context !== context || pending.epoch !== contextEpoch.current.value)
-    ) {
-      pendingManaged.current = null;
-      void pending.discard?.().catch(() => undefined);
-    }
     return () => {
       const pending = pendingManaged.current;
       if (pending?.context !== context) return;
@@ -178,12 +161,7 @@ export function useGetTokModelPicker(input: {
       if (mounted.current) setBusy(false);
     }
   };
-  const navigate = async (
-    next: string,
-    selectOrdinary: () => void,
-    commitOrdinary = true,
-    destinationProviderId?: TeamProviderId
-  ) => {
+  const navigate = async (next: string, selectOrdinary: () => void, commitOrdinary = true) => {
     const contextVersion = contextEpoch.current.value;
     if (operation.current) return;
     if (next === 'gettok') {
@@ -196,14 +174,6 @@ export function useGetTokModelPicker(input: {
     }
     if (commitOrdinary && inputRef.current.selectionDisabledReason) {
       setError(inputRef.current.selectionDisabledReason);
-      return;
-    }
-    if (
-      commitOrdinary &&
-      destinationProviderId &&
-      inputRef.current.isProviderSelectable?.(destinationProviderId) === false
-    ) {
-      setError('The selected provider is no longer available. Restore it and retry.');
       return;
     }
     if (commitOrdinary && !bindingsReady) {
@@ -229,7 +199,6 @@ export function useGetTokModelPicker(input: {
           receipt: binding,
           apply: selectOrdinary,
           detached: false,
-          providerId: destinationProviderId,
         };
         pendingOrdinary.current = pending;
         await unbindGatewayMember({
@@ -246,15 +215,8 @@ export function useGetTokModelPicker(input: {
         target.bindings.markDetached?.(binding);
         pending.detached = true;
         if (!mounted.current || contextRef.current !== context || contextEpoch.current.value !== contextVersion) return;
-        if (
-          inputRef.current.selectionDisabledReason ||
-          (destinationProviderId &&
-            inputRef.current.isProviderSelectable?.(destinationProviderId) === false)
-        ) {
-          setError(
-            inputRef.current.selectionDisabledReason ??
-              'The selected provider is no longer available. Restore it and refresh to apply the choice.'
-          );
+        if (inputRef.current.selectionDisabledReason) {
+          setError(inputRef.current.selectionDisabledReason);
           return;
         }
         pendingOrdinary.current = null;
@@ -265,7 +227,6 @@ export function useGetTokModelPicker(input: {
     });
   };
   const choose = async (model: GetTokModelOption) => {
-    const contextVersion = contextEpoch.current.value;
     if (operation.current) return;
     if (inputRef.current.selectionDisabledReason) {
       setError(inputRef.current.selectionDisabledReason);
@@ -301,16 +262,6 @@ export function useGetTokModelPicker(input: {
         ? await target.bindings.runBinding(ensure)
         : await ensure();
       const committedSaved = ensured.managedSaved === true;
-      if (
-        !mounted.current ||
-        contextRef.current !== context ||
-        contextEpoch.current.value !== contextVersion
-      ) {
-        // A round-trip to the same participant is a new editing epoch. Preserve
-        // Main-confirmed saved funding, but retire only this exact provisional receipt.
-        if (!committedSaved) await target.bindings.discardBinding?.(ensured);
-        return;
-      }
       if (!ensured.managedModelRoute) {
         if (!committedSaved) await target.bindings.discardBinding?.(ensured);
         throw new Error('GetTok did not return the selected participant model route.');
@@ -324,7 +275,6 @@ export function useGetTokModelPicker(input: {
             (cleanup ??= Promise.resolve().then(() => target.bindings.discardBinding?.(ensured)));
       pendingManaged.current = {
         context,
-        epoch: contextVersion,
         receipt: ensured,
         route: ensured.managedModelRoute,
         discard,
@@ -335,16 +285,12 @@ export function useGetTokModelPicker(input: {
         fresh = await target.bindings.refresh();
       } finally {
         const current = inputRef.current;
-        if (
-          !mounted.current ||
-          contextRef.current !== context ||
-          contextEpoch.current.value !== contextVersion
-        ) {
-          // Closing or changing the participant epoch does not commit this picker choice.
+        if (!mounted.current || contextRef.current !== context) {
+          // Closing the picker does not commit its pending model choice.
           // The existing draft owner protects saved or superseding receipts.
           eligibilityLost = true;
           if (!committedSaved) {
-            if (pendingManaged.current?.receipt === ensured) pendingManaged.current = null;
+            pendingManaged.current = null;
             await discard?.();
           }
         } else if (
@@ -354,7 +300,7 @@ export function useGetTokModelPicker(input: {
         ) {
           eligibilityLost = true;
           if (!committedSaved) {
-            if (pendingManaged.current?.receipt === ensured) pendingManaged.current = null;
+            pendingManaged.current = null;
             // The existing draft owner protects saved and replaced receipts.
             await discard?.();
           }
@@ -370,12 +316,7 @@ export function useGetTokModelPicker(input: {
           }
         }
       }
-      if (
-        eligibilityLost ||
-        !mounted.current ||
-        contextRef.current !== context ||
-        contextEpoch.current.value !== contextVersion
-      ) return;
+      if (eligibilityLost || !mounted.current || contextRef.current !== context) return;
       if (!fresh) throw new Error('GetTok funding read did not confirm the selected recipient.');
       if (!hasManagedReceipt(fresh, ensured)) {
         pendingManaged.current = null;
@@ -401,7 +342,6 @@ export function useGetTokModelPicker(input: {
         if (
           managedChoice &&
           managedChoice.context === context &&
-          managedChoice.epoch === contextEpoch.current.value &&
           mounted.current &&
           contextRef.current === context &&
           target &&
@@ -438,16 +378,15 @@ export function useGetTokModelPicker(input: {
             target.bindings.markDetached?.(pending.receipt);
             pending.detached = true;
           }
-          if (
-            !inputRef.current.selectionDisabledReason &&
-            (!pending.providerId ||
-              inputRef.current.isProviderSelectable?.(pending.providerId) !== false)
-          ) {
+          if (!inputRef.current.selectionDisabledReason) {
             pendingOrdinary.current = null;
             setInspected(false);
             pending.apply();
           } else {
-            setError(inputRef.current.selectionDisabledReason);
+            setError(
+              inputRef.current.selectionDisabledReason ??
+                'The selected provider is no longer available. Restore it and refresh to apply the choice.'
+            );
           }
         }
         if (
