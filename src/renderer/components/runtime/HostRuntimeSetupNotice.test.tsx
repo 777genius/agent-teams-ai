@@ -144,4 +144,23 @@ describe('HostRuntimeSetupNotice', () => {
     expect(host.textContent).toBe('');
     expect(mocks.read).toHaveBeenCalledTimes(2);
   });
+  it('does not show an observed setup error from a previous context', async () => {
+    mocks.read.mockResolvedValueOnce({
+      state: 'hold',
+      bindings: [],
+      unavailableReason: 'node-missing',
+    });
+    await render('application-startup');
+    expect(host.textContent).toContain('Reinstall the app');
+
+    const pending = Promise.withResolvers<BackendConnectionSnapshot>();
+    mocks.read.mockReturnValueOnce(pending.promise);
+    mocks.context.activeContextId = 'remote';
+    await render('application-startup');
+    expect(host.textContent).toBe('');
+
+    await act(async () => pending.resolve({ state: 'ready', bindings: [] }));
+    expect(host.textContent).toBe('');
+  });
+
 });

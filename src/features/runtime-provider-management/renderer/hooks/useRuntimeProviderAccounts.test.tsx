@@ -139,4 +139,22 @@ describe('transient OpenCode account selection', () => {
     expect(observed.view).toBeUndefined();
     expect(mocks.loadView).toHaveBeenCalledTimes(2);
   });
+  it('keeps the explicitly selected account when retrying after a failed read', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    serve();
+    await mount();
+    await act(async () => observed.select('TEST-managed'));
+
+    mocks.loadView.mockResolvedValueOnce({ error: { message: 'Original account changed' } });
+    await act(async () => observed.refresh());
+
+    expect(mocks.loadView).toHaveBeenLastCalledWith({
+      runtimeId: 'opencode',
+      projectPath: '/TEST/accounts',
+      connectionContextToken: 'TEST-managed',
+    });
+    expect(observed.connectionContextToken).toBe('TEST-managed');
+    expect(observed.error).toBe('Original account changed');
+  });
+
 });

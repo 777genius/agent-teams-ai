@@ -82,4 +82,30 @@ describe('captured OpenCode account availability notices', () => {
       selectedConnectionContextToken: choice.connectionContextToken,
     });
   });
+  it('keeps account choices visible when a selected provider view fails', async () => {
+    const fixture = setup([native]);
+    fixture.loadView.mockResolvedValueOnce({
+      schemaVersion: 1,
+      runtimeId: 'opencode',
+      error: { message: 'provider load failed' },
+    } as never);
+    const result = await fixture.port.loadView({ runtimeId: 'opencode' });
+    expect(result.view?.accountChoices).toEqual([native]);
+    expect((result as { error?: { message?: string } }).error?.message).toBe('provider load failed');
+  });
+
+  it('keeps account choices visible when provider directory loading fails', async () => {
+    const fixture = setup([native]);
+    fixture.loadProviderDirectory.mockResolvedValueOnce({
+      schemaVersion: 1,
+      runtimeId: 'opencode',
+      error: { message: 'provider directory failed' },
+    } as never);
+    const result = await fixture.port.loadProviderDirectory({ runtimeId: 'opencode' });
+    expect(result.directory?.accountChoices).toEqual([native]);
+    expect((result as { error?: { message?: string } }).error?.message).toBe(
+      'provider directory failed'
+    );
+  });
+
 });

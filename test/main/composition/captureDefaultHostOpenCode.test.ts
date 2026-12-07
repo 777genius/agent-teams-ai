@@ -47,13 +47,13 @@ describe('captureDefaultHostOpenCode', () => {
     }
   );
 
-  it('rejects unsupported platforms before accepting support evidence', async () => {
+  it('skips an unqualified V2 binary on unsupported platforms without holding other providers', async () => {
     const captureInstalled = vi.fn(async () => delivery);
     await expect(
       captureDefaultHostOpenCode({ path: '/native/opencode', version: '2.1.4' }, 'linux', 'arm64', {
         captureInstalled,
       })
-    ).rejects.toThrow('not qualified');
+    ).resolves.toEqual({});
     expect(captureInstalled).not.toHaveBeenCalled();
   });
 

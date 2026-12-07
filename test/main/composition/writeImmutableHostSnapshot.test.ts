@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -32,3 +32,11 @@ it('holds a replaced original instead of overwriting it with expected bytes', ()
     .toThrow('original Host snapshot');
   expect(readFileSync(original.path, 'utf8')).toBe('TEST-replaced');
 });
+it('rejects snapshots over the captured profile limit before publishing a file', () => {
+  const oversized = 'x'.repeat(256 * 1024 + 1);
+  expect(() => writeImmutableHostSnapshot(root, 'profile', oversized)).toThrow(
+    'captured profile limit'
+  );
+  expect(existsSync(join(root, 'snapshots'))).toBe(false);
+});
+

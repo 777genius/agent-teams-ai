@@ -92,11 +92,14 @@ describe('original OpenCode account discovery', () => {
     expect(JSON.stringify(accounts)).not.toContain('TEST-private');
   });
 
-  it('holds unreadable/corrupt account metadata instead of treating it as an absent account', () => {
+  it('marks only a corrupt OpenCode account unavailable without holding Host initialization', () => {
     const file = join(root, 'native', 'opencode', 'auth.json');
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, 'broken JSON');
-    expect(() => discoverOpenCodeHostAccounts(root)).toThrow();
+    const accounts = discoverOpenCodeHostAccounts(root);
+    expect(accounts.map((account) => [account.kind, account.connected])).toEqual([
+      ['native', false],
+    ]);
   });
 
   it('never borrows native configuration or a default model for the managed account', () => {
