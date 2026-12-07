@@ -37,7 +37,7 @@ import {
   observeLinuxChildLaunchFailure,
   remainingLinuxChildLaunchTime,
   spawnWithLinuxChildLaunch,
-} from '@main/utils/linuxChildLaunch';
+} from '../../../../main/utils/linuxChildLaunch';
 
 import {
   acceptCapturedHostFrame,
