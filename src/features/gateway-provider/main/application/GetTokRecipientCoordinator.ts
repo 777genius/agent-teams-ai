@@ -150,12 +150,13 @@ export class GetTokRecipientCoordinator {
               runtimeId: request.runtimeId,
             }
           );
+          // Observe transport rejection immediately, even while the grant lock unwinds.
+          void response.catch(() => undefined);
           return { operation, response };
         }
       );
       const { operation, response } = admitted;
       const key = operation.bindingId;
-      assertCurrent?.();
       const result = await response;
       // Reject a foreign response before recording any revision used by retirement.
       // A compatible remote commit must still be retained if Main loses its context.
