@@ -468,7 +468,8 @@ test('configuration version check uses its exact published predecessor or origin
 
 async function runtimeFixture(
   t: TestContext,
-  custody: 'main' | 'whole-job' | 'scoped-without-main'
+  custody: 'main' | 'whole-job' | 'scoped-without-main',
+  additionalMember?: (seed: RuntimeMemberProfile) => RuntimeMemberProfile
 ) {
   const f = fixture(t);
   const scope = {
@@ -512,7 +513,7 @@ async function runtimeFixture(
       timeoutMs: 1000,
     },
   });
-  f.profile.runtime = { members: [seed] };
+  f.profile.runtime = { members: [seed, ...(additionalMember ? [additionalMember(seed)] : [])] };
   if (custody === 'main') f.profile.processCustody = { kind: 'main-windows-v1' };
   const definition = {
     binding: {
@@ -826,8 +827,17 @@ test('complete original Team scopes and member references produce private exact 
 });
 
 test('live member retains its own original source and rejects a capture from another configuration', async (t) => {
-  const f = await runtimeFixture(t, 'main'),
-    candidate = f.candidate('TEST-live-source.exe');
+  const f = await runtimeFixture(t, 'main', (seed) =>
+    runtimeMemberProfileSchema.parse({
+      ...seed,
+      memberId: 'TEST-live-member',
+      principalId: 'TEST-live-agent',
+      sessionId: 'TEST-live-session',
+      configRevision: 'TEST-live-config',
+    })
+  );
+  const originalProfile = structuredClone(f.profile);
+  const candidate = f.candidate('TEST-live-source.exe');
   const first = await f.owner.publish(
     {
       grant: f.grant,
@@ -838,14 +848,8 @@ test('live member retains its own original source and rejects a capture from ano
     () => {}
   );
   const initialCapture = await f.capture();
-  const seed = runtimeMemberProfileSchema.parse({
-    ...f.seed,
-    memberId: 'TEST-live-member',
-    principalId: 'TEST-live-agent',
-    sessionId: 'TEST-live-session',
-    configRevision: 'TEST-live-config',
-  });
-  f.profile.runtime!.members.push(seed);
+  const seed = f.profile.runtime?.members[1];
+  assert.ok(seed, 'the live member recipe was captured before source ownership');
   const sourceReference = { sourceId: f.grant.targetId, revision: first.selection!.revision };
   const baseProfile = {
     ...f.owner.resolveRecipe(sourceReference, f.scope, f.root, seed),
@@ -977,6 +981,7 @@ test('live member retains its own original source and rejects a capture from ano
     () => {}
   );
   assert.deepEqual(captureMemberProcessOrigin(f.profile, entry, f.owner), original);
+  assert.deepEqual(f.profile, originalProfile);
   entry.liveRosterCapture = { ...entry.liveRosterCapture!, configurationDigest: '4'.repeat(64) };
   assert.throws(() => captureMemberProcessOrigin(f.profile, entry, f.owner), { code: 'held' });
   assert.equal(f.reads(), 2, 'origin reads and rejection perform no new native version checks');
