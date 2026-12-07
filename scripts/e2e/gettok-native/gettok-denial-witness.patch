@@ -76,8 +76,8 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	finished := make(chan error, 1)
  	go func() { finished <- application.Run(run) }()
  	// Drain HTTP and financial workers before the fixture closes its storage.
-@@ -296,6 +336,298 @@
- 	require.NoError(t, desktop.wait(t, 15*time.Minute), desktop.output.text())
+@@ -298,6 +338,298 @@
+ 	require.NoError(t, desktop.wait(t, 20*time.Minute), desktop.output.text())
  	nativeJoinedFinancialWitness(t, db, fixture, paidIdentity)
  	t.Log(`{"nativeSubscriptionJourney":"passed","payment":"sdk-evidence","gateway":"production","desktop":"actual"}`)
  }
@@ -375,7 +375,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +func (body *nativeJoinedIncompleteBody) Close() error { return nil }
  
  // nativeJoinedRoot resolves checked-out sources independently of test working
-@@ -457,4 +789,5 @@
+@@ -459,4 +791,5 @@
  	require.NoError(t, json.Unmarshal([]byte(paidIdentity), &paid))
  	require.NoError(t, paid.Terms.Validate())
 +	require.GreaterOrEqual(t, paid.Terms.MaxAccepted, 8, "accepted-request capacity must not mask paid-period exhaustion")

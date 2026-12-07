@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 
+import { NativeClientError } from '@get-tok/native-client';
+
 import { withFileLock } from '@main/services/team/fileLock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -176,6 +178,40 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(Object.values((await f.store.read()).recipients)).toEqual([
       expect.objectContaining({ phase: 'pending', request }),
     ]);
+  });
+
+  it('drops a confirmed first catalog refusal and permits a different model', async () => {
+    const f = await setup();
+    const denied = new NativeClientError('NATIVE_RECIPIENT_UNAVAILABLE_BEFORE_ALLOCATION', 400);
+    f.client.ensureRecipient.mockRejectedValueOnce(denied);
+    await expect(f.coordinator.ensure(request)).rejects.toBe(denied);
+    expect((await f.store.read()).recipients).toEqual({});
+    expect(await f.gateway.listGatewayBindings()).toEqual([]);
+    await f.coordinator.retireUnused();
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
+    const replacement = await f.coordinator.ensure({ ...request, modelId: 'second-model' });
+    expect(replacement.managed?.modelId).toBe('second-model');
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    new NativeClientError('NATIVE_INVALID_REQUEST', 400),
+    new NativeClientError('NATIVE_RECIPIENT_UNAVAILABLE_BEFORE_ALLOCATION', 503),
+    new Error('synthetic response loss'),
+  ])('retains an ambiguous first refusal and does not clear it on replay (%s)', async (error) => {
+    const f = await setup();
+    f.client.ensureRecipient.mockRejectedValueOnce(error);
+    await expect(f.coordinator.ensure(request)).rejects.toBe(error);
+    const [pending] = Object.values((await f.store.read()).recipients);
+    expect(pending).toMatchObject({ phase: 'pending', dispatchState: 'may_have_dispatched' });
+    const denial = new NativeClientError('NATIVE_RECIPIENT_UNAVAILABLE_BEFORE_ALLOCATION', 400);
+    f.client.ensureRecipient.mockRejectedValueOnce(denial);
+    await expect(f.coordinator.ensure(request)).rejects.toBe(denial);
+    expect((await f.store.read()).recipients[pending.bindingId]).toEqual(pending);
+    await expect(f.coordinator.ensure({ ...request, modelId: 'second-model' })).rejects.toThrow(
+      'Finish the pending GetTok participant operation'
+    );
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
   });
 
   it('never replays a recipient cancelled before its first remote dispatch', async () => {

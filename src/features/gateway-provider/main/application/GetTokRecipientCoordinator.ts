@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { NativeClientError } from '@get-tok/native-client';
+
 import { normalizeGatewayBaseUrl } from '../../core/domain';
 
 import type { GetTokRecipientRequest } from '../../contracts';
@@ -62,6 +64,20 @@ export class GetTokRecipientCoordinator {
     );
     this.queue = result.catch(() => undefined);
     return result;
+  }
+
+  /** Retire a receipt only when this exact operation is proven not to have allocated. */
+  private async retireUnallocated(operation: GetTokRecipientOperation): Promise<void> {
+    await this.deps.store.mutate((stored) => {
+      const pending = stored.recipients[operation.bindingId];
+      if (
+        pending?.operationId === operation.operationId &&
+        pending.phase === 'pending' &&
+        pending.revision === undefined &&
+        pending.keyId === undefined
+      )
+        delete stored.recipients[operation.bindingId];
+    }, { terminal: true });
   }
 
   ensure(
@@ -171,17 +187,7 @@ export class GetTokRecipientCoordinator {
             // known not to have had an earlier dispatch, even if writing its
             // intent published before rejecting. Unknown legacy receipts stay.
             if (operation.dispatchState === 'not_dispatched')
-              await this.deps.store
-                .mutate((stored) => {
-                  const pending = stored.recipients[operation.bindingId];
-                  if (
-                    pending?.operationId === operation.operationId &&
-                    pending.phase === 'pending' &&
-                    pending.revision === undefined
-                  )
-                    delete stored.recipients[operation.bindingId];
-                }, { terminal: true })
-                .catch(() => undefined);
+              await this.retireUnallocated(operation).catch(() => undefined);
             throw error;
           }
           // Calling ensureRecipient starts the one original remote request while
@@ -205,7 +211,18 @@ export class GetTokRecipientCoordinator {
       );
       const { operation, response } = admitted;
       const key = operation.bindingId;
-      const result = await response;
+      const result = await response.catch(async (error: unknown) => {
+        // The explicit server category is meaningful only on a known first
+        // dispatch. A replay may still have an earlier ambiguous remote claim.
+        if (
+          operation.dispatchState === 'not_dispatched' &&
+          error instanceof NativeClientError &&
+          error.status === 400 &&
+          error.reason === 'NATIVE_RECIPIENT_UNAVAILABLE_BEFORE_ALLOCATION'
+        )
+          await this.retireUnallocated(operation).catch(() => undefined);
+        throw error;
+      });
       // Reject a foreign response before recording any revision used by retirement.
       // A compatible remote commit must still be retained if Main loses its context.
       const endpoint = verifiedRecipientEndpoint(result, operation, this.deps.resource);
