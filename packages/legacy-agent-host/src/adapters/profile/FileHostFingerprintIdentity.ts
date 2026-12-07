@@ -120,7 +120,11 @@ export class FileHostFingerprintIdentity {
     try {
       this.expected = Object.freeze(identitySchema.parse(expected));
       assertWriter();
-      if (!isAbsolute(root) || !samePathIdentity(resolve(root), root) || !samePathIdentity(realpathSync(root), root)
+      if (
+        !isAbsolute(root) ||
+        !samePathIdentity(resolve(root), root) ||
+        !samePathIdentity(realpathSync(root), root)
+      )
         throw new HostFingerprintIdentityUnavailable();
       this.directoryIdentity = lstatSync(root, { bigint: true });
       if (!this.directoryIdentity.isDirectory() || this.directoryIdentity.isSymbolicLink())

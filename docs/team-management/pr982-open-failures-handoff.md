@@ -9,7 +9,7 @@
 > - The retained source branch `fix/pr982-e2e-batch3` remains untouched. The initial safe integration excluded its `binding.profileDigest` → `binding.mainEpoch` substitution pending contract verification. The current `hostCustodyBindingSchema` defines `mainEpoch` and `hostIncarnation` (not `profileDigest`); the owner-loss scenario explicitly expects a new Host incarnation under the same Main epoch. The corrected `mainEpoch` equality is now integrated and will be qualified by exact-head native CI.
 > - The pending project-context UI candidate that mounted `TeamDetailView` with the logical team name was excluded after review: pending IPC does not expose the physical execution identity until verified. Keep the pending presentation until the ready view supplies `executionTeamName`.
 > - The joined branch separates heavy native diagnostics and adjusts the strict broker TypeScript project boundaries. Exact-host fixture CI, not the old failure log, decides whether the strict build is now fixed.
-> - Root `.nvmrc` and `.node-version` are aligned to Node `24.21.0`, matching the Host/ledger engine ranges. The old Landing log used Node `26.12.1` and installed Vue I18n `11.4.21`; the joined branch updates both runtime pin and `vue-i18n`/`@intlify` pins to `11.4.25`. The new exact-head audit is still required.
+> - Root `.nvmrc` and `.node-version` are aligned to Node `24.22.1`, satisfying the Host/ledger engine ranges and the packaged gate's bundled-undici floor. The Sentry Linux native matrix explicitly selects Node `26.12.1` for its Node 26 qualification and separately selects Node `24.21.0` for its Node 24 lane. The joined branch updates `vue-i18n`/`@intlify` pins to `11.4.25`; exact-head audit is still required.
 > - The old Alice/Bob artifact showed a first-observation delivery retry being rejected before the peer challenge. The joined branch now admits that exact original seed retry only when no challenge/report effect has started, adds focused fixture tests, and runs them before the genuine Electron/OpenCode peer E2E. The real peer E2E must pass on the joined head before this is considered closed.
 
 The sections below preserve the original reproduction details and open questions from the `f96182cd1` investigation. They must not be read as current-head verification.
@@ -18,10 +18,11 @@ The sections below preserve the original reproduction details and open questions
 
 - Root `.nvmrc`/`.node-version` use Node 24.22.1 so packaged CI receives the patched bundled undici. The Host process-fixture and Host-emulated workflows deliberately pin Node 24.21.0 and assert that exact runner tuple; reproduce those native lanes with their workflow pin. Rebuild better-sqlite3 for the selected Node first:
   `node scripts/ci/rebuild-better-sqlite3-node.cjs`. On Node 26 or with an Electron-ABI sqlite many vitest files fail for environment reasons only.
+- Build the Linux process launcher before preparing Host inputs: `node scripts/build/buildLinuxNodeExec.mjs`.
 - Build first: `pnpm --filter agent-teams-mcp build && pnpm --filter @agent-teams/legacy-agent-host build`.
 - Frontend shard as CI runs it:
   `pnpm exec vitest run --maxWorkers=2 --shard=2/4 --exclude '**/*.live.test.*' --exclude '**/*.live-e2e.test.*' --exclude '**/*.native.test.*'`
-- Offline Host Desktop lane (Linux): prepare the same pinned inputs as `.github/actions/prepare-host-emulated-inputs` and write its `host-emulated-inputs.json` to `$RUNNER_TEMP` (the composite action appends the generated values to `$GITHUB_ENV`; that does not export them into a separate local shell). After the file exists, load its exact values without shell-evaluating the JSON:
+- Offline Host Desktop lane (Linux): build the Linux launcher, then prepare the same pinned inputs as `.github/actions/prepare-host-emulated-inputs`. The composite action writes `host-emulated-inputs.json` under `$RUNNER_TEMP` and appends variables to `$GITHUB_ENV`; a local shell does not inherit that file, so load the JSON values explicitly without shell-evaluating them:
 
   ```bash
   while IFS='=' read -r key encoded; do
@@ -37,8 +38,8 @@ The sections below preserve the original reproduction details and open questions
   Then run the complete CI display wrapper (do not replace it with bare `xvfb-run`):
 
   ```bash
-  LEGACY_DESKTOP_BACKEND_GO=1 LEGACY_DESKTOP_EMULATED_ONLY=1 LEGACY_DESKTOP_PROOF_MODE=emulated-claude-runtime-ui \\
-    xvfb-run --auto-servernum --server-args='-screen 0 1600x1000x24 -nolisten tcp' \\
+  LEGACY_DESKTOP_BACKEND_GO=1 LEGACY_DESKTOP_EMULATED_ONLY=1 LEGACY_DESKTOP_PROOF_MODE=emulated-claude-runtime-ui \
+    xvfb-run --auto-servernum --server-args='-screen 0 1600x1000x24 -nolisten tcp' \
     bash -euo pipefail -c 'export LEGACY_DESKTOP_TEST_DISPLAY="$DISPLAY" LEGACY_DESKTOP_TEST_XAUTHORITY="$XAUTHORITY"; exec node scripts/legacy-agent-host/desktop-backend-smoke.ts'
   ```
 
@@ -52,7 +53,7 @@ The sections below preserve the original reproduction details and open questions
   Host process fixtures and owned native, all platforms). Heavy diagnostics split into
   nativeEmulatedSourceDiagnostics.ts, tsconfig excludes/includes adjusted.
   The batch3 candidate's `binding.profileDigest` → `binding.mainEpoch` substitution was initially excluded pending verification. It is now confirmed by `hostCustodyBindingSchema` and the intended owner-loss invariant: `hostIncarnation` changes across Host restart while `mainEpoch` remains stable. The integrated assertion compares `mainEpoch`; native CI must still pass.
-- Landing audit candidate: `vue-i18n` and pinned `@intlify` overrides move to 11.4.25. The old failure was measured with Node 26.12.1 and installed vue-i18n 11.4.21; only the new exact-head audit can qualify the updated lockfile and Node 24.21.0 pin.
+- Landing audit candidate: `vue-i18n` and pinned `@intlify` overrides move to 11.4.25. The old failure was measured with Node 26.12.1 and installed vue-i18n 11.4.21; only the new exact-head audit can qualify the updated lockfile and Node 24.22.1 root pin (Host workflows retain their explicit Node 24.21.0 pin).
 - native-prompt-suggestions-host.native.ts now calls `team.launch.capture {initial:true}` before
   `team.launch.start` (verified with the real Claude CLI).
 - member-attachment-delivery tests: bounds and the Codex profile are selected through the fixture

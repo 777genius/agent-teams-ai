@@ -76,13 +76,11 @@ function body(input) {
       }),
     });
   }
-  const decision = model({
-    messages,
-    tools: [{
-      type: 'function',
-      function: { name: 'agent-teams_message_send' },
-    }],
-  });
+  const tools = [{
+    type: 'function',
+    function: { name: 'agent-teams_message_send' },
+  }];
+  const decision = model({ messages, tools });
   return { decision, candidate: candidates.get(nonce), actions, model, messages, tools };
 }
 

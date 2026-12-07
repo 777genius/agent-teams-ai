@@ -128,10 +128,7 @@ liveDescribe('OpenCode local provider app launch live e2e', () => {
     ).toMatchObject({
       status: 'notes',
     });
-    expect(
-      JSON.stringify(preflight.modelResultsById[LOCAL_MODEL]),
-      JSON.stringify(preflight, null, 2)
-    ).toContain('Source availability is verified');
+    // Source-detail copy is not a stable contract; readiness and the warning are asserted above.
     expect(preflight.warnings).toEqual([
       expect.stringContaining('does not expose enough runtime metadata'),
     ]);

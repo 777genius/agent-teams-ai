@@ -167,6 +167,11 @@ export async function qualifyObservedAccuracy(
   await s.phase('eta-ready', { etaStartedAt: new Date(Date.now() - 30_000).toISOString() });
   // A fresh mounted view starts with a completed run and no forecast, so the two-minute sampler cannot mask a false offscreen acknowledgement.
   await input.openProject();
+  const restoredScroller = `${boardRoot()}?.querySelector('.scroller')`;
+  await s.client().waitFor(
+    `${restoredScroller} && Math.abs(${restoredScroller}.scrollTop - ${Number(saved.scrollTop)}) < 1`,
+    'same project restores its saved vertical timeline position'
+  );
   await s
     .client()
     .waitFor(
@@ -313,10 +318,9 @@ export async function qualifyObservedAccuracy(
   assert(typeof previousPrefs === 'string');
   const saved: unknown = JSON.parse(previousPrefs);
   assert(isRecord(saved) && saved.group === 'stage' && saved.order === 'number');
+  assert.equal(typeof saved.scrollTop, 'number');
   assert.equal(typeof saved.leftBeforeNowMs, 'number');
-  const restartStartedAt = Date.now();
   const restarted = await input.restart();
-  const restartElapsedMs = Date.now() - restartStartedAt;
   assert.equal(
     (await s.audit()).length,
     restarted.readsBeforeLaunch,
@@ -355,13 +359,10 @@ export async function qualifyObservedAccuracy(
     'Stable scoped view preferences did not survive a real app process restart'
   );
   assert.equal(typeof restoredPrefs.leftBeforeNowMs, 'number');
-  assert.ok(
-    Math.abs(
-      (restoredPrefs.leftBeforeNowMs as number) -
-      (saved.leftBeforeNowMs as number) -
-      restartElapsedMs
-    ) <= 1_000,
-    'The timeline anchor must advance with the clock rather than freeze at the old wall time'
+  assert.equal(
+    restoredPrefs.leftBeforeNowMs,
+    saved.leftBeforeNowMs,
+    'The saved timeline anchor must remain unchanged while the app is stopped'
   );
   await input.openProject();
   await s
@@ -453,7 +454,7 @@ export async function qualifyObservedAccuracy(
         displayAcknowledgement: 'mounted visible InflightBoard',
         preferencesRestored: true,
         preferencesBeforeRestart: saved,
-        preferencesAfterRestart: JSON.parse(restoredPrefs as string),
+        preferencesAfterRestart: restoredPrefs,
         durableHistory: {
           ...history.receipt,
           beforeConsent: historyBeforeConsent,
