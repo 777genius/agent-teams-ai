@@ -273,7 +273,7 @@ export async function startMockUpstream(
   const heldRequestIds = new Set<string>();
   const issuedToolCalls = new Map<
     string,
-    { kind: 'read' | 'managed-restart'; commandId?: string }
+    { kind: 'read' | 'managed-restart'; restartInput?: JsonRecord }
   >();
   const server = createServer((request, response) => {
     arrivalCount++;
@@ -419,7 +419,7 @@ export async function startMockUpstream(
               : undefined;
           return (
             issued?.kind === (restart ? 'managed-restart' : 'read') &&
-            issued.commandId === nativeCommandId
+            isDeepStrictEqual(issued.restartInput, restartInput)
           );
         });
         if (results.length) {
@@ -484,7 +484,7 @@ export async function startMockUpstream(
         // Only this original call and command can qualify its actual continuation.
         issuedToolCalls.set(toolCall.id, {
           kind: restart ? 'managed-restart' : 'read',
-          commandId: nativeCommandId,
+          restartInput,
         });
         events.push({
           kind: 'tool_call',
