@@ -172,6 +172,71 @@ describe('acceptance criteria persistence through the existing task store', () =
     expect(task.acceptanceCriteria?.[0]).toMatchObject({ id: 'kept', status: 'verified' });
   });
 
+  it('keeps both recorded criteria when persisted ids collide, without rewriting the file', async () => {
+    await createTask();
+    const raw = readTaskFile();
+    raw.acceptanceCriteria = [
+      { id: 'ac-1', text: 'Check login validation', status: 'not_assessed' },
+      { id: 'ac-1', text: 'Check error handling', status: 'needs_evidence' },
+    ];
+    fs.writeFileSync(taskFile(), JSON.stringify(raw, null, 2));
+    const before = fs.readFileSync(taskFile(), 'utf8');
+
+    const task = await readBack();
+
+    expect(task.acceptanceCriteria).toHaveLength(2);
+    expect(task.acceptanceCriteria?.map((criterion) => criterion.text)).toEqual([
+      'Check login validation',
+      'Check error handling',
+    ]);
+    // Recorded ids stay exactly as stored; nothing is renamed to make the pair unique.
+    expect(task.acceptanceCriteria?.map((criterion) => criterion.id)).toEqual(['ac-1', 'ac-1']);
+    expect(task.acceptanceCriteria?.map((criterion) => criterion.status)).toEqual([
+      'not_assessed',
+      'needs_evidence',
+    ]);
+    // Reading never rewrites persisted task data.
+    expect(fs.readFileSync(taskFile(), 'utf8')).toBe(before);
+  });
+
+  it('keeps duplicate identifiers readable alongside malformed entries', async () => {
+    await createTask();
+    const raw = readTaskFile();
+    raw.acceptanceCriteria = [
+      null,
+      { id: 'dup', text: 'first kept', status: 'not_assessed' },
+      { id: '', text: 'no id', status: 'verified' },
+      { id: 'dup', text: 'second kept', status: 'violated' },
+    ];
+    fs.writeFileSync(taskFile(), JSON.stringify(raw, null, 2));
+
+    const task = await readBack();
+
+    expect(task.acceptanceCriteria).toHaveLength(2);
+    expect(task.acceptanceCriteria?.map((criterion) => criterion.text)).toEqual([
+      'first kept',
+      'second kept',
+    ]);
+    expect(task.acceptanceCriteria?.map((criterion) => criterion.status)).toEqual([
+      'not_assessed',
+      'violated',
+    ]);
+  });
+
+  it('leaves unique recorded identifiers exactly as recorded', async () => {
+    const writer = await createTask();
+    await writer.updateFields(TEAM, TASK_ID, { acceptanceCriteria: CRITERIA });
+
+    const task = await readBack();
+    expect(task.acceptanceCriteria).toHaveLength(CRITERIA.length);
+    expect(task.acceptanceCriteria?.map((criterion) => criterion.id)).toEqual(
+      CRITERIA.map((criterion) => criterion.id)
+    );
+    expect(task.acceptanceCriteria?.map((criterion) => criterion.text)).toEqual(
+      CRITERIA.map((criterion) => criterion.text)
+    );
+  });
+
   it('preserves recorded criteria when other task fields are updated afterwards', async () => {
     const writer = await createTask();
     await writer.updateFields(TEAM, TASK_ID, { acceptanceCriteria: CRITERIA });

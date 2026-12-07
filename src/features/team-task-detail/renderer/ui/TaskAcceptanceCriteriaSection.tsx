@@ -1,4 +1,7 @@
-import { buildAcceptanceCriteriaView } from '../../core/domain/taskAcceptanceCriteria';
+import {
+  buildAcceptanceCriteriaView,
+  CRITERION_ID_CONFLICT_LABEL,
+} from '../../core/domain/taskAcceptanceCriteria';
 
 export interface TaskAcceptanceCriteriaSectionProps {
   /** Raw recorded criteria from the task (tolerated defensively). */
@@ -22,9 +25,10 @@ export const TaskAcceptanceCriteriaSection = ({
     <ul className="space-y-2" data-acceptance-criteria>
       {rows.map((row) => (
         <li
-          key={row.id}
+          key={row.viewKey}
           data-criterion-id={row.id}
           data-criterion-status={row.status}
+          data-criterion-id-conflict={row.idConflict ? 'true' : undefined}
           className="rounded-md border border-[var(--color-border-subtle)] px-2.5 py-2"
         >
           <div className="flex items-start justify-between gap-2">
@@ -35,6 +39,11 @@ export const TaskAcceptanceCriteriaSection = ({
               {row.statusLabel}
             </span>
           </div>
+          {row.idConflict ? (
+            <p className="mt-1 text-[10px] font-medium text-[var(--color-text-secondary)]">
+              {CRITERION_ID_CONFLICT_LABEL}
+            </p>
+          ) : null}
           <div className="mt-1 space-y-0.5 text-[10px] text-[var(--color-text-muted)]">
             <p>
               <span className="font-mono">{row.id}</span>

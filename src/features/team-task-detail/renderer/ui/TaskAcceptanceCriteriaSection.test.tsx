@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { describe, expect, it } from 'vitest';
 
+import { CRITERION_ID_CONFLICT_LABEL } from '../../core/domain/taskAcceptanceCriteria';
+
 import { TaskAcceptanceCriteriaSection } from './TaskAcceptanceCriteriaSection';
 
 const render = (criteria: unknown): string =>
@@ -68,5 +70,37 @@ describe('TaskAcceptanceCriteriaSection', () => {
     expect(markup).toContain('data-criterion-status="not_assessed"');
     expect(markup).toContain('Not assessed');
     expect(markup).not.toContain('>Verified<');
+  });
+
+  it('renders both entries when two recorded criteria share an identifier', () => {
+    const markup = render([
+      { id: 'ac-1', text: 'Check login validation', status: 'not_assessed' },
+      { id: 'ac-1', text: 'Check error handling', status: 'needs_evidence' },
+    ]);
+    expect(markup.match(/data-criterion-id=/g)).toHaveLength(2);
+    expect(markup).toContain('Check login validation');
+    expect(markup).toContain('Check error handling');
+    expect(markup.match(/data-criterion-id="ac-1"/g)).toHaveLength(2);
+    expect(markup).toContain('data-criterion-status="not_assessed"');
+    expect(markup).toContain('data-criterion-status="needs_evidence"');
+  });
+
+  it('marks a duplicate identifier explicitly instead of hiding the collision', () => {
+    const markup = render([
+      { id: 'dup', text: 'first', status: 'not_assessed' },
+      { id: 'dup', text: 'second', status: 'not_assessed' },
+    ]);
+    expect(markup.match(/data-criterion-id-conflict="true"/g)).toHaveLength(2);
+    expect(markup).toContain(CRITERION_ID_CONFLICT_LABEL);
+    expect(markup).not.toMatch(/all verified/i);
+  });
+
+  it('adds no identity-conflict marker for unique criterion ids', () => {
+    const markup = render([
+      { id: 'c1', text: 'Alpha', status: 'not_assessed' },
+      { id: 'c2', text: 'Beta', status: 'verified' },
+    ]);
+    expect(markup).not.toContain('data-criterion-id-conflict');
+    expect(markup).not.toContain(CRITERION_ID_CONFLICT_LABEL);
   });
 });

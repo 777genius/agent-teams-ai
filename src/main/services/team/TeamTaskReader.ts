@@ -125,6 +125,12 @@ function readCriterionProvenance(value: unknown): TaskCriterionStatusProvenance 
  * Tolerant read of persisted acceptance criteria. Unknown or malformed status values
  * degrade to 'not_assessed' — never to a verified state — and malformed entries are
  * dropped instead of failing the whole task read. Reading never rewrites the file.
+ *
+ * Entries sharing an identifier are all preserved: the IPC write path rejects
+ * duplicate ids, so a duplicate can only arrive from another writer or a
+ * hand-edited file, and silently keeping just the first would hide a recorded
+ * requirement. Stored ids and texts are never rewritten here; the display layer
+ * surfaces the identity conflict.
  */
 function normalizeAcceptanceCriteria(value: unknown): TaskAcceptanceCriterion[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -135,7 +141,6 @@ function normalizeAcceptanceCriteria(value: unknown): TaskAcceptanceCriterion[] 
     const id = typeof row.id === 'string' ? row.id.trim() : '';
     const text = typeof row.text === 'string' ? row.text : '';
     if (!id || !text.trim()) continue;
-    if (criteria.some((existing) => existing.id === id)) continue;
     const provenance = readCriterionProvenance(row.provenance);
     criteria.push({
       id,

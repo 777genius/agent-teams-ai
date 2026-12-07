@@ -5,6 +5,7 @@ import {
   buildAcceptanceCriteriaView,
   CRITERION_CLAIM_NOTICE,
   CRITERION_EVIDENCE_MISSING_LABEL,
+  CRITERION_ID_CONFLICT_LABEL,
   CRITERION_PROVENANCE_MISSING_LABEL,
   TASK_CRITERION_STATUS_LABELS,
 } from '../taskAcceptanceCriteria';
@@ -104,12 +105,56 @@ describe('taskAcceptanceCriteria view model', () => {
     ).toEqual([]);
   });
 
-  it('drops duplicate identifiers instead of rendering the same criterion twice', () => {
+  it('keeps both rows for duplicate identifiers instead of hiding a recorded criterion', () => {
     const rows = buildAcceptanceCriteriaView([
       { id: 'dup', text: 'first', status: 'not_assessed' },
-      { id: 'dup', text: 'second', status: 'verified' },
+      { id: 'dup', text: 'second', status: 'needs_evidence' },
     ]);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].text).toBe('first');
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.text)).toEqual(['first', 'second']);
+    // Recorded ids stay authoritative: neither is silently renamed to disambiguate.
+    expect(rows.map((row) => row.id)).toEqual(['dup', 'dup']);
+    expect(rows.map((row) => row.status)).toEqual(['not_assessed', 'needs_evidence']);
+    expect(rows.every((row) => row.idConflict)).toBe(true);
+  });
+
+  it('gives duplicate identifiers distinct display keys that are not authoritative ids', () => {
+    const rows = buildAcceptanceCriteriaView([
+      { id: 'dup', text: 'first', status: 'not_assessed' },
+      { id: 'dup', text: 'second', status: 'not_assessed' },
+      { id: 'other', text: 'third', status: 'not_assessed' },
+    ]);
+    expect(new Set(rows.map((row) => row.viewKey)).size).toBe(3);
+    expect(rows.every((row) => row.viewKey !== row.id)).toBe(true);
+    expect(rows.map((row) => row.id)).toEqual(['dup', 'dup', 'other']);
+    expect(rows.map((row) => row.idConflict)).toEqual([true, true, false]);
+  });
+
+  it('leaves unique identifiers unmarked and their order unchanged', () => {
+    const rows = buildAcceptanceCriteriaView(FOUR_STATES);
+    expect(rows.every((row) => row.idConflict)).toBe(false);
+    expect(rows.map((row) => row.id)).toEqual(['c1', 'c2', 'c3', 'c4']);
+    expect(new Set(rows.map((row) => row.viewKey)).size).toBe(4);
+  });
+
+  it('states the identity conflict in words rather than implying verification', () => {
+    const rows = buildAcceptanceCriteriaView([
+      { id: 'dup', text: 'first', status: 'verified' },
+      { id: 'dup', text: 'second', status: 'violated' },
+    ]);
+    expect(CRITERION_ID_CONFLICT_LABEL).toContain('Duplicate criterion id');
+    expect(CRITERION_ID_CONFLICT_LABEL).not.toMatch(/verified|proven|confirmed/i);
+    expect(rows[0].claimNotice).toBe(CRITERION_CLAIM_NOTICE);
+  });
+
+  it('keeps duplicate ids that sit next to malformed entries', () => {
+    const rows = buildAcceptanceCriteriaView([
+      null,
+      { id: 'dup', text: 'first', status: 'not_assessed' },
+      { id: '', text: 'no id' },
+      { id: 'dup', text: 'second', status: 'not_assessed' },
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.text)).toEqual(['first', 'second']);
   });
 });
