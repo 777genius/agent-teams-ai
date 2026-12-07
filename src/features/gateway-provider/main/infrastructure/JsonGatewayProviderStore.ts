@@ -222,6 +222,11 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     }
     await mkdir(dirname(this.filePath), { recursive: true });
     // The existing atomic writer repeats this guard at publication; a completed rename stays final.
-    await atomicWriteAsync(this.filePath, serialized, { mode: 0o600, assertCurrent });
+    await atomicWriteAsync(this.filePath, serialized, {
+      mode: 0o600,
+      assertCurrent,
+      durability: 'strict',
+      syncDirectory: true,
+    });
   }
 }

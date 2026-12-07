@@ -466,6 +466,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
   });
   it('serializes allocation and retirement across independent Desktop owners', async () => {
     const f = await setup();
+    const competingLock = deferred<void>();
     const otherOwner = new GetTokRecipientCoordinator({
       resource: 'https://gettok.example',
       client: f.client as unknown as ReturnType<typeof createNativeClient>,
@@ -473,12 +474,15 @@ describe('native recipient lifecycle through the gateway owner', () => {
       connection: f.controller,
       gateway: f.gateway,
       canRetireSource: f.canRetireSource,
-      withLifecycleLock: <T>(work: () => Promise<T>) =>
-        withFileLock(join(f.directory, 'recipient-lifecycle'), work, {
+      withLifecycleLock: <T>(work: () => Promise<T>) => {
+        const locked = withFileLock(join(f.directory, 'recipient-lifecycle'), work, {
           acquireTimeoutMs: 120_000,
           retryIntervalMs: 25,
           preventLiveOwnerTakeover: true,
-        }),
+        });
+        competingLock.resolve();
+        return locked;
+      },
     });
     const entered = deferred<void>();
     const release = deferred<void>();
@@ -492,7 +496,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     const ensuring = f.coordinator.ensure(request);
     await entered.promise;
     const retiring = otherOwner.retireUnused();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await competingLock.promise;
     expect(f.client.revokeRecipient).not.toHaveBeenCalled();
 
     release.resolve();

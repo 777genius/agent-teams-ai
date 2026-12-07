@@ -129,7 +129,7 @@ describe('Host source association in the existing gateway run metadata', () => {
     expect(
       await store.readHostBindingOwners('another-owner', 'context-original', [runtime().binding])
     ).toEqual([]);
-    await store.abortUnspawnedLaunch(id);
+    await store.abortUnspawnedLaunch(id, 'not-dispatched');
     expect(await lookup()).toEqual([]);
     const restarted = await store.snapshotHostLaunch(
       intent({

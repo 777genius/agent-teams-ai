@@ -37,10 +37,10 @@ export async function renameWithRetry(
   for (let attempt = 1; attempt <= RENAME_PUBLISH_RETRY.maxAttempts; attempt++) {
     await beforeAttempt?.();
     assertCurrent?.();
-    // No event-loop turn can cancel between this check and synchronous publication.
+    // A captured owner or cancellation guard must not yield before publication.
     signal?.throwIfAborted();
     try {
-      if (signal) {
+      if (signal || assertCurrent) {
         fs.renameSync(src, dest);
       } else {
         await fs.promises.rename(src, dest);
