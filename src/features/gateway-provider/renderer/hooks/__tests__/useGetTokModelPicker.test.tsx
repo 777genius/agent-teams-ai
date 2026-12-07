@@ -145,7 +145,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let signIn!: Promise<void>;
-    await act(() => {
+    act(() => {
       signIn = latest.signIn();
     });
     expect(latest.busy).toBe(true);
@@ -225,7 +225,7 @@ describe('GetTok source selection within the existing picker', () => {
       else vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => pending);
       await render();
       let choosing!: Promise<void>;
-      await act(() => {
+      act(() => {
         choosing = latest.choose(model);
       });
       await vi.waitFor(() =>
@@ -261,7 +261,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let choosing!: Promise<void>;
-    await act(() => {
+    act(() => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -307,7 +307,7 @@ describe('GetTok source selection within the existing picker', () => {
         return nextReceipt;
       });
       let choosing!: Promise<void>;
-      await act(() => {
+      act(() => {
         choosing = latest.choose({ ...model, id: nextModel });
       });
       await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
@@ -350,7 +350,7 @@ describe('GetTok source selection within the existing picker', () => {
     await renderOwned();
     expect(latest.bindingsReady).toBe(true);
     let choosing!: Promise<void>;
-    await act(() => {
+    act(() => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
@@ -473,7 +473,7 @@ describe('GetTok source selection within the existing picker', () => {
       );
       await render();
       let choosing!: Promise<void>;
-      await act(() => {
+      act(() => {
         choosing = latest.choose(model);
       });
       expect(mocks.ensureRecipient).toHaveBeenCalledWith(
