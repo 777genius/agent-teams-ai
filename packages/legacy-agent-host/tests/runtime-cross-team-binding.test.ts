@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { createRuntimeTeamReadViews } from '../dist/composition/createRuntimeTeamReadViews.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../dist/runtime/identity.js';
 import { RuntimeOwnerError, type RuntimeBinding, type RuntimeSessionRecord } from '../dist/runtime/contracts.js';
 
@@ -116,7 +117,7 @@ test('active cross-Team replies preserve captured Runtime binding across propert
   // Exercise the public selection method with a controlled owned-session seam;
   // no constructor, endpoint, filesystem, provider or native process is created.
   const subject = Object.create(RuntimeTeamCoordinator.prototype) as RuntimeTeamCoordinator;
-  Object.assign(subject, {
+  const ports = {
     initialization: {
       assertReady() {
         if (!ready) throw new RuntimeOwnerError('hold');
@@ -137,6 +138,23 @@ test('active cross-Team replies preserve captured Runtime binding across propert
         return { record, attached: true };
       },
     },
+  };
+  Object.assign(subject, ports);
+  type ReadViewsOptions = Parameters<typeof createRuntimeTeamReadViews>[0];
+  const coordinator = subject as unknown as { assertAvailable(teamId: string): void };
+  Object.assign(subject, {
+    readViews: createRuntimeTeamReadViews({
+      teams: new Map(),
+      principalId: 'human',
+      entries: ports.entries as unknown as ReadViewsOptions['entries'],
+      launches: new Map(),
+      retainedLaunches: new Map(),
+      runtime: ports.runtime as unknown as ReadViewsOptions['runtime'],
+      assertWriter: () => {},
+      assertAvailable: (teamId) => coordinator.assertAvailable(teamId),
+      isCurrent: ports.isCurrent,
+      isSealed: () => false,
+    }),
   });
   assert.throws(() => subject.crossTeamActiveInputs(reconstructed), { code: 'hold' });
   assert.equal(reads, 0, 'uninitialized Runtime never reads a session');

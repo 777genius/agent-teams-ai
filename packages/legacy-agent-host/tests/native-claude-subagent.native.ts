@@ -71,7 +71,12 @@ test('actual solo DO ordinary child effect/provenance, ASK denial and owned pare
     } }); await host.rpc('host.handshake', { protocolVersion: 1 });
     for (const key of ['a', 'b']) {
       const launch = await rpc('team.launch.read', key, `TEST-launch-read-${key}`, {}); assert.equal(launch.ok, true);
-      const selected = record(launch.value);
+      assert.equal(launch.value, null, 'initial metadata does not create a Launch');
+      const capture = await rpc('team.launch.capture', key, `TEST-initial-capture-${key}`, { initial: true });
+      assert.equal(capture.ok, true, JSON.stringify(capture));
+      const selected = record(record(capture.value).launch);
+      assert.equal(selected.launchId, scope(key).runId);
+      assert.equal(typeof selected.rosterRevision, 'string');
       const start = await rpc('team.launch.start', key, `TEST-launch-start-${key}`, { launchId: selected.launchId, rosterRevision: selected.rosterRevision,
         configuration: { members: [{ memberId: `${key}-id`, model: 'claude-sonnet-4-6', permissions: 'bypass', context: 'model-default' }] } }); assert.equal(start.ok, true, JSON.stringify(start));
     }
