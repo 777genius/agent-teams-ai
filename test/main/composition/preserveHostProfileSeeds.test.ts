@@ -273,6 +273,49 @@ describe('preserveHostProfileSeeds', () => {
     desired.management![0]!.configRevision = 'TEST-new-config';
     expect(() => preserveHostProfileSeeds(old, desired)).toThrow(HostProfileSettingsChanged);
   });
+  it.each(['claude', 'codex'] as const)(
+    'blocks only the affected %s account when its supported CLI executable changes',
+    (provider) => {
+      const originalFacts = facts();
+      originalFacts.claude = {
+        executable: { path: '/tmp/TEST-claude', sha256: 'd'.repeat(64) },
+        sdkRevision: '0.3.305',
+        model: 'claude',
+        environment: { HOME: '/tmp/TEST-home', PATH: '/usr/bin' },
+        accountBinding: 'TEST-claude',
+      };
+      originalFacts.codex = {
+        executable: { path: '/tmp/TEST-codex', sha256: 'e'.repeat(64) },
+        protocolRevision: '0.162.0',
+        model: 'codex',
+        environment: { HOME: '/tmp/TEST-home', CODEX_HOME: '/tmp/TEST-codex-home' },
+        accountBinding: 'TEST-codex',
+      };
+      const original = profile(originalFacts);
+      const nextFacts = structuredClone(originalFacts);
+      const changed = nextFacts[provider]!;
+      changed.executable = {
+        path: `${changed.executable.path}-updated`,
+        sha256: 'f'.repeat(64),
+      };
+
+      const result = preserveHostProfileSeedsWithAccountSettings(original, profile(nextFacts));
+      const originalAccount = original.management!.find((row) => row.provider === provider);
+
+      expect(originalAccount).toBeDefined();
+      expect(result.accountSettingsChanged).toEqual([
+        { profileId: originalAccount!.profileId, reason: 'provider-route', blocked: true },
+      ]);
+      expect(result.profile.management!.find((row) => row.provider === provider)).toEqual(
+        originalAccount
+      );
+      expect(
+        result.profile.runtime!.providerTemplates!.find((row) => row.provider === provider)
+      ).toEqual(original.runtime!.providerTemplates!.find((row) => row.provider === provider));
+      expect(teamHostProfileSchema.safeParse(result.profile).success).toBe(true);
+    }
+  );
+
   it('keeps healthy Claude/Codex available while a new OpenCode provider connection is pending', () => {
     const old = profile(facts()),
       next = facts(),
