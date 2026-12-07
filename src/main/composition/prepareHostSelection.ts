@@ -374,11 +374,6 @@ export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSe
       : {}),
   });
   previous?.assertCurrent();
-  if (previous && isDeepStrictEqual(profile, previous.profile)) {
-    writeCurrentHostSelection(root, previous.selection);
-    previous.assertCurrent();
-    return selected(previous.selection);
-  }
   const profileBytes = JSON.stringify(profile);
   const profileFile = writeImmutableHostSnapshot(root, 'profile', profileBytes);
   const descriptor = buildHostDescriptor(facts, profileFile);
@@ -389,12 +384,32 @@ export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSe
     projectPath: string | null;
     profileId: string;
   }) => JSON.stringify([row.runtimeId, row.contextId, row.projectPath, row.profileId]);
-  // Preferences and original account scope stay with the retained seed, including on append.
+  const discoveredRows = descriptor.management;
+  const oldRowKeys = new Set(oldRows.map(rowKey));
+  // Retain the seed, captured revision, and preference roots, but never retain stale
+  // OpenCode availability. Missing discovery means the account cannot authorize new work.
   const management = [
-    ...oldRows,
-    ...descriptor.management.filter((row) => !oldRows.some((old) => rowKey(old) === rowKey(row))),
+    ...oldRows.map((old) => {
+      if (old.runtimeId !== 'opencode') return old;
+      const discovered = discoveredRows.find((row) => rowKey(row) === rowKey(old));
+      const hasSavedConnections = discovered?.hasSavedConnections === true;
+      return old.hasSavedConnections === hasSavedConnections
+        ? old
+        : { ...old, hasSavedConnections };
+    }),
+    ...discoveredRows.filter((row) => !oldRowKeys.has(rowKey(row))),
   ];
-  const descriptorBytes = JSON.stringify({ ...descriptor, management });
+  const nextDescriptor = { ...descriptor, management };
+  if (
+    previous &&
+    isDeepStrictEqual(profile, previous.profile) &&
+    isDeepStrictEqual(nextDescriptor, previous.descriptor)
+  ) {
+    writeCurrentHostSelection(root, previous.selection);
+    previous.assertCurrent();
+    return selected(previous.selection);
+  }
+  const descriptorBytes = JSON.stringify(nextDescriptor);
   const selection = writeImmutableHostSnapshot(root, 'descriptor', descriptorBytes);
   previous?.assertCurrent();
   writeCurrentHostSelection(root, selection);
