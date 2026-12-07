@@ -122,9 +122,17 @@ export function registerGatewayProviderIpc(
         : {}),
     });
   });
-  return async <T>(sender: WebContents, action: (draftOwner: string) => Promise<T>): Promise<T> => {
+  return async <T>(
+    sender: WebContents,
+    action: (draftOwner: string, assertCurrent: () => void) => Promise<T>
+  ): Promise<T> => {
+    if (sender.isDestroyed()) throw new Error('The gateway participant document closed.');
     const owner = ownerFor(sender);
-    const operation = action(owner.id);
+    const assertCurrent = () => {
+      if (owners.get(sender) !== owner || sender.isDestroyed())
+        throw new Error('The gateway participant document closed.');
+    };
+    const operation = action(owner.id, assertCurrent);
     owner.pending.add(operation);
     try {
       return await operation;

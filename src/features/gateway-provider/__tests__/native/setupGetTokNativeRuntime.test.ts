@@ -118,12 +118,11 @@ describe('GetTok initiating renderer ownership', () => {
     });
   });
 
-  it('retains the initiating draft owner across restore and cleans it after document loss', async () => {
+  it('rejects a recipient from the old document after restore without disturbing its successor', async () => {
     const restored = deferred<void>();
     const f = await setup({ restore: restored.promise });
-    const ensure = vi
-      .spyOn(GetTokRecipientCoordinator.prototype, 'ensure')
-      .mockRejectedValueOnce(new Error('synthetic recipient outcome'));
+    const ensure = vi.spyOn(GetTokRecipientCoordinator.prototype, 'ensure');
+    const initiatingOwner = await f.withDraftOwner(f.sender, async (owner) => owner);
     const recipient = Promise.resolve(
       f.invoke(GETTOK_CHANNELS.recipient, {
         teamName: 'alpha',
@@ -134,16 +133,49 @@ describe('GetTok initiating renderer ownership', () => {
         runtimeId: 'opencode',
       })
     );
-    void recipient.catch(() => undefined);
+    const rejected = expect(recipient).rejects.toThrow('participant document closed');
     f.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
     const successorOwner = await f.withDraftOwner(f.sender, async (owner) => owner);
     restored.resolve();
-    await expect(recipient).rejects.toThrow('synthetic recipient outcome');
-    const initiatingOwner = ensure.mock.calls[0][1];
+    await rejected;
+    expect(ensure).not.toHaveBeenCalled();
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
     expect(initiatingOwner).not.toBe(successorOwner);
     await vi.waitFor(() => expect(f.recoverDrafts).toHaveBeenCalledWith(initiatingOwner));
     expect(f.recoverDrafts).not.toHaveBeenCalledWith(successorOwner);
     f.sender.emit('destroyed');
+  });
+
+  it('fences real recipient setup if the document reloads during an authority read', async () => {
+    const f = await setup();
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const current = GetTokConnectionController.prototype.current;
+    vi.spyOn(GetTokConnectionController.prototype, 'current').mockImplementationOnce(
+      async function (this: GetTokConnectionController) {
+        const value = await current.call(this);
+        entered.resolve();
+        await release.promise;
+        return value;
+      }
+    );
+    const recipient = Promise.resolve(
+      f.invoke(GETTOK_CHANNELS.recipient, {
+        teamName: 'alpha',
+        memberName: 'alice',
+        modelId: 'native-only',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode',
+      })
+    );
+    const rejected = expect(recipient).rejects.toThrow('participant document closed');
+    await entered.promise;
+    f.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+    release.resolve();
+    await rejected;
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+    expect(Object.values((await f.store.read()).recipients)).toEqual([]);
   });
 
   it('publishes restore failure after the last connected snapshot in the same sequence', async () => {
