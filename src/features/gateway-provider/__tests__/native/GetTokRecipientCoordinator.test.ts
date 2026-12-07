@@ -597,6 +597,33 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(f.client.revokeRecipient.mock.calls[0][1]).toBe(selected.managed!.bindingId);
     expect((await f.gateway.listGatewayUsageSources()).length).toBe(2);
   });
+  it('does not replay a lost create when withdrawal wins during token acquisition', async () => {
+    const f = await setup();
+    f.client.ensureRecipient.mockRejectedValueOnce(new Error('synthetic lost create response'));
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('lost create response');
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const token = f.controller.token.bind(f.controller);
+    vi.spyOn(f.controller, 'token').mockImplementationOnce(async (grantId) => {
+      const credential = await token(grantId);
+      entered.resolve();
+      await release.promise;
+      return credential;
+    });
+    const cleanup = f.coordinator.retireUnused();
+    const rejected = expect(cleanup).rejects.toThrow('GetTok account changed during setup.');
+    await entered.promise;
+    f.client.revoke.mockRejectedValueOnce(new Error('synthetic withdrawal unavailable'));
+    await f.controller.disconnect();
+    release.resolve();
+    await rejected;
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBeUndefined();
+    expect(local.connections['grant-1'].revocationPending).toBe(true);
+    expect(Object.values(local.recipients)[0]).toMatchObject({ phase: 'pending' });
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+  });
   it('keeps a disconnect terminal when an earlier lost-create recovery returns afterward', async () => {
     const f = await setup();
     f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
