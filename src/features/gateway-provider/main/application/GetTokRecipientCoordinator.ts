@@ -60,7 +60,12 @@ export class GetTokRecipientCoordinator {
     return result;
   }
 
-  ensure(request: GetTokRecipientRequest, draftOwner?: string, assertCurrent?: () => void) {
+  ensure(
+    request: GetTokRecipientRequest,
+    draftOwner?: string,
+    assertCurrent?: () => void,
+    ownershipSelection?: string
+  ) {
     return this.serialize(async () => {
       assertCurrent?.();
       const { grantId, token, generation } = await this.deps.connection.current();
@@ -212,7 +217,8 @@ export class GetTokRecipientCoordinator {
               ? { gatewayUsageRef: currentReceipt.gatewayUsageRef, boundAt: currentReceipt.boundAt }
               : null,
             assertBindingCurrent,
-            endpoint
+            endpoint,
+            ownershipSelection
           )
       );
       await this.deps.connection.assertCurrent(grantId, generation);
