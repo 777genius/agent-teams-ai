@@ -1,5 +1,7 @@
 # Agent Navigation
 
+For new or materially changed maintained TypeScript external-command execution, follow the [shared node-or-bun rule](https://github.com/agent-teams-ai/.github/blob/main/docs/development-tools.md#node-or-bun-process-execution): reuse the existing qualified runner or node-or-bun for supported finite commands, and develop reusable gaps upstream. Preserve Electron/terminal/agent Host custody, live streaming and existing accepted process lifecycle contracts. This instruction does not authorize a legacy refactor or package/runtime migration.
+
 This file is a navigation layer for architecture and implementation guidance.
 
 Start here:
