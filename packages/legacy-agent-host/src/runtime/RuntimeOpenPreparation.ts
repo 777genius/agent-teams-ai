@@ -133,6 +133,7 @@ interface Pending {
   debt: boolean;
   claimed: boolean;
   lost: boolean;
+  commitTransaction?: RuntimeTransaction;
   assertCurrent(): void;
   settle(): void;
 }
@@ -507,7 +508,10 @@ export class RuntimeOpenPreparation {
       debt: false,
       claimed: false,
       lost: false,
-      assertCurrent: () => this.options.store.fenced(binding, (tx) => this.check(pending, tx)),
+      assertCurrent: () => {
+        if (pending.commitTransaction) this.check(pending, pending.commitTransaction);
+        else this.options.store.fenced(binding, (tx) => this.check(pending, tx));
+      },
       settle: () => {
         if (!pending.preparationDone || (pending.claimed && !pending.allocationDone)) return;
         if (pending.debt) {
@@ -668,7 +672,13 @@ export class RuntimeOpenPreparation {
     try {
       const plan = operation(false, (tx) => {
         this.check(pending, tx);
-        prepared?.assertCurrent();
+        // A provider may recheck its original preclaim context inside this same member fence.
+        pending.commitTransaction = tx;
+        try {
+          prepared?.assertCurrent();
+        } finally {
+          delete pending.commitTransaction;
+        }
         this.check(pending, tx);
       });
       pending.claimed = true;

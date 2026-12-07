@@ -5,7 +5,7 @@ import type { TeamCommand } from '../../../packages/legacy-agent-host/src/team/c
 import type { AgentBackendApi } from '../../../src/features/agent-backend/contracts/operations';
 import type { JsonValue } from '../../../packages/legacy-agent-host/src/contracts';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync, readFileSync, symlinkSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, readFileSync, symlinkSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -15,6 +15,11 @@ import { createFilesystemTeamOwner } from '../../../packages/legacy-agent-host/s
 import { createTeamAttachmentComposition } from '../../../packages/legacy-agent-host/src/composition/createTeamAttachmentComposition';
 import { createStoppedImportComposition } from '../../../packages/legacy-agent-host/src/composition/createStoppedImportComposition';
 import { createMemberAttachmentPort } from '../../../packages/legacy-agent-host/src/composition/createMemberAttachmentPort';
+import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/src/adapters/profile/FileHostFingerprintIdentity';
+import { acquireProfileWriterLease } from '../../../packages/legacy-agent-host/src/adapters/profile/ProfileWriterLease';
+import { FileTeamRuntimeBindings } from '../../../packages/legacy-agent-host/src/adapters/team/FileTeamRuntimeBindings';
+import { createMemberObservation, qualifyMemberObservation } from '../../../packages/legacy-agent-host/src/composition/createMemberEntry';
+import { runtimeMemberProfileSchema } from '../../../packages/legacy-agent-host/src/composition/runtimeProfile';
 import {
   attachmentUploadSchema,
   attachmentReferencesSchema,
@@ -33,7 +38,9 @@ import type {
 } from '../../../packages/legacy-agent-host/src/composition/MemberEntry';
 import type { RuntimeSessionRecord } from '../../../packages/legacy-agent-host/src/runtime/contracts';
 const roots: string[] = [];
+const releaseWriters: (() => void)[] = [];
 afterEach(() => {
+  for (const release of releaseWriters.splice(0)) release();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -664,19 +671,59 @@ describe('selected Team attachment publication', () => {
       payload: { to: 'captain', text: 'Inspect', attachments: [reference] },
     });
     const intent = f.connection.pendingDeliveries()[0]!;
-    const profile = {
+    const lease = acquireProfileWriterLease(f.root);
+    releaseWriters.push(() => lease.release());
+    const identity = new FileHostFingerprintIdentity(
+      f.root,
+      { ownerId: f.binding.backendId, profileId: 'TEST-profile' },
+      lease.assertCurrent
+    ).createInitial(lease.assertCurrent);
+    const executablePath = join(f.root, 'TEST-inert-claude');
+    const executableBytes = Buffer.from('TEST inert executable; never executed');
+    writeFileSync(executablePath, executableBytes, { mode: 0o700 });
+    const profile = runtimeMemberProfileSchema.parse({
       provider: 'claude',
       model: 'claude-haiku-4-5',
-      principalId: 'TEST-human',
+      teamId: f.binding.teamId,
+      memberId: f.delivery.memberId,
+      principalId: 'TEST-member-principal',
+      sessionId: 'TEST-native-session',
+      generation: 1,
       configRevision: 'TEST-revision',
-    };
-    const entry = {
+      accountBinding: 'TEST-account',
+      cwd: f.root,
+      executable: { path: executablePath, sha256: sha(executableBytes) },
+      environment: {},
+      nativeTools: [],
+      autoAllowedTools: [],
+      limits: {
+        queuedInputs: 4,
+        inputBytes: 4096,
+        outputBytes: 4096,
+        outputEvents: 32,
+        pendingInteractions: 4,
+        timeoutMs: 1000,
+      },
+    });
+    const readOriginal = () =>
+      f.owner.withLaunchAuthority('TEST-member-principal', 'read', (_revision, original) =>
+        new FileTeamRuntimeBindings(original).profileOriginal(f.delivery)
+      );
+    const observation = createMemberObservation({
+      ownerId: f.binding.backendId,
       team: f.hosted,
-      binding: f.delivery,
-      delivery: f.delivery,
       baseProfile: profile,
-      profile: structuredClone(profile),
-    } as unknown as MemberEntry;
+      assertOriginal: lease.assertCurrent,
+      readOriginal,
+    });
+    const entry = await qualifyMemberObservation({
+      observation,
+      baseProfile: profile,
+      identity,
+      assertStableOriginal: lease.assertCurrent,
+      assertPreparationCurrent: lease.assertCurrent,
+      readOriginal,
+    });
     const operationRef = 'TEST-operation';
     const record = {
       sessionRef: 'TEST-native-session',
@@ -717,6 +764,17 @@ describe('selected Team attachment publication', () => {
       reference,
     };
     const signal = new AbortController().signal;
+    const { port: unqualified } = createMemberAttachmentPort({
+      entry: {
+        ...entry,
+        baseProfileIdentity: undefined,
+        profileIdentity: undefined,
+      } as unknown as MemberEntry,
+      storageRoot: f.root,
+      assertCurrent() {},
+      readRuntime: () => ({ record, attached: true }),
+    });
+    await expect(unqualified.resolve(request, signal)).rejects.toMatchObject({ code: 'hold' });
     expect((await port.resolve(request, signal))?.bytes).toEqual(Buffer.from('TEST native bytes'));
     expect(await port.resolve({ ...request, inputId: 'TEST-other-input' }, signal)).toBeUndefined();
     expect(await port.resolve({ ...request, fingerprint: 'f'.repeat(64) }, signal)).toBeUndefined();

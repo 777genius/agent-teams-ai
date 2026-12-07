@@ -1,12 +1,13 @@
 import { useAppTranslation } from '@features/localization/renderer';
+import { CopyButton } from '@renderer/components/common/CopyButton';
 import { Button } from '@renderer/components/ui/button';
 import { AlertTriangle, ExternalLink, Loader2, RefreshCcw, RefreshCw } from 'lucide-react';
+
 import {
   canConnectCompletedProvider,
   canVerifyCompletedProvider,
   completedOriginalConnectionNotice,
 } from '../hooks/runtimeProviderConnectionUi';
-import { CopyButton } from '@renderer/components/common/CopyButton';
 
 import type {
   RuntimeProviderManagementActions,

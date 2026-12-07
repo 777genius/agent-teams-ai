@@ -61,6 +61,26 @@ const withOpenCode: HostProfileFacts = {
 };
 
 describe('buildHostProfile', () => {
+  it('exposes native Claude coding tools without automatically approving them', () => {
+    for (const input of [facts, withCodex, withOpenCode]) {
+      const profile = buildHostProfile(input);
+      const parsed = teamHostProfileSchema.parse(profile);
+      const claude = parsed.runtime?.providerTemplates?.find((row) => row.provider === 'claude');
+      if (claude?.provider !== 'claude') throw new Error('Missing Claude template');
+      expect(claude.nativeTools).toEqual([
+        'Read',
+        'Glob',
+        'Grep',
+        'Edit',
+        'Write',
+        'Bash',
+        'AskUserQuestion',
+      ]);
+      expect(claude.autoAllowedTools).toEqual([]);
+      expect(claude.nativeOptions).toBeUndefined();
+    }
+  });
+
   it('adds an OpenCode template and management row the Host schemas accept', () => {
     const profile = buildHostProfile(withOpenCode);
     expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();

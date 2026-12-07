@@ -120,4 +120,4 @@ Der Live-Prozess-Bereich zeigt URLs und laufende Prozesse an, wenn Agenten lokal
 
 ## Teamübergreifende Kommunikation
 
-Agenten können Nachrichten an andere Teams senden, wenn die Teams verknüpft sind. Verwenden Sie dies für Übergaben, gemeinsam genutzte Bibliotheken oder Statusabfragen zwischen Squads.
+Agenten adressieren ein Team mit seinem Namen, etwa `orders-api`. An das Team adressierte Nachrichten erreichen dessen Lead. Ein Team mit getrennten Projektverläufen benötigt eine einsatzbereite Kopie im Projekt des Absenders. Öffnen Sie das empfangende Team in diesem Projekt und schließen Sie den ersten Start erfolgreich ab, bevor Sie Nachrichten senden. In der App können Sie auch ein einzelnes Mitglied als Empfänger auswählen. Teambeziehungen bilden die Organisation visuell ab.

@@ -24,9 +24,9 @@ import { withCapturedClaudeAuthentication } from './withCapturedClaudeAuthentica
 
 import type * as Dto from '../../../contracts';
 import type { RuntimeProviderManagementPort } from '../../../core/application';
+import type { CapturedOAuthRequestScope } from '../../infrastructure/FileProviderOAuthIntentStore';
 import type { CatalogProvider } from './capturedManagementCatalog';
 import type { CapturedProviderOAuthDependencies } from './CapturedProviderOAuth';
-import type { CapturedOAuthRequestScope } from '../../infrastructure/FileProviderOAuthIntentStore';
 import type { CapturedProviderManagement } from '@features/agent-backend/main';
 
 export interface CapturedRuntimeProviderManagementDependencies {

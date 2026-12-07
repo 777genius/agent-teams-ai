@@ -40,6 +40,7 @@ test(
     // Reuse the exact Host source boundary; qualification cannot execute stale
     // output or attribute uncommitted adapter/harness changes to another HEAD.
     const build = await buildNativeV1Host(repo, sourceHead);
+    const { runtimeSourceFamilyAddress } = await import('../dist/composition/runtimeSourceContracts.js');
     const digests = {
       node: await fileHash(node),
       bun: await fileHash(bun),
@@ -239,12 +240,42 @@ test(
       host = start();
       await host.rpc('host.handshake', { protocolVersion: 1 });
       const capture = async (scope: 'global' | 'project') => {
-        const grant: RuntimeSourceGrant = {
-          targetId: (scope === 'global' ? 'a' : 'b').repeat(64),
-          ownerId: profile.owner.ownerId, ownerRevision: profile.owner.revision,
-          contextId: 'TEST-context', projectPath: scope === 'global' ? null : join(root, 'workspace'),
-          runtimeId: 'opencode', profileId: 'TEST-management', configRevision: 'TEST-config', teamScopes: [],
+        const seed = profile.management?.[0];
+        assert.ok(seed && seed.provider === 'opencode');
+        const placement = {
+          contextId: 'TEST-context',
+          projectPath: scope === 'global' ? null : join(root, 'workspace'),
         };
+        const { sourceId } = runtimeSourceFamilyAddress(
+          {
+            version: 1,
+            kind: 'host-profile',
+            owner: {
+              ownerId: profile.owner.ownerId,
+              profileId: profile.owner.profileId,
+              storageRoot: profile.owner.storageRoot,
+            },
+            slot: { runtimeId: 'opencode', managementSlot: 0, profileId: seed.profileId },
+          },
+          placement
+        );
+        const grant: RuntimeSourceGrant = {
+          targetId: sourceId,
+          ownerId: profile.owner.ownerId, ownerRevision: profile.owner.revision,
+          ...placement,
+          runtimeId: 'opencode', profileId: seed.profileId, configRevision: seed.configRevision,
+          teamScopes: [],
+          sourceAuthority: { version: 1, kind: 'host-profile' },
+        };
+        if (scope === 'global') {
+          const { sourceAuthority: _authority, ...legacyGrant } = grant;
+          assert.deepEqual(
+            await host!.rpc('runtime.source.current', {
+              grant: { ...legacyGrant, targetId: 'a'.repeat(64) },
+            }),
+            { ok: false, code: 'held' }
+          );
+        }
         const before = value<RuntimeSourceSummary>(await host!.rpc('runtime.source.current', { grant }));
         const command = { grant, commandId: `TEST-${scope}-configuration`, expectedRevision: before.revision };
         const result = value<RuntimeSourcePublication>(await host!.rpc('runtime.source.refreshConfiguration', command));

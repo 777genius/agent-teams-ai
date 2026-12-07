@@ -298,6 +298,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   const invoke = <T>(channel: string, payload: unknown) =>
     handlers.get(channel)!({}, payload) as Promise<T>;
   let passed = false;
+  const failures: unknown[] = [];
   let nativePids: number[] = [];
   let shutdowns = 0;
   const close = async () => {
@@ -801,40 +802,60 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     if (providerForeign.success) expect(providerForeign.data?.models).toEqual([]);
 
     passed = true;
+  } catch (error) {
+    failures.push(error);
   } finally {
-    await close();
-    vi.unstubAllEnvs();
-    const events = (await readFile(join(root, 'native-effects.ndjson'), 'utf8'))
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line) as { event: string; pid: number });
-    nativePids = [...new Set(events.map((event) => event.pid))];
-    for (const pid of nativePids)
-      expect(() => process.kill(pid, 0)).toThrowError(expect.objectContaining({ code: 'ESRCH' }));
-    expect(events.filter((event) => event.event === 'credential-written')).toHaveLength(2);
-    expect(events.filter((event) => event.event === 'credential-forgotten')).toHaveLength(2);
-    await writeFile(
-      join(root, 'desktop-management-receipt.json'),
-      JSON.stringify(
-        {
-          status: passed ? 'PASS' : 'INCOMPLETE',
-          scope:
-            'Main IPC facade / actual Host / TEST HTTP process only; no Electron controls, vendor OAuth, real account or model proof',
-          nodeSha256: owner.nodeSha256,
-          hostEntrySha256: owner.hostEntrySha256,
-          fixtureSourceSha256: await digest(fixtureSource),
-          sourceHashes,
-          hostTrees,
-          nativePids,
-          nativePidsAbsent: true,
-          shutdowns,
-          events,
-        },
-        null,
-        2
-      ),
-      { mode: 0o600 }
-    );
-    for (const path of sourcePaths) expect(await digest(join(repo, path))).toBe(sourceHashes[path]);
+    try {
+      try {
+        await close();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      const events = (await readFile(join(root, 'native-effects.ndjson'), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { event: string; pid: number });
+      nativePids = [...new Set(events.map((event) => event.pid))];
+      let nativePidsAbsent = false;
+      try {
+        for (const pid of nativePids)
+          expect(() => process.kill(pid, 0)).toThrowError(expect.objectContaining({ code: 'ESRCH' }));
+        nativePidsAbsent = true;
+        expect(events.filter((event) => event.event === 'credential-written')).toHaveLength(2);
+        expect(events.filter((event) => event.event === 'credential-forgotten')).toHaveLength(2);
+        for (const path of sourcePaths) expect(await digest(join(repo, path))).toBe(sourceHashes[path]);
+      } catch (error) {
+        failures.push(error);
+      }
+      await writeFile(
+        join(root, 'desktop-management-receipt.json'),
+        JSON.stringify(
+          {
+            status: passed && failures.length === 0 ? 'PASS' : 'INCOMPLETE',
+            scope:
+              'Main IPC facade / actual Host / TEST HTTP process only; no Electron controls, vendor OAuth, real account or model proof',
+            nodeSha256: owner.nodeSha256,
+            hostEntrySha256: owner.hostEntrySha256,
+            fixtureSourceSha256: await digest(fixtureSource),
+            sourceHashes,
+            hostTrees,
+            nativePids,
+            nativePidsAbsent,
+            shutdowns,
+            events,
+          },
+          null,
+          2
+        ),
+        { mode: 0o600 }
+      );
+    } catch (error) {
+      failures.push(error);
+    }
   }
+  if (failures.length === 1 && failures[0] instanceof Error) throw failures[0];
+  if (failures.length > 0)
+    throw new AggregateError(failures, 'TEST management scenario or qualification failed', {
+      cause: failures[0],
+    });
 }, 60000);

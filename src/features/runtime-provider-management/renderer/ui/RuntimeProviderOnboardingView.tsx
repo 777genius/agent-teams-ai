@@ -33,15 +33,15 @@ import {
   rankRecommendedRuntimeProviderModels,
   resolveOpenCodeProviderCompatibility,
 } from '../../core/domain';
+import { runtimeProviderDirectoryInteraction } from '../view-models/runtimeProviderDirectoryInteraction';
 
 import { getOpenCodeUnverifiedCopyKeys } from './OpenCodeProviderCompatibilityStatus';
 import { ProviderBrandIcon } from './providerBrandIcons';
 import { ProviderSetupFormPanel } from './RuntimeProviderManagementPanelView';
 import {
-  CredentialPageButtons,
   CompletedProviderConnectionNotice,
+  CredentialPageButtons,
 } from './RuntimeProviderSupplementalStatus';
-import { runtimeProviderDirectoryInteraction } from '../view-models/runtimeProviderDirectoryInteraction';
 
 import type { RuntimeProviderOnboardingStage } from '../../core/domain';
 import type {

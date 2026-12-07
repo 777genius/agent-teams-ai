@@ -1,0 +1,13 @@
+Light Tunnel shader: Copyright (c) 2025 David Haz.
+License: MIT + Commons Clause License Condition v1.0.
+Full license: LICENSE.vue-bits-light-tunnel.txt (in this directory).
+
+Upstream: https://github.com/DavidHDev/vue-bits
+Pinned commit: 2c2abc6e78f3e98df22e62e99e04d1be8cbdcb16
+
+Hero palette and settings adapted from https://github.com/get-tok/get-tok
+LightTunnel.vue blob: 8c003163e2e720bfcaae3dc9b5028c1d3d8584c5
+
+Local adaptations: hero-specific component, capped drawing resolution and frame
+rate, reduced-motion handling and a dark-hero palette, visibility suspension, context
+restoration, and resource cleanup. The original WebGL2 shader is preserved.

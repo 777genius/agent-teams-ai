@@ -1,8 +1,10 @@
-### [Boss, watch the video](https://agentteams.live/)
+# Lead your AI agent teams
+
+[Watch the team in action](https://agentteams.live/)
 
 <p align="center">
   <a href="https://agentteams.live/">
-    <img alt="Agent Teams AI - Get a lot done by doing very little" width="100%" src="docs/assets/agent-teams-overview.webp" />
+    <img alt="Agent Teams AI product overview" width="100%" src="docs/assets/agent-teams-overview.webp" />
   </a>
 </p>
 
@@ -15,8 +17,8 @@
 </p>
 
 <p align="center">
-  <strong>You're the boss. Split your work across multiple teams.</strong><br />
-  Give each teammate a role, each team a lead, and organize teams into a hierarchy. Agents create tasks, delegate, talk to each other and review each other's work. Follow progress across teams and projects, and step in when they need you.<br />
+  <strong>You're the boss. Give your teams a goal.</strong><br />
+  Choose the teams and roles, then tell your leads how to work together. They can delegate tasks and coordinate handoffs across teams. Ask them to bring you the result, flag blockers they can't resolve and call on you for the decisions you want to own.<br />
   <sub>Free, open-source desktop app for macOS, Windows and Linux. For coding and broader project work. <strong>300+ models · 200+ LLM providers · Free models with no auth</strong> — no signup, API key or credit card needed to get started. Connect Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Kiro, Z.AI, Xiaomi, MiniMax, Kimi and more.</sub>
 
   <sub>Check also:
@@ -228,14 +230,14 @@ No prerequisites - the app can detect installed Claude Code, Codex, and OpenCode
 
 Agent Teams AI is a free, open-source workspace for building and running AI teams across Codex, Claude Code, OpenCode, Cursor, Grok, GitHub Copilot, Kiro, Z.AI, Xiaomi, MiniMax, Kimi and more (300+ models, 200+ LLM providers through supported runtimes and provider integrations, free models with no auth).
 
-Ask the lead to deliver a feature, investigate a problem or run a project. The lead can break the work into tasks, assign them to teammates and ask another agent to review the result. A task has a life beyond the chat: an owner, dependencies, comments, attachments, execution logs and, for coding work, code changes. You can see the same work the agents are coordinating, from one task to an entire organization.
+For example, give the lead a brief in your own words.
 
-- **Assemble your team** — create a team of up to 30 teammates using one prompt or a template. Define the lead, roles and workflows; choose a model, runtime and supported reasoning effort per teammate. Agents work autonomously in parallel.
-- **Sit back and watch** — agents move work through a live Kanban board; switch to the sortable task table with configurable columns or open a task to inspect ownership, blockers and progress.
-- **Live agent graph** — watch messages, handoffs, task assignments and approval requests as they happen. Inspect agents and tasks directly on the graph, including cross-team activity.
-- **Agents talk to each other** — they communicate, create and manage their own tasks, review, leave comments
-- **Cross-team communication** — agents can fully communicate across different teams; you can configure or prompt them to collaborate and message each other between teams
-- **Built-in review workflow** — see how agents review each other's tasks against the original requirements, what feedback they leave and how the work progresses. Configure the review flow for your team
+> Get CSV export ready for customers. Have the engineering team build it and the QA team check it with a large file. Send questions about the format directly to each other. Come to me if we need to change the scope, and send me the test result when it’s ready.
+
+- **Assemble your teams** — create a team of up to 30 agents from a prompt or template. Choose a lead, assign specialist roles and select a model and runtime for each agent.
+- **Set communication rules** — spell out who should coordinate, which handoffs belong in task comments and when the lead should message you. Agents can message another team about a dependency and share the answer with their teammates.
+- **Delegate verification** — give a reviewer the acceptance criteria and ask them to work through findings with the builder. The lead can report the verified result.
+- **Follow a handoff** — the live graph shows messages and task assignments across teams. Agents update the Kanban board as they work. Open a task for its owner, dependencies, comments and execution logs.
 - **Token analytics and budgets** — see input, output, cache, and reasoning usage across teams, agents, tasks, projects, models, runtimes, sessions, commands, and runs. Spot expensive work, track trends, forecasts and activity calendars. Set monthly token or estimated-cost budgets globally, per team or per project, with configurable alert thresholds (including 80% and 100%). Costs are estimates, not provider invoices.
 - **Organizations and global overview** — organize teams into departments, squads or any nested hierarchy. Edit organization structures and relationships; navigate each organization on a live map with team and agent status, task progress, dependencies, delegation and cross-team communication.
 - **Stay in control** — send a direct message to any agent (DM or group chat), drop a comment on a task, or pick a quick action right on the kanban card whenever you want to clarify something or add new work
@@ -248,7 +250,6 @@ Ask the lead to deliver a feature, investigate a problem or run a project. The l
 - **Local and self-hosted models** — use Ollama, LM Studio, llama.cpp or other supported OpenAI-compatible endpoints on your computer, local network or a remote HTTPS server. Make models available per project or globally, configure context/output limits, and test compatibility before launch.
 - **Separate project context** — reuse a team across projects without mixing their tasks and conversations. New teams use separate project histories by default; existing teams retain their shared history
 - **Scheduled automation** — schedule individual agents or entire teams, including recurring cron schedules and time zones. Preview upcoming runs, optionally link them to board tasks, inspect run history and set scheduled-run budget caps.
-- **Review changes like in Cursor** — see what code each task changed, then approve, reject or comment on individual hunks. Preview checkpoints and undo or redo review decisions, with history retained across app restarts.
 - **Local-first workspace** — teams, tasks and project data are managed locally by the desktop app. No Agent Teams cloud backend stores your code; connected AI runtimes and providers may process project data under their own terms.
 
 <details>
@@ -291,6 +292,8 @@ Ask the lead to deliver a feature, investigate a problem or run a project. The l
 - **Zero-setup onboarding** — start with the free model with no auth, then connect paid/account providers only when you need them
 
 - **30 interface languages** — choose the app language and preferred agent communication language. Includes English, Simplified Chinese, Traditional Chinese (Taiwan), Spanish, Hindi, Portuguese, French, Arabic, German, Japanese, Korean, Russian, Ukrainian, and 17 more. Thanks to [@keepinmind2054](https://github.com/keepinmind2054) for Traditional Chinese.
+
+- **Inspect code changes when needed** — open a task’s diff to comment on a change, accept or reject individual hunks, or undo a review decision.
 
 - **Built-in code editor** — edit project files with Git support without leaving the app. Built-in Git handles app diffs, worktrees and cloning without a separate Git installation. Restore open editor tabs when returning to a project.
 
@@ -369,7 +372,7 @@ The existing competitor research was refreshed November 6, 2026 using published 
 1. **Download** the app for your platform (see [Installation](#installation))
 2. **Launch the desktop app** - start with the free model with no auth, or let the setup wizard detect runtimes and guide provider authentication
 3. **Create a team** — Pick a project, define roles and choose runtimes/models. Describe the team in one prompt or use a built-in or custom template
-4. **Watch** — Launch the team and give the lead a goal. Agents start up, create tasks, collaborate and review work. Follow the board, chats and task logs; check Attention when a task or message needs you
+4. **Brief the lead** — describe the outcome and who should work together. Tell the lead which decisions to bring back to you and what evidence you want when the work is ready.
 
 The desktop app is the main product. The web version is currently in development.
 
@@ -388,7 +391,7 @@ And when you have a lot of teammates, you need a good way to organize and manage
 
 Sure, you can set up something similar with regular Claude, but keeping track of everything without a proper frontend is difficult, and we are targeting precisely this multi-agent use case.
 
-For us, it's not just about running multi-agent systems. It's about having full visibility into who's doing what, keeping everything organized, and making it easy to interact with your agents.
+You choose who owns each part of the project and which decisions need your input. The leads and specialists can coordinate the work between those decisions.
 </details>
 
 <details>
@@ -400,7 +403,7 @@ The app reads local runtime/session data to power the UI, but it does not upload
 <details>
 <summary><strong>Can agents communicate with each other?</strong></summary>
 <br />
-Yes. Agents send direct messages, create shared tasks, and leave comments - all coordinated by the app's own orchestration layer.
+Yes. Teammates can send direct messages, create shared tasks and leave comments. They can also message another team’s lead to request help or hand off a result. Describe those handoffs and reporting expectations in your team brief.
 </details>
 
 <details>

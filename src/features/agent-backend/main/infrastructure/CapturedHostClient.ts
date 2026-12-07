@@ -12,6 +12,7 @@ import {
   type RpcRequest,
 } from '@agent-teams/legacy-agent-host/contracts';
 import {
+  executeAdmittedHostCustodyCall,
   HOST_CUSTODY_BIND_METHOD,
   HOST_CUSTODY_CAPABILITY,
   HOST_CUSTODY_FRAME_BYTES,
@@ -31,7 +32,6 @@ import {
   hostCustodyRequestSchema,
   hostCustodySequence,
   sameHostCustodyBinding,
-  executeAdmittedHostCustodyCall,
 } from '@agent-teams/legacy-agent-host/owned-process';
 import {
   observeLinuxChildLaunchFailure,
@@ -52,8 +52,8 @@ import {
   observeCapturedHostStartup,
 } from './createCapturedHostDiagnostics';
 import {
-  captureHostLauncherSource,
   captureHostLaunchEnvironment,
+  captureHostLauncherSource,
   captureHostProfile,
   HostClientError,
   remainingHostStartup,

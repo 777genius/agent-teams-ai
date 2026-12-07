@@ -166,7 +166,8 @@ function fixture(t: TestContext, provider: 'codex' | 'opencode' = 'codex') {
   };
   const pending = (
     input: PublishRuntimeSource,
-    phase: StoredRuntimeSourceCommand['phase'] = 'prepared'
+    phase: StoredRuntimeSourceCommand['phase'] = 'prepared',
+    originalSeed?: Pick<StoredRuntimeSourceCommand, 'selectionDigest' | 'selectionFingerprintKdf'>
   ) => {
     input = publishRuntimeSourceSchema.parse(input);
     const selection = {
@@ -177,12 +178,14 @@ function fixture(t: TestContext, provider: 'codex' | 'opencode' = 'codex') {
       ...(input.intent ? { intent: input.intent } : {}),
     };
     const store = new FileManagementCommandStore(root);
-    const protectedOriginal = [...store.list()].find(
-      (row): row is StoredRuntimeSourceCommand =>
-        row.kind === 'runtime.source' &&
-        row.sourceId === grant.targetId &&
-        row.selectionFingerprintKdf !== undefined
-    );
+    const protectedOriginal =
+      originalSeed ??
+      [...store.list()].find(
+        (row): row is StoredRuntimeSourceCommand =>
+          row.kind === 'runtime.source' &&
+          row.sourceId === grant.targetId &&
+          row.selectionFingerprintKdf !== undefined
+      );
     const receipt: StoredRuntimeSourceCommand = {
       schemaVersion: 1,
       kind: 'runtime.source',
@@ -383,7 +386,17 @@ test('only explicit recovery reads an original prepared never-allocated snapshot
 test('configuration version check uses its exact published predecessor or original prepared snapshot', async (t) => {
   const f = fixture(t, 'opencode'),
     owner = f.open();
-  const seedRevision = (await owner.current({ grant: f.grant })).revision;
+  // Fresh OpenCode must use its installed source family; this test exercises retained legacy bytes.
+  await assert.rejects(owner.current({ grant: f.grant }), { code: 'held' });
+  const header = f.captureFingerprintIdentity();
+  const assertHeader = () => header.assertCurrent();
+  const seed = await f.proofs.prepare(
+    f.profile.management![0]!,
+    header.value.fingerprintKdf,
+    assertHeader,
+    assertHeader
+  );
+  const seedRevision = seed.selectionDigest(f.grant);
   const initial = await prepareRuntimeSourcePublicationSelection(
     f.context(),
     f.grant,
@@ -403,10 +416,19 @@ test('configuration version check uses its exact published predecessor or origin
     undefined
   );
   const candidate = f.candidate('TEST-A');
-  const published = await owner.publish(
-    { grant: f.grant, commandId: 'TEST-A', expectedRevision: seedRevision, candidate },
-    () => {}
-  );
+  const publication = {
+    grant: f.grant,
+    commandId: 'TEST-A',
+    expectedRevision: seedRevision,
+    candidate,
+  };
+  // Retain the original prepared journal under its actual protected seed before resuming it.
+  f.pending(publication, 'prepared', {
+    selectionDigest: seedRevision,
+    selectionFingerprintKdf: seed.fingerprintKdf,
+  });
+  assert.equal((await owner.current({ grant: f.grant })).revision, seedRevision);
+  const published = await owner.publish(publication, () => {});
   const request = { commandId: 'TEST-config', expectedRevision: published.selection!.revision };
   assert.deepEqual(
     readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, f.proofs)
@@ -446,7 +468,8 @@ test('configuration version check uses its exact published predecessor or origin
 
 async function runtimeFixture(
   t: TestContext,
-  custody: 'main' | 'whole-job' | 'scoped-without-main'
+  custody: 'main' | 'whole-job' | 'scoped-without-main',
+  additionalMember?: (seed: RuntimeMemberProfile) => RuntimeMemberProfile
 ) {
   const f = fixture(t);
   const scope = {
@@ -490,7 +513,7 @@ async function runtimeFixture(
       timeoutMs: 1000,
     },
   });
-  f.profile.runtime = { members: [seed] };
+  f.profile.runtime = { members: [seed, ...(additionalMember ? [additionalMember(seed)] : [])] };
   if (custody === 'main') f.profile.processCustody = { kind: 'main-windows-v1' };
   const definition = {
     binding: {
@@ -804,8 +827,17 @@ test('complete original Team scopes and member references produce private exact 
 });
 
 test('live member retains its own original source and rejects a capture from another configuration', async (t) => {
-  const f = await runtimeFixture(t, 'main'),
-    candidate = f.candidate('TEST-live-source.exe');
+  const f = await runtimeFixture(t, 'main', (seed) =>
+    runtimeMemberProfileSchema.parse({
+      ...seed,
+      memberId: 'TEST-live-member',
+      principalId: 'TEST-live-agent',
+      sessionId: 'TEST-live-session',
+      configRevision: 'TEST-live-config',
+    })
+  );
+  const originalProfile = structuredClone(f.profile);
+  const candidate = f.candidate('TEST-live-source.exe');
   const first = await f.owner.publish(
     {
       grant: f.grant,
@@ -816,14 +848,8 @@ test('live member retains its own original source and rejects a capture from ano
     () => {}
   );
   const initialCapture = await f.capture();
-  const seed = runtimeMemberProfileSchema.parse({
-    ...f.seed,
-    memberId: 'TEST-live-member',
-    principalId: 'TEST-live-agent',
-    sessionId: 'TEST-live-session',
-    configRevision: 'TEST-live-config',
-  });
-  f.profile.runtime!.members.push(seed);
+  const seed = f.profile.runtime?.members[1];
+  assert.ok(seed, 'the live member recipe was captured before source ownership');
   const sourceReference = { sourceId: f.grant.targetId, revision: first.selection!.revision };
   const baseProfile = {
     ...f.owner.resolveRecipe(sourceReference, f.scope, f.root, seed),
@@ -955,6 +981,7 @@ test('live member retains its own original source and rejects a capture from ano
     () => {}
   );
   assert.deepEqual(captureMemberProcessOrigin(f.profile, entry, f.owner), original);
+  assert.deepEqual(f.profile, originalProfile);
   entry.liveRosterCapture = { ...entry.liveRosterCapture!, configurationDigest: '4'.repeat(64) };
   assert.throws(() => captureMemberProcessOrigin(f.profile, entry, f.owner), { code: 'held' });
   assert.equal(f.reads(), 2, 'origin reads and rejection perform no new native version checks');

@@ -416,11 +416,7 @@ import {
   applyCursorAgentAttributionEnv,
 } from './services';
 import type { FileChangeEvent } from '@main/types';
-import type {
-  AppStartupStatus,
-  AppStartupStep,
-  TeamChangeEvent,
-} from '@shared/types';
+import type { AppStartupStatus, AppStartupStep, TeamChangeEvent } from '@shared/types';
 
 export { disposeInternalStorageAfterWriterDrains };
 export type { InternalStorageShutdownServices } from '@main/utils/shutdownStep';

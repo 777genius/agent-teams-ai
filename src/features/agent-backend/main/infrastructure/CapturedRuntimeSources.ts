@@ -2,11 +2,11 @@ import {
   refreshRuntimeConfigurationSchema,
   runtimeSourceCandidateSchema,
   runtimeSourceInputGrantSchema,
+  runtimeSourceManagementOriginalResponseSchema,
   runtimeSourceNativeSelectionSchema,
   runtimeSourcePublicationSchema,
   runtimeSourceRefusalSchema,
   runtimeSourceSummarySchema,
-  runtimeSourceManagementOriginalResponseSchema,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import { BackendRoutingError } from '../application/backendBinding';
@@ -17,11 +17,11 @@ import type {
   OpenCodeManagedPreferences,
   RuntimeConfigurationRefreshIntent,
   RuntimeSourceGrant,
+  RuntimeSourceManagementOriginalResponse,
   RuntimeSourcePublication,
   RuntimeSourcePublishIntent,
   RuntimeSourceRefusal,
   RuntimeSourceSummary,
-  RuntimeSourceManagementOriginalResponse,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 export class CapturedRuntimeSourceError extends BackendRoutingError {

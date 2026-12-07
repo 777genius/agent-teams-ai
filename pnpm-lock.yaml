@@ -21,9 +21,9 @@ overrides:
   '@terminal-platform/workspace-react': file:vendor/terminal-platform/sdk/terminal-platform-workspace-react-0.1.0.tgz
   '@babel/core': 7.29.7
   '@hono/node-server@1': 1.19.13
-  '@intlify/core': 11.4.16
-  '@intlify/message-compiler': 11.4.16
-  '@intlify/shared': 11.4.16
+  '@intlify/core': 11.4.25
+  '@intlify/message-compiler': 11.4.25
+  '@intlify/shared': 11.4.25
   '@opentelemetry/core': 2.8.0
   '@tiptap/react>@tiptap/extension-bubble-menu': 3.30.5
   '@tiptap/react>@tiptap/extension-floating-menu': 3.30.5
@@ -95,7 +95,7 @@ overrides:
   vitepress>vite: 7.3.7
   '@nuxt/vite-builder>vite': 7.3.7
   vue: 3.5.43
-  vue-i18n: 11.4.16
+  vue-i18n: 11.4.25
   ws: 8.23.1
   yaml: 2.9.0
 
@@ -274,7 +274,7 @@ importers:
         version: file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz
       '@pr-monitor/react':
         specifier: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz
-        version: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-aria/utils@3.34.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-spectrum/provider@3.11.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-aria-components@1.22.1(patch_hash=f795cfe3d93602a7fabc3c49d4e0837d4b6232ffc9509eb28d39e95769fa61a0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+        version: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-aria/utils@3.34.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-spectrum/provider@3.11.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@radix-ui/react-alert-dialog':
         specifier: ^1.1.15
         version: 1.1.15(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
@@ -757,8 +757,8 @@ importers:
         specifier: 3.5.43
         version: 3.5.43(typescript@5.9.3)
       vue-i18n:
-        specifier: 11.4.16
-        version: 11.4.16(vue@3.5.43(typescript@5.9.3))
+        specifier: 11.4.25
+        version: 11.4.25(vue@3.5.43(typescript@5.9.3))
       vue-router:
         specifier: ^4.6.4
         version: 4.6.4(vue@3.5.43(typescript@5.9.3))
@@ -2051,28 +2051,28 @@ packages:
       vue-i18n:
         optional: true
 
-  '@intlify/core-base@11.4.16':
-    resolution: {integrity: sha512-xB8nMdMRLNx7b0zPvrHy0+N9uq9Vfi1aUxHqWgn2e2/TbjCKy8HfoFpnUXXxVP8I0p1ccd6LFSC3XsFjZ3vweA==}
+  '@intlify/core-base@11.4.25':
+    resolution: {integrity: sha512-sGAkDj2IT/2uqvPHkaVsjAHZhR9OeXt76PMndBXXfcNALO8YsOe96rou0VxQq4kYJKjBwVnnjwufldZOCYbXLQ==}
     engines: {node: '>= 22'}
 
-  '@intlify/core@11.4.16':
-    resolution: {integrity: sha512-lo6tF57bYp2jOy1R2wvIn5MPRJ6m63eHSpY/Vu14r0Yskdx5oV094EqeSRU2EpgwITyF/79p+qdV/r23nVtPBg==}
+  '@intlify/core@11.4.25':
+    resolution: {integrity: sha512-dtDgWjRDQjt6GMBgy+TwIYf++253mKbczlZCxu5X5dRlMaGDBK/XA2msaqbtWy6w6N0S9fRz4VGUVcqtKOwsTg==}
     engines: {node: '>= 22'}
 
-  '@intlify/devtools-types@11.4.16':
-    resolution: {integrity: sha512-Bl7arICsKgwcSEQuZJun3swenN4jwSpg35lCpijFznYbW9GvkfH4wLxcI5+gz7d/EHqu66UT9CZDIdnQdgMAGg==}
+  '@intlify/devtools-types@11.4.25':
+    resolution: {integrity: sha512-9jkIHw261L3v9GpqS/AcouzYQ8tSw1Njch6fitwwA5qcllIjGxuG169YRfd3qYVXxAFQf4QNw62vgnOymurO8A==}
     engines: {node: '>= 22'}
 
   '@intlify/h3@0.6.1':
     resolution: {integrity: sha512-hFMcqWXCoFNZkraa+JF7wzByGdE0vGi8rUs7CTFrE4hE3X2u9QcelH8VRO8mPgJDH+TgatzvrVp6iZsWVluk2A==}
     engines: {node: '>= 18'}
 
-  '@intlify/message-compiler@11.4.16':
-    resolution: {integrity: sha512-p4lDWmBAsi3ja+PuEfPRavYyvqkYn/Upxz7UpnyI9LgIIy8XawcGIDzN+k99Z+99etO3HmDXGeTxnJIJGgSZ+g==}
+  '@intlify/message-compiler@11.4.25':
+    resolution: {integrity: sha512-VKvQSW5AcdoeUy7hJGSmtWqU5gtSX8JdRjeNvWhUVWmIXKWrBcQYKyffmtZAqdWBtLR4xXNS8ZXkUqlN3XtCUw==}
     engines: {node: '>= 22'}
 
-  '@intlify/shared@11.4.16':
-    resolution: {integrity: sha512-xehmkbEgbbNh/V+d8r3hFup0ViaN29YTJSAfRr28C54rxjyZEO0RNQKqW7VVajj16gLdglotNjiq+sIVNtHGzw==}
+  '@intlify/shared@11.4.25':
+    resolution: {integrity: sha512-Q60EqIc54FZHxMNgsud9FwQywPwhCzcB02OTfD8s4popoZn6AV24sV8MQkDzBb0Ll27v3YBp4KGwbbjnEsFEag==}
     engines: {node: '>= 22'}
 
   '@intlify/unplugin-vue-i18n@6.0.8':
@@ -2081,7 +2081,7 @@ packages:
     peerDependencies:
       petite-vue-i18n: '*'
       vue: 3.5.43
-      vue-i18n: 11.4.16
+      vue-i18n: 11.4.25
     peerDependenciesMeta:
       petite-vue-i18n:
         optional: true
@@ -2096,10 +2096,10 @@ packages:
     resolution: {integrity: sha512-w0+70CvTmuqbskWfzeYhn0IXxllr6mU+IeM2MU0M+j9OW64jkrvqY+pYFWrUnIIC9bEdij3NICruicwd5EgUuQ==}
     engines: {node: '>= 18'}
     peerDependencies:
-      '@intlify/shared': 11.4.16
+      '@intlify/shared': 11.4.25
       '@vue/compiler-dom': ^3.0.0
       vue: 3.5.43
-      vue-i18n: 11.4.16
+      vue-i18n: 11.4.25
     peerDependenciesMeta:
       '@intlify/shared':
         optional: true
@@ -3640,17 +3640,17 @@ packages:
     resolution: {integrity: sha512-Qg6Gl7/1vlr8+gPtBi5gwnLgAgiyFoKOVmTvTtDcvya9cpTwZfna7rQmkGQ4B63CunUYNNbOlqcwiUwUDyTK6w==}
 
   '@pr-monitor/core@file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz':
-    resolution: {integrity: sha512-NDz7B8g/71fRBCtk+J8nPvCQyhIaIPSkyBhAc2GT40rrteyrTX5GEwGHqdYFEFKxH44QVQK4w6LTsvdcEYRsMA==, tarball: file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz}
+    resolution: {integrity: sha512-UGYxVwQ3a92xKhAA+Z1YpONGXZCkRXQrcZcqhpnydI8/SFkfcgTsx9hqKUjoiNDvAL/zrlWR0oQaHw1RmdZfrg==, tarball: file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz}
     version: 0.2.0
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
 
   '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz':
-    resolution: {integrity: sha512-sl1B0io+4xTkaL6U3FyHLEGXP231xGczB3AGfeCVqbyCZWoh1u2TYr4juAv8iIpMb8mU94fw0ikr0rBvAhonEw==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz}
+    resolution: {integrity: sha512-vqZGCTpBayrcNwp/8ynlBhT35e308v3OjSe+aBPrIeTVcQLcyFs08iLDphy3TESHK5MDQH3nUdQIaAckGmd4MQ==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz}
     version: 0.2.0
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
 
   '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz':
-    resolution: {integrity: sha512-UxEnljsJVwhQQ93fgONhZjNiEl3Q66rRG2Puv6AaDrDw7xguqxl7x15f3476U+hkEQSh4l499ewdcucD/a4s0Q==, tarball: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz}
+    resolution: {integrity: sha512-eHVeRR1xvXYW95xYFisBvDj5NLUs527fLIUItYalWWtpExD5IU1czAXhAtiLgisi9DG9qAMO8H7c4hRbHSNBkw==, tarball: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz}
     version: 0.2.0
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
     peerDependencies:
@@ -12776,8 +12776,8 @@ packages:
     peerDependencies:
       eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
 
-  vue-i18n@11.4.16:
-    resolution: {integrity: sha512-Kv9tp6iTmaAeOwop7hkAo28N1IBsbSVpnxyE26b6gqc4Q2E9Ke3ZHHA3oqqwS6/cYLT1henZU4etTaLQxrK98Q==}
+  vue-i18n@11.4.25:
+    resolution: {integrity: sha512-JLMXulnebYWaMKxaxZTf50a5x3EQStylAqU8nw3jA3s/x3AcNJwlbyTESN+QbbxbhkXBwMc8xYOZvRoIYhs90w==}
     engines: {node: '>= 22'}
     peerDependencies:
       vue: 3.5.43
@@ -14455,10 +14455,10 @@ snapshots:
     dependencies:
       '@swc/helpers': 0.5.24
 
-  '@intlify/bundle-utils@10.0.1(vue-i18n@11.4.16(vue@3.5.43(typescript@5.9.3)))':
+  '@intlify/bundle-utils@10.0.1(vue-i18n@11.4.25(vue@3.5.43(typescript@5.9.3)))':
     dependencies:
-      '@intlify/message-compiler': 11.4.16
-      '@intlify/shared': 11.4.16
+      '@intlify/message-compiler': 11.4.25
+      '@intlify/shared': 11.4.25
       acorn: 8.16.0
       escodegen: 2.1.0
       estree-walker: 2.0.2
@@ -14467,42 +14467,42 @@ snapshots:
       source-map-js: 1.2.2
       yaml-eslint-parser: 1.3.2
     optionalDependencies:
-      vue-i18n: 11.4.16(vue@3.5.43(typescript@5.9.3))
+      vue-i18n: 11.4.25(vue@3.5.43(typescript@5.9.3))
 
-  '@intlify/core-base@11.4.16':
+  '@intlify/core-base@11.4.25':
     dependencies:
-      '@intlify/devtools-types': 11.4.16
-      '@intlify/message-compiler': 11.4.16
-      '@intlify/shared': 11.4.16
+      '@intlify/devtools-types': 11.4.25
+      '@intlify/message-compiler': 11.4.25
+      '@intlify/shared': 11.4.25
 
-  '@intlify/core@11.4.16':
+  '@intlify/core@11.4.25':
     dependencies:
-      '@intlify/core-base': 11.4.16
-      '@intlify/shared': 11.4.16
+      '@intlify/core-base': 11.4.25
+      '@intlify/shared': 11.4.25
 
-  '@intlify/devtools-types@11.4.16':
+  '@intlify/devtools-types@11.4.25':
     dependencies:
-      '@intlify/core-base': 11.4.16
-      '@intlify/shared': 11.4.16
+      '@intlify/core-base': 11.4.25
+      '@intlify/shared': 11.4.25
 
   '@intlify/h3@0.6.1':
     dependencies:
-      '@intlify/core': 11.4.16
+      '@intlify/core': 11.4.25
       '@intlify/utils': 0.13.0
 
-  '@intlify/message-compiler@11.4.16':
+  '@intlify/message-compiler@11.4.25':
     dependencies:
-      '@intlify/shared': 11.4.16
+      '@intlify/shared': 11.4.25
       source-map-js: 1.2.2
 
-  '@intlify/shared@11.4.16': {}
+  '@intlify/shared@11.4.25': {}
 
-  '@intlify/unplugin-vue-i18n@6.0.8(@vue/compiler-dom@3.5.41)(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))(rollup@4.59.0)(supports-color@10.2.2)(typescript@5.9.3)(vue-i18n@11.4.16(vue@3.5.43(typescript@5.9.3)))(vue@3.5.43(typescript@5.9.3))':
+  '@intlify/unplugin-vue-i18n@6.0.8(@vue/compiler-dom@3.5.41)(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))(rollup@4.59.0)(supports-color@10.2.2)(typescript@5.9.3)(vue-i18n@11.4.25(vue@3.5.43(typescript@5.9.3)))(vue@3.5.43(typescript@5.9.3))':
     dependencies:
       '@eslint-community/eslint-utils': 4.9.1(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))
-      '@intlify/bundle-utils': 10.0.1(vue-i18n@11.4.16(vue@3.5.43(typescript@5.9.3)))
-      '@intlify/shared': 11.4.16
-      '@intlify/vue-i18n-extensions': 8.0.0(@intlify/shared@11.4.16)(@vue/compiler-dom@3.5.41)(vue-i18n@11.4.16(vue@3.5.43(typescript@5.9.3)))(vue@3.5.43(typescript@5.9.3))
+      '@intlify/bundle-utils': 10.0.1(vue-i18n@11.4.25(vue@3.5.43(typescript@5.9.3)))
+      '@intlify/shared': 11.4.25
+      '@intlify/vue-i18n-extensions': 8.0.0(@intlify/shared@11.4.25)(@vue/compiler-dom@3.5.41)(vue-i18n@11.4.25(vue@3.5.43(typescript@5.9.3)))(vue@3.5.43(typescript@5.9.3))
       '@rollup/pluginutils': 5.3.0(rollup@4.59.0)
       '@typescript-eslint/scope-manager': 8.57.1
       '@typescript-eslint/typescript-estree': 8.57.1(supports-color@10.2.2)(typescript@5.9.3)
@@ -14516,7 +14516,7 @@ snapshots:
       unplugin: 1.16.1
       vue: 3.5.43(typescript@5.9.3)
     optionalDependencies:
-      vue-i18n: 11.4.16(vue@3.5.43(typescript@5.9.3))
+      vue-i18n: 11.4.25(vue@3.5.43(typescript@5.9.3))
     transitivePeerDependencies:
       - '@vue/compiler-dom'
       - eslint
@@ -14526,14 +14526,14 @@ snapshots:
 
   '@intlify/utils@0.13.0': {}
 
-  '@intlify/vue-i18n-extensions@8.0.0(@intlify/shared@11.4.16)(@vue/compiler-dom@3.5.41)(vue-i18n@11.4.16(vue@3.5.43(typescript@5.9.3)))(vue@3.5.43(typescript@5.9.3))':
+  '@intlify/vue-i18n-extensions@8.0.0(@intlify/shared@11.4.25)(@vue/compiler-dom@3.5.41)(vue-i18n@11.4.25(vue@3.5.43(typescript@5.9.3)))(vue@3.5.43(typescript@5.9.3))':
     dependencies:
       '@babel/parser': 7.29.8
     optionalDependencies:
-      '@intlify/shared': 11.4.16
+      '@intlify/shared': 11.4.25
       '@vue/compiler-dom': 3.5.41
       vue: 3.5.43(typescript@5.9.3)
-      vue-i18n: 11.4.16(vue@3.5.43(typescript@5.9.3))
+      vue-i18n: 11.4.25(vue@3.5.43(typescript@5.9.3))
 
   '@ioredis/commands@1.5.1': {}
 
@@ -15330,8 +15330,8 @@ snapshots:
   '@nuxtjs/i18n@9.5.6(@vue/compiler-dom@3.5.41)(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))(magicast@0.5.2)(rollup@4.59.0)(supports-color@10.2.2)(vue@3.5.43(typescript@5.9.3))':
     dependencies:
       '@intlify/h3': 0.6.1
-      '@intlify/shared': 11.4.16
-      '@intlify/unplugin-vue-i18n': 6.0.8(@vue/compiler-dom@3.5.41)(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))(rollup@4.59.0)(supports-color@10.2.2)(typescript@5.9.3)(vue-i18n@11.4.16(vue@3.5.43(typescript@5.9.3)))(vue@3.5.43(typescript@5.9.3))
+      '@intlify/shared': 11.4.25
+      '@intlify/unplugin-vue-i18n': 6.0.8(@vue/compiler-dom@3.5.41)(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))(rollup@4.59.0)(supports-color@10.2.2)(typescript@5.9.3)(vue-i18n@11.4.25(vue@3.5.43(typescript@5.9.3)))(vue@3.5.43(typescript@5.9.3))
       '@intlify/utils': 0.13.0
       '@miyaneee/rollup-plugin-json5': 1.2.0(rollup@4.59.0)
       '@nuxt/kit': 3.21.2(magicast@0.5.2)
@@ -15352,7 +15352,7 @@ snapshots:
       ufo: 1.6.3
       unplugin: 2.3.11
       unplugin-vue-router: 0.12.0(vue-router@4.6.4(vue@3.5.43(typescript@5.9.3)))(vue@3.5.43(typescript@5.9.3))
-      vue-i18n: 11.4.16(vue@3.5.43(typescript@5.9.3))
+      vue-i18n: 11.4.25(vue@3.5.43(typescript@5.9.3))
       vue-router: 4.6.4(vue@3.5.43(typescript@5.9.3))
     transitivePeerDependencies:
       - '@vue/compiler-dom'
@@ -16242,8 +16242,9 @@ snapshots:
       '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz
       yaml: 2.9.0
 
-  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-aria/utils@3.34.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-spectrum/provider@3.11.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-aria-components@1.22.1(patch_hash=f795cfe3d93602a7fabc3c49d4e0837d4b6232ffc9509eb28d39e95769fa61a0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
+  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-aria/utils@3.34.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-spectrum/provider@3.11.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
     dependencies:
+      '@floating-ui/dom': 1.7.6
       '@heroui/react': 3.2.8(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-aria/utils@3.34.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-spectrum/provider@3.11.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-aria-components@1.22.1(patch_hash=f795cfe3d93602a7fabc3c49d4e0837d4b6232ffc9509eb28d39e95769fa61a0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-aria@3.53.1(patch_hash=245bd07170f79b43d91c1d323a9d1b5599fabd0954e420e451769ed540b4ae55)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(tailwindcss@4.3.5)
       '@heroui/styles': 3.2.8(tailwindcss@4.3.5)
       '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz
@@ -16251,6 +16252,7 @@ snapshots:
       clsx: 2.1.1
       react: 19.2.5
       react-aria: 3.53.1(patch_hash=245bd07170f79b43d91c1d323a9d1b5599fabd0954e420e451769ed540b4ae55)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      react-aria-components: 1.22.1(patch_hash=f795cfe3d93602a7fabc3c49d4e0837d4b6232ffc9509eb28d39e95769fa61a0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       simple-icons: 16.38.1
       tailwind-merge: 3.7.1
       tailwindcss: 4.3.5
@@ -16261,7 +16263,6 @@ snapshots:
       - '@react-spectrum/provider'
       - '@types/react'
       - '@types/react-dom'
-      - react-aria-components
       - react-dom
 
   '@prisma/instrumentation@7.2.0(@opentelemetry/api@1.9.0)(supports-color@10.2.2)':
@@ -26982,11 +26983,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  vue-i18n@11.4.16(vue@3.5.43(typescript@5.9.3)):
+  vue-i18n@11.4.25(vue@3.5.43(typescript@5.9.3)):
     dependencies:
-      '@intlify/core-base': 11.4.16
-      '@intlify/devtools-types': 11.4.16
-      '@intlify/shared': 11.4.16
+      '@intlify/core-base': 11.4.25
+      '@intlify/devtools-types': 11.4.25
+      '@intlify/shared': 11.4.25
       '@vue/devtools-api': 6.6.4
       vue: 3.5.43(typescript@5.9.3)
 

@@ -59,15 +59,6 @@ withDefaults(defineProps<Props>(), {
   width: 200%;
   height: 100%;
   display: block;
-  will-change: transform;
-}
-
-.section-wave__svg--1 {
-  animation: waveFlow 25s linear infinite;
-}
-
-.section-wave__svg--2 {
-  animation: waveFlow 18s linear infinite reverse;
 }
 
 .section-wave__path {
@@ -84,22 +75,6 @@ withDefaults(defineProps<Props>(), {
 
 .v-theme--light .section-wave__path--2 {
   fill: rgba(180, 0, 180, 0.03);
-}
-
-@keyframes waveFlow {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .section-wave__svg--1,
-  .section-wave__svg--2 {
-    animation: none;
-  }
 }
 
 @media (max-width: 960px) {
