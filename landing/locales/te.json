@@ -35,7 +35,7 @@
     "supportedProviders": "మద్దతు ఉన్న AI ప్రొవైడర్లు",
     "providers": "ప్రొవైడర్లు",
     "models": "మోడల్‌లు",
-    "slogan": "చాలా తక్కువ చేసి చాలా సాధించండి",
+    "slogan": "లక్ష్యం మీరు నిర్ణయించండి. పని AI టీమ్‌లకు అప్పగించండి.",
     "platformDefault": "మీ ప్లాట్‌ఫారమ్ కోసం",
     "guidesSetup": "గైడ్‌లు మరియు సెటప్",
     "videoFrameLabel": "Agent Teams డెమో చూడండి",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "దీన్ని చర్యలో చూడండి",
-    "sectionSubtitle": "యాప్ నుండి నిజమైన స్క్రీన్‌షాట్‌లు — kanban బోర్డు, కోడ్ సమీక్ష, ఏజెంట్ టీమ్‌లు మరియు మరిన్ని."
+    "sectionSubtitle": "టీమ్‌లు, పాత్రలు, వాటి సంభాషణను చూడండి — పురోగతి, సందేశాలు, రివ్యూలతో."
   },
   "common": {
     "learnMore": "మరింత తెలుసుకోండి",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - డెవలపర్ల కోసం AI ఏజెంట్ ఆర్కెస్ట్రేషన్",
-    "homeDescription": "AI ఏజెంట్ టీమ్‌ల కోసం ఉచిత, ఓపెన్ సోర్స్ డెస్క్‌టాప్ యాప్. auth లేని ఉచిత మోడల్‌తో ప్రారంభించి, మీకు మరిన్ని మోడల్‌లు కావలసినప్పుడు Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro ను కనెక్ట్ చేయండి.",
+    "keywords": "AI ఏజెంట్ టీమ్‌లు, ఏజెంట్ పాత్రలు, పని అప్పగింత, టీమ్ సంభాషణ, టీమ్ సమన్వయం, Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro",
+    "homeTitle": "Agent Teams — మీ AI టీమ్‌లను నడిపించండి",
+    "homeDescription": "లక్ష్యాన్ని నిర్దేశించండి, AI ఏజెంట్ల పాత్రలను ఎంచుకుని, టీమ్‌లకు పని అప్పగించండి. ఉచిత, ఓపెన్ సోర్స్ డెస్క్‌టాప్ యాప్‌లో టీమ్ సంభాషణ, పని సమన్వయం.",
     "downloadTitle": "macOS, Windows మరియు Linux కోసం Agent Teams డౌన్‌లోడ్ చేయండి",
-    "downloadDescription": "macOS, Windows మరియు Linux కోసం Agent Teams డౌన్‌లోడ్ చేయండి. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro ఏజెంట్ టీమ్‌ల కోసం ఉచిత ఓపెన్ సోర్స్ డెస్క్‌టాప్ యాప్."
+    "downloadDescription": "లక్ష్యాన్ని నిర్దేశించండి, AI ఏజెంట్ల పాత్రలను ఎంచుకుని, టీమ్‌లకు పని అప్పగించండి. ఉచిత, ఓపెన్ సోర్స్ డెస్క్‌టాప్ యాప్‌లో టీమ్ సంభాషణ, పని సమన్వయం. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
   },
   "error": {
     "notFoundTitle": "పేజీ కనుగొనబడలేదు",

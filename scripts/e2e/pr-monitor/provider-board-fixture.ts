@@ -241,9 +241,11 @@ export function rawQueue(state: FixtureState, repository: FixtureRepository) {
   };
 }
 
-function detail(state: FixtureState, repository: FixtureRepository, number: number) {
-  const pull = rawPulls(state, repository).find((item) => item.number === number);
+type RawPull = ReturnType<typeof rawPulls>[number];
+
+function detail(state: FixtureState, repository: FixtureRepository, pull: RawPull | undefined) {
   assert(pull, 'Unknown TEST pull request detail node');
+  const number = pull.number;
   const legacy =
     repository === 'fixture' &&
     number === 3 &&
@@ -357,13 +359,21 @@ export function graphqlFixture(
     'Unexpected repository board operation'
   );
   assert(Array.isArray(request.variables.ids));
+  // Build the 303-row inventory once per repository in this request; later phases stay fresh.
+  const pullsByRepository = new Map<FixtureRepository, Map<number, RawPull>>();
   return {
     data: {
       nodes: request.variables.ids.map((id: unknown) => {
         assert(typeof id === 'string');
         const match = /^(PR|PR_B)_node_(\d+)$/.exec(id);
         assert(match, 'Unknown TEST GraphQL node');
-        return detail(state, match[1] === 'PR_B' ? 'other-fixture' : 'fixture', Number(match[2]));
+        const repository = match[1] === 'PR_B' ? 'other-fixture' : 'fixture';
+        let pulls = pullsByRepository.get(repository);
+        if (!pulls) {
+          pulls = new Map(rawPulls(state, repository).map((pull) => [pull.number, pull]));
+          pullsByRepository.set(repository, pulls);
+        }
+        return detail(state, repository, pulls.get(Number(match[2])));
       }),
     },
   };

@@ -35,7 +35,7 @@
     "supportedProviders": "支持的 AI 提供商",
     "providers": "提供商",
     "models": "模型",
-    "slogan": "用很少操作完成大量工作",
+    "slogan": "你定目标，智能体团队协作",
     "platformDefault": "适用于你的平台",
     "guidesSetup": "指南和设置",
     "videoFrameLabel": "观看 Agent Teams 演示",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "实际效果展示",
-    "sectionSubtitle": "应用的真实截图——看板、代码审查、智能体团队等等。"
+    "sectionSubtitle": "真实应用截图：团队、角色、任务委派与智能体沟通。"
   },
   "common": {
     "learnMore": "了解更多",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - 面向开发者的 AI 智能体编排",
-    "homeDescription": "面向 AI 智能体团队的免费开源桌面应用。先使用无需认证的免费模型，需要更多模型时再连接 Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro。",
+    "homeTitle": "Agent Teams - 你来掌舵，AI 团队协作",
+    "homeDescription": "设定目标、分配角色、委派任务，告诉 AI 智能体交接时应联系哪个团队。请负责人汇报成果、阻碍和待决策事项。免费开源桌面应用。",
+    "keywords": "AI 智能体团队, 智能体角色, 任务委派, 团队沟通, 多智能体协作, Claude Code, Codex, OpenCode",
     "downloadTitle": "下载适用于 macOS、Windows 和 Linux 的 Agent Teams",
-    "downloadDescription": "下载适用于 macOS、Windows 和 Linux 的 Agent Teams。面向 Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro 智能体团队的免费开源桌面应用。"
+    "downloadDescription": "下载适用于 macOS、Windows 和 Linux 的 Agent Teams。设定目标、组建 AI 团队、安排角色与沟通，支持 Claude Code、Codex 和 OpenCode。"
   },
   "error": {
     "notFoundTitle": "页面未找到",

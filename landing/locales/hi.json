@@ -35,7 +35,7 @@
     "supportedProviders": "समर्थित AI providers",
     "providers": "प्रदाता",
     "models": "मॉडल",
-    "slogan": "बहुत कम करके बहुत कुछ करें",
+    "slogan": "आप लक्ष्य तय करें। AI टीमें काम संभालें।",
     "platformDefault": "आपके platform के लिए",
     "guidesSetup": "Guides और setup",
     "videoFrameLabel": "Agent Teams demo देखें",
@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "इसे एक्शन में देखें",
-    "sectionSubtitle": "ऐप के असली स्क्रीनशॉट — कानबन बोर्ड, कोड रिव्यू, एजेंट टीमें, और बहुत कुछ।"
+    "sectionSubtitle": "टीमें, भूमिकाएँ और उनका संवाद देखें — प्रगति, संदेश और रिव्यू के साथ।"
   },
   "common": {
     "learnMore": "और जानें",
@@ -169,10 +169,11 @@
     }
   },
   "meta": {
-    "homeTitle": "Agent Teams - डेवलपर्स के लिए AI एजेंट ऑर्केस्ट्रेशन",
-    "homeDescription": "AI agent teams के लिए मुफ़्त open-source desktop app। मुफ़्त no-auth model से शुरू करें, फिर ज़रूरत पर Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro जोड़ें।",
+    "keywords": "AI एजेंट टीमें, एजेंट भूमिकाएँ, काम सौंपना, टीम संवाद, टीम समन्वय, Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro",
+    "homeTitle": "Agent Teams — अपनी AI टीमों को दिशा दें",
+    "homeDescription": "लक्ष्य तय करें, AI एजेंटों की भूमिकाएँ चुनें और टीमों को काम सौंपें। टीम संवाद और काम का तालमेल एक मुफ़्त, ओपन-सोर्स डेस्कटॉप ऐप में।",
     "downloadTitle": "macOS, Windows और Linux के लिए Agent Teams डाउनलोड करें",
-    "downloadDescription": "macOS, Windows और Linux के लिए Agent Teams डाउनलोड करें। Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro एजेंट टीमों के लिए मुफ़्त ओपन-सोर्स डेस्कटॉप ऐप।"
+    "downloadDescription": "लक्ष्य तय करें, AI एजेंटों की भूमिकाएँ चुनें और टीमों को काम सौंपें। टीम संवाद और काम का तालमेल एक मुफ़्त, ओपन-सोर्स डेस्कटॉप ऐप में। Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
   },
   "error": {
     "notFoundTitle": "पेज नहीं मिला",

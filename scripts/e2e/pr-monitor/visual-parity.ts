@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { connectFixtureCdp, type FixtureCdp } from './cdp.ts';
@@ -19,6 +19,7 @@ import {
 } from './visual-original.ts';
 import { compareScreenshots } from './visual-pixels.ts';
 import {
+  prepareTooltipFamilyBaseline,
   qualifyFirstKeyboardTruncation,
   qualifyInitialFit,
   qualifyKeyboardRoutes,
@@ -67,11 +68,27 @@ export async function qualifyVisualParity(input: {
   fixture: OriginalFixture;
   server: OriginalServer;
   output: string;
+  renderingReceiptPath: string;
+  reopenEmbedded(): Promise<void>;
 }): Promise<string[]> {
   const { fixture, server } = input;
   const output = path.join(input.output, 'visual');
   await mkdir(output, { recursive: true });
   await writeOriginalReceipt(output, fixture);
+  const renderingBytes = await readFile(input.renderingReceiptPath, 'utf8');
+  const rendering: unknown = JSON.parse(renderingBytes);
+  assert(
+    isRecord(rendering) &&
+      rendering.requestedTextAntialiasing === 'grayscale' &&
+      rendering.chromiumSwitch === 'disable-lcd-text' &&
+      rendering.switchPresent === true &&
+      rendering.appliedBeforeReady === true &&
+      typeof rendering.sharedBrowserProcessId === 'number' &&
+      Number.isSafeInteger(rendering.sharedBrowserProcessId) &&
+      rendering.sharedBrowserProcessId > 0,
+    'Paired captures require the actual shared Electron main-process rendering receipt'
+  );
+  await writeFile(path.join(output, 'rendering-policy.json'), renderingBytes);
   const list: unknown = await (await fetch(`http://127.0.0.1:${input.cdpPort}/json/list`)).json();
   assert(Array.isArray(list));
   const target: unknown = list.find(
@@ -100,6 +117,15 @@ export async function qualifyVisualParity(input: {
     const originalView = await original.scrollToTop();
     const embeddedView = await embedded.scrollToTop();
     verticalViewports.push({ transition, original: originalView, embedded: embeddedView });
+  };
+  const leaveDetailTrigger = async () => {
+    await both(async (board) => {
+      await board.neutralPointer();
+      await board.cdp.waitFor(
+        `!Array.from(document.querySelectorAll('[role="tooltip"]')).some(tip=>{const r=tip.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(tip).visibility==='visible';})`,
+        'pointer departure dismisses the title tooltip before the detail comparison'
+      );
+    });
   };
   const capture = async (name: string) => {
     assert(!results.some((result) => result.name === name), 'Duplicate visual capture: ' + name);
@@ -277,10 +303,17 @@ export async function qualifyVisualParity(input: {
       ['05-time-split-hover', '.tb-split'],
     ]) {
       assert(name && selector);
+      const witnesses: Awaited<ReturnType<VisualBoard['tooltipWitness']>>[] = [];
       await both(async (board) => {
         await board.point(board.element(selector), 'hover');
-        await board.cdp.waitFor('document.querySelector("[role=tooltip]")', name);
+        // Existence alone is insufficient: React Aria may retain a hidden portal.
+        // Require the tooltip associated with this exact trigger to be visible and unclipped.
+        witnesses.push(await board.tooltipWitness(selector));
       });
+      await writeFile(
+        path.join(output, name + '-tooltip.json'),
+        JSON.stringify({ name, original: witnesses[0], embedded: witnesses[1] }, null, 2)
+      );
       await capture(name);
       await both((board) => board.neutralPointer());
     }
@@ -332,9 +365,10 @@ export async function qualifyVisualParity(input: {
     // only by the approved early measurement (pair 26 covers hover), so leave it first.
     await both((board) => board.neutralPointer());
     await capture('13-agent-detail');
-    const medianTiming = await qualifyTooltipFamily(boards, capture, '28-median-timing', (board) =>
-      board.element('.panel .stage-usual')
-    );
+    const medianTiming = await qualifyTooltipFamily(boards, capture, '28-median-timing', {
+      expression: (board) => board.element('.panel .stage-usual'),
+      selector: () => '.panel .stage-usual',
+    });
     assert(medianTiming.text.startsWith('The tick is the usual time:'));
     tooltipInteractions.push(medianTiming);
     await both((board) => board.click(board.element('.panel button.path-item')));
@@ -355,7 +389,10 @@ export async function qualifyVisualParity(input: {
         boards,
         capture,
         '31-run-node',
-        (board) => board.element('.sheet .node:not(.inert)'),
+        {
+          expression: (board) => board.element('.sheet .node:not(.inert)'),
+          selector: () => '.sheet .node:not(.inert)',
+        },
         false
       )
     );
@@ -366,6 +403,20 @@ export async function qualifyVisualParity(input: {
     );
     await qualifyRunSheetFocusRestoration(boards, pr.number, output);
     await both((board) => board.click(board.element('.panel [aria-label="Close"]')));
+    // The standalone focus correction intentionally observes different restoration
+    // behavior. Start keyboard parity from the same snapshot and view controls so
+    // its Tab traversal cannot leave only one Next live strip scrolled sideways.
+    await showSnapshot(snapshot);
+    await both(async (board) => {
+      await board.choose('Grouping', 'Stage');
+      await board.choose('Ordering', 'Merge status');
+      assert.equal(
+        await board.cdp.evaluate(`${board.element('.tb-next')}.scrollLeft`),
+        0,
+        'Keyboard parity must start with the complete Next live strip visible'
+      );
+    });
+    await alignVerticalViewport('keyboard-parity-baseline');
     await both((board) => board.click(board.element('.corner')));
     await both((board) => board.key('j'));
     await capture('16-keyboard-next-row');
@@ -404,6 +455,9 @@ export async function qualifyVisualParity(input: {
       'Preference is not scoped to the single fixture project'
     );
     await reloadPage(input.embedded);
+    // Desktop starts on its dashboard after a renderer reload. Re-enter the same
+    // owned project through the host UI before checking the board's saved view.
+    await input.reopenEmbedded();
     await embedded.ready();
     await embedded.settle();
     assert.deepEqual(
@@ -422,6 +476,7 @@ export async function qualifyVisualParity(input: {
       `document.documentElement.className=${JSON.stringify(hostTheme)}`
     );
     await qualifyKeyboardRoutes(boards, capture, output);
+    await prepareTooltipFamilyBaseline(boards, output);
 
     // Each original tooltip family is reached through native Tab order and mouse input.
     for (const [name, selector] of [
@@ -462,10 +517,13 @@ export async function qualifyVisualParity(input: {
         boards,
         capture,
         '32-' + name,
-        (board) =>
-          related
-            ? `${board.element(related)}.closest('[data-pr]').querySelector(${JSON.stringify(selector)})`
-            : board.element(selector),
+        {
+          expression: (board) =>
+            related
+              ? `${board.element(related)}.closest('[data-pr]').querySelector(${JSON.stringify(selector)})`
+              : board.element(selector),
+          selector: () => (related ? `[data-pr]:has(${related}) ${selector}` : selector),
+        },
         !['needs-summary', 'landed-summary', 'time-split'].includes(name)
       );
       if (name === 'row-detail-status')
@@ -480,7 +538,10 @@ export async function qualifyVisualParity(input: {
           boards,
           capture,
           '32-' + name + '-rail-trigger',
-          (board) => board.element(related),
+          {
+            expression: (board) => board.element(related),
+            selector: () => related,
+          },
           false
         );
         assert.equal(equivalent.text, receipt.text, 'Reused tooltip imagery has different content');
@@ -489,7 +550,10 @@ export async function qualifyVisualParity(input: {
       tooltipInteractions.push(receipt);
     }
     tooltipInteractions.push(
-      await qualifyTooltipFamily(boards, capture, '33-refresh', (board) => board.button('Refresh'))
+      await qualifyTooltipFamily(boards, capture, '33-refresh', {
+        expression: (board) => board.button('Refresh'),
+        selector: () => '.tb-controls button[aria-describedby]',
+      })
     );
     await qualifyRefreshVariants(boards, server, capture, output);
     await both((board) => board.click(shipped(board)));
@@ -500,9 +564,10 @@ export async function qualifyVisualParity(input: {
     ]) {
       assert(name && selector);
       tooltipInteractions.push(
-        await qualifyTooltipFamily(boards, capture, '34-' + name, (board) =>
-          board.element(selector)
-        )
+        await qualifyTooltipFamily(boards, capture, '34-' + name, {
+          expression: (board) => board.element(selector),
+          selector: () => selector,
+        })
       );
     }
     await both((board) => board.click(shipped(board)));
@@ -524,6 +589,15 @@ export async function qualifyVisualParity(input: {
       for (let i = 0; i < 16; i++) await board.key('-');
       for (let i = 0; i < 4; i++) await board.key('+', 8);
       await board.key('n');
+      for (const selector of ['.local-run', '.tick']) {
+        const target = await board.box(
+          board.element(`[data-pr="${SUPPLEMENTAL_LOCAL_PR}"] ${selector}`)
+        );
+        assert(
+          target.width > 0 && target.height > 0,
+          'Supplemental local tooltip target is not rendered: ' + selector
+        );
+      }
       await board.cdp.waitFor(
         board.element(`[data-pr="${SUPPLEMENTAL_CANCELLED_PR}"] .seg-cancelled`),
         'cancelled attempt remains visible'
@@ -537,12 +611,12 @@ export async function qualifyVisualParity(input: {
         'the failed supplemental row has an agent fixing its exact branch'
       )
     );
-    const agentFixing = await qualifyTooltipFamily(
-      boards,
-      capture,
-      '43-row-detail-agent-fixing',
-      (board) => board.element(`[data-pr="${SUPPLEMENTAL_AGENT_FIXING_PR}"] .detail-line`)
-    );
+    await prepareTooltipFamilyBaseline(boards, output, 'supplemental');
+    const agentFixing = await qualifyTooltipFamily(boards, capture, '43-row-detail-agent-fixing', {
+      expression: (board) =>
+        board.element(`[data-pr="${SUPPLEMENTAL_AGENT_FIXING_PR}"] .detail-line`),
+      selector: () => `[data-pr="${SUPPLEMENTAL_AGENT_FIXING_PR}"] .detail-line`,
+    });
     assert(agentFixing.text.startsWith('Agent fixing'), 'AgentFixingTip branch missing');
     tooltipInteractions.push(agentFixing);
     await both((board) =>
@@ -554,16 +628,19 @@ export async function qualifyVisualParity(input: {
         'local worktree and waiting bb detail'
       )
     );
+    await leaveDetailTrigger();
     await capture('36-supplemental-local-waiting-bb-detail');
     tooltipInteractions.push(
-      await qualifyTooltipFamily(boards, capture, '37-agent-quote', (board) =>
-        board.element('.panel .quote')
-      )
+      await qualifyTooltipFamily(boards, capture, '37-agent-quote', {
+        expression: (board) => board.element('.panel .quote'),
+        selector: () => '.panel .quote',
+      })
     );
     tooltipInteractions.push(
-      await qualifyTooltipFamily(boards, capture, '38-agent-context', (board) =>
-        board.element('.panel .ctx')
-      )
+      await qualifyTooltipFamily(boards, capture, '38-agent-context', {
+        expression: (board) => board.element('.panel .ctx'),
+        selector: () => '.panel .ctx',
+      })
     );
     await both((board) => board.click(board.element('.panel [aria-label="Close"]')));
     for (const [name, selector] of [
@@ -572,9 +649,10 @@ export async function qualifyVisualParity(input: {
     ]) {
       assert(name && selector);
       tooltipInteractions.push(
-        await qualifyTooltipFamily(boards, capture, '39-' + name, (board) =>
-          board.element(`[data-pr="${SUPPLEMENTAL_LOCAL_PR}"] ${selector}`)
-        )
+        await qualifyTooltipFamily(boards, capture, '39-' + name, {
+          expression: (board) => board.element(`[data-pr="${SUPPLEMENTAL_LOCAL_PR}"] ${selector}`),
+          selector: () => `[data-pr="${SUPPLEMENTAL_LOCAL_PR}"] ${selector}`,
+        })
       );
     }
     const quiet = (board: VisualBoard) =>
@@ -589,6 +667,7 @@ export async function qualifyVisualParity(input: {
         'closed-unmerged detail'
       )
     );
+    await leaveDetailTrigger();
     await capture('40-supplemental-closed-without-merge');
     await both((board) => board.click(board.element('.panel [aria-label="Close"]')));
     await both((board) => board.click(quiet(board)));
@@ -711,7 +790,7 @@ export function renderVisualGallery(
 ): string {
   const escape = (value: string) =>
     value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
-  const status = `<section aria-label="Visual run status"><h2 class="${summary.passed ? '' : 'fail'}">Visual matrix: ${summary.status}</h2><p>${summary.complete ? 'Every required state has a receipt.' : 'This run is incomplete; passing individual captures do not qualify E10.'} Owner visual review remains required.</p><table><thead><tr><th>Evidence</th><th>Completed</th><th>Required</th></tr></thead><tbody>${Object.entries(
+  const status = `<section aria-label="Visual run status"><h2 class="${summary.passed ? '' : 'fail'}">Visual matrix: ${summary.status}</h2><p>${summary.complete ? 'Every required state has a receipt.' : 'This run is incomplete; passing individual captures do not qualify E10.'} Inspection of the actual gallery remains required.</p><table><thead><tr><th>Evidence</th><th>Completed</th><th>Required</th></tr></thead><tbody>${Object.entries(
     summary.counts
   )
     .map(

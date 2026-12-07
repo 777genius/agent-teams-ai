@@ -32,10 +32,12 @@ export const usePageSeo = (
   const title = computed(() => t(titleKey));
   const description = computed(() => t(descriptionKey));
 
-  const canonicalPath = computed(() => route.path);
+  // Static routes and the sitemap use slashless page URLs. Keep the same
+  // canonical after client hydration when a visitor opens a trailing-slash URL.
+  const canonicalPath = computed(() => route.path.replace(/\/+$/, '') || '/');
   const toSiteUrl = (pathOrUrl: string) => {
     if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
-    const path = pathOrUrl === '/' ? '/' : `/${pathOrUrl.replace(/^\/+/, '')}`;
+    const path = pathOrUrl === '/' ? '/' : `/${pathOrUrl.replace(/^\/+|\/+$/g, '')}`;
     return `${siteUrl}${path}`;
   };
   const canonicalUrl = computed(() => toSiteUrl(canonicalPath.value));
@@ -226,11 +228,7 @@ export const usePageSeo = (
         },
         { property: 'og:locale', content: ogLocale },
         ...ogAlternateLocales.map((content) => ({ property: 'og:locale:alternate', content })),
-        {
-          name: 'keywords',
-          content:
-            'claude code, codex, opencode, cursor, supergrok, github copilot, z.ai, minimax, kiro, agent teams, AI agents, kanban board, code review, multi-agent orchestration, desktop app, free, open source',
-        },
+        { name: 'keywords', content: t('meta.keywords') },
       ],
       script: jsonLd.map((item) => ({
         type: 'application/ld+json',

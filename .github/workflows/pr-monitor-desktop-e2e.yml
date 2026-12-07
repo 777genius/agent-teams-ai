@@ -28,6 +28,7 @@ on:
       - 'packages/task-change-ledger/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'electron.vite.config.ts'
       - 'pnpm-workspace.yaml'
   workflow_dispatch:
 
@@ -74,7 +75,7 @@ jobs:
       - name: Check feature types and security regressions
         run: |
           pnpm typecheck:pr-monitor
-          node --test scripts/e2e/pr-monitor/local-evidence-fixture.test.ts scripts/e2e/pr-monitor/provider-fixture.test.ts scripts/e2e/pr-monitor/visual-pixels.test.ts scripts/e2e/pr-monitor/cohort-rollback.test.ts scripts/e2e/pr-monitor/keyring-readiness.test.ts
+          node --test scripts/e2e/pr-monitor/local-evidence-fixture.test.ts scripts/e2e/pr-monitor/provider-fixture.test.ts scripts/e2e/pr-monitor/visual-pixels.test.ts scripts/e2e/pr-monitor/cohort-rollback.test.ts scripts/e2e/pr-monitor/keyring-readiness.test.ts scripts/e2e/pr-monitor/diagnostic-log.test.ts scripts/e2e/pr-monitor/initial-read.test.ts scripts/e2e/pr-monitor/visual-driver.test.ts
           pnpm exec vitest run test/features/pr-monitor test/features/notification-channels/credentialIsolation.test.ts
       - name: Qualify package rollback and recovery in an isolated consumer
         id: rollback

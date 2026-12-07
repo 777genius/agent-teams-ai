@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Tú eres el Boss, los agentes son tu equipo. Ellos manejan las tareas solos, se comunican entre sí, revisan el código del otro. Tú solo miras el tablero kanban y tomas café."
+    "subtitle": "Define el objetivo, elige roles y equipos y decide cómo se comunican. Indica a los agentes con qué líder de otro equipo deben contactar para entregar resultados. Pide al líder resultados, bloqueos y decisiones que necesiten tu intervención."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "¿Qué es Agent Teams?",
-      "answer": "Una app de escritorio para orquestar equipos de agentes IA con nuestra propia capa local de coordinación. Cada agente tiene un rol, trabaja de forma autónoma, colabora a través de un tablero kanban y puede ejecutarse con Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+      "answer": "Una app de escritorio para dirigir equipos de agentes de IA con coordinación local. Elige roles, delega objetivos e indica a los agentes con qué líder de equipo deben contactar directamente."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "¿Cómo funciona?",
-      "answer": "Instala la app, crea un equipo, asigna roles — los agentes empiezan a trabajar en paralelo. Monitoriza el progreso en el kanban, revisa los diffs y comunícate directamente con los agentes."
+      "answer": "Crea equipos, asigna roles y define un objetivo general. Indica a los agentes con qué líder de otro equipo deben contactar directamente para entregar resultados, y pide al líder que te presente solo resultados, bloqueos y decisiones que necesiten tu intervención."
     },
     {
       "id": "privacy",
