@@ -414,7 +414,7 @@ export async function qualifyObservedAccuracy(
   await input.openProject();
   const restoredScroller = `${boardRoot()}?.querySelector('.scroller')`;
   await s.client().waitFor(
-    `${restoredScroller} && Math.abs(${restoredScroller}.scrollTop - ${saved.scrollTop}) < 1`,
+    `${restoredScroller} && Math.abs(${restoredScroller}.scrollTop - ${Number(saved.scrollTop)}) < 1`,
     'same project restores its saved vertical timeline position'
   );
   await s
