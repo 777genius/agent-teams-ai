@@ -4,6 +4,12 @@
 name: Host GetTok native E2E
 
 on:
+  # This workflow is introduced by the stacked PR itself, so it is not present
+  # on the base branch yet. Run the exact same qualification on its owned head
+  # branch until the workflow becomes available to pull_request events.
+  push:
+    branches:
+      - docs/host-gettok-compatibility-plan
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
