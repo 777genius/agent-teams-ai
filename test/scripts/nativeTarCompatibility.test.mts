@@ -203,7 +203,8 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
     const bytes = await readFile(archive);
     assert(bytes.length > 1024, 'compressed body must exceed tar format sniffing');
     const corruptTrailerBytes = Buffer.from(bytes);
-    corruptTrailerBytes[corruptTrailerBytes.length - 1] ^= 0xff;
+    const trailerEnd = corruptTrailerBytes.length - 1;
+    corruptTrailerBytes.writeUInt8(corruptTrailerBytes.readUInt8(trailerEnd) ^ 0xff, trailerEnd);
     const nestedGzipBytes = gzipSync(bytes);
     let servedBytes = bytes;
     let corruptChecksum = false;
