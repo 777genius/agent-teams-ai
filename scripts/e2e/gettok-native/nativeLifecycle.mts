@@ -28,6 +28,7 @@ const errorClasses = [
   'APIError',
   'TypeError',
   'AbortError',
+  'Error',
 ] as const;
 const admissionCodes = [
   'NATIVE_CONNECTION_REQUIRED',
@@ -75,9 +76,7 @@ interface Event {
 }
 
 /**
- * nativeFailureFields selects finite diagnostic facts from one native error record.
- * Only known error fields are inspected; unrecognized labels remain null and
- * raw messages never enter the returned projection.
+ * asErrorRecord narrows parsed JSON to an ordinary record without accepting arrays.
  */
 function asErrorRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -85,6 +84,9 @@ function asErrorRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+/**
+ * parseErrorRecord accepts only a complete JSON object from one bounded log field.
+ */
 function parseErrorRecord(value: string | undefined): Record<string, unknown> | null {
   if (!value) return null;
   try {
@@ -94,6 +96,21 @@ function parseErrorRecord(value: string | undefined): Record<string, unknown> | 
   }
 }
 
+/**
+ * leadingErrorClass recognizes only an allowlisted error name at the start of a wrapper string.
+ */
+function leadingErrorClass(value: unknown): (typeof errorClasses)[number] | null {
+  if (typeof value !== 'string') return null;
+  const candidate = /^([A-Za-z][A-Za-z0-9_]*)(?::|\s|$)/.exec(value.trimStart())?.[1];
+  return candidate !== undefined && (errorClasses as readonly string[]).includes(candidate)
+    ? (candidate as (typeof errorClasses)[number])
+    : null;
+}
+
+/**
+ * nativeFailureFields extracts finite facts from structured errors and one fixed leading class.
+ * Status, admission code and request measurements come only from structured fields; raw messages never enter the projection.
+ */
 function nativeFailureFields(data: Fields) {
   const root = data.level === 'ERROR' ? parseErrorRecord(data.error) : null;
   const flattened = data.level === 'ERROR' ? parseErrorRecord(data['error.error']) : null;
@@ -128,9 +145,13 @@ function nativeFailureFields(data: Fields) {
       ? status
       : null;
   const errorClass =
-    typeof name === 'string' && (errorClasses as readonly string[]).includes(name)
-      ? (name as (typeof errorClasses)[number])
-      : null;
+    typeof name === 'string'
+      ? (errorClasses as readonly string[]).includes(name)
+        ? (name as (typeof errorClasses)[number])
+        : null
+      : [root?.error, flattened?.error, data['error.error'], data.stack, data.error]
+          .map(leadingErrorClass)
+          .find((candidate) => candidate !== null) ?? null;
   const admissionCode =
     typeof code === 'string' && (admissionCodes as readonly string[]).includes(code)
       ? (code as (typeof admissionCodes)[number])

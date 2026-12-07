@@ -100,28 +100,40 @@ async function chooseGetTok(
     )
   );
 }
+/**
+ * selectOrdinary switches one member to the ordinary local model through rendered controls.
+ * Its stage callback localizes joined E2E failures without logging prompts, credentials or raw errors.
+ */
 async function selectOrdinary(
   page: Page,
   row: Locator,
   fixture: NativeFixture,
   team: string,
-  member: string
+  member: string,
+  onStage?: (stage: string) => void
 ): Promise<void> {
+  onStage?.('open-model-selector');
   await openModel(row);
+  onStage?.('open-local-models');
   await row.locator('[data-testid="team-model-selector-provider-nav-local-models"]').click();
+  onStage?.('wait-managed-binding-clear');
   await poll(
     'same-runtime ordinary selection clears only its funding',
     async () => !(await bindings(page, team)).some((binding) => binding.memberName === member)
   );
+  onStage?.('find-ordinary-model');
   const model = row.locator(
     `[data-testid="team-model-selector-model-option"][data-model-id=${JSON.stringify(`${ordinaryProvider}/${fixture.modelId}`)}]`
   );
+  onStage?.('wait-ordinary-model');
   await model.waitFor({ timeout: 60_000 });
+  onStage?.('validate-ordinary-model');
   assert.equal(
     await model.getAttribute('aria-disabled'),
     'false',
     'The ordinary fixture model must actually be eligible'
   );
+  onStage?.('select-ordinary-model');
   await model.click();
 }
 export async function prepareTeamThroughUi(
@@ -376,18 +388,31 @@ export async function launchOwnedTeam(
     throw error;
   }
 }
+/**
+ * detachPaidMemberThroughUi removes one member's managed binding through the saved team editor.
+ * Its stage callback identifies the exact UI boundary while the other participant's funding remains unchanged.
+ */
 export async function detachPaidMemberThroughUi(
   desktop: DesktopFixture,
   fixture: NativeFixture,
-  team: string
+  team: string,
+  onStage?: (stage: string) => void
 ): Promise<void> {
   const page = desktop.page;
+  onStage?.('open-team-tab');
   await page.evaluate(
     `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
   );
-  await page.getByRole('button', { name: 'Edit team', exact: true }).click();
+  onStage?.('wait-edit-team-button');
+  const editButton = page.getByRole('button', { name: 'Edit team', exact: true });
+  await editButton.waitFor({ state: 'visible', timeout: 60_000 });
+  onStage?.('open-edit-dialog');
+  await editButton.click();
   const dialog = page.getByRole('dialog');
+  onStage?.('wait-edit-dialog');
+  await dialog.waitFor({ state: 'visible', timeout: 60_000 });
   const rows = dialog.locator('[data-role="member-row"]');
+  onStage?.('find-managed-member-row');
   let target: Locator | undefined;
   for (let index = 0; index < (await rows.count()); index++) {
     const row = rows.nth(index),
@@ -398,9 +423,12 @@ export async function detachPaidMemberThroughUi(
     }
   }
   assert(target, 'Saved participant editor must expose the metered member');
-  await selectOrdinary(page, target, fixture, team, managedMember);
+  await selectOrdinary(page, target, fixture, team, managedMember, onStage);
+  onStage?.('save-editor');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  onStage?.('wait-editor-close');
   await dialog.waitFor({ state: 'hidden' });
+  onStage?.('verify-saved-request');
   const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
   assert.equal(
     saved?.members.find((member) => member.name === managedMember)?.providerId,
@@ -410,6 +438,7 @@ export async function detachPaidMemberThroughUi(
     saved?.members.find((member) => member.name === managedMember)?.model,
     `${ordinaryProvider}/${fixture.modelId}`
   );
+  onStage?.('verify-lead-binding');
   assert(
     (await bindings(page, team)).some((binding) => binding.memberName === 'team-lead'),
     'Other participant funding remains owned'

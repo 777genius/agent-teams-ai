@@ -217,7 +217,9 @@ async function run(): Promise<void> {
     await invoke(desktop.page, 'teams', 'stop', team);
     teamNeedsCleanup = false;
     stage = 'detach-paid-member';
-    await detachPaidMemberThroughUi(desktop, fixture, team);
+    await detachPaidMemberThroughUi(desktop, fixture, team, (step) => {
+      stage = `detach-paid-member:${step}`;
+    });
     stage = 'retained-history-after-detach';
     const retained = await expectBucket(
       desktop,

@@ -66,8 +66,9 @@ await test('native error facts omit credentials, URLs, messages and request payl
   assert.equal(unknown.requestValuesBytes, null);
 });
 
-// Structured nested error fields are safe evidence; free-form message and stack text are not.
-await test('structured nested error fields are read while plain error text is ignored', () => {
+// Structured fields expose bounded facts; flattened wrappers expose only a fixed leading class.
+// These cases ensure free-form messages, request payloads and later labels never enter diagnostic evidence.
+await test('structured and flattened native errors retain only fixed diagnostic facts', () => {
   const secret = 'PRIVATE_FLATTENED_NATIVE_SENTINEL';
   const structured = {
     name: 'AI_APICallError',
@@ -87,15 +88,16 @@ await test('structured nested error fields are read while plain error text is ig
   assert.equal(nested.admissionCode, 'NATIVE_REQUEST_UNSUPPORTED');
   assert(!JSON.stringify(nested).includes(secret));
 
-  const plain = nativeLifecycleSummary(
+  const flattened = nativeLifecycleSummary(
     line('stream error', `error.error=${JSON.stringify('AI_APICallError: Bad Request ' + secret)}`).replace(
       'level=INFO',
       'level=ERROR'
     )
   ).events[0];
-  assert.equal(plain.errorClass, null);
-  assert.equal(plain.httpStatus, null);
-  assert.equal(plain.admissionCode, null);
+  assert.equal(flattened.errorClass, 'AI_APICallError');
+  assert.equal(flattened.httpStatus, null);
+  assert.equal(flattened.admissionCode, null);
+  assert(!JSON.stringify(flattened).includes(secret));
 
   const stackOnly = nativeLifecycleSummary(
     line(
@@ -103,11 +105,23 @@ await test('structured nested error fields are read while plain error text is ig
       `error=${JSON.stringify('Bad Request ' + secret)} stack=${JSON.stringify('AI_APICallError: ' + secret)}`
     ).replace('level=INFO', 'level=ERROR')
   ).events[0];
-  assert.equal(stackOnly.errorClass, null);
+  assert.equal(stackOnly.errorClass, 'AI_APICallError');
   assert.equal(stackOnly.httpStatus, null);
   assert.equal(stackOnly.admissionCode, null);
+  assert(!JSON.stringify(stackOnly).includes(secret));
+
+  const spoofed = nativeLifecycleSummary(
+    line('stream error', `error.error=${JSON.stringify('Bad Request AI_APICallError: ' + secret)}`).replace(
+      'level=INFO',
+      'level=ERROR'
+    )
+  ).events[0];
+  assert.equal(spoofed.errorClass, null);
+  assert(!JSON.stringify(spoofed).includes(secret));
 });
 
+// Conflicting free-form messages must never override structured SDK error fields.
+// This case ties status, admission code, request size and token limits to the parsed error record.
 await test('structured error facts ignore conflicting message and request text', () => {
   const secret = 'PRIVATE_CONFLICTING_ERROR_SENTINEL';
   const request = {
