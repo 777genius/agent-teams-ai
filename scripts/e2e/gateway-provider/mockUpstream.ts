@@ -63,6 +63,7 @@ function record(value: unknown): JsonRecord {
 function contentText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) return value.map(contentText).join('\n');
+  if (value === null || typeof value !== 'object') return '';
   const part = record(value);
   return typeof part.text === 'string' ? part.text : contentText(part.content);
 }
