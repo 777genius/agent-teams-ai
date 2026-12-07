@@ -45,7 +45,10 @@ const safeNumber = (value: unknown) =>
     : null;
 
 async function readJson(filename: string, maximum = 262_144, privateOwner = false): Promise<Json> {
-  const file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const file = await open(
+    filename,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  );
   try {
     const metadata = await file.stat();
     if (!metadata.isFile() || metadata.nlink !== 1 || metadata.size > maximum)
