@@ -1,7 +1,10 @@
 import { hostTeamRunId } from '../contracts/teamRunSelection';
 import { hostTeamSelectionKey } from '../contracts/teamSelection';
 
-import { isExplicitlyStoppedHostLaunch } from './isExplicitlyStoppedHostLaunch';
+import {
+  isExplicitlyStoppedHostLaunch,
+  isExplicitlyStoppedHostMember,
+} from './isExplicitlyStoppedHostLaunch';
 
 import type { BackendLaunchConfigurationView } from '../contracts/launch';
 import type { TeamLaunchDiagnosticItem, TeamProvisioningProgress } from '@shared/types/team';
@@ -24,13 +27,21 @@ export function projectHostProvisioningProgress(
     throw new Error('Host launch roster is unavailable');
   const members = launch.members;
   const unknown = members.some((member) => member.status === 'unknown');
-  const failed = members.filter((member) => member.status === 'failed');
+  const failed = members.filter(
+    (member) => member.status === 'failed' && !isExplicitlyStoppedHostMember(member)
+  );
   const stopped = isExplicitlyStoppedHostLaunch(launch);
   const human = members.some((member) => member.status === 'pending-human');
   const pending = members.some((member) =>
     ['not-started', 'pending-bootstrap', 'pending-human'].includes(member.status)
   );
   const partialFailure = failed.length > 0 && pending;
+  const partialStop =
+    !stopped &&
+    !pending &&
+    !unknown &&
+    failed.length === 0 &&
+    members.some(isExplicitlyStoppedHostMember);
   const allReady =
     members.some((member) => member.usable) &&
     members.every(
@@ -42,7 +53,7 @@ export function projectHostProvisioningProgress(
   if (launch.status === 'ready' && !allReady) throw new Error('Invalid Host aggregate readiness');
   const state: TeamProvisioningProgress['state'] = unknown
     ? 'disconnected'
-    : stopped
+    : stopped || partialStop
       ? 'disconnected'
       : failed.length && !pending
         ? 'failed'
@@ -55,22 +66,25 @@ export function projectHostProvisioningProgress(
     ? 'Some team members have unavailable runtime observations.'
     : stopped
       ? 'Team launch stopped.'
-      : partialFailure
-        ? 'Some team members failed; other members are still starting.'
-        : failed.length
-          ? 'Some team members failed to start.'
-          : ready
-            ? 'Team is ready.'
-            : human
-              ? 'Waiting for a tool permission or answer.'
-              : 'Waiting for native readiness and team context.';
+      : partialStop
+        ? 'Some team members were stopped.'
+        : partialFailure
+          ? 'Some team members failed; other members are still starting.'
+          : failed.length
+            ? 'Some team members failed to start.'
+            : ready
+              ? 'Team is ready.'
+              : human
+                ? 'Waiting for a tool permission or answer.'
+                : 'Waiting for native readiness and team context.';
   const observedAtIso = new Date(observedAt).toISOString();
   const diagnostics: TeamLaunchDiagnosticItem[] = [];
   for (const member of members) {
     const name = view.members.find((selected) => selected.memberId === member.memberId)?.label;
     if (!name) throw new Error('Host launch member is unavailable');
     if (member.status === 'not-started' || member.status === 'skipped') continue;
-    const code: TeamLaunchDiagnosticItem['code'] = stopped
+    const memberStopped = isExplicitlyStoppedHostMember(member);
+    const code: TeamLaunchDiagnosticItem['code'] = memberStopped
       ? 'runtime_not_found'
       : member.status === 'ready' && member.usable
         ? 'bootstrap_confirmed'
@@ -86,7 +100,7 @@ export function projectHostProvisioningProgress(
       memberName: name,
       code,
       label: member.reason,
-      severity: stopped
+      severity: memberStopped
         ? 'info'
         : member.status === 'failed'
           ? 'error'
@@ -106,7 +120,9 @@ export function projectHostProvisioningProgress(
     configReady: true,
     launchDiagnostics: diagnostics,
     ...(state === 'failed' ? { error: message, messageSeverity: 'error' as const } : {}),
-    ...(unknown || human || partialFailure ? { messageSeverity: 'warning' as const } : {}),
+    ...(unknown || human || partialFailure || partialStop
+      ? { messageSeverity: 'warning' as const }
+      : {}),
     ...(partialFailure ? { warnings: ['Some team members failed to start.'] } : {}),
   };
 }

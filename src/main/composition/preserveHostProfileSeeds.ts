@@ -256,6 +256,18 @@ function mergeHostProfileSeeds(
       observe(before, error.reason === 'seed-revision' ? 'provider-route' : error.reason);
     }
   };
+  // A removed managed account must retain its historical seed, but cannot
+  // authorize new operations just because its old captured profile still exists.
+  for (const seed of prior.management ?? []) {
+    if (
+      seed.provider !== 'opencode' ||
+      seed.credentialSource !== 'app-managed' ||
+      desired.management?.some((row) => row.profileId === seed.profileId)
+    )
+      continue;
+    if (!observe) hold('account-roots');
+    observe(seed, 'account-roots');
+  }
   const management = appendOriginals(
     prior.management ?? [],
     desired.management ?? [],

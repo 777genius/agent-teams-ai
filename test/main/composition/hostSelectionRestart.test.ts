@@ -94,6 +94,28 @@ it('archives fixed-file originals before migration and appends a new runtime wit
   expect(readFileSync(oldDescriptor, 'utf8')).toBe(descriptorBytes);
 });
 
+it('holds only a removed managed account across cold preparation and restores its original selection', () => {
+  const first = prepare({}, true);
+  const original = read(first);
+  const authPath = join(root, 'managed', 'opencode', 'auth.json');
+  const auth = readFileSync(authPath);
+  unlinkSync(authPath);
+  const removed = prepare({}, true);
+  const managed = original.profile.management!.find((row) =>
+    row.provider === 'opencode' && row.credentialSource === 'app-managed'
+  )!;
+  expect(removed.accountSettingsChanged).toEqual([
+    { profileId: managed.profileId, reason: 'account-roots', blocked: true },
+  ]);
+  const held = read(removed);
+  expect(held.profile).toEqual(original.profile);
+  expect(held.descriptor.management.find((row: { profileId: string }) => row.profileId === managed.profileId))
+    .toMatchObject({ hasSavedConnections: false });
+  expect(prepare({}, true)).toEqual(removed);
+  writeFileSync(authPath, auth, { mode: 0o600 });
+  expect(prepare({}, true)).toEqual(first);
+});
+
 it('limits changed account roots to a scoped notice without replacing the last selected original', () => {
   const first = prepare({});
   const pointer = join(root, 'userdata', 'agent-backend', 'host', 'current-selection.json');

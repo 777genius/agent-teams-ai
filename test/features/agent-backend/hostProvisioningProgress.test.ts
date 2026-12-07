@@ -449,13 +449,16 @@ describe('existing Host provisioning status API', () => {
       ['pending-human', 'human-decision', 'verifying'],
       ['unknown', 'custody-unresolved', 'disconnected'],
       ['failed', 'bootstrap-timeout', 'failed'],
-      ['failed', 'stopped', 'disconnected'],
+      ['failed', 'stopped', 'failed'],
+      ['failed', 'explicit-stop', 'disconnected'],
     ] as const) {
-      Object.assign(member, { status, reason, nativeReady: false, usable: false });
+      Object.assign(member, {
+        status, reason, nativeReady: false, usable: false, controlAvailable: false,
+      });
       f.configuration.launch.status = status === 'failed' ? 'failed' : 'pending';
       f.configuration.launch.ready = 0;
       const progress = await f.teams.getProvisioningStatus(selectedRun);
-      if (reason === 'stopped') {
+      if (reason === 'explicit-stop') {
         expect(progress.runId).toBe(initial.runId);
         expect(progress.startedAt).toBe(initial.startedAt);
         expect(shouldIgnoreProvisioningProgressRegression(initial.state, progress.state)).toBe(

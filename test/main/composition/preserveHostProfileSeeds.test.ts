@@ -157,6 +157,23 @@ describe('preserveHostProfileSeeds', () => {
     expect(JSON.stringify(merged.runtime)).toBe(JSON.stringify(old.runtime));
     expect(JSON.stringify(old)).toBe(before);
   });
+  it('blocks a removed managed account without replacing its historical seed or healthy native account', () => {
+    const input = facts();
+    input.opencodeAccounts = [input.opencode!, managed(input)];
+    const original = profile(input);
+    const removed = profile(facts());
+    expect(() => preserveHostProfileSeeds(original, removed)).toThrow(HostProfileSettingsChanged);
+    const result = preserveHostProfileSeedsWithAccountSettings(original, removed);
+    expect(result.profile).toEqual(original);
+    expect(result.accountSettingsChanged).toEqual([
+      { profileId: 'TEST-managed', reason: 'account-roots', blocked: true },
+    ]);
+    expect(teamHostProfileSchema.safeParse(result.profile).success).toBe(true);
+    expect(preserveHostProfileSeedsWithAccountSettings(result.profile, original)).toEqual({
+      profile: original,
+      accountSettingsChanged: [],
+    });
+  });
   it('appends a managed account without replacing old native seed or inventing a new native template', () => {
     const old = profile(facts()),
       next = facts();
