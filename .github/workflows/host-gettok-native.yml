@@ -138,6 +138,19 @@ jobs:
           node scripts/legacy-agent-host/stage-node.ts > "$RUNNER_TEMP/native-host-node-source.txt"
           pnpm build
           node --test test/scripts/gettokNative*.test.mts
+      - name: Stage the exact real OpenCode V1 qualification binary
+        working-directory: desktop-fixture
+        run: |
+          set -euo pipefail
+          version="$(node --input-type=module -e 'import { nativeOpenCodeQualificationVersion } from "./scripts/e2e/gettok-native/runtimeProof.mts"; console.log(nativeOpenCodeQualificationVersion)')"
+          [[ "$version" =~ ^1\.[0-9]+\.[0-9]+$ ]]
+          prefix="$RUNNER_TEMP/native-gettok-opencode"
+          mkdir -p "$prefix"
+          npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund "opencode-linux-x64@$version"
+          binary="$prefix/node_modules/opencode-linux-x64/bin/opencode"
+          test -x "$binary"
+          test "$("$binary" --version)" = "$version"
+          sha256sum "$binary" > "$RUNNER_TEMP/native-opencode-binary-source.txt"
       - name: Prepare browser inputs and source evidence
         run: |
           node --input-type=module <<'NODE' >> "$GITHUB_ENV"
