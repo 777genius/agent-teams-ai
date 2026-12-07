@@ -8,7 +8,10 @@ import {
 } from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
 
 await test('native mock rejects a tool result whose assistant call changed the original arguments', async () => {
-  const upstream = await startMockUpstream({ host: '127.0.0.1' });
+  const upstream = await startMockUpstream({
+    host: '127.0.0.1',
+    nativeReadOnlyToolPath: '/synthetic-native-read-only-fixture',
+  });
   try {
     const input = {
       action: 'restart',
@@ -42,7 +45,7 @@ await test('native mock rejects a tool result whose assistant call changed the o
     const initialBody = (await initial.json()) as {
       choices: { message: { tool_calls: { id: string; function: { name: string; arguments: string } }[] } }[];
     };
-    const issued = initialBody.choices[0]?.message.tool_calls[0];
+    const issued = initialBody.choices[0]?.message.tool_calls?.[0];
     assert(issued);
 
     const result = { error: nativeManagedRestartRefusal };
