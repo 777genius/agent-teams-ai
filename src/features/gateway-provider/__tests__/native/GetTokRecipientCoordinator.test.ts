@@ -113,6 +113,7 @@ async function setup(
     connection: f.controller,
     gateway,
     canRetireSource,
+    lifecycleLockPath: join(f.directory, 'recipient-lifecycle'),
   });
   return { ...f, gateway, ordinary, managed, coordinator, receipts, ensure, canRetireSource };
 }
@@ -414,6 +415,48 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.gateway.listGatewayUsageSources())[0].fundingSource).toBe('gettok');
     expect(JSON.stringify(binding)).not.toContain('synthetic-key');
   });
+  it('serializes allocation and retirement across independent Desktop owners', async () => {
+    const f = await setup();
+    const otherOwner = new GetTokRecipientCoordinator({
+      resource: 'https://gettok.example',
+      client: f.client as unknown as ReturnType<typeof createNativeClient>,
+      store: f.store,
+      connection: f.controller,
+      gateway: f.gateway,
+      canRetireSource: f.canRetireSource,
+      lifecycleLockPath: join(f.directory, 'recipient-lifecycle'),
+    });
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+      const result = await f.ensure(args[0], args[1], args[2]);
+      entered.resolve();
+      await release.promise;
+      return result;
+    });
+
+    const ensuring = f.coordinator.ensure(request);
+    await entered.promise;
+    const retiring = otherOwner.retireUnused();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+
+    release.resolve();
+    const binding = await ensuring;
+    await retiring;
+
+    expect(binding.managed?.bindingId).toBeTruthy();
+    expect(f.client.ensureRecipient).toHaveBeenCalledOnce();
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+    const receipt = Object.values((await f.store.read()).recipients)[0];
+    expect(receipt).toMatchObject({
+      phase: 'bound',
+      gatewayUsageRef: binding.gatewayUsageRef,
+      bindingId: binding.managed!.bindingId,
+    });
+    expect(await f.gateway.listGatewayBindings()).toEqual([binding]);
+  });
+
   it('preserves plain-name draft ownership when an unrelated Host owner is unavailable', async () => {
     const selection = ' alpha ';
     const isMemberSaved = vi.fn(async (_team: string, _member: string, selected?: string) => {

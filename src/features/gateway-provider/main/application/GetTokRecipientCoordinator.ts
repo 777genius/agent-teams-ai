@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { withFileLock } from '@main/services/team/fileLock';
+
 import { normalizeGatewayBaseUrl } from '../../core/domain';
 
 import type { GetTokRecipientRequest } from '../../contracts';
@@ -18,6 +20,8 @@ interface Dependencies {
   connection: GetTokConnectionController;
   gateway: GatewayProviderFeatureFacade;
   canRetireSource(ref: string): Promise<boolean>;
+  /** Shared lock covering the complete allocate/bind and retirement lifecycle across Desktop owners. */
+  lifecycleLockPath: string;
 }
 function sameRequest(left: GetTokRecipientRequest, right: GetTokRecipientRequest) {
   return (
@@ -55,7 +59,13 @@ export class GetTokRecipientCoordinator {
   private queue: Promise<unknown> = Promise.resolve();
   constructor(private readonly deps: Dependencies) {}
   private serialize<T>(work: () => Promise<T>) {
-    const result = this.queue.then(work);
+    const result = this.queue.then(() =>
+      withFileLock(this.deps.lifecycleLockPath, work, {
+        acquireTimeoutMs: 120_000,
+        retryIntervalMs: 25,
+        preventLiveOwnerTakeover: true,
+      })
+    );
     this.queue = result.catch(() => undefined);
     return result;
   }

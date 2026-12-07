@@ -99,6 +99,9 @@ export function setupGetTokNativeRuntime(options: {
         connection: controller,
         gateway: options.gateway.feature,
         canRetireSource: options.canRetireSource,
+        // Serialize the whole remote allocation/bind and cleanup lifecycle, not just
+        // individual JSON receipt writes, across multiple Desktop owners of userData.
+        lifecycleLockPath: join(options.directory, 'recipient-lifecycle'),
       });
       ready = controller.start().catch(() => {
         unavailable.message = 'Could not restore GetTok. Check secure storage and restart the app.';
