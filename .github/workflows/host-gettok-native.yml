@@ -49,7 +49,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GETTOK_SERVER_REVISION: 9f484361517bb541913a470873bdb365026c0dc5
+  GETTOK_SERVER_REVISION: bdf433c483baca331b11888015a7b97644d42201
   GETTOK_DESKTOP_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
   GETTOK_POSTGRES_BIN: /usr/lib/postgresql/18/bin
 
