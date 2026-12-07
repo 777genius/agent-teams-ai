@@ -872,7 +872,8 @@ describe('GetTok native connection custody', () => {
   it('orders a foreign Desktop withdrawal after a managed publication in the shared grant fence', async () => {
     const f = await setup();
     await f.connect();
-    const other = f.createController();
+    const contending = deferred<void>();
+    const other = f.createController(undefined, () => contending.resolve());
     const selected = await f.controller.current();
     const entered = deferred<void>();
     const release = deferred<void>();
@@ -890,7 +891,7 @@ describe('GetTok native connection custody', () => {
     let withdrawal: Promise<void> | undefined;
     try {
       withdrawal = other.disconnect();
-      await Promise.resolve();
+      await contending.promise;
       expect((await f.store.read()).currentGrantId).toBe(selected.grantId);
     } finally {
       release.resolve();

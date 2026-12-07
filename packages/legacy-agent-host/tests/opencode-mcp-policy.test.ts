@@ -343,7 +343,14 @@ for (const version of ['1.19.4', '1.19.5']) {
     const f = fixture(t, { protocolRevision: version });
     writeFileSync(f.pluginPath, '// TEST changed plugin');
     assert.throws(() => verifyOpenCodeMcpPolicyPlugin(f.profile));
-    assert.equal(f.allocations, 0);
+    try {
+      await assert.rejects(() => f.provider.factory.open(f.context.request));
+      assert.equal(f.allocations, 0);
+      assert.deepEqual(f.writes, []);
+      assert.equal(f.provider.isReady(), false);
+    } finally {
+      await f.provider.cleanup();
+    }
   });
 
   for (const defect of ['skipPlugin', 'foreignNonce'] as const)

@@ -147,13 +147,17 @@ export async function fixture() {
       retryIntervalMs: 25,
       preventLiveOwnerTakeover: true,
     });
-  const createController = (onEnrollmentLock?: () => void) =>
+  const createController = (onEnrollmentLock?: () => void, onCredentialLock?: () => void) =>
     new GetTokConnectionController({
       resource: 'https://gettok.example',
       client: client as unknown as ReturnType<typeof createNativeClient>,
       store,
       credentials,
-      withCredentialLock,
+      withCredentialLock: <T>(work: () => Promise<T>) => {
+        const pending = withCredentialLock(work);
+        onCredentialLock?.();
+        return pending;
+      },
       withEnrollmentLock: <T>(work: () => Promise<T>) => {
         const pending = withFileLock(join(directory, 'enrollment'), work, {
           acquireTimeoutMs: 120_000,
