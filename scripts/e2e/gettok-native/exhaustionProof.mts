@@ -11,7 +11,6 @@ import type {
   BackendOperationResult,
   BackendRuntimeSnapshot,
 } from '../../../src/features/agent-backend/contracts/operations.ts';
-import type { BackendRosterConfiguration } from '../../../src/features/agent-backend/contracts/roster.ts';
 import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 
@@ -20,7 +19,7 @@ export async function readNativeDenialWitness(
   filename: string,
   messageId: string,
   since: number
-): Promise<{ messageId: string; status: 429; code: 'NATIVE_ALLOWANCE_UNAVAILABLE'; observedAt: string } | null> {
+): Promise<{ messageId: string; status: 429; code: string; observedAt: string } | null> {
   let raw: string;
   try {
     const metadata = await lstat(filename);
@@ -137,7 +136,7 @@ export async function expectAllowanceRefusal(
     { handle, commandId: randomUUID(), operation: 'team.roster.read', payload: {} }
   );
   assert(rosterResult.ok && rosterResult.value && 'members' in rosterResult.value);
-  const roster = rosterResult.value as BackendRosterConfiguration;
+  const roster = rosterResult.value as { members: Array<{ name: string; memberId: string }> };
   const leads = roster.members.filter((member) => member.name === 'team-lead');
   assert.equal(leads.length, 1, 'The original roster must identify exactly one lead');
   const expectedLeadMemberId = leads[0]!.memberId;
