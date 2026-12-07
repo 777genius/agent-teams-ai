@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { withFileLock } from '@main/services/team/fileLock';
 import { createNativeClient } from '@get-tok/native-client';
 
 import { GETTOK_CHANNELS } from '../../contracts';
@@ -101,7 +102,12 @@ export function setupGetTokNativeRuntime(options: {
         canRetireSource: options.canRetireSource,
         // Serialize the whole remote allocation/bind and cleanup lifecycle, not just
         // individual JSON receipt writes, across multiple Desktop owners of userData.
-        lifecycleLockPath: join(options.directory, 'recipient-lifecycle'),
+        withLifecycleLock: (work) =>
+          withFileLock(join(options.directory, 'recipient-lifecycle'), work, {
+            acquireTimeoutMs: 120_000,
+            retryIntervalMs: 25,
+            preventLiveOwnerTakeover: true,
+          }),
       });
       ready = controller.start().catch(() => {
         unavailable.message = 'Could not restore GetTok. Check secure storage and restart the app.';

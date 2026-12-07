@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { withFileLock } from '@main/services/team/fileLock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GetTokRecipientCoordinator } from '../../main/application/GetTokRecipientCoordinator';
@@ -106,6 +107,13 @@ async function setup(
   f.client.ensureRecipient.mockImplementation(ensure);
   f.client.revokeRecipient.mockResolvedValue({ revoked: true, cleanupPending: false });
   const canRetireSource = vi.fn(async (_ref: string) => true);
+  const lifecycleLockPath = join(f.directory, 'recipient-lifecycle');
+  const withLifecycleLock = <T>(work: () => Promise<T>) =>
+    withFileLock(lifecycleLockPath, work, {
+      acquireTimeoutMs: 120_000,
+      retryIntervalMs: 25,
+      preventLiveOwnerTakeover: true,
+    });
   const coordinator = new GetTokRecipientCoordinator({
     resource: 'https://gettok.example',
     client: f.client as unknown as ReturnType<typeof createNativeClient>,
@@ -113,7 +121,7 @@ async function setup(
     connection: f.controller,
     gateway,
     canRetireSource,
-    lifecycleLockPath: join(f.directory, 'recipient-lifecycle'),
+    withLifecycleLock,
   });
   return { ...f, gateway, ordinary, managed, coordinator, receipts, ensure, canRetireSource };
 }
@@ -424,7 +432,12 @@ describe('native recipient lifecycle through the gateway owner', () => {
       connection: f.controller,
       gateway: f.gateway,
       canRetireSource: f.canRetireSource,
-      lifecycleLockPath: join(f.directory, 'recipient-lifecycle'),
+      withLifecycleLock: (work) =>
+        withFileLock(join(f.directory, 'recipient-lifecycle'), work, {
+          acquireTimeoutMs: 120_000,
+          retryIntervalMs: 25,
+          preventLiveOwnerTakeover: true,
+        }),
     });
     const entered = deferred<void>();
     const release = deferred<void>();
