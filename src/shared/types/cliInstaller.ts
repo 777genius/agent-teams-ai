@@ -527,12 +527,15 @@ export interface OpenCodeRuntimeStatusRequestOptions {
   connectionContextToken?: string;
 }
 
+export type OpenCodeRuntimeInstallRequest = OpenCodeRuntimeInstallOptions &
+  OpenCodeRuntimeStatusRequestOptions;
+
 export interface OpenCodeRuntimeAPI {
   /** Native target supplied by preload; optional only for older API/test adapters. */
   readonly platform?: string;
   readonly arch?: string;
   getStatus: (options?: OpenCodeRuntimeStatusRequestOptions) => Promise<OpenCodeRuntimeStatus>;
-  install: (options?: OpenCodeRuntimeInstallOptions) => Promise<OpenCodeRuntimeStatus>;
+  install: (options?: OpenCodeRuntimeInstallRequest) => Promise<OpenCodeRuntimeStatus>;
   invalidateStatus: (mode?: 'cache-only') => Promise<void>;
   onProgress: (cb: (event: unknown, data: OpenCodeRuntimeStatus) => void) => () => void;
 }
