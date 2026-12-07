@@ -143,8 +143,15 @@ export function createGatewayBindingDraft(
   const reconcileSavedRenewal = (binding: Binding): Binding => {
     const baseline = initial.get(binding.teamName);
     const saved = baseline?.get(binding.memberName);
-    if (!saved || saved.gatewayUsageRef !== binding.gatewayUsageRef) return binding;
-    if (Date.parse(binding.boundAt) < Date.parse(saved.boundAt)) return saved;
+    if (!saved) return binding;
+    const savedAt = Date.parse(saved.boundAt);
+    const observedAt = Date.parse(binding.boundAt);
+    // A new source is a real rebind only when its exact receipt is newer.
+    // Older or malformed observations must not replace Main-confirmed custody.
+    if (!Number.isFinite(savedAt) || !Number.isFinite(observedAt) || observedAt < savedAt)
+      return saved;
+    if (binding.gatewayUsageRef !== saved.gatewayUsageRef && observedAt === savedAt)
+      return saved;
     baseline?.set(binding.memberName, binding);
     return binding;
   };
