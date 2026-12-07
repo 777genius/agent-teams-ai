@@ -92,6 +92,8 @@ export function createPeerModelFixture(options: {
   // This single TEST model instance sees every emitted ACK. A wrapped first
   // model observation is not a repeat of an ACK this fixture already issued.
   const issuedAcks = new Map<string, { active: string; relay: string }>();
+  // Seed effects must also be emitted only once while their receipt is uncertain.
+  const issuedSeedEffects = new Set<string>();
   return (body) => {
     const messages = (Array.isArray(body.messages) ? body.messages : [])
       .map(record).filter((message): message is Json => message !== undefined);
@@ -240,12 +242,20 @@ export function createPeerModelFixture(options: {
     function send(kind: Kind, from: Peer, to: Peer | 'user', message: string, extra: Json = {}): Decision | undefined {
       const key = kind + ':' + nonce;
       const completed = kind === 'seed-report' ? options.seedReports : options.actions;
-      if (completed.has(key)) return undefined;
+      const existing = completed.get(key);
+      if (existing) return matchesCompleted(existing, kind, nonce!, from, to, message)
+        ? undefined : reject();
       const id = 'call_' + nonce!.replaceAll('-', '') + '_' + kind;
       const input = { teamName: options.teamName, from, to, text: message, ...extra };
       const messageId = toolResult(messages, id, input);
       if (messageId === null) return reject();
-      if (messageId === undefined) return { id, name: tool, input };
+      if (messageId === undefined) {
+        if (kind !== 'ack') {
+          if (issuedSeedEffects.has(key)) return reject();
+          issuedSeedEffects.add(key);
+        }
+        return { id, name: tool, input };
+      }
       completed.set(key, { kind, from, to, nonce: nonce!, text: message, completedToolResult: true, callId: id, messageId });
       return undefined;
     }

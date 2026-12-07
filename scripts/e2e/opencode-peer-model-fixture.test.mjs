@@ -81,7 +81,7 @@ function body(input) {
     function: { name: 'agent-teams_message_send' },
   }];
   const decision = model({ messages, tools });
-  return { decision, candidate: candidates.get(nonce), actions, model, messages, tools };
+  return { decision, candidate: candidates.get(nonce), actions, seedReports, model, messages, tools };
 }
 
 function peerBody(kind, omitAction) {
@@ -389,3 +389,68 @@ test('challenge retry reconciles the original ACK receipt before the retry user 
   assert.equal(result.actions.get('ack:' + nonce)?.messageId, ackId);
   assert.equal(resumed?.id, 'done_' + nonce);
 });
+
+test('ordinary duplicate seed cannot emit a second challenge before the first receipt', () => {
+  const result = body({ retry: false });
+  assert.equal(result.decision?.id, 'call_' + nonce.replaceAll('-', '') + '_challenge');
+  const repeated = result.model({ messages: result.messages, tools: result.tools });
+  assert.equal(repeated?.id, 'rejected_' + nonce);
+  assert.equal(repeated?.name, undefined);
+  assert.equal(result.actions.size, 0);
+});
+
+test('an ordinary seed cannot report a challenge without a completed send receipt', () => {
+  const result = body({ retry: false, challengeStarted: true });
+  assert.equal(result.decision?.id, 'rejected_' + nonce);
+  assert.equal(result.decision?.name, undefined);
+  assert.equal(result.seedReports.size, 0);
+});
+
+function committedSendMessages(decision, sentId) {
+  assert.equal(decision?.name, 'agent-teams_message_send');
+  return [
+    {
+      role: 'assistant',
+      tool_calls: [{
+        id: decision.id,
+        type: 'function',
+        function: { name: decision.name, arguments: JSON.stringify(decision.input) },
+      }],
+    },
+    {
+      role: 'tool',
+      tool_call_id: decision.id,
+      content: JSON.stringify({
+        deliveredToInbox: true,
+        messageId: sentId,
+        message: { ...decision.input, messageId: sentId },
+      }),
+    },
+  ];
+}
+
+for (const retry of [false, true]) {
+  test(`seed report is emitted once until its exact receipt arrives (retry=${retry})`, () => {
+    const result = body({ retry });
+    const messages = [
+      ...result.messages,
+      ...committedSendMessages(result.decision, 'committed-challenge-message'),
+    ];
+    const report = result.model({ messages, tools: result.tools });
+    assert.equal(report?.id, 'call_' + nonce.replaceAll('-', '') + '_seed-report');
+    assert.equal(result.actions.get('challenge:' + nonce)?.messageId, 'committed-challenge-message');
+    const duplicate = result.model({ messages, tools: result.tools });
+    assert.equal(duplicate?.id, 'rejected_' + nonce);
+    assert.equal(duplicate?.name, undefined);
+    assert.equal(result.seedReports.size, 0);
+    const completed = result.model({
+      messages: [...messages, ...committedSendMessages(report, 'committed-report-message')],
+      tools: result.tools,
+    });
+    assert.equal(completed?.id, 'done_' + nonce);
+    assert.equal(result.seedReports.get('seed-report:' + nonce)?.messageId, 'committed-report-message');
+    const repeated = result.model({ messages, tools: result.tools });
+    assert.equal(repeated?.id, 'done_' + nonce);
+    assert.equal(repeated?.name, undefined);
+  });
+}
