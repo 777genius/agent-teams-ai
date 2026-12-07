@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { createLogger } from '@shared/utils/logger';
 
@@ -115,6 +115,17 @@ export function useGatewayMemberBindings(
     };
   }, [session, retainedOwnerKey]);
   const sequence = useRef(0);
+  // A retained picker callback belongs to one committed lookup context, not a
+  // later team (including a rename away and back) or an unmounted dialog.
+  const lookupContext = useMemo(() => ({ name, session, draftMode }), [name, session, draftMode]);
+  const activeLookup = useRef<typeof lookupContext | null>(null);
+  useLayoutEffect(() => {
+    activeLookup.current = lookupContext;
+    return () => {
+      activeLookup.current = null;
+      sequence.current += 1;
+    };
+  }, [lookupContext]);
   const [state, setState] = useState<{
     teamName: string;
     names: ReadonlySet<string>;
@@ -123,13 +134,17 @@ export function useGatewayMemberBindings(
     cleanupRevision: number;
   } | null>(null);
   const refresh = useCallback(async () => {
+    if (activeLookup.current !== lookupContext) return;
     const request = ++sequence.current;
     if (!name) return [];
+    const isCurrent = () =>
+      activeLookup.current === lookupContext && sequence.current === request;
     try {
       if (draftMode) await session.retryCleanup(name);
+      if (!isCurrent()) return;
       const cleanupRevision = session.getCleanupState(name).revision;
       const bindings = await listGatewayBindings(name);
-      if (sequence.current === request) {
+      if (isCurrent()) {
         if (draftMode) session.observe(name, bindings);
         setState({
           teamName: name,
@@ -141,7 +156,7 @@ export function useGatewayMemberBindings(
         return bindings;
       }
     } catch (error) {
-      if (sequence.current === request) {
+      if (isCurrent()) {
         setState({
           teamName: name,
           names: NO_MEMBERS,
@@ -152,7 +167,7 @@ export function useGatewayMemberBindings(
       }
       throw error;
     }
-  }, [name, session, draftMode]);
+  }, [name, session, draftMode, lookupContext]);
   useEffect(() => {
     if (!name) setState(null);
     void refresh().catch(() => undefined);
