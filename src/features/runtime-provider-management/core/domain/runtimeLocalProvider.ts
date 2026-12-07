@@ -135,9 +135,13 @@ export function normalizeRuntimeLocalProviderTarget(input: {
       : null;
   // Keep the HTTPS diagnostic for the built-in remote host before checking its
   // exact HTTPS origin and canonical API path. Other origins still fail closed.
+  const remotePresetUrl = allowedRemotePresetBaseUrl
+    ? new URL(allowedRemotePresetBaseUrl)
+    : null;
   if (
-    allowedRemotePresetBaseUrl &&
-    url.hostname === new URL(allowedRemotePresetBaseUrl).hostname &&
+    remotePresetUrl &&
+    url.hostname === remotePresetUrl.hostname &&
+    url.port === remotePresetUrl.port &&
     url.protocol !== 'https:'
   ) {
     throw new RuntimeLocalProviderValidationError(
