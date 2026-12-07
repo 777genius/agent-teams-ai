@@ -114,35 +114,38 @@ async function setup(savedMember?: boolean) {
   return { ...f, gateway, ordinary, managed, coordinator, receipts, ensure, canRetireSource };
 }
 describe('native recipient lifecycle through the gateway owner', () => {
-  it.each([false, true])('retains a remote receipt after context loss during dispatch (%s) or response wait', async (loseDuringDispatch) => {
-    const f = await setup();
-    const response = deferred<void>();
-    let current = true;
-    const assertCurrent = () => {
-      if (!current) throw new Error('Host source context changed');
-    };
-    f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
-      // Cover both dispatch itself and the original in-flight response case.
-      if (loseDuringDispatch) current = false;
-      const result = await f.ensure(args[0], args[1], args[2]);
-      await response.promise;
-      return result;
-    });
-    const pending = f.coordinator.ensure(request, 'TEST-original-document', assertCurrent);
-    const rejected = expect(pending).rejects.toThrow('Host source context changed');
-    await vi.waitFor(() => expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1));
-    current = false;
-    response.resolve();
-    await rejected;
-    expect(await f.gateway.listGatewayBindings()).toEqual([]);
-    expect(await f.gateway.listGatewayUsageSources()).toEqual([]);
-    expect(f.managed.values.size).toBe(0);
-    const operation = Object.values((await f.store.read()).recipients)[0];
-    expect(operation).toMatchObject({ phase: 'pending', request, keyId: '100', revision: 1 });
-    await f.coordinator.retireUnused();
-    expect((await f.store.read()).recipients[operation.bindingId].phase).toBe('revoked');
-    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
-  });
+  it.each([false, true])(
+    'retains a remote receipt after context loss during dispatch (%s) or response wait',
+    async (loseDuringDispatch) => {
+      const f = await setup();
+      const response = deferred<void>();
+      let current = true;
+      const assertCurrent = () => {
+        if (!current) throw new Error('Host source context changed');
+      };
+      f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+        // Cover both dispatch itself and the original in-flight response case.
+        if (loseDuringDispatch) current = false;
+        const result = await f.ensure(args[0], args[1], args[2]);
+        await response.promise;
+        return result;
+      });
+      const pending = f.coordinator.ensure(request, 'TEST-original-document', assertCurrent);
+      const rejected = expect(pending).rejects.toThrow('Host source context changed');
+      await vi.waitFor(() => expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1));
+      current = false;
+      response.resolve();
+      await rejected;
+      expect(await f.gateway.listGatewayBindings()).toEqual([]);
+      expect(await f.gateway.listGatewayUsageSources()).toEqual([]);
+      expect(f.managed.values.size).toBe(0);
+      const operation = Object.values((await f.store.read()).recipients)[0];
+      expect(operation).toMatchObject({ phase: 'pending', request, keyId: '100', revision: 1 });
+      await f.coordinator.retireUnused();
+      expect((await f.store.read()).recipients[operation.bindingId].phase).toBe('revoked');
+      expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it('observes a rejected recipient response when context is lost during dispatch', async () => {
     const f = await setup();
