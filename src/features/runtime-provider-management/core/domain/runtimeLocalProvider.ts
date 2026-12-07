@@ -206,7 +206,7 @@ export function isRuntimeLocalProviderPresetUrl(value: string, presetBaseUrl: st
     const url = new URL(value);
     const presetUrl = new URL(presetBaseUrl);
     const normalizedPath = (pathname: string) => {
-      const path = pathname.replace(/\\/+$/, '');
+      const path = pathname.replace(/\/+$/, '');
       return path && path !== '/' ? path : '/v1';
     };
     return (
