@@ -14,6 +14,11 @@ export type QueuedSubmitStep = 'wait' | 'submit' | 'cancel-draft-changed' | 'can
 /** Longest a queued submit waits for the checks before it gives up and tells the user. */
 export const QUEUED_SUBMIT_TIMEOUT_MS = 150_000;
 
+/** Bind queued intent to the exact account context without changing the submitted draft. */
+export function scopedQueuedSubmitKey(draftKey: string, contextToken?: string | null): string {
+  return JSON.stringify([draftKey, contextToken ?? null]);
+}
+
 /**
  * Pure decision for a queued submit. The queue remembers the exact draft the user clicked on; a changed
  * draft cancels it, and it submits only once the unchanged draft reports `ready`.

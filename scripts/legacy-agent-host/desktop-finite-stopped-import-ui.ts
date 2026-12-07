@@ -180,6 +180,7 @@ export async function runDesktopFiniteStoppedImportUi(cdp: UiCdpPort, options: {
     assert.equal(page.ok, true);
     assertFiniteMixedMessagePage(page.value, before.messages);
     await closeDialog();
+    await openTeam(String(originalLookup.selection));
     for (const task of array(seed.sourceTasks)) {
       const card = '.kanban-task-card[data-task-id=' + literal(task.id) + ']';
       await ui.scrollTo(card, 'imported mixed-source Task');

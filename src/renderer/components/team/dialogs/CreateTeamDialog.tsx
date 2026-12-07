@@ -205,7 +205,7 @@ import { useMemberWorkspaceInfo } from './useMemberWorkspaceInfo';
 import { useOpenCodeProviderScopedDialogModelState } from './useOpenCodeProviderScopedModelAuthority';
 import { useProjectScopedRuntimeProviderStatuses } from './useProjectScopedRuntimeProviderStatuses';
 import { useProvisioningPreparePresentationState } from './useProvisioningPreparePresentationState';
-import { useQueuedSubmit } from './useQueuedSubmit';
+import { scopedQueuedSubmitKey, useQueuedSubmit } from './useQueuedSubmit';
 import {
   getWorktreeGitBlockingMessage,
   getWorktreeGitControlDisabledReason,
@@ -2386,7 +2386,10 @@ export const CreateTeamDialog = ({
           : 'pending';
   const queuedCreate = useQueuedSubmit({
     enabled: open && launchTeam,
-    draftKey: createdTeamSelectionSignature(request),
+    draftKey: scopedQueuedSubmitKey(
+      createdTeamSelectionSignature(request),
+      openCodeAccounts.connectionContextToken
+    ),
     state: createSubmitState,
     submit: handleSubmit,
     onCancel: (reason) =>
