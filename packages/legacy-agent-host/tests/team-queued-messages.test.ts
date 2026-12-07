@@ -17,7 +17,7 @@ import { assertRosterEditable } from '../dist/composition/teamRoster.js';
 import type { MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import type { DeliveryIntent, TeamGrant } from '../dist/team/contracts.js';
-function fixture(t: import('node:test').TestContext, rich = false) {
+function fixture(t: import('node:test').TestContext, rich = false, withActivity = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-owned-queue-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const binding = { backendId: 'TEST-owner', teamId: 'TEST-team-id', teamName: 'TEST-team' };
@@ -40,6 +40,7 @@ function fixture(t: import('node:test').TestContext, rich = false) {
   const runtimeStore = new FileRuntimeStore(root);
   let opens = 0;
   const runtime = new RuntimeOwner({ store: runtimeStore, profileId: 'TEST-profile', hostIncarnation: 'TEST-incarnation',
+    ...(withActivity ? { events: runtimeStore } : {}),
     driverFactory: { async open() { opens++; throw new Error('Queue operations must not allocate/submit native work'); } },
     authorize: (target, action, input) => input ? owner.authorizeDeliveryIntent(input, action) : owner.authorizeMemberBinding(target, action), canDispatch: () => false });
   const delivery = { fingerprintDelivery: runtime.fingerprintDelivery.bind(runtime), admitDelivery: runtime.admitDelivery.bind(runtime), lookupDelivery: runtime.lookupDelivery.bind(runtime), cancelDelivery: runtime.cancelDelivery.bind(runtime) };
@@ -95,14 +96,19 @@ test('crash after same-receipt discard decision recovers the original projection
 });
 
 test('original roster closure accepts durable cancelled inputs but refuses claimed or unknown debt', async t => {
-  const f = fixture(t);
+  const f = fixture(t, false, true);
   await f.queue.discard(f.input);
   let pending = false;
   const options = { members: [{ memberId: 'alice', delivery: f.intent.binding }],
     entries: [{ profile: { memberId: 'alice' }, binding: memberBinding(f.intent.binding) }] as MemberEntry[],
     launch: { memberActions: () => ({ pending: () => pending ? [{}] : [] }), read: () => ({ members: [{ memberId: 'alice', attempt: { claimed: false } }] }) } as unknown as TeamLaunchOwner,
     runtime: f.runtime };
-  assert.equal(f.runtime.readCapturedSession(f.intent.binding).record!.inputs[0]!.phase, 'cancelled');
+  const cancelled = f.runtime.readCapturedSession(f.intent.binding).record!;
+  assert.equal(cancelled.inputs[0]!.phase, 'cancelled');
+  assert.equal(f.runtimeStore.hasRetainedActivity(f.intent.binding), true);
+  const activity = f.runtimeStore.readActivity(f.intent.binding);
+  assert.ok(activity);
+  assert.equal(activity.sequence, cancelled.activitySequence);
   assert.doesNotThrow(() => assertRosterEditable(options));
   pending = true;
   assert.throws(() => assertRosterEditable(options), 'retirement intent retains original saved source even after input cancellation');
