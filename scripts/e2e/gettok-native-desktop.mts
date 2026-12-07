@@ -31,7 +31,9 @@ import {
 } from './gettok-native/runtimeProof.mts';
 import {
   createDesktopFixture,
+  finishNativeJourney,
   invoke,
+  invokeBounded,
   loadFixture,
   nativeSnapshot,
   poll,
@@ -73,6 +75,12 @@ async function run(): Promise<void> {
   let upstream: Awaited<ReturnType<typeof startMockUpstream>> | undefined;
   const completed: string[] = [];
   let stage = 'upstream-listener';
+  let pendingPass: {
+    team: string;
+    completed: string[];
+    actualUpstreamCalls: NonNullable<typeof upstream>['calls'];
+    actualRuntimeEvents: NonNullable<typeof upstream>['events'];
+  } | undefined;
 
   try {
     upstream = await startMockUpstream({
@@ -109,7 +117,9 @@ async function run(): Promise<void> {
     stage = 'browser-authorization';
     await authorizeDesktop(desktop, fixture);
     stage = 'native-status';
-    const originalPaidStatus = await nativeSnapshot(desktop.page);
+    const originalPaidStatus = await withDeadline('initial native status', () =>
+      nativeSnapshot(desktop.page)
+    );
     stage = 'shared-status';
     await assertSharedStatus(desktop);
     completed.push('actual-browser-pkce-and-shared-status');
@@ -179,7 +189,7 @@ async function run(): Promise<void> {
     const savedAddedReceipt = afterAddBindings.find((binding) => binding.memberName === addedName);
     assert(savedAddedReceipt);
     assert.equal(sourceIdentity(savedAddedReceipt), sourceIdentity(addedReceipt));
-    const addedSaved = await invoke<TeamCreateRequest | null>(
+    const addedSaved = await invokeBounded<TeamCreateRequest | null>(
       desktop.page,
       'teams',
       'getSavedRequest',
@@ -265,7 +275,7 @@ async function run(): Promise<void> {
       assert(liveAdded.members[name]?.alive && liveAdded.members[name]?.runtimeGeneration);
     assert(!liveAdded.members[canceledName], 'Canceled enrollment must not allocate a runtime');
     const handle = { handleId: parseHostTeamSelectionKey(executionTeam) };
-    const roster = await invoke<BackendOperationResult>(desktop.page, 'agentBackend', 'invoke', {
+    const roster = await invokeBounded<BackendOperationResult>(desktop.page, 'agentBackend', 'invoke', {
       handle,
       commandId: randomUUID(),
       operation: 'team.roster.read',
@@ -378,7 +388,7 @@ async function run(): Promise<void> {
       (await bindings(desktop.page, team)).map(sourceIdentity).sort(),
       originalSources
     );
-    const removedSaved = await invoke<TeamCreateRequest | null>(
+    const removedSaved = await invokeBounded<TeamCreateRequest | null>(
       desktop.page,
       'teams',
       'getSavedRequest',
@@ -569,14 +579,12 @@ async function run(): Promise<void> {
       upstream.calls.filter((call) => call.authFingerprint !== ordinaryFingerprint),
       { outputControl: 'max_completion_tokens' }
     );
-    await desktop.evidence('passed.json', {
-      passed: true,
+    pendingPass = {
       team,
-      completed,
-      actualUpstreamCalls: upstream.calls,
-      actualRuntimeEvents: upstream.events,
-    });
-    console.log(`Native GetTok joined Desktop scenario passed. Evidence: ${desktop.dirs.evidence}`);
+      completed: [...completed],
+      actualUpstreamCalls: [...upstream.calls],
+      actualRuntimeEvents: [...upstream.events],
+    };
   } catch {
     await desktop.evidence('failed.json', {
       passed: false,
@@ -607,29 +615,51 @@ async function run(): Promise<void> {
     );
     process.exitCode = 1;
   } finally {
+    const pass = pendingPass;
     try {
-      if (teamNeedsCleanup)
-        await poll(
-          'owned team cleanup',
-          async () => {
-            await invoke(desktop.page, 'teams', 'stop', team);
-            return true;
-          },
-          30_000
-        ).catch(() => undefined);
-    } finally {
-      // A failed Desktop log write must not strand the owned upstream listener.
-      try {
-        await desktop.stop();
-      } finally {
-        await upstream?.close();
-        if (upstream)
-          await desktop.evidence('upstream-observations.json', {
-            upstreamObservation: 'after-upstream-close',
-            actualUpstreamCalls: upstream.calls,
-            actualRuntimeEvents: upstream.events,
-          });
-      }
+      await finishNativeJourney(
+        async () => {
+          try {
+            if (teamNeedsCleanup)
+              await withDeadline(
+                'owned team cleanup',
+                () => invoke(desktop.page, 'teams', 'stop', team),
+                30_000
+              ).catch(() => undefined);
+          } finally {
+            // A failed Desktop log write must not strand the owned upstream listener.
+            try {
+              await desktop.stop();
+            } finally {
+              await upstream?.close();
+              if (upstream)
+                await desktop.evidence('upstream-observations.json', {
+                  upstreamObservation: 'after-upstream-close',
+                  actualUpstreamCalls: upstream.calls,
+                  actualRuntimeEvents: upstream.events,
+                });
+            }
+          }
+        },
+        pass
+          ? async () => {
+              await desktop.evidence('passed.json', { passed: true, ...pass });
+              console.log(
+                `Native GetTok joined Desktop scenario passed. Evidence: ${desktop.dirs.evidence}`
+              );
+            }
+          : undefined
+      );
+    } catch (error) {
+      if (pass)
+        await desktop.evidence('failed.json', {
+          ...pass,
+          passed: false,
+          stage: 'teardown-or-pass-publication',
+          upstreamObservation: 'before-cleanup',
+          error: 'NATIVE_GETTOK_JOINED_SCENARIO_FAILED',
+        });
+      throw error;
     }
   }
 }
