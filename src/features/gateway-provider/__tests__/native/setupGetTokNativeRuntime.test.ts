@@ -150,7 +150,12 @@ describe('GetTok initiating renderer ownership', () => {
 
   it('resolves an existing Host selection before enrollment while preserving its renderer receipt', async () => {
     const assertCurrent = vi.fn();
-    const resolveTeamName = vi.fn(async () => ({ teamName: 'authored-team', assertCurrent }));
+    const selection = 'host-team:original';
+    const resolveTeamName = vi.fn(async () => ({
+      teamName: 'authored-team',
+      selection,
+      assertCurrent,
+    }));
     const f = await setup({ resolveTeamName });
     const receipt = {
       teamName: 'authored-team',
@@ -180,7 +185,8 @@ describe('GetTok initiating renderer ownership', () => {
     expect(ensure).toHaveBeenCalledWith(
       { ...request, teamName: 'authored-team' },
       expect.any(String),
-      assertCurrent
+      assertCurrent,
+      selection
     );
   });
 
