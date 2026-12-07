@@ -102,7 +102,7 @@ export function setupGetTokNativeRuntime(options: {
         canRetireSource: options.canRetireSource,
         // Serialize the whole remote allocation/bind and cleanup lifecycle, not just
         // individual JSON receipt writes, across multiple Desktop owners of userData.
-        withLifecycleLock: (work) =>
+        withLifecycleLock: <T>(work: () => Promise<T>) =>
           withFileLock(join(options.directory, 'recipient-lifecycle'), work, {
             acquireTimeoutMs: 120_000,
             retryIntervalMs: 25,

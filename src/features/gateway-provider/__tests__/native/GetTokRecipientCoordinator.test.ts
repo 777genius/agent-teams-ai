@@ -432,7 +432,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
       connection: f.controller,
       gateway: f.gateway,
       canRetireSource: f.canRetireSource,
-      withLifecycleLock: (work) =>
+      withLifecycleLock: <T>(work: () => Promise<T>) =>
         withFileLock(join(f.directory, 'recipient-lifecycle'), work, {
           acquireTimeoutMs: 120_000,
           retryIntervalMs: 25,
