@@ -579,41 +579,41 @@ export async function selectHostGatewayMembers(
     const input = createTeamLaunchPreparationInputSchema.parse(operation.payload);
     if (input.draft.contextId !== operation.contextId)
       throw new Error('Host creation ownership changed.');
+    const members = configuredHostGatewayMembers(
+      input.draft.savedSettings,
+      input.draft.members.map((member) => ({
+        name: member.name,
+        settings: member.memberSettings,
+      }))
+    );
+    const hasGatewayRoute = members.some((member) => gatewayModel(member.model) !== undefined);
     const reads = await deps.captureHost();
-    if (!reads || reads.contextId !== operation.contextId || reads.unavailableOwners.length)
+    if (
+      !reads ||
+      reads.contextId !== operation.contextId ||
+      (hasGatewayRoute && reads.unavailableOwners.length)
+    )
       throw new Error('Host creation ownership is unavailable.');
     return {
       teamName: input.draft.teamName,
-      members: configuredHostGatewayMembers(
-        input.draft.savedSettings,
-        input.draft.members.map((member) => ({
-          name: member.name,
-          settings: member.memberSettings,
-        }))
-      ),
+      members,
       current: () => reads.assertCurrent(),
       savedOnly: false,
     };
   }
   const reads = await deps.captureHost();
-  if (!reads || reads.contextId !== operation.contextId || reads.unavailableOwners.length)
+  if (!reads || reads.contextId !== operation.contextId)
     throw new Error('Host team ownership is unavailable.');
   const selection = hostTeamSelectionKey(operation.handle.handleId);
   const connection = reads.connection(selection);
   if (connection.ownerResourceRef !== operation.ownerResourceRef)
     throw new Error('The original Host owner changed.');
   const logical = reads.logicalConnection(connection);
-  const ownership = createHostGatewayTeamOwnership(async () => reads);
-  const resolved = await ownership.resolveTeamName(selection);
-  const teamName = resolved.teamName;
   const saved = await reads.observeSavedConfiguration(
     hostTeamSelectionKey(logical.handle.handleId)
   );
-  const current = () => {
-    reads.assertCurrent();
-    saved.assertCurrent();
-    resolved.assertCurrent();
-  };
+  const product = await reads.product(hostTeamSelectionKey(logical.handle.handleId));
+  product.assertCurrent();
   let members = configuredHostGatewayMembers(
     saved.configuration.savedSettings!,
     saved.configuration.members.filter((member) => member.role !== 'lead')
@@ -686,6 +686,22 @@ export async function selectHostGatewayMembers(
         };
       });
   }
+  const hasGatewayRoute = members.some((member) => gatewayModel(member.model) !== undefined);
+  if (hasGatewayRoute && reads.unavailableOwners.length)
+    throw new Error('Host team ownership is unavailable.');
+  const resolved = hasGatewayRoute
+    ? await createHostGatewayTeamOwnership(async () => reads).resolveTeamName(selection)
+    : {
+        teamName: product.data.teamName,
+        assertCurrent: () => product.assertCurrent(),
+      };
+  const teamName = resolved.teamName;
+  const current = () => {
+    reads.assertCurrent();
+    saved.assertCurrent();
+    resolved.assertCurrent();
+    product.assertCurrent();
+  };
   current();
   return { teamName, members, current, savedOnly };
 }
