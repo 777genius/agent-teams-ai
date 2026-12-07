@@ -86,15 +86,17 @@ export function createHostGatewayTeamOwnership(
     async resolveTeamName(selection: string) {
       const captured = await capture();
       const draftName = selection.trim();
-      // Only an unconfigured Host permits the existing legacy name path.
-      // An opaque Host selection must never become a legacy team name.
-      if (!captured && !isHostTeamSelectionKey(selection))
-        return { teamName: draftName, assertCurrent: () => undefined };
+      // Plain authored names remain on the legacy Gateway path. A partial Host
+      // catalog must not make an unrelated draft or saved Gateway name unusable.
+      if (!isHostTeamSelectionKey(selection)) {
+        captured?.assertCurrent();
+        return {
+          teamName: draftName,
+          selection,
+          assertCurrent: () => captured?.assertCurrent(),
+        };
+      }
       const reads = requireReads(captured);
-      // A new creation draft has no Host handle yet. Its authored name remains
-      // the existing gateway owner; saved Host handles must be proved below.
-      if (!isHostTeamSelectionKey(selection))
-        return { teamName: draftName, assertCurrent: () => reads.assertCurrent() };
       const binding = reads.logicalConnection(reads.connection(selection));
       const logical = hostTeamSelectionKey(binding.handle.handleId);
       const product = await reads.product(logical);
@@ -104,6 +106,7 @@ export function createHostGatewayTeamOwnership(
         throw new Error('Host team ownership changed. Refresh and retry.');
       return {
         teamName: owner.name,
+        selection,
         assertCurrent: () => {
           reads.assertCurrent();
           product.assertCurrent();
@@ -127,13 +130,26 @@ export function createHostGatewayTeamOwnership(
       return aliases;
     },
 
-    async isMemberSaved(teamName: string, memberName: string): Promise<boolean> {
+    async isMemberSaved(
+      teamName: string,
+      memberName: string,
+      ownershipSelection?: string
+    ): Promise<boolean> {
       const captured = await capture();
-      if (!captured && !isHostTeamSelectionKey(teamName) && isLegacyMemberSaved)
+      if (ownershipSelection !== undefined && !isHostTeamSelectionKey(ownershipSelection)) {
+        if (!isLegacyMemberSaved)
+          throw new Error('Legacy Gateway ownership is unavailable. Refresh and retry.');
+        return isLegacyMemberSaved(teamName, memberName);
+      }
+      if (
+        !captured &&
+        !isHostTeamSelectionKey(ownershipSelection ?? teamName) &&
+        isLegacyMemberSaved
+      )
         return isLegacyMemberSaved(teamName, memberName);
       const reads = requireReads(captured);
       const team = await find(reads, teamName.trim());
-      if (!team) return false;
+      if (!team || (ownershipSelection && team.selection !== ownershipSelection)) return false;
       // Registry members are the immutable creation intent. Only this existing
       // fenced reader knows the current roster after additions and removals.
       const saved = await reads.observeSavedConfiguration(team.selection);
