@@ -430,7 +430,7 @@ export class GatewayProviderService {
         delete source.draftOnly;
         delete source.draftOwner;
       } else if (source.draftOnly) source.draftOwner = draftOwner;
-      source.lastBoundAt = boundAt;
+      source.lastBoundAt = nowIso;
       if (bindingIndex === -1) {
         state.bindings.push(binding);
       } else {
