@@ -73,7 +73,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
  	finished := make(chan error, 1)
  	go func() { finished <- application.Run(run) }()
  	// Drain HTTP and financial workers before the fixture closes its storage.
-@@ -296,6 +333,249 @@
+@@ -296,6 +333,285 @@
  	require.NoError(t, desktop.wait(t, 15*time.Minute), desktop.output.text())
  	nativeJoinedFinancialWitness(t, db, fixture, paidIdentity)
  	t.Log(`{"nativeSubscriptionJourney":"passed","payment":"sdk-evidence","gateway":"production","desktop":"actual"}`)
@@ -124,6 +124,18 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +				return func() {
 +					if status == 0 {
 +						status = http.StatusOK
++					}
++					// net/http drains and closes an unread HTTP/1 request body when
++					// the handler returns after Flush. Capture an allowlisted refusal
++					// before the underlying flush can trigger that cleanup.
++					if status == http.StatusTooManyRequests && !requestBody.complete && !requestBody.overflow {
++						var refusal struct {
++							Code string `json:"code"`
++						}
++						if json.Unmarshal(responseBody.body, &refusal) == nil &&
++							(refusal.Code == "USAGE_LIMIT_EXCEEDED" || refusal.Code == "NATIVE_ALLOWANCE_UNAVAILABLE") {
++							_, _ = io.Copy(io.Discard, io.LimitReader(observedBody, int64(64*1024+1-len(requestBody.body))))
++						}
 +					}
 +					next()
 +				}
@@ -289,6 +301,30 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +			require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 +		})
 +	}
++	t.Run("real HTTP server flush before unread body capture", func(t *testing.T) {
++		filename := filepath.Join(t.TempDir(), "denial.json")
++		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++			w.WriteHeader(http.StatusTooManyRequests)
++			_, err := io.WriteString(w, rejected)
++			require.NoError(t, err)
++			w.(http.Flusher).Flush()
++		})
++		server := httptest.NewServer(nativeJoinedObserveDenials(t, next, filename))
++		defer server.Close()
++		client := server.Client()
++		client.Timeout = 5 * time.Second
++		response, err := client.Post(server.URL+"/v1/chat/completions", "application/json", strings.NewReader(prompt))
++		require.NoError(t, err)
++		defer response.Body.Close()
++		body, err := io.ReadAll(response.Body)
++		require.NoError(t, err)
++		require.Equal(t, http.StatusTooManyRequests, response.StatusCode)
++		require.Equal(t, rejected, string(body))
++		evidence, err := os.ReadFile(filename)
++		require.NoError(t, err)
++		require.Contains(t, string(evidence), messageID)
++		require.NotContains(t, string(evidence), "private-prompt")
++	})
 +	t.Run("incomplete transfer", func(t *testing.T) {
 +		filename := filepath.Join(t.TempDir(), "denial.json")
 +		request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
