@@ -5,6 +5,7 @@ import { NativeClientError } from '@get-tok/native-client';
 import { getTokLoopbackCallback } from '../infrastructure/getTokLoopbackCallback';
 
 import { assertToken, restoredConnection } from './getTokConnectionState';
+import { refreshGetTokToken } from './getTokTokenRefresh';
 
 import type { GetTokManagedBinding, GetTokSnapshot } from '../../contracts';
 import type { GetTokCredentialStore } from '../infrastructure/getTokCredentialStore';
@@ -486,141 +487,15 @@ export class GetTokConnectionController {
     if (Date.parse(current.expiresAt) > this.now() + 30_000) return current;
     const generation = this.generation;
     const work = this.serialize(async () => {
-      let mayHaveDispatched = false;
-      let intentWriteApplied = false;
-      let intentRevision: number | undefined;
-      let latest: NativeTokenResult | null = null;
       try {
-        latest = await this.deps.credentials.read(grantId);
-        const state = await this.deps.store.read();
-        const receipt = state.connections[grantId];
-        if (
-          !latest ||
-          !receipt ||
-          receipt.accountId !== latest.connection.accountId ||
-          receipt.revision !== latest.connection.revision ||
-          receipt.refreshUnknown ||
-          receipt.revocationPending ||
-          receipt.revoked
-        )
-          throw new Error('GetTok connection changed during refresh.');
-        if (Date.parse(latest.expiresAt) > this.now() + 30_000) return latest;
-        // A restart cannot know whether this one-use refresh reached the server.
-        // Persist that uncertainty before dispatch; only completed rotated custody clears it.
-        await this.deps.store.mutate((stored) => {
-          const pending = stored.connections[grantId];
-          if (
-            !pending ||
-            pending.accountId !== latest!.connection.accountId ||
-            pending.revision !== latest!.connection.revision ||
-            pending.revoked ||
-            pending.revocationPending ||
-            pending.refreshUnknown
-          )
-            throw new Error('GetTok connection changed during refresh.');
-          intentRevision = pending.revision;
-          pending.refreshUnknown = true;
-          intentWriteApplied = true;
+        return await refreshGetTokToken(this.deps, grantId, current, () => this.now(), () => {
+          if (local.currentGrantId === grantId && generation === this.generation)
+            this.publish({
+              phase: 'reauth_required',
+              stale: true,
+              message: 'Sign in again to restore the GetTok connection.',
+            });
         });
-        mayHaveDispatched = true;
-        const next = await this.deps.client.refresh(latest.refreshToken);
-        assertToken(next, latest.connection.installationId);
-        if (
-          next.connection.grantId !== grantId ||
-          next.connection.accountId !== current.connection.accountId
-        )
-          throw new Error('GetTok refresh changed account.');
-        // An exchange in another Desktop owner may have replaced this grant
-        // while the one-use refresh was in flight. Share its custody fence.
-        return await this.deps.withCredentialLock(async () => {
-          const receipt = (await this.deps.store.read()).connections[grantId];
-          if (
-            !receipt ||
-            receipt.accountId !== next.connection.accountId ||
-            receipt.revoked ||
-            receipt.revocationPending
-          )
-            throw new Error('GetTok connection changed during refresh.');
-          if (receipt.revision !== intentRevision) {
-            const confirmed = await this.deps.credentials.read(grantId);
-            if (
-              intentRevision !== undefined &&
-              receipt.revision > intentRevision &&
-              !receipt.refreshUnknown &&
-              confirmed?.connection.accountId === receipt.accountId &&
-              confirmed.connection.revision === receipt.revision &&
-              Date.parse(confirmed.expiresAt) > this.now() + 30_000
-            )
-              return confirmed;
-            throw new Error('GetTok connection changed during refresh.');
-          }
-          if (!receipt.refreshUnknown || next.connection.revision < receipt.revision)
-            throw new Error('GetTok connection changed during refresh.');
-          // Keep rotated custody even if account selection changed while waiting.
-          await this.deps.credentials.save(next);
-          await this.deps.store.mutate((stored) => {
-            const pending = stored.connections[grantId];
-            if (
-              !pending ||
-              pending.accountId !== receipt.accountId ||
-              pending.revision !== receipt.revision ||
-              !pending.refreshUnknown ||
-              pending.revoked ||
-              pending.revocationPending
-            )
-              throw new Error('GetTok connection changed during refresh.');
-            delete pending.refreshUnknown;
-            pending.revision = next.connection.revision;
-          });
-          return next;
-        });
-      } catch {
-        // A queued secure-store read can fail before any one-use token was
-        // dispatched. Keep it retryable; never manufacture consumption.
-        if (!mayHaveDispatched) {
-          // atomic rename may publish the intent before a directory-sync error
-          // rejects the write. We did not dispatch the one-use token; confirm a
-          // durable rollback before allowing another attempt to use it.
-          if (intentWriteApplied) {
-            try {
-              const rolledBack = await this.deps.store.mutate((stored) => {
-                const pending = stored.connections[grantId];
-                if (!pending || pending.accountId !== latest?.connection.accountId) return false;
-                if (!pending.refreshUnknown) return true;
-                if (pending.revision !== intentRevision) return false;
-                delete pending.refreshUnknown;
-                return true;
-              });
-              if (!rolledBack)
-                throw new Error('GetTok connection changed during refresh.');
-            } catch {
-              if (local.currentGrantId === grantId && generation === this.generation)
-                this.publish({
-                  phase: 'reauth_required',
-                  stale: true,
-                  message: 'Sign in again to restore the GetTok connection.',
-                });
-              throw new Error('GetTok sign-in is required.');
-            }
-          }
-          throw new Error('GetTok refresh could not start. Retry the connection.');
-        }
-        await this.deps.store.mutate((stored) => {
-          const pending = stored.connections[grantId];
-          if (
-            pending &&
-            pending.accountId === latest?.connection.accountId &&
-            pending.revision === intentRevision
-          )
-            pending.refreshUnknown = true;
-        });
-        if (local.currentGrantId === grantId && generation === this.generation)
-          this.publish({
-            phase: 'reauth_required',
-            stale: true,
-            message: 'Sign in again to restore the GetTok connection.',
-          });
-        throw new Error('GetTok sign-in is required.');
       } finally {
         this.tokenRefreshes.delete(grantId);
       }

@@ -4,6 +4,7 @@ import {
   gatewayBindingKey,
   GatewayValidationError,
   normalizeGatewayBaseUrl,
+  requireGatewayName as requireName,
   resolveGatewayConnectionSpec,
   utcDayAt,
 } from '../../core/domain/index';
@@ -17,6 +18,14 @@ import {
   toOpenCodeGatewayProviderId,
 } from '../adapters/output/GatewayRuntimeMappings';
 import { probeGatewayModels, readGatewayUsageDay } from '../adapters/output/HttpGatewayClient';
+
+import {
+  cancelPurgeRetirement,
+  completePurgeRetirement,
+  preparePurgeRetirement,
+  retireGatewayBindings,
+  retireSource,
+} from './gatewayBindingRetirement';
 
 import type {
   GatewayBindMemberRequest,
@@ -76,7 +85,6 @@ export interface GatewayProviderServiceDeps {
   };
 }
 
-const NAME_MAX_LENGTH = 120;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Project the runtime's source-owned team/member/usageRef/model identity without its secret. */
@@ -86,14 +94,6 @@ function getManagedModelRoute(source: GatewayUsageSource | undefined): string | 
     providerId: toOpenCodeGatewayProviderId(source),
     defaultModelId: source.managed.modelId,
   });
-}
-
-function requireName(value: string, label: string): string {
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > NAME_MAX_LENGTH) {
-    throw new GatewayValidationError(`${label} is required.`);
-  }
-  return trimmed;
 }
 
 function requireDay(value: string): string {
@@ -437,7 +437,7 @@ export class GatewayProviderService {
         const previous = state.bindings[bindingIndex];
         state.bindings[bindingIndex] = binding;
         if (previous.gatewayUsageRef !== source.gatewayUsageRef) {
-          this.retireSource(state, previous.gatewayUsageRef, nowIso);
+          retireSource(state, previous.gatewayUsageRef, nowIso);
         }
       }
       preparedForPublication = true;
@@ -522,7 +522,7 @@ export class GatewayProviderService {
             }
           } else {
             state.bindings.splice(index, 1);
-            this.retireSource(state, receipt.gatewayUsageRef, this.clock.now().toISOString());
+            retireSource(state, receipt.gatewayUsageRef, this.clock.now().toISOString());
             if (source?.draftOnly)
               state.sources = state.sources.filter((entry) => entry !== source);
           }
@@ -601,7 +601,7 @@ export class GatewayProviderService {
         )
           return;
         const [removed] = state.bindings.splice(index, 1);
-        this.retireSource(state, removed.gatewayUsageRef, nowIso);
+        retireSource(state, removed.gatewayUsageRef, nowIso);
         const source = state.sources.find(
           (entry) => entry.gatewayUsageRef === removed.gatewayUsageRef
         );
@@ -628,83 +628,17 @@ export class GatewayProviderService {
     return this.retireBindings(teamName, receipts, assertCurrent);
   }
 
-  /** Persist the exact bindings that a logical Host team purge is allowed to retire. */
-  async prepareTeamPurgeRetirement(
-    input: Omit<GatewayPurgeRetirementIntent, 'receipts'>
-  ): Promise<void> {
-    const teamName = requireName(input.teamName, 'Team name');
-    const commandId = requireName(input.commandId, 'Command ID');
-    const expectedRevision = requireName(input.expectedRevision, 'Expected revision');
-    const ownerResourceRef = requireName(input.ownerResourceRef, 'Owner resource');
-    const contextId = requireName(input.contextId, 'Host context');
-    const handleId = requireName(input.handleId, 'Host handle');
-    await this.store.mutate((state) => {
-      const pending = (state.pendingTeamRetirements ??= []);
-      const existing = pending.find((intent) => intent.commandId === commandId);
-      if (existing) {
-        if (
-          existing.teamName !== teamName ||
-          existing.expectedRevision !== expectedRevision ||
-          existing.ownerResourceRef !== ownerResourceRef ||
-          existing.contextId !== contextId ||
-          existing.handleId !== handleId
-        )
-          throw new GatewayValidationError('The Host purge retirement intent changed.');
-        return;
-      }
-      pending.push({
-        commandId,
-        teamName,
-        expectedRevision,
-        ownerResourceRef,
-        contextId,
-        handleId,
-        receipts: state.bindings
-          .filter((binding) => binding.teamName === teamName)
-          .map(({ memberName, gatewayUsageRef, boundAt }) => ({
-            memberName,
-            gatewayUsageRef,
-            boundAt,
-          })),
-      });
-    });
+  prepareTeamPurgeRetirement(input: Omit<GatewayPurgeRetirementIntent, 'receipts'>): Promise<void> {
+    return preparePurgeRetirement(this.store, input);
   }
 
-  /** Complete only the binding generations captured before the matching Host purge. */
   async completeTeamPurgeRetirement(commandId: string): Promise<void> {
-    const id = requireName(commandId, 'Command ID');
-    const nowIso = this.clock.now().toISOString();
-    const removedCount = await this.store.mutate((state) => {
-      const intents = state.pendingTeamRetirements ?? [];
-      const pending = intents.find((intent) => intent.commandId === id);
-      if (!pending) return 0;
-      const shouldRetire = (binding: GatewayProviderState['bindings'][number]) =>
-        binding.teamName === pending.teamName &&
-        pending.receipts.some(
-          (receipt) =>
-            receipt.memberName === binding.memberName &&
-            receipt.gatewayUsageRef === binding.gatewayUsageRef &&
-            receipt.boundAt === binding.boundAt
-        );
-      const removed = state.bindings.filter(shouldRetire);
-      state.bindings = state.bindings.filter((binding) => !shouldRetire(binding));
-      for (const binding of removed) this.retireSource(state, binding.gatewayUsageRef, nowIso);
-      state.pendingTeamRetirements = intents.filter((intent) => intent.commandId !== id);
-      if (!state.pendingTeamRetirements.length) delete state.pendingTeamRetirements;
-      return removed.length;
-    });
+    const removedCount = await completePurgeRetirement(this.store, this.clock, commandId);
     if (removedCount) this.onBindingsChanged?.();
   }
 
-  async cancelTeamPurgeRetirement(commandId: string): Promise<void> {
-    const id = requireName(commandId, 'Command ID');
-    await this.store.mutate((state) => {
-      if (!state.pendingTeamRetirements) return;
-      state.pendingTeamRetirements = state.pendingTeamRetirements.filter(
-        (intent) => intent.commandId !== id
-      );
-      if (!state.pendingTeamRetirements.length) delete state.pendingTeamRetirements;
-    });
+  cancelTeamPurgeRetirement(commandId: string): Promise<void> {
+    return cancelPurgeRetirement(this.store, commandId);
   }
 
   async listPendingTeamPurgeRetirements(): Promise<GatewayPurgeRetirementIntent[]> {
@@ -719,23 +653,7 @@ export class GatewayProviderService {
       | undefined,
     assertCurrent?: () => void
   ): Promise<void> {
-    assertCurrent?.();
-    const name = requireName(teamName, 'Team name');
-    const nowIso = this.clock.now().toISOString();
-    await this.store.mutate((state) => {
-      const shouldRetire = (binding: GatewayProviderState['bindings'][number]) =>
-        binding.teamName === name &&
-        (receipts === undefined ||
-          receipts.some(
-            (receipt) =>
-              receipt.memberName === binding.memberName &&
-              receipt.gatewayUsageRef === binding.gatewayUsageRef &&
-              receipt.boundAt === binding.boundAt
-          ));
-      const removed = state.bindings.filter(shouldRetire);
-      state.bindings = state.bindings.filter((binding) => !shouldRetire(binding));
-      for (const binding of removed) this.retireSource(state, binding.gatewayUsageRef, nowIso);
-    }, assertCurrent);
+    await retireGatewayBindings(this.store, this.clock, teamName, receipts, assertCurrent);
     this.onBindingsChanged?.();
   }
 
@@ -851,16 +769,6 @@ export class GatewayProviderService {
     }
   }
 
-  private retireSource(state: GatewayProviderState, gatewayUsageRef: string, nowIso: string): void {
-    const stillBound = state.bindings.some(
-      (binding) => binding.gatewayUsageRef === gatewayUsageRef
-    );
-    if (stillBound) return;
-    const source = state.sources.find((candidate) => candidate.gatewayUsageRef === gatewayUsageRef);
-    if (!source) return;
-    source.hasActiveBinding = false;
-    source.lastUnboundAt = nowIso;
-  }
 }
 
 export function sourceToUsageInfo(source: GatewayUsageSource): GatewayUsageSourceInfo {

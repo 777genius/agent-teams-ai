@@ -5,6 +5,8 @@ import { Button } from '@renderer/components/ui/button';
 import { cn } from '@renderer/lib/utils';
 import { AlertTriangle, CheckCircle2, Info, RefreshCw } from 'lucide-react';
 
+import { ResponsiveModelGrid } from './ResponsiveModelGrid';
+
 export interface ProviderStatusPanelPresentation {
   tone: 'ready' | 'info' | 'warning';
   title: string;
@@ -171,3 +173,45 @@ export const OpenCodeFilterLoadingSkeleton = (): React.JSX.Element => (
     ))}
   </div>
 );
+
+export const OpenCodeModelCatalogLoadingSkeleton = (): React.JSX.Element => {
+  const { t } = useAppTranslation('team');
+  return (
+    <div
+      data-testid="team-model-selector-opencode-loading-skeleton"
+      role="status"
+      aria-live="polite"
+      className="rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-3"
+    >
+      <div className="mb-3 flex items-center gap-2">
+        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-blue-500 dark:bg-blue-400" />
+        <span className="text-[11px] font-medium text-[var(--color-text-secondary)]">
+          {t('modelSelector.openCode.loadingModels')}
+        </span>
+      </div>
+      <ResponsiveModelGrid className="grid gap-1.5">
+        {[0, 1, 2].map((index) => (
+          <div
+            key={index}
+            className="min-h-[44px] rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-2"
+          >
+            <div
+              className="skeleton-shimmer mx-auto mb-1.5 h-3 rounded-sm"
+              style={{
+                width: index === 1 ? '64%' : '76%',
+                backgroundColor: 'var(--skeleton-base)',
+              }}
+            />
+            <div
+              className="skeleton-shimmer mx-auto h-2 rounded-sm"
+              style={{
+                width: index === 2 ? '44%' : '52%',
+                backgroundColor: 'var(--skeleton-base-dim)',
+              }}
+            />
+          </div>
+        ))}
+      </ResponsiveModelGrid>
+    </div>
+  );
+};

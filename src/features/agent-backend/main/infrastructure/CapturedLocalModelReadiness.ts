@@ -15,6 +15,7 @@ import {
   capturedCreateReadiness,
   captureLocalModelReadinessOrigin,
   captureReadinessInputs,
+  captureRequestReadinessBudget,
   readinessOriginDigest,
   readinessRemaining,
 } from './CapturedReadinessOrigin';
@@ -44,6 +45,7 @@ export {
   capturedCreateReadiness,
   captureLocalModelReadinessOrigin,
   captureReadinessSource,
+  captureRequestReadinessBudget,
   readinessOriginDigest,
   readinessRemaining,
 } from './CapturedReadinessOrigin';
@@ -86,17 +88,6 @@ export function readinessPreparationWire(
   value: CapturedReadinessOrigin
 ): LocalModelReadinessPreparation {
   return { origin: value.origin, remainingMs: readinessRemaining(value.budget) };
-}
-
-/** Original selected client budget; reading another phase never restarts this clock. */
-export function captureRequestReadinessBudget(
-  requestTimeoutMs: number | undefined
-): LocalModelReadinessContext {
-  if (!Number.isSafeInteger(requestTimeoutMs) || !requestTimeoutMs || requestTimeoutMs <= 0)
-    return held();
-  const admitted = performance.now(),
-    duration = Math.min(100000, requestTimeoutMs);
-  return { remainingMs: () => duration - (performance.now() - admitted) };
 }
 
 function currentReadiness(

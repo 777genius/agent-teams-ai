@@ -179,3 +179,13 @@ export function resolveGatewayConnectionSpec(input: {
     ...(input.model ? { model: input.model } : {}),
   };
 }
+
+const NAME_MAX_LENGTH = 120;
+
+export function requireGatewayName(value: string, label: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > NAME_MAX_LENGTH) {
+    throw new GatewayValidationError(`${label} is required.`);
+  }
+  return trimmed;
+}

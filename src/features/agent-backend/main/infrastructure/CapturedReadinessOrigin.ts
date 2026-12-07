@@ -71,6 +71,17 @@ export function readinessRemaining(
   return value;
 }
 
+/** Original selected client budget; reading another phase never restarts this clock. */
+export function captureRequestReadinessBudget(
+  requestTimeoutMs: number | undefined
+): LocalModelReadinessContext {
+  if (!Number.isSafeInteger(requestTimeoutMs) || !requestTimeoutMs || requestTimeoutMs <= 0)
+    return held();
+  const admitted = performance.now(),
+    duration = Math.min(100000, requestTimeoutMs);
+  return { remainingMs: () => duration - (performance.now() - admitted) };
+}
+
 /** Finite original-path read. The reference contains no configuration or credential bytes. */
 export async function captureReadinessSource(
   filePath: string,
