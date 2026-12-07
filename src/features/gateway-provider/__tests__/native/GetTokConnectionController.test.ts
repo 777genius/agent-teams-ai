@@ -285,13 +285,18 @@ describe('GetTok native connection custody', () => {
         revision: 1,
       };
     });
+    const reissued = f.token();
+    reissued.connection.revision = 2;
+    f.client.exchange.mockResolvedValueOnce(reissued);
     vi.mocked(f.credentials.save).mockRejectedValueOnce(new Error('synthetic keychain failure'));
     await f.controller.signIn();
     f.callbacks[0].resolve('synthetic-code');
     await vi.waitFor(() => expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-1'));
+    expect(f.credentials.save).toHaveBeenCalledWith(reissued);
     await vi.waitFor(async () => {
       const local = await f.store.read();
       expect(local.connections['grant-1']).toMatchObject({
+        revision: 2,
         revoked: true,
         revocationPending: false,
       });
@@ -438,7 +443,10 @@ describe('GetTok native connection custody', () => {
       });
       await f.controller.start();
       expect(f.controller.snapshot().phase).toBe('revocation_pending');
-      f.client.exchange.mockResolvedValue(f.token('1', returnedGrant));
+      const recovered = f.token('1', returnedGrant);
+      // Reissuing an existing grant increments its server-side revision.
+      if (returnedGrant === 'grant-1') recovered.connection.revision = 2;
+      f.client.exchange.mockResolvedValue(recovered);
       await f.controller.signIn();
       f.callbacks[0].resolve('synthetic-recovery-code');
       await vi.waitFor(() => expect(f.controller.snapshot().phase).toBe('disconnected'));
