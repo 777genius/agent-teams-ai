@@ -8,6 +8,8 @@ interface Context {
 }
 const key = (binding: Pick<Binding, 'teamName' | 'memberName'>): string =>
   JSON.stringify([binding.teamName, binding.memberName]);
+const receiptId = (binding: Binding): string =>
+  JSON.stringify([key(binding), binding.gatewayUsageRef, binding.boundAt]);
 
 interface CleanupState {
   pending: boolean;
@@ -28,8 +30,7 @@ export function createGatewayBindingDraft(
   const removing = new Map<string, Promise<void>>();
   const cleanupRequested = new Set<Binding>();
   let cleanupRevision = 0;
-  let cleanupError: string | null = null;
-  let cleanupErrorTeam: string | null = null;
+  const cleanupErrors = new Map<string, string>();
   let cleanupObserver: ((state: CleanupState) => void) | undefined;
   let context: Context | null = null;
   let pendingOperations = 0;
@@ -52,18 +53,22 @@ export function createGatewayBindingDraft(
               removing.has(JSON.stringify([key(binding), binding.gatewayUsageRef, binding.boundAt]))
           ),
     revision: cleanupRevision,
-    error:
-      hasRetainedCleanup(teamName) &&
-      (teamName === undefined || cleanupErrorTeam === teamName)
-        ? cleanupError
-        : null,
+    error: (() => {
+      const failed = [...cleanupRequested].find(
+        (binding) =>
+          owned.get(key(binding)) === binding &&
+          (teamName === undefined || binding.teamName === teamName) &&
+          cleanupErrors.has(receiptId(binding))
+      );
+      return failed ? cleanupErrors.get(receiptId(failed)) ?? null : null;
+    })(),
   });
   const publishCleanup = (): void => cleanupObserver?.(getCleanupState());
 
   const remove = (binding: Binding): Promise<void> => {
     const id = key(binding);
-    const receiptId = JSON.stringify([id, binding.gatewayUsageRef, binding.boundAt]);
-    const active = removing.get(receiptId);
+    const receiptKey = receiptId(binding);
+    const active = removing.get(receiptKey);
     if (active) return active;
     cleanupRequested.add(binding);
     let dispatched = false;
@@ -83,19 +88,23 @@ export function createGatewayBindingDraft(
       .then(() => {
         if (owned.get(id) === binding) owned.delete(id);
         cleanupRequested.delete(binding);
+        cleanupErrors.delete(receiptKey);
         if (dispatched) cleanupRevision++;
       })
       .catch((error: unknown) => {
-        if (owned.get(id) !== binding) cleanupRequested.delete(binding);
-        cleanupError = error instanceof Error ? error.message : String(error);
-        cleanupErrorTeam = binding.teamName;
+        if (owned.get(id) !== binding) {
+          cleanupRequested.delete(binding);
+          cleanupErrors.delete(receiptKey);
+        } else {
+          cleanupErrors.set(receiptKey, error instanceof Error ? error.message : String(error));
+        }
         reportError(error);
       })
       .finally(() => {
-        removing.delete(receiptId);
+        removing.delete(receiptKey);
         publishCleanup();
       });
-    removing.set(receiptId, operation);
+    removing.set(receiptKey, operation);
     publishCleanup();
     return operation;
   };
@@ -136,7 +145,11 @@ export function createGatewayBindingDraft(
       );
     initial.set(teamName, saved);
     for (const [id, binding] of owned) {
-      if (binding.teamName === teamName && names.includes(binding.memberName)) owned.delete(id);
+      if (binding.teamName === teamName && names.includes(binding.memberName)) {
+        owned.delete(id);
+        cleanupRequested.delete(binding);
+        cleanupErrors.delete(receiptId(binding));
+      }
     }
     publishCleanup();
   };
@@ -166,6 +179,11 @@ export function createGatewayBindingDraft(
         (item) => item.memberName !== binding.memberName
       );
       latest.set(binding.teamName, [...others, binding]);
+      const provisional = owned.get(key(binding));
+      if (provisional) {
+        cleanupRequested.delete(provisional);
+        cleanupErrors.delete(receiptId(provisional));
+      }
       owned.delete(key(binding));
       return;
     }
@@ -229,6 +247,7 @@ export function createGatewayBindingDraft(
       if (receipt && sameReceipt(receipt)) {
         owned.delete(key(binding));
         cleanupRequested.delete(receipt);
+        cleanupErrors.delete(receiptId(receipt));
       }
       latest.set(
         binding.teamName,
