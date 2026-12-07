@@ -45,6 +45,7 @@ import {
   prepareTeamThroughUi,
 } from './gettok-native/teamFlow.mts';
 import {
+  assertRetainedSourcePartitions,
   assertSourcePartitions,
   expectBucket,
   expectOrdinaryRun,
@@ -352,6 +353,17 @@ async function run(): Promise<void> {
       executionTeam,
       () => upstream!.calls.length
     );
+    // Compare active mixed-source runs before stopping them. An ordinary launch
+    // with no usage events is not guaranteed to remain in the discovery ledger.
+    stage = 'final-active-usage-source-partitions';
+    await assertSourcePartitions(
+      desktop,
+      team,
+      executionTeam,
+      second,
+      ordinaryMember,
+      '-after-refusal'
+    );
     stage = 'stop-team-after-exhaustion';
     await invoke(desktop.page, 'teams', 'stop', team);
     teamNeedsCleanup = false;
@@ -365,8 +377,8 @@ async function run(): Promise<void> {
     // The canceled lead request may keep its analytics range incomplete. Fresh
     // paid-period status and the parent's native SQL witness prove settled cost 10.
     completed.push('actual-paid-period-exhaustion-and-explicit-runtime-refusal');
-    stage = 'final-usage-source-partitions';
-    await assertSourcePartitions(desktop, team, executionTeam, second, ordinaryMember);
+    stage = 'final-retained-usage-source-partitions';
+    await assertRetainedSourcePartitions(desktop, team, second, lead.gatewayUsageRef, day);
     stage = 'shared-status';
     await assertSharedStatus(desktop);
     stage = 'native-disconnect';
