@@ -4,7 +4,7 @@ import {
   readdirSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
@@ -264,6 +264,15 @@ test('header reads refuse hard links without changing the retained bytes', t => 
   assert.throws(() => f.open().readExisting(), unavailable);
   assert.throws(() => original.assertCurrent(), unavailable);
   assert.equal(f.bytes().equals(before), true);
+});
+
+test('noncanonical root spellings do not bypass the original root guard', t => {
+  const f = fixture(t);
+  for (const root of [`${f.root}${sep}.`, `${f.root}${sep}..${sep}host`, `${f.root}${sep}`]) {
+    assert.throws(() => new FileHostFingerprintIdentity(root, f.identity, () => {}), unavailable);
+  }
+  assert.equal(f.open().readExisting(), undefined);
+  assert.deepEqual(readdirSync(f.root), []);
 });
 
 test('symlinked headers and root aliases are refused without following or replacing them', t => {

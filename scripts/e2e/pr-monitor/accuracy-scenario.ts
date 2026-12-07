@@ -359,8 +359,10 @@ export async function qualifyObservedAccuracy(
   const chosenScrollLeft = await s.client().evaluate(
     `(()=>{const e=${timelineScroller};if(!e)return null;const max=e.scrollWidth-e.clientWidth;if(max<64)return null;e.scrollLeft=Math.floor(max/2);return e.scrollLeft;})()`
   );
-  assert(typeof chosenScrollLeft === 'number' && chosenScrollLeft > 0,
-    'ETA timeline must have a nonzero interior horizontal scroll position');
+  assert(
+    typeof chosenScrollLeft === 'number' && chosenScrollLeft > 0,
+    'ETA timeline must have a nonzero interior horizontal scroll position'
+  );
   const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
   await s.client().waitFor(
     `(()=>{const e=${timelineScroller},now=${timelineNowLabel};const raw=${prefs};if(!e||!now||!raw)return false;const p=JSON.parse(raw);return Math.abs(parseFloat(now.style.left)-e.scrollLeft-p.leftBeforeNowMs*p.pxPerMin/60000)<=2&&e.scrollLeft>0;})()`,
@@ -408,21 +410,15 @@ export async function qualifyObservedAccuracy(
       Number.isFinite(restoredViewPrefs.leftBeforeNowMs),
     'Restart did not restore scoped view preferences'
   );
-  for (const key of ['pxPerMin', 'scrollTop', 'group', 'order'] as const) {
+  // Before consent and board mount, the serialized clock-relative anchor must
+  // survive unchanged. The live viewport below proves the rebase to the new clock.
+  for (const key of ['pxPerMin', 'scrollTop', 'group', 'order', 'leftBeforeNowMs'] as const) {
     assert.equal(
       restoredViewPrefs[key],
       saved[key],
       `Scoped view preference ${key} did not survive a real app process restart`
     );
   }
-  const horizontalDriftCssPx =
-    (Math.abs(restoredViewPrefs.leftBeforeNowMs - saved.leftBeforeNowMs) *
-      saved.pxPerMin) /
-    60_000;
-  assert(
-    Number.isFinite(horizontalDriftCssPx) && horizontalDriftCssPx <= 1,
-    `Scoped timeline anchor drifted ${horizontalDriftCssPx.toFixed(3)} CSS px across restart`
-  );
   await input.openProject();
   await s.client().waitFor(
     `(()=>{const e=${timelineScroller},now=${timelineNowLabel};return Boolean(e&&now&&e.scrollLeft>0&&Math.abs(parseFloat(now.style.left)-e.scrollLeft-${saved.leftBeforeNowMs * saved.pxPerMin / 60_000})<=2);})()`,

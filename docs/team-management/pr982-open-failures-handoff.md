@@ -33,7 +33,18 @@ Consequences for the open items in this file:
 - Build the Linux process launcher before preparing Host inputs: `node scripts/build/buildLinuxNodeExec.mjs`.
 - Frontend shard as CI runs it:
   `pnpm exec vitest run --maxWorkers=2 --shard=2/4 --exclude '**/*.live.test.*' --exclude '**/*.live-e2e.test.*' --exclude '**/*.native.test.*'`
-- Offline Host Desktop lane (Linux): build the launcher, then prepare the same pinned inputs as `.github/actions/prepare-host-emulated-inputs`. The composite action writes `host-emulated-inputs.json` under `$RUNNER_TEMP` and appends variables to `$GITHUB_ENV`; a local shell does not inherit that file, so export the generated values from the JSON before starting the smoke:
+- Offline Host Desktop lane (Linux): build the launcher, then set up local equivalents of the runner variables from the repository root. Use a fresh private temporary directory for each run:
+
+  ```bash
+  export RUNNER_TEMP="$(mktemp -d)"
+  export GITHUB_ENV="$RUNNER_TEMP/github-env"
+  : > "$GITHUB_ENV"
+  export RUNNER_OS=Linux
+  export HOST_EMULATED_SOURCE_HEAD="$(git rev-parse HEAD)"
+  export HOST_EMULATED_LANE=claude
+  ```
+
+  Execute the Bash `run: |` body of `.github/actions/prepare-host-emulated-inputs/action.yml` with these variables (the action's two inputs are represented by the two `HOST_EMULATED_*` variables above). The action writes `host-emulated-inputs.json` under `$RUNNER_TEMP` and appends variables to `$GITHUB_ENV`; a local shell does not inherit that file, so export the generated values from the JSON before starting the smoke:
 
   ```bash
   while IFS='=' read -r key encoded; do
@@ -58,14 +69,17 @@ Consequences for the open items in this file:
 
 ## FIXED in this branch
 
-- Launch screen regression: while this project owns the launching run, ProjectScopedTeamDetailView
-  renders the full team screen again (members, tasks, chat, banner) instead of only a progress bar.
+- Project launch visibility: the earlier full-detail pending branch was excluded after review because
+  the logical team name is not the verified execution identity. Keep the safe pending presentation until
+  the ready IPC result supplies the physical execution team name; the Launch/liveness issue below is
+  not claimed fixed by this reconciliation.
 - Strict broker tsconfig: src/features/agent-backend was pulled into tools/owned-process-broker
   through nativeGateContext -> nativeGateDiagnostics -> nativeCapturedScenario (197 TS errors on
   Host process fixtures and owned native, all platforms). Heavy diagnostics split into
   nativeEmulatedSourceDiagnostics.ts, tsconfig excludes/includes adjusted.
-  NOTE: nativeEmulatedOwnerLossScenario.ts compared `binding.profileDigest`, which no longer exists;
-  I replaced it with `binding.mainEpoch`. That is a guess at the intent, please confirm.
+  The reconciled owner-loss scenario asserts the binding's stable `mainEpoch` and changed
+  `hostIncarnation` across restart against the current custody-binding contract; it does not use the
+  removed `profileDigest` field.
 - Landing audit: vue-i18n and the pinned @intlify overrides 11.4.16 -> 11.4.25 (new advisories,
   same pin is on main, so `build` and `Exact-SHA production-domain static artifacts` fail there too).
 - native-prompt-suggestions-host.native.ts now calls `team.launch.capture {initial:true}` before

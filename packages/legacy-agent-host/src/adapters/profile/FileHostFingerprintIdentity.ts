@@ -36,7 +36,9 @@ const filename = '.host-fingerprint-identity.json';
 // of the same absolute path. Compare canonical path identities without
 // accepting a symlink/junction alias (realpath must still resolve to this root).
 function pathIdentity(value: string): string {
-  let normalized = resolve(value);
+  // Do not resolve here: the caller must still be able to detect dot segments
+  // and other noncanonical spellings before comparing realpath identities.
+  let normalized = value;
   if (process.platform === 'win32') {
     if (normalized.startsWith('\\\\?\\UNC\\')) normalized = '\\\\' + normalized.slice(8);
     else if (normalized.startsWith('\\\\?\\')) normalized = normalized.slice(4);
