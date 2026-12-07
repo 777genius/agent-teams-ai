@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
+import { withFileLock } from '@main/services/team/fileLock';
 import { atomicCreateAsync, atomicWriteAsync, syncDirectoryDurably } from '@main/utils/atomicWrite';
 import { syncFile } from '@main/utils/durableFileSync';
 
@@ -61,23 +62,28 @@ export class JsonGetTokConnectionStore {
   constructor(private readonly file: string) {}
 
   read(): Promise<GetTokLocalState> {
-    const work = this.queue.then(async () => {
-      const state = await this.load();
-      // A fresh owner cannot infer crash durability from a visible pathname.
-      // Failed writes likewise require confirmation before receipts are exposed.
-      if (this.confirmationRequired) return this.confirm(state);
-      return state;
-    });
+    const work = this.queue.then(() =>
+      withFileLock(this.file, async () => this.confirm(await this.load()), {
+        preventLiveOwnerTakeover: true,
+      })
+    );
     this.queue = work.catch(() => undefined);
     return work;
   }
   mutate<T>(change: (state: GetTokLocalState) => T | Promise<T>): Promise<T> {
-    const work = this.queue.then(async () => {
-      const state = await this.load();
-      const result = await change(state);
-      await this.persist(state);
-      return result;
-    });
+    const work = this.queue.then(() =>
+      withFileLock(
+        this.file,
+        async () => {
+          const loaded = await this.load();
+          const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
+          const result = await change(state);
+          await this.persist(state);
+          return result;
+        },
+        { preventLiveOwnerTakeover: true }
+      )
+    );
     this.queue = work.catch(() => undefined);
     return work;
   }
@@ -97,6 +103,7 @@ export class JsonGetTokConnectionStore {
   }
   /** Confirm visible custody without republishing a snapshot over another owner. */
   private async confirm(initial: GetTokLocalState): Promise<GetTokLocalState> {
+    this.confirmationRequired = true;
     try {
       await stat(this.file);
     } catch (error) {
@@ -108,8 +115,8 @@ export class JsonGetTokConnectionStore {
         if ((createError as NodeJS.ErrnoException).code !== 'EEXIST') throw createError;
       }
     }
-    // A concurrent first initializer may have won. Read its installation, then
-    // require the same strict file/directory synchronization as receipt writes.
+    // Even a warmed reader must confirm visible custody: another Desktop may
+    // have renamed a receipt before its directory synchronization failed.
     const current = await this.load();
     await syncFile(this.file, true);
     await syncDirectoryDurably(dirname(this.file));
