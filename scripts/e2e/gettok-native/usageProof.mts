@@ -20,6 +20,28 @@ export async function readLedger(desktop: DesktopFixture): Promise<Ledger> {
     )
   ) as Ledger;
 }
+/** A retained paid source must not be attributed to two different owners. */
+export function assertPaidRunOwnership(
+  runs: readonly TokenUsageRunDto[],
+  source: string,
+  teamName: string,
+  expectedMember: string
+): void {
+  const sourceRuns = runs.filter((run) => run.gatewayUsageRef === source);
+  assert(
+    sourceRuns.some((run) => run.runtimeKind === 'opencode'),
+    'Cost must join an actual OpenCode run with the original team, participant and source provenance'
+  );
+  assert(
+    sourceRuns.every(
+      (run) =>
+        run.teamName === teamName &&
+        run.agentName === expectedMember &&
+        run.fundingSource === 'gettok'
+    ),
+    'Every run for the paid source must retain its original team, participant and funding owner'
+  );
+}
 export async function expectBucket(
   desktop: DesktopFixture,
   team: NativeHostTeam,
@@ -56,17 +78,7 @@ export async function expectBucket(
       'The paid bucket retains the original participant'
     );
     assert.equal(event.fundingSource, 'gettok');
-    assert(
-      Object.values(ledger.runs).some(
-        (run) =>
-          run.gatewayUsageRef === source &&
-          run.teamName === team.authoredName &&
-          run.agentName === expectedMember &&
-          run.fundingSource === 'gettok' &&
-          run.runtimeKind === 'opencode'
-      ),
-      'Cost must join an actual OpenCode run with the original team, participant and source provenance'
-    );
+    assertPaidRunOwnership(Object.values(ledger.runs), source, team.authoredName, expectedMember);
     return event;
   });
 }
