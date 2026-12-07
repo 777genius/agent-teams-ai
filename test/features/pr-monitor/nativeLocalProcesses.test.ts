@@ -136,6 +136,7 @@ describe('native current-user process sources', () => {
     expect(candidateQuery).toContain('Queue[int]');
     expect(candidateQuery).toContain('Select-Object -First 128');
     expect(candidateQuery).toContain('Select-Object -First 2048');
+    expect(candidateQuery).toContain('$selected.Count -ge 2048 -and !$selected.Contains($childId)');
     expect(candidateQuery).toContain('$queue.Clear()');
     expect(script.indexOf('foreach ($candidate')).toBeLessThan(script.indexOf('GetOwnerSid'));
     expect(script.indexOf('if (!$admitted) { continue }')).toBeLessThan(
