@@ -209,6 +209,40 @@ describe('GetTok native connection custody', () => {
     expect(f.secrets.has('grant-1')).toBe(false);
   });
 
+  it.each([true, false])(
+    'attempts withdrawal after both secure save and pending receipt fail (confirmed=%s)',
+    async (confirmed) => {
+      const f = await setup();
+      await f.controller.start();
+      const completed = observeCallbackCompletion(f);
+      vi.mocked(f.credentials.save).mockImplementationOnce(async () => {
+        vi.spyOn(f.store, 'mutate').mockRejectedValueOnce(new Error('synthetic receipt failure'));
+        throw new Error('synthetic keychain failure');
+      });
+      if (!confirmed) f.client.revoke.mockRejectedValueOnce(new Error('synthetic transport loss'));
+      await f.controller.signIn();
+      f.callbacks[0].resolve('synthetic-code');
+      await Promise.all(completed);
+      expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
+      const local = await f.store.read();
+      expect(local.currentGrantId).toBeUndefined();
+      expect(f.secrets.has('grant-1')).toBe(false);
+      if (confirmed) {
+        expect(local.connections['grant-1']).toMatchObject({
+          accountId: '1',
+          revision: 1,
+          revoked: true,
+          revocationPending: false,
+        });
+        expect(local.enrollment).toBeUndefined();
+      } else {
+        expect(local.connections['grant-1']).toBeUndefined();
+        expect(local.enrollment?.phase).toBe('unknown');
+        await expect(f.controller.current()).rejects.toThrow('Sign in');
+      }
+    }
+  );
+
   it('retains uncertainty across restart and never retries a consumed refresh token', async () => {
     const f = await setup();
     const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
