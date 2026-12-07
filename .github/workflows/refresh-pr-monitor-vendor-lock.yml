@@ -202,32 +202,47 @@ jobs:
             echo "::error::The refreshed cohort is not a fast-forward from the fetched branch tip; refusing to update."
             exit 1
           fi
-          # PATCH updates an existing ref only. force=false makes GitHub enforce a fast-forward.
-          # Updating an existing ref (not creating one) prevents a deleted cohort branch from being recreated.
-          new_head="$(git rev-parse HEAD)"
-          response_file="$(mktemp)"
-          if ! http_status="$(curl --silent --show-error --output "$response_file" --write-out '%{http_code}' \
-            --request PATCH \
-            --header "Accept: application/vnd.github+json" \
-            --header "Authorization: Bearer $GH_TOKEN" \
-            --header "X-GitHub-Api-Version: 2022-11-28" \
-            --header "Content-Type: application/json" \
-            --data "{\"sha\":\"$new_head\",\"force\":false}" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/git/refs/heads/${COHORT_BRANCH}")"; then
-            echo "::error::The GitHub cohort ref update failed before an HTTP response."
-            cat "$response_file" >&2 || true
+          # A normal push uploads the new Git objects. Check the advertised old
+          # ref in a pre-push hook; receive-pack then checks that same old OID
+          # atomically. A deleted or moved branch cannot be recreated/overwritten.
+          existing_hook="$(git rev-parse --git-path hooks/pre-push)"
+          if [[ -e "$existing_hook" || -L "$existing_hook" ]]; then
+            echo "::error::An existing pre-push hook must not be replaced."
             exit 1
           fi
-          if [[ "$http_status" == "200" ]]; then
-            echo "Updated the existing cohort branch with a fast-forward-only ref update."
+          hooks_dir="$(mktemp -d)"
+          trap 'rm -rf "$hooks_dir"' EXIT
+          cat > "$hooks_dir/pre-push" <<'HOOK'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          while read -r local_ref local_oid remote_ref remote_oid; do
+            if [[ "$remote_ref" != "refs/heads/$COHORT_BRANCH" || "$remote_oid" != "$COHORT_BRANCH_EXPECTED_TIP" ]]; then
+              echo 'The cohort ref was deleted or moved after fetch; refusing to update.' >&2
+              exit 1
+            fi
+            git merge-base --is-ancestor "$remote_oid" "$local_oid"
+          done
+          HOOK
+          chmod +x "$hooks_dir/pre-push"
+          export COHORT_BRANCH_EXPECTED_TIP="$expected_tip"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          push_url="https://github.com/${GITHUB_REPOSITORY}.git"
+          if git -c "core.hooksPath=$hooks_dir" \
+            -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            push "$push_url" "HEAD:refs/heads/$COHORT_BRANCH"; then
             exit 0
           fi
-          if [[ "$http_status" != "404" ]]; then
-            echo "::error::The cohort ref update was rejected (HTTP $http_status); refusing to overwrite or bypass branch protection."
-            cat "$response_file" >&2 || true
+          # Confirm deletion independently; a transport/auth error or moved ref
+          # must not be accepted as a successful publication.
+          set +e
+          git ls-remote --exit-code --heads origin "refs/heads/$COHORT_BRANCH" >/dev/null 2>&1
+          branch_lookup_status=$?
+          set -e
+          if [[ "$branch_lookup_status" -ne 2 ]]; then
+            echo "::error::The cohort branch changed or the push failed; refusing to overwrite."
             exit 1
           fi
-          # The ref disappeared after fetch. Accept only if default already has this regenerated cohort.
+          # Accept deletion only if default already has this regenerated cohort.
           git fetch origin "refs/heads/$DEFAULT_BRANCH"
           default_tip="$(git rev-parse FETCH_HEAD)"
           if ! [[ "$default_tip" =~ ^[0-9a-f]{40}$ ]]; then
