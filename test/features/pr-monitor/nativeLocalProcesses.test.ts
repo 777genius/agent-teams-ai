@@ -115,6 +115,17 @@ describe('native current-user process sources', () => {
     expect(script).toContain('GetOwnerSid');
     expect(script).not.toContain('SeDebugPrivilege');
     expect(script).not.toContain('WriteProcessMemory');
+    const candidateQuery = script.slice(
+      script.indexOf('$candidates ='),
+      script.indexOf('foreach ($candidate')
+    );
+    expect(candidateQuery).toContain('SessionId = $sessionId');
+    expect(candidateQuery).toContain('Name, SessionId');
+    expect(candidateQuery).not.toContain('CommandLine');
+    expect(script).toContain("$candidateNames = @('node.exe'");
+    expect(script.indexOf('if ($candidate.Name -notin $candidateNames) { continue }')).toBeLessThan(
+      script.indexOf('GetOwnerSid')
+    );
     expect(script.indexOf('if (!$admitted) { continue }')).toBeLessThan(
       script.indexOf('CreationDate, CommandLine FROM')
     );
