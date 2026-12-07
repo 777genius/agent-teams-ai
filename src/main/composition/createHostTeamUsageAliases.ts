@@ -12,7 +12,16 @@ export function createHostTeamUsageAliases(
   resolveLegacy: UsageTeamAliasResolver
 ): UsageTeamAliasResolver {
   return async (names) => {
-    const hostAliases = await readHostAliases();
+    let hostAliases: ReadonlyMap<string, string>;
+    try {
+      hostAliases = await readHostAliases();
+    } catch {
+      const legacy = await resolveLegacy(names.filter((name) => !isHostTeamSelectionKey(name)));
+      const unresolvedNames = new Set(legacy.unresolvedNames);
+      for (const name of names)
+        if (isHostTeamSelectionKey(name)) unresolvedNames.add(name);
+      return { aliases: new Map(legacy.aliases), unresolvedNames: [...unresolvedNames] };
+    }
     const hostSelections = new Set(hostAliases.values());
     const legacy = await resolveLegacy(
       names.filter((name) => !isHostTeamSelectionKey(name) && !hostAliases.has(name))

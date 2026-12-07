@@ -109,6 +109,43 @@ async function setup(
 }
 
 describe('GetTok initiating renderer ownership', () => {
+  it('rejects an overlong participant name before resolving or allocating a recipient', async () => {
+    const f = await setup();
+    await expect(
+      f.invoke(GETTOK_CHANNELS.recipient, {
+        teamName: 'alpha',
+        memberName: 'x'.repeat(121),
+        modelId: 'native-only',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode',
+      })
+    ).rejects.toThrow('Invalid GetTok participant.');
+    expect(f.client.models).not.toHaveBeenCalled();
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+  });
+
+  it('rejects an overlong resolved Host team name before recipient allocation', async () => {
+    const resolveTeamName = vi.fn(async () => ({
+      teamName: 'x'.repeat(121),
+      assertCurrent: vi.fn(),
+    }));
+    const f = await setup({ resolveTeamName });
+    await expect(
+      f.invoke(GETTOK_CHANNELS.recipient, {
+        teamName: 'host-team:original',
+        memberName: 'alice',
+        modelId: 'native-only',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode',
+      })
+    ).rejects.toThrow('Invalid GetTok participant.');
+    expect(resolveTeamName).toHaveBeenCalledOnce();
+    expect(f.client.models).not.toHaveBeenCalled();
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+  });
+
   it('resolves an existing Host selection before enrollment while preserving its renderer receipt', async () => {
     const assertCurrent = vi.fn();
     const resolveTeamName = vi.fn(async () => ({ teamName: 'authored-team', assertCurrent }));

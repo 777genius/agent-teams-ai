@@ -2127,7 +2127,11 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     gatewayBindings,
   });
   const resume = resumeSource.qualify({
-    hydrated: !ownerHydrationPending && hydrationRef.current.key === savedLaunchSource.key,
+    hydrated:
+      !ownerHydrationPending &&
+      !gatewayBindings.pending &&
+      !gatewayBindings.error &&
+      hydrationRef.current.key === savedLaunchSource.key,
     sourceRevision: hydrationSourceRevision.current,
     edited: hydrationRef.current.dirty,
     formSignature: JSON.stringify(launchSubmission),

@@ -19,8 +19,8 @@ function recipientRequest(value: unknown): GetTokRecipientRequest {
     throw new Error('Invalid GetTok participant.');
   const v = value as Record<string, unknown>;
   for (const [key, limit] of [
-    ['teamName', 160],
-    ['memberName', 160],
+    ['teamName', 120],
+    ['memberName', 120],
     ['modelId', 256],
     ['groupId', 64],
     ['subscriptionId', 64],
@@ -176,10 +176,13 @@ export function setupGetTokNativeRuntime(options: {
     return options.gateway.withDraftOwner(event.sender, async (owner) => {
       const selected = await options.resolveTeamName?.(request.teamName);
       selected?.assertCurrent();
+      const teamName = (selected?.teamName ?? request.teamName).trim();
+      if (!teamName || teamName.length > 120)
+        throw new Error('Invalid GetTok participant.');
       await requireController();
       selected?.assertCurrent();
       const binding = await recipients!.ensure(
-        { ...request, teamName: selected?.teamName ?? request.teamName },
+        { ...request, teamName },
         owner,
         selected?.assertCurrent
       );

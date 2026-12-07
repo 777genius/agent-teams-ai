@@ -134,12 +134,17 @@ describe('Host Usage ownership aliases', () => {
     expect(result.unresolvedNames).toEqual(['unresolved-copy', unknown]);
   });
 
-  it('does not convert unavailable Host ownership into complete empty results', async () => {
-    const legacy = vi.fn(async () => ({ aliases: new Map(), unresolvedNames: [] }));
+  it('keeps legacy Usage aliases when Host ownership is unavailable and marks Host selections unresolved', async () => {
+    const legacy = vi.fn(async () => ({
+      aliases: new Map([['project-alpha', 'alpha']]),
+      unresolvedNames: [],
+    }));
     const resolve = createHostTeamUsageAliases(async () => {
       throw new Error('original Host ownership unavailable');
     }, legacy);
-    await expect(resolve([selection])).rejects.toThrow('original Host ownership unavailable');
-    expect(legacy).not.toHaveBeenCalled();
+    const result = await resolve(['alpha', 'project-alpha', selection]);
+    expect(legacy).toHaveBeenCalledWith(['alpha', 'project-alpha']);
+    expect(result.aliases.get('project-alpha')).toBe('alpha');
+    expect(result.unresolvedNames).toEqual([selection]);
   });
 });
