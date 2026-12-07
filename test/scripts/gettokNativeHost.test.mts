@@ -77,7 +77,7 @@ await test('server witness requires the current public tag, actual 429 and an al
   const valid = {
     messageId,
     status: 429,
-    code: 'USAGE_LIMIT_EXCEEDED',
+    code: 'NATIVE_ALLOWANCE_UNAVAILABLE',
     observedAt: new Date(since).toISOString(),
   };
   const publish = (value: unknown) => writeFile(filename, JSON.stringify(value), { mode: 0o600 });
@@ -98,6 +98,7 @@ await test('server witness requires the current public tag, actual 429 and an al
   for (const value of [
     { ...valid, status: 200 },
     { ...valid, code: 'provider-failure' },
+    { ...valid, code: 'USAGE_LIMIT_EXCEEDED' },
     { ...valid, code: 'RATE_LIMIT' },
     { ...valid, observedAt: 'invalid' },
     { ...valid, prompt: 'PRIVATE_PROMPT_MUST_NOT_REACH_EVIDENCE' },
