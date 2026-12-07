@@ -1,11 +1,40 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
-import { observeNativeLifecycle } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
+import {
+  nativeDiagnosticEngineBinary,
+  observeNativeLifecycle,
+} from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
+await test('runtime diagnostic accepts only hash-qualified original or exact staged OpenCode', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'gettok-engine-pin-')));
+  try {
+    const original = path.join(root, 'gettok-native-desktop-fixture');
+    const local = path.join(original, 'opencode');
+    const staged = path.join(root, 'native-gettok-opencode/node_modules/opencode-linux-x64/bin/opencode');
+    const unrelated = path.join(root, 'gettok-native-desktop-fixture-other/opencode');
+    const contents = 'synthetic engine';
+    const hash = createHash('sha256').update(contents).digest('hex');
+    for (const binary of [local, staged, unrelated]) {
+      await mkdir(path.dirname(binary), { recursive: true });
+      await writeFile(binary, contents);
+    }
+    assert.equal(await nativeDiagnosticEngineBinary(root, original, local, hash), local);
+    assert.equal(await nativeDiagnosticEngineBinary(root, original, staged, hash), staged);
+    await assert.rejects(nativeDiagnosticEngineBinary(root, original, staged, 'incorrect'), /binary_mismatch/);
+    await assert.rejects(nativeDiagnosticEngineBinary(root, original, unrelated, hash), /binary_mismatch/);
+    await rm(staged);
+    await symlink(unrelated, staged);
+    await assert.rejects(nativeDiagnosticEngineBinary(root, original, staged, hash), /binary_mismatch/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 const stamp = '2026-12-06T13:45:11.255Z';
 const line = (message: string, extra = '', run = 'private-run') =>
   `timestamp=${stamp} level=INFO run=${run} message=${JSON.stringify(message)} ${extra}`.trim();
