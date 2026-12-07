@@ -209,11 +209,6 @@ export async function qualifyObservedAccuracy(
   await s.phase('eta-ready', { etaStartedAt: new Date(Date.now() - 30_000).toISOString() });
   // A fresh mounted view starts with a completed run and no forecast, so the two-minute sampler cannot mask a false offscreen acknowledgement.
   await input.openProject();
-  const restoredScroller = `${boardRoot()}?.querySelector('.scroller')`;
-  await s.client().waitFor(
-    `${restoredScroller} && Math.abs(${restoredScroller}.scrollTop - ${saved.scrollTop}) < 1`,
-    'same project restores its saved vertical timeline position'
-  );
   await s
     .client()
     .waitFor(
@@ -417,6 +412,11 @@ export async function qualifyObservedAccuracy(
     `Scoped timeline anchor drifted ${horizontalDriftCssPx.toFixed(3)} CSS px across restart`
   );
   await input.openProject();
+  const restoredScroller = `${boardRoot()}?.querySelector('.scroller')`;
+  await s.client().waitFor(
+    `${restoredScroller} && Math.abs(${restoredScroller}.scrollTop - ${saved.scrollTop}) < 1`,
+    'same project restores its saved vertical timeline position'
+  );
   await s
     .client()
     .waitFor(
