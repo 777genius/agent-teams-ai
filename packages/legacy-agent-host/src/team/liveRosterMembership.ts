@@ -146,6 +146,19 @@ const liveRecordSchema = z
 export type LiveRosterReceipt = StoredRosterReceipt & {
   liveMembership: LiveRosterMembershipRecord;
 };
+
+/** A first-call capture is usable only while its original receipt remains captured. */
+export function isCurrentCapturedLiveRosterReceipt(
+  receipt: StoredRosterReceipt | undefined,
+  capture: Pick<LiveRosterCaptureView, 'launchId' | 'captureDigest'>
+): boolean {
+  const membership = receipt?.liveMembership;
+  return Boolean(
+    membership?.phase === 'captured' &&
+      membership.launchId === capture.launchId &&
+      membership.sourceCaptureDigest === capture.captureDigest
+  );
+}
 export interface LiveRosterSource {
   launchId: string;
   sourceCaptureDigest: string;
