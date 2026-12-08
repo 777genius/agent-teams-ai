@@ -33,6 +33,7 @@ export interface GatewayMemberBindingsState {
   discardBinding?(binding: GatewayMemberBindingDto): Promise<void>;
   markDetached?(binding: GatewayMemberBindingDto): void;
   stageDetach?(binding: GatewayMemberBindingDto): void;
+  cancelStagedDetach?(binding: GatewayMemberBindingDto): void;
   isMemberReady?(memberName: string): boolean;
 }
 
@@ -201,6 +202,7 @@ export function useGatewayMemberBindings(
       discardBinding: session.discardBinding,
       markDetached: session.markDetached,
       stageDetach: session.stageDetach,
+      cancelStagedDetach: session.cancelStagedDetach,
       isMemberReady: (memberName: string) => {
         const memberCleanup = session.getCleanupState(name, memberName);
         return Boolean(
