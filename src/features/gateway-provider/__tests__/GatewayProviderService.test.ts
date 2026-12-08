@@ -458,6 +458,7 @@ describe('GatewayProviderService', () => {
     const service = new GatewayProviderService({
       store,
       credentials: new GatewayCredentialStore(new FakeApiKeys(), managedKeys),
+      clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
       validateManagedBinding: async () => undefined,
     });
     const profile = await service.saveProfile({
