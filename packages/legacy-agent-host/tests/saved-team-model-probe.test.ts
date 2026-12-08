@@ -914,8 +914,36 @@ for (const blocked of ['attached', 'held', 'pending-input', 'unavailable'] as co
 test('saved no-draft and same-provider draft probes retain their source origin outside original profile and journal bytes', async t => {
   const f = await fixture(t, true, undefined, undefined, true), published = await f.sources!.publish('TEST-saved-source-A');
   const input = (await f.selection()), captured = await f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start');
-  assert.ok(captured.profile && captured.processOrigin);
-  const origin = structuredClone(captured.processOrigin), profile = structuredClone(captured.profile);
+  assert.ok(captured.profile && captured.launcherSource);
+  assert.equal(captured.processOrigin, undefined, 'capture must not prepare native launcher material eagerly');
+  const selection = {
+    kind: 'runtime-source', sourceId: published.selection.sourceId,
+    revision: published.selection.revision, role: 'template', index: 0,
+    memberId: input.memberId,
+    scope: { teamId: f.team.definition.binding.teamId, projectId: 'TEST-project', workspaceId: 'TEST-workspace' },
+    projectPath: f.root,
+  };
+  assert.deepEqual(captured.launcherSource.selection, selection);
+  const prepareSource = async (
+    launcher: NonNullable<Parameters<TeamProbeManagement['prepareTeamProbeAdmission']>[6]>,
+    current: () => void
+  ) => {
+    assert.deepEqual(launcher.selection, selection);
+    const flight = launcher.prepare(f.captureFingerprintIdentity(), current);
+    try {
+      const prepared = await flight.result;
+      current();
+      prepared.assertCurrent();
+      return prepared;
+    } finally {
+      assert.equal((await flight.settlement).confirmed, true);
+    }
+  };
+  const before = files(f.root);
+  const prepared = await prepareSource(captured.launcherSource, () => assert.equal(captured.isCurrent(), true));
+  const origin = prepared.readProcessOrigin(), profile = structuredClone(captured.profile);
+  assert.ok(origin);
+  const originalOrigin = structuredClone(origin);
   assert.equal(origin.revision, published.selection.revision);
   assert.equal(origin.sourceId, published.selection.sourceId);
   assert.equal(origin.origin.kind, 'runtime');
@@ -927,8 +955,11 @@ test('saved no-draft and same-provider draft probes retain their source origin o
     ...withoutEffort, model: '__provider_default__',
     draft: { providerId: 'anthropic', target: { kind: 'lead' }, workspace },
   }, 'start');
-  assert.ok(draft.profile);
-  assert.deepEqual(draft.processOrigin, origin, 'default selection cannot replace the original saved source witness');
+  assert.ok(draft.profile && draft.launcherSource);
+  assert.equal(draft.processOrigin, undefined);
+  const preparedDraft = await prepareSource(draft.launcherSource, () => assert.equal(draft.isCurrent(), true));
+  assert.deepEqual(preparedDraft.readProcessOrigin(), origin, 'default selection cannot replace the original saved source witness');
+  assert.deepEqual(files(f.root), before, 'launcher proof preparation cannot mutate durable state');
   assert.equal(draft.profile?.cwd, workspace);
   assert.equal(draft.model, 'TEST-default-model');
   assert.equal(draft.isCurrent(), true);
@@ -938,7 +969,7 @@ test('saved no-draft and same-provider draft probes retain their source origin o
     assertWriter() {}, select: (profileId, configRevision) => f.targets.forSelection(profileId, configRevision).target,
     prepare: () => assert.fail('A source-derived probe must use its original private preparation') });
   t.after(() => probes.close());
-  const management = controlledProbeManagement(f, probes, runtimeDigest('TEST-original-account'), (value, selected) => {
+  const controlled = controlledProbeManagement(f, probes, runtimeDigest('TEST-original-account'), (value, selected) => {
     assert.deepEqual(value, profile); assert.deepEqual(selected, origin);
     return () => {
       factories++;
@@ -946,6 +977,22 @@ test('saved no-draft and same-provider draft probes retain their source origin o
         close: async () => { closes++; finish(false); return true; } };
     };
   });
+  const management: typeof controlled = {
+    ...controlled,
+    async prepareTeamProbeAdmission(raw, input, current, source, purpose, origin, launcherSource) {
+      assert.equal(source, undefined);
+      assert.ok(launcherSource, 'admission receives the exact deferred launcher selector');
+      const prepared = await prepareSource(launcherSource, current);
+      const selected = prepared.readProcessOrigin();
+      assert.ok(selected);
+      const check = () => { current(); prepared.assertCurrent(); };
+      const admission = await controlled.prepareTeamProbeAdmission(raw, input, check, selected, purpose, origin);
+      return { ...admission, prepare: (...args) => {
+        prepared.assertCurrent();
+        return admission.prepare(...args);
+      } };
+    },
+  };
   const request = { runtime: f.runtime, management, teamId: 'TEST-imported-team',
     commandId: 'TEST-original-source-probe', payload: input };
   assert.equal(await executeTeamModelProbe({ ...request, action: 'read' }), null);
@@ -962,7 +1009,9 @@ test('saved no-draft and same-provider draft probes retain their source origin o
   await probes.close();
   await f.sources!.publish('TEST-saved-source-B');
   assert.equal(captured.isCurrent(), false); assert.equal(draft.isCurrent(), false);
-  assert.deepEqual(captured.processOrigin, origin);
+  assert.deepEqual(captured.launcherSource.selection, selection);
+  assert.deepEqual(draft.launcherSource.selection, selection);
+  assert.deepEqual(origin, originalOrigin);
   assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
 });
 
