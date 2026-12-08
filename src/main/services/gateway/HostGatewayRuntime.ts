@@ -796,7 +796,7 @@ export function createHostGatewayRuntime(deps: {
           operation.method === 'team.roster.replace' ||
           operation.method === 'team.member.action.execute'
         )
-          await metadataOperation(managed, () => reconcile(operation));
+          await metadataOperation(false, () => reconcile(operation));
         return result;
       };
       return await deps.configurationOperation(selected.teamName, () =>
