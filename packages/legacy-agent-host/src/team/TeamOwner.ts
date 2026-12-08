@@ -577,6 +577,10 @@ export class TeamOwner {
   isRetainedHumanDirectDelivery(raw: ImmutableDelivery, operationRef: string): boolean {
     return this.deliveryAuthority.isRetainedHumanDirect(raw, operationRef);
   }
+  /** Changes when a Team ACK/recovery updates any retained delivery receipt. */
+  conversationRevision() {
+    return this.store.fenced(() => this.store.metadata?.('outbox'));
+  }
   private finishBootstrap(state: OwnerState): void {
     const expected = {
       name: this.binding.teamName,
