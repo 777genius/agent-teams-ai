@@ -132,6 +132,34 @@ export async function refreshGetTokToken(
       }
       throw new Error('GetTok refresh could not start. Retry the connection.');
     }
+    // A newer Desktop owner may have completed an exchange while this one-use
+    // refresh was in flight. Prefer that confirmed, unexpired custody over forcing
+    // reauthentication; only mark the old revision unknown when no newer receipt won.
+    try {
+      const confirmed = await deps.withCredentialLock(async () => {
+        const receipt = (await deps.store.read()).connections[grantId];
+        if (
+          !receipt ||
+          intentRevision === undefined ||
+          receipt.revision <= intentRevision ||
+          receipt.refreshUnknown ||
+          receipt.revoked ||
+          receipt.revocationPending
+        )
+          return null;
+        const credential = await deps.credentials.read(grantId);
+        if (
+          credential?.connection.accountId !== receipt.accountId ||
+          credential.connection.revision !== receipt.revision ||
+          Date.parse(credential.expiresAt) <= now() + 30_000
+        )
+          return null;
+        return credential;
+      });
+      if (confirmed) return confirmed;
+    } catch {
+      // Keep the original uncertainty path below if the newer custody cannot be confirmed.
+    }
     await deps.store.mutate((stored) => {
       const pending = stored.connections[grantId];
       if (
