@@ -21,7 +21,7 @@ export function githubLoginConfiguration(): GitHubLoginConfiguration | null {
         scope: '',
         permissionNotice: hasOverride
           ? 'GitHub will show the app permissions you authorize. Pull Requests uses only read requests.'
-          : 'Agent Teams Connect has read-only permissions. Choose repository access on GitHub, then sign in here.',
+          : 'Agent Teams Connect has read-only Actions, checks, metadata, pull request and commit-status access. Deployment reports and workflow-file details require GitHub CLI sign-in. Choose repository access on GitHub, then sign in here.',
         ...(!hasOverride && {
           installationUrl: 'https://github.com/apps/agent-teams-connect/installations/new',
         }),
