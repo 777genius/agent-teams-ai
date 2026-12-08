@@ -1016,6 +1016,29 @@ describe('GetTok source selection within the existing picker', () => {
     await act(() => latest.choose(model));
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });
+  it('does not apply a superseding receipt while reconciling a different selected receipt', async () => {
+    const selected = {
+      ...receipt,
+      gatewayUsageRef: 'selected-source',
+      managedModelRoute: 'gateway-team-lead-selected123456/fixture-model',
+    };
+    const superseding = {
+      ...receipt,
+      gatewayUsageRef: 'superseding-source',
+      managedModelRoute: 'gateway-team-lead-super123456/fixture-model',
+    };
+    mocks.ensureRecipient.mockResolvedValueOnce(selected);
+    target.bindings.refresh = vi.fn(async () => {
+      target.bindings.bindings = [superseding];
+      target.bindings.boundMemberNames = new Set(['team-lead']);
+      return [superseding];
+    });
+    await render();
+    await act(() => latest.choose(model));
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(latest.error).toContain('Managed recipient changed');
+  });
+
   it('keeps the exact recipient route and refuses a missing route without a canonical-model fallback', async () => {
     vi.mocked(target.bindings.refresh).mockResolvedValueOnce([receipt]);
     await render();
