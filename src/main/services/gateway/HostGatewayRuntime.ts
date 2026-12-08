@@ -221,6 +221,8 @@ export function createHostGatewayRuntime(deps: {
       )
         continue;
       if (selectedGeneration && binding.generation !== selectedGeneration) continue;
+      if (row.hostCapturedBinding && hostGatewayRunId(row.hostCapturedBinding) !== hostGatewayRunId(binding))
+        continue;
       const expected = row.host.expectedBinding ?? row.hostCapturedBinding;
       if (
         expected &&
