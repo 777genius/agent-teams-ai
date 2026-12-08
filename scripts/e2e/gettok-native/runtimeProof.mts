@@ -27,7 +27,7 @@ import type { GatewayMemberBindingDto } from '../../../src/features/gateway-prov
 export const nativeOpenCodeQualificationVersion = '1.19.5';
 
 export const nativeMaximumOutputTokens = 32_000;
-export const nativeMaximumInputBytes = 65_536;
+export const nativeMaximumInputBytes = 256 * 1024;
 
 export function assertQualifiedRequests(
   calls: readonly MockUpstreamCall[],
