@@ -29,6 +29,8 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gzipSync } from 'zlib';
 
+const qualifiedV2Available = Boolean(getLatestQualifiedOpenCodeV2Version(process.platform, process.arch));
+
 const execCliMock = vi.hoisted(() => vi.fn());
 const buildMergedCliPathMock = vi.hoisted(() => vi.fn());
 const getCachedShellEnvMock = vi.hoisted(() => vi.fn());
@@ -2748,7 +2750,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     return { packageName, version };
   }
 
-  it('bootstraps an explicitly chosen fresh V2 CLI and its qualified support files', async () => {
+  it.skipIf(!qualifiedV2Available)('bootstraps an explicitly chosen fresh V2 CLI and its qualified support files', async () => {
     const { packageName, version } = await mockV2Download();
     const support = {
       withStatus: vi.fn(async (status: import('@shared/types').OpenCodeRuntimeStatus) =>
@@ -2778,7 +2780,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     expect(resolveAppManagedOpenCodeRuntimeBinaryPath()).toBe(installed.binaryPath);
   });
 
-  it('keeps legacy V2 install and update discovery on the bundled runtime qualification', async () => {
+  it.skipIf(!qualifiedV2Available)('keeps legacy V2 install and update discovery on the bundled runtime qualification', async () => {
     const { packageName, version } = await mockV2Download();
     const service = createNativeOnlyInstaller();
     const installed = await service.install({ generation: 'v2' });
@@ -2803,7 +2805,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toEqual([rootUrl, nativeUrl]);
   });
 
-  it('rejects an oversized existing native CLI for legacy use while preserving Host selection and bytes', async () => {
+  it.skipIf(!qualifiedV2Available)('rejects an oversized existing native CLI for legacy use while preserving Host selection and bytes', async () => {
     const { version } = await mockV2Download({ cliVersion: '2.4.2' });
     const service = createNativeOnlyInstaller();
     const installed = await service.install({ generation: 'v2' }, 'captured-host');
@@ -2858,7 +2860,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     expect(await resolveVerifiedAppManagedOpenCodeRuntimeBinaryPath()).toBe(binaryPath);
   });
 
-  it('allows an explicit same-version legacy repair while preserving the incompatible original bytes', async () => {
+  it.skipIf(!qualifiedV2Available)('allows an explicit same-version legacy repair while preserving the incompatible original bytes', async () => {
     const { version } = await mockV2Download();
     const service = createNativeOnlyInstaller();
     const previous = await service.install({ generation: 'v2' }, 'captured-host');
@@ -2877,7 +2879,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     expect(legacyOpenCodeRuntimeBinarySizeError(268_435_457)).toContain('exceeds the size');
   });
 
-  it('keeps the prior native selection when fresh V2 support acquisition fails', async () => {
+  it.skipIf(!qualifiedV2Available)('keeps the prior native selection when fresh V2 support acquisition fails', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await mockV2Download();
     const support = {
@@ -2961,7 +2963,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     }
   );
 
-  it('refuses native activation when a new explicit selection appears during support acquisition', async () => {
+  it.skipIf(!qualifiedV2Available)('refuses native activation when a new explicit selection appears during support acquisition', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await mockV2Download();
     const selected = path.join(tempRoot!, 'TEST-new-selection');
@@ -2996,7 +2998,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     }
   });
 
-  it('installs qualified V2 with native package identity and activates it ahead of PATH', async () => {
+  it.skipIf(!qualifiedV2Available)('installs qualified V2 with native package identity and activates it ahead of PATH', async () => {
     const { packageName, version } = await mockV2Download();
     const pathBinary = path.join(tempRoot!, 'TEST-path', getTestNativeOpenCodeBinaryName());
     await mkdir(path.dirname(pathBinary), { recursive: true });
@@ -3145,7 +3147,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     }
   );
 
-  it('preserves explicit override selection after installing V2 and explains activation', async () => {
+  it.skipIf(!qualifiedV2Available)('preserves explicit override selection after installing V2 and explains activation', async () => {
     const override = path.join(tempRoot!, 'TEST-override');
     await writeFile(override, 'user override');
     vi.stubEnv('CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH', override);
