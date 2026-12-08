@@ -29,6 +29,7 @@ export async function refreshGetTokToken(
   let intentWriteApplied = false;
   let intentRevision: number | undefined;
   let latest: NativeTokenResult | null = null;
+  let rotated: NativeTokenResult | undefined;
   // Call only under the shared credential fence: a newer durable receipt and
   // matching secure token together prove that an older failure is superseded.
   const newerConfirmed = async (
@@ -105,6 +106,7 @@ export async function refreshGetTokToken(
     });
     mayHaveDispatched = true;
     const next = await deps.client.refresh(latest.refreshToken);
+    rotated = next;
     assertToken(next, latest.connection.installationId);
     if (
       next.connection.grantId !== grantId ||
@@ -212,6 +214,68 @@ export async function refreshGetTokToken(
         }
       }
       throw new Error('GetTok refresh could not start. Retry the connection.');
+    }
+    // GetTok may already have consumed the one-use token and returned its
+    // successor. If the custody lock or receipt write failed afterwards, keep
+    // that exact in-memory successor and retry its commit under the same fence.
+    if (rotated && latest && intentRevision !== undefined) {
+      const committed = await deps.withCredentialLock(async () => {
+        const durable = await deps.store.read();
+        const receipt = durable.connections[grantId];
+        if (
+          !receipt ||
+          receipt.accountId !== latest!.connection.accountId ||
+          receipt.revision !== intentRevision ||
+          receipt.refreshAttemptId !== attemptId ||
+          !receipt.refreshUnknown ||
+          receipt.revoked ||
+          receipt.revocationPending ||
+          rotated!.connection.grantId !== grantId ||
+          rotated!.connection.accountId !== receipt.accountId ||
+          rotated!.connection.installationId !== latest!.connection.installationId ||
+          rotated!.connection.revision < receipt.revision
+        )
+          return null;
+        const stored = await deps.credentials.read(grantId);
+        if (
+          stored &&
+          stored.connection.grantId === grantId &&
+          stored.connection.accountId === receipt.accountId &&
+          stored.connection.installationId === rotated!.connection.installationId &&
+          stored.connection.revision === rotated!.connection.revision &&
+          stored.refreshToken === rotated!.refreshToken
+        ) {
+          // The vault write succeeded and only its receipt publication failed.
+        } else if (
+          stored &&
+          stored.connection.accountId === receipt.accountId &&
+          stored.connection.installationId === rotated!.connection.installationId &&
+          stored.connection.revision === intentRevision &&
+          stored.refreshToken === latest!.refreshToken
+        ) {
+          await deps.credentials.save(rotated!);
+        } else {
+          return null;
+        }
+        await deps.store.mutate((state) => {
+          const pending = state.connections[grantId];
+          if (
+            !pending ||
+            pending.accountId !== receipt.accountId ||
+            pending.revision !== intentRevision ||
+            pending.refreshAttemptId !== attemptId ||
+            !pending.refreshUnknown ||
+            pending.revoked ||
+            pending.revocationPending
+          )
+            throw new Error('GetTok refresh custody changed during recovery.');
+          pending.revision = rotated!.connection.revision;
+          delete pending.refreshUnknown;
+          delete pending.refreshAttemptId;
+        });
+        return rotated!;
+      }).catch(() => null);
+      if (committed) return committed;
     }
     // The original intent was durable before dispatch. A failure cannot
     // manufacture a marker for a successor or invalidate newer confirmed custody.
