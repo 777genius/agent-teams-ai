@@ -553,8 +553,14 @@ export class GetTokConnectionController {
     const generation = this.generation;
     const work = this.serialize(async () => {
       try {
-        return await refreshGetTokToken(this.deps, grantId, current, () => this.now(), () => {
-          if (local.currentGrantId === grantId && generation === this.generation)
+        return await refreshGetTokToken(this.deps, grantId, current, () => this.now(), async () => {
+          const latest = await this.deps.store.read();
+          if (
+            generation === this.generation &&
+            latest.currentGrantId === grantId &&
+            latest.connections[grantId]?.accountId === current.connection.accountId &&
+            !latest.enrollment
+          )
             this.publish({
               phase: 'reauth_required',
               stale: true,
