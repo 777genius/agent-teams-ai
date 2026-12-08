@@ -10,6 +10,7 @@ import type { IpcMain } from 'electron';
 
 function setup() {
   const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
+  const sender = new EventEmitter();
   const unbindGatewayMember = vi.fn(async () => undefined);
   registerGatewayProviderIpc(
     {
@@ -21,7 +22,7 @@ function setup() {
   return {
     unbindGatewayMember,
     invoke: (request: unknown) =>
-      handlers.get(GATEWAY_PROVIDER_CHANNELS.unbindMember)!(undefined, request),
+      handlers.get(GATEWAY_PROVIDER_CHANNELS.unbindMember)!({ sender }, request),
   };
 }
 

@@ -2075,7 +2075,7 @@ export const TeamDetailView = memo(function TeamDetailView({
             request,
             alreadyCommitted: launchDialogState.memberSettingsCommitted,
             onMembersSaved: async () => {
-              await onMembersSaved?.();
+              await Promise.resolve(onMembersSaved?.());
               setLaunchDialogState((state) =>
                 state.memberSettingsCommandId === commandId
                   ? { ...state, memberSettingsCommitted: true }
@@ -3488,7 +3488,7 @@ export const TeamDetailView = memo(function TeamDetailView({
                           fastMode: entry.fastMode,
                           mcpPolicy: entry.mcpPolicy,
                         });
-                        await onMemberAdded?.(entry.name);
+                        await Promise.resolve(onMemberAdded?.(entry.name));
                       }
                       setAddMemberDialogOpen(false);
                     } finally {

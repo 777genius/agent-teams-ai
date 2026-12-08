@@ -80,7 +80,7 @@ export async function executeProjectMemberSettingsRelaunch(input: {
     ) {
       throw new Error('Could not safely save member settings. Reopen the editor before retrying.');
     }
-    await input.onMembersSaved?.();
+    await Promise.resolve(input.onMembersSaved?.());
   }
   await input.launch(input.request);
 }

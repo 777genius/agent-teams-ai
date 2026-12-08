@@ -115,6 +115,7 @@ vi.mock('@renderer/api', () => ({
     gatewayProvider: {
       listGatewayBindings: vi.fn(async () => []),
       unbindGatewayMember: vi.fn(async () => {}),
+      reconcileGatewayDraftBindings: vi.fn(async () => undefined),
     },
     getCodexAccountSnapshot: vi.fn(async () => null),
     refreshCodexAccountSnapshot: vi.fn(async () => null),

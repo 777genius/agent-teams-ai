@@ -54,6 +54,7 @@ describe('gateway binding draft ownership', () => {
         expect(unbind).toHaveBeenCalledExactlyOnceWith({
           teamName: 'team',
           memberName: 'new',
+          discardDraft: true,
           expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
         })
       );
@@ -148,6 +149,7 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: 'team',
       memberName: 'new',
+      discardDraft: true,
       expectedBinding: {
         gatewayUsageRef: committed.gatewayUsageRef,
         boundAt: committed.boundAt,
@@ -187,6 +189,7 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: 'team',
       memberName: 'new',
+      discardDraft: true,
       expectedBinding: {
         gatewayUsageRef: external.gatewayUsageRef,
         boundAt: external.boundAt,
@@ -219,6 +222,7 @@ describe('gateway binding draft ownership', () => {
       expect(unbind).toHaveBeenCalledExactlyOnceWith({
         teamName: 'team',
         memberName: 'new',
+        discardDraft: true,
         expectedBinding: {
           gatewayUsageRef: provisional.gatewayUsageRef,
           boundAt: provisional.boundAt,
@@ -270,6 +274,7 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: 'team',
       memberName: 'new',
+      discardDraft: true,
       expectedBinding: {
         gatewayUsageRef: replacement.gatewayUsageRef,
         boundAt: replacement.boundAt,
@@ -302,6 +307,7 @@ describe('gateway binding draft ownership', () => {
       expect(unbind).toHaveBeenCalledExactlyOnceWith({
         teamName: 'team',
         memberName: 'new',
+        discardDraft: true,
         expectedBinding: {
           gatewayUsageRef: replacement.gatewayUsageRef,
           boundAt: replacement.boundAt,
@@ -323,6 +329,7 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: replacement.teamName,
       memberName: replacement.memberName,
+      discardDraft: true,
       expectedBinding: {
         gatewayUsageRef: replacement.gatewayUsageRef,
         boundAt: replacement.boundAt,
@@ -344,6 +351,7 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: 'team',
       memberName: 'new',
+      discardDraft: true,
       expectedBinding: { gatewayUsageRef: current.gatewayUsageRef, boundAt: current.boundAt },
     });
   });
@@ -463,6 +471,7 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: receipt.teamName,
       memberName: receipt.memberName,
+      discardDraft: true,
       expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
     });
   });
@@ -563,6 +572,7 @@ it('retains a staged managed detach as a reversible cleanup receipt until saved'
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: previous.teamName,
       memberName: previous.memberName,
+      discardDraft: true,
       expectedBinding: {
         gatewayUsageRef: previous.gatewayUsageRef,
         boundAt: previous.boundAt,
