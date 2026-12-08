@@ -263,6 +263,8 @@ export class GatewayRunMetadataStore {
         }
         if (snapshot.endedAt && !exactSettledCapture)
           throw new Error('A completed Host gateway launch cannot acquire another runtime.');
+        if (snapshot.hostCapturedBinding && hostGatewayRunId(snapshot.hostCapturedBinding) !== appRunId)
+          throw new Error('The original Host captured generation changed.');
         if (exactSettledCapture && Date.parse(item.startedAt) > Date.parse(snapshot.endedAt!))
           throw new Error('The captured Host runtime started after its confirmed stop.');
         snapshot.hostBindings ??= [];
@@ -324,7 +326,7 @@ export class GatewayRunMetadataStore {
         snapshot.hostCapturedBinding &&
         selected.has(hostGatewayRunId(snapshot.hostCapturedBinding));
       if (
-        (snapshot.runs.length || capturedStopped) &&
+        (snapshot.hostCapturedBinding ? capturedStopped : snapshot.runs.length > 0) &&
         snapshot.runs.every((run) => run.terminationConfirmed)
       ) {
         snapshot.endedAt = endedAt;
