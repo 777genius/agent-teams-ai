@@ -42,25 +42,7 @@ async function fixture() {
       return values.get(id) ?? null;
     },
   };
-  const managedValues = new Map<string, string>();
-  const managedKeys = {
-    async save(input: { value: string }) {
-      const id = `managed-key-${managedValues.size}`;
-      managedValues.set(id, input.value);
-      return {
-        id,
-        name: id,
-        envVarName: 'GETTOK_TEST_KEY',
-        maskedValue: '***',
-        scope: 'user' as const,
-        createdAt: '',
-      };
-    },
-    async readValueById(id: string) {
-      return managedValues.get(id) ?? null;
-    },
-  };
-  const credentials = new GatewayCredentialStore(apiKeys, managedKeys);
+  const credentials = new GatewayCredentialStore(apiKeys);
   const recoveryFailures: string[] = [];
   const drafts = {
     isMemberSaved: (team: string, member: string) => isGatewayMemberSaved(dir, team, member),
@@ -79,7 +61,6 @@ async function fixture() {
       store,
       credentials,
       clock: { now: () => new Date('2026-10-21T00:00:00.000Z') },
-      validateManagedBinding: async () => undefined,
       drafts,
     });
     return { service, store, history };
@@ -94,18 +75,7 @@ async function fixture() {
       { teamName: 'sandbox', memberName: member, profileId: profile.id, apiKey },
       owner
     );
-  return {
-    ...first,
-    restart,
-    profile,
-    bind,
-    dir,
-    apiKeys,
-    managedKeys,
-    storePath,
-    drafts,
-    recoveryFailures,
-  };
+  return { ...first, restart, profile, bind, dir, apiKeys, storePath, drafts, recoveryFailures };
 }
 
 /** Persist a saved member whose model is intentionally inherited or provider-defaulted. */
@@ -594,13 +564,7 @@ describe('gateway draft recovery', () => {
   it('keeps ordinary APIs and live-owner cleanup independent of delayed startup recovery', async () => {
     const { service, bind, storePath, apiKeys, drafts, profile } = await fixture();
     await bind(service, 'stale', 'old-process');
-    const feature = createGatewayProviderFeature({
-      storePath,
-      apiKeys,
-      managedKeys,
-      validateManagedBinding: async () => undefined,
-      drafts,
-    });
+    const feature = createGatewayProviderFeature({ storePath, apiKeys, drafts });
     let resumeRead!: () => void;
     const paused = new Promise<void>((resolve) => {
       resumeRead = resolve;

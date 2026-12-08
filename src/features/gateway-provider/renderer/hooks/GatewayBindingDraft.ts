@@ -249,24 +249,9 @@ export function createGatewayBindingDraft(
   };
   return {
     observe(teamName: string, bindings: readonly Binding[]): void {
-      if (!initial.has(teamName)) {
-        const committed = bindings.filter(
-          (binding) =>
-            !binding.managedDraftChange &&
-            (!binding.managed || binding.managedSaved === true)
-        );
-        initial.set(teamName, new Map(committed.map((binding) => [binding.memberName, binding])));
-      }
-      const observed = bindings.map(reconcileSavedRenewal);
-      latest.set(teamName, observed);
-      // A managed write can commit before its final renderer receipt is returned.
-      // Recover provisional ownership from the authoritative list so cancel/close
-      // can still retire that exact source instead of resurrecting the model.
-      for (const binding of observed) {
-        if (binding.managedDraftChange || (binding.managed?.kind === 'gettok' && !binding.managedSaved))
-          register(binding);
-      }
-      void flush();
+      if (!initial.has(teamName))
+        initial.set(teamName, new Map(bindings.map((binding) => [binding.memberName, binding])));
+      latest.set(teamName, bindings.map(reconcileSavedRenewal));
     },
     getCleanupState,
     // A retained creation editor reconnects this one observer on remount.
