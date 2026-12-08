@@ -54,26 +54,24 @@ export function createGatewayBindingDraft(
       (binding) =>
         retains(binding) && (teamName === undefined || binding.teamName === teamName)
     );
-  const getCleanupState = (teamName?: string): CleanupState => ({
-    pending:
-      teamName === undefined
-        ? removing.size > 0
-        : [...cleanupRequested].some(
-            (binding) =>
-              binding.teamName === teamName &&
-              removing.has(JSON.stringify([key(binding), binding.gatewayUsageRef, binding.boundAt]))
-          ),
-    revision: cleanupRevision,
-    error: (() => {
-      const failed = [...cleanupRequested].find(
-        (binding) =>
-          retains(binding) &&
-          (teamName === undefined || binding.teamName === teamName) &&
-          cleanupErrors.has(receiptId(binding))
-      );
-      return failed ? cleanupErrors.get(receiptId(failed)) ?? null : null;
-    })(),
-  });
+  const getCleanupState = (teamName?: string, memberName?: string): CleanupState => {
+    const matches = (binding: Binding) =>
+      (teamName === undefined || binding.teamName === teamName) &&
+      (memberName === undefined || binding.memberName === memberName);
+    const pending = [...cleanupRequested].filter(
+      (binding) =>
+        matches(binding) &&
+        removing.has(JSON.stringify([key(binding), binding.gatewayUsageRef, binding.boundAt]))
+    );
+    const failed = [...cleanupRequested].find(
+      (binding) => retains(binding) && matches(binding) && cleanupErrors.has(receiptId(binding))
+    );
+    return {
+      pending: teamName === undefined && memberName === undefined ? removing.size > 0 : pending.length > 0,
+      revision: cleanupRevision,
+      error: failed ? cleanupErrors.get(receiptId(failed)) ?? null : null,
+    };
+  };
   const publishCleanup = (): void => cleanupObserver?.(getCleanupState());
 
   const remove = (binding: Binding): Promise<void> => {
