@@ -3163,17 +3163,22 @@ for (const boundary of ['pre', 'post'] as const) {
   test(`fenced material ${boundary} physical Header ABA refuses and remains sticky`, async t => {
     const f = await fencedMaterialFixture(t), a = f.make();
     await a.material.prepare(() => {}); a.reset();
-    let changed = false;
+    let changed = false, parked: string | undefined;
     a.hook(() => {
       if (changed || a.count() !== (boundary === 'pre' ? 1 : 3)) return;
       changed = true;
-      const parked = join(f.root, 'TEST-parked-header'), bytes = readFileSync(f.headerPath);
-      renameSync(f.headerPath, parked); writeFileSync(f.headerPath, bytes, { mode: 0o600 });
-      rmSync(f.headerPath); renameSync(parked, f.headerPath);
+      parked = join(f.root, 'TEST-parked-header');
+      const bytes = readFileSync(f.headerPath);
+      renameSync(f.headerPath, parked);
+      writeFileSync(f.headerPath, bytes, { mode: 0o600 });
     });
     assert.throws(() => a.material.assertCurrent());
     assert.equal(changed, true);
-    a.hook(); assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+    assert.ok(parked);
+    rmSync(f.headerPath);
+    renameSync(parked, f.headerPath);
+    a.hook();
+    assert.throws(() => a.material.assertCurrent(), { code: 'held' });
     assert.equal(f.nativeChecks(), 0);
   });
 
