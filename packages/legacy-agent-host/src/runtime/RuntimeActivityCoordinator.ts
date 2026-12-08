@@ -325,8 +325,11 @@ export class RuntimeActivityCoordinator implements RuntimeStore {
     const binding = normalizeBinding(raw);
     return this.options.store.fenced(binding, tx => {
       this.authorize(binding);
-      const record = tx.get();
-      if (!record && (requireRecord || this.options.events?.hasRetainedActivity?.(binding)))
+      const metadata = mode === 'metadata' ? tx.metadata?.() : undefined;
+      const metadataOnly = mode === 'metadata' && tx.metadata !== undefined;
+      const record = metadataOnly ? undefined : tx.get();
+      const exists = metadataOnly ? metadata !== undefined : record !== undefined;
+      if (!exists && (requireRecord || this.options.events?.hasRetainedActivity?.(binding)))
         throw new RuntimeOwnerError('hold');
       if (record) validateConversationMarker(record);
       let gaps: RuntimeConversationRead['gaps'] = !this.conversationSupported() ? ['unsupported']
@@ -343,8 +346,11 @@ export class RuntimeActivityCoordinator implements RuntimeStore {
         messages = retained.messages;
         gaps = conversationGaps([...gaps, ...retained.gaps]);
       }
-      return { binding, revision: runtimeDigest({ binding, marker: record?.conversation ?? null,
-        supported: this.conversationSupported() }), gaps,
+      return { binding, revision: runtimeDigest({
+        binding,
+        ...(metadataOnly ? { metadata: metadata ?? null } : { marker: record?.conversation ?? null }),
+        supported: this.conversationSupported(),
+      }), gaps,
         ...(mode === 'messages' ? { messages: messages ?? [] } : {}) };
     });
   }
