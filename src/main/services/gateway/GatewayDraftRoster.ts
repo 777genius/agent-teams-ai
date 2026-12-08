@@ -50,9 +50,7 @@ function memberModelFromRoster(
   return {
     found: true,
     ...(typeof entry.model === 'string' && entry.model.trim() ? { model: entry.model.trim() } : {}),
-    ...(typeof entry.providerId === 'string' && entry.providerId.trim()
-      ? { providerId: entry.providerId.trim() }
-      : {}),
+    ...(typeof entry.providerId === 'string' && entry.providerId.trim() ? { providerId: entry.providerId.trim() } : {}),
   };
 }
 
