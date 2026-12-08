@@ -806,7 +806,7 @@ export function captureCreatedTeamConversation(options: {
         capture: true,
       });
       if (!read.capture || read.capture.preparationId !== captured.preparationId) return held();
-      const remaining = await prepareCapturedWorkspaces({
+      await prepareCapturedWorkspaces({
         router: options.router,
         handle,
         definition,
