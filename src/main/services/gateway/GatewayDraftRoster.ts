@@ -47,6 +47,7 @@ export async function getGatewayMemberSavedModel(
 ): Promise<GatewayMemberSavedModel> {
   if (!teamName || teamName === '.' || teamName === '..' || /[\\/\0]/.test(teamName))
     throw new Error('Invalid gateway team name.');
+  let savedWithoutModel = false;
   if (memberName.trim().toLowerCase() === 'team-lead') {
     const metaStore = new TeamMetaStore();
     if (await metaStore.metadataFileExists(teamName, teamsBasePath)) {
@@ -54,10 +55,11 @@ export async function getGatewayMemberSavedModel(
         requireCompleteFields: true,
       });
       if (!metadata) throw new Error('Cannot recover gateway drafts from invalid team metadata.');
-      return {
-        saved: !metadata.deletedAt,
-        ...(metadata.model?.trim() ? { model: metadata.model.trim() } : {}),
-      };
+      if (metadata.deletedAt) return { saved: false };
+      const model = metadata.model?.trim();
+      if (model) return { saved: true, model };
+      // A materialized roster may retain the exact lead model when older metadata does not.
+      savedWithoutModel = true;
     }
   } else {
     const saved = await isGatewayMemberSaved(teamsBasePath, teamName, memberName);
@@ -72,8 +74,12 @@ export async function getGatewayMemberSavedModel(
       throw error;
     }
     const result = memberModelFromRoster(raw, memberName);
-    if (result.found) return { saved: true, ...(result.model ? { model: result.model } : {}) };
+    if (!result.found) continue;
+    if (result.model) return { saved: true, model: result.model };
+    savedWithoutModel = true;
   }
+  if (savedWithoutModel)
+    throw new Error('Cannot recover managed gateway binding without the persisted member model.');
   return { saved: false };
 }
 

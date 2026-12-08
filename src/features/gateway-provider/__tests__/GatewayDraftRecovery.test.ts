@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { isGatewayMemberSaved } from '@main/services/gateway/GatewayDraftRoster';
+import {
+  getGatewayMemberSavedModel,
+  isGatewayMemberSaved,
+} from '@main/services/gateway/GatewayDraftRoster';
 import { GatewayRunMetadataStore } from '@main/services/gateway/GatewayRunMetadataStore';
 import { createDraftTeamConfig } from '@main/services/team/createDraftTeamConfig';
 import { TeamDataService } from '@main/services/team/TeamDataService';
@@ -97,6 +100,30 @@ async function saveConfigOnlyDraft(dir: string): Promise<void> {
 }
 
 describe('gateway draft recovery', () => {
+  it('reads the exact saved team-lead model before reconciling a managed binding draft', async () => {
+    const { dir } = await fixture();
+    await saveConfigOnlyDraft(dir);
+    await expect(getGatewayMemberSavedModel(dir, 'sandbox', 'team-lead')).resolves.toEqual({
+      saved: true,
+      model: 'gpt-5.1',
+    });
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('refuses destructive recovery when a saved member roster has no model evidence', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-recovery-missing-model-'));
+    const teamDir = join(dir, 'sandbox');
+    await mkdir(teamDir, { recursive: true });
+    await writeFile(
+      join(teamDir, 'members.meta.json'),
+      JSON.stringify({ members: [{ name: 'alice' }] })
+    );
+    await expect(getGatewayMemberSavedModel(dir, 'sandbox', 'alice')).rejects.toThrow(
+      'without the persisted member model'
+    );
+    await rm(dir, { recursive: true, force: true });
+  });
+
   it.each(['document-close', 'restart'] as const)(
     'retains the implicit lead of a committed config-only draft after %s',
     async (transition) => {
