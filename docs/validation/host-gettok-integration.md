@@ -149,11 +149,12 @@ The first published product checkpoint created
 It was queued when recorded here; workflow creation is not a passing execution.
 
 The sole server patch is test-only observation in the existing scenario. It
-retains a bounded, credential-free witness of an actual allowlisted server 429
-for a unique public turn ID. The original HTTP handler, response, billing and
-native execution are unchanged. The Desktop assertion requires both that
-server receipt and the exact failed Host input/generation, with zero new
-upstream calls. Generic provider failure is insufficient.
+retains a bounded, credential-free witness of the actual terminal HTTP 402
+`USAGE_LIMIT_EXCEEDED` refusal for a unique public turn ID. The original HTTP
+handler, response, billing and native execution are unchanged. The Desktop
+assertion requires both that server receipt and the exact failed Host
+input/generation, with zero new upstream calls. Generic provider failure is
+insufficient.
 
 Required final evidence: actual distinct managed lead/teammate credentials,
 mixed-route independence, saved/start/restart and native lifecycle ownership,
