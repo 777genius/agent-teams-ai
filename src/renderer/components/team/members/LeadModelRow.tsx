@@ -347,7 +347,9 @@ export const LeadModelRow = ({
             onRuntimeSelectionChange={
               onRuntimeSelectionChange &&
               ((nextProvider, nextModel) => {
-                if (syncModelsWithTeammates) onSyncModelsWithTeammatesChange(false);
+                // Clear inherited relaunch synchronization even when the visible
+                // checkbox is already off; the saved draft may still carry it.
+                onSyncModelsWithTeammatesChange(false);
                 onRuntimeSelectionChange(nextProvider, nextModel);
               })
             }
