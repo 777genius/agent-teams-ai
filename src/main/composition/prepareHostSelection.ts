@@ -433,6 +433,18 @@ export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSe
     ...oldRows.map((old) => {
       if (old.runtimeId !== 'opencode') return old;
       const discovered = discoveredRows.find((row) => rowKey(row) === rowKey(old));
+      const previousSeed = previous?.profile.management?.find(
+        (row) => row.profileId === old.profileId
+      );
+      const currentSeed = profile.management?.find((row) => row.profileId === old.profileId);
+      const repairedV2Support =
+        previousSeed?.provider === 'opencode' &&
+        currentSeed?.provider === 'opencode' &&
+        previousSeed.nativeGeneration === 'v2' &&
+        currentSeed.nativeGeneration === 'v2' &&
+        (previousSeed.embedded?.directory !== currentSeed.embedded?.directory ||
+          previousSeed.embedded?.manifestSha256 !== currentSeed.embedded?.manifestSha256);
+      if (repairedV2Support && discovered?.runtimeId === 'opencode') return discovered;
       const hasSavedConnections =
         discovered?.runtimeId === 'opencode' && discovered.hasSavedConnections === true;
       return old.hasSavedConnections === hasSavedConnections
