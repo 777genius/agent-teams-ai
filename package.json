@@ -23,12 +23,6 @@
     "node": ">=24.15.0 <25 || >=26 <27"
   },
   "main": "dist-electron/main/index.cjs",
-  "pnpm": {
-    "supportedArchitectures": {
-      "os": ["current", "darwin"],
-      "cpu": ["current", "x64", "arm64"]
-    }
-  },
   "scripts": {
     "announcements:generate": "node scripts/announcements/generate.mjs",
     "announcements:check": "node scripts/announcements/generate.mjs --check",
