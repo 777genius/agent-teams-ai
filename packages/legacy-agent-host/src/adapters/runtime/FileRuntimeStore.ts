@@ -275,6 +275,17 @@ export class FileRuntimeStore implements RuntimeStore, CheckpointStorage, Runtim
     return locks.withFileLockSync(join(directory, 'member'), () =>
       action({
         get: () => read(path),
+        metadata: () => {
+          try {
+            const stat = lstatSync(path);
+            if (!stat.isFile() || stat.isSymbolicLink() || stat.size > this.maxStateBytes)
+              throw new RuntimeOwnerError('hold');
+            return { size: stat.size, modifiedAtMs: stat.mtimeMs, changedAtMs: stat.ctimeMs };
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+            throw new RuntimeOwnerError('hold');
+          }
+        },
         siblings: () =>
           readdirSync(directory)
             .filter((name) => name.endsWith('.json'))
