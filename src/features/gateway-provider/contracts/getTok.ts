@@ -70,7 +70,7 @@ export interface GetTokNativeApi {
   getSnapshot(): Promise<GetTokSnapshot>;
   signIn(): Promise<void>;
   cancelSignIn(): Promise<void>;
-  disconnect(expectedAccountId: string): Promise<void>;
+  disconnect(): Promise<void>;
   refresh(): Promise<void>;
   openPortal(): Promise<void>;
   ensureRecipient(request: GetTokRecipientRequest): Promise<GatewayMemberBindingDto>;
