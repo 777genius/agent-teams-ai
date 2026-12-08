@@ -349,14 +349,14 @@ export async function runNativeRetainedHostGate(
       const port = physical.attach(context);
       return {
         ...port,
-        async handle(call) {
+        async handle(call, admission) {
           if (call.operation in attempted) {
             const key = call.operation as keyof typeof attempted;
             if (attempted[key] >= 64) attemptsTruncated = true;
             else attempted[key]++;
           }
           serviceScenario?.observeAttempt(call, epoch);
-          const value = await port.handle(call);
+          const value = await port.handle(call, admission);
           await serviceScenario?.observeCustody(call, value, epoch);
           if (call.operation in counts) counts[call.operation as keyof typeof counts]++;
           if (value.operation === 'prepare') {
