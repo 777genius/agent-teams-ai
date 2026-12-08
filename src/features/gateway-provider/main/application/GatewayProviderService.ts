@@ -294,11 +294,11 @@ export class GatewayProviderService {
     const saved = managedDraft
       ? false
       : !draftOwner || !this.drafts || (await this.drafts.isMemberSaved(teamName, memberName));
+    const previousManagedRoute = previousBinding?.draftChange?.previous;
     const hasCommittedPreviousManagedRoute = Boolean(
       previousBindingSource?.managed &&
         ((!previousBinding?.draftOwner && !previousBindingSource.draftOnly) ||
-          (previousBinding.draftChange?.previous &&
-            !previousBinding.draftChange.previous.draftOwner))
+          (previousManagedRoute && !previousManagedRoute.draftOwner))
     );
     const savedModel = managedDraft
       ? await this.drafts!.getMemberModel!(teamName, memberName, {
