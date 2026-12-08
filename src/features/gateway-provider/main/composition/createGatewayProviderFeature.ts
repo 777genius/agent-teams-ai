@@ -54,8 +54,8 @@ export interface GatewayProviderFeatureFacade {
     assertCurrent: () => void
   ): Promise<void>;
   prepareTeamPurgeRetirement(input: Omit<GatewayPurgeRetirementIntent, 'receipts'>): Promise<void>;
-  completeTeamPurgeRetirement(commandId: string): Promise<void>;
-  cancelTeamPurgeRetirement(commandId: string): Promise<void>;
+  completeTeamPurgeRetirement(identity: Omit<GatewayPurgeRetirementIntent, 'receipts'>): Promise<void>;
+  cancelTeamPurgeRetirement(identity: Omit<GatewayPurgeRetirementIntent, 'receipts'>): Promise<void>;
   listPendingTeamPurgeRetirements(): Promise<GatewayPurgeRetirementIntent[]>;
   resolveMemberConnection(
     teamName: string,
@@ -124,8 +124,8 @@ export function createGatewayProviderFeature(deps: {
     retireMemberGatewayBindings: (teamName, receipts, assertCurrent) =>
       service.retireMemberBindings(teamName, receipts, assertCurrent),
     prepareTeamPurgeRetirement: (input) => service.prepareTeamPurgeRetirement(input),
-    completeTeamPurgeRetirement: (commandId) => service.completeTeamPurgeRetirement(commandId),
-    cancelTeamPurgeRetirement: (commandId) => service.cancelTeamPurgeRetirement(commandId),
+    completeTeamPurgeRetirement: (identity) => service.completeTeamPurgeRetirement(identity),
+    cancelTeamPurgeRetirement: (identity) => service.cancelTeamPurgeRetirement(identity),
     listPendingTeamPurgeRetirements: () => service.listPendingTeamPurgeRetirements(),
     resolveMemberConnection: (...args) => service.resolveMemberConnection(...args),
     markRuntimeArtifactActive: (ref) => service.markRuntimeArtifactActive(ref),
