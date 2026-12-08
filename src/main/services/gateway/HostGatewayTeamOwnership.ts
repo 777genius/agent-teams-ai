@@ -564,16 +564,25 @@ export async function observeHostRosterLaunch(
     if (
       (row.endedAt && !(row.hostCapturedStopped && row.hostDispatched && expected)) ||
       !expected ||
-      !row.hostHandleId ||
-      !saved.configuration.members.some(
-        (member) => member.memberId === expected.memberId && member.name === row.memberName
-      )
+      !row.hostHandleId
     )
       continue;
     const execution = reads.connection(hostTeamSelectionKey(row.hostHandleId));
     if (
       reads.logicalConnection(execution).handle.handleId !==
       reads.logicalConnection(original).handle.handleId
+    )
+      continue;
+    // Per-project Host children own a distinct roster/member-ID namespace.
+    // Validate the captured child generation against that child roster, while
+    // retaining the logical parent's original command and owner fence above.
+    const executionSaved = await reads.observeSavedConfiguration(
+      hostTeamSelectionKey(row.hostHandleId)
+    );
+    if (
+      !executionSaved.configuration.members.some(
+        (member) => member.memberId === expected.memberId && member.name === row.memberName
+      )
     )
       continue;
     const captured = await readLaunch({
@@ -589,6 +598,7 @@ export async function observeHostRosterLaunch(
     )
       continue;
     saved.assertCurrent();
+    executionSaved.assertCurrent();
     await deps.metadata.recordHostRuns(
       row.id,
       [
