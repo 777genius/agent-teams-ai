@@ -83,6 +83,15 @@ export async function ensureOpenCodeBridgeRuntimeBinaryEnv({
   onOverrideRejected,
   onWarning,
 }: EnsureOpenCodeBridgeRuntimeBinaryEnvOptions): Promise<void> {
+  // OpenCode installs runtime dependencies inside its HTTP server process.
+  // Arborist's optional advisory calculation can monopolize that process during
+  // cold installs. Apply this only to bridge children, preserving package integrity checks.
+  for (const env of [targetEnv, bridgeEnv]) {
+    for (const key of Object.keys(env)) {
+      if (key.toLowerCase() === 'npm_config_audit') env[key] = 'false';
+    }
+    env.NPM_CONFIG_AUDIT = 'false';
+  }
   targetEnv[OPENCODE_V2_SUPPORT_ROOT_ENV] = getOpenCodeV2SupportRoot();
   bridgeEnv[OPENCODE_V2_SUPPORT_ROOT_ENV] = targetEnv[OPENCODE_V2_SUPPORT_ROOT_ENV];
   const applyBinary = async (env: NodeJS.ProcessEnv, binaryPath: string | null): Promise<void> => {
