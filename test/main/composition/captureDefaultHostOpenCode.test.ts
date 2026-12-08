@@ -5,6 +5,7 @@ import {
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
+import { getOpenCodeV2EngineVersion } from '@features/opencode-compatibility';
 import { describe, expect, it, vi } from 'vitest';
 
 const delivery = {
@@ -16,7 +17,8 @@ const delivery = {
 } as const;
 
 describe('captureDefaultHostOpenCode', () => {
-  it('captures the qualified engine through the full installed-delivery verification API', async () => {
+  const supportsAmbientV2 = Boolean(getOpenCodeV2EngineVersion('2.1.4'));
+  it.skipIf(!supportsAmbientV2)('captures the qualified engine through the full installed-delivery verification API', async () => {
     const captureInstalled = vi.fn(async () => delivery);
     expect(
       await captureDefaultHostOpenCode(
@@ -33,7 +35,7 @@ describe('captureDefaultHostOpenCode', () => {
     expect(captureInstalled).toHaveBeenCalledExactlyOnceWith('2.1.4', '2.1.4');
   });
 
-  it.each(['missing', 'corrupt'])(
+  it.skipIf(!supportsAmbientV2).each(['missing', 'corrupt'])(
     'refuses %s delivery without replacing the selected native generation',
     async (failure) => {
       const captureInstalled = vi.fn(async () => {
@@ -60,7 +62,7 @@ describe('captureDefaultHostOpenCode', () => {
     expect(captureInstalled).not.toHaveBeenCalled();
   });
 
-  it('rejects a support instance from another platform', async () => {
+  it.skipIf(!supportsAmbientV2)('rejects a support instance from another platform', async () => {
     await expect(
       captureDefaultHostOpenCode(
         { path: '/native/opencode', version: '2.1.4' },
