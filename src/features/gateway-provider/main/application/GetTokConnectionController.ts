@@ -736,11 +736,10 @@ export class GetTokConnectionController {
             reason: model.reason,
           })),
       });
-      await this.deps
-        .onRefresh?.()
-        .catch(() =>
-          this.publish({ message: 'GetTok participant cleanup is pending and will be retried.' })
-        );
+      await this.deps.onRefresh?.().catch(() => {
+        if (generation === this.generation && !this.attempt)
+          this.publish({ message: 'GetTok participant cleanup is pending and will be retried.' });
+      });
     } catch (error) {
       if (generation === this.generation) {
         const denied =
