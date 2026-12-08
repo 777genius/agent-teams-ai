@@ -1,8 +1,56 @@
 # Inflight implementation qualification
 
+## Final delivery qualification — 2026-12-08
+
+**PASS — product integration merged and post-merge gates verified.** This section and the final acceptance table supersede all historical candidate statuses below. The historical failures remain evidence, not current blockers.
+
+| PR | Qualified source HEAD | Protected squash merge |
+| --- | --- | --- |
+| [Producer #3](https://github.com/777genius/pr-monitor/pull/3) | `796bb8576836bfbdcc3eb77005035527cb5b1dc6` | `605c45e015b12c34608c98bbfa5a6e61bd0b3e92` |
+| [Producer #4](https://github.com/777genius/pr-monitor/pull/4) | `656e1bde6b723aafa5c347319e58ab444b3c568d` | `9adb90cd5d42313d3fefab1f7bcda545cef9906d` |
+| [Desktop #1339](https://github.com/777genius/agent-teams-ai/pull/1339) | `0b2f35cd13f7fbafc20c859843cd8bae14c5ea16` | `94ab220c1e3cc13a014153b32825a81e2d18610d` |
+| [Desktop #1377](https://github.com/777genius/agent-teams-ai/pull/1377) | `f6687adc1a2722cb94bb8c9f71b1ab77dde87698` | `c5775bcaa44213c2be08f1c683da2e42bcca00ee` |
+
+Producer #3 [source CI](https://github.com/777genius/pr-monitor/actions/runs/47395494396), [publisher](https://github.com/777genius/pr-monitor/actions/runs/47395482669) and [main CI](https://github.com/777genius/pr-monitor/actions/runs/47517527597) passed. Producer #4 [source CI](https://github.com/777genius/pr-monitor/actions/runs/47612575312), [publisher](https://github.com/777genius/pr-monitor/actions/runs/47612570186) and [main CI](https://github.com/777genius/pr-monitor/actions/runs/47715486644) passed (three OS lanes and required gate). The installed 0.2.0 cohort is source-pinned to #4's qualified source HEAD, not its squash SHA. Published artifact commit `9e5d6e68ef048da22df11b2d2b3663dcd42eaff6`, tree `110e9c2db51e3a4e30adf5c38c94491201bb5d05`. The consumer manifest's three SHA-256 values are:
+
+- Core: `f145a48060463dee3825da16c7881a10cd1149191577c19ee0bfd67f4b532b02`.
+- GitHub: `b9d6421a6981b27427aa14bc6fb235e79b5a09e1785d41cca1ad32d130110fac`.
+- React: `6bc720c7cfd083ad01f2cd8ba0b62daa1f0a201a34ecdd464bf516f8d62ac424`.
+
+Desktop #1339 [PR Full CI](https://github.com/777genius/agent-teams-ai/actions/runs/47717421099), [main Full CI](https://github.com/777genius/agent-teams-ai/actions/runs/47718191611) and [main CodeQL](https://github.com/777genius/agent-teams-ai/actions/runs/47718191575) passed. Its [native artifact 16024942129](https://github.com/777genius/agent-teams-ai/actions/runs/47717421152/artifacts/16024942129) (SHA-256 `c943ad9e58656121a978075aa388417ab673c85cab8453161b0adc8a798bf471`, 409 entries, 283 PNGs) passed CLI 26/26, Device Flow 28/28, paired gallery and E18. Its [packaged run](https://github.com/777genius/agent-teams-ai/actions/runs/47717421111) had four successful platforms but reproducibly failed Windows ARM64 E11/E12, including its targeted retry. That aggregate was not PASS. #1377 closes that gap; the old failures are retained in the [diagnostic record](https://github.com/777genius/agent-teams-ai/pull/1339#issuecomment-7477477828).
+
+### Exact final Desktop candidate
+
+#1377 fixes bounded current-session Windows process discovery and traversal through already-selected intermediate shells without weakening owner/CWD/identity/command-line admission, and prevents the cohort updater from recreating/mutating a moved ref or pushing to protected main. The six-file diff excludes dependencies and Agent Runtime. Substantive review, bounded Git race tests (14/14), fixture process tests (3/3), worktree assertions (6/6), and actual native/packaged acceptance are recorded in the [review evidence](https://github.com/777genius/agent-teams-ai/pull/1377#issuecomment-7492621733) and [qualification comment](https://github.com/777genius/agent-teams-ai/pull/1377#issuecomment-7493370775). All five inline threads are resolved. The owner waived independent formal APPROVED, not substantive review or required checks. No self-approval or protection bypass.
+
+- [Full CI 47965719963](https://github.com/777genius/agent-teams-ai/actions/runs/47965719963): 11/11 applicable jobs successful, including all four test shards, three lint jobs and Full qualification. Four inapplicable jobs skipped by design, not PASS.
+- [CodeQL 47965719899](https://github.com/777genius/agent-teams-ai/actions/runs/47965719899): both analyses successful.
+- [Native Electron E2E 47965719891](https://github.com/777genius/agent-teams-ai/actions/runs/47965719891): [artifact 16136076572](https://github.com/777genius/agent-teams-ai/actions/runs/47965719891/artifacts/16136076572), SHA-256 `fd319ab4bec23c7934cafc95a3f044c539a6c8578236541b7385087670f12243`, 409 entries. CLI 26/26; Device Flow and system keychain 28/28; paired visual 67/67, tooltip families 40/40, equivalent triggers 2/2, keyboard accessibility correction 1/1; zero masks and geometry errors; maximum changed-pixel fraction 0.0034184 below unchanged 0.005. Actual image review and independent pixel recheck recorded during qualification. E18 current → previous → recovered consumer PASS. Native preflight 725 tests passed.
+- [Packaged run 47965719964](https://github.com/777genius/agent-teams-ai/actions/runs/47965719964): classifier, five genuine packaged lanes and full aggregate all successful. Each artifact was checked during qualification for digest, CRC, 53 entries and 27 unique successful checks (135/135 total). E17 packaged renderer loads original board/CSS/font offline.
+
+| Platform | Final artifact / receipt | SHA-256 | Result |
+| --- | --- | --- | --- |
+| Windows ARM64 | [16142441587](https://github.com/777genius/agent-teams-ai/actions/runs/47965719964/artifacts/16142441587) | `3359da7f8a4de8ae95a51e4d42e15d2876f69df066782e45dc6b6858032de99d` | 27/27 PASS |
+| Windows x64 | [16140491591](https://github.com/777genius/agent-teams-ai/actions/runs/47965719964/artifacts/16140491591) | `de973e126720545ff48021892aebebbb115569dcb0e2b6ec0331ff81a3d27f48` | 27/27 PASS |
+| macOS ARM64 | [16154358111](https://github.com/777genius/agent-teams-ai/actions/runs/47965719964/artifacts/16154358111) | `170c3e325be53311f8e4e8e201d9e69d8d87beb53f6c5998467e20462efc0d3c` | 27/27 PASS |
+| macOS x64 | [16158195478](https://github.com/777genius/agent-teams-ai/actions/runs/47965719964/artifacts/16158195478) | `5799b35a9ac4ee85071f4c370ec91b9a729690d47f0cf22e8bf0ab9a700a064f` | 27/27 PASS |
+| Linux x64 | [16143890631](https://github.com/777genius/agent-teams-ai/actions/runs/47965719964/artifacts/16143890631) | `0421e3d7976d083021a1da3ba31eb85658b3ccc99fdae3a7edba6a512bd03f7b` | 27/27 PASS |
+
+Windows ARM64's E11/E12 receipt proves real same-worktree Node seed and non-seed cmd.exe sibling under the selected intermediate shell, matching worktree ID/tool/command, other-worktree exclusion, actual start/stop/restart continuity and read-only Git witnesses. The pre-sync source `2b98a9e4d0e8e64e6cc7598db08cd56094d40731` also passed native and all five packaged lanes; its artifacts are historical, not substitutes for the final synchronized head. Artifacts above have finite retention; the IDs and digests record evidence identity.
+
+### Resulting main
+
+Merged 2026-12-08 at 11:33:20 UTC. Final qualified base `8f2e5a3a27a674946049fb5737e29bdcae24baf7`, synthetic merge `1230160561390c47757b48033bebbe91610dbefa`. All six changed Git blob SHAs match that qualified synthetic merge and source HEAD exactly in actual squash commit `c5775bcaa44213c2be08f1c683da2e42bcca00ee`. The main tip was independently fetched at that commit after merge.
+
+- [Main CI proof 48050896184](https://github.com/777genius/agent-teams-ai/actions/runs/48050896184): plan, validate, Task change ledger Windows smoke and Full qualification successful. Push-path lint/test matrices and other inapplicable lanes intentionally skipped; the complete lint/test matrix was qualified on the content-equivalent PR head, not rerun on main.
+- [Main CodeQL 48050896111](https://github.com/777genius/agent-teams-ai/actions/runs/48050896111): 2/2 successful.
+- [Automatic main cohort verifier 48050896132](https://github.com/777genius/agent-teams-ai/actions/runs/48050896132): successful. Actual execution log reports `COHORT_BRANCH_WRITABLE: false`, the expected main tip above, and “Vendored PR Monitor cohort and lockfile already match the pinned producer artifacts.” No changes, push or recreated branch.
+- Dependency Review is not applicable to #1377's six-file diff (no manifest or lockfile changes). The actual workspace dependency audit in both PR and main validate jobs passed the existing policy: 0 high, 0 critical, 64 moderate, 16 low, 0 info; **not zero vulnerabilities**. No dependency edits or audit policy changes were made.
+- Packaged workflow is PR-only. Neither a packaged nor a separate native E2E run on main is claimed; final native/packaged proof is from the content-equivalent PR candidate. Fixture-provider evidence does not imply a production account grant, live deployment or release.
+
 ## Evidence and delivery rules
 
-Qualification belongs to an exact commit. The [live Desktop PR #1339](https://github.com/777genius/agent-teams-ai/pull/1339) and its Actions runs identify the current candidate. All dated sections below are last-observed evidence snapshots; a green step, an older HEAD, a skipped matrix or a metadata-only workflow cannot qualify later code. Historical references are retained for diagnosis, not as current gate status.
+Qualification belongs to an exact commit. The final Desktop candidate is [PR #1377](https://github.com/777genius/agent-teams-ai/pull/1377); the earlier #1339 checkpoints below are historical. All dated sections below are last-observed evidence snapshots; a green step, an older HEAD, a skipped matrix or a metadata-only workflow cannot qualify later code. Historical references are retained for diagnosis, not as current gate status.
 
 The owner explicitly waived an independent third-party GitHub `APPROVED` review and a separate owner gallery signoff for this integration. Substantive source review, fixes and inspection of the actual gallery remain part of the work. Required CI/security checks and protected squash merge remain mandatory.
 
@@ -10,7 +58,7 @@ Producer [PR #3](https://github.com/777genius/pr-monitor/pull/3) was squash-merg
 
 ### Tooltip correction after the Producer merge
 
-The native gallery exposed source corrections after Producer PR #3 had merged. The single active continuation is [Producer PR #4](https://github.com/777genius/pr-monitor/pull/4), source `656e1bde6b723aafa5c347319e58ab444b3c568d`. Its parent `5018c80d15c88bb387eb6bef29ab967c4a5f8e2a` and preceding `5174af04c4074d8e8a96f9ac989990049f622f96`, `b5df1314fe4f542e2743e36a228df9a6c66ec4df`, `e4558adcbb69c18c59a081dd4ef51bb8fac5da10` and `cb05740e1a103eb7f130798587fe55ff8ff9e221` preserve the merged main and previous qualified source ancestry without rewriting the old immutable cohort. Independent review covered the fractional containing block, borders, scrollbars and existing collision middleware; the later freshness correction and Windows qualification fix are recorded below.
+The native gallery exposed source corrections after Producer PR #3 had merged. The historical continuation was [Producer PR #4](https://github.com/777genius/pr-monitor/pull/4), source `656e1bde6b723aafa5c347319e58ab444b3c568d`. Its parent `5018c80d15c88bb387eb6bef29ab967c4a5f8e2a` and preceding `5174af04c4074d8e8a96f9ac989990049f622f96`, `b5df1314fe4f542e2743e36a228df9a6c66ec4df`, `e4558adcbb69c18c59a081dd4ef51bb8fac5da10` and `cb05740e1a103eb7f130798587fe55ff8ff9e221` preserve the merged main and previous qualified source ancestry without rewriting the old immutable cohort. Independent review covered the fractional containing block, borders, scrollbars and existing collision middleware; the later freshness correction and Windows qualification fix are recorded below.
 
 The first successor's three-OS [CI 47557783697](https://github.com/777genius/pr-monitor/actions/runs/47557783697) and [publisher 47557704078](https://github.com/777genius/pr-monitor/actions/runs/47557704078) passed build/typecheck and failed on the same five typed-lint findings. Source `e4558adc…` corrects those findings and refreshes the exact source custody; the geometry and test assertions are unchanged. Its focused local checks passed pinned typed lint (two files, 200 rules, zero diagnostics), strict TypeScript 7.0.2, nine production-middleware geometry regressions, four replay/tamper regressions, the actual 146-file source replay and pinned formatting. The original source pin remains `55f9859add5a5e968b5af95940d7ab7524abef64`; the adaptation-patch SHA-256 is `22809414f8d5a8c106f4bae276db86045561c9d529f8697fd09126e1e620d491`.
 
@@ -1841,25 +1889,20 @@ exercised by these documentation updates.
 
 ## Required final evidence
 
-No row below is a native PASS merely because its scenario exists or a focused test
-passes. Record exact source, installed cohort, native receipts and required CI before
-changing completion status.
+Final qualification is tied to the exact source, cohort, receipts and main verification above.
 
 | Acceptance | Required evidence | Current final status |
 | --- | --- | --- |
-| E01 | Team entry, same-project tab reuse and explicit consent | `7c42283` actual entry/consent and same-project reuse passed in CLI and device journeys; final-source native qualification pending. |
-| E02 | Real CLI/main/preload/renderer path | `7c42283` passed the dedicated tab, native lanes, original detail and legacy inspector, then failed the draft-detail expected-text predicate. Its correction requires final-source native evidence. |
-| E03 | Device pending/cancel, slow-down interval, success and OS credential storage | `7c42283` actual pending/cancel, slow-down, fallback login and native keychain privacy passed; final-source native qualification pending. |
-| E04–E06 | A/B scopes and panes, 303 PR inventory, old-head reconciliation | `7c42283` passed A/B scope, split panes, tab restoration, 303 rows and source inventory/pagination assertions, then failed the draft-detail predicate. Complete final-source qualification remains pending. |
-| E07–E09 | Executed PR DAG, queue transitions, comparable history, displayed forecast, completion and restart | `7c42283` actual executed PR workflow/DAG and exact job/run-attempt native URL actions passed. Complete queue/history, automatic polling, forecast and restart qualification remains pending. |
-| E10/F20/F25 | 67 strict pairs, 40 tooltip families, two equivalent triggers, geometry/assets/interactions and explicit keyboard correction | Historical `6a2ffe39`: 3.414% changed pixels and geometry drift. Historical `84a9cae6`: 1/67 captured, 0 passes, 1.002% changed pixels and zero geometry differences. Latest `7c42283` passed matching owned-font hashes, then failed initial viewport alignment: 0/67 pairs. Four native URL actions passed per CLI/device journey; stack/shared-shipping, Next Live and RunSheet focus assertions were not reached. Complete final-source gallery and actual image review remain required with unchanged tolerances. |
-| E11–E12 | Owned native process/session, two real temporary worktrees and non-mutation witnesses | `7c42283` CLI and device receipts passed these witnesses. Final-source native qualification remains pending. |
-| E13–E14 | Deployment/registry/live correlation, unhealthy and failed health source | Native qualification pending. |
-| E15–E16 | Offline/recovery, rate limits, invalidation and no late publication | `7c42283` passed held-read/context cancellation and absence of late private publication. Complete offline/recovery and rate-limit qualification remains pending. |
-| E17 | Actual packaged renderer and offline assets on the required platform matrix | Historical `84a9cae6` packaged run `46923429962` built and launched all five platforms and passed offline font checks, then failed later inspector/layout scenarios. Full final-source qualification on all five platforms remains pending. |
-| E18 | Pinned source replay, conflict/tamper/rollback and coherent packed consumer | Current `d1d1270` producer source gates PASS; actual `7c42283`/`d1d1270` current → rollback → recovery PASS, with its complete extracted receipt and artifact hashes recorded above. The unchanged `27cb154`/`d1d1270` and `94c689ad`/`da91f2d` receipts remain historical. Required final CI remains separate. |
+| E01 | Team entry, same-project tab reuse and explicit consent | PASS — native CLI/device receipts. |
+| E02 | Real CLI/main/preload/renderer path | PASS — native CLI and packaged receipts. |
+| E03 | Device pending/cancel, slow-down interval, success and OS credential storage | PASS — native Device Flow/system keychain receipt. |
+| E04–E06 | A/B scopes and panes, 303 PR inventory, old-head reconciliation | PASS — native and packaged receipts. |
+| E07–E09 | Executed PR DAG, queue transitions, comparable history, displayed forecast, completion and restart | PASS — native and packaged receipts. |
+| E10/F20/F25 | Strict gallery, tooltip families, equivalent triggers, geometry/assets/interactions and explicit keyboard correction | PASS — 67/67, 40/40, 2/2, 1/1; zero masks; unchanged thresholds. |
+| E11–E12 | Owned native process/session, two real temporary worktrees and non-mutation witnesses | PASS — native and all five packaged receipts, including corrected Windows ARM64. |
+| E13–E14 | Deployment/registry/live correlation, unhealthy and failed health source | PASS — native fixture-provider receipts. |
+| E15–E16 | Offline/recovery, rate limits, invalidation and no late publication | PASS — native and packaged receipts. |
+| E17 | Actual packaged renderer and offline assets on required platform matrix | PASS — 135/135 checks across five platforms, aggregate successful. |
+| E18 | Pinned source replay, conflict/tamper/rollback and coherent packed consumer | PASS — qualified producer cohort, native isolated current → previous → recovered receipt and main no-op verifier. |
 
-Final delivery requires independent technical review, inspection of the actual final
-gallery, successful required checks for the final commits, normal protected merges
-and verification of the resulting main branches. No production account
-grant or live deployment is implied by fixture-provider evidence.
+Protected merges and resulting-main verification are complete for the product chain. Historical failures and checkpoints above remain retained for diagnosis. No production account grant or live deployment is implied by fixture-provider evidence.
