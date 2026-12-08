@@ -432,6 +432,7 @@ export class RuntimeSourcePreparation {
   private readonly operations = new Set<Promise<void>>();
   private sealed = false;
   private originalsLost = false;
+  private readonly seedCurrentGuards = new Map<string, () => void>();
 
   constructor(private readonly options: RuntimeSourcePreparationOptions) {}
 
@@ -753,7 +754,18 @@ export class RuntimeSourcePreparation {
     seed: ProviderManagementProfile,
     identity: CapturedHostFingerprintIdentity
   ): () => void {
-    return captureRuntimeSourceSeedCurrent(this.materialContext(), grant, seed, identity);
+    const key = JSON.stringify([
+      grant.targetId,
+      seed.provider,
+      seed.profileId,
+      seed.configRevision,
+      identity.value.fingerprintKdf,
+    ]);
+    const existing = this.seedCurrentGuards.get(key);
+    if (existing) return existing;
+    const guard = captureRuntimeSourceSeedCurrent(this.materialContext(), grant, seed, identity);
+    this.seedCurrentGuards.set(key, guard);
+    return guard;
   }
 
   private materialContext(): RuntimeSourceMaterialPreparation {
