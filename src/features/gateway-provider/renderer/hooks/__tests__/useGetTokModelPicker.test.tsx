@@ -194,6 +194,26 @@ describe('GetTok source selection within the existing picker', () => {
     expect(selectSameRuntime).toHaveBeenCalledTimes(1);
     expect(latest.active).toBe(false);
   });
+  it('disarms provisional replacement rollback before refreshing an explicit detach', async () => {
+    const order: string[] = [];
+    const markDetached = vi.fn((binding: GatewayMemberBindingDto) => {
+      order.push('detached');
+      target.bindings.markDetached?.(binding);
+    });
+    const refresh = vi.fn(async () => {
+      order.push('refresh');
+      return [];
+    });
+    target.bindings.markDetached = markDetached;
+    target.bindings.refresh = refresh;
+    await render();
+    const ordinary = vi.fn();
+    await act(() => latest.navigate('opencode', ordinary));
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(order).toEqual(['detached', 'refresh']);
+    expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+    expect(ordinary).toHaveBeenCalledOnce();
+  });
   it('does not commit an ordinary model when a newer managed receipt survives the exact unbind', async () => {
     const newer = {
       ...receipt,
