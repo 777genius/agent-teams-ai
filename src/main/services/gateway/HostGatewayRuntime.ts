@@ -312,7 +312,9 @@ export function createHostGatewayRuntime(deps: {
   }
 
   async function reconcile(operation?: HostTeamOperation) {
-    const pendingPurges = (await deps.feature.listPendingTeamPurgeRetirements()).filter(
+    const pendingPurges = (
+      (await metadataOperation(false, () => deps.feature.listPendingTeamPurgeRetirements())) ?? []
+    ).filter(
       (intent) =>
         !operation ||
         (intent.ownerResourceRef === operation.ownerResourceRef &&

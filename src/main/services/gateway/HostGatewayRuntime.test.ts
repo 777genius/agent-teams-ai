@@ -1188,6 +1188,32 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     }
   );
 
+  it('recovers Host launch receipts even when pending purge enumeration fails', async () => {
+    const f = await fixture();
+    const request: HostTeamOperation = {
+      ...f.operation(),
+      handle: f.team.connection.handle,
+      method: 'team.launch.start',
+      payload: { launchId: 'TEST-launch', rosterRevision: f.team.human.readRoster().revision },
+    };
+    await expect(
+      f.runtime.operations(request, async () => {
+        throw new Error('TEST lost ACK');
+      })
+    ).rejects.toThrow('lost ACK');
+    expect(await f.metadata.readPendingHostLaunches()).toHaveLength(3);
+    const purge = vi
+      .spyOn(f.feature, 'listPendingTeamPurgeRetirements')
+      .mockRejectedValueOnce(new Error('TEST purge enumeration unavailable'));
+    const failures = f.recoveryFailure.mock.calls.length;
+    await f.create().reconcile();
+    expect(purge).toHaveBeenCalledOnce();
+    expect(f.recoveryFailure).toHaveBeenCalledTimes(failures + 1);
+    const rows = await f.metadata.readPendingHostLaunches();
+    expect(rows).toHaveLength(3);
+    expect(rows.every((row) => row.runs.length === 1)).toBe(true);
+  });
+
   it('holds lost acknowledgements and never attaches a later generation during recovery', async () => {
     const f = await fixture(),
       request: HostTeamOperation = {
@@ -1788,7 +1814,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(client.captureCreation).toHaveBeenCalledOnce();
     expect(client.lookupCreation).toHaveBeenCalledTimes(2);
     expect(client.submitCreation).not.toHaveBeenCalled();
-    expect(register).toHaveBeenCalledOnceWith(recovered.creation.record);
+    expect(register).toHaveBeenCalledExactlyOnceWith(recovered.creation.record);
     const rows = await f.metadata.readPendingHostLaunches();
     expect(rows).toHaveLength(3);
     expect(rows.every((row) => row.hostCapturedBinding && row.runs.length === 0)).toBe(true);
