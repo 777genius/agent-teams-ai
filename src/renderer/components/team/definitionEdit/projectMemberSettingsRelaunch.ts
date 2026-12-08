@@ -44,7 +44,7 @@ export async function executeProjectMemberSettingsRelaunch(input: {
   commandId: string;
   alreadyCommitted?: boolean;
   request: TeamLaunchRequest;
-  onMembersSaved?: () => void;
+  onMembersSaved?: () => void | Promise<void>;
   launch: (request: TeamLaunchRequest) => Promise<void>;
 }): Promise<void> {
   const { logicalTeamName, baseline, draft, intent, commandId } = input;
@@ -80,7 +80,7 @@ export async function executeProjectMemberSettingsRelaunch(input: {
     ) {
       throw new Error('Could not safely save member settings. Reopen the editor before retrying.');
     }
-    input.onMembersSaved?.();
+    await input.onMembersSaved?.();
   }
   await input.launch(input.request);
 }
