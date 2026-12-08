@@ -89,6 +89,8 @@ export function createGatewayLaunchRuntime(deps: {
       onRecoveryFailure: deps.onRecoveryFailure ?? deps.onRetirementFailure,
     });
   const seams = createMemberGatewayRuntimeSeams({
+    listMemberBindings: async (teamName) =>
+      deps.feature.listGatewayBindings(await gatewayBindingTeamName(teamName)),
     resolveMemberConnection: async (teamName, ...args) =>
       deps.feature.resolveMemberConnection(await gatewayBindingTeamName(teamName), ...args),
     configureOpenCodeLocalProvider: (input, target) =>
