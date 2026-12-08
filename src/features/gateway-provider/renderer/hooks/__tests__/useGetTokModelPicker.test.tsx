@@ -123,6 +123,7 @@ function createTarget(
       runBinding: vi.fn(draft.runBinding),
       discardBinding: draft.discardBinding,
       markDetached: draft.markDetached,
+      unmarkDetached: draft.unmarkDetached,
     },
   };
 }
