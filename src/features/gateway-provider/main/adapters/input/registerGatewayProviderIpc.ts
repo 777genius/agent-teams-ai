@@ -113,8 +113,7 @@ export function registerGatewayProviderIpc(
     const expected = receipt as Record<string, unknown> | undefined;
     const owner = expected ? ownerFor(event.sender) : undefined;
     // Draft disposal must follow any in-flight bind/stage from the same renderer.
-    if (owner && input.discardDraft === true)
-      await Promise.allSettled([...owner.pending]);
+    if (owner && input.discardDraft === true) await Promise.allSettled([...owner.pending]);
     const operation = feature.unbindGatewayMember(
       {
         teamName: requireString(input.teamName, 'Team name'),
@@ -122,7 +121,10 @@ export function registerGatewayProviderIpc(
         ...(expected
           ? {
               expectedBinding: {
-                gatewayUsageRef: requireString(expected.gatewayUsageRef, 'Expected usage reference'),
+                gatewayUsageRef: requireString(
+                  expected.gatewayUsageRef,
+                  'Expected usage reference'
+                ),
                 boundAt: requireString(expected.boundAt, 'Expected binding timestamp'),
               },
             }
@@ -143,7 +145,10 @@ export function registerGatewayProviderIpc(
     if (!request || typeof request !== 'object')
       throw new Error('Invalid gateway draft reconciliation request.');
     const input = request as Record<string, unknown>;
-    if (!Array.isArray(input.memberNames) || input.memberNames.some((name) => typeof name !== 'string'))
+    if (
+      !Array.isArray(input.memberNames) ||
+      input.memberNames.some((name) => typeof name !== 'string')
+    )
       throw new Error('Invalid gateway draft member names.');
     const owner = ownerFor(event.sender);
     return feature.reconcileGatewayDraftBindings(

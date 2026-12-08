@@ -78,10 +78,11 @@ export function useGatewayMemberBindings(
       createGatewayBindingDraft(
         (request) => unbindGatewayMember({ ...request, discardDraft: true }),
         (error) => {
-        createLogger('GatewayBindingDraft').warn(
-          `Could not discard a draft gateway binding: ${String(error)}`
-        );
-      });
+          createLogger('GatewayBindingDraft').warn(
+            `Could not discard a draft gateway binding: ${String(error)}`
+          );
+        }
+      );
     if (retainedOwnerKey && !existing)
       retainedDraftSessions.set(retainedOwnerKey, draftSession.current);
   }

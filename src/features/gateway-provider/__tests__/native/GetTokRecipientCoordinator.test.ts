@@ -195,10 +195,13 @@ describe('native recipient lifecycle through the gateway owner', () => {
       .mockImplementationOnce(async (grantId, generation) => {
         await assertCurrent(grantId, generation);
         // Model the durable disconnect boundary before its remote cleanup.
-        await f.store.mutate((stored) => {
-          stored.connections[grantId].revocationPending = true;
-          delete stored.currentGrantId;
-        }, { terminal: true });
+        await f.store.mutate(
+          (stored) => {
+            stored.connections[grantId].revocationPending = true;
+            delete stored.currentGrantId;
+          },
+          { terminal: true }
+        );
       });
     await expect(f.coordinator.ensure(request)).rejects.toThrow('account changed during setup');
     const local = await f.store.read();
@@ -287,9 +290,9 @@ describe('native recipient lifecycle through the gateway owner', () => {
     });
     f.client.revokeRecipient.mockRejectedValueOnce(new Error('synthetic lost revoke response'));
     await expect(f.coordinator.retireUnused()).rejects.toThrow('lost revoke');
-    await expect(
-      f.coordinator.ensure({ ...request, modelId: 'second-model' })
-    ).rejects.toThrow('Finish the pending');
+    await expect(f.coordinator.ensure({ ...request, modelId: 'second-model' })).rejects.toThrow(
+      'Finish the pending'
+    );
     expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
     expect((await f.store.read()).recipients[first.managed!.bindingId].phase).toBe('revoking');
     await f.coordinator.ensure({ ...request, memberName: 'independent-worker' });
@@ -332,7 +335,6 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(f.client.ensureRecipient.mock.calls[0]).toEqual(f.client.ensureRecipient.mock.calls[2]);
     expect(f.client.revokeRecipient.mock.calls[0][2].expectedRevision).toBe(1);
   });
-
 
   it('does not replay a lost create when withdrawal wins during token acquisition', async () => {
     const f = await setup();

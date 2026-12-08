@@ -167,8 +167,7 @@ export function createGatewayBindingDraft(
     // Older or malformed observations must not replace Main-confirmed custody.
     if (!Number.isFinite(savedAt) || !Number.isFinite(observedAt) || observedAt < savedAt)
       return saved;
-    if (binding.gatewayUsageRef !== saved.gatewayUsageRef && observedAt === savedAt)
-      return saved;
+    if (binding.gatewayUsageRef !== saved.gatewayUsageRef && observedAt === savedAt) return saved;
     baseline?.set(binding.memberName, binding);
     return binding;
   };

@@ -302,39 +302,48 @@ export class GetTokRecipientCoordinator {
             );
             const result = await response;
             verifiedRecipientEndpoint(result, operation, this.deps.resource);
-            const recovered = await this.deps.store.mutate((stored) => {
-              const current = stored.recipients[key];
-              if (current?.operationId !== operation.operationId || current.phase !== 'pending')
-                return false;
-              current.revision = result.revision;
-              current.keyId = result.keyId;
-              return true;
-            }, { terminal: true });
+            const recovered = await this.deps.store.mutate(
+              (stored) => {
+                const current = stored.recipients[key];
+                if (current?.operationId !== operation.operationId || current.phase !== 'pending')
+                  return false;
+                current.revision = result.revision;
+                current.keyId = result.keyId;
+                return true;
+              },
+              { terminal: true }
+            );
             if (!recovered) continue;
           }
-          const pending = await this.deps.store.mutate((stored) => {
-            const current = stored.recipients[key];
-            // Disconnect can complete while token acquisition or create recovery is in flight.
-            if (current?.operationId !== operation.operationId || current.phase === 'revoked')
-              return null;
-            if (current.phase !== 'revoking') {
-              if (!current.revision) throw new Error('GetTok cleanup revision is unknown.');
-              current.phase = 'revoking';
-              current.operationId = randomUUID();
-              current.expectedRevision = current.revision;
-            }
-            return structuredClone(current);
-          }, { terminal: true });
+          const pending = await this.deps.store.mutate(
+            (stored) => {
+              const current = stored.recipients[key];
+              // Disconnect can complete while token acquisition or create recovery is in flight.
+              if (current?.operationId !== operation.operationId || current.phase === 'revoked')
+                return null;
+              if (current.phase !== 'revoking') {
+                if (!current.revision) throw new Error('GetTok cleanup revision is unknown.');
+                current.phase = 'revoking';
+                current.operationId = randomUUID();
+                current.expectedRevision = current.revision;
+              }
+              return structuredClone(current);
+            },
+            { terminal: true }
+          );
           if (!pending) continue;
           await this.deps.client.revokeRecipient(token.accessToken, pending.bindingId, {
             operationId: pending.operationId,
             expectedRevision: pending.expectedRevision,
           });
-          await this.deps.store.mutate((stored) => {
-            const current = stored.recipients[key];
-            if (current?.operationId === pending.operationId && current.phase === 'revoking')
-              current.phase = 'revoked';
-          }, { terminal: true });
+          await this.deps.store.mutate(
+            (stored) => {
+              const current = stored.recipients[key];
+              if (current?.operationId === pending.operationId && current.phase === 'revoking')
+                current.phase = 'revoked';
+            },
+            { terminal: true }
+          );
         } catch (error) {
           // Retain this receipt for retry without starving independent abandoned recipients.
           failures.push(error);

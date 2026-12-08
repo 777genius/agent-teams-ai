@@ -86,13 +86,17 @@ export class JsonGetTokConnectionStore {
     options?: { terminal: true }
   ): Promise<T> {
     const work = this.queue.then(() =>
-      withFileLock(this.file, async () => {
-        const loaded = await this.load();
-        const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
-        const result = await change(state);
-        await this.persist(state, options?.terminal === true);
-        return result;
-      }, { preventLiveOwnerTakeover: true })
+      withFileLock(
+        this.file,
+        async () => {
+          const loaded = await this.load();
+          const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
+          const result = await change(state);
+          await this.persist(state, options?.terminal === true);
+          return result;
+        },
+        { preventLiveOwnerTakeover: true }
+      )
     );
     this.queue = work.catch(() => undefined);
     return work;

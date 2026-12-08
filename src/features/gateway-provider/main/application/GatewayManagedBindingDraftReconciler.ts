@@ -91,8 +91,8 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   const keepCurrent = Boolean(saved.saved && currentRoute && saved.model === currentRoute);
   const restorePrevious = Boolean(
     saved.saved &&
-      previous &&
-      (saved.model === previous.model || (previousRoute && saved.model === previousRoute))
+    previous &&
+    (saved.model === previous.model || (previousRoute && saved.model === previousRoute))
   );
   if (
     restorePrevious &&
