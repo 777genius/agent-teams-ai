@@ -188,8 +188,13 @@ export async function prepareTeamThroughUi(
   })();
   reportStage?.('open-create-team');
   // View navigation only. Connection/model mutations use actual rendered controls.
-  await page.evaluate(
-    `window.__agentTeamsDevStore.getState().openTeamsTab(${JSON.stringify(desktop.dirs.sandbox)})`
+  await withDeadline(
+    'open Teams tab',
+    () =>
+      page.evaluate(
+        `window.__agentTeamsDevStore.getState().openTeamsTab(${JSON.stringify(desktop.dirs.sandbox)})`
+      ),
+    30_000
   );
   await page
     .getByRole('button', { name: /^(Create Team|Continue creating)$/ })
@@ -450,8 +455,13 @@ export async function launchOwnedTeam(
     'getTeamAgentRuntime',
     team
   );
-  await page.evaluate(
-    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+  await withDeadline(
+    'open team tab before launch',
+    () =>
+      page.evaluate(
+        `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+      ),
+    30_000
   );
   await page.getByRole('button', { name: 'Launch', exact: true }).first().click();
   const dialog = page.getByRole('dialog');
@@ -602,8 +612,13 @@ export async function addManagedMemberThroughUi(
   cancel = false
 ): Promise<GatewayMemberBindingDto> {
   const page = desktop.page;
-  await page.evaluate(
-    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+  await withDeadline(
+    'open team tab before add member',
+    () =>
+      page.evaluate(
+        `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+      ),
+    30_000
   );
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add Members', exact: true });
@@ -621,8 +636,13 @@ async function openSavedMemberEditor(
   member: string
 ): Promise<{ dialog: Locator; target: Locator }> {
   const page = desktop.page;
-  await page.evaluate(
-    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+  await withDeadline(
+    'open team tab before edit member',
+    () =>
+      page.evaluate(
+        `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+      ),
+    30_000
   );
   await page.getByRole('button', { name: 'Edit team', exact: true }).click();
   const dialog = page.getByRole('dialog');
@@ -643,8 +663,13 @@ export async function removeManagedMemberThroughUi(
   member: string
 ): Promise<void> {
   const page = desktop.page;
-  await page.evaluate(
-    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+  await withDeadline(
+    'open team tab before remove member',
+    () =>
+      page.evaluate(
+        `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+      ),
+    30_000
   );
   await page
     .locator('div[role="button"]')
