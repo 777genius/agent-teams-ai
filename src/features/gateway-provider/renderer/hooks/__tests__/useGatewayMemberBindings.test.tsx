@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { listGatewayBindings } from '../../adapters/gatewayProviderApi';
+import { listGatewayBindings, reconcileGatewayDraftBindings } from '../../adapters/gatewayProviderApi';
 import { useGatewayMemberBindings } from '../useGatewayMemberBindings';
 
 vi.mock('../../adapters/gatewayProviderApi', () => ({
