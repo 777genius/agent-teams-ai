@@ -709,6 +709,21 @@ export function createHostGatewayRuntime(deps: {
               await snapshotMember(member);
               continue;
             }
+            // Provider IDs are user-controlled OpenCode configuration. The
+            // reserved-looking ID shape alone is not proof of GetTok ownership:
+            // require the exact saved member route receipt before treating it as paid.
+            const bindings = await deps.feature.listGatewayBindings(selected.teamName);
+            selected.current();
+            const exactManagedBinding = bindings.find(
+              (binding) =>
+                binding.memberName === member.name && binding.managedModelRoute === member.model
+            );
+            if (!exactManagedBinding) {
+              if (bindings.some((binding) => binding.memberName === member.name && binding.managed))
+                throw new Error('This participant no longer owns its saved gateway route.');
+              await snapshotMember(member);
+              continue;
+            }
             if (member.provider !== 'opencode')
               throw new Error('This GetTok model requires OpenCode.');
             await deps.assertArtifactOwner?.(operation);
