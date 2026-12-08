@@ -275,6 +275,26 @@ test('noncanonical root spellings do not bypass the original root guard', t => {
   assert.deepEqual(readdirSync(f.root), []);
 });
 
+test('Windows equivalent drive and extended-length root spellings preserve the same identity', t => {
+  if (process.platform !== 'win32') {
+    t.skip('Windows path spelling qualification');
+    return;
+  }
+  const f = fixture(t), original = f.open().createInitial(() => {});
+  const plainRoot = f.root.startsWith('\\\\?\\') ? f.root.slice(4) : f.root;
+  const drive = /^([a-z]):\\/i.exec(plainRoot);
+  assert.ok(drive, 'Windows fixture root must use a drive-letter path');
+  const alternateDrive =
+    (drive[1] === drive[1].toLowerCase() ? drive[1].toUpperCase() : drive[1].toLowerCase()) +
+    plainRoot.slice(1);
+  const extendedRoot = '\\\\?\\' + plainRoot;
+  for (const root of [alternateDrive, extendedRoot]) {
+    const reopened = new FileHostFingerprintIdentity(root, f.identity, () => {}).readExisting();
+    assert.deepEqual(reopened?.value, original.value);
+    reopened?.assertCurrent();
+  }
+});
+
 test('symlinked headers and root aliases are refused without following or replacing them', t => {
   const f = fixture(t), target = join(f.parent, 'target'), alias = join(f.parent, 'root-alias');
   f.open().createInitial(() => {});
