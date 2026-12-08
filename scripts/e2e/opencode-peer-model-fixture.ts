@@ -149,6 +149,31 @@ export function createPeerModelFixture(options: {
         (retry !== undefined && retry !== relay)) return reject();
     const human = !!seed || (retry !== undefined && !peer);
     let firstSeedObservationOnRetry = false;
+    const tool = (Array.isArray(body.tools) ? body.tools : []).map(record).map((row) =>
+      record(row?.function)?.name ?? row?.name).find((name): name is string =>
+        typeof name === 'string' && (name === 'message_send' || /(?:^|__|_)message_send$/.test(name)));
+    assert(tool, 'Real OpenCode runtime did not expose message_send');
+    function send(kind: Kind, from: Peer, to: Peer | 'user', message: string, extra: Json = {}): Decision | undefined {
+      const key = kind + ':' + nonce;
+      const completed = kind === 'seed-report' ? options.seedReports : options.actions;
+      const existing = completed.get(key);
+      if (existing) return matchesCompleted(existing, kind, nonce!, from, to, message)
+        ? undefined : reject();
+      const id = 'call_' + nonce!.replaceAll('-', '') + '_' + kind;
+      const input = { teamName: options.teamName, from, to, text: message, ...extra };
+      const messageId = toolResult(messages, id, input);
+      if (messageId === null) return reject();
+      if (messageId === undefined) {
+        if (kind !== 'ack') {
+          if (issuedSeedEffects.has(key)) return reject();
+          issuedSeedEffects.add(key);
+        }
+        return { id, name: tool, input };
+      }
+      completed.set(key, { kind, from, to, nonce: nonce!, text: message, completedToolResult: true, callId: id, messageId });
+      if (kind === 'challenge') notifyChallengeReceipt(nonce!);
+      return undefined;
+    }
     if (human) {
       if (origin.from !== candidate.from || origin.to !== 'user' ||
           (seed && (seed[1] !== candidate.from || seed[2] !== candidate.to)) ||
@@ -270,31 +295,6 @@ export function createPeerModelFixture(options: {
       if (decision?.name) issuedAcks.set(nonce, { active, relay });
       return decision ?? done();
       }
-    }
-    const tool = (Array.isArray(body.tools) ? body.tools : []).map(record).map((row) =>
-      record(row?.function)?.name ?? row?.name).find((name): name is string =>
-        typeof name === 'string' && (name === 'message_send' || /(?:^|__|_)message_send$/.test(name)));
-    assert(tool, 'Real OpenCode runtime did not expose message_send');
-    function send(kind: Kind, from: Peer, to: Peer | 'user', message: string, extra: Json = {}): Decision | undefined {
-      const key = kind + ':' + nonce;
-      const completed = kind === 'seed-report' ? options.seedReports : options.actions;
-      const existing = completed.get(key);
-      if (existing) return matchesCompleted(existing, kind, nonce!, from, to, message)
-        ? undefined : reject();
-      const id = 'call_' + nonce!.replaceAll('-', '') + '_' + kind;
-      const input = { teamName: options.teamName, from, to, text: message, ...extra };
-      const messageId = toolResult(messages, id, input);
-      if (messageId === null) return reject();
-      if (messageId === undefined) {
-        if (kind !== 'ack') {
-          if (issuedSeedEffects.has(key)) return reject();
-          issuedSeedEffects.add(key);
-        }
-        return { id, name: tool, input };
-      }
-      completed.set(key, { kind, from, to, nonce: nonce!, text: message, completedToolResult: true, callId: id, messageId });
-      if (kind === 'challenge') notifyChallengeReceipt(nonce!);
-      return undefined;
     }
     if (!human) return reject();
     // Watchdog retries may finish the original human report, but never issue
