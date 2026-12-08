@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-const MAX_CAPTURED_SNAPSHOT_BYTES = 16 * 1024 * 1024;
+const MAX_CAPTURED_SNAPSHOT_BYTES = 64 * 1024 * 1024;
 
 function syncDirectory(directory: string): void {
   if (process.platform === 'win32') return;
