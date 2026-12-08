@@ -608,7 +608,6 @@ export class DesktopBackendManagementTargets {
         (row) =>
           row.contextId === contextId &&
           row.runtimeId === 'opencode' &&
-          row.nativeGeneration === 'v2' &&
           this.context.options.accountSettingsChanged?.some(
             (change) => change.profileId === row.profileId && change.reason === 'runtime-support' && change.blocked
           )
