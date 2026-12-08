@@ -69,9 +69,11 @@ function withHostSelectionLock<T>(root: string, action: () => T): T {
       try {
         const contents = readFileSync(lockPath, 'utf8');
         const stat = statSync(lockPath);
-        const owner = JSON.parse(contents) as { pid?: unknown; createdAt?: unknown };
-        let alive = true;
+        let owner: { pid?: unknown; createdAt?: unknown } = {};
+        try { owner = JSON.parse(contents) as typeof owner; } catch { /* Recover an abandoned partial lock. */ }
+        let alive = false;
         if (Number.isSafeInteger(owner.pid) && (owner.pid as number) > 0) {
+          alive = true;
           try { process.kill(owner.pid as number, 0); }
           catch (probeError) {
             alive = (probeError as NodeJS.ErrnoException).code === 'EPERM';
