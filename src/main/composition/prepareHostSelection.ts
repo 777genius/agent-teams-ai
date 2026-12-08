@@ -376,7 +376,7 @@ export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSe
     ? preserveHostProfileSeedsWithAccountSettings(previous.profile, desired)
     : { profile: desired, accountSettingsChanged: [] };
   const { profile } = preserved;
-  const accountSettingsChanged = [
+  const accountSettingsChanged: HostAccountSettingsChange[] = [
     ...preserved.accountSettingsChanged,
     ...(input.opencodeSupportMissing
       ? (previous?.profile.management ?? [])
