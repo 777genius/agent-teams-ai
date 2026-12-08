@@ -517,6 +517,47 @@ describe('OpenCode gateway launch attempts', () => {
     );
   });
 
+  it('preserves ordinary Usage discovery while Host recovery is unavailable', async () => {
+    const f = await setup();
+    const onRecoveryFailure = vi.fn();
+    f.feature.listPendingTeamPurgeRetirements.mockRejectedValueOnce(new Error('TEST unavailable'));
+    const runtime = createGatewayLaunchRuntime({
+      feature: f.feature,
+      connector: f.connector,
+      runsPath: f.runsPath,
+      onRecoveryFailure,
+      host: {
+        captureHost: async () => undefined,
+        readOperation: async () => undefined,
+        configurationOperation: async (_name, action) => action(),
+        connector: f.connector,
+      },
+    });
+    await f.store.snapshotLaunch({
+      teamName: f.source.teamName,
+      memberName: f.source.memberName,
+      providerId: 'opencode',
+      gatewayUsageRef: f.source.gatewayUsageRef,
+    });
+    const ordinary: Parameters<typeof runtime.reconcileRuns>[0][number] = {
+      appRunId: 'native:TEST-ordinary',
+      teamName: 'ordinary-team',
+      agentName: 'alice',
+      providerId: 'anthropic',
+      runtimeKind: 'anthropic',
+      source: 'team_launch_state',
+      startedAt: '2026-10-20T12:00:00Z',
+      status: 'running',
+      sources: [],
+    };
+    const runs = await runtime.reconcileRuns([ordinary]);
+    expect(runs).toContainEqual(expect.objectContaining({ appRunId: ordinary.appRunId }));
+    expect(runs.find((run) => run.appRunId === ordinary.appRunId)?.gatewayUsageRef).toBeUndefined();
+    expect(onRecoveryFailure).toHaveBeenCalledOnce();
+    expect(await f.store.hasUnfinishedRuns(f.source.gatewayUsageRef)).toBe(true);
+    expect(f.connector.retireGatewayProvider).not.toHaveBeenCalled();
+  });
+
   it('retires stopped artifacts without usage refresh while retaining unfinished launches', async () => {
     const { source, feature, connector, runtime, store } = await setup();
     const id = await store.snapshotLaunch({
