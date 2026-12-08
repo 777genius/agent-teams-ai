@@ -299,6 +299,11 @@ export function createGatewayBindingDraft(
       stagedDetaches.set(receiptId(binding), binding);
       publishCleanup();
     },
+    cancelStagedDetach(binding: Binding): void {
+      if (stagedDetaches.get(receiptId(binding)) !== binding) return;
+      stagedDetaches.delete(receiptId(binding));
+      publishCleanup();
+    },
     async discardBinding(binding: Binding): Promise<void> {
       const receipt = owned.get(key(binding));
       if (
