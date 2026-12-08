@@ -171,7 +171,8 @@ export function createHostGatewayRuntime(deps: {
           selectedGeneration = value.generation;
         }
         if (!selectedGeneration || selectedGeneration === input.expectedGeneration) return;
-        launch = (await readConfiguration(operation))?.launch;
+        launch = (await readConfiguration({ ...operation, payload: { launchId: expected.runId } }))
+          ?.launch;
       } else if (operation.method === 'team.member.action.execute' && value) {
         const action = readMemberActionView(value);
         if (

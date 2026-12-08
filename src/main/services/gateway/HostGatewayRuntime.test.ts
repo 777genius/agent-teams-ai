@@ -1552,8 +1552,21 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
             'value' in raw &&
             raw.value &&
             typeof raw.value === 'object'
-          )
+          ) {
+            // A newer current launch must not hide the restored original generation.
+            if (
+              mode === 'restore' &&
+              (!operation.payload ||
+                typeof operation.payload !== 'object' ||
+                !('launchId' in operation.payload) ||
+                operation.payload.launchId !== 'TEST-launch')
+            )
+              return {
+                ok: true,
+                value: { ...raw.value, launch: { ...f.launch(), launchId: 'TEST-newer-launch' } },
+              };
             return { ok: true, value: { ...raw.value, launch: selected } };
+          }
           if (
             operation.method === 'runtime.read' &&
             operation.payload &&

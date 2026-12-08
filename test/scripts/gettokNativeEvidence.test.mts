@@ -80,6 +80,15 @@ await test('paid source evidence rejects a conflicting run even when a correct r
     agentName: 'alice',
     fundingSource: 'gettok',
     runtimeKind: 'opencode',
+    appRunId: 'observed-run',
+    sources: [
+      {
+        id: 'observed-run:binding',
+        appRunId: 'observed-run',
+        sourceType: 'runtime_trace',
+        discoveredAt: '2026-12-08T00:00:00Z',
+      },
+    ],
   } as Run;
   const check = (runs: readonly Run[]) =>
     assertPaidRunOwnership(runs, 'paid-source', 'original-team', 'alice');
@@ -90,6 +99,10 @@ await test('paid source evidence rejects a conflicting run even when a correct r
     { ...original, fundingSource: 'other' as const },
   ])
     assert.throws(() => check([original, conflict]), /Every run for the paid source/);
+  assert.throws(
+    () => check([{ ...original, appRunId: 'gateway-launch:pending', sources: [] }]),
+    /actual OpenCode run/
+  );
   assert.throws(() => check([]), /actual OpenCode run/);
 });
 

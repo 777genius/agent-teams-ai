@@ -29,7 +29,7 @@ export function assertPaidRunOwnership(
 ): void {
   const sourceRuns = runs.filter((run) => run.gatewayUsageRef === source);
   assert(
-    sourceRuns.some((run) => run.runtimeKind === 'opencode'),
+    sourceRuns.some((run) => run.runtimeKind === 'opencode' && run.sources.length > 0),
     'Cost must join an actual OpenCode run with the original team, participant and source provenance'
   );
   assert(
