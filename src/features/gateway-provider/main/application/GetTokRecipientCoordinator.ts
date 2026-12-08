@@ -271,6 +271,18 @@ export class GetTokRecipientCoordinator {
           const source = sources.find((item) => item.managed?.bindingId === operation.bindingId);
           const ref = operation.gatewayUsageRef ?? source?.gatewayUsageRef;
           if (ref && !(await this.deps.canRetireSource(ref))) continue;
+          if (operation.phase === 'pending' && operation.dispatchState === 'not_dispatched') {
+            await this.deps.store.mutate((stored) => {
+              const current = stored.recipients[key];
+              if (
+                current?.operationId === operation.operationId &&
+                current.phase === 'pending' &&
+                current.dispatchState === 'not_dispatched'
+              )
+                delete stored.recipients[key];
+            });
+            continue;
+          }
           const needsReplay = operation.phase === 'pending' && operation.revision === undefined;
           const admission = needsReplay ? await this.deps.connection.current() : undefined;
           if (admission && admission.grantId !== operation.grantId)
