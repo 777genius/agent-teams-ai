@@ -674,7 +674,9 @@ export class GatewayProviderService {
             throw new GatewayValidationError('This managed participant is being edited elsewhere.');
         } else if (draftOwner && source?.managed && this.drafts?.getMemberModel) {
           if (request.discardDraft) return;
-          const savedModel = await this.drafts.getMemberModel(teamName, memberName);
+          const savedModel = await this.drafts.getMemberModel(teamName, memberName, {
+            requireModel: true,
+          });
           await this.store.mutate((state) => {
             const index = state.bindings.findIndex(
               (binding) =>
