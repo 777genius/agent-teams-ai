@@ -81,7 +81,7 @@ export function nativeLifecycleSummary(source: string) {
   let ignoredLines = 0,
     limitReached = source.length > 524_288;
   const lines = source.slice(0, 524_288).split('\n');
-  for (const line of lines.slice(0, 4096)) {
+  for (const line of lines.slice(-4096)) {
     if (!line) continue;
     const data = fields(line),
       timestamp = data?.timestamp,
