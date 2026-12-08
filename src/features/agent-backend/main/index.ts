@@ -74,6 +74,7 @@ export type {
   ProviderManagementOperation,
 } from './infrastructure/CapturedProviderManagement';
 export {
+  CapturedRuntimeSourceCurrentHeldError,
   CapturedRuntimeSourceError,
   type CapturedRuntimeSources,
 } from './infrastructure/CapturedRuntimeSources';
