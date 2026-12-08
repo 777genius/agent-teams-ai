@@ -104,11 +104,13 @@ function openCodeEndpoints(root: string, node: string): { member: string; manage
     };
     if (
       Number.isInteger(saved.member) &&
+      saved.member! >= 1024 && saved.member! <= 65535 &&
       Number.isInteger(saved.management) &&
-      saved.member !== saved.management &&
-      portIsFree(node, saved.member!) &&
-      portIsFree(node, saved.management!)
+      saved.management! >= 1024 && saved.management! <= 65535 &&
+      saved.member !== saved.management
     )
+      // A transient port conflict must not replace the persisted account endpoint.
+      // The Host will fail closed while occupied; a later restart reuses this identity.
       return {
         member: `http://127.0.0.1:${saved.member}`,
         management: `http://127.0.0.1:${saved.management}`,
