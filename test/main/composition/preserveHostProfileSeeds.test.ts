@@ -79,6 +79,36 @@ function changedPolicy(f: HostProfileFacts, value: unknown) {
   return f;
 }
 
+describe('preserveHostProfileSeeds V2 support repair', () => {
+  it('adopts a newly verified support directory even when the manifest digest is unchanged', () => {
+    const originalFacts = facts();
+    originalFacts.opencode!.protocolRevision = '2.1.4';
+    originalFacts.opencode!.v2 = {
+      version: '2.1.4',
+      directory: nativePath('/tmp/TEST-preserve/v2-original'),
+      manifestSha256: 'f'.repeat(64),
+      platform: process.platform as 'linux' | 'darwin' | 'win32',
+      arch: process.arch as 'x64' | 'arm64',
+      externalDirectory: 'deny',
+    };
+    const original = profile(originalFacts);
+    const repairedFacts = structuredClone(originalFacts);
+    repairedFacts.opencode!.v2 = {
+      ...originalFacts.opencode!.v2,
+      directory: nativePath('/tmp/TEST-preserve/v2-repaired'),
+    };
+    const repaired = preserveHostProfileSeedsWithAccountSettings(
+      original,
+      profile(repairedFacts)
+    );
+    expect(repaired.accountSettingsChanged).toEqual([]);
+    expect(repaired.profile.runtime!.providerTemplates.find((row) => row.provider === 'opencode'))
+      .toMatchObject({ nativeGeneration: 'v2', embedded: { directory: nativePath('/tmp/TEST-preserve/v2-repaired'), manifestSha256: 'f'.repeat(64) } });
+    expect(repaired.profile.management!.find((row) => row.provider === 'opencode'))
+      .toMatchObject({ nativeGeneration: 'v2', embedded: { directory: nativePath('/tmp/TEST-preserve/v2-repaired'), manifestSha256: 'f'.repeat(64) } });
+  });
+});
+
 describe('preserveHostProfileSeeds', () => {
   it.each([
     { field: 'limit', value: { context: 64000 } },
