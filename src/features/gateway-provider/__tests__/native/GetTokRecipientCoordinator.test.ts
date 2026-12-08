@@ -43,7 +43,28 @@ function vault() {
     readValueById: vi.fn(async (id: string) => values.get(id) ?? null),
   };
 }
-async function setup() {
+function savedModelDraftPort(readSavedModel: () => string | undefined) {
+  return {
+    isMemberSaved: async () => true,
+    getMemberModel: async (
+      _teamName: string,
+      _memberName: string,
+      options?: { requireModel?: boolean }
+    ) => {
+      const model = readSavedModel();
+      if (options?.requireModel && !model)
+        throw new Error('Exact saved model evidence is unavailable.');
+      return { saved: true, ...(model ? { model } : {}) };
+    },
+    hasSourceHistory: async () => false,
+    configurationOperation: async (_teamName: string, operation: () => Promise<void>) =>
+      operation(),
+  };
+}
+
+async function setup(
+  drafts?: Parameters<typeof createGatewayProviderFeature>[0]['drafts']
+) {
   const f = await fixture();
   fixtures.push(f);
   await f.connect();
@@ -55,6 +76,7 @@ async function setup() {
     managedKeys: managed,
     validateManagedBinding: (receipt) => f.controller.validateBinding(receipt),
     readManagedUsageDay: (receipt, day) => f.controller.readUsage(receipt, day),
+    drafts,
   });
   f.client.models.mockResolvedValue({
     contractVersion: 1,
@@ -569,4 +591,96 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.store.read()).recipients).toEqual(replacement);
     expect(f.client.revokeRecipient).not.toHaveBeenCalled();
   });
+  it('keeps the previous GetTok source active through provisional replacement and crash recovery', async () => {
+    let savedModel: string | undefined;
+    const drafts = savedModelDraftPort(() => savedModel);
+    const f = await setup(drafts);
+    f.canRetireSource.mockImplementation(async (ref) => {
+      const source = (await f.gateway.listGatewayUsageSources()).find(
+        (candidate) => candidate.gatewayUsageRef === ref
+      );
+      return !source || (!source.hasActiveBinding && !source.hasRuntimeArtifact);
+    });
+
+    const original = await f.coordinator.ensure(request);
+    savedModel = original.managedModelRoute;
+    const replacement = await f.coordinator.ensure(
+      { ...request, modelId: 'second-model' },
+      'renderer-replacement'
+    );
+    expect(replacement.managedDraftChange).toBe('replacement');
+    const originalSource = (await f.gateway.listGatewayUsageSources()).find(
+      (source) => source.gatewayUsageRef === original.gatewayUsageRef
+    );
+    expect(originalSource).toMatchObject({ hasActiveBinding: true });
+    expect(originalSource?.lastUnboundAt).toBeUndefined();
+
+    // The retirement worker must not revoke A while B is still provisional.
+    await f.coordinator.retireUnused();
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+
+    // A fresh Main owner models a crash/reopen and reconciles the saved route A.
+    const reopenedGateway = createGatewayProviderFeature({
+      storePath: join(f.directory, 'gateway.json'),
+      apiKeys: f.ordinary,
+      managedKeys: f.managed,
+      validateManagedBinding: (receipt) => f.controller.validateBinding(receipt),
+      readManagedUsageDay: (receipt, day) => f.controller.readUsage(receipt, day),
+      drafts,
+    });
+    await reopenedGateway.recoverGatewayDraftBindings();
+    const restored = await reopenedGateway.listGatewayBindings('alpha');
+    expect(restored).toHaveLength(1);
+    expect(restored[0]).toMatchObject({
+      gatewayUsageRef: original.gatewayUsageRef,
+      managedModelRoute: original.managedModelRoute,
+    });
+
+    // Only the abandoned provisional recipient B may now be revoked.
+    await f.coordinator.retireUnused();
+    expect(f.client.revokeRecipient.mock.calls.map((call) => call[1])).toEqual([
+      replacement.managed!.bindingId,
+    ]);
+    const retained = (await f.gateway.listGatewayUsageSources()).find(
+      (source) => source.gatewayUsageRef === original.gatewayUsageRef
+    );
+    expect(retained).toMatchObject({ hasActiveBinding: true });
+  });
+
+  it('retires the previous GetTok source exactly once after the replacement is committed', async () => {
+    let savedModel: string | undefined;
+    const drafts = savedModelDraftPort(() => savedModel);
+    const f = await setup(drafts);
+    f.canRetireSource.mockImplementation(async (ref) => {
+      const source = (await f.gateway.listGatewayUsageSources()).find(
+        (candidate) => candidate.gatewayUsageRef === ref
+      );
+      return !source || (!source.hasActiveBinding && !source.hasRuntimeArtifact);
+    });
+
+    const original = await f.coordinator.ensure(request);
+    savedModel = original.managedModelRoute;
+    const replacement = await f.coordinator.ensure(
+      { ...request, modelId: 'second-model' },
+      'renderer-commit'
+    );
+    savedModel = replacement.managedModelRoute;
+    await f.gateway.reconcileGatewayDraftBindings(
+      'alpha',
+      ['team-lead'],
+      'renderer-commit'
+    );
+
+    const previousSource = (await f.gateway.listGatewayUsageSources()).find(
+      (source) => source.gatewayUsageRef === original.gatewayUsageRef
+    );
+    expect(previousSource).toMatchObject({ hasActiveBinding: false });
+    await f.coordinator.retireUnused();
+    expect(f.client.revokeRecipient.mock.calls.map((call) => call[1])).toEqual([
+      original.managed!.bindingId,
+    ]);
+    await f.coordinator.retireUnused();
+    expect(f.client.revokeRecipient).toHaveBeenCalledTimes(1);
+  });
+
 });

@@ -18,6 +18,7 @@ import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraf
 import {
   getManagedModelRoute,
   retireGatewayUsageSource,
+  retireOrRetainPreviousGatewaySource as retainPreviousSource,
 } from './GatewayProviderStateHelpers';
 
 import type {
@@ -464,9 +465,8 @@ export class GatewayProviderService {
       } else {
         const previous = state.bindings[bindingIndex];
         state.bindings[bindingIndex] = binding;
-        if (previous.gatewayUsageRef !== source.gatewayUsageRef) {
-          retireGatewayUsageSource(state, previous.gatewayUsageRef, nowIso);
-        }
+        if (previous.gatewayUsageRef !== source.gatewayUsageRef)
+          retainPreviousSource(state, previous, binding, managedDraft, nowIso);
       }
       return {
         teamName,

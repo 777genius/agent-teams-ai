@@ -26,3 +26,27 @@ export function retireGatewayUsageSource(
   source.hasActiveBinding = false;
   source.lastUnboundAt = nowIso;
 }
+
+/** Keep a provisional replacement's rollback source out of the retirement queue. */
+export function retireOrRetainPreviousGatewaySource(
+  state: GatewayProviderState,
+  previous: GatewayProviderState['bindings'][number],
+  replacement: GatewayProviderState['bindings'][number],
+  managedDraft: boolean,
+  nowIso: string
+): void {
+  if (
+    managedDraft &&
+    replacement.draftChange?.previous?.gatewayUsageRef === previous.gatewayUsageRef
+  ) {
+    const retained = state.sources.find(
+      (candidate) => candidate.gatewayUsageRef === previous.gatewayUsageRef
+    );
+    if (retained) {
+      retained.hasActiveBinding = true;
+      delete retained.lastUnboundAt;
+    }
+    return;
+  }
+  retireGatewayUsageSource(state, previous.gatewayUsageRef, nowIso);
+}
