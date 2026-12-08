@@ -162,9 +162,23 @@ export async function prepareTeamThroughUi(
 ): Promise<NativeHostTeam & { bindings: GatewayMemberBindingDto[]; saved: TeamCreateRequest }> {
   const page = desktop.page;
   reportStage?.('host-owner-ready');
-  const before = await invokeBounded<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
-  assert.equal(before.state, 'ready', 'The default Host must be selected before creating a team');
-  assert.equal(before.unavailableOwners?.length ?? 0, 0);
+  let last: BackendConnectionSnapshot | undefined;
+  try {
+    await poll(
+      'default Host owner catalog is ready before creating a team',
+      async () => {
+        last = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
+        return last.state === 'ready' && (last.unavailableOwners?.length ?? 0) === 0;
+      },
+      30_000
+    );
+  } finally {
+    await desktop.evidence('host-owner-readiness.json', {
+      state: last?.state ?? 'no-response',
+      unavailableOwnerCount: last?.unavailableOwners?.length ?? null,
+      bindingCount: last?.bindings.length ?? null,
+    });
+  }
   reportStage?.('open-create-team');
   // View navigation only. Connection/model mutations use actual rendered controls.
   await page.evaluate(
