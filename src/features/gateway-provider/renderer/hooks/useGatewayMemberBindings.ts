@@ -2,7 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { createLogger } from '@shared/utils/logger';
 
-import { listGatewayBindings, unbindGatewayMember } from '../adapters/gatewayProviderApi';
+import {
+  listGatewayBindings,
+  reconcileGatewayDraftBindings,
+  unbindGatewayMember,
+} from '../adapters/gatewayProviderApi';
 
 import { createGatewayBindingDraft } from './GatewayBindingDraft';
 
@@ -44,7 +48,7 @@ export function useGatewayMemberBindings(
   }
 ): GatewayMemberBindingsState & {
   run<T>(operation: () => T | Promise<T>, confirmedNames?: readonly string[]): Promise<T>;
-  markSaved(names: readonly string[]): void;
+  markSaved(names: readonly string[]): Promise<void>;
   releaseRetained(): void;
   discardRetained(): void;
 } {
@@ -82,7 +86,12 @@ export function useGatewayMemberBindings(
           operation,
           confirmedNames && draft?.mode === 'roster'
             ? [...confirmedNames, 'team-lead']
-            : confirmedNames
+            : confirmedNames,
+          async (team, names) => {
+            await reconcileGatewayDraftBindings(team, names);
+            const bindings = await listGatewayBindings(team);
+            session.reconcile(team, names, bindings);
+          }
         );
       } finally {
         onBindingPendingChange(false);
@@ -194,12 +203,13 @@ export function useGatewayMemberBindings(
       discardBinding: session.discardBinding,
       markDetached: session.markDetached,
       onBindingPendingChange,
-      markSaved: (names: readonly string[]) =>
-        session.markSaved(
-          name,
-          draftMode === 'roster' ? [...names, 'team-lead'] : names,
-          draftMode === 'roster'
-        ),
+      markSaved: async (names: readonly string[]) => {
+        const savedNames = draftMode === 'roster' ? [...names, 'team-lead'] : [...names];
+        await reconcileGatewayDraftBindings(name, savedNames);
+        const bindings = await listGatewayBindings(name);
+        session.reconcile(name, savedNames, bindings);
+        session.markSaved(name, savedNames, draftMode === 'roster');
+      },
       releaseRetained: () => {
         if (retainedOwnerKey && retainedDraftSessions.get(retainedOwnerKey) === session)
           retainedDraftSessions.delete(retainedOwnerKey);

@@ -45,7 +45,8 @@ export function useGetTokModelPicker(input: {
   const binding = target?.bindings.bindings?.find(
     (item) => item.memberName === target.memberName.trim()
   );
-  const managed = binding?.managed?.kind === 'gettok';
+  const managed =
+    binding?.managed?.kind === 'gettok' && binding.managedDraftChange !== 'detach';
   const bindingsReady =
     !target ||
     (!target.bindings.pending && !target.bindings.error && target.bindings.bindings !== undefined);

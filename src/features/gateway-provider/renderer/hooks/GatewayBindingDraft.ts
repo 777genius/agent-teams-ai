@@ -171,6 +171,16 @@ export function createGatewayBindingDraft(
   const register = (binding: Binding, receiptGeneration = generation): void => {
     // Main owns saved-member authority. Do not queue its committed replacement
     // for cleanup on editor close or after a failed UI acknowledgement.
+    if (binding.managedDraftChange) {
+      const previous = owned.get(key(binding));
+      if (previous && receiptId(previous) !== receiptId(binding)) {
+        cleanupRequested.delete(previous);
+        cleanupErrors.delete(receiptId(previous));
+      }
+      owned.set(key(binding), binding);
+      generations.set(binding, receiptGeneration);
+      return;
+    }
     if (binding.managed?.kind === 'gettok' && binding.managedSaved === true) {
       const baseline = initial.get(binding.teamName) ?? new Map<string, Binding | undefined>();
       baseline.set(binding.memberName, binding);
@@ -236,23 +246,34 @@ export function createGatewayBindingDraft(
         throw new Error('The provisional gateway binding still requires cleanup.');
     },
     markDetached(binding: Binding): void {
-      const sameReceipt = (candidate: Binding): boolean =>
-        key(candidate) === key(binding) &&
-        candidate.gatewayUsageRef === binding.gatewayUsageRef &&
-        candidate.boundAt === binding.boundAt;
-      const baseline = initial.get(binding.teamName);
-      const saved = baseline?.get(binding.memberName);
-      if (saved && sameReceipt(saved)) baseline?.delete(binding.memberName);
-      const receipt = owned.get(key(binding));
-      if (receipt && sameReceipt(receipt)) {
-        owned.delete(key(binding));
-        cleanupRequested.delete(receipt);
-        cleanupErrors.delete(receiptId(receipt));
+      // Main hides this staged detach only from the current editor. Keep an exact
+      // receipt so cancel/close reconciles against the still-persisted model.
+      owned.set(key(binding), binding);
+      generations.set(binding, generation);
+      publishCleanup();
+    },
+    reconcile(teamName: string, names: readonly string[], bindings: readonly Binding[]): void {
+      latest.set(teamName, bindings);
+      const baseline = initial.get(teamName) ?? new Map<string, Binding | undefined>();
+      for (const memberName of names) {
+        const current = bindings.find((binding) => binding.memberName === memberName);
+        if (current) baseline.set(memberName, current);
+        else baseline.delete(memberName);
+        const id = JSON.stringify([teamName, memberName]);
+        const ownedBinding = owned.get(id);
+        if (
+          ownedBinding &&
+          (!current ||
+            current.gatewayUsageRef !== ownedBinding.gatewayUsageRef ||
+            current.boundAt !== ownedBinding.boundAt ||
+            !current.managedDraftChange)
+        ) {
+          owned.delete(id);
+          cleanupRequested.delete(ownedBinding);
+          cleanupErrors.delete(receiptId(ownedBinding));
+        }
       }
-      latest.set(
-        binding.teamName,
-        (latest.get(binding.teamName) ?? []).filter((candidate) => !sameReceipt(candidate))
-      );
+      initial.set(teamName, baseline);
       publishCleanup();
     },
     register,
@@ -291,7 +312,11 @@ export function createGatewayBindingDraft(
         await flush();
       }
     },
-    async run<T>(operation: () => T | Promise<T>, confirmedNames?: readonly string[]): Promise<T> {
+    async run<T>(
+      operation: () => T | Promise<T>,
+      confirmedNames?: readonly string[],
+      onCommit?: (teamName: string, names: readonly string[]) => Promise<void>
+    ): Promise<T> {
       const submission = context && { ...context, memberNames: [...context.memberNames] };
       if (
         submission &&
@@ -312,6 +337,7 @@ export function createGatewayBindingDraft(
         const result = await operation();
         if (submission) {
           const saved = confirmedNames ?? submission.memberNames;
+          await onCommit?.(submission.teamName, saved);
           mark(
             submission.teamName,
             saved,
