@@ -611,6 +611,8 @@ export class GetTokConnectionController {
     const local = await this.deps.store.read();
     const grantId = local.currentGrantId;
     const current = grantId ? local.connections[grantId] : undefined;
+    if (current && this.view.accountId !== current.accountId && this.view.phase !== 'authorizing')
+      this.publish({ phase: 'disconnected', accountId: undefined, status: null, models: [], stale: true });
     if (
       grantId &&
       current?.refreshUnknown &&
@@ -691,7 +693,9 @@ export class GetTokConnectionController {
         this.publish({
           ...(denied ? { phase: 'reauth_required' as const } : {}),
           stale: true,
-          message: 'Could not update GetTok. The last known status is shown.',
+          message: this.view.status
+            ? 'Could not update GetTok. The last known status is shown.'
+            : 'Could not update GetTok. Refresh to retry.',
         });
       }
     } finally {
@@ -707,6 +711,7 @@ export class GetTokConnectionController {
       connection.revoked ||
       connection.revocationPending ||
       (connection.refreshUnknown && !this.tokenRefreshes.has(binding.grantId)) ||
+      this.view.accountId !== binding.accountId ||
       this.view.phase !== 'connected'
     )
       throw new Error(
