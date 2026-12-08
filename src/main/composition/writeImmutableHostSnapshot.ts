@@ -7,12 +7,13 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readSync,
   realpathSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 const MAX_CAPTURED_SNAPSHOT_BYTES = 16 * 1024 * 1024;
 
@@ -26,13 +27,28 @@ function syncDirectory(directory: string): void {
   }
 }
 
+function removeAbandonedTemporaryLinks(path: string, stat: ReturnType<typeof lstatSync>): void {
+  if (!stat) return;
+  const prefix = `.${basename(path, '.json')}-`;
+  for (const entry of readdirSync(dirname(path))) {
+    if (!entry.startsWith(prefix) || !entry.endsWith('.tmp')) continue;
+    const temporary = join(dirname(path), entry);
+    const candidate = lstatSync(temporary, { throwIfNoEntry: false });
+    if (!candidate?.isFile() || candidate.dev !== stat.dev || candidate.ino !== stat.ino) continue;
+    try {
+      unlinkSync(temporary);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+}
+
 function existingSnapshotMatches(path: string, bytes: string): boolean {
-  const waitCell = new Int32Array(new SharedArrayBuffer(4));
-  const deadline = Date.now() + 5_000;
   let stat = lstatSync(path, { throwIfNoEntry: false });
-  while (stat?.nlink !== undefined && stat.nlink > 1 && Date.now() < deadline) {
-    // A concurrent publisher may still be removing its private temporary hard link.
-    Atomics.wait(waitCell, 0, 0, 5);
+  // A crash after linkSync can leave the final file and its private temporary name
+  // pointing at the same fully-synced inode. Remove only that matching temp link.
+  if (stat && stat.nlink > 1) {
+    removeAbandonedTemporaryLinks(path, stat);
     stat = lstatSync(path, { throwIfNoEntry: false });
   }
   if (!stat) return false;
@@ -64,7 +80,7 @@ function existingSnapshotMatches(path: string, bytes: string): boolean {
     }
     if (
       offset > MAX_CAPTURED_SNAPSHOT_BYTES ||
-      buffer.subarray(0, offset).toString('utf8') !== bytes
+      !buffer.subarray(0, offset).equals(Buffer.from(bytes, 'utf8'))
     )
       throw new Error('The original Host snapshot is unavailable');
     return true;
@@ -105,7 +121,11 @@ export function writeImmutableHostSnapshot(
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
     // Remove this publisher's second link before any reader captures the final inode.
-    unlinkSync(temporary);
+    try {
+      unlinkSync(temporary);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
     temporaryPresent = false;
     if (created) syncDirectory(canonicalDirectory);
     if (!existingSnapshotMatches(path, bytes))
