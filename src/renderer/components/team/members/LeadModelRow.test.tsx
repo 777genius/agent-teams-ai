@@ -315,6 +315,7 @@ describe('LeadModelRow', () => {
         error: null,
         refresh: async () => undefined,
       },
+      syncModelsWithTeammates: false,
       onSyncModelsWithTeammatesChange,
     });
     const sync = host.querySelector<HTMLInputElement>('#sync-models-with-lead');
