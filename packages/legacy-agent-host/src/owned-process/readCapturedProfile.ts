@@ -553,7 +553,7 @@ function observeSync(selection: CapturedProfileSelection): PhysicalObservation {
     const file = fstatSync(fd, { bigint: true });
     assertFile(file, selection);
     if (!sameFile(named, file)) throw new CapturedProfileError();
-    const buffer = Buffer.alloc(maximumProfileBytes + 1);
+    const buffer = Buffer.alloc(Number(file.size) + 1);
     let length = 0;
     while (length < buffer.length) {
       const bytesRead = readSync(fd, buffer, length, buffer.length - length, null);
