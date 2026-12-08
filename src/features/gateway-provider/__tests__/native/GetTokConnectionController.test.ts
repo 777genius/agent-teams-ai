@@ -807,7 +807,11 @@ describe('GetTok native connection custody', () => {
     vi.spyOn(f.store, 'mutate').mockImplementation(async (change, options) => {
       const result = await mutate(change, options);
       const local = await f.store.read();
-      if (!paused && local.currentGrantId === 'grant-1' && local.connections['grant-1'].revision === 2) {
+      if (
+        !paused &&
+        local.currentGrantId === 'grant-1' &&
+        local.connections['grant-1'].revision === 2
+      ) {
         paused = true;
         entered.resolve();
         await release.promise;

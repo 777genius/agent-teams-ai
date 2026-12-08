@@ -224,11 +224,12 @@ export class GetTokConnectionController {
     generation: number;
     verifier: string;
     installationId: string;
-      priorPhase: GetTokSnapshot['phase'];
+    priorPhase: GetTokSnapshot['phase'];
   }) {
     const { callback, attempt, generation } = input;
     let exchanging = false;
     let custodyCommitted = false;
+    let recoveringRevocation = false;
     try {
       const code = await callback.result;
       const mayExchange = await this.serialize(async () => {
@@ -312,7 +313,6 @@ export class GetTokConnectionController {
           }
           let cancelled = true;
           let withdrawn = false;
-          let recoveringRevocation = false;
           const restored = await this.deps.store.mutate((stored) => {
             // A pending withdrawal can be recovered only by the same GetTok account.
             // A different approved account is a normal selection; the old withdrawal remains pending.
@@ -424,7 +424,7 @@ export class GetTokConnectionController {
     } finally {
       callback.close();
       this.settleAttempt(attempt);
-      if (input.recoveringRevocation || attempt.signal.aborted) await this.refresh();
+      if (recoveringRevocation || attempt.signal.aborted) await this.refresh();
     }
   }
   /** Release only this settled attempt; a successor keeps its own timer and ownership. */
