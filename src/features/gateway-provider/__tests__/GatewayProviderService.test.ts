@@ -292,7 +292,6 @@ describe('GatewayProviderService', () => {
     expect(state.bindings).toHaveLength(1);
     expect(state.sources).toHaveLength(1);
   });
-});
 
   it('conditionally unbinds only the expected draft binding, retaining a newer owner selection', async () => {
     const { service, store } = await createService();
