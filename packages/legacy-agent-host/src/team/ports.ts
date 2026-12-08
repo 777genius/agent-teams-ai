@@ -141,6 +141,8 @@ export interface TeamPolicyPort {
     flags: Record<string, unknown>
   ): { messageId: string; message: JsonValue };
   readInbox(member: string): JsonValue[];
+  /** Strict retained-history provenance read; missing files are unavailable, not empty. */
+  readInboxStrict?(member: string): JsonValue[];
   /** Trusted paired-source provenance has already been verified by TeamOwner. */
   sendGroupMessage?(flags: Record<string, unknown>): { messageId: string; message: JsonValue };
   sendCrossTeamMessage?(flags: Record<string, unknown>): { messageId: string; message: JsonValue };
