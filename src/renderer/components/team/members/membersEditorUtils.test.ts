@@ -1,6 +1,54 @@
 import { describe, expect, it } from 'vitest';
 
-import { createMemberDraftsFromInputs } from './membersEditorUtils';
+import { buildMembersFromDrafts, createMemberDraftsFromInputs } from './membersEditorUtils';
+
+describe('buildMembersFromDrafts GetTok route qualification', () => {
+  it('replaces a bare native model ID with only its exact participant managed route', () => {
+    const route = 'gateway-team-lead-0123456789ab/fixture-model';
+    const members = buildMembersFromDrafts(
+      [
+        {
+          id: 'alice',
+          name: 'alice',
+          roleSelection: '',
+          customRole: '',
+          providerId: 'opencode',
+          model: 'fixture-model',
+        } as never,
+      ],
+      {
+        gatewayBindings: {
+          teamName: 'alpha',
+          pending: false,
+          error: null,
+          bindings: [
+            {
+              teamName: 'alpha',
+              memberName: 'alice',
+              profileId: 'profile',
+              profileDisplayName: 'GetTok',
+              gatewayUsageRef: 'usage-alice',
+              boundAt: '2026-12-08T00:00:00Z',
+              credentialStatus: 'ready',
+              managedModelRoute: route,
+              managed: {
+                kind: 'gettok',
+                accountId: '1',
+                grantId: 'grant-1',
+                bindingId: 'binding-alice',
+                keyId: '1',
+                revision: 1,
+                runtimeId: 'opencode',
+                modelId: 'fixture-model',
+              },
+            },
+          ],
+        },
+      }
+    );
+    expect(members[0]?.model).toBe(route);
+  });
+});
 
 describe('createMemberDraftsFromInputs', () => {
   it('derives deterministic ids from member names so rebuilt drafts keep identity', () => {
