@@ -304,7 +304,7 @@ function withHostSelectionLock<T>(root: string, work: () => T): T {
       } catch (probeError) {
         stale =
           (probeError as NodeJS.ErrnoException).code === 'ENOENT' &&
-          Date.now() - statSync(root).mtimeMs > 30_000;
+          Date.now() - statSync(lock).mtimeMs > 30_000;
       }
       if (stale) {
         rmSync(lock, { recursive: true, force: true });
