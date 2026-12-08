@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildEffectiveTeamMemberSpec } from '../TeamProvisioningMemberSpecs';
+import {
+  buildEffectiveTeamMemberSpec,
+  getInheritableGatewayModel,
+} from '../TeamProvisioningMemberSpecs';
 
 describe('TeamProvisioningMemberSpecs', () => {
+  it('strips only credential-bearing managed gateway routes from inherited models', () => {
+    expect(getInheritableGatewayModel('gateway-openai-compatible-0123456789ab/gpt-5')).toBe(
+      'gpt-5'
+    );
+    expect(getInheritableGatewayModel('gateway-my-provider/gpt-5')).toBe(
+      'gateway-my-provider/gpt-5'
+    );
+  });
+
   it('matches an explicit anthropic member to the implicit anthropic lead provider', () => {
     expect(buildEffectiveTeamMemberSpec({ name: 'member', providerId: 'anthropic' },
       { model: 'sonnet', syncModelsWithLead: true }).model).toBe('sonnet');
