@@ -566,23 +566,29 @@ export class GetTokConnectionController {
     generation: number,
     work: () => Promise<T>
   ): Promise<T> {
-    return this.serialize(async () => {
-      const local = await this.deps.store.read();
-      const current = local.connections[grantId];
-      if (
-        generation !== this.generation ||
-        this.view.phase !== 'connected' ||
-        this.view.accountId !== accountId ||
-        local.currentGrantId !== grantId ||
-        !current ||
-        current.accountId !== accountId ||
-        current.revoked ||
-        current.revocationPending ||
-        (current.refreshUnknown && !this.tokenRefreshes.has(grantId))
-      )
-        throw new Error('GetTok account changed during setup.');
-      return work();
-    });
+    return this.serialize(() =>
+      // This is the same cross-process custody lock used by grant exchange and
+      // withdrawal. Hold it through recipient dispatch and binding publication so
+      // another Desktop cannot withdraw or replace the grant between validation
+      // and the durable gateway write.
+      this.deps.withCredentialLock(async () => {
+        const local = await this.deps.store.read();
+        const current = local.connections[grantId];
+        if (
+          generation !== this.generation ||
+          this.view.phase !== 'connected' ||
+          this.view.accountId !== accountId ||
+          local.currentGrantId !== grantId ||
+          !current ||
+          current.accountId !== accountId ||
+          current.revoked ||
+          current.revocationPending ||
+          (current.refreshUnknown && !this.tokenRefreshes.has(grantId))
+        )
+          throw new Error('GetTok account changed during setup.');
+        return work();
+      })
+    );
   }
   refresh(): Promise<void> {
     if (this.refreshWork) {
