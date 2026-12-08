@@ -22,7 +22,7 @@ export function requireSessionRecord(tx: RuntimeTransaction): RuntimeSessionReco
 
 /** Called under the authorized original generation fence, before sealing or native close. */
 export function persistExplicitStop(
-  tx: RuntimeTransaction, record: RuntimeSessionRecord, binding: RuntimeBinding, commandId?: string
+  record: RuntimeSessionRecord, binding: RuntimeBinding, commandId?: string
 ): void {
   // A later Stop cannot relabel an already failed or automatically cleaned-up Runtime.
   if (!commandId || record.explicitStop || record.phase !== 'allocated' ||
