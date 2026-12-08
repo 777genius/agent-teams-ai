@@ -76,6 +76,32 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
   const readConfig = async (): Promise<TestConfig> => parse(await fs.readFile(configPath, 'utf8'));
   const credentialPath = (reference: string): string => reference.slice('{file:'.length, -1);
 
+  it('serializes private config read-modify-write across independent Desktop owners', async () => {
+    const peer = new OpenCodeLocalProviderConnector({
+      homePath: home,
+      environment: {},
+      fetchImpl,
+      privateNetworkApprovalStore: approvalStore,
+    });
+    const [first, second] = await Promise.all([
+      connector.configureGatewayProvider(input(), target),
+      peer.configureGatewayProvider(input('source-2'), {
+        ...target,
+        gatewayUsageRef: 'source-2',
+      }),
+    ]);
+    const config = await readConfig();
+    expect(config.provider[first.providerId]).toBeDefined();
+    expect(config.provider[second.providerId]).toBeDefined();
+    expect(config.provider[first.providerId].options.apiKey).not.toBe(
+      config.provider[second.providerId].options.apiKey
+    );
+    expect(await fs.readFile(credentialPath(config.provider[first.providerId].options.apiKey), 'utf8'))
+      .toBe('test-gateway-secret');
+    expect(await fs.readFile(credentialPath(config.provider[second.providerId].options.apiKey), 'utf8'))
+      .toBe('test-gateway-secret');
+  });
+
   it('keeps immutable source artifacts, private credentials and user defaults across concurrent writes', async () => {
     const [first, second] = await Promise.all([
       connector.configureGatewayProvider(input(), target),
