@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 
-import { sendTurn } from './runtimeProof.mts';
 import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
 
 import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
-import type { OpenCodeRuntimeDeliveryStatus } from '../../../src/shared/types/team.ts';
+import type { OpenCodeRuntimeDeliveryStatus, SendMessageResult } from '../../../src/shared/types/team.ts';
 
 const allowanceRefusals = [
   { code: 'USAGE_LIMIT_EXCEEDED', message: 'monthly usage limit exceeded' },
@@ -53,6 +52,39 @@ export async function expectExhaustedPeriod(
   });
 }
 
+/** Match only the two explicit, owner-defined native allowance refusal contracts. */
+function matchedAllowanceRefusal(
+  delivery: NonNullable<SendMessageResult['runtimeDelivery']> | undefined
+) {
+  if (!delivery) return undefined;
+  const messages = [
+    delivery.reason,
+    delivery.userVisibleImpact?.message,
+    ...(delivery.diagnostics ?? []),
+  ];
+  return allowanceRefusals.find((known) =>
+    messages.some(
+      (message) => message?.includes(known.code) || message?.includes(known.message)
+    )
+  );
+}
+
+/** Resolve the status owner used by the UI when this turn is queued behind another one. */
+export function getOpenCodeRuntimeDeliveryStatusMessageId(
+  messageId: string,
+  queuedBehindMessageId?: string | null
+): string {
+  return queuedBehindMessageId?.trim() || messageId;
+}
+
+/** A queued turn can be checked only after its active blocker stops checking. */
+export function isOpenCodeRuntimeDeliveryBlockerStillChecking(
+  delivery: Pick<OpenCodeRuntimeDeliveryStatus, 'responsePending' | 'userVisibleImpact'>
+): boolean {
+  const state = delivery.userVisibleImpact?.state;
+  return state !== undefined ? state === 'checking' : delivery.responsePending === true;
+}
+
 /** Exact current-message runtime evidence is required; silence or a generic error never passes. */
 export async function expectAllowanceRefusal(
   desktop: DesktopFixture,
@@ -60,63 +92,169 @@ export async function expectAllowanceRefusal(
   upstreamCallCount: () => number
 ): Promise<{ callsBefore: number; callsAfter: number }> {
   const callsBefore = upstreamCallCount();
-  const sent = await sendTurn(
-    desktop,
-    team,
-    'team-lead',
-    'Output only this exact token: STRICT_LAUNCH_NATIVE_MUST_BE_REFUSED'
-  );
+  const sent = await invoke<SendMessageResult>(desktop.page, 'teams', 'sendMessage', team, {
+    member: 'team-lead',
+    text: 'Output only this exact token: STRICT_LAUNCH_NATIVE_MUST_BE_REFUSED',
+    from: 'user',
+  });
   assert(sent.messageId, 'The refused turn must have its own runtime delivery identity');
-  const refusal = await poll(
-    'current lead turn receives the native allowance refusal',
-    async () => {
-      assert.equal(
-        upstreamCallCount(),
-        callsBefore,
-        'Exhausted native inference must not dispatch upstream or fall back to ordinary funding'
-      );
-      const delivery = await invoke<OpenCodeRuntimeDeliveryStatus | null>(
-        desktop.page,
-        'teams',
-        'getOpenCodeRuntimeDeliveryStatus',
-        team,
-        sent.messageId
-      );
-      if (!delivery) return false;
-      assert.equal(delivery.messageId, sent.messageId);
-      assert.notEqual(delivery.ledgerStatus, 'responded', 'An exhausted turn cannot succeed');
-      const failed =
-        delivery.responseState === 'session_error' ||
-        delivery.ledgerStatus === 'failed_terminal' ||
-        delivery.ledgerStatus === 'failed_retryable' ||
-        delivery.userVisibleImpact?.state === 'error';
-      if (!failed) return false;
-      const messages = [
-        delivery.reason,
-        delivery.userVisibleImpact?.message,
-        ...(delivery.diagnostics ?? []),
-      ];
-      const matched = allowanceRefusals.find((known) =>
-        messages.some(
-          (message) => message?.includes(known.code) || message?.includes(known.message)
-        )
-      );
-      if (!matched) return false;
-      // Persist only the allowlisted owner refusal, never raw runtime diagnostics.
-      return {
-        ...matched,
+  const queuedBehindMessageId = sent.runtimeDelivery?.queuedBehindMessageId?.trim() || null;
+  const statusMessageId = getOpenCodeRuntimeDeliveryStatusMessageId(
+    sent.messageId,
+    queuedBehindMessageId
+  );
+  // A queued result describes its active blocker, not the newly sent turn.
+  const immediate = queuedBehindMessageId
+    ? undefined
+    : matchedAllowanceRefusal(sent.runtimeDelivery);
+  // Persist only allowlisted classification and state. Never retain raw diagnostics or prompt data.
+  await desktop.evidence('native-exhaustion-send-result.json', {
+    messageId: sent.messageId,
+    queuedBehindMessageId,
+    statusMessageId,
+    deliveredToInbox: sent.deliveredToInbox,
+    deliveredViaStdin: sent.deliveredViaStdin === true,
+    runtimeDelivery: sent.runtimeDelivery
+      ? {
+          attempted: sent.runtimeDelivery.attempted,
+          delivered: sent.runtimeDelivery.delivered,
+          accepted: sent.runtimeDelivery.accepted,
+          responseState: sent.runtimeDelivery.responseState,
+          ledgerStatus: sent.runtimeDelivery.ledgerStatus,
+          queuedBehindMessageId: sent.runtimeDelivery.queuedBehindMessageId ?? null,
+          refusalCode: immediate?.code ?? null,
+        }
+      : null,
+    upstreamCallsBefore: callsBefore,
+    upstreamCallsAfter: upstreamCallCount(),
+  });
+  if (immediate) {
+    const callsAfter = upstreamCallCount();
+    assert.equal(
+      callsAfter,
+      callsBefore,
+      'An immediate native allowance refusal must not dispatch upstream or fall back to ordinary funding'
+    );
+    assert.notEqual(sent.runtimeDelivery?.ledgerStatus, 'responded');
+    await desktop.evidence('native-exhaustion-refusal.json', {
+      refusal: {
+        ...immediate,
         messageId: sent.messageId,
+        responseState: sent.runtimeDelivery?.responseState,
+        ledgerStatus: sent.runtimeDelivery?.ledgerStatus,
+      },
+      callsBefore,
+      callsAfter,
+      source: 'send-result',
+      statusMessageId,
+      queuedBehindMessageId,
+      observedAt: new Date().toISOString(),
+    });
+    return { callsBefore, callsAfter };
+  }
+  assert(
+    sent.deliveredToInbox || sent.deliveredViaStdin || sent.runtimeDelivery?.accepted,
+    'The current turn must be accepted or carry an explicit allowlisted allowance refusal'
+  );
+  // A callback mutation is not visible to TypeScript's outer control-flow analysis.
+  // Keep the last safe status in an explicit mutable holder for timeout evidence.
+  const lastBlocker: { current: OpenCodeRuntimeDeliveryStatus | null } = { current: null };
+  const lastDelivery: { current: OpenCodeRuntimeDeliveryStatus | null } = { current: null };
+  let refusal: { code: string; message: string; messageId: string; responseState?: string; ledgerStatus?: string };
+  try {
+    refusal = await poll(
+      'current lead turn receives the native allowance refusal',
+      async () => {
+        assert.equal(
+          upstreamCallCount(),
+          callsBefore,
+          'Exhausted native inference must not dispatch upstream or fall back to ordinary funding'
+        );
+        const status = await invoke<OpenCodeRuntimeDeliveryStatus | null>(
+          desktop.page,
+          'teams',
+          'getOpenCodeRuntimeDeliveryStatus',
+          team,
+          statusMessageId
+        );
+        if (!status) return false;
+        assert.equal(status.messageId, statusMessageId);
+        let delivery = status;
+        if (statusMessageId !== sent.messageId) {
+          lastBlocker.current = status;
+          if (isOpenCodeRuntimeDeliveryBlockerStillChecking(status)) return false;
+          const current = await invoke<OpenCodeRuntimeDeliveryStatus | null>(
+            desktop.page,
+            'teams',
+            'getOpenCodeRuntimeDeliveryStatus',
+            team,
+            sent.messageId
+          );
+          if (!current) return false;
+          delivery = current;
+        }
+        lastDelivery.current = delivery;
+        assert.equal(delivery.messageId, sent.messageId);
+        assert.notEqual(delivery.ledgerStatus, 'responded', 'An exhausted turn cannot succeed');
+        const failed =
+          delivery.responseState === 'session_error' ||
+          delivery.ledgerStatus === 'failed_terminal' ||
+          delivery.ledgerStatus === 'failed_retryable' ||
+          delivery.userVisibleImpact?.state === 'error';
+        if (!failed) return false;
+        const matched = matchedAllowanceRefusal(delivery);
+        if (!matched) return false;
+        return {
+          ...matched,
+          messageId: sent.messageId,
+          responseState: delivery.responseState,
+          ledgerStatus: delivery.ledgerStatus,
+        };
+      }
+    );
+  } catch (error) {
+    if (lastBlocker.current) {
+      const blocker = lastBlocker.current;
+      await desktop.evidence('native-exhaustion-blocker-delivery.json', {
+        messageId: blocker.messageId,
+        statusMessageId,
+        responseState: blocker.responseState,
+        ledgerStatus: blocker.ledgerStatus,
+        responsePending: blocker.responsePending,
+        accepted: blocker.accepted,
+        queuedBehindMessageId: blocker.queuedBehindMessageId ?? null,
+        userVisibleState: blocker.userVisibleImpact?.state ?? null,
+        userVisibleReasonCode: blocker.userVisibleImpact?.reasonCode ?? null,
+        refusalCode: matchedAllowanceRefusal(blocker)?.code ?? null,
+        upstreamCallsBefore: callsBefore,
+        upstreamCallsAfter: upstreamCallCount(),
+      });
+    }
+    if (lastDelivery.current) {
+      const delivery = lastDelivery.current;
+      await desktop.evidence('native-exhaustion-last-delivery.json', {
+        messageId: delivery.messageId,
         responseState: delivery.responseState,
         ledgerStatus: delivery.ledgerStatus,
-      };
+        attempted: delivery.attempted,
+        delivered: delivery.delivered,
+        accepted: delivery.accepted,
+        refusalCode: matchedAllowanceRefusal(delivery)?.code ?? null,
+        upstreamCallsBefore: callsBefore,
+        upstreamCallsAfter: upstreamCallCount(),
+      });
     }
-  );
+    throw error;
+  }
   const callsAfter = upstreamCallCount();
   assert.equal(callsAfter, callsBefore);
   await desktop.evidence('native-exhaustion-refusal.json', {
     refusal,
     callsBefore,
     callsAfter,
+    source: 'delivery-status',
+    statusMessageId,
+    queuedBehindMessageId,
     observedAt: new Date().toISOString(),
   });
   return { callsBefore, callsAfter };
