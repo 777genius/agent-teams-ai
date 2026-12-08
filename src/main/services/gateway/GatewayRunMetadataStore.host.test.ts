@@ -191,6 +191,32 @@ describe('Host source association in the existing gateway run metadata', () => {
     expect(await lookup()).toEqual([]);
   });
 
+  it('does not let another store recover a live original preparation', async () => {
+    const { store, file } = await fixture();
+    const recovery = new GatewayRunMetadataStore(file);
+    const host = {
+      ...intent().host,
+      original: {
+        ownerResourceRef: 'owner-original',
+        contextId: 'context-original',
+        commandId: 'command-original',
+        method: 'team.launch.start',
+        payload: {},
+      } as const,
+    };
+    const request = intent({ host });
+    await store.withHostPreparation('original-command', async () => {
+      const id = await store.snapshotHostLaunch(request);
+      await expect(recovery.recoverHostOperation('original-command', host)).rejects.toThrow(
+        'File lock timeout'
+      );
+      expect(await recovery.hasUnfinishedRuns('source-original')).toBe(true);
+      await store.markHostDispatched([id]);
+    });
+    await recovery.recoverHostOperation('original-command', host);
+    expect(await store.hasUnfinishedRuns('source-original')).toBe(true);
+  });
+
   it('finds the exact stopped capture owner before recording a runtime, including after restart', async () => {
     const { store, file } = await fixture();
     const id = await store.snapshotHostLaunch(intent());
@@ -330,6 +356,8 @@ describe('Host source association in the existing gateway run metadata', () => {
     const { store, file } = await fixture();
     const id = await store.snapshotHostLaunch(intent());
     await store.abortUnspawnedLaunch(id);
+    await expect(store.markHostDispatched([id])).rejects.toThrow('preparation has ended');
+    expect(await store.snapshotHostLaunch(intent())).toBe(id);
     await store.markHostDispatched([id]);
     await store.recordHostCapture(id, runtime().binding, 'TEST-handle');
     const reloaded = new GatewayRunMetadataStore(file);

@@ -196,6 +196,8 @@ export class GatewayRunMetadataStore {
         if (expected.fundingSource === undefined) delete expected.fundingSource;
         if (!isDeepStrictEqual(original, expected))
           throw new Error('The original Host command has a different gateway source.');
+        // A fresh, validated preparation may retry a definite no-dispatch.
+        if (!prior.hostDispatched && !prior.runs.length) delete prior.endedAt;
         return prior.id;
       }
       const id = randomUUID();
@@ -212,11 +214,43 @@ export class GatewayRunMetadataStore {
         if (!snapshot?.host) throw new Error('The original Host gateway launch was not found.');
         if (!snapshot.hostDispatched) {
           if (snapshot.runs.length) throw new Error('Host runtime was associated before dispatch.');
-          delete snapshot.endedAt;
+          if (snapshot.endedAt) throw new Error('The original Host preparation has ended.');
           snapshot.hostDispatched = true;
         }
       }
     });
+  }
+
+  /** Shared exclusion for one original command; recovery never takes over a live preparer. */
+  withHostPreparation<T>(
+    key: string,
+    action: () => Promise<T>,
+    acquireTimeoutMs?: number
+  ): Promise<T> {
+    const lockKey = createHash('sha256').update(key).digest('hex');
+    return withFileLock(`${this.filePath}.host-preparation-${lockKey}`, action, {
+      preventLiveOwnerTakeover: true,
+      acquireTimeoutMs,
+    });
+  }
+
+  async recoverHostOperation(key: string, host: GatewayHostCorrelation) {
+    return this.withHostPreparation(
+      key,
+      async () => {
+        const rows = await this.readHostOperation(
+          host.ownerResourceRef,
+          host.contextId,
+          host.operation,
+          host.commandId
+        );
+        if (rows.some((row) => row.host.original))
+          for (const row of rows)
+            if (!row.hostDispatched) await this.abortUnspawnedLaunch(row.id, 'undispatched-only');
+        return rows;
+      },
+      0
+    );
   }
 
   /** Associate only exact Host Runtime bindings returned for the original command. */

@@ -55,6 +55,8 @@ type Metadata = Pick<
   | 'readHostOperation'
   | 'readHostBindingOwners'
   | 'readPendingHostLaunches'
+  | 'withHostPreparation'
+  | 'recoverHostOperation'
   | 'recordHostRuns'
   | 'recordHostCapture'
   | 'confirmHostRunsStopped'
@@ -371,17 +373,9 @@ export function createHostGatewayRuntime(deps: {
       if (seen.has(key) || preparing.has(key)) continue;
       seen.add(key);
       try {
-        const rows = await metadata.readHostOperation(
-          row.host.ownerResourceRef,
-          row.host.contextId,
-          row.host.operation,
-          row.host.commandId
-        );
+        const rows = await metadata.recoverHostOperation(key, row.host);
         const original = rows.find((row) => row.host.original)?.host.original;
         if (!original) continue;
-        for (const snapshot of rows)
-          if (!snapshot.hostDispatched)
-            await metadata.abortUnspawnedLaunch(snapshot.id, 'undispatched-only');
         if (
           !rows.some(
             (row) =>
@@ -631,7 +625,7 @@ export function createHostGatewayRuntime(deps: {
     const key = operationKey(operation, operationKind(operation.method));
     preparing.set(key, (preparing.get(key) ?? 0) + 1);
     try {
-      return await deps.configurationOperation(selected.teamName, async () => {
+      const execute = async () => {
         // A queued retry may now own an already-dispatched original command.
         prior = (await metadataOperation(managed, () => originalRows(operation))) ?? prior;
         if (prior.some((row) => row.host.selectionFingerprint !== fingerprint))
@@ -788,7 +782,10 @@ export function createHostGatewayRuntime(deps: {
         )
           await metadataOperation(managed, () => reconcile(operation));
         return result;
-      });
+      };
+      return await deps.configurationOperation(selected.teamName, () =>
+        managed ? metadata.withHostPreparation(key, execute) : execute()
+      );
     } finally {
       const remaining = preparing.get(key)! - 1;
       if (remaining) preparing.set(key, remaining);

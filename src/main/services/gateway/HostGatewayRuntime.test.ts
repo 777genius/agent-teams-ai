@@ -641,6 +641,24 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(await readFile(join(f.host.root, 'runs.json'), 'utf8')).not.toContain('TEST-secret');
   });
 
+  it('keeps paid preparation held during recovery by a second runtime', async () => {
+    const f = await fixture();
+    const other = f.create();
+    f.connector.configureGatewayProvider.mockImplementationOnce(async (input) => {
+      await other.reconcile();
+      expect((await f.metadata.readPendingHostLaunches()).map((row) => row.memberName)).toEqual([
+        'team-lead',
+      ]);
+      expect(input.providerId).toBeTruthy();
+      const providerId = input.providerId!;
+      return { providerId, modelRoute: buildOpenCodeGatewayModelRoute({ ...input, providerId }) };
+    });
+    const dispatch = vi.fn(async () => f.creation());
+    await f.runtime.operations(f.operation(), dispatch);
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect((await f.metadata.readPendingHostLaunches()).every((row) => row.hostDispatched)).toBe(true);
+  });
+
   it('does not replay a managed command until its original receipt is durable', async () => {
     const f = await fixture();
     const request = f.operation();
