@@ -13,18 +13,27 @@ import type { DefaultHostSelectionInput } from '@main/composition/resolveDefault
 describe('resolveDefaultHostSelection', () => {
   let root: string;
 
-  const stage = (options: { node?: boolean; entry?: boolean } = {}) => {
+  const stage = (
+    options: {
+      node?: boolean;
+      entry?: boolean;
+      platform?: 'darwin' | 'linux' | 'win32';
+      arch?: 'arm64' | 'x64';
+    } = {}
+  ) => {
     if (options.node !== false) {
+      const platform = options.platform ?? 'darwin';
+      const arch = options.arch ?? 'arm64';
       const folder = join(
         root,
         'resources',
         'legacy-agent-host',
         'node',
         'v24.21.0',
-        'darwin-arm64'
+        `${platform}-${arch}`
       );
       mkdirSync(folder, { recursive: true });
-      writeFileSync(join(folder, 'node'), '');
+      writeFileSync(join(folder, platform === 'win32' ? 'node.exe' : 'node'), '');
     }
     if (options.entry !== false) {
       const folder = join(root, 'packages', 'legacy-agent-host', 'dist');
@@ -99,6 +108,8 @@ describe('resolveDefaultHostSelection', () => {
     writeFileSync(retainedBinary, 'TEST-retained-opencode');
     const first = await resolveDefaultHostSelection(
       input({
+        platform,
+        arch,
         resolveClaude: async () => null,
         resolveCodex: async () => null,
         resolveOpenCode: async () => ({ path: retainedBinary, version: '1.19.4' }),
@@ -113,6 +124,8 @@ describe('resolveDefaultHostSelection', () => {
     }));
     const second = await resolveDefaultHostSelection(
       input({
+        platform,
+        arch,
         resolveClaude: async () => null,
         resolveCodex: async () => null,
         resolveOpenCode: async () => ({ path: '/unsupported/opencode', version: '1.19.6' }),
@@ -131,15 +144,17 @@ describe('resolveDefaultHostSelection', () => {
   });
 
   it('falls back to the captured OpenCode binary when the newly resolved candidate is unsupported', async () => {
-    stage();
+    const platform = process.platform as 'darwin' | 'linux' | 'win32';
+    const arch = process.arch as 'arm64' | 'x64';
+    stage({ platform, arch });
     const nodePath = join(
       root,
       'resources',
       'legacy-agent-host',
       'node',
       'v24.21.0',
-      'darwin-arm64',
-      'node'
+      `${platform}-${arch}`,
+      platform === 'win32' ? 'node.exe' : 'node'
     );
     unlinkSync(nodePath);
     linkSync(process.execPath, nodePath);
