@@ -570,10 +570,10 @@ it('restores a saved managed source after replacement cancellation and commits o
   expect(replacement.managedDraftChange).toBe('replacement');
   expect(finalReplacement.managedDraftChange).toBe('replacement');
   expect(finalReplacement.managedSaved).toBeUndefined();
-  expect(requireModelReads.slice(0, 3)).toEqual(
-    [true, true, true],
+  expect(
+    requireModelReads.slice(0, 3),
     'a committed previous managed route keeps exact saved-model evidence through repeated draft rebinds'
-  );
+  ).toEqual([true, true, true]);
 
   // A fresh Main instance models renderer/app restart before the edit was saved.
   const restartedStore = new JsonGatewayProviderStore(storePath);
