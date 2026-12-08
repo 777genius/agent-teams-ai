@@ -665,12 +665,36 @@ export async function detachPaidMemberThroughUi(
   team: string
 ): Promise<void> {
   const page = desktop.page;
+  const canceled = await openSavedMemberEditor(desktop, team, managedMember);
+  await selectOrdinary(page, canceled.target, fixture, team, managedMember);
+  const beforeCancel = (await bindings(page, team)).find(
+    (binding) => binding.memberName === managedMember
+  );
+  assert(beforeCancel, 'The saved funding receipt remains while the edit is only a draft');
+  await canceled.dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await canceled.dialog.waitFor({ state: 'hidden' });
+  const afterCancel = (await bindings(page, team)).find(
+    (binding) => binding.memberName === managedMember
+  );
+  assert.equal(afterCancel?.gatewayUsageRef, beforeCancel.gatewayUsageRef);
+  const canceledSaved = await invokeBounded<TeamCreateRequest | null>(
+    page,
+    'teams',
+    'getSavedRequest',
+    team
+  );
+  assert.equal(
+    canceledSaved?.members.find((member) => member.name === managedMember)?.model,
+    beforeCancel.managedModelRoute,
+    'Cancel must preserve the persisted GetTok model route'
+  );
+
   const { dialog, target } = await openSavedMemberEditor(desktop, team, managedMember);
   await selectOrdinary(page, target, fixture, team, managedMember);
   const beforeSave = (await bindings(page, team)).find(
     (binding) => binding.memberName === managedMember
   );
-  assert(beforeSave, 'The saved funding receipt remains while the edit is only a draft');
+  assert.equal(beforeSave?.gatewayUsageRef, beforeCancel.gatewayUsageRef);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   const saved = await invokeBounded<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
