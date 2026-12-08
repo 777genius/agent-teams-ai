@@ -423,7 +423,7 @@ export async function qualifyObservedAccuracy(
   assert(saved, 'real board did not persist the scoped nonzero timeline anchor');
   const savedLeftBeforeNowMs = saved.leftBeforeNowMs as number;
   const savedPxPerMin = saved.pxPerMin as number;
-  const savedAt = Date.now();
+  const savedAnchorPx = (savedLeftBeforeNowMs * savedPxPerMin) / 60_000;
   const restarted = await input.restart();
   assert.equal(
     (await s.audit()).length,
@@ -470,24 +470,17 @@ export async function qualifyObservedAccuracy(
   );
   const restoredGeometry: unknown = await s.client().evaluate(timelineGeometry);
   const restoredLeftBeforeNowMs = restoredViewPrefs.leftBeforeNowMs as number;
-  const elapsedSinceSaveMs = Date.now() - savedAt;
-  // A consumer may rebase at process startup or when the project view mounts.
-  // Both are valid only within the measured save-to-mount interval.
-  const rebasedDeltaMs = restoredLeftBeforeNowMs - savedLeftBeforeNowMs;
-  assert(
-    rebasedDeltaMs >= -1_500 && rebasedDeltaMs <= elapsedSinceSaveMs + 1_500,
-    `Clock-relative anchor changed beyond elapsed-time rebasing: saved=${savedLeftBeforeNowMs}ms restored=${restoredLeftBeforeNowMs}ms elapsed=${elapsedSinceSaveMs}ms`
+  assert.equal(
+    restoredLeftBeforeNowMs,
+    savedLeftBeforeNowMs,
+    'Persisted clock-relative preference must remain unchanged while the app is closed'
   );
   assert(
     isRecord(restoredGeometry) &&
       typeof restoredGeometry.scrollLeft === 'number' &&
       typeof restoredGeometry.nowLeft === 'number' &&
-      Math.abs(
-        restoredGeometry.nowLeft -
-          restoredGeometry.scrollLeft -
-          (restoredLeftBeforeNowMs * savedPxPerMin) / 60_000
-      ) <= 2,
-    `same project did not render its persisted clock-relative timeline anchor: ${JSON.stringify({ restoredGeometry, restoredLeftBeforeNowMs, savedPxPerMin })}`
+      Math.abs(restoredGeometry.nowLeft - restoredGeometry.scrollLeft - savedAnchorPx) <= 2,
+    `same project did not render its persisted clock-relative timeline anchor: ${JSON.stringify({ restoredGeometry, savedAnchorPx, savedLeftBeforeNowMs, restoredLeftBeforeNowMs, savedPxPerMin })}`
   );
   await s
     .client()
