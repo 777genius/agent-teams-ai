@@ -154,6 +154,7 @@ export function useGatewayMemberBindings(
     };
   }, [lookupContext]);
   const [state, setState] = useState<{
+    context: typeof lookupContext;
     teamName: string;
     names: ReadonlySet<string>;
     bindings: GatewayMemberBindingDto[];
@@ -173,6 +174,7 @@ export function useGatewayMemberBindings(
       if (isCurrent() && session.getCleanupState(name).revision === cleanupRevision) {
         if (draftMode) session.observe(name, bindings);
         setState({
+          context: lookupContext,
           teamName: name,
           names: new Set(bindings.map((binding) => binding.memberName)),
           bindings,
@@ -184,6 +186,7 @@ export function useGatewayMemberBindings(
     } catch (error) {
       if (isCurrent()) {
         setState({
+          context: lookupContext,
           teamName: name,
           names: NO_MEMBERS,
           bindings: [],
@@ -232,7 +235,7 @@ export function useGatewayMemberBindings(
       retainedDraftSessions.delete(ownerKey);
     session.discard();
   }, [session]);
-  const current = state?.teamName === name ? state : null;
+  const current = state?.context === lookupContext ? state : null;
   return useMemo(
     () => ({
       teamName: name,

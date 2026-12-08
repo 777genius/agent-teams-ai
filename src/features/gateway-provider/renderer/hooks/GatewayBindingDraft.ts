@@ -85,6 +85,7 @@ export function createGatewayBindingDraft(
           memberName: binding.memberName,
           expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
           discardDraft: true,
+          ...(binding.managedSaved === true ? { retireSaved: true } : {}),
         });
       })
       .then(() => {

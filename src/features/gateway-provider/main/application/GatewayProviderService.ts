@@ -573,6 +573,48 @@ export class GatewayProviderService {
         const source = snapshot.sources.find(
           (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
         );
+        if (request.retireSaved) {
+          if (!draftOwner || !this.drafts || current.draftChange)
+            throw new GatewayValidationError('A committed managed binding is required for roster retirement.');
+          if (await this.drafts.isMemberSaved(teamName, memberName))
+            throw new GatewayValidationError('The participant is still present in the saved roster.');
+          const previousRef = current.draftChange?.previous?.gatewayUsageRef;
+          const refs = [...new Set([current.gatewayUsageRef, ...(previousRef ? [previousRef] : [])])];
+          const history = new Map<string, boolean>();
+          for (const ref of refs) history.set(ref, await this.drafts.hasSourceHistory(ref));
+          const nowIso = this.clock.now().toISOString();
+          await this.store.mutate((state) => {
+            const index = state.bindings.findIndex(
+              (binding) =>
+                binding.teamName === teamName &&
+                binding.memberName === memberName &&
+                binding.gatewayUsageRef === expected.gatewayUsageRef &&
+                binding.boundAt === expected.boundAt
+            );
+            if (index === -1) return;
+            const [removed] = state.bindings.splice(index, 1);
+            const sourceRefs = [
+              ...new Set([
+                removed.gatewayUsageRef,
+                ...(removed.draftChange?.previous?.gatewayUsageRef
+                  ? [removed.draftChange.previous.gatewayUsageRef]
+                  : []),
+              ]),
+            ];
+            for (const ref of sourceRefs) {
+              retireGatewayUsageSource(state, ref, nowIso);
+              const sourceToRetire = state.sources.find((entry) => entry.gatewayUsageRef === ref);
+              if (!sourceToRetire) continue;
+              if (sourceToRetire.draftOnly && !sourceToRetire.hasRuntimeArtifact && !history.get(ref)) {
+                state.sources = state.sources.filter((entry) => entry !== sourceToRetire);
+              } else {
+                delete sourceToRetire.draftOnly;
+                delete sourceToRetire.draftOwner;
+              }
+            }
+          });
+          return;
+        }
         if (current.draftChange) {
           if (draftOwner && current.draftOwner !== draftOwner)
             throw new GatewayValidationError('This managed participant is being edited elsewhere.');

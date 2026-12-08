@@ -114,6 +114,9 @@ export async function getGatewayMemberSavedModel(
       if (explicit) return { saved: true, model: explicit };
     }
     savedWithoutModel = true;
+    // A canonical member record without an override means "inherit/default".
+    // Do not resurrect a stale model from the materialized runtime config.
+    if (filename === 'members.meta.json') break;
   }
 
   if (savedWithoutModel) {

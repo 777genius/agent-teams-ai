@@ -199,6 +199,12 @@ export const MembersEditorSection = ({
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [agentTeamsMcpLockedForAll, setAgentTeamsMcpLockedForAll] = useState(false);
   const previousMcpPolicyByMemberIdRef = useRef<Map<string, MemberDraft['mcpPolicy']>>(new Map());
+  const membersRef = useRef(members);
+  membersRef.current = members;
+  const gatewayBindingsRef = useRef(gatewayBindings);
+  gatewayBindingsRef.current = gatewayBindings;
+  const selectionDefaultsRef = useRef({ inheritedProviderId, defaultProviderId });
+  selectionDefaultsRef.current = { inheritedProviderId, defaultProviderId };
 
   const emitMembersChange = (nextMembers: MemberDraft[]): void => {
     onChange(
@@ -292,12 +298,15 @@ export const MembersEditorSection = ({
     model?: string
   ): void => {
     emitMembersChange(
-      members.map((c) =>
+      membersRef.current.map((c) =>
         c.id === memberId
           ? (() => {
-              const previousProviderId = c.providerId ?? inheritedProviderId ?? defaultProviderId;
+              const previousProviderId =
+                c.providerId ??
+                selectionDefaultsRef.current.inheritedProviderId ??
+                selectionDefaultsRef.current.defaultProviderId;
               const providerChanged = previousProviderId !== providerId;
-              const gatewayBound = gatewayBindings?.boundMemberNames.has(c.name.trim());
+              const gatewayBound = gatewayBindingsRef.current?.boundMemberNames.has(c.name.trim());
               const nextModel = model ?? (providerChanged && !gatewayBound ? '' : c.model);
               const nextEffort = providerChanged
                 ? undefined
@@ -318,13 +327,15 @@ export const MembersEditorSection = ({
 
   const updateMemberModel = (memberId: string, model: string): void => {
     emitMembersChange(
-      members.map((c) =>
+      membersRef.current.map((c) =>
         c.id === memberId
           ? {
               ...c,
               model,
               effort: getCompatibleMemberEffort(
-                c.providerId ?? inheritedProviderId ?? defaultProviderId,
+                c.providerId ??
+                  selectionDefaultsRef.current.inheritedProviderId ??
+                  selectionDefaultsRef.current.defaultProviderId,
                 model,
                 c.effort
               ),

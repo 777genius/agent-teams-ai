@@ -130,6 +130,7 @@ export function registerGatewayProviderIpc(
             }
           : {}),
         ...(input.discardDraft === true ? { discardDraft: true } : {}),
+        ...(input.retireSaved === true ? { retireSaved: true } : {}),
       },
       owner?.id
     );

@@ -74,6 +74,8 @@ export interface GatewayUnbindMemberRequest {
   expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'>;
   /** Cleanup path: never create a new staged detach when no draft exists. */
   discardDraft?: boolean;
+  /** Retire a previously committed managed binding after its member was removed from the saved roster. */
+  retireSaved?: boolean;
 }
 
 export interface GatewayProbeModelsRequest {
