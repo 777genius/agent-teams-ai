@@ -276,7 +276,11 @@ export function captureRuntimeSourceRecipeOriginalInput(
   );
   if (accountProfiles.length > 1) held();
   const accountProfileId =
-    selection.slot.kind === 'account-template' ? account?.profileId : accountProfiles[0]?.profileId;
+    selection.slot.kind === 'account-template'
+      ? account?.profileId
+      : recipe.provider === 'opencode'
+        ? accountProfiles[0]?.profileId
+        : undefined;
   ports.assertCurrent();
   const history = ports.captureHistory();
   const choice = selection.selection;
