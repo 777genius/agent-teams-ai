@@ -182,8 +182,19 @@ export async function loadSavedOpenCodeProviderDefinitions(
       catalog = cachedCatalog;
     }
   }
+  const preferences = readObject(join(managed, 'opencode', 'global-runtime-preferences.json'));
+  const defaultModelId =
+    typeof preferences?.defaultModelId === 'string' ? preferences.defaultModelId : undefined;
+  const defaultSlash = defaultModelId?.indexOf('/') ?? -1;
+  const defaultProvider = defaultSlash > 0 ? defaultModelId!.slice(0, defaultSlash) : undefined;
+  const defaultModel = defaultSlash > 0 ? defaultModelId!.slice(defaultSlash + 1) : undefined;
+  const orderedIds = [...ids].sort((left, right) =>
+    Number(right === defaultProvider) - Number(left === defaultProvider)
+  );
   const result: Record<string, unknown> = {};
-  for (const id of ids) {
+  // The Host profile has a 64 KiB environment-value limit; leave headroom for its other fields.
+  const maximumProjectedBytes = 48 * 1024;
+  for (const id of orderedIds) {
     const row = catalog[id];
     if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
     const value = row as Record<string, unknown>;
@@ -191,15 +202,31 @@ export async function loadSavedOpenCodeProviderDefinitions(
       typeof value.npm !== 'string' ||
       typeof value.api !== 'string' ||
       !value.models ||
-      typeof value.models !== 'object'
+      typeof value.models !== 'object' ||
+      Array.isArray(value.models)
     )
       continue;
-    result[id] = {
+    const modelIds = Object.keys(value.models);
+    const orderedModels =
+      id === defaultProvider && defaultModel && modelIds.includes(defaultModel)
+        ? [defaultModel, ...modelIds.filter((model) => model !== defaultModel)]
+        : modelIds;
+    const projected = {
       npm: value.npm,
       options: { baseURL: value.api },
-      // Known model capabilities stay in the native catalog. Only routing belongs in this config.
-      models: Object.fromEntries(Object.keys(value.models).map((model) => [model, {}])),
+      models: {} as Record<string, Record<string, never>>,
     };
+    for (const model of orderedModels) {
+      projected.models[model] = {};
+      if (
+        Buffer.byteLength(JSON.stringify({ ...result, [id]: projected }), 'utf8') >
+        maximumProjectedBytes
+      ) {
+        delete projected.models[model];
+        break;
+      }
+    }
+    result[id] = projected;
   }
   return result;
 }
