@@ -170,7 +170,11 @@ export function createPeerModelFixture(options: {
       const id = 'call_' + nonce!.replaceAll('-', '') + '_' + kind;
       const input = { teamName: options.teamName, from, to, text: message, ...extra };
       const messageId = toolResult(messages, id, input);
-      if (messageId === null) return reject();
+      if (messageId === null) {
+        if (kind === 'challenge') notifyChallengeReceipt(nonce!);
+        if (kind === 'ack') notifyAckReceipt(nonce!);
+        return reject();
+      }
       if (messageId === undefined) {
         if (kind !== 'ack') {
           if (issuedSeedEffects.has(key)) return reject();
@@ -213,7 +217,10 @@ export function createPeerModelFixture(options: {
               to: candidate.to,
               text: 'CHALLENGE:' + nonce,
             });
-            if (typeof messageId !== 'string') return reject();
+            if (typeof messageId !== 'string') {
+              notifyChallengeReceipt(nonce);
+              return reject();
+            }
             options.actions.set('challenge:' + nonce, {
               kind: 'challenge',
               from: candidate.from,
@@ -298,7 +305,10 @@ export function createPeerModelFixture(options: {
           source: 'runtime_delivery',
           relayOfMessageId: relay,
         });
-        if (typeof ackMessageId !== 'string') return reject();
+        if (typeof ackMessageId !== 'string') {
+          notifyAckReceipt(nonce);
+          return reject();
+        }
         options.actions.set('ack:' + nonce, {
           kind: 'ack',
           from: candidate.to,
