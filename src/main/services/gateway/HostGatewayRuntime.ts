@@ -431,22 +431,11 @@ export function createHostGatewayRuntime(deps: {
         if (pending && value !== undefined && value !== null) {
           const receipt = projectTeamLifecycle(value, 'team.lifecycle.purge', operation.commandId);
           if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted') {
-            try {
-              const reads = await deps.captureHost();
-              if (
-                !reads ||
-                reads.contextId !== operation.contextId ||
-                reads.unavailableOwners.length
-              )
-                throw new Error('Host purge ownership is unavailable.');
-              const owner = reads.connection(hostTeamSelectionKey(pending.handleId));
-              if (owner.ownerResourceRef !== pending.ownerResourceRef)
-                throw new Error('The original Host purge owner changed.');
-              reads.assertCurrent();
-              await deps.feature.completeTeamPurgeRetirement(pending.commandId);
-            } catch {
-              deps.onRecoveryFailure?.();
-            }
+            // The exact pending intent was captured under the original Host
+            // ownership fence before purge dispatch. Once Host confirms deletion,
+            // the live catalog may no longer contain that handle; do not require
+            // a post-delete connection lookup to retire its captured receipts.
+            await deps.feature.completeTeamPurgeRetirement(pending.commandId);
           }
         }
       } catch {
