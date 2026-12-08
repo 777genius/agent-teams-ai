@@ -31,9 +31,17 @@ export class CapturedRuntimeSourceError extends BackendRoutingError {
   }
 }
 
+/** A well-formed protected Host current refusal, not a transport or binding failure. */
+export class CapturedRuntimeSourceCurrentHeldError extends BackendRoutingError {
+  constructor() {
+    super('hold', 'unknown');
+  }
+}
+
 /** Private Main port for an existing descriptor grant; it is never exposed through generic management invoke. */
 export interface CapturedRuntimeSources {
   readonly sourceAuthority?: Readonly<{ version: 1; kind: 'desktop' | 'host-profile' }>;
+  readonly capturedSourceId?: string;
   capturePreferences?(): Promise<OpenCodeManagedPreferences>;
   current(): Promise<RuntimeSourceSummary>;
   retained(): Promise<RuntimeSourceSummary[]>;
@@ -126,6 +134,17 @@ export function captureRuntimeSources(options: {
           reply && typeof reply === 'object' && !Array.isArray(reply) ? reply.reason : undefined
         );
         if (reason.success) throw new CapturedRuntimeSourceError(reason.data);
+        if (
+          operation === 'current' &&
+          'sourceAuthority' in grant &&
+          reply &&
+          typeof reply === 'object' &&
+          !Array.isArray(reply) &&
+          reply.ok === false &&
+          code === 'held' &&
+          Object.keys(reply).length === 2
+        )
+          throw new CapturedRuntimeSourceCurrentHeldError();
         throw new BackendRoutingError(code === 'conflict' ? 'binding-conflict' : 'hold', 'unknown');
       }
       return reply.value;
@@ -135,7 +154,10 @@ export function captureRuntimeSources(options: {
   };
   return Object.freeze({
     ...('sourceAuthority' in grant
-      ? { sourceAuthority: Object.freeze({ ...grant.sourceAuthority }) }
+      ? {
+          sourceAuthority: Object.freeze({ ...grant.sourceAuthority }),
+          capturedSourceId: grant.targetId,
+        }
       : {}),
     ...(options.capturePreferences ? { capturePreferences: options.capturePreferences } : {}),
     current: async () => summary(await request('current')),

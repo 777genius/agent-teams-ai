@@ -12,7 +12,7 @@ import { PreparedManagementTarget } from '../dist/management/PreparedManagementT
 import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
-import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileHostFingerprintIdentity, HostFingerprintIdentityUnavailable } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
@@ -338,7 +338,7 @@ for (const loss of ['raw-parent', 'header'] as const) {
 
 test('no templates and no Sources require no identity file or preparation', options, async t => {
   const f = fixture(t, false);
-  t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', () => assert.fail('empty templates cannot run crypto'));
+  t.mock.method(PreparedRuntimeRecipeTemplates, 'prepareSelected', () => assert.fail('empty templates cannot run crypto'));
   const composition = f.create();
   assert.equal(composition.sources, undefined);
   assert.equal(composition.management, undefined);
@@ -349,9 +349,9 @@ test('no templates and no Sources require no identity file or preparation', opti
 });
 
 test('template-only composition prepares one shared proof and preserves the Header across cold startup', options, async t => {
-  const f = fixture(t), originalPrepare = PreparedRuntimeRecipeTemplates.prepare;
+  const f = fixture(t), originalPrepare = PreparedRuntimeRecipeTemplates.prepareSelected;
   let calls = 0;
-  t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', (...args: Parameters<typeof originalPrepare>) => {
+  t.mock.method(PreparedRuntimeRecipeTemplates, 'prepareSelected', (...args: Parameters<typeof originalPrepare>) => {
     calls++; return originalPrepare(...args);
   });
   const composition = f.create();
@@ -360,21 +360,34 @@ test('template-only composition prepares one shared proof and preserves the Head
   const first = composition.initialize(), second = composition.initialize();
   assert.equal(first, second);
   await Promise.all([first, second]);
+  assert.equal(calls, 0, 'metadata initialization cannot prepare a template');
+  assert.equal(existsSync(f.header), false);
+  assert.throws(() => composition.captureTemplates(), held);
+  const selected = await composition.prepareTemplates(['claude'], () => {});
   const captured = composition.captureTemplates();
   assert.ok(captured); assert.equal(calls, 1);
+  assert.equal(captured, selected);
   assert.equal(composition.captureTemplates(), captured);
   const fingerprint = captured.fingerprint(f.template), bytes = readFileSync(f.header);
   const cold = f.create();
   await cold.initialize();
+  assert.equal(calls, 1, 'cold metadata cannot derive the selected template');
+  assert.throws(() => cold.captureTemplates(), held);
+  const restored = await cold.prepareTemplates(['claude'], () => {}, captured.fingerprintKdf);
+  assert.equal(cold.captureTemplates(), restored);
   assert.equal(cold.captureTemplates()!.fingerprint(f.template), fingerprint);
+  assert.equal(calls, 2);
   assert.deepEqual(readFileSync(f.header), bytes);
 });
 
 test('an issued template proof cannot recover after its original material loss was observed', options, async t => {
   const f = fixture(t), composition = f.create();
   await composition.initialize();
+  assert.throws(() => composition.captureTemplates(), held);
+  const selected = await composition.prepareTemplates(['claude'], () => {});
   const original = composition.captureTemplates();
   assert.ok(original);
+  assert.equal(original, selected);
   const key = f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY!;
   f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY = 'TEST-temporary-replacement';
   assert.throws(() => composition.captureTemplates(), held);
@@ -383,20 +396,25 @@ test('an issued template proof cannot recover after its original material loss w
   assert.throws(() => original.assertCurrent(), templateHeld);
   const fresh = f.create();
   await fresh.initialize();
+  assert.throws(() => fresh.captureTemplates(), held);
+  await fresh.prepareTemplates(['claude'], () => {}, original.fingerprintKdf);
   assert.ok(fresh.captureTemplates());
   assert.notEqual(fresh.captureTemplates(), original);
   assert.throws(() => original.assertCurrent(), templateHeld);
 });
 
 test('an observed missing Header permits metadata initialization but cannot issue or renew a template proof', options, async t => {
-  const f = fixture(t), composition = f.create();
-  const original = readFileSync(f.header);
+  const f = fixture(t), seed = f.create();
+  seed.captureFingerprintIdentity();
+  const original = readFileSync(f.header), composition = f.create();
   unlinkSync(f.header);
   await composition.initialize();
   assert.throws(() => composition.captureTemplates(), held);
+  await assert.rejects(composition.prepareTemplates(['claude'], () => {}), HostFingerprintIdentityUnavailable);
   assert.equal(existsSync(f.header), false);
   writeFileSync(f.header, original, { mode: 0o600 });
   await composition.initialize();
+  await assert.rejects(composition.prepareTemplates(['claude'], () => {}), held);
   assert.throws(() => composition.captureTemplates(), held);
   assert.deepEqual(readFileSync(f.header), original);
 });
@@ -412,28 +430,46 @@ test('a corrupt existing Header remains unchanged while template admission stays
 
 for (const loss of ['writer', 'original'] as const) {
   test('template preparation cannot conceal ' + loss + ' loss as readonly compatibility', options, async t => {
-    const f = fixture(t), originalPrepare = PreparedRuntimeRecipeTemplates.prepare;
+    const f = fixture(t), composition = f.create();
+    const initialization = composition.initialize();
+    await initialization;
+    assert.throws(() => composition.captureTemplates(), held);
+    const originalScrypt = crypto.scrypt;
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', async (...args: Parameters<typeof originalPrepare>) => {
-      try {
-        const result = await originalPrepare(...args);
-        entered.resolve(); await release.promise; return result;
-      } catch (error) { entered.reject(error); throw error; }
+    // Retain real crypto, but pause its original completion before selected proof publication.
+    const mock = t.mock.method(crypto, 'scrypt', (...[input, salt, length, settings, next]: Parameters<typeof originalScrypt>) => {
+      originalScrypt(input, salt, length, settings, (error, key) => {
+        if (error) { entered.reject(error); next(error, key); return; }
+        entered.resolve();
+        void release.promise.then(() => next(null, key));
+      });
     });
-    const composition = f.create(), pending = composition.initialize(), drained = Promise.allSettled([pending]);
+    syncBuiltinESMExports();
+    const pending = composition.prepareTemplates(['claude'], () => {});
+    const drained = Promise.allSettled([pending]);
     try {
-      await entered.promise;
+      await Promise.race([entered.promise, pending.then(() => assert.fail('TEST selected proof must wait at its original crypto callback'))]);
+      const header = readFileSync(f.header);
+      assert.throws(() => composition.captureTemplates(), held);
       if (loss === 'writer') f.revoke();
       else f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY = 'TEST-replaced';
       release.resolve();
       await assert.rejects(pending, held);
       assert.throws(() => composition.captureTemplates(), held);
+      assert.deepEqual(readFileSync(f.header), header);
       if (loss === 'original') {
         f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY = 'TEST-private-template-key';
-        await assert.rejects(composition.initialize(), held);
+        await assert.rejects(pending, held);
         assert.throws(() => composition.captureTemplates(), held);
+        assert.equal(composition.initialize(), initialization);
+        assert.deepEqual(readFileSync(f.header), header);
       }
-    } finally { release.resolve(); await drained; }
+    } finally {
+      release.resolve();
+      await drained;
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
   });
 }
 
@@ -501,9 +537,12 @@ test('Host initialization retains original owner loss after restoration without 
 for (const failure of [new SecretFingerprintError('busy'), new Error('TEST-unexpected-template-failure')]) {
   test('template initialization preserves ' + failure.message + ' failures', options, async t => {
     const f = fixture(t);
-    t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', () => Promise.reject(failure));
+    const prepare = t.mock.method(PreparedRuntimeRecipeTemplates, 'prepareSelected', () => Promise.reject(failure));
     const composition = f.create();
-    await assert.rejects(composition.initialize(), error => error === failure);
+    await composition.initialize();
+    assert.equal(prepare.mock.callCount(), 0);
+    await assert.rejects(composition.prepareTemplates(['claude'], () => {}), error => error === failure);
+    assert.equal(prepare.mock.callCount(), 1);
     assert.throws(() => composition.captureTemplates(), held);
   });
 }
@@ -512,9 +551,15 @@ test('a Source initialization refusal is never converted into template-only comp
   const f = fixture(t);
   mkdirSync(join(f.root, 'runtime-sources'));
   const failure = new ManagementCommandError('held');
-  t.mock.method(RuntimeSourceIndex.prototype, 'initialize', () => Promise.reject(failure));
+  const source = t.mock.method(RuntimeSourceIndex.prototype, 'initializeMetadata', () => { throw failure; });
+  const prepare = t.mock.method(PreparedRuntimeRecipeTemplates, 'prepareSelected', () => assert.fail('a refused source cannot prepare templates'));
   const composition = f.create();
+  const first = composition.initialize();
+  await assert.rejects(first, error => error === failure);
+  assert.equal(composition.initialize(), first);
   await assert.rejects(composition.initialize(), error => error === failure);
+  assert.equal(source.mock.callCount(), 1);
+  assert.equal(prepare.mock.callCount(), 0);
   assert.throws(() => composition.captureTemplates(), held);
 });
 

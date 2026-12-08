@@ -50,7 +50,7 @@ const firstMember = (value: Row) => (value.members as Row[])[0]!;
 const firstAttempt = (value: Row) => firstMember(value).attempt as Row;
 
 /** Actual aggregate Start producer and public attempt projection, with no process effects. */
-function originalLaunch(startedAtMs: number, timeoutMs: number): OriginalLaunch {
+async function originalLaunch(startedAtMs: number, timeoutMs: number): Promise<OriginalLaunch> {
   const records = new Map<string, unknown>();
   const definition: TeamLaunchDefinition = { launchId: 'TEST-launch', rosterRevision: 'TEST-roster', members: [{
     memberId: 'alice-id', binding: { backendId: 'TEST-backend', teamId: 'TEST-team', runId: 'TEST-launch',
@@ -65,14 +65,21 @@ function originalLaunch(startedAtMs: number, timeoutMs: number): OriginalLaunch 
     } });
   const selected = launch.read(), commandId = 'TEST-start-A';
   try {
-    const started = executeTeamLaunch({ launch, entries: [], operation: 'start', commandId,
+    const started = await executeTeamLaunch({ launch, entries: [], operation: 'start', commandId,
       members: [{ memberId: 'alice-id', name: 'alice', role: 'lead' }],
-      payload: { launchId: definition.launchId, rosterRevision: definition.rosterRevision } });
+      payload: { launchId: definition.launchId, rosterRevision: definition.rosterRevision },
+      assertCurrent: () => {
+        const current = launch.read();
+        assert.equal(current.launchId, definition.launchId);
+        assert.equal(current.rosterRevision, definition.rosterRevision);
+      },
+      readOriginal: () => assert.fail('TEST metadata-only Start cannot read a member profile'),
+    });
     return JSON.parse(JSON.stringify({ definition, selected, started, commandId })) as OriginalLaunch;
   } finally { launch.seal(); }
 }
 
-function fixture(input: {
+async function fixture(input: {
   provider?: Provider; callerCeiling?: number; initialMs?: number; ackMs?: number; handoffMs?: number;
   samplePauseMs?: number; readCosts?: number[]; ready?: boolean[]; readError?: Error;
   memberTimeoutMs?: number; mutateOriginal?: (original: OriginalLaunch) => void;
@@ -81,7 +88,7 @@ function fixture(input: {
   const provider = input.provider ?? 'opencode';
   let now = input.initialMs ?? 0, clockReads = 0, wallShift = 0;
   const performance = { now: () => { clockReads++; return now; } };
-  const original = provider === 'codex' ? originalLaunch(now, input.memberTimeoutMs ?? 90000) : undefined;
+  const original = provider === 'codex' ? await originalLaunch(now, input.memberTimeoutMs ?? 90000) : undefined;
   if (original) input.mutateOriginal?.(original);
   const owner = { profileId: 'TEST-profile', buildId: 'TEST-build' };
   const common = { assert, performance, Date: { now: () => wallOrigin + now + wallShift } };
@@ -143,21 +150,21 @@ function fixture(input: {
     clock: () => ({ now, clockReads }), advance: (ms: number) => { now += ms; } };
 }
 
-test('source OpenCode selects the existing desktop V1 functional caller ceiling only', () => {
+test('source OpenCode selects the existing desktop V1 functional caller ceiling only', async () => {
   const desktop = read('scripts/legacy-agent-host/desktop-backend-fixture.ts');
   const match = desktop.match(/requestTimeoutMs: (options\.nativeOpenCodeV2 \? [\d_]+ : [\d_]+),/);
   assert.ok(match);
   const desktopV1 = runInNewContext(match[1]!, { options: { nativeOpenCodeV2: false } }) as number;
   assert.equal(desktopV1, 60000);
   for (const provider of ['opencode', 'codex', 'claude'] as const) {
-    const f = fixture({ provider });
+    const f = await fixture({ provider });
     assert.equal(f.host.requestTimeoutMs, provider === 'opencode' ? desktopV1 : 15000);
     assert.deepEqual([f.host.startupTimeoutMs, f.host.writeTimeoutMs, f.host.shutdownTimeoutMs], [10000, 5000, 1000]);
   }
 });
 
 test('source OpenCode readiness after 15s remains bounded by one post-ACK functional observation', async () => {
-  const f = fixture({ initialMs: 1000, ackMs: 20000, readCosts: [16000] });
+  const f = await fixture({ initialMs: 1000, ackMs: 20000, readCosts: [16000] });
   const preparation = f.captureBudget();
   await f.run();
   assert.equal(preparation.remainingMs(), 24000, 'the earlier Main preparation is not reanchored by the ACK');
@@ -170,7 +177,7 @@ test('source OpenCode readiness after 15s remains bounded by one post-ACK functi
 });
 
 test('source OpenCode preserves a caller ceiling below 60s and samples transport remaining after handoff', async () => {
-  const f = fixture({ initialMs: 100, ackMs: 50, callerCeiling: 200, handoffMs: 20,
+  const f = await fixture({ initialMs: 100, ackMs: 50, callerCeiling: 200, handoffMs: 20,
     samplePauseMs: 10, readCosts: [40, 20], ready: [false, true] });
   await f.run();
   assert.deepEqual(f.pollDeadlines, [350]); assert.deepEqual(f.delays, [25]);
@@ -184,7 +191,7 @@ test('source OpenCode preserves a caller ceiling below 60s and samples transport
 });
 
 test('source OpenCode never starts a read after its original deadline expires during handoff', async () => {
-  const f = fixture({ callerCeiling: 200, ackMs: 50, handoffMs: 200 });
+  const f = await fixture({ callerCeiling: 200, ackMs: 50, handoffMs: 200 });
   await assert.rejects(f.run(), /Original source Team readiness/);
   assert.deepEqual(f.pollDeadlines, [250]); assert.equal(f.sent.length, 0); assert.equal(f.optionsSeen.length, 0);
   assert.deepEqual(f.delays, []);
@@ -192,7 +199,7 @@ test('source OpenCode never starts a read after its original deadline expires du
 
 for (const readCost of [200, 201])
 test(`source OpenCode refuses ready results at or after the unchanged cutoff (${readCost}ms)`, async () => {
-  const f = fixture({ callerCeiling: 200, readCosts: [readCost] });
+  const f = await fixture({ callerCeiling: 200, readCosts: [readCost] });
   await assert.rejects(f.run(), /Original source Team readiness/);
   assert.equal(f.sent.length, 1); assert.deepEqual(f.delays, []);
   assert.equal((f.evidence.lastLaunchReadiness!.lastRuntimeRead as Row).nativeReady, true);
@@ -200,13 +207,13 @@ test(`source OpenCode refuses ready results at or after the unchanged cutoff (${
 });
 
 test('source OpenCode refuses expiry before the existing client samples the callback without native dispatch', async () => {
-  const f = fixture({ callerCeiling: 200, samplePauseMs: 200 });
+  const f = await fixture({ callerCeiling: 200, samplePauseMs: 200 });
   await assert.rejects(f.run(), { code: 'request-timeout', outcome: 'not-dispatched' });
   assert.equal(f.sent.length, 0); assert.equal(f.optionsSeen.length, 1); assert.deepEqual(f.delays, []);
 });
 
 test('source OpenCode repeated false reads consume one deadline without a renewal or additional Start', async () => {
-  const f = fixture({ callerCeiling: 100, readCosts: [20, 20, 20], ready: [false, false, false] });
+  const f = await fixture({ callerCeiling: 100, readCosts: [20, 20, 20], ready: [false, false, false] });
   await assert.rejects(f.run(), /Original source Team readiness/);
   assert.deepEqual(f.pollDeadlines, [100]); assert.deepEqual(f.delays, [25, 25]);
   assert.deepEqual(f.sent.map(row => row.timeoutMs), [100, 55, 10]);
@@ -215,17 +222,17 @@ test('source OpenCode repeated false reads consume one deadline without a renewa
 });
 
 test('source observation preserves the exact read error without retry', async () => {
-  const failure = new Error('TEST original read failure'), f = fixture({ readError: failure });
+  const failure = new Error('TEST original read failure'), f = await fixture({ readError: failure });
   await assert.rejects(f.run(), error => error === failure);
   assert.equal(f.sent.length, 1); assert.deepEqual(f.delays, []);
 });
 
 test('source Claude and unrelated OpenCode RPCs keep their original observation and request behavior', async () => {
-  const claude = fixture({ provider: 'claude', ackMs: 20000, readCosts: [14999] }); await claude.run();
+  const claude = await fixture({ provider: 'claude', ackMs: 20000, readCosts: [14999] }); await claude.run();
   assert.deepEqual(claude.pollDeadlines, [undefined]);
   assert.equal(claude.optionsSeen[0]!.remainingMs, undefined); assert.equal(claude.sent[0]!.timeoutMs, 15000);
   assert.equal(claude.evidence.lastLaunchReadiness!.observation, undefined);
-  const f = fixture();
+  const f = await fixture();
   await f.rpc(0, 'runtime.stop', 'TEST-stop', { memberId: 'alice-id' });
   assert.equal(f.sent[0]!.timeoutMs, 60000); assert.equal(f.optionsSeen[0]!.remainingMs, undefined);
   assert.equal(f.sent[0]!.control, true);
@@ -235,7 +242,7 @@ test('source Claude and unrelated OpenCode RPCs keep their original observation 
 });
 
 test('source Codex original Start projection accepts 15201ms within the same captured attempt', async () => {
-  const f = fixture({ provider: 'codex', initialMs: 1000, ackMs: 20000,
+  const f = await fixture({ provider: 'codex', initialMs: 1000, ackMs: 20000,
     readCosts: [14900, 276.0956], ready: [false, true] });
   assert.equal(firstAttempt(f.original!.selected).claimed, false);
   assert.equal(firstAttempt(f.original!.started).claimed, true);
@@ -280,13 +287,13 @@ const invalidStarts: [string, (original: OriginalLaunch) => void][] = [
   }],
 ];
 for (const [name, mutateOriginal] of invalidStarts) test(`source Codex refuses ${name} before a readiness read`, async () => {
-  const f = fixture({ provider: 'codex', mutateOriginal });
+  const f = await fixture({ provider: 'codex', mutateOriginal });
   await assert.rejects(f.run(), /Original source Codex readiness attempt/);
   assert.equal(f.sent.length, 0); assert.equal(f.optionsSeen.length, 0); assert.deepEqual(f.delays, []);
 });
 
 for (const overrun of [0, 1]) test(`source Codex refuses the original expired cutoff plus ${overrun}ms without renewal`, async () => {
-  const f = fixture({ provider: 'codex', ackMs: 90000 + overrun });
+  const f = await fixture({ provider: 'codex', ackMs: 90000 + overrun });
   await assert.rejects(f.run(), /Original source Team readiness/);
   assert.equal(f.sent.length, 0); assert.deepEqual(f.delays, []);
   const observation = f.evidence.lastLaunchReadiness!.observation as Row;
@@ -295,7 +302,7 @@ for (const overrun of [0, 1]) test(`source Codex refuses the original expired cu
 });
 
 test('source Codex preserves the smaller captured attempt and refuses an exactly late ready result', async () => {
-  const f = fixture({ provider: 'codex', memberTimeoutMs: 500, ackMs: 200, readCosts: [300] });
+  const f = await fixture({ provider: 'codex', memberTimeoutMs: 500, ackMs: 200, readCosts: [300] });
   await assert.rejects(f.run(), /Original source Team readiness/);
   assert.equal(f.sent.length, 1); assert.equal(f.sent[0]!.timeoutMs, 300);
   assert.deepEqual(f.pollDeadlines, [500]); assert.deepEqual(f.delays, []);
@@ -305,17 +312,17 @@ test('source Codex preserves the smaller captured attempt and refuses an exactly
 });
 
 test('source Codex refuses handoff and client-sampling expiry before dispatch', async () => {
-  const handoff = fixture({ provider: 'codex', memberTimeoutMs: 1000, ackMs: 900, handoffMs: 100 });
+  const handoff = await fixture({ provider: 'codex', memberTimeoutMs: 1000, ackMs: 900, handoffMs: 100 });
   await assert.rejects(handoff.run(), /Original source Team readiness/);
   assert.equal(handoff.sent.length, 0); assert.equal(handoff.optionsSeen.length, 0);
-  const sample = fixture({ provider: 'codex', memberTimeoutMs: 1000, ackMs: 900, samplePauseMs: 100 });
+  const sample = await fixture({ provider: 'codex', memberTimeoutMs: 1000, ackMs: 900, samplePauseMs: 100 });
   await assert.rejects(sample.run(), { code: 'request-timeout', outcome: 'not-dispatched' });
   assert.equal(sample.sent.length, 0); assert.equal(sample.optionsSeen.length, 1);
   assert.equal((sample.evidence.lastLaunchReadiness!.observation as Row).deadlineMs, 1000);
 });
 
 test('source Codex multiple reads consume one original attempt without a new Start', async () => {
-  const f = fixture({ provider: 'codex', memberTimeoutMs: 100, readCosts: [20, 20, 20], ready: [false, false, false] });
+  const f = await fixture({ provider: 'codex', memberTimeoutMs: 100, readCosts: [20, 20, 20], ready: [false, false, false] });
   await assert.rejects(f.run(), /Original source Team readiness/);
   assert.deepEqual(f.pollDeadlines, [100]); assert.deepEqual(f.delays, [25, 25]);
   assert.deepEqual(f.sent.map(row => row.timeoutMs), [100, 55, 10]);
@@ -325,7 +332,7 @@ test('source Codex multiple reads consume one original attempt without a new Sta
 
 test('source Codex refuses both wall-forward expiry and monotonic expiry after a wall rollback', async () => {
   for (const [readCost, wallShiftAfterReadMs] of [[1, 100], [100, -100]] as const) {
-    const f = fixture({ provider: 'codex', memberTimeoutMs: 100, readCosts: [readCost], wallShiftAfterReadMs });
+    const f = await fixture({ provider: 'codex', memberTimeoutMs: 100, readCosts: [readCost], wallShiftAfterReadMs });
     await assert.rejects(f.run(), /Original source Team readiness/);
     assert.equal(f.sent.length, 1); assert.deepEqual(f.delays, []);
     assert.equal((f.evidence.lastLaunchReadiness!.lastRuntimeRead as Row).nativeReady, true);
@@ -333,10 +340,10 @@ test('source Codex refuses both wall-forward expiry and monotonic expiry after a
 });
 
 test('source Codex preserves read error identity and original unrelated Stop RPC behavior', async () => {
-  const failure = new Error('TEST original Codex read failure'), f = fixture({ provider: 'codex', readError: failure });
+  const failure = new Error('TEST original Codex read failure'), f = await fixture({ provider: 'codex', readError: failure });
   await assert.rejects(f.run(), error => error === failure);
   assert.equal(f.sent.length, 1); assert.deepEqual(f.delays, []);
-  const stopped = fixture({ provider: 'codex' });
+  const stopped = await fixture({ provider: 'codex' });
   await stopped.rpc(0, 'runtime.stop', 'TEST-stop', { memberId: 'alice-id' }, 1);
   assert.equal(stopped.sent[0]!.timeoutMs, 15000); assert.equal(stopped.optionsSeen[0]!.remainingMs, undefined);
   assert.equal(stopped.sent[0]!.control, true);
