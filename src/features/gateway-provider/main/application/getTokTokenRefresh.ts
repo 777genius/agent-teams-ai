@@ -135,7 +135,7 @@ export async function refreshGetTokToken(
           });
           if (!rolledBack) throw new Error('GetTok connection changed during refresh.');
         } catch {
-          onReauthRequired();
+          await onReauthRequired(attemptId);
           throw new Error('GetTok sign-in is required.');
         }
       }
