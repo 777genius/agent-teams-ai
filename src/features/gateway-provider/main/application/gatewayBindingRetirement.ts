@@ -51,13 +51,21 @@ export async function preparePurgeRetirement(
 export async function completePurgeRetirement(
   store: GatewayProviderStorePort,
   clock: GatewayClockPort,
-  commandId: string
+  identity: Omit<GatewayPurgeRetirementIntent, 'receipts'>
 ): Promise<number> {
-  const id = requireName(commandId, 'Command ID');
+  const id = requireName(identity.commandId, 'Command ID');
   const nowIso = clock.now().toISOString();
   return store.mutate((state) => {
     const intents = state.pendingTeamRetirements ?? [];
-    const pending = intents.find((intent) => intent.commandId === id);
+    const pending = intents.find(
+      (intent) =>
+        intent.commandId === id &&
+        intent.teamName === identity.teamName &&
+        intent.expectedRevision === identity.expectedRevision &&
+        intent.ownerResourceRef === identity.ownerResourceRef &&
+        intent.contextId === identity.contextId &&
+        intent.handleId === identity.handleId
+    );
     if (!pending) return 0;
     const shouldRetire = (binding: GatewayProviderState['bindings'][number]) =>
       binding.teamName === pending.teamName &&
@@ -78,13 +86,19 @@ export async function completePurgeRetirement(
 
 export async function cancelPurgeRetirement(
   store: GatewayProviderStorePort,
-  commandId: string
+  identity: Omit<GatewayPurgeRetirementIntent, 'receipts'>
 ): Promise<void> {
-  const id = requireName(commandId, 'Command ID');
+  const id = requireName(identity.commandId, 'Command ID');
   await store.mutate((state) => {
     if (!state.pendingTeamRetirements) return;
     state.pendingTeamRetirements = state.pendingTeamRetirements.filter(
-      (intent) => intent.commandId !== id
+      (intent) =>
+        intent.commandId !== id ||
+        intent.teamName !== identity.teamName ||
+        intent.expectedRevision !== identity.expectedRevision ||
+        intent.ownerResourceRef !== identity.ownerResourceRef ||
+        intent.contextId !== identity.contextId ||
+        intent.handleId !== identity.handleId
     );
     if (!state.pendingTeamRetirements.length) delete state.pendingTeamRetirements;
   });
