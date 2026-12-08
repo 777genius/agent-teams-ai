@@ -644,8 +644,7 @@ export function captureOriginalRuntimeSourceMaterial(options: {
   let candidateProof: PreparedRuntimeSourceCandidate | undefined;
   let candidateFlight: Promise<PreparedRuntimeSourceCandidate> | undefined;
   const waiters = new Set<() => void>();
-  const stable = () => {
-    checkVoid(options.assertOriginal);
+  const assertCapturedInputs = () => {
     if (
       !isDeepStrictEqual(options.receipt, receipt) ||
       !isDeepStrictEqual(options.grant, grant) ||
@@ -654,7 +653,13 @@ export function captureOriginalRuntimeSourceMaterial(options: {
       !isDeepStrictEqual(options.seed, seed)
     )
       held();
+  };
+  const stable = () => {
     checkVoid(options.assertOriginal);
+    assertCapturedInputs();
+    checkVoid(options.assertOriginal);
+    // The final owner callback is allowed to reenter; recheck raw inputs after it returns.
+    assertCapturedInputs();
   };
   const assertCurrent = () => {
     if ('sourceIdentity' in receipt) {
