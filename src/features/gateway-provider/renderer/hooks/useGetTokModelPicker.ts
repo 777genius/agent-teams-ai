@@ -221,6 +221,10 @@ export function useGetTokModelPicker(input: {
             memberName: binding.memberName,
             expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
           });
+          // The follow-up refresh normally retries provisional draft cleanup.
+          // This exact receipt is now an explicit detach, so disarm that rollback first.
+          target.bindings.markDetached?.(binding);
+          pending.detached = true;
         } catch (error) {
           // The stage may have committed even if its acknowledgement was lost.
           target.bindings.markDetached?.(binding);
@@ -242,11 +246,10 @@ export function useGetTokModelPicker(input: {
           throw new Error('GetTok funding read did not confirm detachment.');
         }
         if (fresh.some((item) => item.memberName === binding.memberName)) {
+          target.bindings.unmarkDetached?.(binding);
           pendingOrdinary.current = null;
           throw new Error('GetTok funding changed during detachment; refresh before retrying.');
         }
-        target.bindings.markDetached?.(binding);
-        pending.detached = true;
         if (!isCurrent(contextVersion)) return;
         const disabled = ordinaryDisabledReason(destination);
         if (disabled) {
