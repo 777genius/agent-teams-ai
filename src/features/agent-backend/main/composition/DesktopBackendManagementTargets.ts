@@ -61,6 +61,8 @@ export class DesktopBackendManagementTargets {
       if (rows.length < 2) return undefined;
       const sources = await this.captureSourceTarget(selected.row, selected.guard);
       if (!sources) throw new BackendRoutingError('unavailable');
+      await sources.recover();
+      assertBackendRequestGuard(selected.guard);
       const current = await sources.current();
       if (
         current.profileId === selected.row.profileId &&
