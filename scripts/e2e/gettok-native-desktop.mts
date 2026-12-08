@@ -132,6 +132,7 @@ async function run(): Promise<void> {
       outputControl: 'max_completion_tokens',
     });
     assert(nativeRequests.every((call) => call.authFingerprint !== ordinaryFingerprint));
+    stage = 'joined-scenario';
     stage = 'ordinary-member-send';
     await sendTurn(
       desktop,
