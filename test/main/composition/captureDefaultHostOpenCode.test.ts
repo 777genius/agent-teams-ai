@@ -2,11 +2,14 @@ import {
   captureDefaultHostOpenCode,
   DefaultHostOpenCodeSupportUnavailable,
 } from '@main/composition/captureDefaultHostOpenCode';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 const delivery = {
   version: '2.1.4',
-  directory: '/tmp/TEST-v2-support',
+  directory: resolve(tmpdir(), 'TEST-v2-support'),
   manifestSha256: 'a'.repeat(64),
   platform: 'darwin',
   arch: 'arm64',
