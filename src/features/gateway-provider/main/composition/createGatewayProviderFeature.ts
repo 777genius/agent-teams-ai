@@ -66,6 +66,7 @@ export interface GatewayProviderFeatureFacade {
   markRuntimeArtifactActive(gatewayUsageRef: string): Promise<void>;
   markRuntimeArtifactRetired(gatewayUsageRef: string): Promise<void>;
   listGatewayUsageSources(): Promise<GatewayUsageSourceInfo[]>;
+  readGatewayRetirementSnapshot(): ReturnType<GatewayProviderService['readRetirementSnapshot']>;
   readGatewayUsageDay(gatewayUsageRef: string, day: string): Promise<GatewayModelUsage[]>;
 }
 
@@ -131,6 +132,7 @@ export function createGatewayProviderFeature(deps: {
     markRuntimeArtifactActive: (ref) => service.markRuntimeArtifactActive(ref),
     markRuntimeArtifactRetired: (ref) => service.markRuntimeArtifactRetired(ref),
     listGatewayUsageSources: () => service.listUsageSources(),
+    readGatewayRetirementSnapshot: () => service.readRetirementSnapshot(),
     readGatewayUsageDay: (ref, day) => service.readUsageDay(ref, day),
   };
 }
