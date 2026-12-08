@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -28,12 +29,13 @@ vi.mock('../../../src/features/agent-backend/main/infrastructure/loadDesktopBack
 }));
 
 function fixture(label?: string) {
+  const root = process.platform === 'win32' ? 'C:\\TEST-source' : '/tmp/TEST-source';
   const native: NonNullable<HostProfileFacts['opencode']> = {
-    executable: { path: '/tmp/TEST-source/opencode', sha256: 'c'.repeat(64) },
+    executable: { path: join(root, 'opencode'), sha256: 'c'.repeat(64) },
     protocolRevision: '1.19.4',
     environment: {
-      HOME: '/tmp/TEST-source', XDG_DATA_HOME: '/tmp/TEST-native',
-      XDG_CONFIG_HOME: '/tmp/TEST-native-config', XDG_CACHE_HOME: '/tmp/TEST-native-cache',
+      HOME: root, XDG_DATA_HOME: join(root, 'native'),
+      XDG_CONFIG_HOME: join(root, 'native-config'), XDG_CACHE_HOME: join(root, 'native-cache'),
     },
     providerId: 'kimi', model: 'TEST-model', accountBinding: 'TEST-native',
     memberEndpoint: 'http://127.0.0.1:12001',
@@ -41,17 +43,17 @@ function fixture(label?: string) {
   };
   const facts: HostProfileFacts = {
     ownerId: 'TEST-owner', ownerRevision: 'TEST-revision', profileId: 'TEST-profile',
-    storageRoot: '/tmp/TEST-source/store', buildId: 'TEST-build', principalId: 'TEST-human',
-    cwd: '/tmp/TEST-source', contextIds: ['local'],
-    node: { path: '/tmp/TEST-source/node', sha256: 'a'.repeat(64), version: 'v24.21.0' },
-    hostEntry: { path: '/tmp/TEST-source/cli.js', sha256: 'b'.repeat(64) },
+    storageRoot: join(root, 'store'), buildId: 'TEST-build', principalId: 'TEST-human',
+    cwd: root, contextIds: ['local'],
+    node: { path: join(root, 'node'), sha256: 'a'.repeat(64), version: 'v24.21.0' },
+    hostEntry: { path: join(root, 'cli.js'), sha256: 'b'.repeat(64) },
     opencode: native,
     opencodeAccounts: [native, {
       ...native, profileId: 'TEST-managed-profile', accountBinding: 'TEST-managed',
       credentialSource: 'app-managed', label,
       environment: {
-        ...native.environment, XDG_DATA_HOME: '/tmp/TEST-managed',
-        XDG_CONFIG_HOME: '/tmp/TEST-managed-config', XDG_CACHE_HOME: '/tmp/TEST-managed-cache',
+        ...native.environment, XDG_DATA_HOME: join(root, 'managed'),
+        XDG_CONFIG_HOME: join(root, 'managed-config'), XDG_CACHE_HOME: join(root, 'managed-cache'),
       },
       memberEndpoint: 'http://127.0.0.1:12003',
       managementEndpoint: 'http://127.0.0.1:12004',
@@ -59,7 +61,7 @@ function fixture(label?: string) {
   };
   const profile = teamHostProfileSchema.parse(buildHostProfile(facts));
   const descriptor = decodeDesktopBackendDescriptor(buildHostDescriptor(facts, {
-    path: '/tmp/TEST-source/profile.json', sha256: 'd'.repeat(64),
+    path: join(root, 'profile.json'), sha256: 'd'.repeat(64),
   }));
   const issuer = {
     descriptor,
