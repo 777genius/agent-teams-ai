@@ -143,7 +143,7 @@ function fixture(options: { allowB?: boolean; sameHome?: boolean; creation?: boo
       memberId: 'TEST-member', recipeIdentity: runtimeSourceRecipeIdentity(member(name)) } });
   // Each cold Main has its own read-only reader of the actual existing TEST Header.
   const identities = new WeakMap<CapturedWindowsRuntimeSources, () => CapturedHostFingerprintIdentity>();
-  const createMain = (profiles: SelectedWindowsProcessProfile[], source = context) => {
+  const createMain = (profiles: SelectedWindowsProcessProfile[], source: unknown = context) => {
     const reader = captureExistingHostFingerprintIdentityReader(root, expected, () => {});
     const readIdentity = () => {
       const identity = reader.readExisting();
