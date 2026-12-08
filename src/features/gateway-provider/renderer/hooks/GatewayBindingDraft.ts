@@ -302,6 +302,9 @@ export function createGatewayBindingDraft(
       publishCleanup();
     },
     register,
+    isDetachStaged(binding: Binding): boolean {
+      return stagedDetaches.has(receiptId(binding));
+    },
     stageDetach(binding: Binding): void {
       stagedDetaches.set(receiptId(binding), binding);
       publishCleanup();

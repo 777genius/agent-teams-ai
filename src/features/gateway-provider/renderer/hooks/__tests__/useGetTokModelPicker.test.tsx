@@ -95,6 +95,7 @@ function OwnedHarness() {
     target: { memberName: 'team-lead', bindings: ownedBindings },
     onSelectionChange: selectRuntime,
     isRuntimeSelectable: () => runtimeSelectable,
+    selectedModel: savedModel,
   });
   return null;
 }
@@ -535,6 +536,23 @@ describe('GetTok source selection within the existing picker', () => {
     expect(latest.error).toContain('Refresh');
     await act(() => latest.refresh());
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+  });
+  it('keeps an ordinary draft selection until its exact staged detach is canceled', async () => {
+    vi.mocked(listGatewayBindings).mockResolvedValue([receipt]);
+    savedModel = receipt.managedModelRoute;
+    await renderOwned();
+    await act(() =>
+      latest.navigate('opencode', () => {
+        savedModel = 'ordinary/model';
+      })
+    );
+    await renderOwned();
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+
+    await act(() => ownedBindings.cancelStagedDetach?.(receipt));
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
   });
   it('reconciles the authored model from Main after a cold managed replacement reopen', async () => {
     savedModel = 'gateway-old/first-model';
