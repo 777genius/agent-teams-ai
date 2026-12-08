@@ -93,18 +93,39 @@ export function registerGatewayProviderIpc(
     // retains canonical ownership and the exact source/receipt underneath it.
     return bindings.map((binding) => ({ ...binding, teamName }));
   });
+  const withDraftOwner = async <T>(
+    sender: WebContents,
+    action: (draftOwner: string, assertCurrent: () => void) => Promise<T>
+  ): Promise<T> => {
+    if (sender.isDestroyed()) throw new Error('The gateway participant document closed.');
+    const owner = ownerFor(sender);
+    const assertCurrent = () => {
+      if (owners.get(sender) !== owner || sender.isDestroyed())
+        throw new Error('The gateway participant document closed.');
+    };
+    const operation = action(owner.id, assertCurrent);
+    owner.pending.add(operation);
+    try {
+      return await operation;
+    } finally {
+      owner.pending.delete(operation);
+    }
+  };
   ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.bindMember, async (event, request: unknown) => {
     if (!request || typeof request !== 'object') throw new Error('Invalid binding request.');
     const input = request as Record<string, unknown>;
     try {
-      const owner = ownerFor(event.sender);
       const teamName = requireString(input.teamName, 'Team name');
       const memberName = requireString(input.memberName, 'Member name');
       const profileId = requireString(input.profileId, 'Profile id');
       const apiKey = requireString(input.apiKey, 'Gateway API key');
-      const operation = (async () => {
+      return await withDraftOwner(event.sender, async (draftOwner, assertDocumentCurrent) => {
         const selected = resolveTeamName ? await resolveTeamName(teamName) : undefined;
-        selected?.assertCurrent();
+        const assertCurrent = () => {
+          assertDocumentCurrent();
+          selected?.assertCurrent();
+        };
+        assertCurrent();
         const binding = await feature.bindGatewayMember(
           {
             teamName: selected?.teamName ?? teamName,
@@ -112,19 +133,13 @@ export function registerGatewayProviderIpc(
             profileId,
             apiKey,
           },
-          owner.id,
-          selected?.assertCurrent,
+          draftOwner,
+          assertCurrent,
           selected?.ownershipSelection
         );
-        selected?.assertCurrent();
+        assertCurrent();
         return { ...binding, teamName };
-      })();
-      owner.pending.add(operation);
-      try {
-        return await operation;
-      } finally {
-        owner.pending.delete(operation);
-      }
+      });
     } catch (error) {
       logger.warn('Failed to bind gateway member', error);
       throw error;
@@ -161,22 +176,5 @@ export function registerGatewayProviderIpc(
       selected.assertCurrent();
     })();
   });
-  return async <T>(
-    sender: WebContents,
-    action: (draftOwner: string, assertCurrent: () => void) => Promise<T>
-  ): Promise<T> => {
-    if (sender.isDestroyed()) throw new Error('The gateway participant document closed.');
-    const owner = ownerFor(sender);
-    const assertCurrent = () => {
-      if (owners.get(sender) !== owner || sender.isDestroyed())
-        throw new Error('The gateway participant document closed.');
-    };
-    const operation = action(owner.id, assertCurrent);
-    owner.pending.add(operation);
-    try {
-      return await operation;
-    } finally {
-      owner.pending.delete(operation);
-    }
-  };
+  return withDraftOwner;
 }
