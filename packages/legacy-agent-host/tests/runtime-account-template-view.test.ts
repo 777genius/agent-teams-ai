@@ -409,12 +409,12 @@ test('variant raw custody requires an exact publication and legacy template slot
     projectPath: root,
     selection: { kind: 'current' as const },
   };
-  assert.throws(() =>
-    captureRuntimeSourceRecipeOriginalInput(ports, {
-      ...selection,
-      slot: { kind: 'account-template', index: 1, profileId: 'managed' },
-    })
-  );
+  const missingManaged = captureRuntimeSourceRecipeOriginalInput(ports, {
+    ...selection,
+    slot: { kind: 'account-template', index: 1, profileId: 'managed' },
+  });
+  assert.equal(missingManaged.reference, undefined);
+  assert.equal(missingManaged.recipe.accountBinding, 'managed');
   assert.throws(() =>
     captureRuntimeSourceRecipeOriginalInput(ports, {
       ...selection,
