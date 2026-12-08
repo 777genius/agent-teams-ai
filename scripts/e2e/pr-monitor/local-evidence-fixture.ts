@@ -323,11 +323,91 @@ export async function detachOtherWorktreeAndRemoveUpstream(
   await git(fixture.project, 'branch', '--unset-upstream');
 }
 
-/** A sleeping Node fixture, classified by filename; never starts an agent or executes a prompt. */
+/** A sleeping Node agent fixture with shell-owned child/sibling processes. */
 export async function startOwnedCommand(root: string, cwd: string): Promise<ChildProcess> {
-  const script = path.join(root, 'process-fixture', 'claude.js');
-  await mkdir(path.dirname(script), { recursive: true });
-  await writeFile(script, "process.stdout.write('TEST ready\\n'); setInterval(() => {}, 1000);\n");
+  const directory = path.join(root, 'process-fixture');
+  const script = path.join(directory, 'claude.js');
+  const childScript = path.join(directory, 'child.js');
+  const siblingScript = path.join(
+    directory,
+    process.platform === 'win32' ? 'sibling.cmd' : 'sibling.js'
+  );
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    childScript,
+    "process.stdout.write('TEST child ready ' + process.pid + '\\n'); setInterval(() => {}, 1000);"
+  );
+  if (process.platform === 'win32') {
+    // cmd.exe is deliberately not a seed executable; it must be found by traversing the selected shell ancestor.
+    await writeFile(
+      siblingScript,
+      ['@echo off', 'echo TEST sibling ready %1', 'ping -n 999999 127.0.0.1 >nul'].join('\r\n')
+    );
+  } else {
+    await writeFile(
+      siblingScript,
+      "process.stdout.write('TEST sibling ready ' + process.pid + '\\n'); setInterval(() => {}, 1000);"
+    );
+  }
+
+  const quoteWindows = (value: string) => '"' + value.replaceAll('"', '""') + '"';
+  const quotePosix = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  const launchScript = path.join(directory, process.platform === 'win32' ? 'launch.cmd' : 'launch.sh');
+  const launchSource =
+    process.platform === 'win32'
+      ? [
+          '@echo off',
+          'start "" /b ' + quoteWindows(process.execPath) + ' ' + quoteWindows(childScript) + ' TEST-pr-monitor-child',
+          'start "" /b ' + quoteWindows(siblingScript) + ' TEST-pr-monitor-sibling-child',
+          'ping -n 999999 127.0.0.1 >nul',
+        ].join('\r\n')
+      : [
+          quotePosix(process.execPath) + ' ' + quotePosix(childScript) + ' TEST-pr-monitor-child &',
+          quotePosix(process.execPath) + ' ' + quotePosix(siblingScript) + ' TEST-pr-monitor-sibling-child &',
+          'wait',
+        ].join('\n');
+  await writeFile(launchScript, launchSource);
+  const shell = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh';
+  const args = process.platform === 'win32' ? ['/d', '/c', launchScript] : [launchScript];
+  const source = [
+    "const { spawn } = require('node:child_process');",
+    'const wrapper = spawn(' + JSON.stringify(shell) + ', ' + JSON.stringify(args) + ', {',
+    '  cwd: process.cwd(), windowsHide: true,',
+    '  detached: ' + String(process.platform !== 'win32') + ',',
+    "  stdio: ['ignore', 'pipe', 'ignore'], env: process.env,",
+    '});',
+    "if (!wrapper.pid || !wrapper.stdout) throw new Error('TEST process wrapper did not start');",
+    'const ready = new Set();',
+    'let buffered = "";',
+    "wrapper.stdout.setEncoding('utf8');",
+    "wrapper.stdout.on('data', (chunk) => {",
+    '  buffered += chunk;',
+    '  const lines = buffered.split(/\\r?\\n/);',
+    '  buffered = lines.pop() ?? "";',
+    '  for (const line of lines) {',
+    "    if (line.startsWith('TEST child ready ')) ready.add('child');",
+    "    if (line.startsWith('TEST sibling ready ')) ready.add('sibling');",
+    '  }',
+    "  if (ready.size === 2 && !process.__testReady) {",
+    '    process.__testReady = true;',
+    "    process.stdout.write('TEST ready ' + process.pid + '\\n');",
+    '  }',
+    '});',
+    'const stop = () => {',
+    '  if (process.platform === "win32") {',
+    "    const killer = spawn('taskkill.exe', ['/PID', String(wrapper.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });",
+    '    killer.once("exit", () => process.exit(0));',
+    '    killer.once("error", () => process.exit(1));',
+    '  } else {',
+    "    try { process.kill(-wrapper.pid, 'SIGTERM'); } catch {}",
+    '    process.exit(0);',
+    '  }',
+    '};',
+    "process.once('SIGTERM', stop);",
+    "process.once('SIGINT', stop);",
+    'setInterval(() => {}, 1000);',
+  ].join('\n');
+  await writeFile(script, source);
   const child = spawn(process.execPath, [script, 'TEST-pr-monitor-owned-command'], {
     cwd,
     windowsHide: true,
@@ -340,9 +420,10 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
   });
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => {
-      child.kill();
-      reject(new Error('Owned command did not become ready'));
-    }, 5000);
+      void stopOwnedCommand(child)
+        .catch(() => undefined)
+        .finally(() => reject(new Error('Owned command tree did not become ready')));
+    }, 15_000);
     child.once('error', (error) => {
       clearTimeout(timeout);
       reject(error);
@@ -351,7 +432,17 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
       clearTimeout(timeout);
       reject(new Error('Owned command exited before observation'));
     });
-    child.stdout.once('data', () => {
+    let readyOutput = '';
+    child.stdout.on('data', (data) => {
+      readyOutput += String(data);
+      const newline = readyOutput.indexOf('\n');
+      if (newline < 0) return;
+      const line = readyOutput.slice(0, newline).replace(/\r$/u, '');
+      if (!line.startsWith('TEST ready ')) {
+        clearTimeout(timeout);
+        reject(new Error('Owned command emitted an invalid readiness marker'));
+        return;
+      }
       clearTimeout(timeout);
       resolve();
     });
@@ -360,16 +451,24 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
 }
 
 export async function stopOwnedCommand(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+  if (process.platform === 'win32') {
+    await exec('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
+      timeout: 10_000,
+      windowsHide: true,
+    }).catch(() => undefined);
+  } else {
+    child.kill('SIGTERM');
+  }
   if (child.exitCode !== null || child.signalCode !== null) return;
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new Error('Owned command failed to stop'));
-    }, 5000);
+    }, 10_000);
     child.once('exit', () => {
       clearTimeout(timeout);
       resolve();
     });
-    child.kill('SIGTERM');
   });
 }
