@@ -262,7 +262,7 @@ export async function prepareRuntimeSourcePublicationIdentity(
             };
           })()
       : { kind: 'seed' });
-  const proof = state.preparation.current(seed);
+  const proof = state.preparation.current(seed, input.grant);
   if (!entry.sourceMaterial) {
     const captured = structuredClone(input);
     const stable = () => {
