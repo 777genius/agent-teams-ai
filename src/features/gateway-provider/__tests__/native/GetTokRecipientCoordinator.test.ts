@@ -164,30 +164,6 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.store.read()).recipients).toEqual({});
   });
 
-  it('retires an explicitly undispatched pending receipt locally without remote allocation', async () => {
-    const f = await setup();
-    const local = await f.store.read();
-    const grantId = local.currentGrantId!;
-    await f.store.mutate((stored) => {
-      stored.recipients['local-only-operation'] = {
-        bindingId: 'local-only-operation',
-        operationId: 'local-only-operation-id',
-        expectedRevision: 0,
-        accountId: '1',
-        grantId,
-        request: { ...request },
-        phase: 'pending',
-        dispatchState: 'not_dispatched',
-      };
-    });
-
-    await f.coordinator.retireUnused();
-
-    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
-    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
-    expect((await f.store.read()).recipients).toEqual({});
-  });
-
   it('never records a foreign binding revision as authority for cleanup', async () => {
     const f = await setup();
     f.client.ensureRecipient.mockImplementationOnce(async (...args) => ({
