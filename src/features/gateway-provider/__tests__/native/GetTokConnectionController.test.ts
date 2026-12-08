@@ -1327,6 +1327,29 @@ describe('GetTok native connection custody', () => {
     expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
   });
 
+  it('does not publish a stale refresh failure after another Desktop selects a different account', async () => {
+    const f = await setup();
+    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+    await f.connect(expired);
+    const pending = deferred<NativeTokenResult>();
+    f.client.refresh.mockReturnValueOnce(pending.promise);
+    const refreshing = f.controller.token('grant-1');
+    await vi.waitFor(() => expect(f.client.refresh).toHaveBeenCalledOnce());
+
+    const next = f.token('2', 'grant-2');
+    f.secrets.set('grant-2', next);
+    await f.store.mutate((local) => {
+      local.connections['grant-2'] = { accountId: '2', revision: 1 };
+      local.currentGrantId = 'grant-2';
+    });
+    pending.reject(new Error('synthetic old-account refresh failure'));
+    await expect(refreshing).rejects.toThrow('sign-in is required');
+
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+    expect(f.controller.snapshot().phase).not.toBe('reauth_required');
+    expect((await f.store.read()).currentGrantId).toBe('grant-2');
+  });
+
   it('coalesces refreshes while issuing a fresh status read after an account switch', async () => {
     const f = await setup();
     await f.connect();
