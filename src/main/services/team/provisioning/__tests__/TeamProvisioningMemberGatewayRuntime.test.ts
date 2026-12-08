@@ -42,6 +42,7 @@ function seamsWithConnection(
   resolved: ResolvedMemberGatewayConnection | null
 ): MemberGatewayRuntimeSeams {
   return {
+    listMemberBindings: vi.fn(async () => []),
     resolveMemberConnection: vi.fn(async () => resolved),
     configureOpenCodeLocalProvider: vi.fn(async () => ({
       providerId: 'gateway-team-a-builder-0123456789ab',
@@ -465,7 +466,7 @@ describe('native GetTok recipient runtime', () => {
 
     await expect(
       resolveOpenCodeGatewayLeadModel(
-        { teamName: 'team-a', providerId: 'opencode', model: 'openai/gpt-5' },
+        { teamName: 'team-a', providerId: 'opencode', model: 'gateway-alpha-team-lead-0123456789ab/gpt-5' },
         seams
       )
     ).resolves.toBeUndefined();
