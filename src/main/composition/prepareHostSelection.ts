@@ -278,11 +278,60 @@ function pin(path: string): PinnedFile {
   return { path: real, sha256: sha256(real) };
 }
 
+function withHostSelectionLock<T>(root: string, work: () => T): T {
+  const lock = join(root, '.selection.lock');
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    try {
+      mkdirSync(lock, { mode: 0o700 });
+      writeFileSync(join(lock, 'owner'), String(process.pid), { flag: 'wx', mode: 0o600 });
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      let stale = false;
+      try {
+        const ownerPath = join(lock, 'owner');
+        const owner = Number(readFileSync(ownerPath, 'utf8'));
+        if (Number.isSafeInteger(owner) && owner > 0) {
+          try {
+            process.kill(owner, 0);
+          } catch (probeError) {
+            stale = (probeError as NodeJS.ErrnoException).code === 'ESRCH';
+          }
+        } else {
+          stale = Date.now() - statSync(lock).mtimeMs > 30_000;
+        }
+      } catch (probeError) {
+        stale =
+          (probeError as NodeJS.ErrnoException).code === 'ENOENT' &&
+          Date.now() - statSync(root).mtimeMs > 30_000;
+      }
+      if (stale) {
+        rmSync(lock, { recursive: true, force: true });
+        continue;
+      }
+      if (Date.now() >= deadline) throw new Error('Another Host startup is updating the saved selection');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  try {
+    return work();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
 /**
  * Writes the internal Host profile and descriptor (private, 0600) and returns the descriptor selection.
  * Integrity pins are computed from the exact files the Host will run; nothing is taken from PATH.
  */
 export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSelection {
+  const root = join(input.userDataPath, 'agent-backend', 'host');
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  return withHostSelectionLock(root, () => prepareHostSelectionLocked(input));
+}
+
+function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSelection {
   if ((input.opencodeProtocolRevision === '2.1.4') !== (input.opencodeV2 !== undefined))
     throw new Error('OpenCode V2 requires its verified support delivery');
   if (!input.claudePath && !input.codexPath && !input.opencodePath)
