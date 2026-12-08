@@ -706,3 +706,12 @@ await test(
     }
   }
 );
+
+await test('poll budget bounds an unresponsive native renderer snapshot read', async () => {
+  const started = Date.now();
+  await assert.rejects(
+    poll('unresponsive native snapshot', () => new Promise<false>(() => {}), 20),
+    /Timed out: unresponsive native snapshot/
+  );
+  assert(Date.now() - started < 1_000, 'an unresponsive renderer read must not hold the E2E indefinitely');
+});
