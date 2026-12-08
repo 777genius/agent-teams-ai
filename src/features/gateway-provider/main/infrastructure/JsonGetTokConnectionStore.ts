@@ -70,6 +70,9 @@ const text = (value: unknown, limit: number): value is string =>
 const MAX_STATE_BYTES = 1024 * 1024;
 const WITHDRAWAL_RESERVE_BYTES = 64 * 1024;
 const REFRESH_INTENT_RESERVE_BYTES = 128;
+// Keep enough unallocated room for a terminal withdrawal receipt even when
+// pending recipient reservations have already consumed the ordinary reserve.
+const TERMINAL_RESERVE_BYTES = 64;
 
 /** Admission reserves the largest valid server receipt and SHA-256 Gateway source ID. */
 function requiredStateBytes(state: GetTokLocalState, body: string): number {
@@ -139,7 +142,7 @@ export class JsonGetTokConnectionStore {
     // without allowing new growth above the ordinary admission cap.
     const ordinaryCap = Math.max(
       MAX_STATE_BYTES - WITHDRAWAL_RESERVE_BYTES,
-      Math.min(MAX_STATE_BYTES, previouslyReserved)
+      Math.min(MAX_STATE_BYTES - TERMINAL_RESERVE_BYTES, previouslyReserved)
     );
     // Refresh intent is written before the one-use token is dispatched. It may
     // spend a small, explicit part of the withdrawal reserve that admission
