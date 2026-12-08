@@ -13,32 +13,26 @@ export function useAccountScopedRuntimeProviderManagement(
 ) {
   const inheritedToken = useContext(RuntimeProviderAccountContext);
   const token = explicitToken ?? inheritedToken;
-  return useMemo(
-    () =>
-      originalManagement ??
-      (token
-        ? {
-            ...api.runtimeProviderManagement,
-            testModel: (input: Parameters<typeof api.runtimeProviderManagement.testModel>[0]) =>
-              api.runtimeProviderManagement.testModel({ ...input, connectionContextToken: token }),
-            configureModelLimits: (
-              input: Parameters<typeof api.runtimeProviderManagement.configureModelLimits>[0]
-            ) =>
-              api.runtimeProviderManagement.configureModelLimits({
-                ...input,
-                connectionContextToken: token,
-              }),
-            loadModels: (input: Parameters<typeof api.runtimeProviderManagement.loadModels>[0]) =>
-              api.runtimeProviderManagement.loadModels({ ...input, connectionContextToken: token }),
-            loadProviderDirectory: (
-              input: Parameters<typeof api.runtimeProviderManagement.loadProviderDirectory>[0]
-            ) =>
-              api.runtimeProviderManagement.loadProviderDirectory({
-                ...input,
-                connectionContextToken: token,
-              }),
-          }
-        : api.runtimeProviderManagement),
-    [token, originalManagement]
-  );
+  return useMemo(() => {
+    if (originalManagement) return originalManagement;
+    // Resolve the lazy HTTP client only when a management operation is actually used.
+    // Rendering a stale/local model picker must not instantiate SSE in test or SSR contexts.
+    return new Proxy({} as RuntimeProviderManagementApi, {
+      get: (_target, property) => {
+        const management = api.runtimeProviderManagement;
+        const method = Reflect.get(management, property, management);
+        if (typeof method !== 'function') return method;
+        if (
+          token &&
+          (property === 'testModel' ||
+            property === 'configureModelLimits' ||
+            property === 'loadModels' ||
+            property === 'loadProviderDirectory')
+        )
+          return (input: object) =>
+            Reflect.apply(method, management, [{ ...input, connectionContextToken: token }]);
+        return method.bind(management);
+      },
+    });
+  }, [token, originalManagement]);
 }
