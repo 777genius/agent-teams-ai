@@ -160,7 +160,7 @@ export async function prepareTeamThroughUi(
   team: string
 ): Promise<NativeHostTeam & { bindings: GatewayMemberBindingDto[]; saved: TeamCreateRequest }> {
   const page = desktop.page;
-  const before = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
+  const before = await invokeBounded<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
   assert.equal(before.state, 'ready', 'The default Host must be selected before creating a team');
   assert.equal(before.unavailableOwners?.length ?? 0, 0);
   // View navigation only. Connection/model mutations use actual rendered controls.
@@ -394,7 +394,7 @@ export async function launchOwnedTeam(
   assert(mode === 'saved-draft' || mode === 'existing-team');
   const selectedBindings = await bindings(page, team);
   const lead = selectedBindings.find((binding) => binding.memberName === 'team-lead');
-  const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  const saved = await invokeBounded<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
   const receipt = mode === 'saved-draft' ? 'runtime-first-launch.json' : 'runtime-relaunch.json';
   await desktop.evidence(receipt, {
     mode,
@@ -405,7 +405,7 @@ export async function launchOwnedTeam(
   });
   assert(lead?.managed && lead.managedModelRoute, 'The saved native lead must retain its binding');
   assert(saved && !saved.prompt?.trim(), 'The synthetic team must have no saved work to replay');
-  const previous = await invoke<TeamAgentRuntimeSnapshot>(
+  const previous = await invokeBounded<TeamAgentRuntimeSnapshot>(
     page,
     'teams',
     'getTeamAgentRuntime',
