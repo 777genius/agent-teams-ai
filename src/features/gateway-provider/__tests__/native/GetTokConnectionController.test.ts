@@ -115,6 +115,27 @@ describe('GetTok native connection custody', () => {
     }
   });
 
+  it('clears an enrollment intent when its durable write reports a post-rename sync failure before exchange', async () => {
+    const f = await setup();
+    await f.connect();
+    const completed = observeCallbackCompletion(f);
+    const mutate = f.store.mutate.bind(f.store);
+    vi.spyOn(f.store, 'mutate').mockImplementationOnce(async (change, options) => {
+      await mutate(change, options);
+      throw new Error('synthetic directory sync failure after enrollment publication');
+    });
+
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-code');
+    await vi.waitFor(() => expect(completed).toHaveLength(1));
+    await Promise.all(completed);
+
+    expect(f.client.exchange).not.toHaveBeenCalled();
+    expect((await f.store.read()).enrollment).toBeUndefined();
+    expect((await f.store.read()).currentGrantId).toBe('grant-1');
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+  });
+
   it('does not exchange a callback when cancellation wins after the durable enrollment intent', async () => {
     const f = await setup();
     await f.connect();
