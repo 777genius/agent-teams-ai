@@ -423,7 +423,7 @@ export async function qualifyObservedAccuracy(
   assert(saved, 'real board did not persist the scoped nonzero timeline anchor');
   const savedLeftBeforeNowMs = saved.leftBeforeNowMs as number;
   const savedPxPerMin = saved.pxPerMin as number;
-  const savedAnchorPx = (savedLeftBeforeNowMs * savedPxPerMin) / 60_000;
+  const savedAt = Date.now();
   const restarted = await input.restart();
   assert.equal(
     (await s.audit()).length,
@@ -469,12 +469,26 @@ export async function qualifyObservedAccuracy(
     'same project mounts its restored nonzero timeline viewport'
   );
   const restoredGeometry: unknown = await s.client().evaluate(timelineGeometry);
+  const restoredLeftBeforeNowMs = restoredViewPrefs.leftBeforeNowMs as number;
+  const elapsedSinceSaveMs = Date.now() - savedAt;
+  const relativeAnchorDeltaMs = Math.abs(restoredLeftBeforeNowMs - savedLeftBeforeNowMs);
+  const absoluteAnchorDeltaMs = Math.abs(
+    restoredLeftBeforeNowMs - (savedLeftBeforeNowMs + elapsedSinceSaveMs)
+  );
+  assert(
+    Math.min(relativeAnchorDeltaMs, absoluteAnchorDeltaMs) <= 1_500,
+    `Clock-relative anchor changed beyond elapsed-time rebasing: saved=${savedLeftBeforeNowMs}ms restored=${restoredLeftBeforeNowMs}ms elapsed=${elapsedSinceSaveMs}ms`
+  );
   assert(
     isRecord(restoredGeometry) &&
       typeof restoredGeometry.scrollLeft === 'number' &&
       typeof restoredGeometry.nowLeft === 'number' &&
-      Math.abs(restoredGeometry.nowLeft - restoredGeometry.scrollLeft - savedAnchorPx) <= 2,
-    'same project restores its nonzero clock-relative timeline anchor'
+      Math.abs(
+        restoredGeometry.nowLeft -
+          restoredGeometry.scrollLeft -
+          (restoredLeftBeforeNowMs * savedPxPerMin) / 60_000
+      ) <= 2,
+    `same project did not render its persisted clock-relative timeline anchor: ${JSON.stringify({ restoredGeometry, restoredLeftBeforeNowMs, savedPxPerMin })}`
   );
   await s
     .client()
