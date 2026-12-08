@@ -39,6 +39,7 @@ import {
   bindings,
   configureOrdinaryRuntime,
   detachPaidMemberThroughUi,
+  exhaustionMember,
   launchOwnedTeam,
   managedMember,
   ordinaryMember,
@@ -100,9 +101,10 @@ async function run(): Promise<void> {
     assertNoSecretFields(owned);
     const lead = owned.find((binding) => binding.memberName === 'team-lead');
     const member = owned.find((binding) => binding.memberName === managedMember);
-    assert(lead?.managed && member?.managed);
+    const exhaustionBinding = owned.find((binding) => binding.memberName === exhaustionMember);
+    assert(lead?.managed && member?.managed && exhaustionBinding?.managed);
     const identity = await assertSecureCustody(desktop);
-    completed.push('gettok-first-lead-teammate-sync-and-same-runtime-detach');
+    completed.push('gettok-first-lead-two-managed-teammates-and-ordinary-runtime');
 
     stage = 'saved-team-first-launch';
     // An accepted partial launch can fail before launchOwnedTeam returns.
@@ -235,6 +237,7 @@ async function run(): Promise<void> {
     const afterRestart = await bindings(desktop.page, team);
     assert(afterRestart.some((binding) => binding.managed?.bindingId === lead.managed!.bindingId));
     assert(!afterRestart.some((binding) => binding.memberName === managedMember));
+    assert(afterRestart.some((binding) => binding.memberName === exhaustionMember));
     assert.equal(
       (await expectBucket(desktop, team, member.gatewayUsageRef, fixture.modelId, 5, day)).id,
       second.id
@@ -330,6 +333,7 @@ async function run(): Promise<void> {
     const refusal = await expectAllowanceRefusal(
       desktop,
       executionTeam,
+      exhaustionMember,
       () => upstream!.calls.length
     );
     await invoke(desktop.page, 'teams', 'stop', team);

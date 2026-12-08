@@ -57,13 +57,14 @@ export async function expectExhaustedPeriod(
 export async function expectAllowanceRefusal(
   desktop: DesktopFixture,
   team: string,
+  member: string,
   upstreamCallCount: () => number
 ): Promise<{ callsBefore: number; callsAfter: number }> {
   const callsBefore = upstreamCallCount();
   const sent = await sendTurn(
     desktop,
     team,
-    'team-lead',
+    member,
     'Output only this exact token: STRICT_LAUNCH_NATIVE_MUST_BE_REFUSED'
   );
   assert(sent.messageId, 'The refused turn must have its own runtime delivery identity');
@@ -114,6 +115,7 @@ export async function expectAllowanceRefusal(
   const callsAfter = upstreamCallCount();
   assert.equal(callsAfter, callsBefore);
   await desktop.evidence('native-exhaustion-refusal.json', {
+    member,
     refusal,
     callsBefore,
     callsAfter,
