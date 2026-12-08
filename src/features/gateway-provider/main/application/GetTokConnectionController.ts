@@ -144,9 +144,15 @@ export class GetTokConnectionController {
       throw new Error('The previous GetTok sign-in is still being resolved.');
     // Browser approval can run concurrently, but only the enrollment owner
     // may replace a durable receipt when the callback is actually redeemed.
-    const recoveringRevocation =
-      !local.currentGrantId &&
-      Object.values(local.connections).some((item) => item.revocationPending);
+    const pendingDisconnectAccounts = new Set(
+      Object.values(local.connections)
+        .filter((item) => item.revocationPending && !item.revocationQueuedForSwitch)
+        .map((item) => item.accountId)
+    );
+    const recoveringRevocationAccountId =
+      !local.currentGrantId && pendingDisconnectAccounts.size === 1
+        ? [...pendingDisconnectAccounts][0]
+        : undefined;
     const attempt = new AbortController();
     const priorPhase = this.view.phase;
     this.attempt = attempt;
@@ -171,7 +177,7 @@ export class GetTokConnectionController {
         generation,
         verifier,
         installationId: local.installationId,
-        recoveringRevocation,
+        recoveringRevocationAccountId,
         priorPhase,
       }).catch(() => {
         if (this.generation === generation)
@@ -214,7 +220,7 @@ export class GetTokConnectionController {
     generation: number;
     verifier: string;
     installationId: string;
-    recoveringRevocation: boolean;
+    recoveringRevocationAccountId?: string;
     priorPhase: GetTokSnapshot['phase'];
   }) {
     const { callback, attempt, generation } = input;
@@ -258,6 +264,11 @@ export class GetTokConnectionController {
             attempt.signal
           );
           assertToken(token, input.installationId);
+          // A pending explicit disconnect belongs to one account. Only a
+          // same-account approval recovers that withdrawal; approving another
+          // account is a normal sign-in and must not revoke the new grant.
+          const recoveringRevocation =
+            recoveringRevocationAccountId === token.connection.accountId;
           await this.serialize(async () =>
             this.deps.withCredentialLock(async () => {
               // A newer same-account approval may reuse the grant ID while returning
@@ -346,7 +357,7 @@ export class GetTokConnectionController {
                   if (previous.accountId !== token.connection.accountId) {
                     // Successful switching withdraws this installation's retained old
                     // grants. Cancellation never disconnects the selected old account.
-                    if (!cancelled && !input.recoveringRevocation && !previous.revoked && !previous.revocationPending) {
+                    if (!cancelled && !recoveringRevocation && !previous.revoked && !previous.revocationPending) {
                       previous.revocationPending = true;
                       previous.revocationQueuedForSwitch = true;
                     }
@@ -365,11 +376,11 @@ export class GetTokConnectionController {
                   ...(revoked ? { revoked: true } : {}),
                   revocationPending:
                     !revoked &&
-                    (withdrawn || input.recoveringRevocation || (cancelled && !retainCurrent)),
+                    (withdrawn || recoveringRevocation || (cancelled && !retainCurrent)),
                 };
-                if (!cancelled && !input.recoveringRevocation)
+                if (!cancelled && !recoveringRevocation)
                   stored.currentGrantId = token.connection.grantId;
-                if ((withdrawn || input.recoveringRevocation) && retainCurrent)
+                if ((withdrawn || recoveringRevocation) && retainCurrent)
                   delete stored.currentGrantId;
                 if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
                 return restoredConnection(stored, this.tokenRefreshes, input.priorPhase);
@@ -395,8 +406,8 @@ export class GetTokConnectionController {
               this.settleAttempt(attempt);
               this.observedRefresh = undefined;
               this.publish({
-                phase: input.recoveringRevocation ? 'revocation_pending' : 'connected',
-                accountId: input.recoveringRevocation ? undefined : token.connection.accountId,
+                phase: recoveringRevocation ? 'revocation_pending' : 'connected',
+                accountId: recoveringRevocation ? undefined : token.connection.accountId,
                 status: null,
                 models: [],
                 stale: true,
@@ -448,7 +459,7 @@ export class GetTokConnectionController {
     } finally {
       callback.close();
       this.settleAttempt(attempt);
-      if (input.recoveringRevocation || attempt.signal.aborted) await this.refresh();
+      if (recoveringRevocation || attempt.signal.aborted) await this.refresh();
     }
   }
   /** Release only this settled attempt; a successor keeps its own timer and ownership. */
