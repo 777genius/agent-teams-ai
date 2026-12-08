@@ -147,6 +147,11 @@ export async function assertSourcePartitions(
     nativeBucket.cost.billableUsd,
     'The known funded participant contributes its exact retained paid bucket'
   );
+  assert.equal(
+    participantCost('other'),
+    0,
+    'Before detachment, the managed participant has no ordinary billable cost'
+  );
   assert(
     Math.abs(participantCost('all') - participantCost('other') - nativeBucket.cost.billableUsd) <
       1e-7,
