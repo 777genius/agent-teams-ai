@@ -597,7 +597,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 24.21.0
+          node-version-file: .node-version
           cache: pnpm
       - name: Install frozen workspace and original Electron
         run: |
@@ -609,6 +609,10 @@ jobs:
         run: |
           node -e "require('node:assert/strict').equal(require('electron/package.json').version, '44.10.1')"
           pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
+      - name: Restore the exact Host runtime for the original proof
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
       - name: Build existing Host and stage checksum-pinned current V2 base
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1224,7 +1228,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 24.21.0
+          node-version-file: .node-version
           cache: pnpm
       - name: Prepare private Linux display dependencies
         run: |
@@ -1241,6 +1245,10 @@ jobs:
           node scripts/ensure-electron-install.cjs --strict
           node -e "require('node:assert/strict').equal(require('electron/package.json').version, '44.10.1')"
           pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
+      - name: Restore the exact Host runtime for the original proof
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
       - name: Build existing Desktop prerequisites
         run: |
           set -euo pipefail
@@ -1486,7 +1494,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24.21.0
-          cache: pnpm
       - name: Cache exact pinned macOS Node archive
         uses: actions/cache@v5
         with:
@@ -1497,8 +1504,17 @@ jobs:
           set -euo pipefail
           node scripts/ci/prefill-legacy-host-macos-node.mts
           node scripts/legacy-agent-host/stage-node.ts --platform darwin-arm64
+      - name: Use repository Node for frozen dependency installation
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
       - name: Install Desktop dependencies including Electron
         run: node scripts/ci/install-dependencies-with-retry.mjs
+      - name: Restore the exact Host runtime for the original proof
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
       - name: Build existing Host, controller and MCP prerequisites
         run: |
           set -euo pipefail
@@ -2885,7 +2901,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24.21.0
-          cache: pnpm
       - name: Cache exact pinned macOS Node archive
         uses: actions/cache@v5
         with:
@@ -2900,8 +2915,17 @@ jobs:
           git rev-parse HEAD
           node scripts/ci/prefill-legacy-host-macos-node.mts
           node scripts/legacy-agent-host/stage-node.ts --platform darwin-arm64
+      - name: Use repository Node for frozen dependency installation
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
       - name: Install Desktop dependencies including Electron
         run: node scripts/ci/install-dependencies-with-retry.mjs
+      - name: Restore the exact Host runtime for the original proof
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
       - name: Build all existing prerequisites before qualification freeze
         run: |
           set -euo pipefail

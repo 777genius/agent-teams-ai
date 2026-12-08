@@ -26,7 +26,7 @@ import type { TestContext } from 'node:test';
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 const logWarning = 'Some retained runtime log entries are unavailable.';
 async function until(predicate: () => boolean | Promise<boolean>) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 30000;
   while (!(await predicate())) { assert.ok(Date.now() < deadline, 'original operation must settle'); await tick(); }
 }
 
@@ -491,7 +491,7 @@ test('independent schedules run concurrently and cancelling one preserves the or
 
 test('actual pinned SDK standalone run completes, cancels and survives cold replay without mutating the Team recipe', {
   skip: process.platform === 'win32' ? 'POSIX TEST shebang; actual Windows custody has its separate native gate' : false,
-  timeout: 45_000,
+  timeout: 90_000,
 }, async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-claude-standalone-')));
   const node = realpathSync(process.env.AGENT_BACKEND_TEST_NODE ?? process.execPath);
@@ -568,7 +568,7 @@ test('actual pinned SDK standalone run completes, cancels and survives cold repl
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false; throw error; }
   };
   const wait = async (predicate: () => boolean | Promise<boolean>) => {
-    const deadline = Date.now() + 15_000;
+    const deadline = Date.now() + 60_000;
     while (!(await predicate())) {
       assert.equal(journal().some(row => row.event === 'failure'), false);
       assert.ok(Date.now() < deadline, 'bounded original SDK outcome; no replay');

@@ -97,7 +97,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 24.21.0
+          node-version-file: .node-version
           cache: pnpm
       - name: Verify original checkout and runner tuple
         run: |
@@ -118,6 +118,10 @@ jobs:
           node scripts/ensure-electron-install.cjs --strict
           node -e "require('node:assert/strict').equal(require('electron/package.json').version, '44.10.1')"
           pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
+      - name: Restore the exact Host test runtime after the frozen install
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.21.0
       - name: Build existing Desktop prerequisites and verify admission
         run: |
           set -euo pipefail

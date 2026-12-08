@@ -88,10 +88,33 @@ export function createPeerModelFixture(options: {
   candidates: Map<string, PeerCandidate>;
   actions: Map<string, PeerAction>;
   seedReports: Map<string, PeerAction>;
-}): (body: Json) => Decision | undefined {
+  waitForChallengeReceipt?: boolean;
+}): (body: Json) => Decision | undefined | Promise<Decision | undefined> {
   // This single TEST model instance sees every emitted ACK. A wrapped first
   // model observation is not a repeat of an ACK this fixture already issued.
-  const issuedAcks = new Map<string, string | null>();
+  const issuedAcks = new Map<string, { active: string; relay: string }>();
+  // Seed effects must also be emitted only once while their receipt is uncertain.
+  const issuedSeedEffects = new Set<string>();
+  const pendingChallengeReceipts = new Map<string, Set<() => void>>();
+  const pendingAckReceipts = new Map<string, Set<() => void>>();
+  const waitForChallengeReceipt = (nonce: string): Promise<void> => new Promise((resolve) => {
+    const waiters = pendingChallengeReceipts.get(nonce) ?? new Set<() => void>();
+    waiters.add(resolve);
+    pendingChallengeReceipts.set(nonce, waiters);
+  });
+  const notifyReceipt = (pending: Map<string, Set<() => void>>, nonce: string): void => {
+    const waiters = pending.get(nonce);
+    if (!waiters) return;
+    pending.delete(nonce);
+    for (const resolve of waiters) resolve();
+  };
+  const notifyChallengeReceipt = (nonce: string): void => notifyReceipt(pendingChallengeReceipts, nonce);
+  const notifyAckReceipt = (nonce: string): void => notifyReceipt(pendingAckReceipts, nonce);
+  const waitForAckReceipt = (nonce: string): Promise<void> => new Promise((resolve) => {
+    const waiters = pendingAckReceipts.get(nonce) ?? new Set<() => void>();
+    waiters.add(resolve);
+    pendingAckReceipts.set(nonce, waiters);
+  });
   return (body) => {
     const messages = (Array.isArray(body.messages) ? body.messages : [])
       .map(record).filter((message): message is Json => message !== undefined);
@@ -99,6 +122,7 @@ export function createPeerModelFixture(options: {
       message.role === 'user' && promptText(message.content).trim() !== '');
     if (userIndex < 0) return undefined;
     const active = promptText(messages[userIndex]!.content);
+    const continuation = messages.slice(userIndex + 1);
     const inbound = [...active.matchAll(/<opencode_inbound_app_message>([\s\S]*?)<\/opencode_inbound_app_message>/g)].at(-1);
     if (!inbound) return undefined;
     const header = active.slice(active.lastIndexOf('<opencode_app_message_delivery>', inbound.index), inbound.index);
@@ -132,15 +156,77 @@ export function createPeerModelFixture(options: {
     if (origin?.teamName !== options.teamName || typeof relay !== 'string' || !relay.trim() ||
         (retry !== undefined && retry !== relay)) return reject();
     const human = !!seed || (retry !== undefined && !peer);
+    let firstSeedObservationOnRetry = false;
+    const tool = (Array.isArray(body.tools) ? body.tools : []).map(record).map((row) =>
+      record(row?.function)?.name ?? row?.name).find((name): name is string =>
+        typeof name === 'string' && (name === 'message_send' || /(?:^|__|_)message_send$/.test(name)));
+    assert(tool, 'Real OpenCode runtime did not expose message_send');
+    function send(kind: Kind, from: Peer, to: Peer | 'user', message: string, extra: Json = {}): Decision | undefined {
+      const key = kind + ':' + nonce;
+      const completed = kind === 'seed-report' ? options.seedReports : options.actions;
+      const existing = completed.get(key);
+      if (existing) return matchesCompleted(existing, kind, nonce!, from, to, message)
+        ? undefined : reject();
+      const id = 'call_' + nonce!.replaceAll('-', '') + '_' + kind;
+      const input = { teamName: options.teamName, from, to, text: message, ...extra };
+      const messageId = toolResult(messages, id, input);
+      if (messageId === null) return reject();
+      if (messageId === undefined) {
+        if (kind !== 'ack') {
+          if (issuedSeedEffects.has(key)) return reject();
+          issuedSeedEffects.add(key);
+        }
+        return { id, name: tool, input };
+      }
+      completed.set(key, { kind, from, to, nonce: nonce!, text: message, completedToolResult: true, callId: id, messageId });
+      if (kind === 'challenge') notifyChallengeReceipt(nonce!);
+      if (kind === 'ack') notifyAckReceipt(nonce!);
+      return undefined;
+    }
     if (human) {
       if (origin.from !== candidate.from || origin.to !== 'user' ||
           (seed && (seed[1] !== candidate.from || seed[2] !== candidate.to)) ||
           (candidate.seedMessageId !== undefined && candidate.seedMessageId !== relay)) return reject();
       if (retry !== undefined) {
-        if (candidate.seedMessageId !== relay ||
-            !matchesCompleted(options.actions.get('challenge:' + nonce), 'challenge', nonce,
-              candidate.from, candidate.to, 'CHALLENGE:' + nonce)) return reject();
+        const challenge = options.actions.get('challenge:' + nonce);
         const report = options.seedReports.get('seed-report:' + nonce);
+        if (candidate.seedMessageId === undefined) {
+          // A delivery retry may be the first model observation of the original
+          // human seed. Admit it only while no peer effect/report has started;
+          // later retries still require the exact completed challenge receipt.
+          if (challenge || report) return reject();
+          candidate.seedMessageId = relay;
+          firstSeedObservationOnRetry = true;
+        } else {
+          if (candidate.seedMessageId !== relay) return reject();
+          if (challenge) {
+            if (!matchesCompleted(challenge, 'challenge', nonce,
+              candidate.from, candidate.to, 'CHALLENGE:' + nonce)) return reject();
+          } else {
+            // The original retry continuation may carry the first confirmed
+            // result for the challenge call emitted by the prior observation.
+            // Accept only that exact call/result; never emit it a second time.
+            const challengeId = 'call_' + nonce.replaceAll('-', '') + '_challenge';
+            const messageId = toolResult(messages, challengeId, {
+              teamName: options.teamName,
+              from: candidate.from,
+              to: candidate.to,
+              text: 'CHALLENGE:' + nonce,
+            });
+            if (typeof messageId !== 'string') return reject();
+            options.actions.set('challenge:' + nonce, {
+              kind: 'challenge',
+              from: candidate.from,
+              to: candidate.to,
+              nonce,
+              text: 'CHALLENGE:' + nonce,
+              completedToolResult: true,
+              callId: challengeId,
+              messageId,
+            });
+            notifyChallengeReceipt(nonce);
+          }
+        }
         if (report && !matchesCompleted(report, 'seed-report', nonce, candidate.from, 'user',
           'Sent the requested peer challenge CHALLENGE:' + nonce + ' to ' + candidate.to + '.')) return reject();
       } else {
@@ -148,64 +234,94 @@ export function createPeerModelFixture(options: {
       }
     } else {
       const isAck = peer?.[1] === 'ACK';
-      if (origin.from !== (isAck ? candidate.from : candidate.to) ||
-          origin.to !== (isAck ? candidate.to : candidate.from)) return reject();
+      // The runtime routes the reply to the original peer, not to the local user.
+      // Keep both sides bound to the signed seed candidate and exact send receipt.
+      const expectedFrom = isAck ? candidate.from : candidate.to;
+      const expectedTo = isAck ? candidate.to : candidate.from;
+      if (origin.from !== expectedFrom || origin.to !== expectedTo) return reject();
       const challenge = options.actions.get('challenge:' + nonce);
-      if (!isAck && challenge && challenge.messageId !== relay) return reject();
-      if (retry !== undefined) {
-        const ack = options.actions.get('ack:' + nonce);
-        if (isAck) {
-          if (!matchesCompleted(ack, 'ack', nonce, candidate.to, candidate.from, 'ACK:' + nonce) ||
-              ack.messageId !== relay) return reject();
-        } else {
-          if (!matchesCompleted(challenge, 'challenge', nonce, candidate.from, candidate.to,
-            'CHALLENGE:' + nonce) || challenge.messageId !== relay) return reject();
-          if (ack) return matchesCompleted(ack, 'ack', nonce, candidate.to, candidate.from,
-            'ACK:' + nonce) ? done() : reject();
-          const issued = issuedAcks.get(nonce);
-          if (issued !== undefined && issued !== active) return reject();
+      const ack = options.actions.get('ack:' + nonce);
+      if (isAck) {
+        // ACK delivery can race the sender's tool-result continuation just like
+        // the original challenge. Wait only when this fixture issued that exact
+        // ACK send for the already-qualified challenge; unsolicited ACKs refuse.
+        if (!ack && issuedAcks.has(nonce) &&
+            issuedAcks.get(nonce)!.relay === challenge?.messageId &&
+            matchesCompleted(challenge, 'challenge', nonce, candidate.from, candidate.to, 'CHALLENGE:' + nonce)) {
+          return waitForAckReceipt(nonce).then(() => {
+            const completed = options.actions.get('ack:' + nonce);
+            if (!matchesCompleted(completed, 'ack', nonce, candidate.to, candidate.from, 'ACK:' + nonce) ||
+                completed.messageId !== relay) return reject();
+            return { id: 'silent_' + nonce.replaceAll('-', ''), text: '' };
+          });
         }
+        if (!matchesCompleted(ack, 'ack', nonce, candidate.to, candidate.from, 'ACK:' + nonce) ||
+            ack.messageId !== relay) return reject();
+        return { id: 'silent_' + nonce.replaceAll('-', ''), text: '' };
       }
-      // Silent ACK read: native OpenCode must commit this real turn.
-      if (isAck) return { id: 'silent_' + nonce.replaceAll('-', ''), text: '' };
-    }
-    const tool = (Array.isArray(body.tools) ? body.tools : []).map(record).map((row) =>
-      record(row?.function)?.name ?? row?.name).find((name): name is string =>
-        typeof name === 'string' && (name === 'message_send' || /(?:^|__|_)message_send$/.test(name)));
-    assert(tool, 'Real OpenCode runtime did not expose message_send');
-    const continuation = messages.slice(userIndex + 1);
-    function send(kind: Kind, from: Peer, to: Peer | 'user', message: string, extra: Json = {}): Decision | undefined {
-      const key = kind + ':' + nonce;
-      const completed = kind === 'seed-report' ? options.seedReports : options.actions;
-      if (completed.has(key)) return undefined;
-      const id = 'call_' + nonce!.replaceAll('-', '') + '_' + kind;
-      const input = { teamName: options.teamName, from, to, text: message, ...extra };
-      const messageId = toolResult(continuation, id, input);
-      if (messageId === null) return reject();
-      if (messageId === undefined) return { id, name: tool, input };
-      completed.set(key, { kind, from, to, nonce: nonce!, text: message, completedToolResult: true, callId: id, messageId });
-      return undefined;
-    }
-    if (!human) {
+      // A peer challenge can arrive before the sender's message_send call returns
+      // and its exact receipt is committed to this shared fixture. Hold this model
+      // request open rather than returning text that could consume the inbox read.
+      // The native delivery remains pending until the sender continuation records
+      // the receipt; failed sends therefore fail the E2E instead of being ACKed.
+      if (!challenge && options.waitForChallengeReceipt && continuation.length === 0) {
+        return waitForChallengeReceipt(nonce).then(() => {
+          const completed = options.actions.get('challenge:' + nonce);
+          if (!matchesCompleted(completed, 'challenge', nonce, candidate.from, candidate.to,
+            'CHALLENGE:' + nonce) || completed.messageId !== relay) return reject();
+          return continuePeerChallenge(completed);
+        });
+      }
+      if (!matchesCompleted(challenge, 'challenge', nonce, candidate.from, candidate.to,
+        'CHALLENGE:' + nonce) || challenge.messageId !== relay) return reject();
+      return continuePeerChallenge(challenge);
+
+      function continuePeerChallenge(completedChallenge: PeerAction): Decision | undefined {
+      if (completedChallenge.messageId !== relay) return reject();
+      const completedAck = options.actions.get('ack:' + nonce);
+      if (completedAck) {
+        return matchesCompleted(completedAck, 'ack', nonce, candidate.to, candidate.from, 'ACK:' + nonce)
+          ? done() : reject();
+      }
+      // A repeated delivery cannot issue a second ACK while the first send is
+      // uncertain. Only its exact original tool-result continuation can settle it.
       const issued = issuedAcks.get(nonce);
-      const extra = { source: 'runtime_delivery', relayOfMessageId: relay };
-      if (retry !== undefined) {
-        const id = 'call_' + nonce.replaceAll('-', '') + '_ack';
-        const observed = toolResult(continuation, id, { teamName: options.teamName,
-          from: candidate.to, to: candidate.from, text: 'ACK:' + nonce, ...extra });
-        // First issuance needs an empty continuation. After that, only the
-        // exact original frame with a valid tool receipt can advance; never resend.
-        if (issued === undefined ? continuation.length !== 0 : typeof observed !== 'string') return reject();
-      } else if (typeof issued === 'string' && !options.actions.has('ack:' + nonce)) {
-        return reject();
+      if (issued !== undefined) {
+        if (issued.relay !== relay || (retry === undefined && issued.active !== active)) return reject();
+        const ackCallId = 'call_' + nonce.replaceAll('-', '') + '_ack';
+        const ackMessageId = toolResult(messages, ackCallId, {
+          teamName: options.teamName,
+          from: candidate.to,
+          to: candidate.from,
+          text: 'ACK:' + nonce,
+          source: 'runtime_delivery',
+          relayOfMessageId: relay,
+        });
+        if (typeof ackMessageId !== 'string') return reject();
+        options.actions.set('ack:' + nonce, {
+          kind: 'ack',
+          from: candidate.to,
+          to: candidate.from,
+          nonce,
+          text: 'ACK:' + nonce,
+          completedToolResult: true,
+          callId: ackCallId,
+          messageId: ackMessageId,
+        });
+        notifyAckReceipt(nonce);
+        return done();
       }
+      if (continuation.length !== 0) return reject();
+      const extra = { source: 'runtime_delivery', relayOfMessageId: relay };
       const decision = send('ack', candidate.to, candidate.from, 'ACK:' + nonce, extra);
-      if (decision?.name && !issuedAcks.has(nonce)) issuedAcks.set(nonce, retry === undefined ? null : active);
+      if (decision?.name) issuedAcks.set(nonce, { active, relay });
       return decision ?? done();
+      }
     }
+    if (!human) return reject();
     // Watchdog retries may finish the original human report, but never issue
     // another peer challenge. The original tool result must already be known.
-    if (retry === undefined) {
+    if (retry === undefined || firstSeedObservationOnRetry) {
       const challenge = send('challenge', candidate.from, candidate.to, 'CHALLENGE:' + nonce);
       if (challenge) return challenge;
     }

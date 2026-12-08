@@ -445,11 +445,13 @@ for (const change of ['writer', 'sealed', 'namespace', 'selection'] as const) {
     });
 }
 
-test('native model admission requires its declared variant and a still-current owner', async () => {
+test('native model admission honors an explicit app model even when the provider default differs', async () => {
   const selection = { providerID: 'TEST-provider', id: 'TEST-model', variant: 'high' };
   const model = { id: selection.id, enabled: true, variants: ['high'], supportsTools: true };
+  // The Host passes the selected model explicitly to session creation; the
+  // provider's native default is not authority to replace that selection.
   const catalog = { provider: { id: selection.providerID, activation: 'active' },
-    defaultModel: { providerId: selection.providerID, modelId: selection.id }, models: [model] };
+    defaultModel: { providerId: selection.providerID, modelId: 'TEST-native-default' }, models: [model] };
   let current = true;
   const options = { signal: new AbortController().signal, deadline: Date.now() + 1000,
     isCurrent: () => current, requireTools: true };

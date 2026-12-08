@@ -120,12 +120,15 @@ liveDescribe('OpenCode local provider app launch live e2e', () => {
     );
     expect(verificationModes).toEqual(['compatibility', 'deep']);
     expect(preflight.status, JSON.stringify(preflight, null, 2)).toBe('notes');
+    // The model probe is ready; the overall preflight remains notes because source
+    // metadata cannot prove context size. The owned native probe below proves execution.
     expect(
       preflight.modelResultsById[LOCAL_MODEL],
       JSON.stringify(preflight, null, 2)
     ).toMatchObject({
       status: 'ready',
     });
+    // Source-detail copy is not a stable contract; readiness and the warning are asserted above.
     expect(preflight.warnings).toEqual([
       expect.stringContaining('does not expose enough runtime metadata'),
     ]);
@@ -413,6 +416,8 @@ liveDescribe('OpenCode local provider app launch live e2e', () => {
       },
       10_000
     );
+    const recoveryRequestStart = fakeServer.requests.length;
+    const recoveryChatBodyStart = fakeServer.chatBodies.length;
     const restartWarn = vi.mocked(console.warn);
     const restartWarningStart = restartWarn.mock.calls.length;
     await runLiveCaseStage(
@@ -446,7 +451,16 @@ liveDescribe('OpenCode local provider app launch live e2e', () => {
           harness,
           teamName
         );
-        return JSON.stringify({ snapshot, laneIndex }, null, 2);
+        return JSON.stringify(
+          {
+            snapshot,
+            laneIndex,
+            restoredProviderRequests: fakeServer.requests.slice(recoveryRequestStart),
+            restoredProviderChatBodyCount: fakeServer.chatBodies.length - recoveryChatBodyStart,
+          },
+          null,
+          2
+        );
       }
     );
 
