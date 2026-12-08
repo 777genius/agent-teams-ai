@@ -22,6 +22,10 @@ export interface GatewayLaunchSnapshot {
   host?: GatewayHostCorrelation;
   hostBindings?: GatewayHostRunBinding[];
   hostDispatched?: true;
+  /** Unique local identity for the currently authorized Host dispatch attempt. */
+  hostDispatchId?: string;
+  /** A proven no-allocation result retains the original expected source for retry. */
+  hostNoAllocation?: true;
   hostHandleId?: string;
   hostCapturedBinding?: GatewayHostRunBinding;
   /** Exact captured generation was independently proven closed/released before its run was observed. */
@@ -196,8 +200,15 @@ export class GatewayRunMetadataStore {
         if (expected.fundingSource === undefined) delete expected.fundingSource;
         if (!isDeepStrictEqual(original, expected))
           throw new Error('The original Host command has a different gateway source.');
-        // A fresh, validated preparation may retry a definite no-dispatch.
-        if (!prior.hostDispatched && !prior.runs.length) delete prior.endedAt;
+        // A proven no-allocation result is retryable. Clear only that exact
+        // terminal marker and issue a new dispatch identity at the next dispatch.
+        if (prior.hostNoAllocation && !prior.runs.length) {
+          delete prior.endedAt;
+          delete prior.hostNoAllocation;
+          delete prior.hostDispatchId;
+        } else if (!prior.hostDispatched && !prior.runs.length) {
+          delete prior.endedAt;
+        }
         return prior.id;
       }
       const id = randomUUID();
@@ -212,11 +223,14 @@ export class GatewayRunMetadataStore {
       for (const id of ids) {
         const snapshot = snapshots.find((entry) => entry.id === id);
         if (!snapshot?.host) throw new Error('The original Host gateway launch was not found.');
+        if (snapshot.endedAt) throw new Error('The original Host preparation has ended.');
         if (!snapshot.hostDispatched) {
           if (snapshot.runs.length) throw new Error('Host runtime was associated before dispatch.');
-          if (snapshot.endedAt) throw new Error('The original Host preparation has ended.');
           snapshot.hostDispatched = true;
         }
+        // Replays keep the same identity; a validated no-allocation retry has
+        // cleared it and receives a fresh one before dispatch.
+        snapshot.hostDispatchId ??= randomUUID();
       }
     });
   }
@@ -418,10 +432,10 @@ export class GatewayRunMetadataStore {
         if (
           snapshot.hostDispatched &&
           snapshot.hostCapturedBinding &&
-          (!snapshot.endedAt || snapshot.hostCapturedStopped)
+          (!snapshot.endedAt || snapshot.hostCapturedStopped || snapshot.hostNoAllocation)
         )
           candidates.push(snapshot.hostCapturedBinding);
-        if (!snapshot.endedAt && snapshot.hostDispatched) {
+        if ((!snapshot.endedAt || snapshot.hostNoAllocation) && snapshot.hostDispatched) {
           const original =
             host.original ??
             snapshots.find(
@@ -447,17 +461,26 @@ export class GatewayRunMetadataStore {
 
   abortUnspawnedLaunch(
     id: string,
-    outcome?: 'not-dispatched' | 'undispatched-only' | 'no-allocation'
+    outcome?: 'not-dispatched' | 'undispatched-only' | 'no-allocation',
+    expectedDispatchId?: string
   ): Promise<void> {
     return this.update(async (snapshots) => {
       const snapshot = snapshots.find((entry) => entry.id === id);
       if (snapshot?.runs.length !== 0) return;
       if (outcome === 'undispatched-only' && snapshot.hostDispatched) return;
-      if (outcome === 'no-allocation' && !snapshot.hostDispatched) return;
+      if (
+        outcome === 'no-allocation' &&
+        (!snapshot.hostDispatched ||
+          !expectedDispatchId ||
+          snapshot.hostDispatchId !== expectedDispatchId)
+      )
+        return;
       if (outcome === 'not-dispatched') {
         if (!snapshot.hostDispatched) return;
         delete snapshot.hostDispatched;
+        delete snapshot.hostDispatchId;
       }
+      if (outcome === 'no-allocation') snapshot.hostNoAllocation = true;
       snapshot.endedAt ??= new Date().toISOString();
     });
   }
