@@ -4,6 +4,7 @@ import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBinding
 import { digest } from '../team/identity.js';
 import { replaceRosterPayloadSchema, replaceRosterSchema } from '../team/rosterSchema.js';
 import {
+  isCurrentCapturedLiveRosterReceipt,
   parseLiveRosterPrivateInput,
   parseLiveRosterResponse,
 } from '../team/liveRosterMembership.js';
@@ -698,6 +699,8 @@ export async function executeLiveRosterMembership(
   if (input.conversation.phase === 'read') {
     if (flight?.captured && !flight.continuation) {
       flight.captured.assertCurrent();
+      const receipt = team.connection.lookupRoster(input.commandId, payload);
+      if (!isCurrentCapturedLiveRosterReceipt(receipt, flight.captured.view)) return held();
       return parseLiveRosterResponse({
         ok: true,
         liveRosterCapture: flight.captured.view,
