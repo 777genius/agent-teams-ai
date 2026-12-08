@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { invoke, poll, type DesktopFixture, type NativeHostTeam } from './support.mts';
+import { invoke, invokeBounded, poll, type DesktopFixture, type NativeHostTeam } from './support.mts';
 import type {
   TokenUsageAnalyticsSnapshotDto,
   TokenUsageEventDto,
@@ -112,7 +112,7 @@ export async function assertSourcePartitions(
   assert(nativeBucket.gatewayUsageRef && nativeRunIds.size > 0);
   const snapshots: Record<string, TokenUsageAnalyticsSnapshotDto> = {};
   for (const sourceFilter of ['all', 'gettok', 'other'])
-    snapshots[sourceFilter] = await invoke(desktop.page, 'tokenUsage', 'getSnapshot', {
+    snapshots[sourceFilter] = await invokeBounded(desktop.page, 'tokenUsage', 'getSnapshot', {
       teamName: team.selection,
       sourceFilter,
     });
