@@ -151,12 +151,21 @@ describe('builtin Claude from the exact Host dependency closure', () => {
     expect(await resolveBuiltinClaudeBinary(f.location)).toBeNull();
   });
 
-  it('rejects a binary symlink escaping the selected native package', async () => {
+  it('rejects a binary symlink escaping the selected native package', async (context) => {
     const f = fixture();
     rmSync(f.binary);
     const escaped = join(root, 'unrelated-claude');
     writeFileSync(escaped, 'TEST unrelated binary', { mode: 0o755 });
-    symlinkSync(escaped, f.binary);
+    try {
+      symlinkSync(escaped, f.binary);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform === 'win32' && ['EPERM', 'EACCES', 'ENOTSUP'].includes(code ?? '')) {
+        context.skip();
+        return;
+      }
+      throw error;
+    }
     expect(await resolveBuiltinClaudeBinary(f.location)).toBeNull();
   });
 });
