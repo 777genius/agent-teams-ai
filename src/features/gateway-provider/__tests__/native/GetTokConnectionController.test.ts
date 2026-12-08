@@ -431,6 +431,35 @@ describe('GetTok native connection custody', () => {
     expect(f.secrets.has('grant-1')).toBe(false);
   });
 
+  it('accepts exact durable custody when secure save reports a post-rename failure', async () => {
+    const f = await setup();
+    await f.controller.start();
+    const completed = observeCallbackCompletion(f);
+    const issued = {
+      ...f.token(),
+      accessToken: 'fixture-access-post-rename',
+      refreshToken: 'fixture-refresh-post-rename',
+    };
+    f.client.exchange.mockResolvedValueOnce(issued);
+    vi.mocked(f.credentials.save).mockImplementationOnce(async (value) => {
+      f.secrets.set(value.connection.grantId, structuredClone(value));
+      throw new Error('synthetic directory sync failure after vault rename');
+    });
+
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-code');
+    await Promise.all(completed);
+
+    expect(f.client.revoke).not.toHaveBeenCalled();
+    expect(f.secrets.get('grant-1')).toEqual(issued);
+    expect((await f.store.read())).toMatchObject({
+      currentGrantId: 'grant-1',
+      connections: { 'grant-1': { accountId: '1', revision: 1 } },
+      enrollment: undefined,
+    });
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+  });
+
   it.each([true, false])(
     'attempts withdrawal after both secure save and pending receipt fail (confirmed=%s)',
     async (confirmed) => {
