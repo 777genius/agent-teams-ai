@@ -133,30 +133,13 @@ export class GetTokRecipientCoordinator {
               accountId: token.connection.accountId,
               request: structuredClone(request),
               phase: 'pending',
-              dispatchState: 'not_dispatched',
             };
             stored.recipients[next.bindingId] = next;
             return next;
           });
           assertCurrent?.();
-          // Persist the dispatch boundary with the final synchronous owner check.
-          // A receipt left as not_dispatched can be safely removed without replay.
-          await this.deps.store.mutate(
-            (stored) => {
-              const current = stored.recipients[operation.bindingId];
-              if (
-                !current ||
-                current.operationId !== operation.operationId ||
-                current.phase !== 'pending' ||
-                current.dispatchState !== 'not_dispatched'
-              )
-                throw new Error('GetTok setup receipt changed before dispatch.');
-              current.dispatchState = 'may_have_dispatched';
-            },
-            { assertCurrent }
-          );
-          // No await or further owner check is allowed between the durable boundary
-          // and starting the original remote request.
+          // Calling ensureRecipient starts the one original remote request while
+          // the grant is still ordered before any subsequent withdrawal.
           const response = this.deps.client.ensureRecipient(
             token.accessToken,
             operation.bindingId,
@@ -288,32 +271,7 @@ export class GetTokRecipientCoordinator {
           const source = sources.find((item) => item.managed?.bindingId === operation.bindingId);
           const ref = operation.gatewayUsageRef ?? source?.gatewayUsageRef;
           if (ref && !(await this.deps.canRetireSource(ref))) continue;
-          if (
-            operation.phase === 'pending' &&
-            operation.revision === undefined &&
-            operation.dispatchState === 'not_dispatched'
-          ) {
-            // This operation was durably admitted but never crossed the network
-            // dispatch boundary. Retire only its local receipt; never allocate remotely.
-            await this.deps.store.mutate(
-              (stored) => {
-                const current = stored.recipients[key];
-                if (
-                  current?.operationId === operation.operationId &&
-                  current.phase === 'pending' &&
-                  current.revision === undefined &&
-                  current.dispatchState === 'not_dispatched'
-                )
-                  delete stored.recipients[key];
-              },
-              { terminal: true }
-            );
-            continue;
-          }
-          const needsReplay =
-            operation.phase === 'pending' &&
-            operation.revision === undefined &&
-            operation.dispatchState !== 'not_dispatched';
+          const needsReplay = operation.phase === 'pending' && operation.revision === undefined;
           const admission = needsReplay ? await this.deps.connection.current() : undefined;
           if (admission && admission.grantId !== operation.grantId)
             throw new Error('GetTok account changed during setup.');
