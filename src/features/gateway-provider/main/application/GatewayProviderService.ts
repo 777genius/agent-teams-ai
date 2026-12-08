@@ -653,13 +653,17 @@ export class GatewayProviderService {
     return preparePurgeRetirement(this.store, input);
   }
 
-  async completeTeamPurgeRetirement(commandId: string): Promise<void> {
-    const removedCount = await completePurgeRetirement(this.store, this.clock, commandId);
+  async completeTeamPurgeRetirement(
+    identity: Omit<GatewayPurgeRetirementIntent, 'receipts'>
+  ): Promise<void> {
+    const removedCount = await completePurgeRetirement(this.store, this.clock, identity);
     if (removedCount) this.onBindingsChanged?.();
   }
 
-  cancelTeamPurgeRetirement(commandId: string): Promise<void> {
-    return cancelPurgeRetirement(this.store, commandId);
+  cancelTeamPurgeRetirement(
+    identity: Omit<GatewayPurgeRetirementIntent, 'receipts'>
+  ): Promise<void> {
+    return cancelPurgeRetirement(this.store, identity);
   }
 
   async listPendingTeamPurgeRetirements(): Promise<GatewayPurgeRetirementIntent[]> {
