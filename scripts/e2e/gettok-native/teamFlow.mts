@@ -252,7 +252,8 @@ export async function prepareTeamThroughUi(
     memberModelMatchesSelection: savedMember?.model === member.managed?.modelId,
     memberModelMatchesRoute: savedMember?.model === member.managedModelRoute,
     memberProviderMatchesSelection: savedMember?.providerId === member.managed?.runtimeId,
-    exhaustionModelMatchesSelection: savedExhaustionMember?.model === exhaustionBinding.managed?.modelId,
+    exhaustionModelMatchesRoute: savedExhaustionMember?.model === exhaustionBinding.managedModelRoute,
+    exhaustionRawModelMatchesFixture: exhaustionBinding.managed?.modelId === fixture.modelId,
     exhaustionProviderMatchesSelection: savedExhaustionMember?.providerId === exhaustionBinding.managed?.runtimeId,
   });
   assert.equal(savedBindings.length, current.length, 'Saving must preserve the selected funding');
@@ -267,7 +268,13 @@ export async function prepareTeamThroughUi(
   );
   assert.equal(savedMember?.providerId, 'opencode');
   assert.equal(savedExhaustionMember?.providerId, 'opencode');
-  assert.equal(savedExhaustionMember?.model, exhaustionBinding.managed!.modelId);
+  assert(exhaustionBinding.managedModelRoute, 'The selected exhaustion member must have a managed route');
+  assert.equal(exhaustionBinding.managed?.modelId, fixture.modelId);
+  assert.equal(
+    savedExhaustionMember?.model,
+    exhaustionBinding.managedModelRoute,
+    'Saving the funded exhaustion member must preserve its exact selected native route'
+  );
   // The picker persists the owner-issued managed route, not an unbound raw model.
   assert(member.managedModelRoute, 'The selected teammate must have a managed route');
   assert.equal(member.managed?.modelId, fixture.modelId);
