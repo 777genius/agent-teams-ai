@@ -17,6 +17,8 @@ export function createHostOpenCodeGatewayConnector(userDataPath: string, fetchIm
       mkdirSync(paths.homePath, { recursive: true, mode: 0o700 });
       const homePath = realpathSync(paths.homePath);
       configHome = join(homePath, '.config');
+      // The ownership guard requires this exact directory before the first write.
+      mkdirSync(configHome, { recursive: true, mode: 0o700 });
       instance = new OpenCodeLocalProviderConnector({
         homePath,
         environment: { HOME: homePath, XDG_CONFIG_HOME: configHome },
