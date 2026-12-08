@@ -435,17 +435,25 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
     ? preserveHostProfileSeedsWithAccountSettings(previous.profile, desired)
     : { profile: desired, accountSettingsChanged: [] };
   const { profile } = preserved;
+  const accountSettingsChangedByProfile = new Map(
+    preserved.accountSettingsChanged.map((change) => [change.profileId, change] as const)
+  );
+  if (input.opencodeSupportMissing) {
+    for (const row of previous?.profile.management ?? []) {
+      if (
+        row.provider === 'opencode' &&
+        row.nativeGeneration === 'v2' &&
+        !accountSettingsChangedByProfile.has(row.profileId)
+      )
+        accountSettingsChangedByProfile.set(row.profileId, {
+          profileId: row.profileId,
+          reason: 'runtime-support',
+          blocked: true,
+        });
+    }
+  }
   const accountSettingsChanged: HostAccountSettingsChange[] = [
-    ...preserved.accountSettingsChanged,
-    ...(input.opencodeSupportMissing
-      ? (previous?.profile.management ?? [])
-          .filter((row) => row.provider === 'opencode' && row.nativeGeneration === 'v2')
-          .map((row) => ({
-            profileId: row.profileId,
-            reason: 'runtime-support' as const,
-            blocked: true,
-          }))
-      : []),
+    ...accountSettingsChangedByProfile.values(),
   ];
   const selected = (selection: { path: string; sha256: string }): PreparedHostSelection => ({
     ...selection,
