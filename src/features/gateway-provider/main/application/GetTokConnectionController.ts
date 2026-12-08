@@ -4,8 +4,8 @@ import { NativeClientError } from '@get-tok/native-client';
 
 import { getTokLoopbackCallback } from '../infrastructure/getTokLoopbackCallback';
 
-import { assertToken, restoredConnection } from './getTokConnectionState';
-import { refreshGetTokToken } from './getTokTokenRefresh';
+import { restoredConnection } from './getTokConnectionState';
+import { createGetTokConnectionAccess } from './getTokConnectionAccess';
 import { reconcileGetTokRevocations } from './reconcileGetTokRevocations';
 
 import type { GetTokManagedBinding, GetTokSnapshot } from '../../contracts';
@@ -56,7 +56,21 @@ export class GetTokConnectionController {
   private observedRefresh?: { grantId: string; accountId: string; revision: number };
   private timer?: ReturnType<typeof setInterval>;
   private generation = 0;
-  constructor(private readonly deps: Dependencies) {}
+  private readonly access: ReturnType<typeof createGetTokConnectionAccess>;
+  constructor(private readonly deps: Dependencies) {
+    this.access = createGetTokConnectionAccess({
+      deps,
+      generation: () => this.generation,
+      snapshot: () => this.view,
+      publish: (update) => this.publish(update),
+      observeRefresh: (value) => {
+        this.observedRefresh = value;
+      },
+      now: () => this.now(),
+      serialize: (action) => this.serialize(action),
+      tokenRefreshes: this.tokenRefreshes,
+    });
+  }
   snapshot(): GetTokSnapshot {
     return structuredClone(this.view);
   }
@@ -535,105 +549,25 @@ export class GetTokConnectionController {
       });
     return cancellation.work;
   }
-  async token(grantId: string): Promise<NativeTokenResult> {
-    const local = await this.deps.store.read();
-    const connection = local.connections[grantId];
-    if (!connection || connection.revoked || connection.revocationPending)
-      throw new Error('GetTok sign-in is required.');
-    const active = this.tokenRefreshes.get(grantId);
-    if (active) return active;
-    if (connection.refreshUnknown) throw new Error('GetTok sign-in is required.');
-    const current = await this.deps.credentials.read(grantId);
-    // The fast path must use the same confirmed revision as durable custody.
-    if (
-      !current ||
-      current.connection.accountId !== connection.accountId ||
-      current.connection.revision !== connection.revision
-    )
-      throw new Error('Sign in again to GetTok.');
-    if (Date.parse(current.expiresAt) > this.now() + 30_000) return current;
-    const generation = this.generation;
-    const work = this.serialize(async () => {
-      try {
-        return await refreshGetTokToken(this.deps, grantId, current, () => this.now(), async () => {
-          const latest = await this.deps.store.read();
-          if (
-            generation === this.generation &&
-            latest.currentGrantId === grantId &&
-            latest.connections[grantId]?.accountId === current.connection.accountId &&
-            !latest.enrollment
-          )
-            this.publish({
-              phase: 'reauth_required',
-              stale: true,
-              message: 'Sign in again to restore the GetTok connection.',
-            });
-        });
-      } finally {
-        this.tokenRefreshes.delete(grantId);
-      }
-    });
-    this.tokenRefreshes.set(grantId, work);
-    return work;
+  token(grantId: string): Promise<NativeTokenResult> {
+    return this.access.token(grantId);
   }
-  async current() {
-    const local = await this.deps.store.read();
-    if (!local.currentGrantId || local.enrollment || this.view.phase !== 'connected')
-      throw new Error('Sign in to GetTok first.');
-    const generation = this.generation;
-    const token = await this.token(local.currentGrantId);
-    return { token, grantId: local.currentGrantId, generation };
+  current() {
+    return this.access.current();
   }
-  async assertCurrent(grantId: string, generation: number) {
-    const local = await this.deps.store.read();
-    if (generation !== this.generation || local.currentGrantId !== grantId)
-      throw new Error('GetTok account changed during setup.');
-    const current = local.connections[grantId];
-    if (current?.refreshUnknown && !local.enrollment) {
-      this.observedRefresh = {
-        grantId,
-        accountId: current.accountId,
-        revision: current.revision,
-      };
-      this.publish({ phase: 'reauth_required', stale: true });
-      throw new Error('GetTok sign-in is required.');
-    }
+  assertCurrent(grantId: string, generation: number) {
+    return this.access.assertCurrent(grantId, generation);
   }
   assertGeneration(accountId: string, generation: number): void {
-    if (
-      generation !== this.generation ||
-      this.view.phase !== 'connected' ||
-      this.view.accountId !== accountId
-    )
-      throw new Error('GetTok account changed during setup.');
+    this.access.assertGeneration(accountId, generation);
   }
-  /** Serialize the dispatch boundary with withdrawal and account-selection writes. */
   withCurrentGrant<T>(
     grantId: string,
     accountId: string,
     generation: number,
     work: () => Promise<T>
   ): Promise<T> {
-    return this.serialize(() =>
-      this.deps.withCredentialLock(async () => {
-        const local = await this.deps.store.read();
-        const current = local.connections[grantId];
-        if (
-          generation !== this.generation ||
-          this.view.phase !== 'connected' ||
-          this.view.accountId !== accountId ||
-          local.currentGrantId !== grantId ||
-          local.enrollment ||
-          !current ||
-          current.accountId !== accountId ||
-          current.revoked ||
-          current.revocationPending ||
-          current.refreshUnknown
-        )
-          throw new Error('GetTok account changed during setup.');
-        return work();
-      })
-    );
+    return this.access.withCurrentGrant(grantId, accountId, generation, work);
   }
   refresh(): Promise<void> {
     if (this.refreshWork) {
