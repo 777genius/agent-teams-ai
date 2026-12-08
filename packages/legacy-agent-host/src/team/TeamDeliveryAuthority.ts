@@ -288,7 +288,8 @@ export function createTeamDeliveryAuthority(options: {
             digest(memberBinding(proof.binding as unknown as RuntimeMemberBinding)) !==
               digest(memberBinding(intent.binding))) return false;
         const state = options.state();
-        const member = state.members.find(row => row.memberId === intent.binding.memberId);
+        const member = state.members.find(row => row.memberId === intent.binding.memberId) ??
+          state.removedMembers?.find(row => row.memberId === intent.binding.memberId);
         const grant = state.grants.find(row => row.principalId === intent.principalId);
         if (!member || !grant) return false;
         const receipt = readProductCommand(options.store, intent.commandId);
