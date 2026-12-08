@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { invoke, invokeBounded, nativeSnapshot, poll, withDeadline, type DesktopFixture } from './support.mts';
@@ -105,12 +105,20 @@ export async function installActualOpenCode(desktop: DesktopFixture): Promise<st
     status.version,
     'The measured native binary must match the qualified installation status'
   );
+  const binarySha256 = createHash('sha256')
+    .update(await readFile(status.binaryPath))
+    .digest('hex');
+  // Keep the exact private path outside uploadable evidence: text redaction may
+  // rewrite a synthetic-secret substring in a path used by failure diagnostics.
+  await writeFile(
+    path.join(desktop.root, 'opencode-runtime-private.json'),
+    JSON.stringify({ binaryPath: status.binaryPath, binarySha256 }) + '\n',
+    { mode: 0o600 }
+  );
   await desktop.evidence('opencode-runtime.json', {
     ...status,
     measuredVersion,
-    binarySha256: createHash('sha256')
-      .update(await readFile(status.binaryPath))
-      .digest('hex'),
+    binarySha256,
   });
   return status.version!;
 }
