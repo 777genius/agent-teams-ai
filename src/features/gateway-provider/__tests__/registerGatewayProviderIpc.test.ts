@@ -219,7 +219,10 @@ describe('gateway Host selection translation', () => {
       } as unknown as GatewayProviderFeatureFacade,
       async () => owner
     );
-    const sender = new EventEmitter();
+    let destroyed = false;
+    const sender = Object.assign(new EventEmitter(), {
+      isDestroyed: () => destroyed,
+    });
     const pending = handlers.get(GATEWAY_PROVIDER_CHANNELS.bindMember)!(
       { sender },
       {
@@ -229,6 +232,7 @@ describe('gateway Host selection translation', () => {
         apiKey: 'synthetic-key',
       }
     );
+    destroyed = true;
     sender.emit('destroyed');
     await Promise.resolve();
     expect(recoverGatewayDraftBindings).not.toHaveBeenCalled();
@@ -237,7 +241,8 @@ describe('gateway Host selection translation', () => {
       assertCurrent: () => {},
       ownershipSelection: 'host-team:logical',
     });
-    await pending;
+    await expect(pending).rejects.toThrow('The gateway participant document closed.');
+    expect(bindGatewayMember).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(recoverGatewayDraftBindings).toHaveBeenCalledTimes(1));
   });
 });
