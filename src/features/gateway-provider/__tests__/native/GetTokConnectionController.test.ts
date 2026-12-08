@@ -559,23 +559,29 @@ describe('GetTok native connection custody', () => {
     }
   );
 
-  it('does not treat cross-account recovery approval as evidence for a pending grant', async () => {
+  it('selects a different approved account without treating it as recovery for the pending disconnect', async () => {
     const f = await setup();
     await f.store.mutate((local) => {
       local.connections['grant-1'] = { accountId: '1', revision: 1, revocationPending: true };
     });
     await f.controller.start();
-    f.client.exchange.mockResolvedValue(f.token('2', 'wrong-account-grant'));
+    f.client.exchange.mockResolvedValue(f.token('2', 'approved-account-two'));
     await f.controller.signIn();
     f.callbacks[0].resolve('synthetic-code');
     await vi.waitFor(() =>
-      expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-wrong-account-grant')
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' })
     );
-    await vi.waitFor(() => expect(f.controller.snapshot().phase).toBe('revocation_pending'));
-    expect((await f.store.read()).connections['grant-1']).toMatchObject({
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBe('approved-account-two');
+    expect(local.connections['grant-1']).toMatchObject({
+      accountId: '1',
       revocationPending: true,
     });
-    expect((await f.store.read()).currentGrantId).toBeUndefined();
+    expect(local.connections['approved-account-two']).toMatchObject({
+      accountId: '2',
+      revocationPending: false,
+    });
+    expect(f.client.revoke).not.toHaveBeenCalledWith('fixture-access-approved-account-two');
   });
 
   it('does not let an older exchange overwrite a newer same-grant refresh', async () => {
