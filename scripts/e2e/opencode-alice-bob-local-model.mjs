@@ -63,7 +63,7 @@ let latestRuntime;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const literal = (v) => JSON.stringify(v);
 
-const syntheticModelTurn = createPeerModelFixture({ teamName, candidates, actions, seedReports });
+const syntheticModelTurn = createPeerModelFixture({ teamName, candidates, actions, seedReports, waitForChallengeReceipt: true });
 async function wait(label, fn, ms = 180_000) {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
