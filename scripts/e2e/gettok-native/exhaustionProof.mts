@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
-import { INBOX_RELAY_IN_FLIGHT_LEASE_MS } from '../../../src/main/services/team/provisioning/TeamProvisioningInboxRelayCandidates.ts';
+import { INBOX_RELAY_IN_FLIGHT_LEASE_MS } from '../../../src/shared/constants/openCodeRelayTiming.ts';
 
 import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
