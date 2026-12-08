@@ -1,6 +1,36 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { requestWithLocalModelReadiness } from '@features/agent-backend/main/infrastructure/CapturedLocalModelReadiness';
+import {
+  preserveCapturedDispatchBudget,
+  requestWithLocalModelReadiness,
+} from '@features/agent-backend/main/infrastructure/CapturedLocalModelReadiness';
+import { BackendRoutingError } from '@features/agent-backend/main/application/backendBinding';
+
+describe('captured local readiness dispatch budget', () => {
+  it('converts post-capture deadline exhaustion into an unknown dispatched outcome', () => {
+    const budget = preserveCapturedDispatchBudget({
+      remainingMs: () => {
+        throw new BackendRoutingError('hold', 'not-dispatched');
+      },
+    });
+    try {
+      budget.remainingMs();
+      throw new Error('expected readiness budget to reject');
+    } catch (error) {
+      expect(error).toMatchObject({ outcome: 'unknown' });
+    }
+  });
+
+  it('does not allow continuation after the captured budget reaches zero', () => {
+    const budget = preserveCapturedDispatchBudget({ remainingMs: () => 0 });
+    try {
+      budget.remainingMs();
+      throw new Error('expected readiness budget to reject');
+    } catch (error) {
+      expect(error).toMatchObject({ outcome: 'unknown' });
+    }
+  });
+});
 
 describe('captured local readiness roster lookup', () => {
   it('returns the original pending receipt without continuing or publishing a capture', async () => {
