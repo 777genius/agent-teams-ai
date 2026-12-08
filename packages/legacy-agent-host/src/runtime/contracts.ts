@@ -106,6 +106,8 @@ export interface RuntimeSessionRecord {
 
 export interface RuntimeTransaction {
   get(): RuntimeSessionRecord | undefined;
+  /** Bounded change token for metadata polling; must not parse the session record. */
+  metadata?(): { size: number; modifiedAtMs: number; changedAtMs: number } | undefined;
   siblings(): RuntimeSessionRecord[];
   /** Growth must preserve reserved bytes for accepted work/control settlement. */
   put(record: RuntimeSessionRecord, purpose?: 'growth'): void;
