@@ -1678,7 +1678,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         const client = {
           prepareCreation: vi.fn(),
           captureCreation: vi.fn().mockRejectedValue(new Error('TEST lost capture ACK')),
-          lookupCreation: vi.fn().mockResolvedValue(recovered),
+          lookupCreation: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(recovered),
           submitCreation: vi.fn(),
         };
         const register = vi.fn(async () => undefined);
@@ -1706,11 +1706,9 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         const result = await port.submit(request.commandId, original);
         expect(result).toEqual(recovered);
         expect(client.captureCreation).toHaveBeenCalledOnce();
-        expect(client.lookupCreation).toHaveBeenCalledExactlyOnceWith(
-          request.commandId,
-          original,
-          guard
-        );
+        expect(client.lookupCreation).toHaveBeenCalledTimes(2);
+        expect(client.lookupCreation).toHaveBeenNthCalledWith(1, request.commandId, original, guard);
+        expect(client.lookupCreation).toHaveBeenNthCalledWith(2, request.commandId, original, guard);
         expect(client.submitCreation).not.toHaveBeenCalled();
         expect(register).toHaveBeenCalledExactlyOnceWith(recovered.creation.record);
         const rows = await f.metadata.readPendingHostLaunches();
