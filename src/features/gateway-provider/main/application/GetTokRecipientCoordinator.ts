@@ -147,7 +147,12 @@ export class GetTokRecipientCoordinator {
               const current = stored.recipients[operation.bindingId];
               if (
                 !current ||
+                current.bindingId !== operation.bindingId ||
                 current.operationId !== operation.operationId ||
+                current.grantId !== grantId ||
+                current.accountId !== token.connection.accountId ||
+                current.expectedRevision !== operation.expectedRevision ||
+                !sameRequest(current.request, operation.request) ||
                 current.phase === 'revoked' ||
                 current.phase === 'revoking'
               )
