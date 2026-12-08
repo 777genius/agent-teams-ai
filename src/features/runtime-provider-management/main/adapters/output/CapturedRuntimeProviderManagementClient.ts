@@ -595,7 +595,9 @@ export function createCapturedRuntimeProviderManagementClient(
         return unsupported();
       const projectPath = scope === 'all_projects' ? null : captured.projectPath!;
       try {
-        const target = await capture({ ...captured, projectPath });
+        // The account token is bound to the currently selected project. Capture that
+        // original scope, then apply the all-projects preference independently.
+        const target = await capture({ ...captured, projectPath: captured.projectPath ?? null });
         if (!target.preferences || (scope === 'project' && !target.preferences.projectRoot))
           return unsupported();
         const preferences = await selectedPreferences(target, null);
