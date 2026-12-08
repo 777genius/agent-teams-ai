@@ -334,6 +334,44 @@ describe('Host team Resume source', () => {
     expect(restores[0][0].commandId).toBe(original);
   });
 
+  it('retries only members proven undispatched after a later pre-dispatch read failure', async () => {
+    vi.stubGlobal('crypto', webcrypto);
+    const f = fixture();
+    f.configuration.launch.members.push({
+      ...f.configuration.launch.members[0],
+      memberId: 'TEST-second',
+    });
+    f.configuration.members.push({
+      ...f.configuration.members[0],
+      memberId: 'TEST-second',
+      label: 'TEST-second',
+    });
+    const source = await f.controller.read();
+    const selections = Object.fromEntries(
+      source.members.map((member) => [
+        member.memberId,
+        member.availability.checkpoints[0].reference,
+      ])
+    );
+    let executionReads = 0;
+    source.assertExecution = async () => {
+      if (++executionReads === 2) throw new Error('TEST second member read failed before dispatch');
+    };
+    await expect(f.controller.submit(source, selections)).rejects.toThrow(
+      'TEST second member read failed before dispatch'
+    );
+    expect(f.controller.hasSubmitted()).toBe(true);
+    expect(f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore')).toHaveLength(1);
+    expect(f.ledger.preparations[0].members.map((member) => member.requested)).toEqual([true, false]);
+
+    source.assertExecution = async () => {};
+    expect(await f.controller.submit(source, selections)).toMatchObject({ ready: true });
+    const restores = f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore');
+    expect(restores).toHaveLength(2);
+    expect(new Set(restores.map(([request]) => request.commandId)).size).toBe(2);
+    expect(f.ledger.preparations).toHaveLength(1);
+  });
+
   it('queries only after UNKNOWN dispatch, including cold reopen and untouched members', async () => {
     vi.stubGlobal('crypto', webcrypto);
     const f = fixture();
