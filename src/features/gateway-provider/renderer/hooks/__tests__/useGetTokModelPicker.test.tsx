@@ -196,9 +196,10 @@ describe('GetTok source selection within the existing picker', () => {
   });
   it('disarms provisional replacement rollback before refreshing an explicit detach', async () => {
     const order: string[] = [];
+    const originalMarkDetached = target.bindings.markDetached!;
     const markDetached = vi.fn((binding: GatewayMemberBindingDto) => {
       order.push('detached');
-      target.bindings.markDetached?.(binding);
+      originalMarkDetached(binding);
     });
     const refresh = vi.fn(async () => {
       order.push('refresh');
