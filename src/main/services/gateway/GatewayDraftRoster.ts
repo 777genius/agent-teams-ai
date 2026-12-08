@@ -47,6 +47,8 @@ export async function getGatewayMemberSavedModel(
 ): Promise<GatewayMemberSavedModel> {
   if (!teamName || teamName === '.' || teamName === '..' || /[\\/\0]/.test(teamName))
     throw new Error('Invalid gateway team name.');
+  const saved = await isGatewayMemberSaved(teamsBasePath, teamName, memberName);
+  if (!saved) return { saved: false };
   let savedWithoutModel = false;
   if (memberName.trim().toLowerCase() === 'team-lead') {
     const metaStore = new TeamMetaStore();
@@ -55,15 +57,11 @@ export async function getGatewayMemberSavedModel(
         requireCompleteFields: true,
       });
       if (!metadata) throw new Error('Cannot recover gateway drafts from invalid team metadata.');
-      if (metadata.deletedAt) return { saved: false };
       const model = metadata.model?.trim();
       if (model) return { saved: true, model };
       // A materialized roster may retain the exact lead model when older metadata does not.
       savedWithoutModel = true;
     }
-  } else {
-    const saved = await isGatewayMemberSaved(teamsBasePath, teamName, memberName);
-    if (!saved) return { saved: false };
   }
   for (const filename of ['members.meta.json', 'config.json']) {
     let raw: string;
