@@ -49,6 +49,8 @@ export class DesktopBackendManagementTargets {
   constructor(private readonly context: DesktopBackendCompositionContext) {
     this.accounts = new CapturedManagementAccounts(context);
     this.creationAccounts = new CapturedCreationAccounts(async (contextId, cwd, guard, token) => {
+      await context.initialize();
+      assertBackendRequestGuard(guard);
       const rows =
         context.descriptor?.management?.filter(
           (row) => row.runtimeId === 'opencode' && row.contextId === contextId
