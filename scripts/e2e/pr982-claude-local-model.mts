@@ -118,6 +118,7 @@ const env: NodeJS.ProcessEnv = {
     : [path.join(root, 'bin'), path.dirname(node), '/usr/bin', '/bin', '/usr/sbin', '/sbin']).join(path.delimiter),
   SHELL: '/bin/sh', LANG: 'en_US.UTF-8', NODE_ENV: packagedApp ? 'production' : 'development',
   ANTHROPIC_BASE_URL: model.baseUrl, ANTHROPIC_API_KEY: DUMMY_KEY,
+  AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL: '1',
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
   DISABLE_AUTOUPDATER: '1', DISABLE_ERROR_REPORTING: '1', DISABLE_TELEMETRY: '1',
   GIT_CONFIG_GLOBAL: path.join(root, 'home', '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1',
@@ -170,8 +171,12 @@ async function start() {
   assert(!app || (app.exitCode === 0 && app.signalCode === null), 'previous app must quit normally before reopen');
   const log = await open(path.join(evidence, `app-${++epoch}.log`), 'a', 0o600);
   const command = packagedExecutable ?? node;
-  const args = packagedExecutable ? [`--remote-debugging-port=${port}`]
-    : [path.join(repo, 'node_modules/electron-vite/bin/electron-vite.js'), 'dev', `--remoteDebuggingPort=${port}`];
+  const args = packagedExecutable
+    ? [`--remote-debugging-port=${port}`]
+    : [
+        path.join(repo, 'scripts/dev-with-runtime.mjs'),
+        `--remoteDebuggingPort=${port}`,
+      ];
   app = spawn(command, args, { cwd: packagedApp ? workspace : repo,
     env, detached: Boolean(packagedApp), stdio: ['ignore', log.fd, log.fd] });
   await log.close();
