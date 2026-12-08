@@ -209,6 +209,8 @@ export interface TeamStore {
   read<T>(name: string, decode?: (text: string) => T): T | undefined;
   write(name: string, value: unknown): void;
   list<T>(directory: string): T[];
+  /** Bounded directory change token for metadata-only conversation polling. */
+  metadata?(directory: string): { size: number; modifiedAtMs: number; changedAtMs: number } | undefined;
   /** Pure decoding of every freshly enumerated/read JSON file; missing enumerated files fail closed. */
   listDecoded?<T>(directory: string, decode: (bytes: Uint8Array) => T): T[];
   productFingerprint(teamName: string): string;
