@@ -237,13 +237,13 @@ export function projectLaunchRecord(
       // In particular, Cancel before context confirmation is not a spawn failure.
       attempt.reason = source.explicitStop?.bindingDigest === runtimeDigest(normalizeBinding(definition.binding)) &&
         source.closeClaimed === true &&
-        runtimeDigest(source.binding) === runtimeDigest(definition.binding) &&
+        runtimeDigest(normalizeBinding(source.binding)) === runtimeDigest(normalizeBinding(definition.binding)) &&
         source.config?.configRevision === definition.configRevision
         ? 'explicit-stop' : 'stopped';
       continue;
     }
     if (
-      runtimeDigest(source.binding) !== runtimeDigest(definition.binding) ||
+      runtimeDigest(normalizeBinding(source.binding)) !== runtimeDigest(normalizeBinding(definition.binding)) ||
       source.config?.configRevision !== definition.configRevision
     ) {
       attempt.status = 'unknown';
