@@ -506,10 +506,14 @@ describe('OpenCode gateway launch attempts', () => {
         connector: captured,
       },
     });
+    f.connector.retireGatewayProvider.mockRejectedValueOnce(
+      new Error('TEST global OpenCode config is invalid')
+    );
     await runtime.retireStoppedArtifacts();
     expect(f.connector.retireGatewayProvider).toHaveBeenCalledOnce();
     expect(captured.retireGatewayProvider).toHaveBeenCalledOnce();
     expect(f.feature.markRuntimeArtifactRetired).not.toHaveBeenCalled();
+    f.connector.retireGatewayProvider.mockResolvedValue({ retired: true });
     captured.retireGatewayProvider.mockResolvedValue({ retired: true });
     await runtime.retireStoppedArtifacts();
     expect(f.feature.markRuntimeArtifactRetired).toHaveBeenCalledExactlyOnceWith(
