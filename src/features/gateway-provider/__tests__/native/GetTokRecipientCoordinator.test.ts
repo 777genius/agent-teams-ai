@@ -128,6 +128,28 @@ async function setup(
   return { ...f, gateway, ordinary, managed, coordinator, receipts, ensure, canRetireSource };
 }
 describe('native recipient lifecycle through the gateway owner', () => {
+  it('requires an exact receipt and the team configuration fence for managed unbind', async () => {
+    const f = await setup(true);
+    const binding = await f.coordinator.ensure(request);
+    await expect(
+      f.gateway.unbindGatewayMember({
+        teamName: binding.teamName,
+        memberName: binding.memberName,
+      })
+    ).rejects.toThrow('An exact GetTok binding receipt is required to unbind.');
+    expect(await f.gateway.listGatewayBindings(binding.teamName)).toHaveLength(1);
+
+    await f.gateway.unbindGatewayMember({
+      teamName: binding.teamName,
+      memberName: binding.memberName,
+      expectedBinding: {
+        gatewayUsageRef: binding.gatewayUsageRef,
+        boundAt: binding.boundAt,
+      },
+    });
+    expect(await f.gateway.listGatewayBindings(binding.teamName)).toHaveLength(0);
+  });
+
   it.each([false, true])(
     'retains a remote receipt after context loss during dispatch (%s) or response wait',
     async (loseDuringDispatch) => {
