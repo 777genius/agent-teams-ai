@@ -33,7 +33,7 @@ const ConfiguredCliInstallWarningBanner = (): React.JSX.Element | null => {
     cliStatusLoading ||
     !cliStatus ||
     cliStatus.installed ||
-    (!cliStatus.supportsSelfUpdate && !cliStatus.binaryPath) ||
+    (!cliStatus.supportsSelfUpdate && !cliStatus.binaryPath && !cliStatus.launchError) ||
     isDashboardFocused
   ) {
     return null;
@@ -50,8 +50,8 @@ const ConfiguredCliInstallWarningBanner = (): React.JSX.Element | null => {
     >
       <AlertTriangle className="size-3.5 shrink-0" />
       <span className="text-xs">
-        {cliStatus.binaryPath && cliStatus.launchError
-          ? `The configured ${cliStatus.displayName} runtime was found but failed to start. Open the Dashboard to repair or reinstall it.`
+        {cliStatus.launchError
+          ? `The configured ${cliStatus.displayName} runtime failed to start. Open the Dashboard to repair or reinstall it.`
           : `The configured ${cliStatus.displayName} runtime is not installed. Install it from the Dashboard to enable all features.`}
       </span>
       <button
