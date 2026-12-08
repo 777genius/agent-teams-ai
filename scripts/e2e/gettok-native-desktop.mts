@@ -127,13 +127,16 @@ async function run(): Promise<void> {
     stage = 'joined-scenario';
 
     const savedOnlyCalls = upstream.arrivalCount;
-    const owner = await prepareTeamThroughUi(desktop, fixture, authoredTeam);
+    const owner = await prepareTeamThroughUi(desktop, fixture, authoredTeam, (phase) => {
+      stage = `saved-team-${phase}`;
+    });
     team = owner.selection;
     const owned = owner.bindings;
     assertNoSecretFields(owned);
     const lead = owned.find((binding) => binding.memberName === 'team-lead');
     const member = owned.find((binding) => binding.memberName === managedMember);
     assert(lead?.managed && member?.managed);
+    stage = 'saved-team-secure-custody';
     const identity = await assertSecureCustody(desktop);
     completed.push('gettok-first-lead-teammate-sync-and-same-runtime-detach');
 

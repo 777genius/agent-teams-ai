@@ -230,7 +230,7 @@ export class GatewayRunMetadataStore {
     const lockKey = createHash('sha256').update(key).digest('hex');
     return withFileLock(`${this.filePath}.host-preparation-${lockKey}`, action, {
       preventLiveOwnerTakeover: true,
-      acquireTimeoutMs,
+      ...(acquireTimeoutMs === undefined ? {} : { acquireTimeoutMs }),
     });
   }
 
@@ -378,8 +378,8 @@ export class GatewayRunMetadataStore {
       (snapshot): snapshot is GatewayLaunchSnapshot & { host: GatewayHostCorrelation } =>
         Boolean(snapshot.host) &&
         (!snapshot.endedAt ||
-          (snapshot.hostCapturedStopped &&
-            snapshot.hostDispatched &&
+          (snapshot.hostCapturedStopped === true &&
+            snapshot.hostDispatched === true &&
             Boolean(snapshot.hostCapturedBinding)))
     );
   }

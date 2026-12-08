@@ -121,7 +121,15 @@ await test('native one-shot deadline does not retry or accept a stalled command'
     },
   } as unknown as DesktopFixture;
   await assert.rejects(
-    sendTurn(desktop, 'team', 'team-lead', 'synthetic', '12345678-1234-4234-8234-123456789abc', undefined, 10),
+    sendTurn(
+      desktop,
+      'team',
+      'team-lead',
+      'synthetic',
+      '12345678-1234-4234-8234-123456789abc',
+      undefined,
+      10
+    ),
     /Timed out: native message admission/
   );
   assert.equal(attempts, 1);

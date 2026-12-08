@@ -209,3 +209,30 @@ Source `e150f7a39ede172dc0caa28e4da476a77e77fb96` incorporates two additional te
 All six denial patch hunks were matched against the exact original server file at `8c872e9d719d0db1d1eeb7661f52630317045266`, including old context, new counts and cumulative offsets. This structural verification is not the workflow's actual git apply check. Separate local harnesses of manually copied correlation logic (Go 1.23.2, 10/10) and ownership assertion logic (Node 22.16.0, 5/5) passed. Neither is the actual joined HTTP/financial journey or the repository's compiled tests. The pre-body refusal capture under real net/http, source partition exclusion before detachment, and externally staged runtime binary diagnostic remain open review items, as do other outstanding lifecycle findings.
 
 Fresh parent #982 `7e610ea9d8465900c4bc643009f237762ba7689a`: CodeQL, Real Runtime Provider Count and PR Monitor workflows succeeded, but several other workflows failed; #1362, server #13 and platform #78 are still open. Keep their ownership and do not retarget or merge this PR before the dependency and full exact-head proof gates.
+
+## 2026-12-08 — exact-head failed journey and preparation fencing
+
+[Native run 48043704063](https://github.com/777genius/agent-teams-ai/actions/runs/48043704063)
+qualified Desktop source `02ef1c572eada4bd86d0ae6d0f44545713d14430` against
+GetTok server merge `c1bead001e314169544e94de979b36b9536d0e2f`. The deterministic
+native fixture checks progressed to the real Desktop journey. The retained
+[artifact 16161867251](https://github.com/777genius/agent-teams-ai/actions/runs/48043704063/artifacts/16161867251)
+shows the real browser authorization/shared status and GNOME libsecret custody;
+only `actual-browser-pkce-and-shared-status` completed. No actual inference
+arrived. The independent synthetic-direct runtime diagnostic observed
+OpenCode 1.19.5 alive, with health/config/session endpoints timing out and
+`native_request_timeout`. That diagnostic does not prove the cause of the
+joined journey failure. Fixed-label substeps now identify the exact saved-team
+UI operation on subsequent failures without exposing raw errors or credentials.
+No deadline, admission assertion, or financial oracle has been weakened.
+
+The source-only changes in `3fcc4d6a` and `19749f82` preserve typed purge results,
+use a valid UUID in the timeout fixture and reuse the existing strict file-lock
+owner for one original managed preparation across Desktop processes. Recovery
+cannot acquire an active preparation's lock; dispatch cannot revive an ended
+undispatched receipt without re-preparation. Focused regressions exercise a
+second store and a second runtime; new-head qualification is outstanding.
+The previous Linux package tooling log also reports bridge type errors in the
+pending Host predicate and roster-lookup mock; those are corrected in this
+checkpoint. Remaining provisioning errors must be reconciled with the parent
+owner rather than weakening or removing checks in this integration branch.

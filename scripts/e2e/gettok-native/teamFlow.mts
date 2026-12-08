@@ -157,12 +157,15 @@ async function selectOrdinary(
 export async function prepareTeamThroughUi(
   desktop: DesktopFixture,
   fixture: NativeFixture,
-  team: string
+  team: string,
+  reportStage?: (stage: string) => void
 ): Promise<NativeHostTeam & { bindings: GatewayMemberBindingDto[]; saved: TeamCreateRequest }> {
   const page = desktop.page;
+  reportStage?.('host-owner-ready');
   const before = await invokeBounded<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
   assert.equal(before.state, 'ready', 'The default Host must be selected before creating a team');
   assert.equal(before.unavailableOwners?.length ?? 0, 0);
+  reportStage?.('open-create-team');
   // View navigation only. Connection/model mutations use actual rendered controls.
   await page.evaluate(
     `window.__agentTeamsDevStore.getState().openTeamsTab(${JSON.stringify(desktop.dirs.sandbox)})`
@@ -180,6 +183,7 @@ export async function prepareTeamThroughUi(
   const sync = create.locator('#sync-models-with-lead');
   if ((await sync.count()) && (await sync.getAttribute('aria-checked')) !== 'true')
     await sync.click();
+  reportStage?.('choose-lead');
   const lead = await chooseGetTok(
     page,
     create.locator('[data-role="lead-row"]'),
@@ -187,6 +191,7 @@ export async function prepareTeamThroughUi(
     team,
     'team-lead'
   );
+  reportStage?.('configure-teammates');
   for (
     let attempt = 0;
     attempt < 20 && (await create.locator('[data-role="member-row"]').count()) > 2;
@@ -221,6 +226,7 @@ export async function prepareTeamThroughUi(
     ['team-lead'],
     'GetTok lead must never allocate or copy teammate funding'
   );
+  reportStage?.('choose-managed-teammate');
   const member = await chooseGetTok(page, metered, fixture, team, managedMember);
   assert.notEqual(
     member.managed!.keyId,
@@ -232,6 +238,7 @@ export async function prepareTeamThroughUi(
     lead.gatewayUsageRef,
     'Each immutable fingerprint has a separate retained source'
   );
+  reportStage?.('detach-ordinary-teammate');
   await chooseGetTok(page, ordinary, fixture, team, ordinaryMember);
   await selectOrdinary(page, ordinary, fixture, team, ordinaryMember);
   const current = await bindings(page, team);
@@ -244,10 +251,12 @@ export async function prepareTeamThroughUi(
     path: path.join(desktop.dirs.evidence, 'ui-lead-member-ordinary.png'),
     fullPage: true,
   });
+  reportStage?.('save-team');
   const launch = create.locator('#launch-team');
   if ((await launch.getAttribute('aria-checked')) === 'true') await launch.click();
   await create.getByRole('button', { name: 'Create', exact: true }).click();
   await create.waitFor({ state: 'hidden', timeout: 60_000 });
+  reportStage?.('read-saved-owner');
   const selection = await poll('saved team has its original Host owner', async () => {
     const catalog = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
     assert.equal(catalog.state, 'ready');
@@ -279,6 +288,7 @@ export async function prepareTeamThroughUi(
     );
     return matches[0];
   });
+  reportStage?.('verify-saved-funding');
   const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', selection);
   const savedMember = saved?.members.find((item) => item.name === managedMember);
   const savedBindings = await bindings(page, selection);

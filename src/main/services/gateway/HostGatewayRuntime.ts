@@ -364,12 +364,7 @@ export function createHostGatewayRuntime(deps: {
     );
     const seen = new Set<string>();
     for (const row of pending) {
-      const key = digest([
-        row.host.ownerResourceRef,
-        row.host.contextId,
-        row.host.operation,
-        row.host.commandId,
-      ]);
+      const key = operationKey(row.host, row.host.operation);
       if (seen.has(key) || preparing.has(key)) continue;
       seen.add(key);
       try {

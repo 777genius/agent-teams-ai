@@ -215,6 +215,18 @@ describe('Host source association in the existing gateway run metadata', () => {
     });
     await recovery.recoverHostOperation('original-command', host);
     expect(await store.hasUnfinishedRuns('source-original')).toBe(true);
+
+    const abandoned = {
+      ...host,
+      commandId: 'abandoned-command',
+      original: { ...host.original, commandId: 'abandoned-command' },
+    };
+    await store.withHostPreparation('abandoned-command', async () => {
+      await store.snapshotHostLaunch(intent({ host: abandoned, gatewayUsageRef: 'abandoned' }));
+    });
+    await recovery.recoverHostOperation('abandoned-command', abandoned);
+    expect(await recovery.hasUnfinishedRuns('abandoned')).toBe(false);
+    expect(await recovery.hasUnfinishedRuns('source-original')).toBe(true);
   });
 
   it('finds the exact stopped capture owner before recording a runtime, including after restart', async () => {

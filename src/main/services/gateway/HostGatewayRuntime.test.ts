@@ -656,7 +656,9 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     const dispatch = vi.fn(async () => f.creation());
     await f.runtime.operations(f.operation(), dispatch);
     expect(dispatch).toHaveBeenCalledOnce();
-    expect((await f.metadata.readPendingHostLaunches()).every((row) => row.hostDispatched)).toBe(true);
+    const pending = await f.metadata.readPendingHostLaunches();
+    expect(pending).toHaveLength(3);
+    expect(pending.every((row) => row.hostDispatched)).toBe(true);
   });
 
   it('does not replay a managed command until its original receipt is durable', async () => {

@@ -13,7 +13,7 @@ describe('captured local readiness roster lookup', () => {
         captureDigest: null,
       },
     };
-    const request = vi.fn(async () => response);
+    const request = vi.fn(async (..._args: unknown[]) => response);
     const observer = vi.fn(async () => undefined);
     const router = {
       ownerBinding: vi.fn(() => ({ ownerId: 'TEST-owner', revision: 'TEST-revision' })),
