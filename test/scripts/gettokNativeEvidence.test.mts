@@ -8,6 +8,7 @@ import test from 'node:test';
 
 import {
   getOpenCodeRuntimeDeliveryStatusMessageId,
+  getOpenCodeRuntimeDeliveryPollTimeoutMs,
   isCompletedOpenCodeRuntimeDeliveryStatus,
   isOpenCodeRuntimeDeliveryBlockerStillChecking,
 } from '../../scripts/e2e/gettok-native/exhaustionProof.mts';
@@ -887,6 +888,20 @@ await test(
     assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: false }), false);
   }
 );
+
+await test('native queued-delivery qualification outlives the in-flight relay lease', () => {
+  assert.equal(getOpenCodeRuntimeDeliveryPollTimeoutMs(), 120_000);
+  assert.equal(getOpenCodeRuntimeDeliveryPollTimeoutMs(null), 120_000);
+  assert.equal(
+    getOpenCodeRuntimeDeliveryPollTimeoutMs('current-message'),
+    270_000,
+    'A queued refusal must wait beyond the 4-minute in-flight relay lease'
+  );
+  assert.equal(
+    getOpenCodeRuntimeDeliveryPollTimeoutMs(' blocker-message '),
+    270_000
+  );
+});
 
 await test('native next-turn gate waits for the previous delivery ledger commit', () => {
   const responded = {

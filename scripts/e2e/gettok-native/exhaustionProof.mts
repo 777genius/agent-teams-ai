@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
+import { INBOX_RELAY_IN_FLIGHT_LEASE_MS } from '../../../src/main/services/team/provisioning/TeamProvisioningInboxRelayCandidates.ts';
 
 import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
@@ -75,6 +76,19 @@ export function getOpenCodeRuntimeDeliveryStatusMessageId(
   queuedBehindMessageId?: string | null
 ): string {
   return queuedBehindMessageId?.trim() || messageId;
+}
+
+/**
+ * A queued relay may retain ownership for one additional caller timeout before
+ * it is considered hung. A queued message must therefore outlive that lease
+ * before the E2E concludes that its own delivery status was lost.
+ */
+export function getOpenCodeRuntimeDeliveryPollTimeoutMs(
+  queuedBehindMessageId?: string | null
+): number {
+  return queuedBehindMessageId?.trim()
+    ? INBOX_RELAY_IN_FLIGHT_LEASE_MS + 30_000
+    : 120_000;
 }
 
 /** A queued turn can be checked only after its active blocker stops checking. */
@@ -168,11 +182,13 @@ export async function expectAllowanceRefusal(
   const immediate = queuedBehindMessageId
     ? undefined
     : matchedAllowanceRefusal(sent.runtimeDelivery);
+  const deliveryPollTimeoutMs = getOpenCodeRuntimeDeliveryPollTimeoutMs(queuedBehindMessageId);
   // Persist only allowlisted classification and state. Never retain raw diagnostics or prompt data.
   await desktop.evidence('native-exhaustion-send-result.json', {
     messageId: sent.messageId,
     queuedBehindMessageId,
     statusMessageId,
+    deliveryPollTimeoutMs,
     deliveredToInbox: sent.deliveredToInbox,
     deliveredViaStdin: sent.deliveredViaStdin === true,
     runtimeDelivery: sent.runtimeDelivery
@@ -271,7 +287,8 @@ export async function expectAllowanceRefusal(
           responseState: delivery.responseState,
           ledgerStatus: delivery.ledgerStatus,
         };
-      }
+      },
+      deliveryPollTimeoutMs
     );
   } catch (error) {
     if (lastBlocker.current) {
@@ -287,6 +304,7 @@ export async function expectAllowanceRefusal(
         userVisibleState: blocker.userVisibleImpact?.state ?? null,
         userVisibleReasonCode: blocker.userVisibleImpact?.reasonCode ?? null,
         refusalCode: matchedAllowanceRefusal(blocker)?.code ?? null,
+        deliveryPollTimeoutMs,
         upstreamCallsBefore: callsBefore,
         upstreamCallsAfter: upstreamCallCount(),
       });
@@ -301,6 +319,7 @@ export async function expectAllowanceRefusal(
         delivered: delivery.delivered,
         accepted: delivery.accepted,
         refusalCode: matchedAllowanceRefusal(delivery)?.code ?? null,
+        deliveryPollTimeoutMs,
         upstreamCallsBefore: callsBefore,
         upstreamCallsAfter: upstreamCallCount(),
       });
