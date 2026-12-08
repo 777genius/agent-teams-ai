@@ -72,9 +72,11 @@ export function registerGatewayProviderIpc(
       })
       .then((models) => ({ models }));
   });
-  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.listBindings, (_event, teamName: unknown) => {
+  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.listBindings, (event, teamName: unknown) => {
+    const owner = ownerFor(event.sender);
     return feature.listGatewayBindings(
-      typeof teamName === 'string' && teamName.trim() ? teamName : undefined
+      typeof teamName === 'string' && teamName.trim() ? teamName : undefined,
+      owner.id
     );
   });
   ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.bindMember, async (event, request: unknown) => {
@@ -102,25 +104,47 @@ export function registerGatewayProviderIpc(
       throw error;
     }
   });
-  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.unbindMember, (_event, request: unknown) => {
+  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.unbindMember, async (event, request: unknown) => {
     if (!request || typeof request !== 'object') throw new Error('Invalid unbind request.');
     const input = request as Record<string, unknown>;
     const receipt = input.expectedBinding;
     if (receipt !== undefined && (!receipt || typeof receipt !== 'object'))
       throw new Error('Invalid expected gateway binding.');
     const expected = receipt as Record<string, unknown> | undefined;
-    return feature.unbindGatewayMember({
-      teamName: requireString(input.teamName, 'Team name'),
-      memberName: requireString(input.memberName, 'Member name'),
-      ...(expected
-        ? {
-            expectedBinding: {
-              gatewayUsageRef: requireString(expected.gatewayUsageRef, 'Expected usage reference'),
-              boundAt: requireString(expected.boundAt, 'Expected binding timestamp'),
-            },
-          }
-        : {}),
-    });
+    const owner = expected ? ownerFor(event.sender) : undefined;
+    const operation = feature.unbindGatewayMember(
+      {
+        teamName: requireString(input.teamName, 'Team name'),
+        memberName: requireString(input.memberName, 'Member name'),
+        ...(expected
+          ? {
+              expectedBinding: {
+                gatewayUsageRef: requireString(expected.gatewayUsageRef, 'Expected usage reference'),
+                boundAt: requireString(expected.boundAt, 'Expected binding timestamp'),
+              },
+            }
+          : {}),
+      },
+      owner?.id
+    );
+    if (!owner) return operation;
+    owner.pending.add(operation);
+    try {
+      return await operation;
+    } finally {
+      owner.pending.delete(operation);
+    }
+  });
+  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.reconcileDraftBindings, (_event, request: unknown) => {
+    if (!request || typeof request !== 'object')
+      throw new Error('Invalid gateway draft reconciliation request.');
+    const input = request as Record<string, unknown>;
+    if (!Array.isArray(input.memberNames) || input.memberNames.some((name) => typeof name !== 'string'))
+      throw new Error('Invalid gateway draft member names.');
+    return feature.reconcileGatewayDraftBindings(
+      requireString(input.teamName, 'Team name'),
+      input.memberNames as string[]
+    );
   });
   return async <T>(
     sender: WebContents,

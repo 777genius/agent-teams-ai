@@ -24,7 +24,7 @@ export interface GatewayProviderFeatureFacade {
   saveGatewayProfile(request: GatewayProfileSaveRequest): Promise<GatewayProfileDto>;
   deleteGatewayProfile(id: string): Promise<void>;
   probeGatewayModels(request: GatewayProbeModelsRequest): Promise<string[]>;
-  listGatewayBindings(teamName?: string): Promise<GatewayMemberBindingDto[]>;
+  listGatewayBindings(teamName?: string, draftOwner?: string): Promise<GatewayMemberBindingDto[]>;
   bindGatewayMember(
     request: GatewayBindMemberRequest,
     draftOwner?: string
@@ -38,7 +38,8 @@ export interface GatewayProviderFeatureFacade {
     expectedEndpoint?: string
   ): Promise<GatewayMemberBindingDto>;
   recoverGatewayDraftBindings(owner?: string): Promise<void>;
-  unbindGatewayMember(request: GatewayUnbindMemberRequest): Promise<void>;
+  unbindGatewayMember(request: GatewayUnbindMemberRequest, draftOwner?: string): Promise<void>;
+  reconcileGatewayDraftBindings(teamName: string, memberNames: readonly string[]): Promise<void>;
   retireTeamGatewayBindings(teamName: string): Promise<void>;
   resolveMemberConnection(
     teamName: string,
@@ -76,11 +77,13 @@ export function createGatewayProviderFeature(deps: {
     saveGatewayProfile: (request) => service.saveProfile(request),
     deleteGatewayProfile: (id) => service.deleteProfile(id),
     probeGatewayModels: (request) => service.probeModels(request),
-    listGatewayBindings: (teamName) => service.listBindings(teamName),
+    listGatewayBindings: (teamName, owner) => service.listBindings(teamName, owner),
     bindGatewayMember: (request, owner) => service.bindMember(request, owner),
     bindManagedGetTokMember: (request, managed, owner, expectedBinding, assertCurrent, endpoint) =>
       service.bindMember(request, owner, managed, expectedBinding, assertCurrent, endpoint),
-    unbindGatewayMember: (request) => service.unbindMember(request),
+    unbindGatewayMember: (request, owner) => service.unbindMember(request, owner),
+    reconcileGatewayDraftBindings: (team, members) =>
+      service.reconcileGatewayDraftBindings(team, members),
     recoverGatewayDraftBindings: (owner) => service.recoverDraftBindings(owner),
     retireTeamGatewayBindings: (teamName) => service.unbindTeam(teamName),
     resolveMemberConnection: (...args) => service.resolveMemberConnection(...args),

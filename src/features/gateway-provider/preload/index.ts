@@ -21,5 +21,7 @@ export function createGatewayProviderBridge(): GatewayProviderApi {
       ipcRenderer.invoke(GATEWAY_PROVIDER_CHANNELS.bindMember, request),
     unbindGatewayMember: (request) =>
       ipcRenderer.invoke(GATEWAY_PROVIDER_CHANNELS.unbindMember, request),
+    reconcileGatewayDraftBindings: (teamName, memberNames) =>
+      ipcRenderer.invoke(GATEWAY_PROVIDER_CHANNELS.reconcileDraftBindings, { teamName, memberNames }),
   };
 }

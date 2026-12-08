@@ -39,6 +39,13 @@ export function bindGatewayMember(
   return api.gatewayProvider.bindGatewayMember(request);
 }
 
+export function reconcileGatewayDraftBindings(
+  teamName: string,
+  memberNames: readonly string[]
+): Promise<void> {
+  return api.gatewayProvider.reconcileGatewayDraftBindings(teamName, [...memberNames]);
+}
+
 export function unbindGatewayMember(request: GatewayUnbindMemberRequest): Promise<void> {
   return api.gatewayProvider.unbindGatewayMember(request);
 }
