@@ -135,15 +135,17 @@ export function registerGatewayProviderIpc(
       owner.pending.delete(operation);
     }
   });
-  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.reconcileDraftBindings, (_event, request: unknown) => {
+  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.reconcileDraftBindings, (event, request: unknown) => {
     if (!request || typeof request !== 'object')
       throw new Error('Invalid gateway draft reconciliation request.');
     const input = request as Record<string, unknown>;
     if (!Array.isArray(input.memberNames) || input.memberNames.some((name) => typeof name !== 'string'))
       throw new Error('Invalid gateway draft member names.');
+    const owner = ownerFor(event.sender);
     return feature.reconcileGatewayDraftBindings(
       requireString(input.teamName, 'Team name'),
-      input.memberNames as string[]
+      input.memberNames as string[],
+      owner.id
     );
   });
   return async <T>(

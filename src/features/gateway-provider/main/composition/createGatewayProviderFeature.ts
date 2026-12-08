@@ -39,7 +39,11 @@ export interface GatewayProviderFeatureFacade {
   ): Promise<GatewayMemberBindingDto>;
   recoverGatewayDraftBindings(owner?: string): Promise<void>;
   unbindGatewayMember(request: GatewayUnbindMemberRequest, draftOwner?: string): Promise<void>;
-  reconcileGatewayDraftBindings(teamName: string, memberNames: readonly string[]): Promise<void>;
+  reconcileGatewayDraftBindings(
+    teamName: string,
+    memberNames: readonly string[],
+    owner?: string
+  ): Promise<void>;
   retireTeamGatewayBindings(teamName: string): Promise<void>;
   resolveMemberConnection(
     teamName: string,
@@ -82,8 +86,8 @@ export function createGatewayProviderFeature(deps: {
     bindManagedGetTokMember: (request, managed, owner, expectedBinding, assertCurrent, endpoint) =>
       service.bindMember(request, owner, managed, expectedBinding, assertCurrent, endpoint),
     unbindGatewayMember: (request, owner) => service.unbindMember(request, owner),
-    reconcileGatewayDraftBindings: (team, members) =>
-      service.reconcileGatewayDraftBindings(team, members),
+    reconcileGatewayDraftBindings: (team, members, owner) =>
+      service.reconcileGatewayDraftBindings(team, members, owner),
     recoverGatewayDraftBindings: (owner) => service.recoverDraftBindings(owner),
     retireTeamGatewayBindings: (teamName) => service.unbindTeam(teamName),
     resolveMemberConnection: (...args) => service.resolveMemberConnection(...args),

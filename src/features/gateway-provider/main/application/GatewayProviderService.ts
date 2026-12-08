@@ -469,7 +469,8 @@ export class GatewayProviderService {
 
   async reconcileGatewayDraftBindings(
     teamName: string,
-    memberNames: readonly string[]
+    memberNames: readonly string[],
+    owner?: string
   ): Promise<void> {
     if (!this.drafts?.getMemberModel) return;
     const wanted = new Set(memberNames.map((name) => name.trim()).filter(Boolean));
@@ -479,7 +480,8 @@ export class GatewayProviderService {
       (binding) =>
         binding.teamName === teamName &&
         wanted.has(binding.memberName) &&
-        Boolean(binding.draftOwner || binding.draftChange)
+        Boolean(binding.draftOwner || binding.draftChange) &&
+        (owner === undefined || binding.draftOwner === owner)
     )) {
       const source = snapshot.sources.find(
         (entry) => entry.gatewayUsageRef === receipt.gatewayUsageRef
