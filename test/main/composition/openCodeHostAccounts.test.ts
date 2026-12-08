@@ -92,6 +92,20 @@ describe('original OpenCode account discovery', () => {
     expect(JSON.stringify(accounts)).not.toContain('TEST-private');
   });
 
+  it('ignores an invalid managed default model without holding native Host startup', () => {
+    write(join(root, 'managed', 'opencode', 'auth.json'), {
+      kimi: { type: 'api', key: 'TEST-managed' },
+    });
+    write(join(root, 'managed', 'opencode', 'global-runtime-preferences.json'), {
+      defaultModelId: 'kimi/',
+    });
+    const accounts = discoverOpenCodeHostAccounts(root);
+    expect(accounts.map((account) => account.kind)).toEqual(['native', 'managed']);
+    expect(accounts[1]?.connected).toBe(true);
+    expect(accounts[1]?.settings.model).toBeNull();
+    expect(accounts[1]?.settings.providerIds).toEqual(['kimi']);
+  });
+
   it('marks only a corrupt OpenCode account unavailable without holding Host initialization', () => {
     const file = join(root, 'native', 'opencode', 'auth.json');
     mkdirSync(dirname(file), { recursive: true });
