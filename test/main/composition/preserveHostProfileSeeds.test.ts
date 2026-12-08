@@ -107,6 +107,31 @@ describe('preserveHostProfileSeeds V2 support repair', () => {
     expect(repaired.profile.management!.find((row) => row.provider === 'opencode'))
       .toMatchObject({ nativeGeneration: 'v2', embedded: { directory: nativePath('/tmp/TEST-preserve/v2-repaired'), manifestSha256: 'f'.repeat(64) } });
   });
+
+  it('does not authorize support repair when account roots change in the same restart', () => {
+    const originalFacts = facts();
+    originalFacts.opencode!.protocolRevision = '2.1.4';
+    originalFacts.opencode!.v2 = {
+      version: '2.1.4',
+      directory: nativePath('/tmp/TEST-preserve/v2-original'),
+      manifestSha256: 'f'.repeat(64),
+      platform: process.platform as 'linux' | 'darwin' | 'win32',
+      arch: process.arch as 'x64' | 'arm64',
+      externalDirectory: 'deny',
+    };
+    const original = profile(originalFacts);
+    const changedFacts = structuredClone(originalFacts);
+    changedFacts.opencode!.v2 = {
+      ...originalFacts.opencode!.v2,
+      directory: nativePath('/tmp/TEST-preserve/v2-repaired'),
+    };
+    changedFacts.opencode!.environment = {
+      ...changedFacts.opencode!.environment,
+      XDG_DATA_HOME: nativePath('/tmp/TEST-preserve/foreign-data'),
+    };
+    expect(() => preserveHostProfileSeedsWithAccountSettings(original, profile(changedFacts)))
+      .toThrow(HostProfileSettingsChanged);
+  });
 });
 
 describe('preserveHostProfileSeeds', () => {
