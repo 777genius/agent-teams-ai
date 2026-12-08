@@ -14,6 +14,21 @@ interface GatewayDraftRecoveryPort {
   configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
 }
 
+function hasLiveDraftOwnerProcess(ownerId: string): boolean {
+  // New owners include their Desktop PID. Unknown legacy IDs are retained
+  // conservatively: a second process may still be running an older build.
+  const match = /^([1-9][0-9]{0,9})-/.exec(ownerId);
+  if (!match) return true;
+  const pid = Number(match[1]);
+  if (!Number.isSafeInteger(pid) || pid <= 1) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 export async function recoverGatewayDraftBindings(input: {
   store: GatewayProviderStorePort;
   clock: GatewayClockPort;
@@ -26,7 +41,9 @@ export async function recoverGatewayDraftBindings(input: {
   if (owner !== undefined) liveDraftOwners.delete(owner);
   const eligible = (draftOwner: string | undefined): boolean =>
     Boolean(draftOwner) &&
-    (owner === undefined ? !liveDraftOwners.has(draftOwner!) : draftOwner === owner);
+    (owner === undefined
+      ? !liveDraftOwners.has(draftOwner!) && !hasLiveDraftOwnerProcess(draftOwner!)
+      : draftOwner === owner);
   const snapshot = await store.read();
   const failedTeams = new Set<string>();
   const attempt = async (teamName: string, operation: () => Promise<void>): Promise<void> => {

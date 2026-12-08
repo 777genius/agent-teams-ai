@@ -24,7 +24,7 @@ export function registerGatewayProviderIpc(
   const ownerFor = (sender: WebContents) => {
     const existing = owners.get(sender);
     if (existing) return existing;
-    const owner = { id: randomUUID(), pending: new Set<Promise<unknown>>() };
+    const owner = { id: `${process.pid}-${randomUUID()}`, pending: new Set<Promise<unknown>>() };
     owners.set(sender, owner);
     let closed = false;
     const close = () => {
