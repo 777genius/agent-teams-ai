@@ -83,7 +83,7 @@ export class JsonGetTokConnectionStore {
   }
   mutate<T>(
     change: (state: GetTokLocalState) => T | Promise<T>,
-    options?: { terminal: true }
+    options?: { terminal?: true; assertCurrent?: () => void }
   ): Promise<T> {
     const work = this.queue.then(() =>
       withFileLock(
@@ -92,7 +92,7 @@ export class JsonGetTokConnectionStore {
           const loaded = await this.load();
           const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
           const result = await change(state);
-          await this.persist(state, options?.terminal === true);
+          await this.persist(state, options?.terminal === true, options?.assertCurrent);
           return result;
         },
         { preventLiveOwnerTakeover: true }
@@ -101,7 +101,11 @@ export class JsonGetTokConnectionStore {
     this.queue = work.catch(() => undefined);
     return work;
   }
-  private async persist(state: GetTokLocalState, terminal: boolean): Promise<void> {
+  private async persist(
+    state: GetTokLocalState,
+    terminal: boolean,
+    assertCurrent?: () => void
+  ): Promise<void> {
     let body = JSON.stringify(state);
     // New receipts cannot exhaust the bytes needed to durably withdraw a grant.
     // Confirmed cleanup may use the reserve, never pending allocations.
@@ -122,6 +126,7 @@ export class JsonGetTokConnectionStore {
       directoryMode: 0o700,
       durability: 'strict',
       syncDirectory: true,
+      ...(assertCurrent ? { beforeCommitSync: assertCurrent } : {}),
     });
     this.confirmationRequired = false;
   }

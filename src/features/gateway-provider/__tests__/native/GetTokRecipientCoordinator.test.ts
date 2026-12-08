@@ -676,4 +676,28 @@ describe('native recipient lifecycle through the gateway owner', () => {
     await f.coordinator.retireUnused();
     expect(f.client.revokeRecipient).toHaveBeenCalledTimes(1);
   });
+
+  it('retires a durably admitted receipt known never to have been dispatched without replay', async () => {
+    const f = await setup();
+    const neverDispatched = {
+      bindingId: 'never-dispatched',
+      operationId: 'never-dispatched-operation',
+      expectedRevision: 0,
+      accountId: '1',
+      grantId: 'grant-1',
+      request: { ...request, memberName: 'never-dispatched-member' },
+      phase: 'pending' as const,
+      dispatchState: 'not_dispatched' as const,
+    };
+    await f.store.mutate((state) => {
+      state.recipients[neverDispatched.bindingId] = neverDispatched;
+    });
+
+    await f.coordinator.retireUnused();
+
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+    expect((await f.store.read()).recipients[neverDispatched.bindingId]).toBeUndefined();
+  });
+
 });
