@@ -261,6 +261,25 @@ describe('LeadModelRow', () => {
     act(() => root.unmount());
   });
 
+  it('clears inherited relaunch sync when the visible sync checkbox is already off', () => {
+    const onSyncModelsWithTeammatesChange = vi.fn();
+    const onRuntimeSelectionChange = vi.fn();
+    const { host, root } = renderLeadModelRow({
+      syncModelsWithTeammates: false,
+      onSyncModelsWithTeammatesChange,
+      onRuntimeSelectionChange,
+    });
+    const choice = Array.from(host.querySelectorAll('button')).find(
+      (button) => button.textContent === 'choose-gettok'
+    );
+    expect(choice).toBeDefined();
+    act(() => choice!.click());
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledBefore(onRuntimeSelectionChange);
+    expect(onRuntimeSelectionChange).toHaveBeenCalledExactlyOnceWith('opencode', 'native-only');
+    act(() => root.unmount());
+  });
+
   it('disables model sync for a restored participant-owned GetTok lead', () => {
     const onSyncModelsWithTeammatesChange = vi.fn();
     const { host, root } = renderLeadModelRow({
