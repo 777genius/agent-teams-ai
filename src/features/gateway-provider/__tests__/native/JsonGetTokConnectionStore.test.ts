@@ -166,6 +166,70 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect((await f.store.read()).recipients[next.bindingId].phase).toBe('bound');
   });
 
+  it('keeps refresh-intent headroom available to an admitted near-cap grant', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    const baseline = await f.store.read();
+    const target = 1024 * 1024 - 64 * 1024 - 20;
+    const recipients: typeof baseline.recipients = {};
+    let bytes = Buffer.byteLength(JSON.stringify({ ...baseline, recipients }));
+    let last = '';
+    for (let index = 0; ; index++) {
+      const id = `refresh-bound-${index}`;
+      const receipt = {
+        bindingId: id,
+        operationId: `refresh-operation-${index}`,
+        expectedRevision: 0,
+        accountId: '1',
+        grantId: 'grant-1',
+        request: {
+          teamName: 'alpha',
+          memberName: `member-${index}`,
+          modelId: 'test-model',
+          groupId: '1',
+          subscriptionId: '10',
+          runtimeId: 'opencode' as const,
+        },
+        phase: 'bound' as const,
+        keyId: '100',
+        revision: 1,
+      };
+      const size =
+        Buffer.byteLength(JSON.stringify(id)) + Buffer.byteLength(JSON.stringify(receipt)) + 2;
+      if (bytes + size > target) break;
+      recipients[id] = receipt;
+      bytes += size;
+      last = id;
+    }
+    let remaining = target - bytes;
+    for (const [field, limit] of [
+      ['modelId', 256],
+      ['teamName', 160],
+      ['memberName', 160],
+    ] as const) {
+      const request = recipients[last].request;
+      const count = Math.min(remaining, limit - request[field].length);
+      request[field] += 'x'.repeat(count);
+      remaining -= count;
+    }
+    expect(remaining).toBe(0);
+    expect(Buffer.byteLength(JSON.stringify({ ...baseline, recipients }))).toBe(target);
+
+    await f.store.mutate((state) => {
+      state.recipients = recipients;
+    }, { terminal: true });
+    await f.store.mutate((state) => {
+      state.connections['grant-1'].refreshUnknown = true;
+      state.connections['grant-1'].refreshAttemptId = 'a'.repeat(36);
+    }, { refreshIntent: true });
+
+    expect((await f.store.read()).connections['grant-1']).toMatchObject({
+      refreshUnknown: true,
+      refreshAttemptId: 'a'.repeat(36),
+    });
+  });
+
   it('retains admitted completion capacity when terminal cleanup uses the withdrawal reserve', async () => {
     const f = await fixture();
     fixtures.push(f);
