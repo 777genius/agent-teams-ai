@@ -611,8 +611,19 @@ export class GetTokConnectionController {
     const local = await this.deps.store.read();
     const grantId = local.currentGrantId;
     const current = grantId ? local.connections[grantId] : undefined;
-    if (current && this.view.accountId !== current.accountId && this.view.phase !== 'authorizing')
-      this.publish({ phase: 'disconnected', accountId: undefined, status: null, models: [], stale: true });
+    if (
+      current &&
+      this.view.accountId !== undefined &&
+      this.view.accountId !== current.accountId &&
+      this.view.phase !== 'authorizing'
+    )
+      this.publish({
+        phase: local.enrollment ? 'reauth_required' : 'disconnected',
+        accountId: undefined,
+        status: null,
+        models: [],
+        stale: true,
+      });
     if (
       grantId &&
       current?.refreshUnknown &&
