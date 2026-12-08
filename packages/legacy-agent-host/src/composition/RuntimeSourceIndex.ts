@@ -761,6 +761,8 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       checks: this.checks.values(),
       retainedSeed: (record) => this.retainedSeed(record),
       preparation: this.preparation,
+      identity: (descriptor) => this.preparation.identity(descriptor),
+      seedCurrent: (...args) => this.preparation.seedCurrent(...args),
       options: this.options,
       get sealed() {
         return readSealed();
