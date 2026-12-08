@@ -454,7 +454,7 @@ export async function startMockUpstream(
             });
           let expected =
             !restart &&
-            contentText(result.content).includes('Disposable native GetTok Desktop fixture');
+            contentText(result.content).trim() === '# Disposable native GetTok Desktop fixture';
           if (restart && results.length === 1) {
             const text = contentText(result.content);
             try {
