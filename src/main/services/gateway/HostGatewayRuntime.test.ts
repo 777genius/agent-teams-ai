@@ -641,6 +641,31 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(await f.metadata.hasUnfinishedRuns(f.alice.gatewayUsageRef)).toBe(true);
   });
 
+  it('recovers a lost runtime.open acknowledgement with its persisted exact generation', async () => {
+    const f = await fixture();
+    const request: HostTeamOperation = {
+      ...f.operation('runtime.open'),
+      handle: f.team.connection.handle,
+      payload: { launchId: 'TEST-launch', memberId: 'alice' },
+    };
+    await expect(
+      f.runtime.operations(request, async () => {
+        throw new Error('TEST lost runtime.open acknowledgement');
+      })
+    ).rejects.toThrow('lost runtime.open acknowledgement');
+
+    await f.runtime.reconcile();
+    const recovery = f.readOperation.mock.calls.find(
+      ([operation]) => operation.method === 'runtime.open'
+    )?.[0];
+    expect(recovery?.payload).toMatchObject({
+      launchId: 'TEST-launch',
+      memberId: 'alice',
+      expectedGeneration: '1',
+    });
+    expect(await f.metadata.hasUnfinishedRuns(f.alice.gatewayUsageRef)).toBe(false);
+  });
+
   it('retains bindings when the Host context changes while a purge response is pending', async () => {
     const f = await fixture(),
       request: HostTeamOperation = {
