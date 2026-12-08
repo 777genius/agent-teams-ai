@@ -183,18 +183,34 @@ export async function captureNativeLaunchDiagnostics(
     parseHostTeamRunId(runId);
     // The original Host diagnostic owner already projects and bounds these
     // observations. Legacy latest.json/manifest files are not Host evidence.
-    const bundle = await poll(
-      'captured Host launch diagnostics',
-      () =>
-        invoke<TeamLaunchFailureDiagnosticsBundle>(
-          desktop.page,
-          'teams',
-          'getLaunchFailureDiagnostics',
-          teamName,
-          runId
-        ),
-      5_000
-    );
+    let bundle: TeamLaunchFailureDiagnosticsBundle;
+    try {
+      bundle = await poll(
+        'captured Host launch diagnostics',
+        () =>
+          invoke<TeamLaunchFailureDiagnosticsBundle>(
+            desktop.page,
+            'teams',
+            'getLaunchFailureDiagnostics',
+            teamName,
+            runId
+          ),
+        5_000
+      );
+    } catch (error) {
+      // A changed/closed Host view can reject every read. Preserve a finite
+      // observation without replacing the original launch failure with this one.
+      await desktop.evidence('launch-failure-diagnostics.json', {
+        source: 'captured-host',
+        teamName,
+        runId,
+        observation:
+          error instanceof Error && /timed out|deadline/i.test(error.message)
+            ? 'timed_out'
+            : 'unavailable',
+      });
+      return;
+    }
     assert.equal(bundle.source, 'captured-host');
     assert.equal(bundle.teamName, teamName);
     assert.equal(bundle.runId, runId);
