@@ -104,7 +104,9 @@ export async function expectAllowanceRefusal(
     queuedBehindMessageId
   );
   // A queued result describes its active blocker, not the newly sent turn.
-  const immediate = queuedBehindMessageId ? undefined : matchedAllowanceRefusal(sent.runtimeDelivery);
+  const immediate = queuedBehindMessageId
+    ? undefined
+    : matchedAllowanceRefusal(sent.runtimeDelivery);
   // Persist only allowlisted classification and state. Never retain raw diagnostics or prompt data.
   await desktop.evidence('native-exhaustion-send-result.json', {
     messageId: sent.messageId,

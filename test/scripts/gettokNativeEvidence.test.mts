@@ -850,26 +850,38 @@ await test('output witness counts strict predicates and allowlists diagnostics o
   assert.equal(nativeOutputWitness(input).counts.exactResponses, 0);
 });
 
-await test('native exhaustion status follows the active delivery blocker before the current message', () => {
-  assert.equal(getOpenCodeRuntimeDeliveryStatusMessageId('current-message', ' blocker-message '), 'blocker-message');
-  assert.equal(getOpenCodeRuntimeDeliveryStatusMessageId('current-message', '  '), 'current-message');
-  assert.equal(getOpenCodeRuntimeDeliveryStatusMessageId('current-message', null), 'current-message');
+await test(
+  'native exhaustion status follows the active delivery blocker before the current message',
+  () => {
+    assert.equal(
+      getOpenCodeRuntimeDeliveryStatusMessageId('current-message', ' blocker-message '),
+      'blocker-message'
+    );
+    assert.equal(
+      getOpenCodeRuntimeDeliveryStatusMessageId('current-message', '  '),
+      'current-message'
+    );
+    assert.equal(
+      getOpenCodeRuntimeDeliveryStatusMessageId('current-message', null),
+      'current-message'
+    );
 
-  assert.equal(
-    isOpenCodeRuntimeDeliveryBlockerStillChecking({
-      userVisibleImpact: { state: 'checking' },
-      responsePending: false,
-    }),
-    true
-  );
-  assert.equal(
-    isOpenCodeRuntimeDeliveryBlockerStillChecking({
-      userVisibleImpact: { state: 'error' },
-      responsePending: true,
-    }),
-    false,
-    'A blocker error must not be copied onto the newly sent message'
-  );
-  assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: true }), true);
-  assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: false }), false);
-});
+    assert.equal(
+      isOpenCodeRuntimeDeliveryBlockerStillChecking({
+        userVisibleImpact: { state: 'checking' },
+        responsePending: false,
+      }),
+      true
+    );
+    assert.equal(
+      isOpenCodeRuntimeDeliveryBlockerStillChecking({
+        userVisibleImpact: { state: 'error' },
+        responsePending: true,
+      }),
+      false,
+      'A blocker error must not be copied onto the newly sent message'
+    );
+    assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: true }), true);
+    assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: false }), false);
+  }
+);
