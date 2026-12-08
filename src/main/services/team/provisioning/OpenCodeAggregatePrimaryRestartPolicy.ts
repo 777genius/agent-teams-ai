@@ -190,14 +190,46 @@ export async function clearPersistedAggregateLaunchStateIfOwned(input: {
   teamName: string;
   expectedRunId: string;
   confirmedCancelledRestart?: OpenCodeAggregatePrimaryRestartLease;
+  retiredPredecessor?: { publicationRunId: string | undefined; isCurrent(): boolean };
   getTrackedRunId(teamName: string): string | null | undefined;
   lastWrittenRunIds: Map<string, string>;
   restarts: Map<string, OpenCodeAggregatePrimaryRestartLease>;
-  launchStateStore: TeamLaunchStateStore;
+  launchStateStore: Pick<TeamLaunchStateStore, 'read' | 'readResult' | 'clear'>;
   withLaunchStateLock(operation: () => Promise<void>): Promise<void>;
   invalidateRuntimeSnapshotCaches(teamName: string): void;
 }): Promise<void> {
   await input.withLaunchStateLock(async () => {
+    // Both replacement attempts have settled after the original primary Stop.
+    // The active restart can retire its captured predecessor, never a successor publication.
+    const retired = input.retiredPredecessor;
+    const lease = input.confirmedCancelledRestart;
+    if (retired && lease) {
+      const predecessorRunId = lease.runId;
+      const isAuthorized = (): boolean => {
+        const tracked = input.getTrackedRunId(input.teamName);
+        return (
+          retired.isCurrent() &&
+          lease.teamName === input.teamName &&
+          input.restarts.get(input.teamName.trim().toLowerCase()) === lease &&
+          !lease.cancelRequested &&
+          lease.candidateRunId === input.expectedRunId &&
+          predecessorRunId !== input.expectedRunId &&
+          predecessorRunId !== '' &&
+          retired.publicationRunId === predecessorRunId &&
+          (!tracked || tracked === input.expectedRunId) &&
+          input.lastWrittenRunIds.get(input.teamName) === predecessorRunId
+        );
+      };
+      if (isAuthorized()) {
+        await input.launchStateStore.clear(input.teamName, isAuthorized, predecessorRunId);
+        const observed = await input.launchStateStore.readResult(input.teamName);
+        if (observed.status === 'absent' && isAuthorized()) {
+          input.lastWrittenRunIds.delete(input.teamName);
+          input.invalidateRuntimeSnapshotCaches(input.teamName);
+        }
+        return;
+      }
+    }
     const trackedRunId = input.getTrackedRunId(input.teamName);
     if (trackedRunId && trackedRunId !== input.expectedRunId) return;
     const lastWrittenRunId = input.lastWrittenRunIds.get(input.teamName);
