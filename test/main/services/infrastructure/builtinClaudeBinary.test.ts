@@ -33,7 +33,11 @@ describe('builtin Claude from the exact Host dependency closure', () => {
   const link = (owner: string, name: string, target: string) => {
     const path = join(owner, 'node_modules', name);
     mkdirSync(dirname(path), { recursive: true });
-    symlinkSync(relative(dirname(path), target), path, 'dir');
+    symlinkSync(
+      process.platform === 'win32' ? target : relative(dirname(path), target),
+      path,
+      process.platform === 'win32' ? 'junction' : 'dir'
+    );
   };
   const fixture = (packaged = false, platform: NodeJS.Platform = 'darwin', arch = 'arm64') => {
     const nativeName = `${SDK}-${platform}-${arch}`;
