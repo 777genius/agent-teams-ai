@@ -574,7 +574,13 @@ export class GatewayProviderService {
           (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
         );
         if (request.retireSaved) {
-          if (!draftOwner || !this.drafts || current.draftChange)
+          if (
+            !draftOwner ||
+            !this.drafts ||
+            !source?.managed ||
+            current.draftOwner ||
+            current.draftChange
+          )
             throw new GatewayValidationError('A committed managed binding is required for roster retirement.');
           if (await this.drafts.isMemberSaved(teamName, memberName))
             throw new GatewayValidationError('The participant is still present in the saved roster.');

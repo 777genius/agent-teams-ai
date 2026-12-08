@@ -638,4 +638,121 @@ it('restores a saved managed source after replacement cancellation and commits o
   await restarted.reconcileGatewayDraftBindings('team', ['alice']);
   expect(await restarted.listBindings('team')).toEqual([]);
   expect(requireModelReads.every(Boolean)).toBe(true);
+
+it('allows roster retirement only for committed managed bindings', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gateway-retire-saved-'));
+  const store = new JsonGatewayProviderStore(join(dir, 'store.json'));
+  const apiKeys = new FakeApiKeys();
+  const managedKeys = new FakeApiKeys();
+  const drafts = {
+    isMemberSaved: async () => false,
+    getMemberModel: async () => ({ saved: false }),
+    hasSourceHistory: async () => false,
+    configurationOperation: async (_team: string, operation: () => Promise<void>) => operation(),
+  };
+  const service = new GatewayProviderService({
+    store,
+    credentials: new GatewayCredentialStore(apiKeys, managedKeys),
+    clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+    validateManagedBinding: async () => undefined,
+    drafts,
+  });
+  const profile = await service.saveProfile({
+    displayName: 'GetTok',
+    baseUrl: 'https://gettok.example',
+  });
+  const manual = await service.bindMember({
+    teamName: 'manual-team',
+    memberName: 'alice',
+    profileId: profile.id,
+    apiKey: 'manual-key',
+  });
+  await expect(
+    service.unbindMember(
+      {
+        teamName: 'manual-team',
+        memberName: 'alice',
+        expectedBinding: {
+          gatewayUsageRef: manual.gatewayUsageRef,
+          boundAt: manual.boundAt,
+        },
+        retireSaved: true,
+      },
+      'renderer-manual'
+    )
+  ).rejects.toThrow('A committed managed binding is required');
+  expect(await service.listBindings('manual-team')).toHaveLength(1);
+
+  const managed = await service.bindMember(
+    {
+      teamName: 'managed-team',
+      memberName: 'alice',
+      profileId: profile.id,
+      apiKey: 'managed-key',
+    },
+    undefined,
+    {
+      kind: 'gettok',
+      accountId: '1',
+      grantId: 'grant-1',
+      bindingId: 'binding-1',
+      keyId: 'key-1',
+      revision: 1,
+      runtimeId: 'opencode',
+      modelId: 'model-1',
+    }
+  );
+  await service.unbindMember(
+    {
+      teamName: 'managed-team',
+      memberName: 'alice',
+      expectedBinding: {
+        gatewayUsageRef: managed.gatewayUsageRef,
+        boundAt: managed.boundAt,
+      },
+      retireSaved: true,
+    },
+    'renderer-managed'
+  );
+  expect(await service.listBindings('managed-team')).toEqual([]);
+  expect((await store.read()).sources.find((source) => source.gatewayUsageRef === managed.gatewayUsageRef))
+    .toMatchObject({ hasActiveBinding: false, lastUnboundAt: '2026-10-19T12:00:00.000Z' });
+
+  const provisional = await service.bindMember(
+    {
+      teamName: 'provisional-team',
+      memberName: 'alice',
+      profileId: profile.id,
+      apiKey: 'provisional-key',
+    },
+    'renderer-provisional',
+    {
+      kind: 'gettok',
+      accountId: '1',
+      grantId: 'grant-1',
+      bindingId: 'binding-provisional',
+      keyId: 'key-provisional',
+      revision: 1,
+      runtimeId: 'opencode',
+      modelId: 'model-provisional',
+    }
+  );
+  await expect(
+    service.unbindMember(
+      {
+        teamName: 'provisional-team',
+        memberName: 'alice',
+        expectedBinding: {
+          gatewayUsageRef: provisional.gatewayUsageRef,
+          boundAt: provisional.boundAt,
+        },
+        retireSaved: true,
+      },
+      'renderer-provisional'
+    )
+  ).rejects.toThrow('A committed managed binding is required');
+  expect(await service.listBindings('provisional-team')).toHaveLength(1);
+});
+
+
 });
