@@ -409,8 +409,11 @@ it('preserves a live first-time GetTok binding until a new team roster is persis
       _memberName: string,
       options?: { requireModel?: boolean }
     ) => {
-      if (options?.requireModel && !savedModel)
-        throw new Error('Cannot recover managed gateway binding without the persisted member model.');
+      if (options?.requireModel && !savedModel) {
+        throw new Error(
+          'Cannot recover managed gateway binding without the persisted member model.'
+        );
+      }
       return { saved, ...(savedModel ? { model: savedModel } : {}) };
     },
     hasSourceHistory: async () => false,
