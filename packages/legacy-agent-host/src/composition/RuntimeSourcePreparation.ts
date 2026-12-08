@@ -432,7 +432,12 @@ export class RuntimeSourcePreparation {
   private readonly operations = new Set<Promise<void>>();
   private sealed = false;
   private originalsLost = false;
-  private readonly seedCurrentGuards = new Map<string, () => void>();
+  private readonly seedCurrentGuards = new Map<string, {
+    grant: RuntimeSourceGrant;
+    seed: ProviderManagementProfile;
+    fingerprintKdf: SecretFingerprintKdf;
+    guard: () => void;
+  }>();
 
   constructor(private readonly options: RuntimeSourcePreparationOptions) {}
 
@@ -762,9 +767,22 @@ export class RuntimeSourcePreparation {
       identity.value.fingerprintKdf,
     ]);
     const existing = this.seedCurrentGuards.get(key);
-    if (existing) return existing;
+    if (existing) {
+      if (
+        !managementValuesEqual(existing.grant, grant) ||
+        !managementValuesEqual(existing.seed, seed) ||
+        !managementValuesEqual(existing.fingerprintKdf, identity.value.fingerprintKdf)
+      )
+        held();
+      return existing.guard;
+    }
     const guard = captureRuntimeSourceSeedCurrent(this.materialContext(), grant, seed, identity);
-    this.seedCurrentGuards.set(key, guard);
+    this.seedCurrentGuards.set(key, {
+      grant: structuredClone(grant),
+      seed: structuredClone(seed),
+      fingerprintKdf: structuredClone(identity.value.fingerprintKdf),
+      guard,
+    });
     return guard;
   }
 
