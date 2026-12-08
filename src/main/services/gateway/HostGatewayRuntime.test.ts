@@ -1693,7 +1693,9 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         value: f.team.human.replaceRoster({ ...replacement, commandId: request.commandId }),
       };
     });
-    await expect(f.runtime.operations(request, dispatch)).rejects.toThrow('Backend routing: unavailable');
+    await expect(f.runtime.operations(request, dispatch)).rejects.toThrow(
+      'Backend routing: unavailable'
+    );
     await f.runtime.operations(request, dispatch);
     const rows = await f.metadata.readHostOperation(
       request.ownerResourceRef,

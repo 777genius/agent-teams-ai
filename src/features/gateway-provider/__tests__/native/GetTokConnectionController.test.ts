@@ -1233,6 +1233,55 @@ describe('GetTok native connection custody', () => {
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
 
+  it('does not let a queued local refresh admit dispatch during a foreign refresh', async () => {
+    const f = await setup();
+    await f.connect();
+    const peer = f.createController();
+    await peer.start();
+    const selected = await f.controller.current();
+    const peerSelected = await peer.current();
+    const entered = deferred<void>();
+    const publishIntent = deferred<void>();
+    const peerWork = peer.withCurrentGrant(
+      peerSelected.grantId,
+      peerSelected.token.connection.accountId,
+      peerSelected.generation,
+      async () => {
+        entered.resolve();
+        await publishIntent.promise;
+        // Model a peer publishing its durable refresh intent under the shared fence.
+        await f.store.mutate((local) => {
+          local.connections['grant-1'].refreshUnknown = true;
+        });
+      }
+    );
+    await entered.promise;
+    const dispatch = vi.fn(async () => undefined);
+    const admitted = f.controller.withCurrentGrant(
+      selected.grantId,
+      selected.token.connection.accountId,
+      selected.generation,
+      dispatch
+    );
+    const admissionCheck = expect(admitted).rejects.toThrow('GetTok account changed');
+    // Queue refresh behind the recipient dispatch, while the peer still owns the fence.
+    f.secrets.set('grant-1', { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' });
+    vi.mocked(f.credentials.read).mockClear();
+    const refresh = f.controller.token('grant-1');
+    const refreshCheck = expect(refresh).rejects.toThrow('refresh could not start');
+    try {
+      await vi.waitFor(() => expect(f.credentials.read).toHaveBeenCalledWith('grant-1'));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    } finally {
+      publishIntent.resolve();
+      await peerWork;
+      peer.stop();
+    }
+    await Promise.all([admissionCheck, refreshCheck]);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(f.client.refresh).not.toHaveBeenCalled();
+  });
+
   it('recovers a foreign account after its durable refresh marker clears', async () => {
     const f = await setup();
     await f.connect();

@@ -587,7 +587,7 @@ export class GetTokConnectionController {
           current.accountId !== accountId ||
           current.revoked ||
           current.revocationPending ||
-          (current.refreshUnknown && !this.tokenRefreshes.has(grantId))
+          current.refreshUnknown
         )
           throw new Error('GetTok account changed during setup.');
         return work();
