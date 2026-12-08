@@ -215,6 +215,35 @@ export async function refreshGetTokToken(
       }
       throw new Error('GetTok refresh could not start. Retry the connection.');
     }
+    // A receipt rename may have committed and then reported a directory-sync
+    // error. This is already durable custody even when the grant revision stayed
+    // unchanged; confirm the exact token and cleared attempt marker before retrying.
+    if (rotated && latest && intentRevision !== undefined) {
+      const alreadyCommitted = await deps.withCredentialLock(async () => {
+        const receipt = (await deps.store.read()).connections[grantId];
+        if (
+          !receipt ||
+          receipt.accountId !== latest!.connection.accountId ||
+          receipt.revision !== rotated!.connection.revision ||
+          receipt.refreshUnknown ||
+          receipt.refreshAttemptId ||
+          receipt.revoked ||
+          receipt.revocationPending
+        )
+          return null;
+        const stored = await deps.credentials.read(grantId);
+        return stored &&
+          stored.connection.grantId === grantId &&
+          stored.connection.accountId === receipt.accountId &&
+          stored.connection.installationId === rotated!.connection.installationId &&
+          stored.connection.revision === rotated!.connection.revision &&
+          stored.accessToken === rotated!.accessToken &&
+          stored.refreshToken === rotated!.refreshToken
+          ? stored
+          : null;
+      }).catch(() => null);
+      if (alreadyCommitted) return alreadyCommitted;
+    }
     // GetTok may already have consumed the one-use token and returned its
     // successor. If the custody lock or receipt write failed afterwards, keep
     // that exact in-memory successor and retry its commit under the same fence.
