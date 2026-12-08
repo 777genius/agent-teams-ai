@@ -63,7 +63,7 @@ describe('resolveDefaultHostSelection', () => {
     stage();
     const embedded = {
       version: '2.1.4',
-      directory: '/tmp/TEST-support',
+      directory: join(root, 'TEST-support'),
       manifestSha256: 'a'.repeat(64),
       platform: 'darwin',
       arch: 'arm64',
