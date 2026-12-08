@@ -39,7 +39,7 @@ import {
   getUnsupportedAgentTeamsOpenCodeVersionMessage,
   isAgentTeamsOpenCodeVersionSupported,
 } from '@shared/utils/version';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { promises as fsp, readdirSync, readFileSync } from 'fs';
 import path from 'path';
 
@@ -865,6 +865,36 @@ export class OpenCodeRuntimeInstallerService {
       const relativeBinaryPath =
         generation === 'v2' ? path.join('bin', getExecutableName()) : getExecutableName();
       const binaryPath = path.join(versionDir, relativeBinaryPath);
+      const installReceipt = {
+        schemaVersion: 1,
+        packageName: selected.packageName,
+        version: platformMetadata.version,
+        integrity: platformMetadata.dist!.integrity!,
+        binarySha256: createHash('sha256').update(binary).digest('hex'),
+      };
+      const canReuseUnpublishedV1 = async (): Promise<boolean> => {
+        try {
+          const directory = await fsp.lstat(versionDir);
+          const receiptStat = await fsp.lstat(path.join(versionDir, '.agent-teams-install.json'));
+          const binaryStat = await fsp.lstat(binaryPath);
+          if (
+            !directory.isDirectory() || directory.isSymbolicLink() ||
+            !receiptStat.isFile() || receiptStat.isSymbolicLink() ||
+            !binaryStat.isFile() || binaryStat.isSymbolicLink()
+          ) return false;
+          const receipt = JSON.parse(
+            await fsp.readFile(path.join(versionDir, '.agent-teams-install.json'), 'utf8')
+          );
+          if (JSON.stringify(receipt) !== JSON.stringify(installReceipt)) return false;
+          const installed = await fsp.readFile(binaryPath);
+          if (createHash('sha256').update(installed).digest('hex') !== installReceipt.binarySha256)
+            return false;
+          const probe = await probeOpenCodeBinaryVersion(binaryPath);
+          return probe.ok && probe.version === platformMetadata.version;
+        } catch {
+          return false;
+        }
+      };
 
       try {
         await fsp.rm(tempDir, { recursive: true, force: true });
@@ -883,6 +913,12 @@ export class OpenCodeRuntimeInstallerService {
         this.publishProgress({ phase: 'installing', detail: 'Verifying OpenCode binary...' });
         const versionProbe = await probeOpenCodeBinaryVersion(tempBinaryPath);
         if (!versionProbe.ok) throw new Error(versionProbe.error);
+        if (generation === 'v1')
+          await fsp.writeFile(
+            path.join(tempDir, '.agent-teams-install.json'),
+            JSON.stringify(installReceipt),
+            { flag: 'wx', mode: 0o600 }
+          );
         const verified = classifyNativeVersion(versionProbe.version ?? '');
         if (
           verified.kind !== 'recognized' ||
@@ -908,18 +944,30 @@ export class OpenCodeRuntimeInstallerService {
                 throw error;
               }
             );
-            if (exists)
-              throw new Error(
-                'Existing OpenCode V1 installation differs from the selected package; keeping its original bytes'
+            if (exists) {
+              if (!(await canReuseUnpublishedV1()))
+                throw new Error(
+                  'Existing OpenCode V1 installation differs from the selected package; keeping its original bytes'
+                );
+            } else {
+              await fsp.mkdir(path.dirname(versionDir), { recursive: true });
+              await retryOnTransientFsError(
+                () => fsp.rename(tempDir, versionDir),
+                process.platform === 'win32'
+                  ? WINDOWS_OPENCODE_INSTALL_PUBLISH_RETRY
+                  : RENAME_PUBLISH_RETRY
               );
-          } else await fsp.rm(versionDir, { recursive: true, force: true });
-          await fsp.mkdir(path.dirname(versionDir), { recursive: true });
-          await retryOnTransientFsError(
-            () => fsp.rename(tempDir, versionDir),
-            process.platform === 'win32'
-              ? WINDOWS_OPENCODE_INSTALL_PUBLISH_RETRY
-              : RENAME_PUBLISH_RETRY
-          );
+            }
+          } else {
+            await fsp.rm(versionDir, { recursive: true, force: true });
+            await fsp.mkdir(path.dirname(versionDir), { recursive: true });
+            await retryOnTransientFsError(
+              () => fsp.rename(tempDir, versionDir),
+              process.platform === 'win32'
+                ? WINDOWS_OPENCODE_INSTALL_PUBLISH_RETRY
+                : RENAME_PUBLISH_RETRY
+            );
+          }
         }
       } finally {
         await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
