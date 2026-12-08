@@ -296,7 +296,7 @@ export class GatewayProviderService {
       : !draftOwner || !this.drafts || (await this.drafts.isMemberSaved(teamName, memberName));
     const hasCommittedPreviousManagedRoute = Boolean(
       previousBindingSource?.managed &&
-        (!previousBinding?.draftOwner ||
+        ((!previousBinding?.draftOwner && !previousBindingSource.draftOnly) ||
           (previousBinding.draftChange?.previous &&
             !previousBinding.draftChange.previous.draftOwner))
     );

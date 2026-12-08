@@ -446,16 +446,32 @@ it('restores a saved managed source after replacement cancellation and commits o
   };
   const previous = await service.bindMember(request, undefined, oldManaged);
   savedModel = previous.managedModelRoute;
+  const intermediateManaged = {
+    ...oldManaged,
+    bindingId: 'binding-intermediate',
+    keyId: 'key-intermediate',
+    modelId: 'intermediate-model',
+  };
+  const intermediate = await service.bindMember(
+    { ...request, apiKey: 'managed-key-intermediate' },
+    'renderer-replacement',
+    intermediateManaged,
+    { gatewayUsageRef: previous.gatewayUsageRef, boundAt: previous.boundAt }
+  );
   const newManaged = { ...oldManaged, bindingId: 'binding-new', keyId: 'key-new', modelId: 'new-model' };
   const replacement = await service.bindMember(
     { ...request, apiKey: 'managed-key-new' },
     'renderer-replacement',
     newManaged,
-    { gatewayUsageRef: previous.gatewayUsageRef, boundAt: previous.boundAt }
+    { gatewayUsageRef: intermediate.gatewayUsageRef, boundAt: intermediate.boundAt }
   );
+  expect(intermediate.managedDraftChange).toBe('replacement');
   expect(replacement.managedDraftChange).toBe('replacement');
   expect(replacement.managedSaved).toBeUndefined();
-  expect(requireModelReads[0]).toBe(true, 'a committed previous managed route still requires exact saved-model evidence');
+  expect(requireModelReads.slice(0, 2)).toEqual(
+    [true, true],
+    'a committed previous managed route keeps exact saved-model evidence through repeated draft rebinds'
+  );
 
   // A fresh Main instance models renderer/app restart before the edit was saved.
   const restartedStore = new JsonGatewayProviderStore(storePath);
@@ -527,4 +543,5 @@ it('restores a saved managed source after replacement cancellation and commits o
   savedModel = 'claude-sonnet-4-5';
   await restarted.reconcileGatewayDraftBindings('team', ['alice']);
   expect(await restarted.listBindings('team')).toEqual([]);
+  expect(requireModelReads.every(Boolean)).toBe(true);
 });
