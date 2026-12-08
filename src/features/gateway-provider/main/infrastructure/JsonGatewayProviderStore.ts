@@ -218,7 +218,7 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     await mkdir(dirname(this.filePath), { recursive: true });
     await atomicWriteAsync(this.filePath, serialized, {
       mode: 0o600,
-      ...(assertCurrent ? { beforeCommit: async () => assertCurrent() } : {}),
+      ...(assertCurrent ? { beforeCommitSync: assertCurrent } : {}),
     });
   }
 }
