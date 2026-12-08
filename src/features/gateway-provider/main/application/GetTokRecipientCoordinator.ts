@@ -174,8 +174,25 @@ export class GetTokRecipientCoordinator {
             },
             { assertCurrent }
           );
-          // No await or further owner check is allowed between the dispatch boundary
-          // (or replay admission) and starting the idempotent remote request.
+          // The durable rename can finish after renderer navigation while directory
+          // sync is pending. Revalidate after publication; if the document closed,
+          // restore the exact operation to known-not-dispatched before any network call.
+          try {
+            assertCurrent?.();
+          } catch (error) {
+            await this.deps.store.mutate((stored) => {
+              const current = stored.recipients[operation.bindingId];
+              if (
+                current?.operationId === operation.operationId &&
+                current.phase === 'pending' &&
+                current.revision === undefined &&
+                current.dispatchState === 'may_have_dispatched'
+              )
+                current.dispatchState = 'not_dispatched';
+            });
+            throw error;
+          }
+          // No await occurs between the post-publication owner check and dispatch.
           const response = this.deps.client.ensureRecipient(
             token.accessToken,
             operation.bindingId,
