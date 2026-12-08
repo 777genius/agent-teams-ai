@@ -1036,7 +1036,7 @@ describe('GetTok source selection within the existing picker', () => {
     await render();
     await act(() => latest.choose(model));
     expect(selectRuntime).not.toHaveBeenCalled();
-    expect(latest.error).toContain('Managed recipient changed');
+    expect(latest.error).toBe('GetTok could not update this participant. Retry to recover the same operation.');
   });
 
   it('keeps the exact recipient route and refuses a missing route without a canonical-model fallback', async () => {
