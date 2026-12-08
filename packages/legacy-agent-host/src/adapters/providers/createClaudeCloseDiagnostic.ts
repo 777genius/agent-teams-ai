@@ -165,7 +165,18 @@ export function projectOpenCodeNativeFailure(phase: OpenCodeNativeFailurePhase, 
     const cause = own(error, 'cause');
     const code = [own(error, 'code'), own(cause, 'code')].find(value =>
       typeof value === 'string' && nativeFailureCodes.has(value));
-    const status = own(error, 'status'), stack = own(error, 'stack');
+    const status = own(error, 'status');
+    let stack = own(error, 'stack');
+    // Node 24 may expose Error.stack through the native Error prototype accessor.
+    // Invoke only that built-in accessor on an unproxied plain Error; never arbitrary getters.
+    if (
+      stack === undefined &&
+      types.isNativeError(error) &&
+      Object.getPrototypeOf(error) === Error.prototype
+    ) {
+      const nativeStack = Object.getOwnPropertyDescriptor(Error.prototype, 'stack');
+      if (typeof nativeStack?.get === 'function') stack = nativeStack.get.call(error);
+    }
     if (typeof code === 'string') result.code = code;
     if (typeof status === 'number' && Number.isSafeInteger(status) && status >= 100 && status <= 599) result.status = status;
     const message = own(error, 'message');
