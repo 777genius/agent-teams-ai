@@ -510,6 +510,30 @@ describe('GetTok native connection custody', () => {
     expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
   });
 
+  it('keeps a newer browser authorization visible when an older token refresh fails', async () => {
+    const f = await setup();
+    await f.connect();
+    f.secrets.set('grant-1', { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' });
+    const response = deferred<NativeTokenResult>();
+    f.client.refresh.mockReturnValueOnce(response.promise);
+    const rotation = f.controller.token('grant-1');
+    const rejected = expect(rotation).rejects.toThrow('sign-in');
+    try {
+      await vi.waitFor(() => expect(f.client.refresh).toHaveBeenCalledTimes(1));
+      await f.controller.signIn();
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'authorizing', message: null });
+      response.reject(new Error('synthetic transport loss'));
+      await rejected;
+      expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBe(true);
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'authorizing', message: null });
+    } finally {
+      response.reject(new Error('synthetic cleanup'));
+      await rotation.catch(() => undefined);
+      await f.controller.cancelSignIn();
+      for (const callback of f.callbacks) callback.reject(new Error('synthetic cancel'));
+    }
+  });
+
   it('lets a status read join a refresh still owned by this process', async () => {
     const f = await setup();
     await f.connect();

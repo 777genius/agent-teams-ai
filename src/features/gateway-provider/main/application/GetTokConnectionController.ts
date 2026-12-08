@@ -565,7 +565,7 @@ export class GetTokConnectionController {
               pending.refreshUnknown &&
               pending.refreshAttemptId === attemptId &&
               generation === this.generation
-            )
+            ) {
               this.reauthRequiredGrant = {
                 grantId,
                 accountId: current.connection.accountId,
@@ -576,6 +576,7 @@ export class GetTokConnectionController {
                 stale: true,
                 message: 'Sign in again to restore the GetTok connection.',
               });
+            }
           }
         );
       } finally {
