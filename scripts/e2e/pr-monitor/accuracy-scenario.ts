@@ -21,6 +21,20 @@ import type { InflightEstimateLog } from '@pr-monitor/core';
 import type { NativeScenario } from './scenario.ts';
 import type { LocalRestartInput } from './local-history-scenario.ts';
 
+const etaPrRowSelector = javascriptStringLiteral(`[data-pr="${ETA_PR}"]`);
+const etaPrForecastEndSelector = javascriptStringLiteral(`[data-pr="${ETA_PR}"] .proj-end`);
+const etaPrOpenPullRequestSelector = javascriptStringLiteral(
+  `section[aria-label="Pull requests"] button[aria-label^="Open pull request #${ETA_PR}:"]`
+);
+const etaPrTimelineSelector = javascriptStringLiteral(
+  `section[aria-label="Timeline for pull request #${ETA_PR}"]`
+);
+const etaPrGutterTitleSelector = javascriptStringLiteral(`[data-pr="${ETA_PR}"] .gutter .title`);
+const etaPrForecastPanelSelector = javascriptStringLiteral(`[aria-label="PR ${ETA_PR}"] .forecast`);
+const etaPrForecastHollowSelector = javascriptStringLiteral(`[aria-label="PR ${ETA_PR}"] .forecast .hollow`);
+const etaPrCloseSelector = javascriptStringLiteral(`[aria-label="PR ${ETA_PR}"] [aria-label="Close"]`);
+
+
 async function ledgers(directory: string): Promise<{ file: string; value: InflightEstimateLog }[]> {
   const files = await readdir(directory).catch((error: unknown) => {
     if (isRecord(error) && error.code === 'ENOENT') return [];
@@ -74,7 +88,7 @@ async function waitForNativeReadsToSettle(s: NativeScenario): Promise<void> {
 }
 
 function outerScrollGeometry(): string {
-  return `(()=>{const outer=${projectSection()},root=${boardRoot()},row=root?.querySelector('[data-pr="${ETA_PR}"]'),scroller=root?.querySelector('.scroller');if(!outer||!root||!row||!scroller)return null;const box=e=>{const r=e.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height};},o=box(outer),b=box(root),r=box(row),v=box(scroller),top=Math.max(0,o.top+outer.clientTop),bottom=Math.min(innerHeight,o.top+outer.clientTop+outer.clientHeight);return{outer:o,board:b,row:r,scroller:v,scrollTop:outer.scrollTop,clipTop:top,clipBottom:bottom,offscreen:r.bottom<=top||r.top>=bottom,insideOwnScroller:r.height>0&&r.width>0&&r.bottom>v.top&&r.top<v.bottom,documentVisible:!document.hidden};})()`;
+  return `(()=>{const outer=${projectSection()},root=${boardRoot()},row=root?.querySelector(${etaPrRowSelector}),scroller=root?.querySelector('.scroller');if(!outer||!root||!row||!scroller)return null;const box=e=>{const r=e.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height};},o=box(outer),b=box(root),r=box(row),v=box(scroller),top=Math.max(0,o.top+outer.clientTop),bottom=Math.min(innerHeight,o.top+outer.clientTop+outer.clientHeight);return{outer:o,board:b,row:r,scroller:v,scrollTop:outer.scrollTop,clipTop:top,clipBottom:bottom,offscreen:r.bottom<=top||r.top>=bottom,insideOwnScroller:r.height>0&&r.width>0&&r.bottom>v.top&&r.top<v.bottom,documentVisible:!document.hidden};})()`;
 }
 
 async function withholdOffscreenForecast(
@@ -92,12 +106,12 @@ async function withholdOffscreenForecast(
   if ((await s.client().evaluate(`(${inspector})?.getAttribute('aria-expanded')`)) !== 'true')
     await s.click(inspector);
   await s.click(
-    `(${projectSection()})?.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #${ETA_PR}:"]')`
+    `(${projectSection()})?.querySelector(${etaPrOpenPullRequestSelector})`
   );
   await s
     .client()
     .waitFor(
-      `(${projectSection()})?.querySelector('section[aria-label="Timeline for pull request #${ETA_PR}"]')`,
+      `(${projectSection()})?.querySelector(${etaPrTimelineSelector})`,
       'real selected inspector supplies native outer-scroll content'
     );
   await s
@@ -117,7 +131,7 @@ async function withholdOffscreenForecast(
   await s
     .client()
     .waitFor(
-      `${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .proj-end') && (${hostButton('Refresh')})?.disabled===false`,
+      `${boardRoot()}?.querySelector(${etaPrForecastEndSelector}) && (${hostButton('Refresh')})?.disabled===false`,
       'a new running forecast is rendered by the native poll while its outer pane remains scrolled away',
       90_000
     );
@@ -212,7 +226,7 @@ export async function qualifyObservedAccuracy(
   await s
     .client()
     .waitFor(
-      `${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"]') && !${boardRoot()}?.querySelector('.proj-end')`,
+      `${boardRoot()}?.querySelector(${etaPrRowSelector}) && !${boardRoot()}?.querySelector('.proj-end')`,
       'completed source run has no pending forecast before the visibility test'
     );
   const visibility = await withholdOffscreenForecast(s, directory, matches);
@@ -260,18 +274,18 @@ export async function qualifyObservedAccuracy(
     'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
   );
   await board.neutralPointer();
-  await s.click(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .gutter .title')`);
+  await s.click(`${boardRoot()}?.querySelector(${etaPrGutterTitleSelector})`);
   await s
     .client()
     .waitFor(
-      `${boardRoot()}?.querySelector('[aria-label="PR ${ETA_PR}"] .forecast')?.innerText.includes('Checks finish')`,
+      `${boardRoot()}?.querySelector(${etaPrForecastPanelSelector})?.innerText.includes('Checks finish')`,
       'actual forecast step in the detail path'
     );
   assert.equal(
     await s
       .client()
       .evaluate(
-        `(()=>{const e=${boardRoot()}?.querySelector('[aria-label="PR ${ETA_PR}"] .forecast .hollow');return e&&getComputedStyle(e).borderTopStyle==='dashed';})()`
+        `(()=>{const e=${boardRoot()}?.querySelector(${etaPrForecastHollowSelector});return e&&getComputedStyle(e).borderTopStyle==='dashed';})()`
       ),
     true,
     'Forecast is not visually distinct from an observed stage'
@@ -280,14 +294,14 @@ export async function qualifyObservedAccuracy(
     await s
       .client()
       .evaluate(
-        `(()=>{const row=${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"]');return ['.pill-done','.pill-rest'].every(selector=>(row?.querySelector(selector)?.getBoundingClientRect().width??0)>0);})()`
+        `(()=>{const row=${boardRoot()}?.querySelector(${etaPrRowSelector});return ['.pill-done','.pill-rest'].every(selector=>(row?.querySelector(selector)?.getBoundingClientRect().width??0)>0);})()`
       ),
     true,
     'Actual elapsed and remaining progress are missing'
   );
   await s.client().screenshot(path.join(s.output, 'e09-displayed-forecast.png'));
   await s.click(
-    `${boardRoot()}?.querySelector('[aria-label="PR ${ETA_PR}"] [aria-label="Close"]')`
+    `${boardRoot()}?.querySelector(${etaPrCloseSelector})`
   );
 
   const completedAt = new Date(Date.now()).toISOString();

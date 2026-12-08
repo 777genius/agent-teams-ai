@@ -280,10 +280,16 @@ it('captured OpenCode bare Start stays held while its original aggregate probe p
         runtime = await read();
         assert.ok(performance.now() < deadline, 'Original finite Runtime observation budget');
       }
-      const receipt = await readEmulatedSourceActionProbe({ profile: f.profile, team: 0, handleId, contextId,
-        commandId, payload, fingerprint: original.fingerprint, captureDigest: runtimeDigest(original.definition.capture) });
+      const probeReadback = { profile: f.profile, team: 0, handleId, contextId,
+        commandId, payload, fingerprint: original.fingerprint, captureDigest: runtimeDigest(original.definition.capture) };
+      const beforeReadback = await readFile(effectsPath, 'utf8');
+      const changedProfile = structuredClone(f.profile);
+      changedProfile.runtime!.members[0]!.accountBinding = 'TEST-changed-readback-account';
+      await expect(readEmulatedSourceActionProbe({ ...probeReadback, profile: changedProfile })).rejects.toThrow();
+      const receipt = await readEmulatedSourceActionProbe(probeReadback);
       expect(receipt).toMatchObject({ phase: 'completed', ok: true, resourceHeld: false });
       const beforeReplay = await readFile(effectsPath, 'utf8');
+      expect(beforeReplay).toBe(beforeReadback);
       const effects: Record<string, unknown>[] = beforeReplay.trim().split('\n').map(line => JSON.parse(line));
       const probes = effects.filter(row => row.event === 'input');
       expect(effects.filter(row => row.event === 'launch')).toHaveLength(2);
