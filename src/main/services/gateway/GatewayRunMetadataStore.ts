@@ -657,6 +657,8 @@ export class GatewayRunMetadataStore {
           await atomicWriteAsync(this.filePath, JSON.stringify({ schemaVersion: 1, snapshots }), {
             mode: 0o600,
             directoryMode: 0o700,
+            durability: 'strict',
+            syncDirectory: true,
           });
           return result;
         },

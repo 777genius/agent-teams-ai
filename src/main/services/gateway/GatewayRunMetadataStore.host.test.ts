@@ -1,8 +1,9 @@
+import { promises as fs } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GatewayRunMetadataStore, hostGatewayRunId } from './GatewayRunMetadataStore';
 
@@ -10,6 +11,7 @@ import type { GatewayHostLaunchInput, GatewayHostRun } from './GatewayRunMetadat
 
 let directory: string;
 afterEach(async () => {
+  vi.restoreAllMocks();
   if (directory) await rm(directory, { recursive: true, force: true });
 });
 
@@ -48,6 +50,42 @@ async function fixture() {
 }
 
 describe('Host source association in the existing gateway run metadata', () => {
+  it.each(['file', 'directory'] as const)(
+    'rejects pre-dispatch receipts when %s synchronization fails',
+    async (stage) => {
+      const { store } = await fixture();
+      const request = intent();
+      const failure = Object.assign(new Error('synthetic receipt synchronization failure'), {
+        code: 'EIO',
+      });
+      const originalOpen = fs.open.bind(fs);
+      const failSync = () =>
+        vi.spyOn(fs, 'open').mockImplementation(async (filename, flags, mode) => {
+          const handle = await originalOpen(filename, flags, mode);
+          const target = String(filename);
+          if (
+            stage === 'file' ? target.startsWith(path.join(directory, '.tmp.')) : target === directory
+          )
+            vi.spyOn(handle, 'sync').mockRejectedValue(failure);
+          return handle;
+        });
+
+      let open = failSync();
+      await expect(store.snapshotHostLaunch(request)).rejects.toBe(failure);
+      open.mockRestore();
+
+      const id = await store.snapshotHostLaunch(request);
+      open = failSync();
+      await expect(store.markHostDispatched([id])).rejects.toBe(failure);
+      open.mockRestore();
+
+      await store.markHostDispatched([id]);
+      expect(await store.readPendingHostLaunches()).toEqual([
+        expect.objectContaining({ id, hostDispatched: true, gatewayUsageRef: 'source-original' }),
+      ]);
+    }
+  );
+
   it('uses the same exact binding metadata for ordinary runs without inventing paid usage', async () => {
     const { store, file } = await fixture();
     const request = intent({ gatewayUsageRef: undefined, fundingSource: 'other' });
