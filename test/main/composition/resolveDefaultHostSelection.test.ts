@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -97,6 +97,56 @@ describe('resolveDefaultHostSelection', () => {
     const retainedBinary = join(root, 'native', 'opencode');
     mkdirSync(join(root, 'native'), { recursive: true });
     writeFileSync(retainedBinary, 'TEST-retained-opencode');
+    const first = await resolveDefaultHostSelection(
+      input({
+        resolveClaude: async () => null,
+        resolveCodex: async () => null,
+        resolveOpenCode: async () => ({ path: retainedBinary, version: '1.19.4' }),
+        prepare: prepareHostSelection,
+      })
+    );
+    expect(first.selected).not.toBeNull();
+
+    const prepare = vi.fn((_selection: HostSelectionInputs) => ({
+      path: '/selected/retained-opencode.json',
+      sha256: 'b'.repeat(64),
+    }));
+    const second = await resolveDefaultHostSelection(
+      input({
+        resolveClaude: async () => null,
+        resolveCodex: async () => null,
+        resolveOpenCode: async () => ({ path: '/unsupported/opencode', version: '1.19.6' }),
+        prepare,
+      })
+    );
+    expect(second).toEqual({
+      selected: { path: '/selected/retained-opencode.json', sha256: 'b'.repeat(64) },
+    });
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        opencodePath: retainedBinary,
+        opencodeProtocolRevision: '1.19.4',
+      })
+    );
+  });
+
+  it('falls back to the captured OpenCode binary when the newly resolved candidate is unsupported', async () => {
+    stage();
+    const nodePath = join(
+      root,
+      'resources',
+      'legacy-agent-host',
+      'node',
+      'v24.21.0',
+      'darwin-arm64',
+      'node'
+    );
+    unlinkSync(nodePath);
+    linkSync(process.execPath, nodePath);
+    const retainedBinary = join(root, 'native', 'opencode');
+    mkdirSync(join(root, 'native'), { recursive: true });
+    writeFileSync(retainedBinary, 'TEST-retained-opencode');
+
     const first = await resolveDefaultHostSelection(
       input({
         resolveClaude: async () => null,
