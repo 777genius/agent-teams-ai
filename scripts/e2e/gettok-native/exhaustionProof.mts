@@ -85,6 +85,49 @@ export function isOpenCodeRuntimeDeliveryBlockerStillChecking(
   return state !== undefined ? state === 'checking' : delivery.responsePending === true;
 }
 
+/**
+ * The previous lead turn must have committed its own delivery before the next
+ * user turn is sent. Stream output can appear before the relay/read-commit pass
+ * releases the lane; sending immediately after the output witness can otherwise
+ * queue the allowance-refusal turn behind a still-active delivery.
+ */
+export async function expectCompletedDelivery(
+  desktop: DesktopFixture,
+  team: string,
+  messageId: string
+): Promise<OpenCodeRuntimeDeliveryStatus> {
+  assert(messageId.trim(), 'A completed delivery requires the original message identity');
+  const delivery = await poll('previous lead turn commits its delivery before the next turn', async () => {
+    const status = await invoke<OpenCodeRuntimeDeliveryStatus | null>(
+      desktop.page,
+      'teams',
+      'getOpenCodeRuntimeDeliveryStatus',
+      team,
+      messageId
+    );
+    if (
+      !status ||
+      status.messageId !== messageId ||
+      status.ledgerStatus !== 'responded' ||
+      status.accepted !== true ||
+      status.responsePending !== false
+    ) {
+      return false;
+    }
+    return status;
+  });
+  await desktop.evidence('native-prior-turn-delivery-settled.json', {
+    messageId: delivery.messageId,
+    laneId: delivery.laneId ?? null,
+    accepted: delivery.accepted,
+    responseState: delivery.responseState ?? null,
+    ledgerStatus: delivery.ledgerStatus,
+    responsePending: delivery.responsePending,
+    visibleReplyMessageId: delivery.visibleReplyMessageId ?? null,
+  });
+  return delivery;
+}
+
 /** Exact current-message runtime evidence is required; silence or a generic error never passes. */
 export async function expectAllowanceRefusal(
   desktop: DesktopFixture,

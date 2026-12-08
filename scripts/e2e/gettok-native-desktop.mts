@@ -13,7 +13,7 @@ import {
   authorizeDesktop,
   openSubscriptionCard,
 } from './gettok-native/browserFlow.mts';
-import { expectAllowanceRefusal, expectExhaustedPeriod } from './gettok-native/exhaustionProof.mts';
+import { expectAllowanceRefusal, expectCompletedDelivery, expectExhaustedPeriod } from './gettok-native/exhaustionProof.mts';
 import {
   observeNativeControlPlane,
   observeNativeLifecycle,
@@ -336,13 +336,15 @@ async function run(): Promise<void> {
     );
     stage = 'joined-scenario';
     stage = 'exhaustion-native-turn';
-    await sendTurn(
+    const costFiveTurn = await sendTurn(
       desktop,
       executionTeam,
       'team-lead',
       'NATIVE_GETTOK_COST_5. Output only this exact token: STRICT_LAUNCH_NATIVE_COST_FIVE'
     );
     await expectOutput(desktop, executionTeam, 'team-lead', 'STRICT_LAUNCH_NATIVE_COST_FIVE');
+    assert(costFiveTurn.messageId, 'The $5 lead turn must retain its delivery identity');
+    await expectCompletedDelivery(desktop, executionTeam, costFiveTurn.messageId);
     await desktop.evidence(
       'native-exhausted-original-period.json',
       await expectExhaustedPeriod(desktop, originalPaidStatus)
