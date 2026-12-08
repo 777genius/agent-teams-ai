@@ -641,6 +641,21 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(await readFile(join(f.host.root, 'runs.json'), 'utf8')).not.toContain('TEST-secret');
   });
 
+  it('does not replay a managed command until its original receipt is durable', async () => {
+    const f = await fixture();
+    const request = f.operation();
+    await f.runtime.operations(request, async () => f.creation());
+    const failure = new Error('receipt synchronization failed');
+    vi.spyOn(f.metadata, 'markHostDispatched').mockRejectedValueOnce(failure);
+    const dispatch = vi.fn(async () => f.creation());
+
+    await expect(f.runtime.operations(request, dispatch)).rejects.toBe(failure);
+    expect(dispatch).not.toHaveBeenCalled();
+
+    await f.runtime.operations(request, dispatch);
+    expect(dispatch).toHaveBeenCalledOnce();
+  });
+
   it('keeps replay and exact stop readable after the subscription becomes invalid', async () => {
     const f = await fixture(),
       request = f.operation();

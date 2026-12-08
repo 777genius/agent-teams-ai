@@ -599,6 +599,11 @@ export function createHostGatewayRuntime(deps: {
       throw new Error('The original Host command has a different model selection.');
     // A replay owns its original artifact and funding source. Current bindings cannot replace them.
     const replay = async () => {
+      // A prior rename may have succeeded even if its durability confirmation failed.
+      await metadataOperation(
+        prior.some((row) => Boolean(row.gatewayUsageRef)),
+        () => metadata.markHostDispatched(prior.map((row) => row.id))
+      );
       const result = await dispatch();
       await metadataOperation(
         prior.some((row) => Boolean(row.gatewayUsageRef)),
@@ -729,10 +734,11 @@ export function createHostGatewayRuntime(deps: {
           throw error;
         }
         selected.current();
+        const dispatchIds = [...ids, ...retained.map((row) => row.id)];
         if (
-          ids.length &&
+          dispatchIds.length &&
           !(await metadataOperation(managed, async () => {
-            await metadata.markHostDispatched(ids);
+            await metadata.markHostDispatched(dispatchIds);
             return true;
           }))
         )
