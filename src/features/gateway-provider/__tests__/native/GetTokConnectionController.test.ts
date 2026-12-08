@@ -335,6 +335,33 @@ describe('GetTok native connection custody', () => {
     expect(f.client.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('retries after a rollback reports a post-rename sync error but the clean receipt is durable', async () => {
+    const f = await setup();
+    await f.connect();
+    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+    f.secrets.set('grant-1', expired);
+    const mutate = f.store.mutate.bind(f.store);
+    let writes = 0;
+    vi.spyOn(f.store, 'mutate').mockImplementation(async (change, options) => {
+      await mutate(change, options);
+      writes++;
+      if (writes <= 2) throw new Error('synthetic directory sync failure after rename');
+    });
+
+    await expect(f.controller.token('grant-1')).rejects.toThrow('refresh could not start');
+    expect(writes).toBe(2);
+    expect(f.client.refresh).not.toHaveBeenCalled();
+    expect((await f.store.read()).connections['grant-1']).toMatchObject({
+      accountId: '1',
+      revision: 1,
+    });
+    expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+    expect(f.controller.snapshot().phase).toBe('connected');
+
+    await expect(f.controller.token('grant-1')).resolves.toEqual(f.token());
+    expect(f.client.refresh).toHaveBeenCalledOnce();
+  });
+
   it('does not roll back another owner refresh intent after a pre-rename write failure', async () => {
     const f = await setup();
     await f.connect();
