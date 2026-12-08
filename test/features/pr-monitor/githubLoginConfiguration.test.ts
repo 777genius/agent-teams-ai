@@ -42,8 +42,6 @@ describe('native GitHub App registration selection', () => {
       'Deployment reports and workflow-file details require GitHub CLI sign-in'
     );
     expect(githubLoginConfiguration()).not.toHaveProperty('installationUrl');
-    });
-    expect(githubLoginConfiguration()).not.toHaveProperty('installationUrl');
   });
 
   it.each([
