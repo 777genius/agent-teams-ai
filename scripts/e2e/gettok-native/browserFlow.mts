@@ -161,7 +161,9 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
     'both surfaces display the same complete native paid-period values',
     async () => {
       const snapshot = await nativeSnapshot(page);
-      const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
+      if (snapshot.phase !== 'connected' || snapshot.stale || snapshot.status?.freshness !== 'current')
+        return false;
+      const period = snapshot.status.windows.find((window) => window.kind === 'paid_period');
       if (!period || period.unlimited || period.remaining === null || period.limit === null)
         return false;
       const [label, detail, paidUntil] = await Promise.all([
