@@ -255,7 +255,13 @@ export function withHostRosterBindingRetirement(
       const gatewayCandidates = configuredHostGatewayMembers(
         saved.configuration.savedSettings!,
         candidates
-      ).filter((member) => member.provider === 'opencode' && gatewayModel(member.model));
+      ).filter(
+        // A removed member can inherit today's lead provider even though its
+        // persisted model route is still the exact managed OpenCode route.
+        // Source ownership below supplies the proof; do not filter by today's
+        // inherited provider before checking that exact route.
+        (member) => gatewayModel(member.model)
+      );
       // Ordinary provider removals must not depend on Gateway source enumeration.
       if (!gatewayCandidates.length) return;
       const owner = await createHostGatewayTeamOwnership(async () => reads).resolveTeamName(
