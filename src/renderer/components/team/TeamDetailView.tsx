@@ -2055,7 +2055,7 @@ export const TeamDetailView = memo(function TeamDetailView({
       request: TeamLaunchRequest,
       nextMembers: TeamCreateRequest['members'],
       memberSettingsRelaunch?: import('@shared/types').ReplaceMembersRequest['memberSettingsRelaunch'],
-      onMembersSaved?: () => void
+      onMembersSaved?: () => void | Promise<void>
     ): Promise<void> => {
       if (logicalTeamName) {
         if (memberSettingsRelaunch) {
@@ -2074,8 +2074,8 @@ export const TeamDetailView = memo(function TeamDetailView({
             intent: memberSettingsRelaunch,
             request,
             alreadyCommitted: launchDialogState.memberSettingsCommitted,
-            onMembersSaved: () => {
-              onMembersSaved?.();
+            onMembersSaved: async () => {
+              await onMembersSaved?.();
               setLaunchDialogState((state) =>
                 state.memberSettingsCommandId === commandId
                   ? { ...state, memberSettingsCommitted: true }
@@ -3488,7 +3488,7 @@ export const TeamDetailView = memo(function TeamDetailView({
                           fastMode: entry.fastMode,
                           mcpPolicy: entry.mcpPolicy,
                         });
-                        onMemberAdded?.(entry.name);
+                        await onMemberAdded?.(entry.name);
                       }
                       setAddMemberDialogOpen(false);
                     } finally {

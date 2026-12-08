@@ -54,7 +54,7 @@ interface AddMemberDialogProps {
   /** Called with the list of new members to add. */
   onAdd: (
     members: AddMemberEntry[],
-    onMemberAdded?: (name: string) => void
+    onMemberAdded?: (name: string) => void | Promise<void>
   ) => void | Promise<void>;
   adding?: boolean;
   /** Project path for @file mentions in workflow field. */
