@@ -309,7 +309,7 @@ export class FileStoppedTeamImport {
         product = { ...board, teamName: request.teamName };
       }
       add(target, product === undefined ? bytes : Buffer.from(JSON.stringify(product)));
-      if (file.category === 'team' && /^inboxes\\/[^/]+\\.json$/.test(file.path)) {
+      if (file.category === 'team' && /^inboxes\/[^/]+\.json$/.test(file.path)) {
         // Preserve the immutable source archive and materialize a read-only history
         // projection at the Team-owned inbox path. Delivery authority still requires
         // the original outbox/runtime receipts; these rows cannot authorize new work.
