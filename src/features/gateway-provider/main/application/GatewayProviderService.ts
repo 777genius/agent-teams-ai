@@ -17,6 +17,7 @@ import {
   retireGatewayUsageSource,
 } from './GatewayProviderStateHelpers';
 import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
+import { recoverGatewayDraftBindings } from './GatewayDraftBindingRecovery';
 import { probeGatewayModels, readGatewayUsageDay } from '../adapters/output/HttpGatewayClient';
 
 import type {
@@ -493,95 +494,14 @@ export class GatewayProviderService {
 
   async recoverDraftBindings(owner?: string): Promise<void> {
     if (!this.drafts) return;
-    if (owner !== undefined) this.liveDraftOwners.delete(owner);
-    const eligible = (draftOwner: string | undefined): boolean =>
-      Boolean(draftOwner) &&
-      (owner === undefined ? !this.liveDraftOwners.has(draftOwner!) : draftOwner === owner);
-    const snapshot = await this.store.read();
-    const failedTeams = new Set<string>();
-    const attempt = async (teamName: string, operation: () => Promise<void>): Promise<void> => {
-      if (failedTeams.has(teamName)) return;
-      try {
-        await this.drafts!.configurationOperation(teamName, operation);
-      } catch {
-        // A missing/unreadable roster is not proof of abandonment. Keep this team's
-        // receipts, but allow unrelated healthy teams and saved connections to work.
-        failedTeams.add(teamName);
-        this.drafts!.onRecoveryFailure?.(teamName);
-      }
-    };
-    const pending = snapshot.bindings.filter((binding) => eligible(binding.draftOwner));
-    for (const receipt of pending) {
-      await attempt(receipt.teamName, async () => {
-        const source = snapshot.sources.find(
-          (entry) => entry.gatewayUsageRef === receipt.gatewayUsageRef
-        );
-        if (source?.managed) {
-          await reconcileManagedGatewayBindingDraft({
-            store: this.store,
-            clock: this.clock,
-            drafts: this.drafts!,
-            receipt,
-            owner,
-          });
-          return;
-        }
-        const saved = await this.drafts!.isMemberSaved(receipt.teamName, receipt.memberName);
-        const used = await this.drafts!.hasSourceHistory(receipt.gatewayUsageRef);
-        await this.store.mutate((state) => {
-          const index = state.bindings.findIndex(
-            (binding) =>
-              binding.teamName === receipt.teamName &&
-              binding.memberName === receipt.memberName &&
-              binding.gatewayUsageRef === receipt.gatewayUsageRef &&
-              binding.boundAt === receipt.boundAt &&
-              binding.draftOwner === receipt.draftOwner
-          );
-          if (index === -1 || !eligible(state.bindings[index].draftOwner)) return;
-          const source = state.sources.find(
-            (entry) => entry.gatewayUsageRef === receipt.gatewayUsageRef
-          );
-          if (saved || used || source?.hasRuntimeArtifact) {
-            delete state.bindings[index].draftOwner;
-            if (source) {
-              delete source.draftOnly;
-              delete source.draftOwner;
-            }
-          } else {
-            state.bindings.splice(index, 1);
-            retireGatewayUsageSource(state, receipt.gatewayUsageRef, this.clock.now().toISOString());
-            if (source?.draftOnly)
-              state.sources = state.sources.filter((entry) => entry !== source);
-          }
-        });
-      });
-    }
-    for (const receipt of snapshot.sources.filter(
-      (source) => source.draftOnly && eligible(source.draftOwner)
-    )) {
-      await attempt(receipt.teamName, async () => {
-        const saved = await this.drafts!.isMemberSaved(receipt.teamName, receipt.memberName);
-        const used = await this.drafts!.hasSourceHistory(receipt.gatewayUsageRef);
-        await this.store.mutate((state) => {
-          const source = state.sources.find(
-            (entry) =>
-              entry.gatewayUsageRef === receipt.gatewayUsageRef &&
-              entry.draftOwner === receipt.draftOwner &&
-              entry.lastBoundAt === receipt.lastBoundAt
-          );
-          if (!source || !source.draftOnly || !eligible(source.draftOwner)) return;
-          if (saved || used || source.hasRuntimeArtifact) {
-            delete source.draftOnly;
-            delete source.draftOwner;
-          } else if (
-            !state.bindings.some((binding) => binding.gatewayUsageRef === source.gatewayUsageRef)
-          ) {
-            state.sources = state.sources.filter((entry) => entry !== source);
-          }
-        });
-      });
-    }
-    if (pending.length) this.onBindingsChanged?.();
+    await recoverGatewayDraftBindings({
+      store: this.store,
+      clock: this.clock,
+      drafts: this.drafts,
+      liveDraftOwners: this.liveDraftOwners,
+      owner,
+      onBindingsChanged: this.onBindingsChanged,
+    });
   }
 
   async unbindMember(request: GatewayUnbindMemberRequest, draftOwner?: string): Promise<void> {
