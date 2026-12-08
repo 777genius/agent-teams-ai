@@ -133,18 +133,32 @@ export async function resolveDefaultHostSelection(
       ? { codexPath, codexProtocolRevision: codexVersion }
       : {};
   const resolvedOpenCodeBinary = await input.resolveOpenCode?.().catch(() => null);
-  const openCodeBinary =
-    resolvedOpenCodeBinary ?? (await retainedOpenCodeBinary(input.userDataPath));
+  const retainedBinary = await retainedOpenCodeBinary(input.userDataPath);
+  const openCodeCandidates = [resolvedOpenCodeBinary, retainedBinary].filter(
+    (candidate, index, candidates): candidate is { path: string; version: string } =>
+      candidate !== null &&
+      candidate !== undefined &&
+      candidates.findIndex((other) => other?.path === candidate.path) === index
+  );
   try {
     let supportMissing = false;
-    const opencode: Awaited<ReturnType<typeof captureDefaultHostOpenCode>> =
-      await captureDefaultHostOpenCode(openCodeBinary, input.platform, input.arch).catch(
+    let opencode: Awaited<ReturnType<typeof captureDefaultHostOpenCode>> = {};
+    for (const candidate of openCodeCandidates) {
+      let candidateSupportMissing = false;
+      const selected = await captureDefaultHostOpenCode(candidate, input.platform, input.arch).catch(
         (error) => {
           if (!(error instanceof DefaultHostOpenCodeSupportUnavailable)) throw error;
-          supportMissing = true;
+          candidateSupportMissing = true;
           return {};
         }
       );
+      if (selected.opencodePath) {
+        opencode = selected;
+        supportMissing = false;
+        break;
+      }
+      supportMissing ||= candidateSupportMissing;
+    }
     if (!claudePath && !('codexPath' in codex) && !opencode.opencodePath)
       return {
         selected: null,
