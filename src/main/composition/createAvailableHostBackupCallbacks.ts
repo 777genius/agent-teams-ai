@@ -8,13 +8,34 @@ export function createAvailableHostBackupCallbacks(
   run: (mode: 'reconcile' | 'snapshot') => Promise<void>
 ) {
   const ready = () => isCurrent() && feature.listBindings(contextId()).state === 'ready';
+  const hostUnavailable = (error: unknown): boolean =>
+    error instanceof Error &&
+    error.name === 'BackendRoutingError' &&
+    'code' in error &&
+    error.code === 'unavailable' &&
+    'outcome' in error &&
+    error.outcome === 'not-dispatched';
+  let reconciliationDeferred = false;
+  const reconcile = async (): Promise<boolean> => {
+    try {
+      await run('reconcile');
+      reconciliationDeferred = false;
+      return true;
+    } catch (error) {
+      if (!hostUnavailable(error)) throw error;
+      reconciliationDeferred = true;
+      return false;
+    }
+  };
   return {
     async startup(): Promise<void> {
       await feature.initialize();
-      if (ready()) await run('reconcile');
+      if (ready()) await reconcile();
     },
     async tick(): Promise<void> {
-      if (ready()) await run('snapshot');
+      if (!ready()) return;
+      if (reconciliationDeferred && !(await reconcile())) return;
+      await run('snapshot');
     },
   };
 }
