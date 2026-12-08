@@ -40,6 +40,9 @@ export async function qualifyProjectScope(
   const worktreeId = await projectId(primary.otherWorktree);
   assert.notEqual(worktreeId, s.request.projectId);
   await openTeam(primary.worktreeTeamName, primary.otherWorktree);
+  // The native click updates the Zustand store synchronously, but React may not
+  // have committed the new pane tab by the time the click helper returns.
+  await cdp.waitFor(`${tabFor(worktreeId)}?.id`, 'separate worktree PR Monitor tab');
   const worktreeTab = await cdp.evaluate(`${tabFor(worktreeId)}?.id`);
   assert(
     typeof worktreeTab === 'string' && worktreeTab !== firstTab,
