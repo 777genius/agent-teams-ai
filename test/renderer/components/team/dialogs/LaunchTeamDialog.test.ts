@@ -3694,6 +3694,8 @@ describe('LaunchTeamDialog', () => {
       ],
     } as any);
     const onLaunch = vi.fn(async () => {});
+    vi.mocked(api.gatewayProvider.reconcileGatewayDraftBindings).mockClear();
+    vi.mocked(api.teams.replaceMembers).mockClear();
 
     const host = document.createElement('div');
     document.body.appendChild(host);
@@ -3744,6 +3746,19 @@ describe('LaunchTeamDialog', () => {
       ],
     });
     expect(onLaunch).toHaveBeenCalledTimes(1);
+    const reconcile = vi.mocked(api.gatewayProvider.reconcileGatewayDraftBindings);
+    expect(reconcile).toHaveBeenCalledTimes(2);
+    expect(reconcile.mock.calls[0]?.[1]).not.toContain('team-lead');
+    expect(reconcile.mock.calls[1]?.[1]).toContain('team-lead');
+    expect(vi.mocked(api.teams.replaceMembers).mock.invocationCallOrder[0]).toBeLessThan(
+      reconcile.mock.invocationCallOrder[0]!
+    );
+    expect(reconcile.mock.invocationCallOrder[0]).toBeLessThan(
+      onLaunch.mock.invocationCallOrder[0]!
+    );
+    expect(onLaunch.mock.invocationCallOrder[0]!).toBeLessThan(
+      reconcile.mock.invocationCallOrder[1]!
+    );
 
     await act(async () => {
       root.unmount();
