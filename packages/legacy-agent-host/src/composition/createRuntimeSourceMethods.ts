@@ -46,6 +46,7 @@ import type {
   StoredOAuthCommand,
 } from '../management/commandRecords.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type {
   FileRuntimeSourceIndex,
   RuntimeSourceRecord,
@@ -94,6 +95,8 @@ export interface RuntimeSourcePublicationPorts {
   checks: Iterable<RuntimeSourceCustody>;
   retainedSeed(record: RuntimeSourceRecord): ProviderManagementProfile;
   preparation: RuntimeSourcePreparation;
+  identity(descriptor?: SecretFingerprintKdf): CapturedHostFingerprintIdentity;
+  seedCurrent(grant: RuntimeSourceGrant, seed: ProviderManagementProfile, identity: CapturedHostFingerprintIdentity): () => void;
   options: RuntimeSourceIndexOptions;
   readonly sealed: boolean;
   assertWriter(): void;
