@@ -520,7 +520,7 @@ export async function requestWithLocalModelReadiness(
       },
       ...(origin ? { localModelReadinessOrigin: origin } : {}),
     });
-    current();
+    capturedCurrent();
     if (object(result) && ('liveRosterCapture' in result || 'liveRosterPending' in result))
       throw new BackendRoutingError('hold', 'unknown');
     return result;
