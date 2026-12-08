@@ -311,15 +311,107 @@ it('conditionally unbinds only the expected draft binding, retaining a newer own
   expect((await store.read()).bindings).toHaveLength(0);
 });
 
+it('allows provisional managed model reselection when the saved roster uses an inherited default', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-provisional-rebind-'));
+  const storePath = join(dir, 'store.json');
+  const apiKeys = new FakeApiKeys();
+  const managedKeys = new FakeApiKeys();
+  const requireModelReads: boolean[] = [];
+  const drafts = {
+    isMemberSaved: async () => true,
+    getMemberModel: async (
+      _teamName: string,
+      _memberName: string,
+      options?: { requireModel?: boolean }
+    ) => {
+      const requireModel = options?.requireModel === true;
+      requireModelReads.push(requireModel);
+      if (requireModel)
+        throw new Error('Cannot recover managed gateway binding without the persisted member model.');
+      return { saved: true };
+    },
+    hasSourceHistory: async () => false,
+    configurationOperation: async (_team: string, operation: () => Promise<void>) => operation(),
+  };
+  const service = new GatewayProviderService({
+    store: new JsonGatewayProviderStore(storePath),
+    credentials: new GatewayCredentialStore(apiKeys, managedKeys),
+    clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+    validateManagedBinding: async () => undefined,
+    drafts,
+  });
+  const profile = await service.saveProfile({
+    displayName: 'GetTok',
+    baseUrl: 'https://gettok.example',
+  });
+  const request = {
+    teamName: 'team',
+    memberName: 'alice',
+    profileId: profile.id,
+  };
+  const managed = (bindingId: string, keyId: string, modelId: string) => ({
+    kind: 'gettok' as const,
+    accountId: '1',
+    grantId: 'grant-1',
+    bindingId,
+    keyId,
+    revision: 1,
+    runtimeId: 'opencode' as const,
+    modelId,
+  });
+
+  const first = await service.bindMember(
+    { ...request, apiKey: 'managed-key-first' },
+    'renderer',
+    managed('binding-first', 'key-first', 'model-first')
+  );
+  const second = await service.bindMember(
+    { ...request, apiKey: 'managed-key-second' },
+    'renderer',
+    managed('binding-second', 'key-second', 'model-second'),
+    { gatewayUsageRef: first.gatewayUsageRef, boundAt: first.boundAt }
+  );
+  const third = await service.bindMember(
+    { ...request, apiKey: 'managed-key-third' },
+    'renderer',
+    managed('binding-third', 'key-third', 'model-third'),
+    { gatewayUsageRef: second.gatewayUsageRef, boundAt: second.boundAt }
+  );
+
+  expect(second.managedDraftChange).toBe('replacement');
+  expect(third.managedDraftChange).toBe('replacement');
+  expect(requireModelReads).toEqual([false, false, false]);
+
+  await service.unbindMember(
+    {
+      ...request,
+      expectedBinding: { gatewayUsageRef: third.gatewayUsageRef, boundAt: third.boundAt },
+      discardDraft: true,
+    },
+    'renderer'
+  );
+
+  expect(requireModelReads).toEqual([false, false, false, false]);
+  expect(await service.listBindings('team')).toEqual([]);
+});
+
 it('restores a saved managed source after replacement cancellation and commits only persisted detach', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-draft-'));
   const storePath = join(dir, 'store.json');
   const apiKeys = new FakeApiKeys();
   const managedKeys = new FakeApiKeys();
   let savedModel: string | undefined;
+  const requireModelReads: boolean[] = [];
   const drafts = {
     isMemberSaved: async () => true,
-    getMemberModel: async () => ({ saved: true, ...(savedModel ? { model: savedModel } : {}) }),
+    getMemberModel: async (
+      _teamName: string,
+      _memberName: string,
+      options?: { requireModel?: boolean }
+    ) => {
+      requireModelReads.push(options?.requireModel === true);
+      return { saved: true, ...(savedModel ? { model: savedModel } : {}) };
+    },
     hasSourceHistory: async () => false,
     configurationOperation: async (_team: string, operation: () => Promise<void>) => operation(),
   };
@@ -363,6 +455,7 @@ it('restores a saved managed source after replacement cancellation and commits o
   );
   expect(replacement.managedDraftChange).toBe('replacement');
   expect(replacement.managedSaved).toBeUndefined();
+  expect(requireModelReads[0]).toBe(true, 'a committed previous managed route still requires exact saved-model evidence');
 
   // A fresh Main instance models renderer/app restart before the edit was saved.
   const restartedStore = new JsonGatewayProviderStore(storePath);

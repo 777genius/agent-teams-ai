@@ -294,9 +294,15 @@ export class GatewayProviderService {
     const saved = managedDraft
       ? false
       : !draftOwner || !this.drafts || (await this.drafts.isMemberSaved(teamName, memberName));
+    const hasCommittedPreviousManagedRoute = Boolean(
+      previousBindingSource?.managed &&
+        (!previousBinding?.draftOwner ||
+          (previousBinding.draftChange?.previous &&
+            !previousBinding.draftChange.previous.draftOwner))
+    );
     const savedModel = managedDraft
       ? await this.drafts!.getMemberModel!(teamName, memberName, {
-          requireModel: Boolean(previousBindingSource?.managed),
+          requireModel: hasCommittedPreviousManagedRoute,
         })
       : undefined;
     assertCurrent?.();

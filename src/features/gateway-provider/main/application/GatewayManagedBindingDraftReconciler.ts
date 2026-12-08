@@ -43,16 +43,20 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   let previousSource = previous
     ? snapshot.sources.find((entry) => entry.gatewayUsageRef === previous!.gatewayUsageRef)
     : undefined;
+  const hasCommittedPreviousManagedSource = Boolean(
+    previousSource?.managed && !previous?.draftOwner && !previousSource.draftOnly
+  );
   const hasOtherActiveManagedSource = snapshot.sources.some(
     (entry) =>
       entry.gatewayUsageRef !== current.gatewayUsageRef &&
       entry.teamName === current.teamName &&
       entry.memberName === current.memberName &&
       Boolean(entry.managed) &&
+      !entry.draftOnly &&
       entry.hasActiveBinding
   );
   const saved = await getMemberModel(current.teamName, current.memberName, {
-    requireModel: Boolean(previousSource?.managed || hasOtherActiveManagedSource),
+    requireModel: hasCommittedPreviousManagedSource || hasOtherActiveManagedSource,
   });
   let previousRoute = previousSource ? getManagedModelRoute(previousSource) : undefined;
   // Recover older replaced bindings from the retained usage-source ledger.
