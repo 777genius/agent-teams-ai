@@ -2049,7 +2049,9 @@ test(
       seed,
       originalDescriptor,
       () => {},
-      () => {}
+      () => {
+        if (!aCurrent) throw new Error('TEST original A was lost');
+      }
     );
     const settled = Promise.allSettled([a, b]);
     try {
