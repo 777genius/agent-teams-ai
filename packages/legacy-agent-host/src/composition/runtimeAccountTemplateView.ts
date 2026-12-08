@@ -153,7 +153,6 @@ export function runtimeAccountTemplateViewForReference(
     return undefined;
   const matches = profile.runtime.accountTemplates.filter((row) => row.profileId === profileId);
   if (matches.length !== 1) return fail();
-  const account = matches[0]!;
   // Account identity is a slot role, not a byte comparison with the default template.
   // Even identical bytes must retain the account-template index for cold Launch.
   return captureRuntimeAccountTemplateView(profile, profileId);
