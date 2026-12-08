@@ -348,7 +348,7 @@ test('challenge retry reconciles the original ACK receipt before the retry user 
   const ackId = 'committed-ack-before-retry';
   const retryEnvelope = JSON.stringify({
     teamName,
-    to: 'user',
+    to: 'alice',
     from: 'bob',
     source: 'runtime_delivery',
     relayOfMessageId: result.challengeMessageId,
