@@ -59,7 +59,7 @@ export function useRuntimeProviderQuickConnect({
     projectPath?.trim() ?? '',
     retained ? retained.choice.scopeId : accountToken,
   ]);
-  const scopedAccount = !retained && management !== api.runtimeProviderManagement;
+  const scopedAccount = !retained && Boolean(accountToken);
   const initialDirectoryCache =
     retained || scopedAccount
       ? null
