@@ -590,7 +590,24 @@ export function createHostGatewayRuntime(deps: {
         prior.some((row) => Boolean(row.gatewayUsageRef)),
         () => metadata.markHostDispatched(prior.map((row) => row.id))
       );
-      const result = await dispatch();
+      let result: unknown;
+      if (operation.method === 'team.roster.replace') {
+        const original = prior.find((row) => row.host.original)?.host.original;
+        if (!original) throw new Error('The original Host roster command is not retained.');
+        const replaySelection = await selectHostGatewayMembers(original, deps, readConfiguration);
+        replaySelection.current();
+        result = await dispatch(
+          createRosterCaptureObserver(
+            replaySelection.members,
+            () => originalRows(operation),
+            metadata,
+            replaySelection.current,
+            deps.onRecoveryFailure
+          )
+        );
+      } else {
+        result = await dispatch();
+      }
       await metadataOperation(
         prior.some((row) => Boolean(row.gatewayUsageRef)),
         async () => {
