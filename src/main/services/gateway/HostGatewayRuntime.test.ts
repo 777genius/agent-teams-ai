@@ -336,6 +336,19 @@ async function fixture() {
 }
 
 describe('Host GetTok source lifecycle in the existing owners', () => {
+  it('leaves same-provider Default probes to the Host V1 private default', async () => {
+    const f = await fixture();
+    const checks = f.validate.mock.calls.length;
+    const request: HostTeamOperation = {
+      ...f.operation('team.launch.probe.start'),
+      handle: f.team.connection.handle,
+      payload: { memberId: 'lead', model: '__provider_default__' },
+    };
+    await f.runtime.operations(request, async () => ({ ok: true, value: {} }));
+    expect(f.validate).toHaveBeenCalledTimes(checks);
+    expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+  });
+
  
   it('keeps team.roster.lookup observational and does not prepare a replacement', async () => {
     const f = await fixture();
