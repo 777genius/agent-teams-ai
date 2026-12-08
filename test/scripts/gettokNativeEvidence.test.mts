@@ -479,7 +479,8 @@ for (const scenario of [
       },
     } as unknown as DesktopFixture;
     await assertSharedStatus(desktop);
-    assert.equal(reads, 2);
+    // First poll retries the intentionally stale snapshot, then the focused tooltip poll revalidates it.
+    assert.equal(reads, 3);
   });
 }
 
