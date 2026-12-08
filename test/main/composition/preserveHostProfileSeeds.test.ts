@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
+const nativePath = (value: string): string =>
+  process.platform === 'win32' ? `C:${value.replace(/\//gu, '\\\\')}` : value;
+
 import { teamHostProfileSchema } from '../../../packages/legacy-agent-host/dist/composition/teamHostProfile.js';
 import { buildHostProfile } from '../../../src/main/composition/buildHostProfile';
 import {
@@ -30,24 +33,24 @@ function facts(): HostProfileFacts {
     ownerRevision: 'TEST-rev',
     profileId: 'TEST-host',
     principalId: 'TEST-user',
-    storageRoot: '/tmp/TEST-preserve/store',
+    storageRoot: nativePath('/tmp/TEST-preserve/store'),
     buildId: 'TEST-build',
-    cwd: '/tmp/TEST-preserve/project',
+    cwd: nativePath('/tmp/TEST-preserve/project'),
     contextIds: ['local'],
-    node: { path: '/tmp/TEST-preserve/node', sha256: 'a'.repeat(64), version: 'v24.21.0' },
-    hostEntry: { path: '/tmp/TEST-preserve/host.js', sha256: 'b'.repeat(64) },
+    node: { path: nativePath('/tmp/TEST-preserve/node'), sha256: 'a'.repeat(64), version: 'v24.21.0' },
+    hostEntry: { path: nativePath('/tmp/TEST-preserve/host.js'), sha256: 'b'.repeat(64) },
     opencode: {
-      executable: { path: '/tmp/TEST-preserve/opencode', sha256: 'c'.repeat(64) },
+      executable: { path: nativePath('/tmp/TEST-preserve/opencode'), sha256: 'c'.repeat(64) },
       protocolRevision: '1.19.4',
       providerId: 'kimi',
       model: 'model',
       accountBinding: 'TEST-native',
       environment: {
-        HOME: '/tmp/TEST-home',
-        PATH: '/usr/bin',
-        XDG_CONFIG_HOME: '/tmp/TEST-config',
-        XDG_DATA_HOME: '/tmp/TEST-data',
-        XDG_CACHE_HOME: '/tmp/TEST-cache',
+        HOME: nativePath('/tmp/TEST-home'),
+        PATH: nativePath('/usr/bin'),
+        XDG_CONFIG_HOME: nativePath('/tmp/TEST-config'),
+        XDG_DATA_HOME: nativePath('/tmp/TEST-data'),
+        XDG_CACHE_HOME: nativePath('/tmp/TEST-cache'),
         OPENCODE_CONFIG_CONTENT: JSON.stringify(config()),
       },
       memberEndpoint: 'http://127.0.0.1:12001',
@@ -61,7 +64,7 @@ function managed(f: HostProfileFacts) {
     profileId: 'TEST-managed',
     accountBinding: 'TEST-managed',
     credentialSource: 'app-managed' as const,
-    environment: { ...f.opencode!.environment, XDG_DATA_HOME: '/tmp/TEST-managed-data' },
+    environment: { ...f.opencode!.environment, XDG_DATA_HOME: nativePath('/tmp/TEST-managed-data') },
     memberEndpoint: 'http://127.0.0.1:12003',
     managementEndpoint: 'http://127.0.0.1:12004',
   };
@@ -104,17 +107,17 @@ describe('preserveHostProfileSeeds', () => {
     const old = profile(facts()),
       next = facts();
     next.claude = {
-      executable: { path: '/tmp/TEST-claude', sha256: 'd'.repeat(64) },
+      executable: { path: nativePath('/tmp/TEST-claude'), sha256: 'd'.repeat(64) },
       sdkRevision: '0.3.305',
       model: 'claude',
-      environment: { HOME: '/tmp/TEST-home', PATH: '/usr/bin' },
+      environment: { HOME: nativePath('/tmp/TEST-home'), PATH: nativePath('/usr/bin') },
       accountBinding: 'TEST-claude',
     };
     next.codex = {
-      executable: { path: '/tmp/TEST-codex', sha256: 'e'.repeat(64) },
+      executable: { path: nativePath('/tmp/TEST-codex'), sha256: 'e'.repeat(64) },
       protocolRevision: '0.162.0',
       model: 'codex',
-      environment: { HOME: '/tmp/TEST-home', CODEX_HOME: '/tmp/TEST-codex-home' },
+      environment: { HOME: nativePath('/tmp/TEST-home'), CODEX_HOME: nativePath('/tmp/TEST-codex-home') },
       accountBinding: 'TEST-codex',
     };
     next.node.sha256 = 'f'.repeat(64);
@@ -192,7 +195,7 @@ describe('preserveHostProfileSeeds', () => {
     'holds changed root %s',
     (key) => {
       const next = facts();
-      next.opencode!.environment = { ...next.opencode!.environment, [key]: '/tmp/TEST-other' };
+      next.opencode!.environment = { ...next.opencode!.environment, [key]: nativePath('/tmp/TEST-other') };
       expect(() => preserveHostProfileSeeds(profile(facts()), profile(next))).toThrow(
         HostProfileSettingsChanged
       );
@@ -281,7 +284,7 @@ describe('preserveHostProfileSeeds', () => {
       desired = profile(facts());
     if (key === 'principal') desired.principalId = 'TEST-other';
     if (key === 'revision') desired.owner.revision = 'TEST-other';
-    if (key === 'storage') desired.owner.storageRoot = '/tmp/TEST-other';
+    if (key === 'storage') desired.owner.storageRoot = nativePath('/tmp/TEST-other');
     expect(() => preserveHostProfileSeeds(old, desired)).toThrow(HostProfileSettingsChanged);
   });
   it('holds a changed management revision instead of returning a seed absent from the new descriptor', () => {
@@ -295,17 +298,17 @@ describe('preserveHostProfileSeeds', () => {
     (provider) => {
       const originalFacts = facts();
       originalFacts.claude = {
-        executable: { path: '/tmp/TEST-claude', sha256: 'd'.repeat(64) },
+        executable: { path: nativePath('/tmp/TEST-claude'), sha256: 'd'.repeat(64) },
         sdkRevision: '0.3.305',
         model: 'claude',
-        environment: { HOME: '/tmp/TEST-home', PATH: '/usr/bin' },
+        environment: { HOME: nativePath('/tmp/TEST-home'), PATH: nativePath('/usr/bin') },
         accountBinding: 'TEST-claude',
       };
       originalFacts.codex = {
-        executable: { path: '/tmp/TEST-codex', sha256: 'e'.repeat(64) },
+        executable: { path: nativePath('/tmp/TEST-codex'), sha256: 'e'.repeat(64) },
         protocolRevision: '0.162.0',
         model: 'codex',
-        environment: { HOME: '/tmp/TEST-home', CODEX_HOME: '/tmp/TEST-codex-home' },
+        environment: { HOME: nativePath('/tmp/TEST-home'), CODEX_HOME: nativePath('/tmp/TEST-codex-home') },
         accountBinding: 'TEST-codex',
       };
       const original = profile(originalFacts);
@@ -340,17 +343,17 @@ describe('preserveHostProfileSeeds', () => {
     policy.enabled_providers.push('new-provider');
     changedPolicy(next, policy);
     next.claude = {
-      executable: { path: '/tmp/TEST-claude', sha256: 'd'.repeat(64) },
+      executable: { path: nativePath('/tmp/TEST-claude'), sha256: 'd'.repeat(64) },
       sdkRevision: '0.3.305',
       model: 'claude',
-      environment: { HOME: '/tmp/TEST-home', PATH: '/usr/bin' },
+      environment: { HOME: nativePath('/tmp/TEST-home'), PATH: nativePath('/usr/bin') },
       accountBinding: 'TEST-claude',
     };
     next.codex = {
-      executable: { path: '/tmp/TEST-codex', sha256: 'e'.repeat(64) },
+      executable: { path: nativePath('/tmp/TEST-codex'), sha256: 'e'.repeat(64) },
       protocolRevision: '0.162.0',
       model: 'codex',
-      environment: { HOME: '/tmp/TEST-home', CODEX_HOME: '/tmp/TEST-codex-home' },
+      environment: { HOME: nativePath('/tmp/TEST-home'), CODEX_HOME: nativePath('/tmp/TEST-codex-home') },
       accountBinding: 'TEST-codex',
     };
     const desired = profile(next),
@@ -381,7 +384,7 @@ describe('preserveHostProfileSeeds', () => {
       if (reason === 'account-roots')
         next.opencode!.environment = {
           ...next.opencode!.environment,
-          XDG_DATA_HOME: '/tmp/TEST-other-account',
+          XDG_DATA_HOME: nativePath('/tmp/TEST-other-account'),
         };
       if (reason === 'runtime-endpoint')
         next.opencode!.managementEndpoint = 'http://127.0.0.1:13002';
@@ -391,10 +394,10 @@ describe('preserveHostProfileSeeds', () => {
         changedPolicy(next, policy);
       }
       next.codex = {
-        executable: { path: '/tmp/TEST-codex', sha256: 'e'.repeat(64) },
+        executable: { path: nativePath('/tmp/TEST-codex'), sha256: 'e'.repeat(64) },
         protocolRevision: '0.162.0',
         model: 'codex',
-        environment: { HOME: '/tmp/TEST-home', CODEX_HOME: '/tmp/TEST-codex-home' },
+        environment: { HOME: nativePath('/tmp/TEST-home'), CODEX_HOME: nativePath('/tmp/TEST-codex-home') },
         accountBinding: 'TEST-codex',
       };
       const result = preserveHostProfileSeedsWithAccountSettings(old, profile(next));
@@ -419,7 +422,7 @@ describe('preserveHostProfileSeeds', () => {
     );
     desired.owner.revision = old.owner.revision;
     desired.management![0]!.configRevision = 'TEST-other-config';
-    desired.management![0]!.environment.HOME = '/tmp/TEST-also-changed-root';
+    desired.management![0]!.environment.HOME = nativePath('/tmp/TEST-also-changed-root');
     expect(() => preserveHostProfileSeedsWithAccountSettings(old, desired)).toThrow(
       HostProfileSettingsChanged
     );
