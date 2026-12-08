@@ -72,8 +72,17 @@ export class PreparedRuntimeSourceSeeds {
 
   current(
     seed: ProviderManagementProfile,
-    descriptor: SecretFingerprintKdf
+    descriptor: SecretFingerprintKdf,
+    assertOriginal?: () => void
   ): PreparedRuntimeSourceSeed {
+    if (assertOriginal) {
+      assertOriginal();
+      const original = this.prepared.get(this.keyForOwner(seed, descriptor, assertOriginal));
+      if (!original) held();
+      original.assertMatches(seed, descriptor);
+      assertOriginal();
+      return original;
+    }
     const prefix = `${seedKey(seed, descriptor)}:`;
     const matches = [...this.prepared.entries()].filter(([key]) => key.startsWith(prefix));
     if (matches.length !== 1) held();
