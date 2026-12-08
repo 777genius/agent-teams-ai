@@ -84,7 +84,9 @@ export class CapturedManagementAccounts {
               notice: change.blocked
                 ? change.reason === 'runtime-support'
                   ? 'OpenCode V2 support is missing or damaged. Use the OpenCode support Install or Repair action, then restart the app. Saved teams remain unchanged.'
-                  : 'This saved OpenCode account points to different settings. Restore its previous account folder or provider address to use it for new teams. Other accounts and saved teams remain available.'
+                  : change.reason === 'runtime-unavailable'
+                    ? 'The saved OpenCode runtime is not currently available. Restore the supported CLI installation to use this account for new teams. Saved teams remain unchanged.'
+                    : 'This saved OpenCode account points to different settings. Restore its previous account folder or provider address to use it for new teams. Other accounts and saved teams remain available.'
                 : 'New provider connections are not available in this saved OpenCode setup yet. Its original providers remain available. Restore the previous provider connections to remove this notice.',
             }
           : {}),
