@@ -551,6 +551,32 @@ for (const scenario of [
 }
 
 await test(
+  'shared status failure evidence is bounded and preserves the original error',
+  { timeout: 12_000 },
+  async () => {
+    const evidence: unknown[] = [];
+    const pending = new Promise<never>(() => undefined);
+    const card = { count: async () => 1, first: () => card };
+    const indicator = { count: async () => 1 };
+    const desktop = {
+      dirs: { evidence: '/synthetic-evidence' },
+      evidence: async (_name: string, value: unknown) => {
+        evidence.push(value);
+      },
+      page: {
+        locator: (selector: string) => (selector.includes('indicator') ? indicator : card),
+        evaluate: () => pending,
+      },
+    } as unknown as DesktopFixture;
+    await assert.rejects(
+      assertSharedStatus(desktop),
+      /Timed out: pre-refresh native subscription snapshot/
+    );
+    assert.deepEqual(evidence, [{ observed: false }]);
+  }
+);
+
+await test(
   'native evidence polling bounds an unresponsive in-flight read',
   { timeout: 2000 },
   async () => {
