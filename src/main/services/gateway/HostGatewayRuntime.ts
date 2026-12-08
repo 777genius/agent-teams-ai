@@ -351,7 +351,7 @@ export function createHostGatewayRuntime(deps: {
         if (value === undefined || value === null) continue;
         const receipt = projectTeamLifecycle(value, 'team.lifecycle.purge', intent.commandId);
         if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted')
-          await deps.feature.completeTeamPurgeRetirement(intent.commandId);
+          await deps.feature.completeTeamPurgeRetirement(intent);
       } catch {
         deps.onRecoveryFailure?.();
       }
@@ -455,7 +455,7 @@ export function createHostGatewayRuntime(deps: {
             // ownership fence before purge dispatch. Once Host confirms deletion,
             // the live catalog may no longer contain that handle; do not require
             // a post-delete connection lookup to retire its captured receipts.
-            await deps.feature.completeTeamPurgeRetirement(pending.commandId);
+            await deps.feature.completeTeamPurgeRetirement(pending);
           }
         }
       } catch {
@@ -484,17 +484,24 @@ export function createHostGatewayRuntime(deps: {
             : payload.expectedRevision;
           if (typeof expected !== 'string' || !expected.trim())
             throw new Error('The Host purge revision is unavailable.');
-          const existingIntent = (await deps.feature.listPendingTeamPurgeRetirements()).some(
-            (intent) => intent.commandId === operation.commandId
-          );
-          await deps.feature.prepareTeamPurgeRetirement({
+          const purgeIntent = {
             commandId: operation.commandId,
             teamName: owner.teamName,
             expectedRevision: expected,
             ownerResourceRef: operation.ownerResourceRef,
             contextId: operation.contextId,
             handleId,
-          });
+          };
+          const existingIntent = (await deps.feature.listPendingTeamPurgeRetirements()).some(
+            (intent) =>
+              intent.commandId === purgeIntent.commandId &&
+              intent.teamName === purgeIntent.teamName &&
+              intent.expectedRevision === purgeIntent.expectedRevision &&
+              intent.ownerResourceRef === purgeIntent.ownerResourceRef &&
+              intent.contextId === purgeIntent.contextId &&
+              intent.handleId === purgeIntent.handleId
+          );
+          await deps.feature.prepareTeamPurgeRetirement(purgeIntent);
           const result = await dispatch().catch(async (error: unknown) => {
             if (
               (error instanceof BackendRoutingError || error instanceof HostClientError) &&
@@ -502,7 +509,7 @@ export function createHostGatewayRuntime(deps: {
               !existingIntent
             ) {
               try {
-                await deps.feature.cancelTeamPurgeRetirement(operation.commandId);
+                await deps.feature.cancelTeamPurgeRetirement(purgeIntent);
               } catch {
                 deps.onRecoveryFailure?.();
               }
@@ -529,7 +536,7 @@ export function createHostGatewayRuntime(deps: {
           if (receipt?.kind === 'team_purge' && receipt.phase === 'deleted') {
             try {
               owner.assertCurrent();
-              await deps.feature.completeTeamPurgeRetirement(operation.commandId);
+              await deps.feature.completeTeamPurgeRetirement(purgeIntent);
             } catch {
               // Preserve the confirmed Host receipt; reconciliation owns exact retry.
               deps.onRecoveryFailure?.();
