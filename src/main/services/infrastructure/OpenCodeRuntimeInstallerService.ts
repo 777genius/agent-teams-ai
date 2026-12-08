@@ -756,6 +756,7 @@ export class OpenCodeRuntimeInstallerService {
       const selectedNative = classifyNativeVersion(previousStatus.version ?? '');
       if (
         target === 'desktop-bootstrap' &&
+        previousStatus.installed &&
         selectedNative.kind === 'recognized' &&
         selectedNative.generation === 'v2'
       )
