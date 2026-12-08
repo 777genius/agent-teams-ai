@@ -7,6 +7,7 @@ on:
     paths:
       - 'scripts/e2e/provider-real-runtime-*.ts'
       - 'scripts/e2e/opencode-alice-bob-local-model.mjs'
+      - 'scripts/e2e/group-chat-model-server.ts'
       - 'scripts/e2e/opencode-peer-model-fixture.ts'
       - 'scripts/e2e/opencode-peer-model-fixture.test.mjs'
       - 'scripts/prove-opencode-full-team.mjs'
@@ -35,6 +36,7 @@ on:
     paths:
       - 'scripts/e2e/provider-real-runtime-*.ts'
       - 'scripts/e2e/opencode-alice-bob-local-model.mjs'
+      - 'scripts/e2e/group-chat-model-server.ts'
       - 'scripts/e2e/opencode-peer-model-fixture.ts'
       - 'scripts/e2e/opencode-peer-model-fixture.test.mjs'
       - 'scripts/prove-opencode-full-team.mjs'
