@@ -182,8 +182,7 @@ export function createTeamPolicy(root: string, teamName: string, reviewFlowDefau
         if (!Array.isArray(value)) throw new Error('Invalid inbox');
         return value as JsonValue[];
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-          throw new RuntimeOwnerError('hold');
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
         throw error;
       }
     },
