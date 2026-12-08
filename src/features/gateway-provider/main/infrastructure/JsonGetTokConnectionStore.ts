@@ -69,6 +69,7 @@ const text = (value: unknown, limit: number): value is string =>
 /** Only non-secret receipts live here. Mutation identity is durable before a network mutation. */
 const MAX_STATE_BYTES = 1024 * 1024;
 const WITHDRAWAL_RESERVE_BYTES = 64 * 1024;
+const REFRESH_INTENT_RESERVE_BYTES = 128;
 
 /** Admission reserves the largest valid server receipt and SHA-256 Gateway source ID. */
 function requiredStateBytes(state: GetTokLocalState, body: string): number {
@@ -114,7 +115,12 @@ export class JsonGetTokConnectionStore {
         const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
         const previouslyReserved = requiredStateBytes(state, JSON.stringify(state));
         const result = await change(state);
-        await this.persist(state, options?.terminal === true, previouslyReserved);
+        await this.persist(
+          state,
+          options?.terminal === true,
+          previouslyReserved,
+          options?.refreshIntent === true
+        );
         return result;
       }, { preventLiveOwnerTakeover: true })
     );
@@ -124,17 +130,25 @@ export class JsonGetTokConnectionStore {
   private async persist(
     state: GetTokLocalState,
     terminal: boolean,
-    previouslyReserved: number
+    previouslyReserved: number,
+    refreshIntent: boolean
   ): Promise<void> {
     let body = JSON.stringify(state);
     // Cleanup may spend the withdrawal reserve but must retain pending completion space.
     // After cleanup, a previously admitted completion may consume its reservation,
     // without allowing new growth above the ordinary admission cap.
+    const ordinaryCap = Math.max(
+      MAX_STATE_BYTES - WITHDRAWAL_RESERVE_BYTES,
+      Math.min(MAX_STATE_BYTES, previouslyReserved)
+    );
+    // Refresh intent is written before the one-use token is dispatched. It may
+    // spend a small, explicit part of the withdrawal reserve that admission
+    // never consumes, so an admitted grant can always record refreshUnknown.
     const cap = terminal
       ? MAX_STATE_BYTES
-      : Math.max(
-          MAX_STATE_BYTES - WITHDRAWAL_RESERVE_BYTES,
-          Math.min(MAX_STATE_BYTES, previouslyReserved)
+      : Math.min(
+          MAX_STATE_BYTES,
+          ordinaryCap + (refreshIntent ? REFRESH_INTENT_RESERVE_BYTES : 0)
         );
     if (requiredStateBytes(state, body) > cap) {
       // A confirmed remote withdrawal is terminal: only these receipts need
