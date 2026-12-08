@@ -1308,6 +1308,55 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     }
   );
 
+  it('rejects a queued replay when the original dispatch marker is cleared', async () => {
+    const f = await fixture();
+    let tail = Promise.resolve();
+    let entered = 0;
+    let signalFirstDispatch!: () => void;
+    let signalSecondQueued!: () => void;
+    const firstDispatch = new Promise<void>((resolve) => {
+      signalFirstDispatch = resolve;
+    });
+    const secondQueued = new Promise<void>((resolve) => {
+      signalSecondQueued = resolve;
+    });
+    const runtime = f.create(async (_team, action) => {
+      const previous = tail;
+      let release!: () => void;
+      tail = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      if (++entered === 2) signalSecondQueued();
+      await previous;
+      try {
+        return await action();
+      } finally {
+        release();
+      }
+    });
+    const request = f.operation();
+    const first = runtime.operations(request, async () => {
+      signalFirstDispatch();
+      await secondQueued;
+      throw new BackendRoutingError('forbidden', 'not-dispatched');
+    });
+    const firstOutcome = Promise.allSettled([first]);
+    await firstDispatch;
+    const dispatch = vi.fn(async () => f.creation());
+    const second = runtime.operations(request, dispatch);
+    const [[initial], [replay]] = await Promise.all([
+      firstOutcome,
+      Promise.allSettled([second]),
+    ]);
+    expect(initial.status).toBe('rejected');
+    expect(replay).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({ message: 'The original Host dispatch is no longer retained.' }),
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(await f.metadata.readPendingHostLaunches()).toHaveLength(0);
+  });
+
   it.each(['runtime.open', 'team.launch.retry'] as const)(
     'keeps the original generation and source under a fresh %s command',
     async (method) => {
