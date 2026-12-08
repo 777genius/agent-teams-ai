@@ -2,7 +2,6 @@ import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraf
 import { retireGatewayUsageSource } from './GatewayProviderStateHelpers';
 
 import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/application/ports';
-import type { GatewayProviderState } from '../../core/domain';
 
 interface GatewayDraftRecoveryPort {
   isMemberSaved(teamName: string, memberName: string): Promise<boolean>;

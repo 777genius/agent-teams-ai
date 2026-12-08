@@ -261,7 +261,6 @@ export async function relayOpenCodeMemberInboxMessagesWithPorts(
     });
     return buildOpenCodeMemberInboxQueuedBehindResult({ relayKey, messageId: onlyMessageId });
   }
-
   const generation: { work?: Promise<OpenCodeMemberInboxRelayResult> } = {};
   const isCurrentGeneration = (): boolean =>
     options.isCurrent?.() !== false && ports.inFlight.get(relayKey) === generation.work;
@@ -898,7 +897,6 @@ async function runOpenCodeMemberInboxRelayWork(
       ports,
     });
   }
-
   return dedupeOpenCodeMemberInboxRelayDiagnostics(result);
 }
 
