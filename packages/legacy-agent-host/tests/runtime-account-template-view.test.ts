@@ -163,6 +163,23 @@ test('retained reference selects original account regardless of later current ch
   assert.equal(reads, 1);
 });
 
+test('retained default-account reference preserves account-template role when bytes equal the default slot', (t) => {
+  const { profile } = fixture(t);
+  const reference = { sourceId: 'a'.repeat(64), revision: 'b'.repeat(64) };
+  const sources: RuntimeRecipeSources = {
+    accountTemplateProfileId: () => 'native',
+    currentForRecipe: () => assert.fail('retained view must not read current pointer'),
+    resolveRecipe: (_reference, _scope, _cwd, recipe) => recipe,
+  };
+  assert.deepEqual(profile.runtime!.providerTemplates![0], profile.runtime!.accountTemplates![0]!.template);
+  const view = runtimeAccountTemplateViewForReference(profile, reference, sources)!;
+  assert.equal(view.templates[0]!.accountBinding, 'native');
+  assert.deepEqual(
+    runtimeRecipeRawSelection(view.profile.runtime, 'TEST-new', 'lead', 'opencode').slot,
+    { kind: 'account-template', index: 0, profileId: 'native' }
+  );
+});
+
 test('selected proofs stay strict by provider and retain actual Header identity', async (t) => {
   const { profile, header, root } = fixture(t);
   const view = captureRuntimeAccountTemplateView(profile, 'managed');
