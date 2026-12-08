@@ -682,12 +682,10 @@ export async function selectHostGatewayMembers(
       {
         name,
         memberId: probe.memberId,
-        model:
-          probe.model === '__provider_default__'
-            ? probe.draft?.providerId && probe.draft.providerId !== prior?.provider
-              ? undefined
-              : prior?.model
-            : probe.model,
+        // Host's V1 probe recipe resolves its own private provider default.
+        // Never substitute a saved GetTok route for the sentinel, even when the
+        // provider is unchanged; only an explicit qualified route needs funding.
+        model: probe.model === '__provider_default__' ? undefined : probe.model,
         provider: probe.draft?.providerId ?? prior?.provider,
       },
     ];
