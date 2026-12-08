@@ -115,6 +115,30 @@ describe('native current-user process sources', () => {
     expect(script).toContain('GetOwnerSid');
     expect(script).not.toContain('SeDebugPrivilege');
     expect(script).not.toContain('WriteProcessMemory');
+    const candidateQuery = script.slice(
+      script.indexOf('$processes ='),
+      script.indexOf('foreach ($candidate')
+    );
+    expect(candidateQuery).toContain('SessionId = $sessionId');
+    expect(candidateQuery).toContain('ProcessId, ParentProcessId, Name');
+    expect(candidateQuery).not.toContain('CommandLine');
+    expect(candidateQuery).toContain("$seedNames = @('node.exe'");
+    expect(candidateQuery).toContain('HashSet[int]');
+    expect(candidateQuery).toContain('$depth -lt 16');
+    expect(candidateQuery).toContain('$byPid[[int]$cursor.ParentProcessId]');
+    expect(candidateQuery).toContain('$childrenByParent[$parentId]');
+    expect(candidateQuery).toContain('$expanded.Add($parentId)');
+    expect(candidateQuery).toContain('[void]$selected.Add($childId)');
+    expect(candidateQuery).toContain('$queue.Enqueue($childId)');
+    expect(candidateQuery.indexOf('$queue.Enqueue($childId)')).toBeGreaterThan(
+      candidateQuery.indexOf('[void]$selected.Add($childId)')
+    );
+    expect(candidateQuery).toContain('Queue[int]');
+    expect(candidateQuery).toContain('Select-Object -First 128');
+    expect(candidateQuery).toContain('Select-Object -First 2048');
+    expect(candidateQuery).toContain('$selected.Count -ge 2048 -and !$selected.Contains($childId)');
+    expect(candidateQuery).toContain('$queue.Clear()');
+    expect(script.indexOf('foreach ($candidate')).toBeLessThan(script.indexOf('GetOwnerSid'));
     expect(script.indexOf('if (!$admitted) { continue }')).toBeLessThan(
       script.indexOf('CreationDate, CommandLine FROM')
     );
