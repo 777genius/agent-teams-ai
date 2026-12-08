@@ -8,8 +8,8 @@ const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
   for (const f of fixtures.splice(0)) await f.close();
 });
-async function setup() {
-  const f = await fixture();
+async function setup(onRefresh?: () => Promise<void>) {
+  const f = await fixture(onRefresh);
   fixtures.push(f);
   return f;
 }
@@ -1373,6 +1373,26 @@ describe('GetTok native connection custody', () => {
     f.client.status.mockResolvedValue(status('2', 'grant-2'));
     await f.controller.refresh();
     expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
+  });
+
+  it('does not publish an old cleanup warning into a newer sign-in attempt', async () => {
+    const cleanup = deferred<void>();
+    const onRefresh = vi.fn(() => cleanup.promise);
+    const f = await setup(onRefresh);
+    await f.connect();
+    f.client.status.mockClear();
+
+    const refreshing = f.controller.refresh();
+    await vi.waitFor(() => expect(onRefresh).toHaveBeenCalledOnce());
+    await f.controller.signIn();
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'authorizing', message: null });
+
+    cleanup.reject(new Error('synthetic old recipient cleanup failure'));
+    await refreshing;
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'authorizing', message: null });
+
+    await f.controller.cancelSignIn();
+    f.callbacks[0].reject(new Error('synthetic browser cancel'));
   });
 
   it('does not publish a stale refresh failure after another Desktop selects a different account', async () => {
