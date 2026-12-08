@@ -325,34 +325,76 @@ export class GetTokConnectionController {
                 await this.deps.credentials.save(token);
               } catch {
                 const { grantId, accountId, revision } = token.connection;
-                await this.deps.store
-                  .mutate((stored) => {
-                    stored.connections[grantId] = { accountId, revision, revocationPending: true };
-                  })
-                  .catch(() => {
-                    // Preserve enrollment uncertainty, but still attempt withdrawal with the issued token.
-                  });
+                // Strict vault writes can report a directory-sync error after
+                // rename. Re-read the durable vault before considering withdrawal:
+                // the exact token may already be safely stored, or a successor may
+                // have replaced it while this response was settling.
+                let storedCredential: NativeTokenResult | null | undefined;
                 try {
-                  await this.deps.client.revoke(token.accessToken);
-                  await this.deps.store.mutate((stored) => {
-                    stored.connections[grantId] = {
-                      accountId,
-                      revision,
-                      revocationPending: false,
-                      revoked: true,
-                    };
-                    if (stored.currentGrantId === grantId) delete stored.currentGrantId;
-                    for (const recipient of Object.values(stored.recipients))
-                      if (recipient.grantId === grantId) recipient.phase = 'revoked';
-                    // Clear only the intent this exchange owns, never a successor.
-                    if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
-                  }, { terminal: true });
-                  exchanging = false;
-                  await this.deps.credentials.clear(token.connection.grantId);
+                  storedCredential = await this.deps.credentials.read(grantId);
                 } catch {
-                  /* Retain the known cleanup obligation if remote custody is uncertain. */
+                  storedCredential = undefined;
                 }
-                throw new Error('Secure GetTok credential storage failed.');
+                const exactCustody = Boolean(
+                  storedCredential &&
+                    storedCredential.connection.grantId === grantId &&
+                    storedCredential.connection.accountId === accountId &&
+                    storedCredential.connection.revision === revision &&
+                    storedCredential.connection.installationId === token.connection.installationId &&
+                    storedCredential.accessToken === token.accessToken &&
+                    storedCredential.refreshToken === token.refreshToken
+                );
+                if (!exactCustody) {
+                  // Only a confirmed absence permits revoking the just-issued token.
+                  // A different or unreadable vault value may be newer custody; never
+                  // revoke its grant or mark its participant receipts revoked.
+                  if (storedCredential !== null) {
+                    await this.deps.store
+                      .mutate((stored) => {
+                        if (stored.enrollment?.attemptId === enrollmentId)
+                          stored.enrollment.phase = 'unknown';
+                      })
+                      .catch(() => undefined);
+                    throw new Error('Secure GetTok credential custody is uncertain.');
+                  }
+                  await this.deps.store
+                    .mutate((stored) => {
+                      const existing = stored.connections[grantId];
+                      if (
+                        !existing ||
+                        (existing.accountId === accountId && existing.revision < revision)
+                      )
+                        stored.connections[grantId] = {
+                          accountId,
+                          revision,
+                          revocationPending: true,
+                        };
+                    })
+                    .catch(() => undefined);
+                  try {
+                    await this.deps.client.revoke(token.accessToken);
+                    await this.deps.store.mutate((stored) => {
+                      const existing = stored.connections[grantId];
+                      if (
+                        existing?.accountId === accountId &&
+                        existing.revision === revision &&
+                        existing.revocationPending
+                      ) {
+                        existing.revocationPending = false;
+                        existing.revoked = true;
+                        if (stored.currentGrantId === grantId) delete stored.currentGrantId;
+                        for (const recipient of Object.values(stored.recipients))
+                          if (recipient.grantId === grantId) recipient.phase = 'revoked';
+                      }
+                      if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
+                    }, { terminal: true });
+                    exchanging = false;
+                    await this.deps.credentials.clear(grantId);
+                  } catch {
+                    /* Retain the known cleanup obligation if remote custody is uncertain. */
+                  }
+                  throw new Error('Secure GetTok credential storage failed.');
+                }
               }
               let cancelled = true;
               let withdrawn = false;
