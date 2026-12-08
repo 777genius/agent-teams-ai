@@ -59,11 +59,22 @@ export function assertQualifiedRequests(
         expected.outputTokens,
         'The owning runtime request limit must match the purchased profile without clamping'
       );
+    assert.equal(
+      call.outputTokenControls.length,
+      1,
+      'Every native inference request must send exactly one output-token limit field'
+    );
+    assert(
+      ['max_tokens', 'max_completion_tokens', 'max_output_tokens'].includes(
+        call.outputTokenControls[0] ?? ''
+      ),
+      'Every native inference request must use an approved output-token limit field'
+    );
     if (expected.outputControl)
       assert.deepEqual(
         call.outputTokenControls,
         [expected.outputControl],
-        'Native inference must retain one total-completion limit on the final upstream request'
+        'Managed native inference must retain one total-completion limit on the final upstream request'
       );
     assert(
       call.requestBytes <= nativeMaximumInputBytes,
