@@ -1,3 +1,4 @@
+import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { buildEffectiveTeamMemberSpec } from '@shared/utils/teamMemberRuntimeSelection';
 import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
@@ -10,7 +11,13 @@ export {
 
 /** A credential-bearing participant route is never an inheritable model identity. */
 export function getInheritableGatewayModel(model: string): string {
-  return model.trim().replace(/^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//, '');
+  const normalized = model.trim();
+  const separator = normalized.indexOf('/');
+  if (separator < 0) return normalized;
+  const providerId = normalized.slice(0, separator);
+  return isManagedOpenCodeGatewayProviderId(providerId)
+    ? normalized.slice(separator + 1)
+    : normalized;
 }
 
 export type TeamMemberInput = TeamCreateRequest['members'][number];
