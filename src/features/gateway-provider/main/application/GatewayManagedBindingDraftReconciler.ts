@@ -4,7 +4,7 @@ import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/appl
 import type { GatewayProviderState } from '../../core/domain';
 
 interface GatewayManagedDraftRecoveryPort {
-  getMemberModel(
+  getMemberModel?(
     teamName: string,
     memberName: string
   ): Promise<{ saved: boolean; model?: string }>;
@@ -19,7 +19,10 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   owner?: string;
 }): Promise<void> {
   const { store, clock, drafts, receipt, owner } = input;
-  const saved = await drafts.getMemberModel(receipt.teamName, receipt.memberName);
+  const getMemberModel = drafts.getMemberModel;
+  if (!getMemberModel)
+    throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
+  const saved = await getMemberModel(receipt.teamName, receipt.memberName);
   const snapshot = await store.read();
   const current = snapshot.bindings.find(
     (binding) =>

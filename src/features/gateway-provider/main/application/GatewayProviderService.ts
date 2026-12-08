@@ -465,7 +465,8 @@ export class GatewayProviderService {
     memberNames: readonly string[],
     owner?: string
   ): Promise<void> {
-    if (!this.drafts?.getMemberModel) return;
+    const drafts = this.drafts;
+    if (!drafts?.getMemberModel) return;
     const wanted = new Set(memberNames.map((name) => name.trim()).filter(Boolean));
     if (!wanted.size) return;
     const snapshot = await this.store.read();
@@ -480,11 +481,11 @@ export class GatewayProviderService {
         (entry) => entry.gatewayUsageRef === receipt.gatewayUsageRef
       );
       if (!source?.managed) continue;
-      await this.drafts.configurationOperation(teamName, () =>
+      await drafts.configurationOperation(teamName, () =>
         reconcileManagedGatewayBindingDraft({
           store: this.store,
           clock: this.clock,
-          drafts: this.drafts!,
+          drafts,
           receipt,
         })
       );
@@ -534,10 +535,12 @@ export class GatewayProviderService {
           if (draftOwner && current.draftOwner !== draftOwner)
             throw new GatewayValidationError('This managed participant is being edited elsewhere.');
           if (draftOwner) {
+            if (!this.drafts?.getMemberModel)
+              throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
             await reconcileManagedGatewayBindingDraft({
               store: this.store,
               clock: this.clock,
-              drafts: this.drafts!,
+              drafts: this.drafts,
               receipt: current,
               owner: draftOwner,
             });
@@ -591,7 +594,7 @@ export class GatewayProviderService {
         )
           return;
         const [removed] = state.bindings.splice(index, 1);
-        this.retireSource(state, removed.gatewayUsageRef, nowIso);
+        retireGatewayUsageSource(state, removed.gatewayUsageRef, nowIso);
         const source = state.sources.find(
           (entry) => entry.gatewayUsageRef === removed.gatewayUsageRef
         );
