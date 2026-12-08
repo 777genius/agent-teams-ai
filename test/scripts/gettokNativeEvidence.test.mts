@@ -474,17 +474,18 @@ for (const scenario of [
 ] as const) {
   await test(`shared status waits for one complete paid-period value: ${scenario}`, async () => {
     let reads = 0;
-    const remaining = () => (scenario === 'publication-between-reads' && reads > 1 ? '2' : '3');
+    let refreshClicked = false;
+    const remaining = () => (scenario === 'publication-between-reads' && reads > 4 ? '2' : '3');
     const displayed = () =>
       scenario === 'publication-between-reads'
         ? '2'
-        : scenario === 'numeric-boundary' && reads === 1
+        : scenario === 'numeric-boundary' && reads === 4
           ? '13'
           : '3';
     const endsAt = '2027-01-01T00:00:00Z';
     const paidUntil = 'Jan 1, 2027, 12:00 AM';
     const displayedDate = (surface: 'indicator' | 'card') =>
-      scenario === `stale-${surface}-date` && reads === 1 ? 'Dec 1, 2026, 12:00 AM' : paidUntil;
+      scenario === `stale-${surface}-date` && reads === 4 ? 'Dec 1, 2026, 12:00 AM' : paidUntil;
     const periodLine = () =>
       `Paid period: ${displayed()} / 10 USD · until ${displayedDate('indicator')}`;
     const detail = () => `${displayed()} USD remaining · paid until ${displayedDate('card')}`;
@@ -493,6 +494,7 @@ for (const scenario of [
       count: async () => 1,
       first: () => card,
       locator: () => paragraph,
+      getByRole: () => ({ click: async () => { refreshClicked = true; } }),
       textContent: async () => `Fixture plan ${detail()}`,
     };
     const indicator = {
@@ -512,7 +514,13 @@ for (const scenario of [
           }
           reads += 1;
           return {
+            sequence: reads === 1 ? 1 : reads === 2 ? 2 : 4,
+            phase: 'connected',
+            stale: false,
+            refreshing: refreshClicked && reads === 2,
             status: {
+              observedAt: reads >= 3 ? 'after-refresh' : 'before-refresh',
+              freshness: 'current',
               windows: [
                 {
                   kind: 'paid_period',
@@ -527,6 +535,7 @@ for (const scenario of [
           };
         },
         getByRole: () => ({
+          click: async () => { refreshClicked = true; },
           waitFor: async () => undefined,
           textContent: async () => periodLine(),
         }),
@@ -535,8 +544,9 @@ for (const scenario of [
       },
     } as unknown as DesktopFixture;
     await assertSharedStatus(desktop);
-    // First poll retries the intentionally stale snapshot, then the focused tooltip poll revalidates it.
-    assert.equal(reads, 3);
+    // One pre-click snapshot, two refresh lifecycle observations, two matching-surface reads,
+    // one tooltip read and one retained evidence snapshot.
+    assert.equal(reads, 7);
   });
 }
 
