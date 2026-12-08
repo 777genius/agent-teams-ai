@@ -235,6 +235,7 @@ describe('GetTok receipt durability before remote mutations', () => {
     fixtures.push(f);
     await f.connect();
     const baseline = await f.store.read();
+    baseline.connections['grant-2'] = { accountId: '2', revision: 1, revocationPending: true };
     const pending = {
       bindingId: 'pending',
       operationId: 'operation-pending',
@@ -261,7 +262,7 @@ describe('GetTok receipt durability before remote mutations', () => {
     };
     const reserve =
       Buffer.byteLength(JSON.stringify(completion)) - Buffer.byteLength(JSON.stringify(pending));
-    const target = 1024 * 1024 - reserve - 1;
+    const target = 1024 * 1024 - 64 * 1024 - reserve - 1;
     const recipients: typeof baseline.recipients = { pending };
     let bytes = Buffer.byteLength(JSON.stringify({ ...baseline, recipients }));
     let last = '';
@@ -297,11 +298,16 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect(remaining).toBe(0);
     expect(Buffer.byteLength(JSON.stringify({ ...baseline, recipients }))).toBe(target);
     // A valid near-cap legacy state, or state after other terminal withdrawals.
-    await f.store.mutate((state) => { state.recipients = recipients; }, { terminal: true });
-    await expect(f.store.mutate((state) => {
-      state.recipients[last].phase = 'revoking';
-    }, { terminal: true })).rejects.toThrow('GetTok state exceeds its limit.');
-    expect((await f.store.read()).recipients[last].phase).toBe('bound');
+    await f.store.mutate((state) => {
+      state.connections['grant-2'] = { accountId: '2', revision: 1, revocationPending: true };
+      state.recipients = recipients;
+    });
+    // A confirmed withdrawal of a different, former grant consumes only a
+    // small part of its reserved room while this accepted allocation is pending.
+    await f.store.mutate((state) => {
+      state.connections['grant-2'].revoked = true;
+      delete state.connections['grant-2'].revocationPending;
+    }, { terminal: true });
     await f.store.mutate((state) => {
       Object.assign(state.recipients.pending, { ...completion, phase: 'bound' });
     });
