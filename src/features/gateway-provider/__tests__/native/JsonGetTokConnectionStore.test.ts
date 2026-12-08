@@ -84,7 +84,7 @@ describe('GetTok receipt durability before remote mutations', () => {
       },
       { terminal: true }
     ); // Valid legacy near-cap fixture; ordinary admission is capped lower.
-    await f.controller.disconnect();
+    await f.controller.disconnect('1');
     const local = await f.store.read();
     expect(local.currentGrantId).toBeUndefined();
     expect(local.connections['grant-1']).toMatchObject({
@@ -139,7 +139,7 @@ describe('GetTok receipt durability before remote mutations', () => {
     ).rejects.toThrow('GetTok state exceeds its limit.');
     // Closing one grant can lengthen all of its terminal receipt states.
     // That bounded, already-authorized withdrawal must still reach the server.
-    await f.controller.disconnect();
+    await f.controller.disconnect('1');
     const local = await f.store.read();
     expect(local.currentGrantId).toBeUndefined();
     expect(local.connections['grant-1']).toMatchObject({
@@ -407,7 +407,7 @@ describe('GetTok receipt durability before remote mutations', () => {
         }
         return handle;
       });
-      await expect(f.controller.disconnect()).rejects.toBe(failure);
+      await expect(f.controller.disconnect('1')).rejects.toBe(failure);
       expect(
         JSON.parse(await fs.readFile(file, 'utf8')).connections['grant-1'].revocationPending
       ).toBe(true);
@@ -491,13 +491,13 @@ describe('GetTok receipt durability before remote mutations', () => {
           vi.spyOn(handle, 'sync').mockRejectedValue(failure);
         return handle;
       });
-      await expect(f.controller.disconnect()).rejects.toBe(failure);
+      await expect(f.controller.disconnect('1')).rejects.toBe(failure);
       expect(f.client.revoke).not.toHaveBeenCalled();
       expect(f.secrets.has('grant-1')).toBe(true);
       open.mockRestore();
 
       f.client.revoke.mockRejectedValueOnce(new Error('synthetic offline disconnect'));
-      await f.controller.disconnect();
+      await f.controller.disconnect('1');
       const recovered = new JsonGetTokConnectionStore(join(f.directory, 'connection.json'));
       const pending = await recovered.read();
       expect(pending.currentGrantId).toBeUndefined();
