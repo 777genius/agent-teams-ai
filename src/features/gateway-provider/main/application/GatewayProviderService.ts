@@ -465,7 +465,22 @@ export class GatewayProviderService {
         const previous = state.bindings[bindingIndex];
         state.bindings[bindingIndex] = binding;
         if (previous.gatewayUsageRef !== source.gatewayUsageRef) {
-          retireGatewayUsageSource(state, previous.gatewayUsageRef, nowIso);
+          const retainedPreviousRef = binding.draftChange?.previous?.gatewayUsageRef;
+          if (managedDraft && retainedPreviousRef === previous.gatewayUsageRef) {
+            // The previous source is the rollback authority until this draft is saved or
+            // recovered. Keep it active so the native retirement worker cannot revoke it.
+            const retainedPrevious = state.sources.find(
+              (candidate) => candidate.gatewayUsageRef === previous.gatewayUsageRef
+            );
+            if (retainedPrevious) {
+              retainedPrevious.hasActiveBinding = true;
+              delete retainedPrevious.lastUnboundAt;
+            }
+          } else {
+            // Superseded provisional sources can retire; the original committed source
+            // remains active through the draftChange.previous receipt.
+            retireGatewayUsageSource(state, previous.gatewayUsageRef, nowIso);
+          }
         }
       }
       return {
