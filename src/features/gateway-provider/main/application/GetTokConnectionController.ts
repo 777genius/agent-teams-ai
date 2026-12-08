@@ -49,6 +49,7 @@ export class GetTokConnectionController {
   private enrollmentAttempt?: AbortController;
   private cancellation?: { generation: number; work: Promise<void> };
   private attemptPriorPhase?: GetTokSnapshot['phase'];
+  private attemptPriorGrantId?: string;
   private signInWork?: Promise<void>;
   private finishWork?: Promise<void>;
   private attemptTimer?: ReturnType<typeof setTimeout>;
@@ -156,6 +157,7 @@ export class GetTokConnectionController {
     const priorPhase = this.view.phase;
     this.attempt = attempt;
     this.attemptPriorPhase = priorPhase;
+    this.attemptPriorGrantId = local.currentGrantId;
     const generation = ++this.generation;
     const state = randomBytes(32).toString('base64url');
     const verifier = randomBytes(48).toString('base64url');
@@ -177,6 +179,7 @@ export class GetTokConnectionController {
         verifier,
         installationId: local.installationId,
         priorPhase,
+        priorGrantId: local.currentGrantId,
       });
       this.finishWork = finishWork;
       void finishWork
@@ -225,6 +228,7 @@ export class GetTokConnectionController {
     verifier: string;
     installationId: string;
     priorPhase: GetTokSnapshot['phase'];
+    priorGrantId?: string;
   }) {
     const { callback, attempt, generation } = input;
     const enrollmentId = randomUUID();
@@ -378,7 +382,12 @@ export class GetTokConnectionController {
             if ((withdrawn || recoveringRevocation) && retainCurrent)
               delete stored.currentGrantId;
             if (stored.enrollment?.operationId === enrollmentId) delete stored.enrollment;
-            return restoredConnection(stored, this.tokenRefreshes, input.priorPhase);
+            return restoredConnection(
+              stored,
+              this.tokenRefreshes,
+              input.priorPhase,
+              input.priorGrantId
+            );
           });
           // Custody is confirmed now; a later cleanup failure cannot turn this
           // completed exchange, or a successor browser attempt, into unknown authority.
@@ -438,7 +447,12 @@ export class GetTokConnectionController {
           (!this.attempt || this.attempt === attempt)
         )
           this.publish({
-            ...restoredConnection(current, this.tokenRefreshes, input.priorPhase),
+            ...restoredConnection(
+              current,
+              this.tokenRefreshes,
+              input.priorPhase,
+              input.priorGrantId
+            ),
             stale: true,
             message: exchanging
               ? 'The sign-in result could not be confirmed. Sign in again to recover it.'
@@ -458,6 +472,7 @@ export class GetTokConnectionController {
     if (this.attempt !== attempt) return;
     this.attempt = undefined;
     this.attemptPriorPhase = undefined;
+    this.attemptPriorGrantId = undefined;
     if (this.attemptTimer) clearTimeout(this.attemptTimer);
     this.deps.onSignInSettled?.();
   }
@@ -479,6 +494,7 @@ export class GetTokConnectionController {
       return;
     }
     const priorPhase = this.attemptPriorPhase;
+    const priorGrantId = this.attemptPriorGrantId;
     attempt.abort();
     this.attempt = undefined;
     this.attemptPriorPhase = undefined;
@@ -490,7 +506,7 @@ export class GetTokConnectionController {
       const current = await this.deps.store.read();
       if (this.cancellation === cancellation && this.generation === cancellation.generation)
         this.publish({
-          ...restoredConnection(current, this.tokenRefreshes, priorPhase),
+          ...restoredConnection(current, this.tokenRefreshes, priorPhase, priorGrantId),
           message: null,
         });
     })()
