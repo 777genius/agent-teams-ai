@@ -31,7 +31,8 @@ export function createGitHubReaders() {
     get(
       transport: GitHubTransport,
       expectedRepositoryId?: string,
-      history?: GitHubHistoryStore
+      history?: GitHubHistoryStore,
+      observeDeployments = true
     ): Promise<PullRequestReaderWithBoard> {
       graph ??= prepare();
       return graph.then(async (prepared) => {
@@ -43,7 +44,7 @@ export function createGitHubReaders() {
             host: {
               'pr-monitor/github/host': {
                 transport,
-                observeDeployments: true,
+                observeDeployments,
                 expectedRepositoryId,
                 ...(history ? { history } : {}),
               },
