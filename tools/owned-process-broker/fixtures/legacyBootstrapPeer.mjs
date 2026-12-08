@@ -70,8 +70,15 @@ if (['model', 'runtime', 'auth'].includes(control[0])) {
     remaining.splice(0, 2);
   }
   if (kind === 'runtime' && !summary && remaining[0] === '--summary') remaining.shift();
+  let projectPath;
+  if (remaining[0] === '--project-path') {
+    projectPath = remaining[1];
+    assert.equal(projectPath, workspace);
+    remaining.splice(0, 2);
+  }
   assert.deepEqual(remaining, []);
-  assert.ok([workspace, process.env.TEST_LEGACY_BOOTSTRAP_REPO].includes(process.cwd()));
+  assert.ok([workspace, join(root, 'home'), process.env.TEST_LEGACY_BOOTSTRAP_REPO].includes(process.cwd()));
+  if (projectPath !== undefined) assert.equal(process.cwd(), join(root, 'home'));
   const model = { anthropic: 'claude-sonnet-4-6', codex: 'gpt-5.4', opencode: 'openai/gpt-5.4' }[providerId];
   const fetchedAt = Date.now();
   // Emulate the original catalog wire contract, not a vendor discovery result.
