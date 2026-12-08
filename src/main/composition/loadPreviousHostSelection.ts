@@ -1,7 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  closeSync,
   existsSync,
+  fsyncSync,
   lstatSync,
+  openSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -42,7 +45,21 @@ export function writeCurrentHostSelection(root: string, descriptor: Selection): 
       flag: 'wx',
       mode: 0o600,
     });
+    const file = openSync(temporary, 'r');
+    try {
+      fsyncSync(file);
+    } finally {
+      closeSync(file);
+    }
     renameSync(temporary, path);
+    if (process.platform !== 'win32') {
+      const directory = openSync(root, 'r');
+      try {
+        fsyncSync(directory);
+      } finally {
+        closeSync(directory);
+      }
+    }
   } finally {
     if (existsSync(temporary)) unlinkSync(temporary);
   }
