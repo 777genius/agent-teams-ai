@@ -6,9 +6,162 @@ import path from 'node:path';
 import test from 'node:test';
 import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
 import { observeNativeLifecycle } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
+
+/**
+ * gettokNativeLifecycle.test.mts verifies finite native lifecycle evidence and
+ * owned fixture reads. Synthetic private sentinels must never cross the summary
+ * boundary, and malformed or unrelated filesystem entries must remain unavailable
+ * to the evidence collector.
+ */
 const stamp = '2026-12-06T13:45:11.255Z';
 const line = (message: string, extra = '', run = 'private-run') =>
   `timestamp=${stamp} level=INFO run=${run} message=${JSON.stringify(message)} ${extra}`.trim();
+
+// Native SDK errors include private headers and request contents. Diagnostics
+// must preserve only the finite failure class and numeric request measurements.
+await test('native error facts omit credentials, URLs, messages and request payloads', () => {
+  const secret = 'PRIVATE_NATIVE_ERROR_SENTINEL';
+  const request = {
+    model: secret,
+    messages: [{ role: 'user', content: secret }],
+    max_completion_tokens: 32000,
+    tools: [{ type: 'function', function: { name: secret } }],
+  };
+  const error = {
+    error: {
+      name: 'AI_APICallError',
+      statusCode: 400,
+      url: `http://127.0.0.1/private?token=${secret}`,
+      requestBodyValues: request,
+      responseBody: JSON.stringify({
+        error: { code: 'NATIVE_REQUEST_UNSUPPORTED', message: secret },
+      }),
+      headers: { authorization: `Bearer ${secret}` },
+    },
+  };
+  const source = line(
+    'stream error',
+    `error=${JSON.stringify(JSON.stringify(error))} stack=${JSON.stringify('AI_APICallError: ' + secret)}`
+  ).replace('level=INFO', 'level=ERROR');
+  const event = nativeLifecycleSummary(source).events[0];
+  assert.equal(event.errorClass, 'AI_APICallError');
+  assert.equal(event.httpStatus, 400);
+  assert.equal(event.admissionCode, 'NATIVE_REQUEST_UNSUPPORTED');
+  assert.equal(event.requestValuesBytes, Buffer.byteLength(JSON.stringify(request)));
+  assert.equal(event.maxCompletionTokens, 32000);
+  assert.equal(event.maxTokens, null);
+  assert.equal(event.toolCount, 1);
+  const serialized = JSON.stringify(event);
+  for (const privateValue of [secret, '127.0.0.1', 'Bearer', 'authorization', 'responseBody'])
+    assert(!serialized.includes(privateValue));
+  const unknown = nativeLifecycleSummary(
+    line('stream error', `error=${JSON.stringify(secret + ' statusCode=999')}`).replace(
+      'level=INFO',
+      'level=ERROR'
+    )
+  ).events[0];
+  assert.equal(unknown.errorClass, null);
+  assert.equal(unknown.httpStatus, null);
+  assert.equal(unknown.admissionCode, null);
+  assert.equal(unknown.requestValuesBytes, null);
+});
+
+// Structured fields expose bounded facts; flattened wrappers expose only a fixed leading class.
+// These cases ensure free-form messages, request payloads and later labels never enter diagnostic evidence.
+await test('structured and flattened native errors retain only fixed diagnostic facts', () => {
+  const secret = 'PRIVATE_FLATTENED_NATIVE_SENTINEL';
+  const structured = {
+    name: 'AI_APICallError',
+    statusCode: 503,
+    responseBody: JSON.stringify({
+      error: { code: 'NATIVE_REQUEST_UNSUPPORTED', message: secret },
+    }),
+  };
+  const nested = nativeLifecycleSummary(
+    line('stream error', `error.error=${JSON.stringify(JSON.stringify(structured))}`).replace(
+      'level=INFO',
+      'level=ERROR'
+    )
+  ).events[0];
+  assert.equal(nested.errorClass, 'AI_APICallError');
+  assert.equal(nested.httpStatus, 503);
+  assert.equal(nested.admissionCode, 'NATIVE_REQUEST_UNSUPPORTED');
+  assert(!JSON.stringify(nested).includes(secret));
+
+  const flattened = nativeLifecycleSummary(
+    line('stream error', `error.error=${JSON.stringify('AI_APICallError: Bad Request ' + secret)}`).replace(
+      'level=INFO',
+      'level=ERROR'
+    )
+  ).events[0];
+  assert.equal(flattened.errorClass, 'AI_APICallError');
+  assert.equal(flattened.httpStatus, null);
+  assert.equal(flattened.admissionCode, null);
+  assert(!JSON.stringify(flattened).includes(secret));
+
+  const stackOnly = nativeLifecycleSummary(
+    line(
+      'stream error',
+      `error=${JSON.stringify('Bad Request ' + secret)} stack=${JSON.stringify('AI_APICallError: ' + secret)}`
+    ).replace('level=INFO', 'level=ERROR')
+  ).events[0];
+  assert.equal(stackOnly.errorClass, 'AI_APICallError');
+  assert.equal(stackOnly.httpStatus, null);
+  assert.equal(stackOnly.admissionCode, null);
+  assert(!JSON.stringify(stackOnly).includes(secret));
+
+  const spoofed = nativeLifecycleSummary(
+    line('stream error', `error.error=${JSON.stringify('Bad Request AI_APICallError: ' + secret)}`).replace(
+      'level=INFO',
+      'level=ERROR'
+    )
+  ).events[0];
+  assert.equal(spoofed.errorClass, null);
+  assert(!JSON.stringify(spoofed).includes(secret));
+});
+
+// Conflicting free-form messages must never override structured SDK error fields.
+// This case ties status, admission code, request size and token limits to the parsed error record.
+await test('structured error facts ignore conflicting message and request text', () => {
+  const secret = 'PRIVATE_CONFLICTING_ERROR_SENTINEL';
+  const request = {
+    model: secret,
+    messages: [
+      {
+        role: 'user',
+        content: 'AI_APICallError NATIVE_CONNECTION_REQUIRED HTTP 200',
+      },
+    ],
+    max_completion_tokens: 32000,
+  };
+  const error = {
+    error: {
+      name: 'TypeError',
+      message: 'HTTP 200 AI_APICallError NATIVE_CONNECTION_REQUIRED',
+      statusCode: 400,
+      requestBodyValues: request,
+      responseBody: JSON.stringify({
+        error: {
+          code: 'NATIVE_REQUEST_UNSUPPORTED',
+          message: 'AI_APICallError NATIVE_CONNECTION_REQUIRED HTTP 200',
+        },
+      }),
+    },
+  };
+  const source = line(
+    'stream error',
+    `error=${JSON.stringify(JSON.stringify(error))} stack=${JSON.stringify('AI_APICallError statusCode=200 NATIVE_CONNECTION_REQUIRED ' + secret)}`
+  ).replace('level=INFO', 'level=ERROR');
+  const event = nativeLifecycleSummary(source).events[0];
+  assert.equal(event.errorClass, 'TypeError');
+  assert.equal(event.httpStatus, 400);
+  assert.equal(event.admissionCode, 'NATIVE_REQUEST_UNSUPPORTED');
+  assert.equal(event.maxCompletionTokens, 32000);
+  assert.equal(event.requestValuesBytes, Buffer.byteLength(JSON.stringify(request)));
+  const serialized = JSON.stringify(event);
+  for (const privateValue of [secret, 'HTTP 200', 'NATIVE_CONNECTION_REQUIRED'])
+    assert(!serialized.includes(privateValue));
+});
 
 await test('logfmt lifecycle projects milestones and ordinals without private data', () => {
   const secret = 'PRIVATE_PATH_CREDENTIAL_PROMPT_SENTINEL';
