@@ -64,7 +64,7 @@ describe('confirmed project member settings relaunch', () => {
       request: { teamName: 'builders' } as never,
       launch,
       onSettingsCommitted: () => { state.persisted = true; },
-      onMembersSaved: async (options) => {
+      onMembersSaved: async (options?: { includeTeamLead?: boolean }) => {
         state.bindings = true;
         onMembersSaved(options);
       },
