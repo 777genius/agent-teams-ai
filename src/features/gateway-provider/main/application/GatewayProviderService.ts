@@ -751,6 +751,17 @@ export class GatewayProviderService {
     });
   }
 
+  async readRetirementSnapshot(): Promise<{
+    sources: GatewayUsageSource[];
+    bindings: import('../../core/domain/index').MemberGatewayBinding[];
+  }> {
+    const state = await this.store.read();
+    return {
+      sources: structuredClone(state.sources),
+      bindings: structuredClone(state.bindings),
+    };
+  }
+
   async listUsageSources(): Promise<GatewayUsageSourceInfo[]> {
     const state = await this.store.read();
     return state.sources.map(sourceToUsageInfo);
