@@ -514,6 +514,8 @@ export class GatewayProviderService {
           clock: this.clock,
           drafts,
           receipt,
+          owner,
+          preserveUnpersisted: Boolean(owner && this.liveDraftOwners.has(owner)),
         })
       );
     }
@@ -662,6 +664,10 @@ export class GatewayProviderService {
         clock: this.clock,
         drafts: this.drafts,
         receipt: draft,
+        owner: draft.draftOwner,
+        preserveUnpersisted: Boolean(
+          draft.draftOwner && this.liveDraftOwners.has(draft.draftOwner)
+        ),
       });
     }
     const state = await this.store.read();
