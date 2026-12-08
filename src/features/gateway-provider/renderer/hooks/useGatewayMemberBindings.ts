@@ -65,7 +65,9 @@ export function useGatewayMemberBindings(
     const existing = retainedOwnerKey ? retainedDraftSessions.get(retainedOwnerKey) : undefined;
     draftSession.current =
       existing ??
-      createGatewayBindingDraft(unbindGatewayMember, (error) => {
+      createGatewayBindingDraft(
+        (request) => unbindGatewayMember({ ...request, discardDraft: true }),
+        (error) => {
         createLogger('GatewayBindingDraft').warn(
           `Could not discard a draft gateway binding: ${String(error)}`
         );

@@ -124,6 +124,7 @@ export function registerGatewayProviderIpc(
               },
             }
           : {}),
+        ...(input.discardDraft === true ? { discardDraft: true } : {}),
       },
       owner?.id
     );
