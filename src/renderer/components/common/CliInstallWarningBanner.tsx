@@ -33,7 +33,7 @@ const ConfiguredCliInstallWarningBanner = (): React.JSX.Element | null => {
     cliStatusLoading ||
     !cliStatus ||
     cliStatus.installed ||
-    (!cliStatus.supportsSelfUpdate && !cliStatus.binaryPath && !cliStatus.launchError) ||
+    (!cliStatus.supportsSelfUpdate && !cliStatus.binaryPath) ||
     isDashboardFocused
   ) {
     return null;
