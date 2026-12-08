@@ -24,5 +24,10 @@
     "node": "24.21.0",
     "pnpm": "11.18.0"
   },
-  "sourceManifestSha256": "bffd55f3c61a2a9c9cb993bb67700077f9488d3431ace1330d4d649ddf8ba7ac"
+  "sourceManifestSha256": "bffd55f3c61a2a9c9cb993bb67700077f9488d3431ace1330d4d649ddf8ba7ac",
+  "packages": {
+    "provider-implementations": {
+      "sha256": "b7a120dea569ddf206be624f0ac2b5cd4356dafdf3926e6fca20d4f3c21847ec"
+    }
+  }
 }
