@@ -136,6 +136,25 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith(expectedRemoval);
   });
 
+  it('can defer team-lead reconciliation until launch persistence is confirmed', async () => {
+    await mount('roster');
+    reconcile.mockClear();
+
+    await act(async () => {
+      await latest.run(async () => undefined, memberNames, { includeTeamLead: false });
+    });
+
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith(allocated.teamName, memberNames);
+
+    reconcile.mockClear();
+    await act(async () => latest.markSaved(memberNames));
+
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith(allocated.teamName, [
+      ...memberNames,
+      'team-lead',
+    ]);
+  });
+
   it('does not remove a pre-existing binding when the dialog closes', async () => {
     await mount(mode);
 

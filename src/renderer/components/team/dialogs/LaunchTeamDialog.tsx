@@ -2186,10 +2186,15 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
             );
           } else {
             await props.validateMemberSettings?.();
-            await gatewayBindings.run(() =>
-              saveLaunchRoster(props.rosterReadOnly, effectiveTeamName, nextMembers, intent)
+            await gatewayBindings.run(
+              () => saveLaunchRoster(props.rosterReadOnly, effectiveTeamName, nextMembers, intent),
+              nextMembers.map((member) => member.name),
+              { includeTeamLead: false }
             );
+            // saveLaunchRoster persists teammates only. launchTeam persists the lead selection,
+            // so do not reconcile the lead until that operation has completed.
             await props.onLaunch(launchRequest);
+            await gatewayBindings.markSaved(nextMembers.map((member) => member.name));
           }
           openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
           closeDialog();

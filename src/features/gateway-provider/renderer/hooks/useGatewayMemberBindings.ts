@@ -48,7 +48,11 @@ export function useGatewayMemberBindings(
     retainedOwnerKey?: string;
   }
 ): GatewayMemberBindingsState & {
-  run<T>(operation: () => T | Promise<T>, confirmedNames?: readonly string[]): Promise<T>;
+  run<T>(
+    operation: () => T | Promise<T>,
+    confirmedNames?: readonly string[],
+    options?: { includeTeamLead?: boolean }
+  ): Promise<T>;
   markSaved(names: readonly string[]): Promise<void>;
   releaseRetained(): void;
   discardRetained(): void;
@@ -88,12 +92,18 @@ export function useGatewayMemberBindings(
     [session, name]
   );
   const run = useCallback(
-    async <T>(operation: () => T | Promise<T>, confirmedNames?: readonly string[]): Promise<T> => {
+    async <T>(
+      operation: () => T | Promise<T>,
+      confirmedNames?: readonly string[],
+      options?: { includeTeamLead?: boolean }
+    ): Promise<T> => {
       onBindingPendingChange(true);
       try {
         return await session.run(
           operation,
-          confirmedNames && draft?.mode === 'roster'
+          confirmedNames &&
+            draft?.mode === 'roster' &&
+            options?.includeTeamLead !== false
             ? [...confirmedNames, 'team-lead']
             : confirmedNames,
           async (team, names) => {
