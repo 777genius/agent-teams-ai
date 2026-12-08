@@ -615,6 +615,7 @@ export interface RuntimeProviderManagementConfigureModelLimitsInput extends Runt
 
 export const RUNTIME_LOCAL_PROVIDER_PRESET_IDS = [
   'ollama',
+  'opendesign-go',
   'lm-studio',
   'atomic-chat',
   'llama.cpp',

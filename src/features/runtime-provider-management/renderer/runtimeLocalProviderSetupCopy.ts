@@ -27,6 +27,8 @@ export const SERVER_START_GUIDANCE: Record<RuntimeLocalProviderPresetIdDto, stri
     'Open Atomic Chat, load a 7B+ coding model that actually invokes tools with at least 16K context, and start its local API server.',
   'llama.cpp':
     'Start llama-server with a 7B+ coding model that actually invokes tools and at least 16K context. The default port for this setup is 8080.',
+  'opendesign-go':
+    'Enter your OpenDesign Go API key (from https://go.open-design.ai/) and test the connection to load available models.',
   custom:
     'Start an OpenAI-compatible API with a working /v1/models endpoint and a 7B+ model that actually invokes tools at 16K+ context. Public remote endpoints must use HTTPS; private-network HTTP requires explicit approval.',
 };
