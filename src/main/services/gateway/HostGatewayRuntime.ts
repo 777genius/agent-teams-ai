@@ -452,7 +452,8 @@ export function createHostGatewayRuntime(deps: {
       const reads = await deps.captureHost();
       if (!reads || reads.contextId !== operation.contextId || reads.unavailableOwners.length)
         throw new Error('Host purge ownership is unavailable.');
-      const selection = hostTeamSelectionKey(operation.handle.handleId);
+      const handleId = operation.handle.handleId;
+      const selection = hostTeamSelectionKey(handleId);
       const selected = reads.connection(selection);
       if (selected.ownerResourceRef !== operation.ownerResourceRef)
         throw new Error('The original Host purge owner changed.');
@@ -477,7 +478,7 @@ export function createHostGatewayRuntime(deps: {
             expectedRevision: expected,
             ownerResourceRef: operation.ownerResourceRef,
             contextId: operation.contextId,
-            handleId: operation.handle.handleId,
+            handleId,
           });
           let result: unknown;
           try {
