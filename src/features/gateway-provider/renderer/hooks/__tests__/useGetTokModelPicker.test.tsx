@@ -202,14 +202,31 @@ describe('GetTok source selection within the existing picker', () => {
     };
     vi.mocked(target.bindings.refresh).mockResolvedValueOnce([newer]);
     const markDetached = vi.fn(target.bindings.markDetached!);
+    const unmarkDetached = vi.fn(target.bindings.unmarkDetached!);
     target.bindings.markDetached = markDetached;
+    target.bindings.unmarkDetached = unmarkDetached;
     await render();
     const selectOrdinary = vi.fn();
     await act(() => latest.navigate('opencode', selectOrdinary));
     expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+    expect(unmarkDetached).toHaveBeenCalledExactlyOnceWith(receipt);
     expect(selectOrdinary).not.toHaveBeenCalled();
-    expect(markDetached).not.toHaveBeenCalled();
     expect(latest.error).toContain('Retry');
+  });
+  it('disarms provisional rollback before reading the explicit detach result', async () => {
+    const selected = vi.fn();
+    const markDetached = vi.fn(target.bindings.markDetached!);
+    target.bindings.markDetached = markDetached;
+    vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => {
+      expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+      return [];
+    });
+    await render();
+    await act(() => latest.navigate('opencode', selected));
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+    expect(selected).toHaveBeenCalledOnce();
   });
   it('recovers the ordinary choice after detach succeeds but its binding read fails', async () => {
     const selected = vi.fn();
