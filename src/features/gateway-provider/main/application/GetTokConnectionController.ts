@@ -505,7 +505,7 @@ export class GetTokConnectionController {
     const priorReauthGrantId = this.attemptPriorReauthGrantId;
     attempt.abort();
     this.attempt = undefined;
-    this.attemptPriorPhase = undefined;
+    this.attemptPriorReauthGrantId = undefined;
     if (this.attemptTimer) clearTimeout(this.attemptTimer);
     this.deps.onSignInSettled?.();
     const cancellation = { generation, work: Promise.resolve() };
