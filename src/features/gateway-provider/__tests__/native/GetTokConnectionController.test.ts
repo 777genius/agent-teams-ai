@@ -136,6 +136,27 @@ describe('GetTok native connection custody', () => {
     expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
   });
 
+  it('does not carry a previous grant refusal onto another account selected during sign-in', async () => {
+    const f = await setup();
+    f.client.refresh.mockRejectedValueOnce(new Error('synthetic account-one refresh failure'));
+    await f.connect({ ...f.token(), expiresAt: '2026-12-05T00:00:00Z' });
+    expect(f.controller.snapshot().phase).toBe('reauth_required');
+
+    await f.controller.signIn();
+    const next = f.token('2', 'grant-2');
+    f.secrets.set('grant-2', next);
+    await f.store.mutate((local) => {
+      local.connections['grant-2'] = { accountId: '2', revision: 1 };
+      local.currentGrantId = 'grant-2';
+    });
+
+    await f.controller.cancelSignIn();
+    f.callbacks[0].reject(new Error('synthetic canceled browser callback'));
+    await vi.waitFor(() =>
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' })
+    );
+  });
+
   it('does not exchange a callback when cancellation wins after the durable enrollment intent', async () => {
     const f = await setup();
     await f.connect();
