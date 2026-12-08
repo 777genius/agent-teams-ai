@@ -207,14 +207,25 @@ export function createHostGatewayRuntime(deps: {
       const memberId =
         row.host.memberId ?? names.find((member) => member.name === row.memberName)?.memberId;
       const member = launch.members.find((member) => member.memberId === memberId);
-      if (member?.attempt.noAllocation && ['failed', 'skipped'].includes(member.attempt.status)) {
-        await metadata.abortUnspawnedLaunch(row.id, 'no-allocation');
+      const noAllocation =
+        member?.attempt.noAllocation && ['failed', 'skipped'].includes(member.attempt.status);
+      const known = row.hostBindings ?? [];
+      const expected = row.host.expectedBinding ?? row.hostCapturedBinding;
+      if (!member?.binding) {
+        // Only a command-correlated creation/start with no retained generation can
+        // prove that a null binding never allocated this receipt's runtime.
+        if (
+          noAllocation &&
+          !known.length &&
+          !expected &&
+          !selectedGeneration &&
+          (operation.method === 'team.creation.submit' || originalWasStart)
+        )
+          await metadata.abortUnspawnedLaunch(row.id, 'no-allocation');
         continue;
       }
-      if (!member?.binding) continue;
       const binding = member.binding;
       if (binding.memberId !== member.memberId || binding.runId !== launch.launchId) continue;
-      const known = row.hostBindings ?? [];
       if (
         known.length &&
         !known.some((value) => hostGatewayRunId(value) === hostGatewayRunId(binding))
@@ -223,7 +234,6 @@ export function createHostGatewayRuntime(deps: {
       if (selectedGeneration && binding.generation !== selectedGeneration) continue;
       if (row.hostCapturedBinding && hostGatewayRunId(row.hostCapturedBinding) !== hostGatewayRunId(binding))
         continue;
-      const expected = row.host.expectedBinding ?? row.hostCapturedBinding;
       if (
         expected &&
         !selectedGeneration &&
@@ -232,6 +242,10 @@ export function createHostGatewayRuntime(deps: {
         continue;
       // Current launch reads are not original generation receipts. Missing evidence keeps the hold.
       if (recovery && !known.length && !expected && !selectedGeneration) continue;
+      if (noAllocation) {
+        await metadata.abortUnspawnedLaunch(row.id, 'no-allocation');
+        continue;
+      }
       if (!member.attempt.claimed && !member.attempt.everReady) continue;
       await metadata.recordHostRuns(
         row.id,

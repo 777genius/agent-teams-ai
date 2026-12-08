@@ -1242,6 +1242,33 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect((await f.metadata.readPendingHostLaunches()).every((row) => row.runs.length === 0)).toBe(
       true
     );
+    const unallocated = {
+      ...later,
+      members: later.members.map((member) => ({
+        ...member,
+        binding: null,
+        attempt: {
+          ...member.attempt,
+          claimed: false,
+          status: 'skipped',
+          nativeReady: false,
+          contextApplied: false,
+          everReady: false,
+          usable: false,
+          controlAvailable: false,
+          noAllocation: true,
+        },
+      })),
+    };
+    f.readOperation.mockImplementation(async (operation) =>
+      operation.method === 'runtime.read'
+        ? { ok: false, code: 'hold', outcome: 'unknown' }
+        : { ok: true, value: unallocated }
+    );
+    await f.create().reconcile();
+    const held = await f.metadata.readPendingHostLaunches();
+    expect(held).toHaveLength(3);
+    expect(held.every((row) => row.runs.length === 0)).toBe(true);
     f.readOperation.mockImplementation(async (operation) =>
       operation.method === 'runtime.read'
         ? { ok: false, code: 'hold', outcome: 'unknown' }
