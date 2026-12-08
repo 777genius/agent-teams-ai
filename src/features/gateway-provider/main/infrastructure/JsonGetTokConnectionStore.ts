@@ -162,7 +162,12 @@ export class JsonGetTokConnectionStore {
       await stat(this.file);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
+      const stateDirectory = dirname(this.file);
+      await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
+      // Persist the new state-directory entry itself before relying on receipts
+      // inside it. Syncing stateDirectory later only persists children, not the
+      // parent directory entry that makes this directory reachable after a crash.
+      await syncDirectoryDurably(dirname(stateDirectory));
       try {
         await atomicCreateAsync(this.file, JSON.stringify(initial), { mode: 0o600 });
       } catch (createError) {
