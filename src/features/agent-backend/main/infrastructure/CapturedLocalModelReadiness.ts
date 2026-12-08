@@ -84,6 +84,26 @@ export function createReadinessPreparation(
 ): CapturedReadinessOrigin {
   return { origin: structuredClone(origin), budget };
 }
+
+/** After Host capture is durable, deadline exhaustion is an unknown dispatched outcome. */
+export function preserveCapturedDispatchBudget(
+  budget: LocalModelReadinessContext
+): LocalModelReadinessContext {
+  return {
+    remainingMs: () => {
+      try {
+        const remaining = budget.remainingMs();
+        if (remaining <= 0) throw new BackendRoutingError('hold', 'unknown');
+        return remaining;
+      } catch (error) {
+        if (error instanceof BackendRoutingError && error.outcome === 'not-dispatched')
+          throw new BackendRoutingError('hold', 'unknown');
+        throw error;
+      }
+    },
+    ...(budget.view ? { view: structuredClone(budget.view) } : {}),
+  };
+}
 export function readinessPreparationWire(
   value: CapturedReadinessOrigin
 ): LocalModelReadinessPreparation {
@@ -774,19 +794,7 @@ export function captureCreatedTeamConversation(options: {
       // Host creation capture and its Main observer are already durable. From
       // this point on, an exhausted request budget is an unknown dispatched
       // outcome, not evidence that the Host creation never happened.
-      const capturedBudget = {
-        remainingMs: () => {
-          try {
-            const remaining = budget.remainingMs();
-            if (remaining <= 0) throw new BackendRoutingError('hold', 'unknown');
-            return remaining;
-          } catch (error) {
-            if (error instanceof BackendRoutingError && error.outcome === 'not-dispatched')
-              throw new BackendRoutingError('hold', 'unknown');
-            throw error;
-          }
-        },
-      };
+      const capturedBudget = preserveCapturedDispatchBudget(budget);
       const execution = result.execution ?? result.creation.record;
       const handle = { handleId: execution.binding.handleId };
       const definition = {
