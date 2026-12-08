@@ -473,7 +473,7 @@ interface PhysicalObservation {
   readonly bytes: Buffer;
 }
 
-const maximumProfileBytes = 256 * 1024;
+const maximumProfileBytes = 16 * 1024 * 1024;
 const originalToken = Symbol('captured-profile-original');
 const openFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
 
