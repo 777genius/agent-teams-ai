@@ -31,7 +31,9 @@ checks; no image layers are downloaded.
 An authenticated GitHub CLI account is preferred and needs no additional App.
 The optional serverless Device Flow uses the shared Agent Teams Connect GitHub
 App with read-only permissions. It talks directly to GitHub without a custom
-backend. Device Flow must be enabled on that registration before this fallback
+backend. The shared App path intentionally omits private workflow-definition
+reads and deployment reports; those views require an authenticated GitHub CLI
+account. Device Flow must be enabled on that registration before this fallback
 can be used. Hosts can supply another approved registration or disable the
 fallback through the existing configuration.
 
