@@ -36,6 +36,7 @@ export interface GetTokLocalState {
       revocationPending?: boolean;
       revoked?: boolean;
       refreshUnknown?: boolean;
+      refreshAttemptId?: string;
     }
   >;
   recipients: Record<string, GetTokRecipientOperation>;
@@ -185,7 +186,8 @@ export class JsonGetTokConnectionStore {
           !revision(connection.revision) ||
           (['revoked', 'revocationPending', 'refreshUnknown'] as const).some(
             (key) => connection[key] !== undefined && typeof connection[key] !== 'boolean'
-          )
+          ) ||
+          (connection.refreshAttemptId !== undefined && !opaque(connection.refreshAttemptId))
         )
           throw new Error('Invalid GetTok connection receipt.');
       }
