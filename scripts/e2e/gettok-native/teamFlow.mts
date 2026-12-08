@@ -163,22 +163,26 @@ export async function prepareTeamThroughUi(
   const page = desktop.page;
   reportStage?.('host-owner-ready');
   let last: BackendConnectionSnapshot | undefined;
-  try {
-    await poll(
-      'default Host owner catalog is ready before creating a team',
-      async () => {
-        last = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
-        return last.state === 'ready' && (last.unavailableOwners?.length ?? 0) === 0;
-      },
-      30_000
-    );
-  } finally {
-    await desktop.evidence('host-owner-readiness.json', {
-      state: last?.state ?? 'no-response',
-      unavailableOwnerCount: last?.unavailableOwners?.length ?? null,
-      bindingCount: last?.bindings.length ?? null,
-    });
-  }
+  const before = await (async () => {
+    try {
+      return await poll<BackendConnectionSnapshot>(
+        'default Host owner catalog is ready before creating a team',
+        async () => {
+          last = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
+          return last.state === 'ready' && (last.unavailableOwners?.length ?? 0) === 0
+            ? last
+            : false;
+        },
+        30_000
+      );
+    } finally {
+      await desktop.evidence('host-owner-readiness.json', {
+        state: last?.state ?? 'no-response',
+        unavailableOwnerCount: last?.unavailableOwners?.length ?? null,
+        bindingCount: last?.bindings.length ?? null,
+      });
+    }
+  })();
   reportStage?.('open-create-team');
   // View navigation only. Connection/model mutations use actual rendered controls.
   await page.evaluate(
