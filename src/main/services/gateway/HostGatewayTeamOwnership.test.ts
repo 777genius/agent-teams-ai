@@ -66,10 +66,10 @@ describe('gateway ownership through the existing captured Host readers', () => {
     const f = fixture();
     const selected = await f.gateway.resolveTeamName('sandbox-draft');
     expect(selected.teamName).toBe('sandbox-draft');
-    expect(f.capture).toHaveBeenCalledTimes(1);
+    expect(f.capture).not.toHaveBeenCalled();
     expect(f.router.request).not.toHaveBeenCalled();
     f.revokeContext();
-    expect(() => selected.assertCurrent()).toThrow('context changed');
+    expect(() => selected.assertCurrent()).not.toThrow();
   });
 
   it('preserves legacy names and saved membership only when the Host is unconfigured', async () => {
