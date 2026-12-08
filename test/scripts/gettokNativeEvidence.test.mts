@@ -701,7 +701,10 @@ for (const scenario of [
           }
           reads += 1;
           return {
+            phase: 'connected',
+            stale: false,
             status: {
+              freshness: 'current',
               windows: [
                 {
                   kind: 'paid_period',

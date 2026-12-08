@@ -161,12 +161,18 @@ describe('OpenCode runtime adapter preparation', () => {
 });
 
 describe('managed GetTok lead credential isolation', () => {
-  it.each([false, true])(
-    'inherits only a raw model from a managed teammate when the lead managed binding is %s',
-    async (managedLead) => {
+  it.each([
+    [false, undefined],
+    [true, undefined],
+    [false, '__provider_default__'],
+    [true, '__provider_default__'],
+    [true, '  '],
+  ] as const)(
+    'inherits only a raw model from a managed teammate (binding %s, lead %j)',
+    async (managedLead, model) => {
       const memberRoute = 'gateway-alpha-metered-0123456789ab/gpt-5';
       const leadRoute = 'gateway-alpha-team-lead-abcdef012345/gpt-5';
-      const request = launchRequest({ model: undefined });
+      const request = launchRequest({ model });
       const members: TeamCreateRequest['members'] = [
         { name: 'metered', role: 'Developer', providerId: 'opencode', model: memberRoute },
         { name: 'ordinary', role: 'Reviewer', providerId: 'opencode' },
@@ -186,7 +192,7 @@ describe('managed GetTok lead credential isolation', () => {
       });
       expect(result.effectiveMembers[0]).toMatchObject({ name: 'metered', model: memberRoute });
       expect(result.effectiveMembers[1]).toMatchObject({ name: 'ordinary', model: 'gpt-5' });
-      expect(request.model).toBeUndefined();
+      expect(request.model).toBe(model);
       expect(members[0].model).toBe(memberRoute);
       expect(members[1].model).toBeUndefined();
     }

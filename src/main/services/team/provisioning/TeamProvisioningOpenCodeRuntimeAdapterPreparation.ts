@@ -1,4 +1,7 @@
-import { getInheritableGatewayModel } from './TeamProvisioningMemberSpecs';
+import {
+  getExplicitLaunchModelSelection,
+  getInheritableGatewayModel,
+} from './TeamProvisioningMemberSpecs';
 import {
   materializeOpenCodeRuntimeAdapterDefaults,
   type OpenCodeRuntimeDefaultsPorts,
@@ -47,16 +50,17 @@ export async function prepareOpenCodeRuntimeAdapterLaunch<
   },
   ports: OpenCodeRuntimeAdapterPreparationPorts
 ): Promise<PreparedOpenCodeRuntimeAdapterLaunch<TRequest>> {
-  const explicitLeadRoute = params.request.model
+  const explicitModel = getExplicitLaunchModelSelection(params.request.model);
+  const explicitLeadRoute = explicitModel
     ? await ports.resolveLeadGatewayModel?.(params.request)
     : undefined;
   // Persisted OpenCode routes carry a participant's credential identity. Only the raw
   // model may participate in ordinary model inheritance on a subsequent launch.
   const request =
-    params.request.providerId === 'opencode' && params.request.model && explicitLeadRoute
+    params.request.providerId === 'opencode' && explicitModel && explicitLeadRoute
       ? {
           ...params.request,
-          model: getInheritableGatewayModel(params.request.model),
+          model: getInheritableGatewayModel(explicitModel),
         }
       : params.request;
   const materialized = await materializeOpenCodeRuntimeAdapterDefaults(
@@ -77,7 +81,7 @@ export async function prepareOpenCodeRuntimeAdapterLaunch<
   );
   // Resolve the lead after ordinary model inheritance: its credential-bearing route must not
   // be copied into another participant's independent connection.
-  const leadGatewayModel = params.request.model
+  const leadGatewayModel = explicitModel
     ? explicitLeadRoute
     : await ports.resolveLeadGatewayModel?.(launchRequest);
   if (leadGatewayModel) launchRequest.model = leadGatewayModel;
