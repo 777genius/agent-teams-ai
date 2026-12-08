@@ -150,13 +150,14 @@ export type LiveRosterReceipt = StoredRosterReceipt & {
 /** A first-call capture is usable only while its original receipt remains captured. */
 export function isCurrentCapturedLiveRosterReceipt(
   receipt: StoredRosterReceipt | undefined,
-  capture: Pick<LiveRosterCaptureView, 'launchId' | 'captureDigest'>
+  capture: Pick<LiveRosterCaptureView, 'launchId' | 'captureDigest' | 'sourceCaptureDigest'>
 ): boolean {
   const membership = receipt?.liveMembership;
   return Boolean(
     membership?.phase === 'captured' &&
       membership.launchId === capture.launchId &&
-      membership.sourceCaptureDigest === capture.captureDigest
+      membership.sourceCaptureDigest === capture.sourceCaptureDigest &&
+      membership.capture?.captureDigest === capture.captureDigest
   );
 }
 export interface LiveRosterSource {

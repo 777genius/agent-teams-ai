@@ -107,7 +107,7 @@ export class JsonGetTokConnectionStore {
   }
   mutate<T>(
     change: (state: GetTokLocalState) => T | Promise<T>,
-    options?: { terminal: true }
+    options?: { terminal: true; refreshIntent?: never } | { refreshIntent: true; terminal?: never }
   ): Promise<T> {
     const work = this.queue.then(() =>
       withFileLock(this.file, async () => {

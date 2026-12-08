@@ -776,7 +776,11 @@ test('storage budgets and corrupt recorded settings hold without a replacement i
 });
 
 test('only the exact captured receipt can release a live roster capture', () => {
-  const capture = { launchId: 'TEST-launch', captureDigest: 'a'.repeat(64) };
+  const capture = {
+    launchId: 'TEST-launch',
+    sourceCaptureDigest: 'c'.repeat(64),
+    captureDigest: 'a'.repeat(64),
+  };
   const receipt = {
     commandId: 'TEST-command',
     revision: 'TEST-revision',
@@ -786,7 +790,8 @@ test('only the exact captured receipt can release a live roster capture', () => 
       schemaVersion: 1,
       phase: 'captured',
       launchId: capture.launchId,
-      sourceCaptureDigest: capture.captureDigest,
+      sourceCaptureDigest: capture.sourceCaptureDigest,
+      capture,
     },
   } as unknown as StoredRosterReceipt;
   assert.equal(isCurrentCapturedLiveRosterReceipt(receipt, capture), true);
@@ -805,6 +810,10 @@ test('only the exact captured receipt can release a live roster capture', () => 
       },
       capture
     ),
+    false
+  );
+  assert.equal(
+    isCurrentCapturedLiveRosterReceipt(receipt, { ...capture, captureDigest: 'd'.repeat(64) }),
     false
   );
   assert.equal(isCurrentCapturedLiveRosterReceipt(undefined, capture), false);

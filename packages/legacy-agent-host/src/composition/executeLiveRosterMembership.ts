@@ -699,7 +699,7 @@ export async function executeLiveRosterMembership(
   if (input.conversation.phase === 'read') {
     if (flight?.captured && !flight.continuation) {
       flight.captured.assertCurrent();
-      const receipt = team.connection.lookupRoster(input.commandId, payload);
+      const receipt = owner.original(flight.original);
       if (!isCurrentCapturedLiveRosterReceipt(receipt, flight.captured.view)) return held();
       return parseLiveRosterResponse({
         ok: true,
