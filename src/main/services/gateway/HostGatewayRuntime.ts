@@ -380,16 +380,36 @@ export function createHostGatewayRuntime(deps: {
         )
           continue;
         try {
-          const expected = rows[0]?.host.expectedBinding;
-          const result = await deps.readOperation(
+          const originalPayload = record(original.payload) ? original.payload : {};
+          const originalMemberId =
+            typeof originalPayload.memberId === 'string' ? originalPayload.memberId : undefined;
+          const correlated = rows.find(
+            (candidate) => !originalMemberId || candidate.host.memberId === originalMemberId
+          );
+          const expected =
+            correlated?.host.expectedBinding ??
+            correlated?.hostCapturedBinding ??
+            correlated?.hostBindings?.find(
+              (binding) => !originalMemberId || binding.memberId === originalMemberId
+            );
+          const recoveryRead =
             original.method === 'runtime.restore' && expected
               ? {
                   ...original,
                   method: 'team.launch.restorations.read',
                   payload: { launchId: expected.runId },
                 }
-              : original
-          );
+              : original.method === 'runtime.open' && expected
+                ? {
+                    ...original,
+                    payload: {
+                      ...originalPayload,
+                      memberId: expected.memberId,
+                      expectedGeneration: expected.generation,
+                    },
+                  }
+                : original;
+          const result = await deps.readOperation(recoveryRead);
           if (row.host.operation === 'launch') await observeLaunch(original, result, rows, true);
           else await observeHostProbe(metadata, original, result, rows);
         } catch {
