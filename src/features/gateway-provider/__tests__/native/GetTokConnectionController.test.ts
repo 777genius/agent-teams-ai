@@ -393,6 +393,46 @@ describe('GetTok native connection custody', () => {
     expect(f.secrets.get('grant-1')?.refreshToken).toBe(expired.refreshToken);
   });
 
+  it('does not let an older failed enrollment mark a newer Desktop grant uncertain', async () => {
+    const f = await setup();
+    await f.connect();
+    const second = f.createController();
+    await second.start();
+    const firstExchange = deferred<NativeTokenResult>();
+    const secondExchange = deferred<NativeTokenResult>();
+    f.client.exchange
+      .mockReturnValueOnce(firstExchange.promise)
+      .mockReturnValueOnce(secondExchange.promise);
+
+    try {
+      await f.controller.signIn();
+      f.callbacks[0].resolve('older-enrollment-code');
+      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+
+      await second.signIn();
+      f.callbacks[1].resolve('newer-enrollment-code');
+      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(2));
+
+      const beforeFailure = await f.store.read();
+      const newerOperationId = beforeFailure.enrollment?.operationId;
+      expect(newerOperationId).toBeTruthy();
+
+      firstExchange.reject(new Error('older exchange outcome is unknown'));
+      await vi.waitFor(async () => {
+        const current = await f.store.read();
+        expect(current.enrollment?.operationId).toBe(newerOperationId);
+      });
+      expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+
+      secondExchange.resolve(f.token('2', 'grant-2'));
+      await vi.waitFor(async () => {
+        expect((await f.store.read()).currentGrantId).toBe('grant-2');
+      });
+    } finally {
+      second.stop();
+    }
+  });
+
   it('persists refresh uncertainty before dispatch so a restart cannot replay an unresolved rotation', async () => {
     const f = await setup();
     await f.connect();
