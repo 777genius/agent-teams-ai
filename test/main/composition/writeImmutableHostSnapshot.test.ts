@@ -2,6 +2,7 @@ import { existsSync, linkSync, mkdtempSync, openSync, readFileSync, rmSync, stat
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { captureProfileOriginal } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import { writeImmutableHostSnapshot } from '@main/composition/writeImmutableHostSnapshot';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -66,6 +67,18 @@ it('compares snapshot bytes exactly instead of accepting different invalid UTF-8
   expect(() => writeImmutableHostSnapshot(root, 'profile', expected))
     .toThrow('original Host snapshot');
 });
+it('allows the captured-profile reader to reopen a valid profile above 256 KiB', () => {
+  const payload = { configuration: 'x'.repeat(300 * 1024) };
+  const bytes = JSON.stringify(payload);
+  const snapshot = writeImmutableHostSnapshot(root, 'profile', bytes);
+  const original = captureProfileOriginal({
+    path: snapshot.path,
+    sha256: snapshot.sha256,
+    role: 'host-profile',
+  });
+  expect(original.value).toEqual(payload);
+});
+
 it('accepts multi-account captured profiles above 256 KiB', () => {
   const bytes = 'x'.repeat(1024 * 1024);
   const snapshot = writeImmutableHostSnapshot(root, 'profile', bytes);
