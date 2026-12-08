@@ -88,12 +88,25 @@ export function createPeerModelFixture(options: {
   candidates: Map<string, PeerCandidate>;
   actions: Map<string, PeerAction>;
   seedReports: Map<string, PeerAction>;
-}): (body: Json) => Decision | undefined {
+  waitForChallengeReceipt?: boolean;
+}): (body: Json) => Decision | undefined | Promise<Decision | undefined> {
   // This single TEST model instance sees every emitted ACK. A wrapped first
   // model observation is not a repeat of an ACK this fixture already issued.
   const issuedAcks = new Map<string, { active: string; relay: string }>();
   // Seed effects must also be emitted only once while their receipt is uncertain.
   const issuedSeedEffects = new Set<string>();
+  const pendingChallengeReceipts = new Map<string, Set<() => void>>();
+  const waitForChallengeReceipt = (nonce: string): Promise<void> => new Promise((resolve) => {
+    const waiters = pendingChallengeReceipts.get(nonce) ?? new Set<() => void>();
+    waiters.add(resolve);
+    pendingChallengeReceipts.set(nonce, waiters);
+  });
+  const notifyChallengeReceipt = (nonce: string): void => {
+    const waiters = pendingChallengeReceipts.get(nonce);
+    if (!waiters) return;
+    pendingChallengeReceipts.delete(nonce);
+    for (const resolve of waiters) resolve();
+  };
   return (body) => {
     const messages = (Array.isArray(body.messages) ? body.messages : [])
       .map(record).filter((message): message is Json => message !== undefined);
@@ -177,6 +190,7 @@ export function createPeerModelFixture(options: {
               callId: challengeId,
               messageId,
             });
+            notifyChallengeReceipt(nonce);
           }
         }
         if (report && !matchesCompleted(report, 'seed-report', nonce, candidate.from, 'user',
@@ -200,10 +214,25 @@ export function createPeerModelFixture(options: {
         // Silent ACK read: native OpenCode must commit this real turn.
         return { id: 'silent_' + nonce.replaceAll('-', ''), text: '' };
       }
-      // A peer challenge is actionable only when its exact originating send
-      // receipt is present, on ordinary deliveries and delivery retries alike.
+      // A peer challenge can arrive before the sender's message_send call returns
+      // and its exact receipt is committed to this shared fixture. Hold this model
+      // request open rather than returning text that could consume the inbox read.
+      // The native delivery remains pending until the sender continuation records
+      // the receipt; failed sends therefore fail the E2E instead of being ACKed.
+      if (!challenge && options.waitForChallengeReceipt && continuation.length === 0) {
+        return waitForChallengeReceipt(nonce).then(() => {
+          const completed = options.actions.get('challenge:' + nonce);
+          if (!matchesCompleted(completed, 'challenge', nonce, candidate.from, candidate.to,
+            'CHALLENGE:' + nonce) || completed.messageId !== relay) return reject();
+          return continuePeerChallenge(completed);
+        });
+      }
       if (!matchesCompleted(challenge, 'challenge', nonce, candidate.from, candidate.to,
         'CHALLENGE:' + nonce) || challenge.messageId !== relay) return reject();
+      return continuePeerChallenge(challenge);
+
+      function continuePeerChallenge(completedChallenge: PeerAction): Decision | undefined {
+      if (completedChallenge.messageId !== relay) return reject();
       if (ack) {
         return matchesCompleted(ack, 'ack', nonce, candidate.to, candidate.from, 'ACK:' + nonce)
           ? done() : reject();
@@ -236,6 +265,11 @@ export function createPeerModelFixture(options: {
         return done();
       }
       if (continuation.length !== 0) return reject();
+      const extra = { source: 'runtime_delivery', relayOfMessageId: relay };
+      const decision = send('ack', candidate.to, candidate.from, 'ACK:' + nonce, extra);
+      if (decision?.name) issuedAcks.set(nonce, { active, relay });
+      return decision ?? done();
+      }
     }
     const tool = (Array.isArray(body.tools) ? body.tools : []).map(record).map((row) =>
       record(row?.function)?.name ?? row?.name).find((name): name is string =>
@@ -259,14 +293,10 @@ export function createPeerModelFixture(options: {
         return { id, name: tool, input };
       }
       completed.set(key, { kind, from, to, nonce: nonce!, text: message, completedToolResult: true, callId: id, messageId });
+      if (kind === 'challenge') notifyChallengeReceipt(nonce!);
       return undefined;
     }
-    if (!human) {
-      const extra = { source: 'runtime_delivery', relayOfMessageId: relay };
-      const decision = send('ack', candidate.to, candidate.from, 'ACK:' + nonce, extra);
-      if (decision?.name) issuedAcks.set(nonce, { active, relay });
-      return decision ?? done();
-    }
+    if (!human) return reject();
     // Watchdog retries may finish the original human report, but never issue
     // another peer challenge. The original tool result must already be known.
     if (retry === undefined || firstSeedObservationOnRetry) {
