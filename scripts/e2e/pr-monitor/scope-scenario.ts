@@ -42,7 +42,16 @@ export async function qualifyProjectScope(
   await openTeam(primary.worktreeTeamName, primary.otherWorktree);
   // The native click updates the Zustand store synchronously, but React may not
   // have committed the new pane tab by the time the click helper returns.
-  await cdp.waitFor(`${tabFor(worktreeId)}?.id`, 'separate worktree PR Monitor tab');
+  try {
+    await cdp.waitFor(`${tabFor(worktreeId)}?.id`, 'separate worktree PR Monitor tab');
+  } catch (error) {
+    const diagnostics = await cdp.evaluate(
+      `(async()=>{const s=window.__agentTeamsDevStore.getState();const groups=await window.electronAPI.getRepositoryGroups();return {firstTab:${JSON.stringify(firstTab)},worktreeId:${JSON.stringify(worktreeId)},activeTabId:s.activeTabId,selectedProjectId:s.selectedProjectId,tabs:s.getAllPaneTabs().filter(t=>t.type==='pr-monitor').map(t=>({id:t.id,contextId:t.contextId,projectId:t.projectId})),teamHeader:document.querySelector('[data-team-name="${primary.worktreeTeamName}"]')?.innerText??null,worktreeEntries:groups.flatMap(g=>g.worktrees).filter(w=>w.path===${JSON.stringify(primary.otherWorktree)}).map(w=>({id:w.id,path:w.path}))};})()`
+    );
+    throw new Error(`Separate worktree PR Monitor tab did not appear: ${JSON.stringify(diagnostics)}`, {
+      cause: error,
+    });
+  }
   const worktreeTab = await cdp.evaluate(`${tabFor(worktreeId)}?.id`);
   assert(
     typeof worktreeTab === 'string' && worktreeTab !== firstTab,
