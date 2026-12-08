@@ -799,9 +799,11 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   const preserveSelectedModel =
     preserveOrdinaryModel || getTok.managed || getTok.active || !getTok.bindingsReady;
   const onOrdinaryValueChangeRef = useRef(onOrdinaryValueChange);
-  onOrdinaryValueChangeRef.current = onOrdinaryValueChange;
   const onProviderChangeRef = useRef(onProviderChange);
-  onProviderChangeRef.current = onProviderChange;
+  useLayoutEffect(() => {
+    onOrdinaryValueChangeRef.current = onOrdinaryValueChange;
+    onProviderChangeRef.current = onProviderChange;
+  }, [onOrdinaryValueChange, onProviderChange]);
   const onValueChange = (nextModel: string): void => {
     void getTok.navigate('ordinary', () => onOrdinaryValueChangeRef.current(nextModel), true, selectedProviderId);
   };
