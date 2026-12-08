@@ -536,12 +536,43 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     f.expire();
     f.validate.mockClear();
     f.keys.readValueById.mockClear();
+    const customRoute = 'gateway-acme-tools-0123456789ab/gpt-5';
+    const originalRead = f.readOperation.getMockImplementation()!;
+    f.readOperation.mockImplementation(async (operation) => {
+      const result = await originalRead(operation);
+      if (operation.method !== 'team.launch.configuration.read') return result;
+      const response = result as {
+        ok: true;
+        value: {
+          members: Array<{
+            memberId: string;
+            selected: { provider: string; model: string };
+          }>;
+        };
+      };
+      return {
+        ...response,
+        value: {
+          ...response.value,
+          members: response.value.members.map((member) =>
+            member.memberId === 'ordinary'
+              ? { ...member, selected: { ...member.selected, provider: 'opencode', model: customRoute } }
+              : member
+          ),
+        },
+      };
+    });
     request.payload = {
       preparationId: 'TEST-preparation',
       draft: {
         ...f.draft,
-        savedSettings: { cwd: f.host.root, providerId: 'anthropic', model: f.models.ordinary },
-        members: [f.draft.members[1]],
+        savedSettings: { cwd: f.host.root, providerId: 'opencode', model: customRoute },
+        members: [
+          {
+            name: 'ordinary',
+            memberSettings: { providerId: 'opencode', model: customRoute },
+          },
+        ],
       },
     };
     await f.runtime.operations(request, async () => f.creation());
