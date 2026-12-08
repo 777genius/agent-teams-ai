@@ -477,6 +477,53 @@ describe('existing Host provisioning status API', () => {
     f.configuration.launch.expected = 2;
     expect((await f.teams.getProvisioningStatus(selectedRun)).state).toBe('disconnected');
   });
+  it('keeps a partial Stop run active so a later member failure is not discarded', async () => {
+    const f = fixture();
+    const first = f.configuration.launch.members[0]!;
+    const second = {
+      ...first,
+      memberId: 'worker',
+      status: 'ready' as const,
+      reason: 'native-ready',
+      nativeReady: true,
+      usable: true,
+      controlAvailable: true,
+    };
+    f.configuration.launch.members = [
+      {
+        ...first,
+        status: 'failed',
+        reason: 'explicit-stop',
+        nativeReady: false,
+        usable: false,
+        controlAvailable: false,
+      },
+      second,
+    ];
+    f.configuration.members.push({
+      ...f.configuration.members[0]!,
+      memberId: 'worker',
+      label: 'worker',
+      role: 'member',
+    });
+    f.configuration.launch.expected = 2;
+    f.configuration.launch.status = 'partial';
+    f.configuration.launch.ready = 1;
+    expect((await f.teams.getProvisioningStatus(selectedRun)).state).toBe('assembling');
+
+    f.configuration.launch.members[1] = {
+      ...second,
+      status: 'failed',
+      reason: 'bootstrap-timeout',
+      nativeReady: false,
+      usable: false,
+      controlAvailable: false,
+    };
+    f.configuration.launch.status = 'failed';
+    f.configuration.launch.ready = 0;
+    expect((await f.teams.getProvisioningStatus(selectedRun)).state).toBe('failed');
+  });
+
   it('refuses a timestamp-free old capture instead of using renderer clock time', async () => {
     const f = fixture();
     delete f.configuration.launch.startedAtMs;
