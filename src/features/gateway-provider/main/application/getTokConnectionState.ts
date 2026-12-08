@@ -2,6 +2,32 @@ import type { GetTokSnapshot } from '../../contracts';
 import type { GetTokLocalState } from '../infrastructure/JsonGetTokConnectionStore';
 import type { NativeTokenResult } from '@get-tok/native-client';
 
+export function markGetTokGrantRevoked(
+  state: GetTokLocalState,
+  grantId: string,
+  accountId: string,
+  revision: number
+): void {
+  state.connections[grantId] = {
+    accountId,
+    revision,
+    revocationPending: false,
+    revoked: true,
+  };
+  if (state.currentGrantId === grantId) delete state.currentGrantId;
+  for (const recipient of Object.values(state.recipients)) {
+    if (recipient.grantId === grantId) recipient.phase = 'revoked';
+  }
+  // This known remote refusal has no unresolved enrollment to recover.
+  delete state.enrollment;
+}
+
+export function markCurrentGetTokGrantRevocationPending(state: GetTokLocalState): void {
+  const grantId = state.currentGrantId;
+  if (grantId && state.connections[grantId]) state.connections[grantId].revocationPending = true;
+  delete state.currentGrantId;
+}
+
 const CAPABILITIES = ['subscription:read', 'models:read', 'usage:read', 'recipients:manage'];
 
 /** Restore eligibility from durable custody, preserving an earlier server-required sign-in. */

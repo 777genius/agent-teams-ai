@@ -45,8 +45,7 @@ export function useGetTokModelPicker(input: {
   const binding = target?.bindings.bindings?.find(
     (item) => item.memberName === target.memberName.trim()
   );
-  const managed =
-    binding?.managed?.kind === 'gettok' && binding.managedDraftChange !== 'detach';
+  const managed = binding?.managed?.kind === 'gettok' && binding.managedDraftChange !== 'detach';
   const bindingsReady =
     !target ||
     (!target.bindings.pending && !target.bindings.error && target.bindings.bindings !== undefined);
@@ -421,11 +420,10 @@ export function useGetTokModelPicker(input: {
             setError(disabled);
           }
         }
-        if (
-          !(await subscription) &&
-          isCurrent(contextVersion)
-        )
-          setError('GetTok subscription status could not refresh. Retry to check subscription status.');
+        if (!(await subscription) && isCurrent(contextVersion))
+          setError(
+            'GetTok subscription status could not refresh. Retry to check subscription status.'
+          );
       }),
     signIn: () =>
       run(async () => {

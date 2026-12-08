@@ -4,7 +4,12 @@ import { NativeClientError } from '@get-tok/native-client';
 
 import { getTokLoopbackCallback } from '../infrastructure/getTokLoopbackCallback';
 
-import { assertToken, restoredConnection } from './getTokConnectionState';
+import {
+  assertToken,
+  markCurrentGetTokGrantRevocationPending,
+  markGetTokGrantRevoked,
+  restoredConnection,
+} from './getTokConnectionState';
 import { refreshGetTokToken } from './getTokTokenRefresh';
 import { mapGetTokUsageRows } from './getTokUsageRows';
 
@@ -292,19 +297,10 @@ export class GetTokConnectionController {
               });
             try {
               await this.deps.client.revoke(token.accessToken);
-              await this.deps.store.mutate((stored) => {
-                stored.connections[grantId] = {
-                  accountId,
-                  revision,
-                  revocationPending: false,
-                  revoked: true,
-                };
-                if (stored.currentGrantId === grantId) delete stored.currentGrantId;
-                for (const recipient of Object.values(stored.recipients))
-                  if (recipient.grantId === grantId) recipient.phase = 'revoked';
-                // This known remote refusal has no unresolved enrollment to recover.
-                delete stored.enrollment;
-              }, { terminal: true });
+              await this.deps.store.mutate(
+                (stored) => markGetTokGrantRevoked(stored, grantId, accountId, revision),
+                { terminal: true }
+              );
               exchanging = false;
               await this.deps.credentials.clear(token.connection.grantId);
             } catch {
@@ -691,11 +687,7 @@ export class GetTokConnectionController {
     await this.cancelSignIn();
     ++this.generation;
     await this.serialize(async () => {
-      await this.deps.store.mutate((stored) => {
-        if (stored.currentGrantId && stored.connections[stored.currentGrantId])
-          stored.connections[stored.currentGrantId].revocationPending = true;
-        delete stored.currentGrantId;
-      }, { terminal: true });
+      await this.deps.store.mutate(markCurrentGetTokGrantRevocationPending, { terminal: true });
       this.publish({
         phase: 'revocation_pending',
         status: null,

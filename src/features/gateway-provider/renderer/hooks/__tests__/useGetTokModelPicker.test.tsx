@@ -514,7 +514,10 @@ describe('GetTok source selection within the existing picker', () => {
       await render();
       if (alreadySelected) expect(selectRuntime).not.toHaveBeenCalled();
       else
-        expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+        expect(selectRuntime).toHaveBeenCalledExactlyOnceWith(
+          'opencode',
+          receipt.managedModelRoute
+        );
       await act(async () => root.render(null));
       expect(unbindGatewayMember).not.toHaveBeenCalled();
       expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
@@ -897,7 +900,10 @@ describe('GetTok source selection within the existing picker', () => {
     await render();
     vi.mocked(target.bindings.refresh).mockResolvedValueOnce([nextReceipt]);
     await act(() => latest.refresh());
-    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', nextReceipt.managedModelRoute);
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith(
+      'opencode',
+      nextReceipt.managedModelRoute
+    );
   });
   it('retries failed cancellation cleanup from Refresh before allowing either funding choice', async () => {
     let currentBindings: GatewayMemberBindingDto[] = [];

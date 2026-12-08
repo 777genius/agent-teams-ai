@@ -38,18 +38,18 @@ function memberModelFromRoster(
     )
   )
     throw new Error('Cannot recover gateway drafts from an invalid saved roster.');
-  const entry = (roster.members as {
-    name: string;
-    removedAt?: number | null;
-    model?: unknown;
-    providerId?: unknown;
-  }[]).find((item) => item.name.trim().toLowerCase() === memberName.trim().toLowerCase());
+  const entry = (
+    roster.members as {
+      name: string;
+      removedAt?: number | null;
+      model?: unknown;
+      providerId?: unknown;
+    }[]
+  ).find((item) => item.name.trim().toLowerCase() === memberName.trim().toLowerCase());
   if (!entry || entry.removedAt != null) return { found: false };
   return {
     found: true,
-    ...(typeof entry.model === 'string' && entry.model.trim()
-      ? { model: entry.model.trim() }
-      : {}),
+    ...(typeof entry.model === 'string' && entry.model.trim() ? { model: entry.model.trim() } : {}),
     ...(typeof entry.providerId === 'string' && entry.providerId.trim()
       ? { providerId: entry.providerId.trim() }
       : {}),
