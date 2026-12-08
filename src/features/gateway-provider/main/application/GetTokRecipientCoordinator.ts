@@ -7,6 +7,7 @@ import { normalizeGatewayBaseUrl } from '../../core/domain';
 import type { GetTokRecipientRequest } from '../../contracts';
 import type { GatewayProviderFeatureFacade } from '../composition/createGatewayProviderFeature';
 import type {
+  GetTokLocalState,
   GetTokRecipientOperation,
   JsonGetTokConnectionStore,
 } from '../infrastructure/JsonGetTokConnectionStore';
