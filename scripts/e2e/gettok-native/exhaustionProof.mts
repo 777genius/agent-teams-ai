@@ -164,11 +164,12 @@ export async function expectCompletedDelivery(
 export async function expectAllowanceRefusal(
   desktop: DesktopFixture,
   team: string,
+  member: string,
   upstreamCallCount: () => number
 ): Promise<{ callsBefore: number; callsAfter: number }> {
   const callsBefore = upstreamCallCount();
   const sent = await invoke<SendMessageResult>(desktop.page, 'teams', 'sendMessage', team, {
-    member: 'team-lead',
+    member,
     text: 'Output only this exact token: STRICT_LAUNCH_NATIVE_MUST_BE_REFUSED',
     from: 'user',
   });
@@ -185,6 +186,7 @@ export async function expectAllowanceRefusal(
   const deliveryPollTimeoutMs = getOpenCodeRuntimeDeliveryPollTimeoutMs(queuedBehindMessageId);
   // Persist only allowlisted classification and state. Never retain raw diagnostics or prompt data.
   await desktop.evidence('native-exhaustion-send-result.json', {
+    member,
     messageId: sent.messageId,
     queuedBehindMessageId,
     statusMessageId,
@@ -240,7 +242,7 @@ export async function expectAllowanceRefusal(
   let refusal: { code: string; message: string; messageId: string; responseState?: string; ledgerStatus?: string };
   try {
     refusal = await poll(
-      'current lead turn receives the native allowance refusal',
+      `current ${member} turn receives the native allowance refusal`,
       async () => {
         assert.equal(
           upstreamCallCount(),

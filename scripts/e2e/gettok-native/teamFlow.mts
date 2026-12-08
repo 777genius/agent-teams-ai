@@ -18,6 +18,7 @@ import type {
 } from '../../../src/shared/types/team.ts';
 export const ordinaryProvider = 'native-e2e-ordinary';
 export const managedMember = 'metered';
+export const exhaustionMember = 'exhaustion';
 export const ordinaryMember = 'ordinary';
 export async function configureOrdinaryRuntime(
   desktop: DesktopFixture,
@@ -167,29 +168,31 @@ export async function prepareTeamThroughUi(
   );
   for (
     let attempt = 0;
-    attempt < 20 && (await create.locator('[data-role="member-row"]').count()) > 2;
+    attempt < 20 && (await create.locator('[data-role="member-row"]').count()) > 3;
     attempt++
   )
     await create
       .locator('[data-role="member-row"]')
-      .nth(2)
+      .nth(3)
       .getByRole('button', { name: /^Remove / })
       .click();
   for (
     let attempt = 0;
-    attempt < 2 && (await create.locator('[data-role="member-row"]').count()) < 2;
+    attempt < 3 && (await create.locator('[data-role="member-row"]').count()) < 3;
     attempt++
   )
     await create.getByRole('button', { name: 'Add member', exact: true }).click();
   assert.equal(
     await create.locator('[data-role="member-row"]').count(),
-    2,
-    'Fixture needs exactly two visible teammates'
+    3,
+    'Fixture needs exactly three visible teammates'
   );
   const metered = create.locator('[data-role="member-row"]').nth(0);
   const ordinary = create.locator('[data-role="member-row"]').nth(1);
+  const exhaustion = create.locator('[data-role="member-row"]').nth(2);
   await metered.getByRole('textbox').first().fill(managedMember);
   await ordinary.getByRole('textbox').first().fill(ordinaryMember);
+  await exhaustion.getByRole('textbox').first().fill(exhaustionMember);
   await sync.click();
   assert.deepEqual(
     (await bindings(page, team)).map((binding) => binding.memberName),
@@ -198,6 +201,7 @@ export async function prepareTeamThroughUi(
   );
   await sync.click();
   const member = await chooseGetTok(page, metered, fixture, team, managedMember);
+  const exhaustionBinding = await chooseGetTok(page, exhaustion, fixture, team, exhaustionMember);
   assert.notEqual(
     member.managed!.keyId,
     lead.managed!.keyId,
@@ -208,12 +212,16 @@ export async function prepareTeamThroughUi(
     lead.gatewayUsageRef,
     'Each immutable fingerprint has a separate retained source'
   );
+  assert.notEqual(exhaustionBinding.managed!.keyId, lead.managed!.keyId);
+  assert.notEqual(exhaustionBinding.managed!.keyId, member.managed!.keyId);
+  assert.notEqual(exhaustionBinding.gatewayUsageRef, lead.gatewayUsageRef);
+  assert.notEqual(exhaustionBinding.gatewayUsageRef, member.gatewayUsageRef);
   await chooseGetTok(page, ordinary, fixture, team, ordinaryMember);
   await selectOrdinary(page, ordinary, fixture, team, ordinaryMember);
   const current = await bindings(page, team);
   assert.deepEqual(
     current.map((binding) => binding.memberName).sort(),
-    ['team-lead', managedMember].sort()
+    ['team-lead', managedMember, exhaustionMember].sort()
   );
   await desktop.evidence('ui-distinct-managed-recipients.json', current);
   await page.screenshot({
@@ -226,6 +234,7 @@ export async function prepareTeamThroughUi(
   await create.waitFor({ state: 'hidden', timeout: 60_000 });
   const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
   const savedMember = saved?.members.find((item) => item.name === managedMember);
+  const savedExhaustionMember = saved?.members.find((item) => item.name === exhaustionMember);
   const savedBindings = await bindings(page, team);
   const savedFunding = current.map((expected) => {
     const actual = savedBindings.find((binding) => binding.memberName === expected.memberName);
@@ -243,6 +252,8 @@ export async function prepareTeamThroughUi(
     memberModelMatchesSelection: savedMember?.model === member.managed?.modelId,
     memberModelMatchesRoute: savedMember?.model === member.managedModelRoute,
     memberProviderMatchesSelection: savedMember?.providerId === member.managed?.runtimeId,
+    exhaustionModelMatchesSelection: savedExhaustionMember?.model === exhaustionBinding.managed?.modelId,
+    exhaustionProviderMatchesSelection: savedExhaustionMember?.providerId === exhaustionBinding.managed?.runtimeId,
   });
   assert.equal(savedBindings.length, current.length, 'Saving must preserve the selected funding');
   assert(
@@ -255,6 +266,8 @@ export async function prepareTeamThroughUi(
     'The saved lead model must still belong to the selected native binding'
   );
   assert.equal(savedMember?.providerId, 'opencode');
+  assert.equal(savedExhaustionMember?.providerId, 'opencode');
+  assert.equal(savedExhaustionMember?.model, exhaustionBinding.managed!.modelId);
   // The picker persists the owner-issued managed route, not an unbound raw model.
   assert(member.managedModelRoute, 'The selected teammate must have a managed route');
   assert.equal(member.managed?.modelId, fixture.modelId);
