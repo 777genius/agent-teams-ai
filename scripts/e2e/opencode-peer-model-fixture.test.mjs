@@ -488,7 +488,7 @@ test('early peer challenge stays pending only after its matching send has been i
     settled = true;
     return decision;
   });
-  await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(settled, false, 'do not return a refusal that could commit the inbox read');
 
   const callId = 'call_' + nonce.replaceAll('-', '') + '_challenge';
@@ -556,7 +556,7 @@ test('early peer ACK stays pending until the original ACK sender receipt is comm
     settled = true;
     return decision;
   });
-  await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(settled, false, 'do not consume an ACK before its send receipt exists');
 
   const ackInput = {
