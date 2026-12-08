@@ -1,13 +1,15 @@
 import { stripAgentBlocks } from '@shared/constants/agentBlocks';
-
-import type { InboxMessage } from '@shared/types';
-
 import {
   INBOX_RELAY_IN_FLIGHT_LEASE_MS,
   INBOX_RELAY_IN_FLIGHT_TIMEOUT_MS,
 } from '@shared/constants/openCodeRelayTiming';
 
-export { INBOX_RELAY_IN_FLIGHT_LEASE_MS, INBOX_RELAY_IN_FLIGHT_TIMEOUT_MS } from '@shared/constants/openCodeRelayTiming';
+import type { InboxMessage } from '@shared/types';
+
+export {
+  INBOX_RELAY_IN_FLIGHT_LEASE_MS,
+  INBOX_RELAY_IN_FLIGHT_TIMEOUT_MS,
+} from '@shared/constants/openCodeRelayTiming';
 
 export const PENDING_INBOX_RELAY_TTL_MS = 2 * 60 * 1000;
 export const SILENT_TEAMMATE_FORWARD_CLEAR_MS = 60_000;
