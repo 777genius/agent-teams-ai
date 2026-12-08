@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { resolveClaudeMultimodelDataHomePath } from '@features/token-usage/main';
+import { validManagedModelId } from '@features/runtime-provider-management/core/domain/managedProviderPreferences';
 import { parse as parseJsonc } from 'jsonc-parser';
 
 const SECRET_FIELD = /key|token|secret|password|authorization|credential|header|cookie/iu;
@@ -115,7 +116,7 @@ export function discoverOpenCodeHostAccounts(
     providers: {},
   };
   const preferences = readObject(join(managedHome, 'opencode', 'global-runtime-preferences.json'));
-  if (typeof preferences?.defaultModelId === 'string' && preferences.defaultModelId.includes('/')) {
+  if (validManagedModelId(preferences?.defaultModelId)) {
     const slash = preferences.defaultModelId.indexOf('/');
     settings.model = {
       providerId: preferences.defaultModelId.slice(0, slash),
