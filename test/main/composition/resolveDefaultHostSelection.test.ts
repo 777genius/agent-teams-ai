@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { OpenCodeV2SupportInstaller } from '@features/opencode-runtime-installer/main';
+import { prepareHostSelection } from '@main/composition/prepareHostSelection';
 import { resolveDefaultHostSelection } from '@main/composition/resolveDefaultHostSelection';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -87,6 +88,44 @@ describe('resolveDefaultHostSelection', () => {
       expect.objectContaining({
         opencodeProtocolRevision: '2.1.4',
         opencodeV2: { ...embedded, externalDirectory: 'deny' },
+      })
+    );
+  });
+
+  it('falls back to the captured OpenCode binary when the newly resolved candidate is unsupported', async () => {
+    stage();
+    const retainedBinary = join(root, 'native', 'opencode');
+    mkdirSync(join(root, 'native'), { recursive: true });
+    writeFileSync(retainedBinary, 'TEST-retained-opencode');
+    const first = await resolveDefaultHostSelection(
+      input({
+        resolveClaude: async () => null,
+        resolveCodex: async () => null,
+        resolveOpenCode: async () => ({ path: retainedBinary, version: '1.19.4' }),
+        prepare: prepareHostSelection,
+      })
+    );
+    expect(first.selected).not.toBeNull();
+
+    const prepare = vi.fn((_selection: HostSelectionInputs) => ({
+      path: '/selected/retained-opencode.json',
+      sha256: 'b'.repeat(64),
+    }));
+    const second = await resolveDefaultHostSelection(
+      input({
+        resolveClaude: async () => null,
+        resolveCodex: async () => null,
+        resolveOpenCode: async () => ({ path: '/unsupported/opencode', version: '1.19.6' }),
+        prepare,
+      })
+    );
+    expect(second).toEqual({
+      selected: { path: '/selected/retained-opencode.json', sha256: 'b'.repeat(64) },
+    });
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        opencodePath: retainedBinary,
+        opencodeProtocolRevision: '1.19.4',
       })
     );
   });
