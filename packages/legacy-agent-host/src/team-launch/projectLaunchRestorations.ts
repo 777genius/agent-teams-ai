@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { hasUnopenedLaunchQueue } from './launchRetry.js';
 import type { TeamLaunchOptions, RuntimeLaunchObservation } from './contracts.js';
 import type { LaunchOpening } from './launchPreparation.js';
-import { runtimeDigest } from '../runtime/identity.js';
+import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { validateMemberActions } from './memberActions.js';
 import { liveRosterSelectionEdges, validateLiveRosterLaunch } from './liveRosterMembership.js';
 import { TeamLaunchError } from './contracts.js';
@@ -235,7 +235,7 @@ export function projectLaunchRecord(
       // session is healthy. Its confirmed close does not depend on whether a
       // Team refresh has already persisted context/readiness for that attempt.
       // In particular, Cancel before context confirmation is not a spawn failure.
-      attempt.reason = source.explicitStop?.bindingDigest === runtimeDigest(definition.binding) &&
+      attempt.reason = source.explicitStop?.bindingDigest === runtimeDigest(normalizeBinding(definition.binding)) &&
         source.closeClaimed === true &&
         runtimeDigest(source.binding) === runtimeDigest(definition.binding) &&
         source.config?.configRevision === definition.configRevision
