@@ -53,9 +53,11 @@ export function projectHostProvisioningProgress(
   if (launch.status === 'ready' && !allReady) throw new Error('Invalid Host aggregate readiness');
   const state: TeamProvisioningProgress['state'] = unknown
     ? 'disconnected'
-    : stopped || partialStop
+    : stopped
       ? 'disconnected'
-      : failed.length && !pending
+      : partialStop
+        ? 'assembling'
+        : failed.length && !pending
         ? 'failed'
         : ready
           ? 'ready'
