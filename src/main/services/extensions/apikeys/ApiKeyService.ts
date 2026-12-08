@@ -561,6 +561,8 @@ export class ApiKeyService {
   ): Promise<void> {
     await atomicWriteAsync(this.filePath, JSON.stringify(keys, null, 2), {
       mode: 0o600,
+      directoryMode: 0o700,
+      syncDirectory: true,
       ...options,
     });
 
