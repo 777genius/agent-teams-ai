@@ -60,6 +60,29 @@ describe('gateway binding draft ownership', () => {
     }
   );
 
+  it('keeps saved funding on cancel and detaches only after a successful roster save', async () => {
+    const saved = binding('existing');
+    const canceled = setup(['existing'], [saved]);
+    canceled.draft.stageDetach(saved);
+    canceled.draft.discard();
+    await Promise.resolve();
+    expect(canceled.unbind).not.toHaveBeenCalled();
+
+    const committed = setup(['existing'], [saved]);
+    committed.draft.stageDetach(saved);
+    await committed.draft.run(async () => undefined);
+    await vi.waitFor(() =>
+      expect(committed.unbind).toHaveBeenCalledExactlyOnceWith({
+        teamName: saved.teamName,
+        memberName: saved.memberName,
+        expectedBinding: {
+          gatewayUsageRef: saved.gatewayUsageRef,
+          boundAt: saved.boundAt,
+        },
+      })
+    );
+  });
+
   it('keeps bound members when their saved roster removes another existing member', async () => {
     const removed = binding('removed');
     const { draft, unbind } = setup(['new'], [removed]);
