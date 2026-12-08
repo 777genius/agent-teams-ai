@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 
+import { withFileLock } from '@main/services/team/fileLock';
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
 
 import type { HostTeamOperation } from '@features/agent-backend/main';
@@ -647,15 +648,21 @@ export class GatewayRunMetadataStore {
   }
 
   private update<T>(change: (snapshots: GatewayLaunchSnapshot[]) => Promise<T>): Promise<T> {
-    const work = this.chain.then(async () => {
-      const snapshots = await this.read();
-      const result = await change(snapshots);
-      await atomicWriteAsync(this.filePath, JSON.stringify({ schemaVersion: 1, snapshots }), {
-        mode: 0o600,
-        directoryMode: 0o700,
-      });
-      return result;
-    });
+    const work = this.chain.then(() =>
+      withFileLock(
+        this.filePath,
+        async () => {
+          const snapshots = await this.read();
+          const result = await change(snapshots);
+          await atomicWriteAsync(this.filePath, JSON.stringify({ schemaVersion: 1, snapshots }), {
+            mode: 0o600,
+            directoryMode: 0o700,
+          });
+          return result;
+        },
+        { preventLiveOwnerTakeover: true }
+      )
+    );
     this.chain = work.catch(() => {});
     return work;
   }
