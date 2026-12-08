@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { invoke, invokeBounded, poll, type DesktopFixture, type NativeHostTeam } from './support.mts';
+import {
+  invoke,
+  invokeBounded,
+  poll,
+  withDeadline,
+  type DesktopFixture,
+  type NativeHostTeam,
+} from './support.mts';
 import type {
   TokenUsageAnalyticsSnapshotDto,
   TokenUsageEventDto,
@@ -163,8 +170,13 @@ export async function assertSourcePartitions(
   assert(!snapshots.other.recentRuns.some((run) => nativeRunIds.has(run.appRunId)));
   await desktop.evidence('usage-source-partitions.json', snapshots);
   const page = desktop.page;
-  await page.evaluate(
-    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team.selection)},${JSON.stringify(desktop.dirs.sandbox)})`
+  await withDeadline(
+    'open team tab before Usage navigation',
+    () =>
+      page.evaluate(
+        `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team.selection)},${JSON.stringify(desktop.dirs.sandbox)})`
+      ),
+    30_000
   );
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('button', { name: 'Usage', exact: true }).click();
