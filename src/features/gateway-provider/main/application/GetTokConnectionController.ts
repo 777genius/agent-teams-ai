@@ -227,6 +227,7 @@ export class GetTokConnectionController {
     const enrollmentId = randomBytes(16).toString('hex');
     let exchanging = false;
     let custodyCommitted = false;
+    let enrollmentMayExist = false;
     try {
       const code = await callback.result;
       const exchanged = await this.deps.withEnrollmentLock(async () => {
@@ -235,6 +236,8 @@ export class GetTokConnectionController {
             this.deps.withCredentialLock(async () => {
               if (attempt.signal.aborted || this.generation !== generation) return false;
               this.enrollmentAttempt = attempt;
+              // Strict sync can fail after rename, leaving this attempt's intent visible.
+              enrollmentMayExist = true;
               await this.deps.store.mutate((stored) => {
                 const previousGrantId = stored.currentGrantId;
                 stored.enrollment = {
@@ -436,6 +439,15 @@ export class GetTokConnectionController {
       await this.reconcileRevocation();
       if (!attempt.signal.aborted && this.generation === generation) await this.refresh();
     } catch {
+      if (!exchanging && enrollmentMayExist) {
+        // Exchange never began, so the authorization code remains unused.
+        // Remove only this attempt's possibly-published intent.
+        await this.deps.store
+          .mutate((stored) => {
+            if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
+          })
+          .catch(() => undefined);
+      }
       if (custodyCommitted) {
         if (this.generation === generation && !this.attempt)
           this.publish({ stale: true, message: 'GetTok cleanup is pending. Refresh to retry.' });
