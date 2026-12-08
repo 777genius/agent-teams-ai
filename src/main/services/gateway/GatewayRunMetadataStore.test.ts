@@ -427,7 +427,13 @@ describe('GatewayRunMetadataStore', () => {
     expect(await store.hasUnfinishedRuns('original-source')).toBe(true);
     await store.markHostDispatched([id]);
     const reloaded = new GatewayRunMetadataStore(filePath);
-    await reloaded.confirmHostRunsStopped(id, [{ ...binding, generation: 'later-generation' }]);
+    const laterBinding = { ...binding, generation: 'later-generation' };
+    await expect(
+      reloaded.recordHostRuns(id, [
+        { binding: laterBinding, startedAt: '2026-12-06T12:00:00.000Z', running: true },
+      ], 'TEST-execution')
+    ).rejects.toThrow('The original Host captured generation changed.');
+    await reloaded.confirmHostRunsStopped(id, [laterBinding]);
     expect(await reloaded.hasUnfinishedRuns('original-source')).toBe(true);
     await reloaded.confirmHostRunsStopped(id, [binding]);
     expect(await reloaded.hasUnfinishedRuns('original-source')).toBe(false);
