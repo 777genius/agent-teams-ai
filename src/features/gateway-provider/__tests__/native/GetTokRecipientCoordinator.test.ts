@@ -443,6 +443,24 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.gateway.listGatewayUsageSources())[0].fundingSource).toBe('gettok');
     expect(JSON.stringify(binding)).not.toContain('synthetic-key');
   });
+  it('replays the same idempotent operation when the already-bound model is selected again', async () => {
+    const f = await setup();
+    const first = await f.coordinator.ensure(request);
+    const second = await f.coordinator.ensure(request);
+
+    expect(second.gatewayUsageRef).toBe(first.gatewayUsageRef);
+    expect(second.managed?.bindingId).toBe(first.managed?.bindingId);
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
+    expect(f.client.ensureRecipient.mock.calls[0]).toEqual(
+      f.client.ensureRecipient.mock.calls[1]
+    );
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+    expect((await f.store.read()).recipients[first.managed!.bindingId]).toMatchObject({
+      phase: 'bound',
+      revision: first.managed!.revision,
+    });
+  });
+
   it('allocates a new fingerprint on model replacement and retains old source ownership through deferred retirement', async () => {
     const f = await setup();
     const first = await f.coordinator.ensure(request);

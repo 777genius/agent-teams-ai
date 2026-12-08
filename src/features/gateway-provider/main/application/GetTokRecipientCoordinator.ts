@@ -139,24 +139,38 @@ export class GetTokRecipientCoordinator {
             return next;
           });
           assertCurrent?.();
-          // Persist the dispatch boundary with the final synchronous owner check.
-          // A receipt left as not_dispatched can be safely removed without replay.
+          // Persist the first dispatch boundary with the final synchronous owner check.
+          // Retries reuse the same idempotency receipt after an uncertain dispatch or
+          // an already-bound operation; they must not create a new remote allocation.
           await this.deps.store.mutate(
             (stored) => {
               const current = stored.recipients[operation.bindingId];
               if (
                 !current ||
                 current.operationId !== operation.operationId ||
-                current.phase !== 'pending' ||
-                current.dispatchState !== 'not_dispatched'
+                current.phase === 'revoked' ||
+                current.phase === 'revoking'
               )
-                throw new Error('GetTok setup receipt changed before dispatch.');
-              current.dispatchState = 'may_have_dispatched';
+                throw new Error('GetTok setup receipt changed before replay.');
+              if (current.phase === 'pending' && current.dispatchState === 'not_dispatched') {
+                if (current.revision !== undefined)
+                  throw new Error('GetTok setup receipt changed before dispatch.');
+                current.dispatchState = 'may_have_dispatched';
+                return;
+              }
+              if (
+                (current.phase === 'pending' && current.dispatchState !== 'not_dispatched') ||
+                (current.phase === 'bound' &&
+                  current.revision !== undefined &&
+                  current.dispatchState !== 'not_dispatched')
+              )
+                return;
+              throw new Error('GetTok setup receipt changed before replay.');
             },
             { assertCurrent }
           );
-          // No await or further owner check is allowed between the durable boundary
-          // and starting the original remote request.
+          // No await or further owner check is allowed between the dispatch boundary
+          // (or replay admission) and starting the idempotent remote request.
           const response = this.deps.client.ensureRecipient(
             token.accessToken,
             operation.bindingId,
