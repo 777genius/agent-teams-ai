@@ -294,7 +294,7 @@ export class RuntimeTeamCaptures {
     excludeOpening?: Promise<unknown>
   ): Promise<string> {
     const admittedAt = Date.now();
-    const defaultOpenCodeTemplate = this.options.profile.runtime?.providerTemplates.find(
+    const defaultOpenCodeTemplate = this.options.profile.runtime?.providerTemplates?.find(
       (row) => row.provider === 'opencode'
     );
     const defaultAccountProfileId =
