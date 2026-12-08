@@ -590,7 +590,7 @@ export function createHostGatewayRuntime(deps: {
         prior.some((row) => Boolean(row.gatewayUsageRef)),
         () => metadata.markHostDispatched(prior.map((row) => row.id))
       );
-      let result: unknown;
+      let result: Awaited<ReturnType<typeof dispatch>>;
       if (operation.method === 'team.roster.replace') {
         const original = prior.find((row) => row.host.original)?.host.original;
         if (!original) throw new Error('The original Host roster command is not retained.');
