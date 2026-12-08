@@ -511,8 +511,19 @@ export class GetTokConnectionController {
           grantId,
           current,
           () => this.now(),
-          () => {
-            if (local.currentGrantId === grantId && generation === this.generation)
+          async (attemptId) => {
+            // Do not let an older Desktop's failed refresh displace a newer
+            // selected grant or another owner's in-flight refresh attempt.
+            const latest = await this.deps.store.read();
+            const pending = latest.connections[grantId];
+            if (
+              latest.currentGrantId === grantId &&
+              pending?.accountId === current.connection.accountId &&
+              pending.revision === current.connection.revision &&
+              pending.refreshUnknown &&
+              pending.refreshAttemptId === attemptId &&
+              generation === this.generation
+            )
               this.publish({
                 phase: 'reauth_required',
                 stale: true,
