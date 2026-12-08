@@ -593,8 +593,7 @@ export class GatewayProviderService {
             throw new GatewayValidationError('A committed managed binding is required for roster retirement.');
           if (await this.drafts.isMemberSaved(teamName, memberName))
             throw new GatewayValidationError('The participant is still present in the saved roster.');
-          const previousRef = current.draftChange?.previous?.gatewayUsageRef;
-          const refs = [...new Set([current.gatewayUsageRef, ...(previousRef ? [previousRef] : [])])];
+          const refs = [current.gatewayUsageRef];
           const history = new Map<string, boolean>();
           for (const ref of refs) history.set(ref, await this.drafts.hasSourceHistory(ref));
           const nowIso = this.clock.now().toISOString();
