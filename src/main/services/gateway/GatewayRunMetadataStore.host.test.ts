@@ -191,6 +191,50 @@ describe('Host source association in the existing gateway run metadata', () => {
     expect(await lookup()).toEqual([]);
   });
 
+  it('retains a no-allocation source and fences stale results after a same-binding retry', async () => {
+    const { store } = await fixture();
+    const host = {
+      ...intent().host,
+      expectedBinding: runtime().binding,
+      original: {
+        ownerResourceRef: 'owner-original',
+        contextId: 'context-original',
+        commandId: 'command-original',
+        method: 'team.launch.start',
+        payload: {},
+      },
+    };
+    const request = intent({ host });
+    const id = await store.snapshotHostLaunch(request);
+    await store.markHostDispatched([id]);
+    const [first] = await store.readPendingHostLaunches();
+    expect(first.hostDispatchId).toEqual(expect.any(String));
+
+    await store.abortUnspawnedLaunch(id, 'no-allocation', first.hostDispatchId);
+    const [settled] = await store.readHostOperation(
+      'owner-original',
+      'context-original',
+      'launch',
+      'command-original'
+    );
+    expect(settled.hostNoAllocation).toBe(true);
+    expect(
+      await store.readHostBindingOwners('owner-original', 'context-original', [runtime().binding])
+    ).toEqual([expect.objectContaining({ id, gatewayUsageRef: 'source-original' })]);
+
+    expect(await store.snapshotHostLaunch(request)).toBe(id);
+    await store.markHostDispatched([id]);
+    const [retry] = await store.readPendingHostLaunches();
+    expect(retry.endedAt).toBeUndefined();
+    expect(retry.hostNoAllocation).toBeUndefined();
+    expect(retry.hostDispatchId).not.toBe(first.hostDispatchId);
+
+    await store.abortUnspawnedLaunch(id, 'no-allocation', first.hostDispatchId);
+    expect((await store.readPendingHostLaunches())[0].hostDispatchId).toBe(retry.hostDispatchId);
+    await store.abortUnspawnedLaunch(id, 'no-allocation', retry.hostDispatchId);
+    expect(await store.readPendingHostLaunches()).toEqual([]);
+  });
+
   it('does not let another store recover a live original preparation', async () => {
     const { store, file } = await fixture();
     const recovery = new GatewayRunMetadataStore(file);
