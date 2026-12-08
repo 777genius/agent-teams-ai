@@ -80,7 +80,11 @@ export function nativeLifecycleSummary(source: string) {
   };
   let ignoredLines = 0,
     limitReached = source.length > 524_288;
-  const lines = source.slice(0, 524_288).split('\n');
+  const start = Math.max(0, source.length - 524_288);
+  const boundedSource = source.slice(start);
+  const startsAtLineBoundary = start === 0 || source[start - 1] === '\n';
+  const lines = boundedSource.split('\n');
+  if (!startsAtLineBoundary) lines.shift();
   for (const line of lines.slice(-4096)) {
     if (!line) continue;
     const data = fields(line),
