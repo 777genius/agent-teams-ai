@@ -99,12 +99,23 @@ function deviceFixture(override: Partial<OAuthCredential> = {}) {
             path: '/repos/test/fixture/pulls?state=open&per_page=30&page=1',
             headers: {},
           }),
+        readPath: (requestPath: string) => transport({ path: requestPath, headers: {} }),
       };
     },
   };
 }
 
 describe('native GitHub account lifecycle', () => {
+  it('does not request deployment or private workflow-definition reads through Device Flow', async () => {
+    const f = deviceFixture();
+    const connection = await f.connection();
+    expect(f.readers.get.mock.lastCall?.[3]).toBe(false);
+    f.fetcher.mockClear();
+    await expect(
+      connection.readPath('/repos/test/fixture/contents/.github/workflows/ci.yml?ref=main')
+    ).resolves.toMatchObject({ status: 404 });
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
   it('does not overwrite a renewed credential with a slower cold-start vault read', async () => {
     const f = deviceFixture({ expiresAt: 100_001 });
     const previous = await f.store.read();
