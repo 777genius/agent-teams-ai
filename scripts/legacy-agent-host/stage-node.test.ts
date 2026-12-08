@@ -100,7 +100,7 @@ test('a concurrent Node staging winner must match the binary from the pinned arc
   for (const winner of [selected, 'TEST different binary']) {
     const resources = join(root, digest(winner));
     const destination = join(resources, 'node', `v${version}`, platform);
-    const collision = t.mock.method(fs, 'rename', async (from, to) => {
+    const collision = t.mock.method(fs, 'rename', async (from: Parameters<typeof fs.rename>[0], to: Parameters<typeof fs.rename>[1]) => {
       if (to !== destination) return originalRename(from, to);
       await mkdir(destination);
       await writeFile(join(destination, executable), winner);
