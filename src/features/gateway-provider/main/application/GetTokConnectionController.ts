@@ -6,6 +6,7 @@ import { getTokLoopbackCallback } from '../infrastructure/getTokLoopbackCallback
 
 import { assertToken, restoredConnection } from './getTokConnectionState';
 import { refreshGetTokToken } from './getTokTokenRefresh';
+import { reconcileGetTokRevocations } from './reconcileGetTokRevocations';
 
 import type { GetTokManagedBinding, GetTokSnapshot } from '../../contracts';
 import type { GetTokCredentialStore } from '../infrastructure/getTokCredentialStore';
@@ -833,97 +834,14 @@ export class GetTokConnectionController {
   }
   private reconcileRevocation(): Promise<void> {
     if (this.revocationWork) return this.revocationWork;
-    this.revocationWork = this.reconcileRevocationNow().finally(() => {
+    this.revocationWork = reconcileGetTokRevocations(
+      this.deps,
+      (action) => this.serialize(action),
+      (update) => this.publish(update),
+      () => Boolean(this.attempt)
+    ).finally(() => {
       this.revocationWork = undefined;
     });
     return this.revocationWork;
-  }
-  private async reconcileRevocationNow(): Promise<void> {
-    const local = await this.deps.store.read();
-    for (const [grantId, candidate] of Object.entries(local.connections)) {
-      if (!candidate.revoked && !candidate.revocationPending) continue;
-      try {
-        // Claim only this grant alongside selection and custody commits. The
-        // remote request runs outside the queue so unrelated accounts can proceed.
-        const token = await this.serialize(() =>
-          this.deps.withCredentialLock(async () => {
-            const current = (await this.deps.store.read()).connections[grantId];
-            if (current?.revoked) {
-              await this.deps.credentials.clear(grantId);
-              return;
-            }
-            if (!current?.revocationPending) return;
-            const credential = await this.deps.credentials.read(grantId);
-            if (
-              !credential ||
-              credential.connection.grantId !== grantId ||
-              credential.connection.accountId !== current.accountId
-            )
-              return;
-            // Persist the irreversible dispatch claim before releasing the shared
-            // custody lock. Other Desktop owners can no longer reselect this grant.
-            if (current.revocationQueuedForSwitch)
-              await this.deps.store.mutate((stored) => {
-                delete stored.connections[grantId].revocationQueuedForSwitch;
-              }, { terminal: true });
-            return credential;
-          })
-        );
-        if (!token) continue;
-        await this.deps.client.revoke(token.accessToken);
-        await this.serialize(() =>
-          this.deps.withCredentialLock(async () => {
-            await this.deps.store.mutate((stored) => {
-              const current = stored.connections[grantId];
-              if (!current) return;
-              current.revoked = true;
-              current.revocationPending = false;
-              delete current.revocationQueuedForSwitch;
-              if (stored.currentGrantId === grantId) delete stored.currentGrantId;
-              for (const recipient of Object.values(stored.recipients))
-                if (recipient.grantId === grantId) recipient.phase = 'revoked';
-            }, { terminal: true });
-            await this.deps.credentials.clear(grantId);
-          })
-        );
-      } catch {
-        /* Durable obligation survives network loss and restart. */
-      }
-    }
-    const latest = await this.deps.store.read();
-    if (
-      !this.attempt &&
-      !latest.currentGrantId &&
-      Object.values(latest.connections).some((item) => item.revocationPending)
-    )
-      this.publish({
-        phase: 'revocation_pending',
-        stale: true,
-        refreshing: false,
-        message:
-          'GetTok disconnect is pending. Retry after reconnecting, or sign in to the same GetTok account to recover secure custody and finish the disconnect.',
-      });
-    if (!this.attempt && !latest.currentGrantId && latest.enrollment)
-      this.publish({
-        phase: 'reauth_required',
-        accountId: undefined,
-        stale: true,
-        refreshing: false,
-        message:
-          'An earlier sign-in result is unknown. Sign in again to recover it, or revoke this installation in GetTok.',
-      });
-    if (
-      !this.attempt &&
-      !latest.currentGrantId &&
-      !latest.enrollment &&
-      !Object.values(latest.connections).some((item) => item.revocationPending)
-    )
-      this.publish({
-        phase: 'disconnected',
-        accountId: undefined,
-        stale: true,
-        refreshing: false,
-        message: null,
-      });
   }
 }
