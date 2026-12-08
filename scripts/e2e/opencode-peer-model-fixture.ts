@@ -264,7 +264,8 @@ export function createPeerModelFixture(options: {
       // request open rather than returning text that could consume the inbox read.
       // The native delivery remains pending until the sender continuation records
       // the receipt; failed sends therefore fail the E2E instead of being ACKed.
-      if (!challenge && options.waitForChallengeReceipt && continuation.length === 0) {
+      if (!challenge && options.waitForChallengeReceipt &&
+          issuedSeedEffects.has('challenge:' + nonce) && continuation.length === 0) {
         return waitForChallengeReceipt(nonce).then(() => {
           const completed = options.actions.get('challenge:' + nonce);
           if (!matchesCompleted(completed, 'challenge', nonce, candidate.from, candidate.to,
