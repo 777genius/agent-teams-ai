@@ -971,6 +971,7 @@ await test('native managed restart witness accepts only the issued command and e
       { launchId: 'other-launch' },
       { memberId: 'other-member' },
       { rosterRevision: 'b'.repeat(64) },
+      { rosterRevision: ['a'.repeat(64)] },
     ]) {
       const wrongIntent = await request([
         {
