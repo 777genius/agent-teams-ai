@@ -61,11 +61,10 @@ describe('Host source association in the existing gateway run metadata', () => {
       const originalOpen = fs.open.bind(fs);
       const failSync = () =>
         vi.spyOn(fs, 'open').mockImplementation(async (filename, flags, mode) => {
-          const handle = await originalOpen(filename, flags, mode);
           const target = String(filename);
-          if (
-            stage === 'file' ? target.startsWith(path.join(directory, '.tmp.')) : target === directory
-          )
+          if (stage === 'directory' && target === directory) throw failure;
+          const handle = await originalOpen(filename, flags, mode);
+          if (stage === 'file' && target.startsWith(path.join(directory, '.tmp.')))
             vi.spyOn(handle, 'sync').mockRejectedValue(failure);
           return handle;
         });
