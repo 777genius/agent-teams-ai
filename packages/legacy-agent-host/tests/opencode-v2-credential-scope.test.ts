@@ -37,6 +37,26 @@ function fixture() {
   };
 }
 
+test('historical auth witnesses remain stable when account-source metadata is added', t => {
+  const f = fixture(); t.after(f.cleanup);
+  f.write({ 'TEST-provider': { type: 'api', key: 'TEST-historical-key' } });
+  const native = new OpenCodeV2CredentialScope(
+    { ...f.profile, credentialSource: 'native' },
+    'TEST-provider',
+    () => true
+  ).capture();
+  const managed = new OpenCodeV2CredentialScope(
+    { ...f.profile, credentialSource: 'app-managed' },
+    'TEST-provider',
+    () => true
+  ).capture();
+
+  assert.equal(
+    OpenCodeV2CredentialScope.legacyFileAuthDigest(native),
+    OpenCodeV2CredentialScope.legacyFileAuthDigest(managed)
+  );
+});
+
 test('original captured credential absence rejects later keys, revoked owners and throwing callbacks', async t => {
   const f = fixture(); t.after(f.cleanup);
   let current = true;
