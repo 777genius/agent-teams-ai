@@ -784,12 +784,29 @@ export class GetTokConnectionController {
   }
   async disconnect(): Promise<void> {
     await this.cancelSignIn();
+    // Bind the user's disconnect action to the account visible when they
+    // requested it. Another Desktop may select a different account while this
+    // owner waits for the shared credential lock.
+    const selected = await this.deps.store.read();
+    const selectedGrantId = selected.currentGrantId;
+    const selectedConnection = selectedGrantId
+      ? selected.connections[selectedGrantId]
+      : undefined;
     ++this.generation;
     this.observedRefresh = undefined;
     await this.serialize(async () => {
       await this.deps.withCredentialLock(() =>
         this.deps.store.mutate((stored) => {
-          const current = stored.currentGrantId && stored.connections[stored.currentGrantId];
+          if (stored.currentGrantId !== selectedGrantId)
+            throw new Error('GetTok account changed before disconnect could commit.');
+          const current = selectedGrantId ? stored.connections[selectedGrantId] : undefined;
+          if (
+            selectedConnection &&
+            (!current ||
+              current.accountId !== selectedConnection.accountId ||
+              current.revision !== selectedConnection.revision)
+          )
+            throw new Error('GetTok account changed before disconnect could commit.');
           if (current) {
             current.revocationPending = true;
             delete current.revocationQueuedForSwitch;
