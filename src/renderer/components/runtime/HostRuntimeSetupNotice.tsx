@@ -110,8 +110,13 @@ export function HostRuntimeSetupNotice({
   return (
     <div role="alert" className="mb-3 space-y-2 rounded-md border p-3 text-xs">
       <p>
-        {reason === 'account-settings-changed'
-          ? t('cliStatus.hostSetup.accountSettingsChanged', {
+        {reason === 'opencode-support-missing'
+          ? t('cliStatus.hostSetup.opencodeSupportMissing', {
+              defaultValue:
+                'OpenCode V2 support is missing or damaged. Open Runtime settings and use the OpenCode support Install or Repair action, then restart the app. Your saved teams remain unchanged.',
+            })
+          : reason === 'account-settings-changed'
+            ? t('cliStatus.hostSetup.accountSettingsChanged', {
               defaultValue:
                 'Provider settings changed for this saved setup. Restore the previous account folder and provider connections, then restart the app. Your saved teams have not been changed.',
             })
