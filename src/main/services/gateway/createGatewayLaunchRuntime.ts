@@ -232,7 +232,7 @@ export function createGatewayLaunchRuntime(deps: {
       });
     },
     async reconcileRuns(runs: readonly TokenUsageRunDto[]): Promise<TokenUsageRunDto[]> {
-      await host?.reconcile();
+      await host?.reconcile().catch(() => (deps.onRecoveryFailure ?? deps.onRetirementFailure)?.());
       const marked = await metadata.reconcileRuns(runs);
       await retireStoppedArtifacts();
       return marked;
