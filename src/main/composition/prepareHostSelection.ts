@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -48,60 +48,6 @@ export interface HostSelectionInputs {
   homeDir?: string;
   model?: string;
   contextIds?: readonly string[];
-}
-
-const selectionLockWait = new Int32Array(new SharedArrayBuffer(4));
-
-/** Serialize the complete read/merge/publish transaction across app processes. */
-function withHostSelectionLock<T>(root: string, action: () => T): T {
-  const lockPath = join(root, '.current-selection.lock');
-  const token = randomUUID();
-  const deadline = Date.now() + 60_000;
-  for (;;) {
-    try {
-      writeFileSync(lockPath, JSON.stringify({ pid: process.pid, token, createdAt: Date.now() }), {
-        flag: 'wx',
-        mode: 0o600,
-      });
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      try {
-        const contents = readFileSync(lockPath, 'utf8');
-        const stat = statSync(lockPath);
-        let owner: { pid?: unknown; createdAt?: unknown } = {};
-        try { owner = JSON.parse(contents) as typeof owner; } catch { /* Recover an abandoned partial lock. */ }
-        let alive = false;
-        if (Number.isSafeInteger(owner.pid) && (owner.pid as number) > 0) {
-          alive = true;
-          try { process.kill(owner.pid as number, 0); }
-          catch (probeError) {
-            alive = (probeError as NodeJS.ErrnoException).code === 'EPERM';
-          }
-        }
-        if (!alive && Date.now() - stat.mtimeMs > 30_000 &&
-            readFileSync(lockPath, 'utf8') === contents) {
-          const current = statSync(lockPath);
-          if (current.dev === stat.dev && current.ino === stat.ino) unlinkSync(lockPath);
-          continue;
-        }
-      } catch {
-        // A concurrently released or partially published lock is retried below.
-      }
-      if (Date.now() >= deadline) throw new Error('Timed out waiting for Host selection lock');
-      Atomics.wait(selectionLockWait, 0, 0, 20);
-    }
-  }
-  try {
-    return action();
-  } finally {
-    try {
-      const owner = JSON.parse(readFileSync(lockPath, 'utf8')) as { token?: unknown };
-      if (owner.token === token) unlinkSync(lockPath);
-    } catch {
-      // A replaced or already-released lock is not ours to remove.
-    }
-  }
 }
 
 /**
@@ -350,7 +296,6 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
   const root = join(input.userDataPath, 'agent-backend', 'host');
   mkdirSync(join(root, 'store'), { recursive: true, mode: 0o700 });
   mkdirSync(join(root, 'tmp'), { recursive: true, mode: 0o700 });
-  return withHostSelectionLock(root, () => {
   const previous = loadPreviousHostSelection(root);
   const home = realpathSync(input.homeDir ?? homedir());
   const configuredCodexHome = process.env.CODEX_HOME || join(home, '.codex');
@@ -581,5 +526,4 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
   previous?.assertCurrent();
   writeCurrentHostSelection(root, selection);
   return selected(selection);
-  });
 }
