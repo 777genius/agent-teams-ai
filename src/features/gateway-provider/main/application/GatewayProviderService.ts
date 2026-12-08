@@ -528,7 +528,7 @@ export class GatewayProviderService {
           drafts,
           receipt,
           owner,
-          preserveUnpersisted: Boolean(owner && this.liveDraftOwners.has(owner)),
+          preserveUnpersisted: Boolean(receipt.draftOwner && this.liveDraftOwners.has(receipt.draftOwner)),
         })
       );
     }

@@ -463,6 +463,12 @@ describe('GatewayProviderService', () => {
     });
   
     // Creation preparation has now completed and the ordinary team definition is durable.
+    await service.reconcileGatewayDraftBindings('new-team', ['team-lead']);
+    expect((await service.listBindings('new-team'))[0]).toMatchObject({
+      gatewayUsageRef: binding.gatewayUsageRef,
+      managedDraftChange: 'replacement',
+    });
+
     saved = true;
     savedModel = binding.managedModelRoute;
     await service.reconcileGatewayDraftBindings('new-team', ['team-lead'], 'new-team-renderer');
