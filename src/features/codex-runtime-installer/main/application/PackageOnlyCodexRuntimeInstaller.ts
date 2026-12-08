@@ -1,5 +1,7 @@
 import { isQualifiedCodexVersion } from '@agent-teams/legacy-agent-host/runtime-sources';
 import { normalizeVersion } from '@shared/utils/version';
+import { CodexBinaryResolver } from '@main/services/infrastructure/codexAppServer/CodexBinaryResolver';
+import { getCachedShellEnv } from '@main/utils/shellEnv';
 
 import type { CodexRuntimeInstallerService } from '../infrastructure/CodexRuntimeInstallerService';
 import type { CodexRuntimeStatus } from '@features/codex-runtime-installer/contracts';
@@ -54,6 +56,18 @@ export class PackageOnlyCodexRuntimeInstaller {
   }
 
   async install(request: PackageOnlyCodexInstallRequest): Promise<CodexRuntimeStatus> {
+    const overrides = [
+      process.env.CODEX_CLI_PATH?.trim(),
+      getCachedShellEnv()?.CODEX_CLI_PATH?.trim(),
+    ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+    for (const override of overrides) {
+      const version = await CodexBinaryResolver.resolveVersion(override);
+      if (version && !isQualifiedCodexVersion(normalizeVersion(version))) {
+        throw new Error(
+          'The selected CODEX_CLI_PATH points to an unsupported Codex version. Remove or correct the override before installing the managed team runtime.'
+        );
+      }
+    }
     const result = await this.checked(request, () =>
       this.native.installCaptured({
         assertCurrent: request.resolver.assertCurrent,
