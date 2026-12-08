@@ -458,18 +458,36 @@ it('restores a saved managed source after replacement cancellation and commits o
     intermediateManaged,
     { gatewayUsageRef: previous.gatewayUsageRef, boundAt: previous.boundAt }
   );
-  const newManaged = { ...oldManaged, bindingId: 'binding-new', keyId: 'key-new', modelId: 'new-model' };
+  const newManaged = {
+    ...oldManaged,
+    bindingId: 'binding-new',
+    keyId: 'key-new',
+    modelId: 'new-model',
+  };
   const replacement = await service.bindMember(
     { ...request, apiKey: 'managed-key-new' },
     'renderer-replacement',
     newManaged,
     { gatewayUsageRef: intermediate.gatewayUsageRef, boundAt: intermediate.boundAt }
   );
+  const finalManaged = {
+    ...oldManaged,
+    bindingId: 'binding-final',
+    keyId: 'key-final',
+    modelId: 'final-model',
+  };
+  const finalReplacement = await service.bindMember(
+    { ...request, apiKey: 'managed-key-final' },
+    'renderer-replacement',
+    finalManaged,
+    { gatewayUsageRef: replacement.gatewayUsageRef, boundAt: replacement.boundAt }
+  );
   expect(intermediate.managedDraftChange).toBe('replacement');
   expect(replacement.managedDraftChange).toBe('replacement');
-  expect(replacement.managedSaved).toBeUndefined();
-  expect(requireModelReads.slice(0, 2)).toEqual(
-    [true, true],
+  expect(finalReplacement.managedDraftChange).toBe('replacement');
+  expect(finalReplacement.managedSaved).toBeUndefined();
+  expect(requireModelReads.slice(0, 3)).toEqual(
+    [true, true, true],
     'a committed previous managed route keeps exact saved-model evidence through repeated draft rebinds'
   );
 
