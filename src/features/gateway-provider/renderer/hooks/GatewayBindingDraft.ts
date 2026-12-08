@@ -300,8 +300,10 @@ export function createGatewayBindingDraft(
       publishCleanup();
     },
     cancelStagedDetach(binding: Binding): void {
-      if (stagedDetaches.get(receiptId(binding)) !== binding) return;
-      stagedDetaches.delete(receiptId(binding));
+      const id = receiptId(binding);
+      const staged = stagedDetaches.get(id);
+      if (!staged || receiptId(staged) !== id) return;
+      stagedDetaches.delete(id);
       publishCleanup();
     },
     async discardBinding(binding: Binding): Promise<void> {
