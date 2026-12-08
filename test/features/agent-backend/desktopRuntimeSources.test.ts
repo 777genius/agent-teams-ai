@@ -8,7 +8,9 @@ import { pathToFileURL } from 'node:url';
 
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { CapturedRuntimeSourceCurrentHeldError } from '../../../src/features/agent-backend/main';
 import { DesktopBackendFeature } from '../../../src/features/agent-backend/main/composition/DesktopBackendFeature';
+import { captureRuntimeSources } from '../../../src/features/agent-backend/main/infrastructure/CapturedRuntimeSources';
 import { CapturedCodexRuntimeInstaller } from '../../../src/features/codex-runtime-installer/main/application/CapturedCodexRuntimeInstaller';
 import { captureCodexNativeSelection } from '../../../src/features/codex-runtime-installer/main/infrastructure/captureCodexNativeSelection';
 import { CapturedOpenCodeRuntimeInstaller } from '../../../src/features/opencode-runtime-installer/main/application/CapturedOpenCodeRuntimeInstaller';
@@ -18,6 +20,7 @@ import type { CapturedRuntimeSources } from '../../../src/features/agent-backend
 import type { ProviderManagementOperation } from '../../../src/features/agent-backend/main/infrastructure/CapturedProviderManagement';
 import type { DesktopBackendDescriptor } from '../../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
 import type { CapturedCodexInstallRequest } from '../../../src/features/codex-runtime-installer/main/application/CapturedCodexRuntimeInstaller';
+import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 import type { TeamHostProfile } from '@agent-teams/legacy-agent-host/team-host';
 import type { CodexRuntimeStatus } from '@features/codex-runtime-installer/contracts';
 import type { OpenCodeRuntimeStatus } from '@shared/types';
@@ -672,6 +675,99 @@ it.skipIf(process.platform === 'win32')(
   20000
 );
 
+it('only an explicit protected current hold can recover an original selection, once per captured source', async () => {
+  const sourceId = 'a'.repeat(64),
+    revision = 'b'.repeat(64);
+  const selection = {
+    sourceId,
+    revision,
+    profileId: `runtime-source:${revision}`,
+    configRevision: `runtime-source:${revision}`,
+    sourceKind: 'app-managed',
+    cliVersion: '1.19.5',
+    nativeGeneration: 'v1',
+  };
+  const started = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>();
+  let recovered = false;
+  const request = vi.fn(async (method: string): Promise<JsonValue> => {
+    if (method === 'runtime.source.current')
+      return recovered ? { ok: true, value: selection } : { ok: false, code: 'held' };
+    if (method !== 'runtime.source.recover') throw new Error('Unexpected TEST operation');
+    started.resolve();
+    await release.promise;
+    recovered = true;
+    return {
+      ok: true,
+      value: { commandId: 'TEST-original-install', phase: 'published', selection },
+    };
+  });
+  const captured = (clientRequest: typeof request) =>
+    captureRuntimeSources({
+      grant: {
+        targetId: sourceId,
+        ownerId: 'TEST-owner',
+        ownerRevision: 'TEST-revision',
+        contextId: 'TEST-context',
+        projectPath: null,
+        runtimeId: 'opencode',
+        profileId: 'TEST-profile',
+        configRevision: 'TEST-config',
+        teamScopes: [],
+        sourceAuthority: { version: 1, kind: 'desktop' },
+      },
+      client: { request: clientRequest },
+      start: async () => undefined,
+      ownerAvailable: () => true,
+      foregroundCurrent: () => true,
+    });
+  const install = vi.fn(async (): Promise<never> => {
+    throw new Error('New acquisition forbidden');
+  });
+  const service = new CapturedOpenCodeRuntimeInstaller({
+    native: { install, getReadinessStatus: install },
+    captureSelection: install,
+  });
+  const first = service.install(captured(request), { generation: 'v1' });
+  try {
+    await Promise.race([
+      started.promise,
+      first.then(() => {
+        throw new Error('TEST original recovery did not reach its barrier');
+      }),
+    ]);
+    await expect(service.install(captured(request), { generation: 'v1' })).rejects.toBeInstanceOf(
+      CapturedRuntimeSourceCurrentHeldError
+    );
+  } finally {
+    release.resolve();
+  }
+  expect(await first).toMatchObject({ state: 'ready', sourceRevision: revision });
+  expect(request.mock.calls.filter(([method]) => method === 'runtime.source.recover')).toHaveLength(
+    1
+  );
+  const refusedReplies: JsonValue[] = [
+    null,
+    { ok: false, code: 'conflict' },
+    { ok: false, code: 'held', unexpected: true },
+  ];
+  for (const reply of refusedReplies) {
+    const malformed = vi.fn(async (_method: string): Promise<JsonValue> => reply);
+    await expect(service.install(captured(malformed), { generation: 'v1' })).rejects.toThrow();
+    expect(malformed).toHaveBeenCalledTimes(1);
+  }
+  const noOriginal = vi.fn(async (method: string): Promise<JsonValue> =>
+    method === 'runtime.source.current'
+      ? { ok: false, code: 'held' }
+      : { ok: true, value: null }
+  );
+  await expect(service.install(captured(noOriginal), { generation: 'v1' })).rejects.toBeInstanceOf(
+    CapturedRuntimeSourceCurrentHeldError
+  );
+  expect(noOriginal).toHaveBeenCalledTimes(2);
+  expect(install).not.toHaveBeenCalled();
+});
+
 it.skipIf(process.platform === 'win32')(
   'restarted installer resumes the Host snapshot before any new acquisition',
   async () => {
@@ -736,7 +832,20 @@ it.skipIf(process.platform === 'win32')(
       commandId: 'TEST-original-install',
       phase: 'prepared',
     });
-    const status = await service.install(restartedSources, { generation: 'v1' });
+    expect(restartedSources.capturedSourceId).toBe(sources.capturedSourceId);
+    expect(restartedSources.capturedSourceId).toBeDefined();
+    await expect(restartedSources.current()).rejects.toBeInstanceOf(
+      CapturedRuntimeSourceCurrentHeldError
+    );
+    const recover = vi.fn(restartedSources.recover);
+    const current = vi.fn(restartedSources.current);
+    const status = await service.install(
+      { ...restartedSources, recover, current },
+      { generation: 'v1' }
+    );
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(current).toHaveBeenCalledTimes(2);
+    expect((await restartedSources.current()).revision).toBe(status.sourceRevision);
     expect(status).toMatchObject({ state: 'ready', version: '1.19.5' });
     expect(install).not.toHaveBeenCalled();
     expect((await restartedSources.lookup('TEST-original-install'))?.selection?.revision).toBe(

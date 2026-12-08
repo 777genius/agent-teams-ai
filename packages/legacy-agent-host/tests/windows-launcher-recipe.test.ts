@@ -58,7 +58,7 @@ async function qualifiedFixture(t: TestContext) {
     Object.freeze({ fixture: 'TEST-window-launcher-source' }),
     () => identity.assertCurrent()
   );
-  return original;
+  return { ...original, root };
 }
 
 test(
@@ -109,10 +109,11 @@ test(
   }
 );
 
-function fixture(t: TestContext, content: string) {
+function fixture(t: TestContext, content: string, physicalRoot?: string) {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   const original = {
     lstatSync: fs.lstatSync,
+    statSync: fs.statSync,
     realpathSync: fs.realpathSync,
     readFileSync: fs.readFileSync,
     existsSync: fs.existsSync,
@@ -130,7 +131,16 @@ function fixture(t: TestContext, content: string) {
   const reads = new Map<string, number>();
   const descriptors = new Map<number, { path: string; bytes: Buffer; position: number }>();
   let nextDescriptor = 61000;
-  const selected = (path: unknown) => typeof path === 'string' && /^[A-Z]:\\/.test(path);
+  // The real qualified Header remains physical, even on a Windows runner.
+  // All other synthetic Windows coordinates still fail closed in the fixture.
+  const selected = (value: unknown) =>
+    typeof value === 'string' &&
+    /^[A-Z]:\\/.test(value) &&
+    !(
+      physicalRoot &&
+      (value === physicalRoot ||
+        (value.startsWith(physicalRoot + '\\') && path.win32.normalize(value) === value))
+    );
   const read = (path: string) => {
     const value = files.get(path);
     if (value === undefined)
@@ -205,18 +215,22 @@ function fixture(t: TestContext, content: string) {
     if (!descriptors.delete(fd)) original.closeSync(fd);
   });
   syncBuiltinESMExports();
-  t.after(() => {
-    t.mock.restoreAll();
+  const restore = () => {
+    // Later fixture layers mock the same methods. Reset the tracker, then restore
+    // the exact first-layer preimages before syncing named ESM bindings.
+    t.mock.reset();
+    Object.assign(fs, original);
     syncBuiltinESMExports();
     Object.defineProperty(process, 'platform', platform);
     assert.equal(descriptors.size, 0, 'Every original launcher reader closes its descriptor');
-  });
+  };
+  t.after(restore);
   const profile: NativeProcessProfile = {
     cwd: 'C:\\TEST',
     environment: { PATH: 'C:\\Captured' },
     executable: { path: wrapper, sha256: hash(content) },
   };
-  return { files, profile, reads, descriptors };
+  return { files, profile, reads, descriptors, restore };
 }
 
 test('fresh Windows interpreter digest keeps one bounded read buffer and original identity', (t) => {
@@ -843,9 +857,35 @@ function controlledPort(t: TestContext, beforePrepared: () => void = () => {}) {
   return { port, counts };
 }
 
+test('qualified Windows launcher fixture preserves the real Header and retires layered file mocks', async (t) => {
+  const main = await qualifiedFixture(t);
+  const baseline = {
+    lstatSync: fs.lstatSync,
+    realpathSync: fs.realpathSync,
+    openSync: fs.openSync,
+    fstatSync: fs.fstatSync,
+    readSync: fs.readSync,
+    closeSync: fs.closeSync,
+  };
+  const f = fixture(t, '@echo off\r\nTEST wrapper\r\n', main.root);
+  stagedBroker(t, f.files);
+  assert.ok(fs.lstatSync(main.root, { bigint: true }).isDirectory());
+  main.prepared.assertCurrent();
+  assert.throws(
+    () => fs.lstatSync(wrapper + '.absent', { bigint: true }),
+    /TEST missing file/
+  );
+
+  f.restore();
+  for (const key of Object.keys(baseline) as (keyof typeof baseline)[]) {
+    assert.equal(fs[key], baseline[key], key);
+  }
+  main.prepared.assertCurrent();
+});
+
 test('retained Windows port shares one immutable original selection only with its exact native profile', async (t) => {
   const main = await qualifiedFixture(t);
-  const f = fixture(t, '@echo off\r\n"%_prog%" "%~dp0cli.cjs" %*\r\n');
+  const f = fixture(t, '@echo off\r\n"%_prog%" "%~dp0cli.cjs" %*\r\n', main.root);
   f.profile.windowsBroker = stagedBroker(t, f.files);
   const original = {
     ...f.profile,
@@ -952,7 +992,7 @@ test('retained Windows port shares one immutable original selection only with it
 for (const suggestions of [false, true]) {
   test(`Claude suggestion preference ${suggestions} shares the exact captured Windows launch environment`, async (t) => {
     const main = await qualifiedFixture(t);
-    const f = fixture(t, '@echo off\r\n"%_prog%" "%~dp0cli.cjs" %*\r\n');
+    const f = fixture(t, '@echo off\r\n"%_prog%" "%~dp0cli.cjs" %*\r\n', main.root);
     f.profile.windowsBroker = stagedBroker(t, f.files);
     f.files.set(f.profile.cwd, 'TEST directory');
     const stat = fs.statSync;
@@ -1072,7 +1112,7 @@ for (const boundary of ['launch', 'prepare', 'install-owner'] as const) {
   for (const changed of [wrapper, interpreter, script]) {
     test('retained Windows ' + boundary + ' refuses changed original ' + changed, async (t) => {
       const main = await qualifiedFixture(t);
-      const f = fixture(t, '@echo off\r\n"%_prog%" "%~dp0cli.cjs" %*\r\n');
+      const f = fixture(t, '@echo off\r\n"%_prog%" "%~dp0cli.cjs" %*\r\n', main.root);
       f.profile.windowsBroker = stagedBroker(t, f.files);
       const original = main.bridge.port(f.profile, () => true, undefined, undefined, main.prepared);
       const mutate = () => f.files.set(changed, f.files.get(changed)! + ' TEST replacement');

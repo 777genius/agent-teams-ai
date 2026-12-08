@@ -6,20 +6,23 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { FileHostFingerprintIdentity } from '../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { applyOpenCodeRuntimeSource } from '../../packages/legacy-agent-host/dist/composition/applyOpenCodeRuntimeSource.js';
-import { compileRuntimeCapture, runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
+import { compileRuntimeCapture, runtimeCaptureBaseRecipes, runtimeCaptureMaterialRecipes, runtimeCaptureSourceSchema, runtimeCaptureUsesTemplates } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
+import { PreparedRuntimeProfileIdentity, PreparedRuntimeRecipeTemplates } from '../../packages/legacy-agent-host/dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { runtimeMemberProfileSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeProfile.js';
 import { runtimeSourceGrantMatchesScope } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceGrantAuthority.js';
 import { teamModelIdentityMaterial } from '../../packages/legacy-agent-host/dist/composition/prepareTeamModelIdentity.js';
 import { deriveProtectedMaterialFingerprint } from '../../packages/legacy-agent-host/dist/management/deriveProtectedMaterialFingerprint.js';
 import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
 import { TeamOwnerStore } from '../../packages/legacy-agent-host/dist/adapters/team/TeamOwnerStore.js';
-import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
+import { managementDigest, managementValuesEqual } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { validateLaunchRecord } from '../../packages/legacy-agent-host/dist/team-launch/validateLaunchRecord.js';
 import { readinessOriginDigest } from '../../src/features/agent-backend/main/infrastructure/CapturedLocalModelReadiness';
 
 import type { TeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
 import type { TeamLaunchRecord } from '../../packages/legacy-agent-host/dist/team-launch/contracts.js';
+import type { RuntimeMemberProfile } from '../../packages/legacy-agent-host/dist/composition/runtimeProfile.js';
+import type { RuntimeRecipeSources, RuntimeSourceReference } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
 
 export async function pollEmulatedSource(
   check: () => Promise<boolean>, message: string, budget = 15000, absoluteDeadline?: number, wallDeadline?: number
@@ -143,27 +146,101 @@ export async function readEmulatedSourceActionProbe(options: {
   assert.equal(receipt.readinessScope.actionDigest,
     runtimeDigest({ commandId: options.commandId, actor: consumer.actorDigest, inputDigest: consumer.inputDigest }));
   const source = runtimeCaptureSourceSchema.parse(record.definition.capture);
-  const readProfiles = () => compileRuntimeCapture(options.profile, { definition }, source, 'restore', {
-    currentForRecipe: () => assert.fail('Readback cannot select a current runtime source'),
-    resolveRecipe(reference, scope, cwd, recipe) {
-      assert.ok(recipe.provider === 'opencode');
-      const matches = new FileRuntimeSourceIndex(options.profile.owner.storageRoot, () => {}, true).read().records
-        .filter(row => row.grant.targetId === reference.sourceId && row.revision === reference.revision);
-      assert.equal(matches.length, 1);
-      const selected = matches[0]!;
-      assert.ok(runtimeSourceGrantMatchesScope(selected.grant, scope, cwd));
-      return runtimeMemberProfileSchema.parse({ ...applyOpenCodeRuntimeSource(recipe, selected.candidate),
-        executable: selected.candidate.executable });
-    },
-  }).profiles;
-  const profiles = readProfiles();
-  assert.equal(profiles.length, 1);
-  assert.equal(runtimeDigest(profiles[0]), consumer.configurationDigest);
-  assert.equal(runtimeDigest(profiles[0]), consumer.baseConfigurationDigest);
   const identity = new FileHostFingerprintIdentity(options.profile.owner.storageRoot,
     { ownerId: options.profile.owner.ownerId, profileId: options.profile.owner.profileId }, () => {}).readExisting();
   assert.ok(identity);
   assert.deepEqual(receipt.selectionFingerprintKdf, identity.value.fingerprintKdf);
+  const readOriginal = () => {
+    const current = store.read<TeamLaunchRecord>('launches/' + runtimeDigest(options.payload.launchId) + '.json');
+    assert.ok(current);
+    assert.deepEqual(current.definition, record.definition);
+    assert.deepEqual(current.readiness, record.readiness);
+    return runtimeCaptureSourceSchema.parse(current.definition.capture);
+  };
+  const readSource = (reference: RuntimeSourceReference) => {
+    const matches = new FileRuntimeSourceIndex(options.profile.owner.storageRoot, () => {}, true).read().records
+      .filter(row => row.grant.targetId === reference.sourceId && row.revision === reference.revision);
+    assert.equal(matches.length, 1);
+    return matches[0]!;
+  };
+  const retainedSources = (source.recipeSources ?? []).map(reference => ({ reference, original: readSource(reference) }));
+  const originalProfile = structuredClone(options.profile);
+  let lost = false;
+  const assertCurrent = () => {
+    assert.equal(lost, false, 'Original aggregate action readback was retired');
+    try {
+      identity.assertCurrent();
+      assert.deepEqual(readOriginal(), source);
+      assert.ok(managementValuesEqual(options.profile, originalProfile), 'Original TEST profile changed');
+      for (const row of retainedSources) assert.deepEqual(readSource(row.reference), row.original);
+      assert.deepEqual(new FileManagementCommandStore(options.profile.owner.storageRoot, true).read(receipt.commandId), receipt);
+    } catch (error) { lost = true; throw error; }
+  };
+  const sources: RuntimeRecipeSources = {
+    currentForRecipe: () => assert.fail('Readback cannot select a current runtime source'),
+    resolveRecipe(reference, scope, cwd, recipe) {
+      assertCurrent();
+      assert.ok(recipe.provider === 'opencode');
+      const selected = retainedSources.find(row =>
+        row.reference.sourceId === reference.sourceId && row.reference.revision === reference.revision)?.original;
+      assert.ok(selected);
+      assert.ok(runtimeSourceGrantMatchesScope(selected.grant, scope, cwd));
+      return runtimeMemberProfileSchema.parse({ ...applyOpenCodeRuntimeSource(recipe, selected.candidate),
+        executable: selected.candidate.executable });
+    },
+  };
+  assert.equal(source.members.length, 1);
+  assertCurrent();
+  let templates: PreparedRuntimeRecipeTemplates | undefined;
+  if (runtimeCaptureUsesTemplates(options.profile, definition.binding.teamId, source)) {
+    assert.ok(source.templateIdentity);
+    assert.deepEqual(source.templateIdentity.fingerprintKdf, identity.value.fingerprintKdf);
+    templates = await PreparedRuntimeRecipeTemplates.prepareSelected({
+      templates: options.profile.runtime?.providerTemplates ?? [], providers: ['opencode'], identity,
+      assertCurrent, assertPreparationCurrent: assertCurrent, publish: build => build(undefined),
+    });
+  }
+  const bases = runtimeCaptureBaseRecipes(options.profile, definition.binding.teamId, source,
+    { sources, scope: definition.scope }, templates);
+  assert.equal(bases.length, 1);
+  const base = bases[0]!;
+  const baseProof = await PreparedRuntimeProfileIdentity.prepare({
+    profile: base, identity, assertCurrent, assertPreparationCurrent: assertCurrent,
+  });
+  const proofs: { profile: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[] = [
+    { profile: base, identity: baseProof },
+  ];
+  const profileIdentity = (profile: RuntimeMemberProfile) => {
+    assertCurrent();
+    const proof = proofs.find(row => managementValuesEqual(row.profile, profile))?.identity;
+    assert.ok(proof, 'Original TEST recipe material was not prepared');
+    proof.digest(profile);
+    return proof;
+  };
+  const recipes = runtimeCaptureMaterialRecipes(options.profile, { definition }, source, sources, templates, { profileIdentity });
+  assert.equal(recipes.length, 1);
+  const recipe = recipes[0]!;
+  const recipeProof = await PreparedRuntimeProfileIdentity.prepareDerived({
+    profile: recipe, previous: baseProof, assertCurrent, assertPreparationCurrent: assertCurrent,
+  });
+  proofs.push({ profile: recipe, identity: recipeProof });
+  const readProfiles = () => {
+    assertCurrent();
+    const compiled = compileRuntimeCapture(options.profile, { definition }, source, 'restore', sources, templates, { readOriginal, profileIdentity });
+    assertCurrent();
+    return compiled.profiles;
+  };
+  const profiles = readProfiles();
+  assert.equal(profiles.length, 1);
+  const compiledProof = await PreparedRuntimeProfileIdentity.prepareDerived({
+    profile: profiles[0]!, previous: recipeProof, assertCurrent, assertPreparationCurrent: assertCurrent,
+  });
+  // Fresh aggregate consumers persist protected pairs, not the historical raw profile hash.
+  assert.deepEqual(consumer.configurationIdentity, compiledProof.identity);
+  assert.deepEqual(consumer.baseConfigurationIdentity, compiledProof.identity);
+  assert.equal(compiledProof.digest(profiles[0]!), consumer.configurationDigest);
+  assert.equal(compiledProof.digest(profiles[0]!), consumer.baseConfigurationDigest);
+  assertCurrent();
   const commandId = 'action-probe-' + runtimeDigest({ commandId: options.commandId,
     team: runtimeDigest(definition.binding), members: [consumer.memberId] });
   assert.equal(receipt.commandId, commandId);
@@ -172,12 +249,9 @@ export async function readEmulatedSourceActionProbe(options: {
     material: teamModelIdentityMaterial([{ commandId, actor: consumer.actorDigest,
       selection: { payload: options.payload, targets: [{ binding: consumer.binding }] } }, ...profiles]),
   }, { ...identity.value.fingerprintKdf }, () => {
-    identity.assertCurrent();
+    assertCurrent();
     assert.deepEqual(readProfiles(), profiles);
-    const current = store.read<TeamLaunchRecord>('launches/' + runtimeDigest(options.payload.launchId) + '.json');
-    assert.deepEqual(current?.definition, record.definition);
-    assert.deepEqual(current?.readiness, record.readiness);
-    assert.deepEqual(new FileManagementCommandStore(options.profile.owner.storageRoot, true).read(commandId), receipt);
+    assertCurrent();
   });
   assert.equal(receipt.readinessScope.selectionDigest, expected.fingerprint);
   assert.deepEqual(receipt.readinessScope.destinationKeys,
