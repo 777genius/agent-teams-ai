@@ -783,15 +783,16 @@ export class GetTokConnectionController {
     await this.deps.openExternal(new URL('/subscriptions', this.deps.resource).toString());
   }
   async disconnect(): Promise<void> {
-    await this.cancelSignIn();
-    // Bind the user's disconnect action to the account visible when they
-    // requested it. Another Desktop may select a different account while this
-    // owner waits for the shared credential lock.
+    // Capture the user's intent before cancellation or lock acquisition yields.
+    // Another Desktop may select a different account while this owner waits.
     const selected = await this.deps.store.read();
     const selectedGrantId = selected.currentGrantId;
     const selectedConnection = selectedGrantId
       ? selected.connections[selectedGrantId]
       : undefined;
+    if (selectedGrantId && !selectedConnection)
+      throw new Error('The selected GetTok connection is unavailable.');
+    await this.cancelSignIn();
     ++this.generation;
     this.observedRefresh = undefined;
     await this.serialize(async () => {
