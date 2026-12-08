@@ -2,11 +2,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { getLatestQualifiedOpenCodeV2Version } from '@features/opencode-compatibility';
 import { repairDesktopOpenCodeSupport } from '@main/services/infrastructure/openCodeSupportRepair';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OpenCodeRuntimeStatus } from '@shared/types';
 
+const qualifiedV2Available = Boolean(getLatestQualifiedOpenCodeV2Version(process.platform, process.arch));
 const roots: string[] = [];
 afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
@@ -45,7 +47,7 @@ async function fixture() {
 }
 
 describe('repairDesktopOpenCodeSupport', () => {
-  it('repairs only support for the same verified explicit native selection', async () => {
+  it.skipIf(!qualifiedV2Available)('repairs only support for the same verified explicit native selection', async () => {
     const f = await fixture();
     await expect(
       repairDesktopOpenCodeSupport(f.readNative, f.readConfiguration, f.install)
@@ -72,7 +74,7 @@ describe('repairDesktopOpenCodeSupport', () => {
     ).rejects.toThrow('qualified V2');
     expect(f.install).not.toHaveBeenCalled();
   });
-  it('detects changed native bytes even when path and version remain the same', async () => {
+  it.skipIf(!qualifiedV2Available)('detects changed native bytes even when path and version remain the same', async () => {
     const f = await fixture();
     f.install.mockImplementation(async () => {
       await writeFile(f.binaryPath, 'TEST changed native bytes');
@@ -82,7 +84,7 @@ describe('repairDesktopOpenCodeSupport', () => {
       repairDesktopOpenCodeSupport(f.readNative, f.readConfiguration, f.install)
     ).rejects.toThrow('changed during support repair');
   });
-  it('detects a changed explicit override or manifest after support acquisition', async () => {
+  it.skipIf(!qualifiedV2Available)('detects a changed explicit override or manifest after support acquisition', async () => {
     const f = await fixture();
     f.install.mockImplementation(async () => {
       f.setConfiguration('changed');
@@ -92,7 +94,7 @@ describe('repairDesktopOpenCodeSupport', () => {
       repairDesktopOpenCodeSupport(f.readNative, f.readConfiguration, f.install)
     ).rejects.toThrow('changed during support repair');
   });
-  it('does not report success for missing or corrupt support after acquisition', async () => {
+  it.skipIf(!qualifiedV2Available)('does not report success for missing or corrupt support after acquisition', async () => {
     const f = await fixture();
     f.install.mockImplementation(async () => undefined);
     await expect(
