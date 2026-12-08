@@ -615,6 +615,11 @@ export class GatewayProviderService {
         );
         if (index === -1) return;
         const current = state.bindings[index];
+        const source = state.sources.find(
+          (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
+        );
+        if (source?.managed?.kind === 'gettok' && !expected)
+          throw new GatewayValidationError('An exact GetTok binding receipt is required to unbind.');
         if (
           expected &&
           (current.gatewayUsageRef !== expected.gatewayUsageRef ||
@@ -623,15 +628,12 @@ export class GatewayProviderService {
           return;
         const [removed] = state.bindings.splice(index, 1);
         retireSource(state, removed.gatewayUsageRef, nowIso);
-        const source = state.sources.find(
-          (entry) => entry.gatewayUsageRef === removed.gatewayUsageRef
-        );
         if (source?.draftOnly && !source.hasRuntimeArtifact && !saved && !used)
           state.sources = state.sources.filter((entry) => entry !== source);
       };
       await this.store.mutate(unbind, assertCurrent);
     };
-    if (expected && this.drafts) await this.drafts.configurationOperation(teamName, remove);
+    if (this.drafts) await this.drafts.configurationOperation(teamName, remove);
     else await remove();
     this.onBindingsChanged?.();
   }
