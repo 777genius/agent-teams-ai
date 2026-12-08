@@ -17,6 +17,7 @@ import {
 } from '@main/services/runtime/ProviderConnectionService';
 import { resolveTeamProviderId } from '@main/services/runtime/providerRuntimeEnv';
 import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
+import type { GatewayMemberBindingDto } from '@features/gateway-provider/contracts';
 import { isLeadMember } from '@shared/utils/leadDetection';
 import { createLogger } from '@shared/utils/logger';
 
@@ -52,6 +53,7 @@ export interface MemberGatewayRuntimeOpenCodeConfigured {
 }
 
 export interface MemberGatewayRuntimeSeams {
+  listMemberBindings(teamName: string): Promise<GatewayMemberBindingDto[]>;
   resolveMemberConnection(
     teamName: string,
     memberName: string,
@@ -356,6 +358,7 @@ export function assertMemberGatewaySpawnCompatibility(input: {
 }
 
 export interface MemberGatewayRuntimeSeamsAdapterDeps {
+  listMemberBindings(teamName: string): Promise<GatewayMemberBindingDto[]>;
   resolveMemberConnection(
     teamName: string,
     memberName: string,
@@ -390,6 +393,7 @@ export function createMemberGatewayRuntimeSeams(
   deps: MemberGatewayRuntimeSeamsAdapterDeps
 ): MemberGatewayRuntimeSeams {
   return {
+    listMemberBindings: (teamName) => deps.listMemberBindings(teamName),
     resolveMemberConnection: (...args) => deps.resolveMemberConnection(...args),
     configureOpenCodeLocalProvider: (input, target) =>
       deps.configureOpenCodeLocalProvider(input, target),
@@ -439,25 +443,31 @@ export async function resolveOpenCodeGatewayLeadModel(
 ): Promise<string | undefined> {
   if (request.providerId !== 'opencode' || !seams) return undefined;
   const selectedModel = request.model?.trim();
-  const separator = selectedModel?.indexOf('/') ?? -1;
-  const selectedProvider = separator > 0 ? selectedModel!.slice(0, separator) : undefined;
-  // Resolve by the model identity, then compare the exact source-owned route.
-  // A user-created OpenCode provider can deliberately use the reserved-looking
-  // gateway-* ID shape; only the exact binding route proves GetTok ownership.
-  const lookupModel = separator > 0 ? selectedModel!.slice(separator + 1) : selectedModel;
+  if (selectedModel?.includes('/')) {
+    // An explicit OpenCode provider route is ordinary unless the current Host
+    // participant owns this exact managed route. Provider IDs are user-created
+    // configuration and their shape is not an ownership credential.
+    const bindings = await seams.listMemberBindings(request.teamName);
+    if (!bindings.some(
+      (binding) =>
+        binding.memberName === 'team-lead' &&
+        binding.managed?.kind === 'gettok' &&
+        binding.managedModelRoute === selectedModel
+    ))
+      return undefined;
+  }
   const gateway = await resolveMemberGatewayRuntimeArgs({
     seams,
     teamName: request.teamName,
     memberName: 'team-lead',
     providerId: 'opencode',
-    model: lookupModel,
+    model: selectedModel,
     snapshotLaunch: false,
     connectionOptions: { managedOnly: true },
   });
   if (!gateway) return undefined;
   if (!gateway.modelRoute)
     throw new Error('GetTok lead preparation did not produce a model route.');
-  if (selectedProvider && selectedModel !== gateway.modelRoute) return undefined;
   return gateway.modelRoute;
 }
 
