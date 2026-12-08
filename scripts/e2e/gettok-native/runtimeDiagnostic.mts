@@ -682,6 +682,11 @@ async function failedJourneyPins(temporaryRoot: string) {
   await verifyFixtureDataRoot(path.join(original, 'data'));
   const pins = await readJson(path.join(original, 'evidence', 'source-pins.json'));
   const engine = await readJson(path.join(original, 'evidence', 'opencode-runtime.json'));
+  const privateEngine = await readJson(
+    path.join(original, 'opencode-runtime-private.json'),
+    16_384,
+    true
+  );
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: repo,
     encoding: 'utf8',
@@ -696,7 +701,9 @@ async function failedJourneyPins(temporaryRoot: string) {
     engine.version !== '1.19.5' ||
     engine.installed !== true ||
     typeof pins.runtimeCli !== 'string' ||
-    typeof engine.binaryPath !== 'string'
+    typeof privateEngine.binaryPath !== 'string' ||
+    typeof privateEngine.binarySha256 !== 'string' ||
+    engine.binarySha256 !== privateEngine.binarySha256
   )
     throw new DiagnosticFault('source_mismatch');
   const runtimeCli = await realpath(pins.runtimeCli);
@@ -705,8 +712,8 @@ async function failedJourneyPins(temporaryRoot: string) {
   const engineBinary = await nativeDiagnosticEngineBinary(
     temporaryRoot,
     original,
-    engine.binaryPath,
-    engine.binarySha256
+    privateEngine.binaryPath,
+    privateEngine.binarySha256
   );
   return {
     runtimeCli,
