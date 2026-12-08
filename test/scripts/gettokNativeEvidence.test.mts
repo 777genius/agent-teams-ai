@@ -861,6 +861,16 @@ await test('native read evidence requires the issued tool call identity', async 
     assert.equal(unrelated.status, 400);
     await unrelated.arrayBuffer();
     assert(!upstream.events.some((event) => event.kind === 'tool_result'));
+    const replayedAcrossTurns = await request([
+      user,
+      { role: 'assistant', content: 'The previous turn is complete.' },
+      { role: 'user', content: 'NATIVE_GETTOK_TOOL_READ in a new turn' },
+      assistant,
+      { role: 'tool', tool_call_id: toolCallId, content },
+    ]);
+    assert.equal(replayedAcrossTurns.status, 400);
+    await replayedAcrossTurns.arrayBuffer();
+    assert(!upstream.events.some((event) => event.kind === 'tool_result'));
     const matched = await request([
       user,
       assistant,
