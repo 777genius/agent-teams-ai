@@ -141,6 +141,14 @@ await test('Host Usage queries the opaque selection while retained paid and ordi
     gatewayUsageRef: 'paid-source',
     fundingSource: 'gettok',
     runtimeKind: 'opencode',
+    sources: [
+      {
+        id: 'paid-run:binding',
+        appRunId: 'paid-run',
+        sourceType: 'runtime_trace',
+        discoveredAt: new Date().toISOString(),
+      },
+    ],
   };
   const ordinary = {
     appRunId: 'ordinary-run',
@@ -172,6 +180,13 @@ await test('Host Usage queries the opaque selection while retained paid and ordi
   );
   assert.equal((await expectOrdinaryRun(desktop, team, 'ordinary', 0)).appRunId, 'ordinary-run');
   assert.deepEqual(calls, [[{ teamName: team.selection }], [{ teamName: team.selection }]]);
+  const provenance = paid.sources.pop()!;
+  await publish();
+  await assert.rejects(
+    () => expectBucket(desktop, team, 'paid-source', 'model', 5, '2026-12-06', 'paid-member'),
+    /actual OpenCode run/
+  );
+  paid.sources.push(provenance);
   event.agentName = 'other-member';
   await publish();
   await assert.rejects(() =>
