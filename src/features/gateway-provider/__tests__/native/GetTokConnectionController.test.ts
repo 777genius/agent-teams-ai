@@ -1398,6 +1398,27 @@ describe('GetTok native connection custody', () => {
     expect((await f.store.read()).currentGrantId).toBe('grant-2');
   });
 
+  it('publishes reauth when a peer marks the selected grant unknown during status refresh', async () => {
+    const f = await setup();
+    await f.connect();
+    f.client.status.mockClear();
+    const pendingStatus = deferred<NativeStatus>();
+    f.client.status.mockReturnValueOnce(pendingStatus.promise);
+
+    const refreshing = f.controller.refresh();
+    await vi.waitFor(() => expect(f.client.status).toHaveBeenCalledOnce());
+    await f.store.mutate((local) => {
+      local.connections['grant-1'].refreshUnknown = true;
+      local.connections['grant-1'].refreshAttemptId = 'peer-refresh';
+    });
+    pendingStatus.resolve(status('1', 'grant-1'));
+    await refreshing;
+
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'reauth_required', stale: true });
+    await f.controller.refresh();
+    expect(f.client.status).toHaveBeenCalledOnce();
+  });
+
   it('coalesces refreshes while issuing a fresh status read after an account switch', async () => {
     const f = await setup();
     await f.connect();
