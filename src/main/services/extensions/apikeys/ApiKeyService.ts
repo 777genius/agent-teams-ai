@@ -475,7 +475,12 @@ export class ApiKeyService {
   // ── Storage I/O ─────────────────────────────────────────────────────────
 
   private async withSharedStoreLock<T>(operation: () => Promise<T>): Promise<T> {
-    await fs.mkdir(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+    const directory = path.dirname(this.filePath);
+    await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+    // The shared GetTok vault may itself be a newly-created child directory
+    // under userData. Sync its parent before any credential receipt is committed.
+    if (this.policy.sharedDurableStore)
+      await syncDirectoryDurably(path.dirname(directory));
     return withFileLock(this.filePath, operation, { preventLiveOwnerTakeover: true });
   }
 
