@@ -214,9 +214,16 @@ function prepareProfile(originalSandbox: string, broker: string, selected: Selec
     join(project, `${member.sessionId}.jsonl`),
     JSON.stringify({
       type: 'user',
+      uuid: randomUUID(),
+      parentUuid: null,
       sessionId: member.sessionId,
-      isSidechain: false,
+      timestamp: new Date().toISOString(),
       cwd: memberCwd,
+      message: {
+        role: 'user',
+        content: [{ type: 'text', text: 'Retained native Host fixture.' }],
+      },
+      isSidechain: false,
     }) + '\n',
     { flag: 'wx' }
   );
