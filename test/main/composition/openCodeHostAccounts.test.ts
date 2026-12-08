@@ -106,6 +106,29 @@ describe('original OpenCode account discovery', () => {
     expect(accounts[1]?.settings.providerIds).toEqual(['kimi']);
   });
 
+  it('retains cached public routes when the remote catalog is unavailable', async () => {
+    write(join(root, 'managed', 'opencode', 'auth.json'), {
+      kimi: { type: 'api', key: 'TEST-kimi' },
+      openrouter: { type: 'api', key: 'TEST-openrouter' },
+    });
+    write(join(root, 'cache', 'opencode', 'models.json'), {
+      kimi: {
+        npm: '@ai-sdk/openai-compatible',
+        api: 'https://api.kimi.ai/v1',
+        models: { 'kimi-for-coding': {} },
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new Error('TEST offline');
+    }));
+    const providers = await loadSavedOpenCodeProviderDefinitions(root);
+    expect(providers.kimi).toMatchObject({
+      options: { baseURL: 'https://api.kimi.ai/v1' },
+      models: { 'kimi-for-coding': {} },
+    });
+    expect(providers.openrouter).toBeUndefined();
+  });
+
   it('marks only a corrupt OpenCode account unavailable without holding Host initialization', () => {
     const file = join(root, 'native', 'opencode', 'auth.json');
     mkdirSync(dirname(file), { recursive: true });
