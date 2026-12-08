@@ -596,7 +596,7 @@ await test(
     };
     const indicator = {
       count: async () => 1,
-      getAttribute: async () => `GetTok subscription: Fixture plan\\n${paidLine}`,
+      getAttribute: async () => `GetTok subscription: Fixture plan\n${paidLine}`,
       focus: async () => undefined,
     };
     const evidence: { name: string; value: unknown }[] = [];
