@@ -471,12 +471,11 @@ export async function qualifyObservedAccuracy(
   const restoredGeometry: unknown = await s.client().evaluate(timelineGeometry);
   const restoredLeftBeforeNowMs = restoredViewPrefs.leftBeforeNowMs as number;
   const elapsedSinceSaveMs = Date.now() - savedAt;
-  const relativeAnchorDeltaMs = Math.abs(restoredLeftBeforeNowMs - savedLeftBeforeNowMs);
-  const absoluteAnchorDeltaMs = Math.abs(
-    restoredLeftBeforeNowMs - (savedLeftBeforeNowMs + elapsedSinceSaveMs)
-  );
+  // A consumer may rebase at process startup or when the project view mounts.
+  // Both are valid only within the measured save-to-mount interval.
+  const rebasedDeltaMs = restoredLeftBeforeNowMs - savedLeftBeforeNowMs;
   assert(
-    Math.min(relativeAnchorDeltaMs, absoluteAnchorDeltaMs) <= 1_500,
+    rebasedDeltaMs >= -1_500 && rebasedDeltaMs <= elapsedSinceSaveMs + 1_500,
     `Clock-relative anchor changed beyond elapsed-time rebasing: saved=${savedLeftBeforeNowMs}ms restored=${restoredLeftBeforeNowMs}ms elapsed=${elapsedSinceSaveMs}ms`
   );
   assert(
