@@ -167,6 +167,34 @@ describe('TeamProvisioningOpenCodeMemberInboxRelay follow-up wake', () => {
     expect(wake.isCurrent).toBeUndefined();
   });
 
+  it('re-reads the inbox after delivery so late queued rows receive a wake', async () => {
+    const inboxMessages = [message({ messageId: 'row-a', timestamp: '2026-01-01T00:00:00.000Z' })];
+    const ports = createRelayPorts({
+      readInboxMessages: vi.fn(async () => inboxMessages.map((row) => ({ ...row }))),
+      deliverOpenCodeMemberMessage: vi.fn(async () => {
+        inboxMessages.push(
+          message({
+            messageId: 'row-late',
+            from: 'alice',
+            timestamp: '2026-01-01T00:00:01.000Z',
+          })
+        );
+        return { delivered: true, accepted: true, responsePending: false };
+      }),
+    });
+
+    await relayOpenCodeMemberInboxMessagesWithPorts(
+      { teamName: 'team', memberName: 'worker', relayKey: 'team/worker' },
+      ports
+    );
+
+    expect(ports.readInboxMessages).toHaveBeenCalledTimes(2);
+    expect(ports.scheduleOpenCodeMemberInboxDeliveryWake).toHaveBeenCalledTimes(1);
+    const wake = vi.mocked(ports.scheduleOpenCodeMemberInboxDeliveryWake).mock.calls[0][0];
+    expect(wake).toMatchObject({ messageId: 'row-late' });
+    expect(wake.isCurrent).toBeUndefined();
+  });
+
   it('does not arm a follow-up wake when the pass consumed every eligible row', async () => {
     const ports = createRelayPorts({
       readInboxMessages: vi.fn().mockResolvedValue([message({ messageId: 'row-a' })]),

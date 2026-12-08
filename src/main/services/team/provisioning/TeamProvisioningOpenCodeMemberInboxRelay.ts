@@ -885,10 +885,13 @@ async function runOpenCodeMemberInboxRelayWork(
   }
 
   if (options.isCurrent?.() !== false) {
+    // A new inbox row can arrive while this pass owns the lane. The original
+    // snapshot cannot schedule a wake for that late row after the blocker settles.
+    const latestInboxMessages = await ports.readInboxMessages(teamName, memberName).catch(() => []);
     await armOpenCodeInboxFollowUpWake({
       teamName,
       memberName,
-      inboxMessages,
+      inboxMessages: latestInboxMessages,
       handledMessageIds,
       wokenMessageId: onlyMessageId,
       lastDelivery: result.lastDelivery,
