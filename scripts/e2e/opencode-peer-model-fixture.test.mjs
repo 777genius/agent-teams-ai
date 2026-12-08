@@ -84,7 +84,7 @@ function body(input) {
   return { decision, candidate: candidates.get(nonce), actions, seedReports, model, messages, tools };
 }
 
-function peerBody(kind, omitAction) {
+function peerBody(kind, omitAction, waitForChallengeReceipt = false) {
   const candidates = new Map([[
     nonce,
     { from: 'alice', to: 'bob', seedMessageId: messageId },
@@ -132,6 +132,7 @@ function peerBody(kind, omitAction) {
     candidates,
     actions,
     seedReports: new Map(),
+    waitForChallengeReceipt,
   });
   const messages = [{
     role: 'user',
@@ -455,3 +456,61 @@ for (const retry of [false, true]) {
     assert.equal(repeated?.name, undefined);
   });
 }
+
+
+test('early peer challenge stays pending until the original sender receipt is committed', async () => {
+  const result = peerBody('challenge', 'challenge', true);
+  let settled = false;
+  const pending = result.model({ messages: result.messages, tools: result.tools }).then((decision) => {
+    settled = true;
+    return decision;
+  });
+  await Promise.resolve();
+  assert.equal(settled, false, 'do not return a refusal that could commit the inbox read');
+
+  const seedEnvelope = JSON.stringify({
+    teamName,
+    to: 'user',
+    from: 'alice',
+    source: 'runtime_delivery',
+    relayOfMessageId: messageId,
+  });
+  const challengeInput = {
+    teamName,
+    from: 'alice',
+    to: 'bob',
+    text: 'CHALLENGE:' + nonce,
+  };
+  const callId = 'call_' + nonce.replaceAll('-', '') + '_challenge';
+  const senderContinuation = [
+    {
+      role: 'user',
+      content: '<opencode_app_message_delivery>' + seedEnvelope +
+        '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>PEER_SEED:alice:bob:' +
+        nonce + '</opencode_inbound_app_message>',
+    },
+    {
+      role: 'assistant',
+      tool_calls: [{
+        id: callId,
+        type: 'function',
+        function: { name: 'agent-teams_message_send', arguments: JSON.stringify(challengeInput) },
+      }],
+    },
+    {
+      role: 'tool',
+      tool_call_id: callId,
+      content: JSON.stringify({
+        deliveredToInbox: true,
+        messageId: result.challengeMessageId,
+        message: { ...challengeInput, messageId: result.challengeMessageId },
+      }),
+    },
+  ];
+  result.model({ messages: senderContinuation, tools: result.tools });
+  const decision = await pending;
+  assert.equal(decision?.name, 'agent-teams_message_send');
+  assert.equal(decision?.input?.text, 'ACK:' + nonce);
+  assert.equal(decision?.input?.relayOfMessageId, result.challengeMessageId);
+  assert.equal(result.actions.get('challenge:' + nonce)?.messageId, result.challengeMessageId);
+});
