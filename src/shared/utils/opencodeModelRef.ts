@@ -26,6 +26,7 @@ const OPEN_CODE_SOURCE_LABELS: Record<string, string> = {
   ollama: 'Ollama',
   opencode: 'OpenCode Zen',
   'opencode-go': 'OpenCode Go',
+  'opendesign-go': 'OpenDesign Go',
   openai: 'OpenAI',
   'openai-compatible': 'OpenAI Compatible',
   openrouter: 'OpenRouter',
@@ -51,6 +52,12 @@ export function getOpenCodeSourceDisplayName(
   // xAI API access and the SuperGrok subscription share the same OpenCode
   // source id, so keep the plan-specific label supplied by the runtime.
   if (normalized === 'xai' && fallback?.toLowerCase() === 'supergrok') {
+    return fallback;
+  }
+
+  // The OpenCode source ID can be reused by a user-defined provider. Preserve
+  // the runtime's configured label when it identifies that custom endpoint.
+  if (normalized === 'opendesign-go' && fallback) {
     return fallback;
   }
 
