@@ -406,8 +406,8 @@ describe('gateway draft recovery', () => {
 
   it('reclaims crashed unsaved drafts and replaced keys after a store restart', async () => {
     const { service, restart, bind, profile } = await fixture();
-    await bind(service, 'alice', 'dead-renderer', 'first-key');
-    await bind(service, 'alice', 'dead-renderer', 'second-key');
+    await bind(service, 'alice', '2147483647-dead-renderer', 'first-key');
+    await bind(service, 'alice', '2147483647-dead-renderer', 'second-key');
     // No React unmount/discard runs: a new service reads exactly the persisted bytes.
     const recovered = restart();
     await recovered.service.recoverDraftBindings();
@@ -444,8 +444,8 @@ describe('gateway draft recovery', () => {
 
   it('retains saved offline rosters and native launch history without runtime artifacts', async () => {
     const { service, restart, bind, dir, history } = await fixture();
-    const offline = await bind(service, 'offline', 'dead-renderer');
-    const native = await bind(service, 'native', 'dead-renderer');
+    const offline = await bind(service, 'offline', '2147483647-dead-renderer');
+    const native = await bind(service, 'native', '2147483647-dead-renderer');
     await mkdir(join(dir, 'sandbox'));
     await writeFile(
       join(dir, 'sandbox', 'members.meta.json'),
@@ -487,7 +487,7 @@ describe('gateway draft recovery', () => {
       join(dir, 'sandbox', 'config.json'),
       JSON.stringify({ members: [{ name: 'alice' }] })
     );
-    await bind(service, 'alice', 'crashed-restore', 'restore-key');
+    await bind(service, 'alice', '2147483647-crashed-restore', 'restore-key');
     const recovered = restart();
     await recovered.service.recoverDraftBindings();
     expect(await recovered.service.listBindings()).toEqual([]);
@@ -499,7 +499,7 @@ describe('gateway draft recovery', () => {
       JSON.stringify({ version: 1, members: [{ name: ' ALICE ' }] })
     );
     await writeFile(join(dir, 'sandbox', 'config.json'), JSON.stringify({ members: [] }));
-    await bind(recovered.service, 'alice', 'saved-restore', 'restore-key');
+    await bind(recovered.service, 'alice', '2147483647-saved-restore', 'restore-key');
     const restored = restart();
     await restored.service.recoverDraftBindings();
     expect(await restored.service.resolveMemberConnection('sandbox', 'alice')).toMatchObject({
@@ -593,7 +593,7 @@ describe('gateway draft recovery', () => {
 
   it('keeps ordinary APIs and live-owner cleanup independent of delayed startup recovery', async () => {
     const { service, bind, storePath, apiKeys, managedKeys, drafts, profile } = await fixture();
-    await bind(service, 'stale', 'old-process');
+    await bind(service, 'stale', '2147483647-old-process');
     const feature = createGatewayProviderFeature({
       storePath,
       apiKeys,
@@ -663,10 +663,20 @@ describe('gateway draft recovery', () => {
     }
   );
 
+  it('preserves a draft owned by a live foreign Desktop process during startup recovery', async () => {
+    const { service, restart, bind } = await fixture();
+    const owner = `${process.pid}-other-desktop`;
+    await bind(service, 'alice', owner);
+    const recovered = restart();
+    await recovered.service.recoverDraftBindings();
+    expect(await recovered.service.listBindings()).toHaveLength(1);
+    expect((await recovered.store.read()).bindings[0].draftOwner).toBe(owner);
+  });
+
   it('isolates unreadable roster recovery from healthy drafts and saved facade operations', async () => {
     const { service, bind, dir, store, apiKeys, storePath, drafts, recoveryFailures, profile } =
       await fixture();
-    await bind(service, 'alice', 'dead-renderer');
+    await bind(service, 'alice', '2147483647-dead-renderer');
     await mkdir(join(dir, 'sandbox'));
     await writeFile(join(dir, 'sandbox', 'members.meta.json'), '{incomplete');
     await mkdir(join(dir, 'healthy'));
@@ -680,7 +690,7 @@ describe('gateway draft recovery', () => {
     );
     await service.bindMember(
       { teamName: 'healthy', memberName: 'unsaved', profileId: profile.id, apiKey: 'unsaved-key' },
-      'dead-renderer'
+      '2147483647-dead-renderer'
     );
     // Explicit startup recovery preserves the bad team without blocking healthy connections.
     const feature = createGatewayProviderFeature({ storePath, apiKeys, drafts });
@@ -694,7 +704,7 @@ describe('gateway draft recovery', () => {
     });
     const state = await store.read();
     expect(state.bindings.find((binding) => binding.teamName === 'sandbox')?.draftOwner).toBe(
-      'dead-renderer'
+      '2147483647-dead-renderer'
     );
     expect(state.sources).toHaveLength(2);
     expect(recoveryFailures).toEqual(['sandbox']);
