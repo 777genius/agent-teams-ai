@@ -439,27 +439,25 @@ export async function resolveOpenCodeGatewayLeadModel(
 ): Promise<string | undefined> {
   if (request.providerId !== 'opencode' || !seams) return undefined;
   const selectedModel = request.model?.trim();
-  const selectedProvider = selectedModel?.split('/')[0];
-  // An explicit ordinary OpenCode provider is an intentional native choice.
-  // A different participant's retained GetTok receipt must not reinterpret it.
-  if (
-    selectedModel?.includes('/') &&
-    selectedProvider &&
-    !isManagedOpenCodeGatewayProviderId(selectedProvider)
-  )
-    return undefined;
+  const separator = selectedModel?.indexOf('/') ?? -1;
+  const selectedProvider = separator > 0 ? selectedModel!.slice(0, separator) : undefined;
+  // Resolve by the model identity, then compare the exact source-owned route.
+  // A user-created OpenCode provider can deliberately use the reserved-looking
+  // gateway-* ID shape; only the exact binding route proves GetTok ownership.
+  const lookupModel = separator > 0 ? selectedModel!.slice(separator + 1) : selectedModel;
   const gateway = await resolveMemberGatewayRuntimeArgs({
     seams,
     teamName: request.teamName,
     memberName: 'team-lead',
     providerId: 'opencode',
-    model: request.model,
+    model: lookupModel,
     snapshotLaunch: false,
     connectionOptions: { managedOnly: true },
   });
   if (!gateway) return undefined;
   if (!gateway.modelRoute)
     throw new Error('GetTok lead preparation did not produce a model route.');
+  if (selectedProvider && selectedModel !== gateway.modelRoute) return undefined;
   return gateway.modelRoute;
 }
 
