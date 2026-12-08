@@ -430,28 +430,46 @@ test('a corrupt existing Header remains unchanged while template admission stays
 
 for (const loss of ['writer', 'original'] as const) {
   test('template preparation cannot conceal ' + loss + ' loss as readonly compatibility', options, async t => {
-    const f = fixture(t), originalPrepare = PreparedRuntimeRecipeTemplates.prepare;
+    const f = fixture(t), composition = f.create();
+    const initialization = composition.initialize();
+    await initialization;
+    assert.throws(() => composition.captureTemplates(), held);
+    const originalScrypt = crypto.scrypt;
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', async (...args: Parameters<typeof originalPrepare>) => {
-      try {
-        const result = await originalPrepare(...args);
-        entered.resolve(); await release.promise; return result;
-      } catch (error) { entered.reject(error); throw error; }
+    // Retain real crypto, but pause its original completion before selected proof publication.
+    const mock = t.mock.method(crypto, 'scrypt', (...[input, salt, length, settings, next]: Parameters<typeof originalScrypt>) => {
+      originalScrypt(input, salt, length, settings, (error, key) => {
+        if (error) { entered.reject(error); next(error, key); return; }
+        entered.resolve();
+        void release.promise.then(() => next(null, key));
+      });
     });
-    const composition = f.create(), pending = composition.initialize(), drained = Promise.allSettled([pending]);
+    syncBuiltinESMExports();
+    const pending = composition.prepareTemplates(['claude'], () => {});
+    const drained = Promise.allSettled([pending]);
     try {
-      await entered.promise;
+      await Promise.race([entered.promise, pending.then(() => assert.fail('TEST selected proof must wait at its original crypto callback'))]);
+      const header = readFileSync(f.header);
+      assert.throws(() => composition.captureTemplates(), held);
       if (loss === 'writer') f.revoke();
       else f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY = 'TEST-replaced';
       release.resolve();
       await assert.rejects(pending, held);
       assert.throws(() => composition.captureTemplates(), held);
+      assert.deepEqual(readFileSync(f.header), header);
       if (loss === 'original') {
         f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY = 'TEST-private-template-key';
-        await assert.rejects(composition.initialize(), held);
+        await assert.rejects(pending, held);
         assert.throws(() => composition.captureTemplates(), held);
+        assert.equal(composition.initialize(), initialization);
+        assert.deepEqual(readFileSync(f.header), header);
       }
-    } finally { release.resolve(); await drained; }
+    } finally {
+      release.resolve();
+      await drained;
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
   });
 }
 
