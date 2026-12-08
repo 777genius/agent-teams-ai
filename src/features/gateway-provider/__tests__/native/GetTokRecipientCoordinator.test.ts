@@ -760,11 +760,12 @@ describe('native recipient lifecycle through the gateway owner', () => {
       'synthetic renderer closed after publication'
     );
     expect(checks).toBe(7);
-    expect((await f.store.read()).recipients[receipt.bindingId]).toMatchObject({
+    const retained = (await f.store.read()).recipients[receipt.bindingId];
+    expect(retained).toMatchObject({
       phase: 'pending',
       dispatchState: 'may_have_dispatched',
-      revision: undefined,
     });
+    expect(retained.revision).toBeUndefined();
 
     // Retirement must replay the same idempotent remote allocation, then revoke
     // it; deleting the receipt here would orphan an allocation that may exist.
