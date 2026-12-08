@@ -28,7 +28,6 @@ export function persistExplicitStop(
   if (!commandId || record.explicitStop || record.phase !== 'allocated' ||
     record.custody !== 'owned' || !record.nativeReady || record.sealed || record.diagnostic) return;
   record.explicitStop = { commandId, bindingDigest: runtimeDigest(binding) };
-  tx.put(record);
 }
 
 export function emptySession(
