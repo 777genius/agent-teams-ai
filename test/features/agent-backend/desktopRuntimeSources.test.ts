@@ -730,7 +730,12 @@ it('only an explicit protected current hold can recover an original selection, o
   });
   const first = service.install(captured(request), { generation: 'v1' });
   try {
-    await started.promise;
+    await Promise.race([
+      started.promise,
+      first.then(() => {
+        throw new Error('TEST original recovery did not reach its barrier');
+      }),
+    ]);
     await expect(service.install(captured(request), { generation: 'v1' })).rejects.toBeInstanceOf(
       CapturedRuntimeSourceCurrentHeldError
     );
@@ -741,11 +746,12 @@ it('only an explicit protected current hold can recover an original selection, o
   expect(request.mock.calls.filter(([method]) => method === 'runtime.source.recover')).toHaveLength(
     1
   );
-  for (const reply of [
+  const refusedReplies: JsonValue[] = [
     null,
     { ok: false, code: 'conflict' },
     { ok: false, code: 'held', unexpected: true },
-  ]) {
+  ];
+  for (const reply of refusedReplies) {
     const malformed = vi.fn(async (_method: string): Promise<JsonValue> => reply);
     await expect(service.install(captured(malformed), { generation: 'v1' })).rejects.toThrow();
     expect(malformed).toHaveBeenCalledTimes(1);
