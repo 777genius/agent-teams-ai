@@ -160,7 +160,7 @@ export function createHostGatewayTeamOwnership(
       if (ownershipSelection && team.selection !== ownershipSelection) return false;
       // Registry members are the immutable creation intent. Only this existing
       // fenced reader knows the current roster after additions and removals.
-      const saved = await reads.observeSavedConfiguration(team.selection);
+      const saved = await reads.savedConfiguration(team.selection);
       saved.assertCurrent();
       const member = memberName.trim().toLowerCase();
       return saved.configuration.members.some((row) => row.name.toLowerCase() === member);
