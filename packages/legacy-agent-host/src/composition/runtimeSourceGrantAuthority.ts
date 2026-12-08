@@ -271,6 +271,12 @@ export function captureRuntimeSourceRecipeOriginalInput(
       selection.slot.index
     ]) ?? held();
   if (selection.slot.kind === 'member' && recipe.teamId !== selection.scope.teamId) held();
+  const accountProfiles = (ports.originalProfile.management ?? []).filter(
+    (row) => row.provider === recipe.provider && row.accountBinding === recipe.accountBinding
+  );
+  if (accountProfiles.length > 1) held();
+  const accountProfileId =
+    selection.slot.kind === 'account-template' ? account?.profileId : accountProfiles[0]?.profileId;
   ports.assertCurrent();
   const history = ports.captureHistory();
   const choice = selection.selection;
@@ -281,7 +287,7 @@ export function captureRuntimeSourceRecipeOriginalInput(
           selection.scope,
           selection.projectPath,
           recipe.provider,
-          account?.profileId
+          accountProfileId
         )
       : choice.kind === 'reference'
         ? history.index.records.find(
@@ -294,7 +300,7 @@ export function captureRuntimeSourceRecipeOriginalInput(
   if (
     record &&
     (record.grant.runtimeId !== recipe.provider ||
-      (account !== undefined && record.grant.profileId !== account.profileId) ||
+      (accountProfileId !== undefined && record.grant.profileId !== accountProfileId) ||
       !runtimeSourceGrantMatchesScope(record.grant, selection.scope, selection.projectPath))
   )
     held();
@@ -339,7 +345,7 @@ export function captureRuntimeSourceRecipeOriginalInput(
         selection.scope,
         selection.projectPath,
         recipe.provider,
-        account?.profileId
+        accountProfileId
       );
       if (!isDeepStrictEqual(selected, record)) held();
     }
