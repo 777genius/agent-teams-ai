@@ -96,17 +96,25 @@ export function createPeerModelFixture(options: {
   // Seed effects must also be emitted only once while their receipt is uncertain.
   const issuedSeedEffects = new Set<string>();
   const pendingChallengeReceipts = new Map<string, Set<() => void>>();
+  const pendingAckReceipts = new Map<string, Set<() => void>>();
   const waitForChallengeReceipt = (nonce: string): Promise<void> => new Promise((resolve) => {
     const waiters = pendingChallengeReceipts.get(nonce) ?? new Set<() => void>();
     waiters.add(resolve);
     pendingChallengeReceipts.set(nonce, waiters);
   });
-  const notifyChallengeReceipt = (nonce: string): void => {
-    const waiters = pendingChallengeReceipts.get(nonce);
+  const notifyReceipt = (pending: Map<string, Set<() => void>>, nonce: string): void => {
+    const waiters = pending.get(nonce);
     if (!waiters) return;
-    pendingChallengeReceipts.delete(nonce);
+    pending.delete(nonce);
     for (const resolve of waiters) resolve();
   };
+  const notifyChallengeReceipt = (nonce: string): void => notifyReceipt(pendingChallengeReceipts, nonce);
+  const notifyAckReceipt = (nonce: string): void => notifyReceipt(pendingAckReceipts, nonce);
+  const waitForAckReceipt = (nonce: string): Promise<void> => new Promise((resolve) => {
+    const waiters = pendingAckReceipts.get(nonce) ?? new Set<() => void>();
+    waiters.add(resolve);
+    pendingAckReceipts.set(nonce, waiters);
+  });
   return (body) => {
     const messages = (Array.isArray(body.messages) ? body.messages : [])
       .map(record).filter((message): message is Json => message !== undefined);
@@ -172,6 +180,7 @@ export function createPeerModelFixture(options: {
       }
       completed.set(key, { kind, from, to, nonce: nonce!, text: message, completedToolResult: true, callId: id, messageId });
       if (kind === 'challenge') notifyChallengeReceipt(nonce!);
+      if (kind === 'ack') notifyAckReceipt(nonce!);
       return undefined;
     }
     if (human) {
@@ -233,10 +242,21 @@ export function createPeerModelFixture(options: {
       const challenge = options.actions.get('challenge:' + nonce);
       const ack = options.actions.get('ack:' + nonce);
       if (isAck) {
-        // An ACK is accepted only after our exact original ACK send was committed.
+        // ACK delivery can race the sender's tool-result continuation just like
+        // the original challenge. Wait only when this fixture issued that exact
+        // ACK send for the already-qualified challenge; unsolicited ACKs refuse.
+        if (!ack && issuedAcks.has(nonce) &&
+            issuedAcks.get(nonce)!.relay === challenge?.messageId &&
+            matchesCompleted(challenge, 'challenge', nonce, candidate.from, candidate.to, 'CHALLENGE:' + nonce)) {
+          return waitForAckReceipt(nonce).then(() => {
+            const completed = options.actions.get('ack:' + nonce);
+            if (!matchesCompleted(completed, 'ack', nonce, candidate.to, candidate.from, 'ACK:' + nonce) ||
+                completed.messageId !== relay) return reject();
+            return { id: 'silent_' + nonce.replaceAll('-', ''), text: '' };
+          });
+        }
         if (!matchesCompleted(ack, 'ack', nonce, candidate.to, candidate.from, 'ACK:' + nonce) ||
             ack.messageId !== relay) return reject();
-        // Silent ACK read: native OpenCode must commit this real turn.
         return { id: 'silent_' + nonce.replaceAll('-', ''), text: '' };
       }
       // A peer challenge can arrive before the sender's message_send call returns
