@@ -423,6 +423,7 @@ export type { InternalStorageShutdownServices } from '@main/utils/shutdownStep';
 
 const logger = createLogger('App');
 let persistentAppLog: ReturnType<typeof installPersistentAppLog> | null = null;
+const committedShutdownStops = new Set<() => void>();
 const appStartedAtMs = Date.now();
 const openCodeManagedHostInstanceId = `${process.pid}-${appStartedAtMs}`;
 let openCodeLifecycleBridge: OpenCodeReadinessBridge | null = null;
@@ -1870,6 +1871,9 @@ async function initializeServices(): Promise<void> {
     appDataPath: getAppDataPath(),
     getMainWindow: () => mainWindow,
     readOpenCodeDiagnosticStatus: () => openCodeRuntimeInstallerService.getStatus(),
+    onShutdown: (stop) => {
+      committedShutdownStops.add(stop);
+    },
   });
   const { gatewayProviderRuntime, gatewayLaunchRuntime, resolveOpenCodeInputDeclaration } =
     providers;
@@ -2970,6 +2974,16 @@ async function shutdownServices(): Promise<void> {
   openCodePromptDeliveryContinuityScan = null;
   shutdownPromise = (async () => {
     logger.info('Shutting down services...');
+    // GetTok must remain live if the user cancels the initial before-quit
+    // prompt. Stop it only once Desktop has committed to shutdownServices().
+    for (const stop of committedShutdownStops) {
+      try {
+        stop();
+      } catch (error) {
+        logger.warn('Could not stop the GetTok native runtime cleanly.', error);
+      }
+    }
+    committedShutdownStops.clear();
     removeExternalAgentConnectionIpc(ipcMain);
     // Stop children need the control binding the admission drain below revokes.
     // One bridge instance captures, lends and releases it.
