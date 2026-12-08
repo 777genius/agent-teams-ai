@@ -22,7 +22,7 @@ export async function refreshGetTokToken(
   grantId: string,
   current: NativeTokenResult,
   now: () => number,
-  onReauthRequired: () => void
+  onReauthRequired: () => Promise<void> | void
 ): Promise<NativeTokenResult> {
   const attemptId = randomUUID();
   let mayHaveDispatched = false;
@@ -179,7 +179,7 @@ export async function refreshGetTokToken(
           if (!rolledBack)
             throw new Error('GetTok connection changed during refresh.');
         } catch {
-          onReauthRequired();
+          await onReauthRequired();
           throw new Error('GetTok sign-in is required.');
         }
       }
@@ -193,7 +193,7 @@ export async function refreshGetTokToken(
       )
       .catch(() => null);
     if (replacement) return replacement;
-    onReauthRequired();
+    await onReauthRequired();
     throw new Error('GetTok sign-in is required.');
   }
 }
