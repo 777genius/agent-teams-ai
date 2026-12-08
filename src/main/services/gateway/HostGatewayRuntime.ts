@@ -224,7 +224,7 @@ export function createHostGatewayRuntime(deps: {
           !selectedGeneration &&
           (operation.method === 'team.creation.submit' || originalWasStart)
         )
-          await metadata.abortUnspawnedLaunch(row.id, 'no-allocation');
+          await metadata.abortUnspawnedLaunch(row.id, 'no-allocation', row.hostDispatchId);
         continue;
       }
       const binding = member.binding;
@@ -246,7 +246,7 @@ export function createHostGatewayRuntime(deps: {
       // Current launch reads are not original generation receipts. Missing evidence keeps the hold.
       if (recovery && !known.length && !expected && !selectedGeneration) continue;
       if (noAllocation) {
-        await metadata.abortUnspawnedLaunch(row.id, 'no-allocation');
+        await metadata.abortUnspawnedLaunch(row.id, 'no-allocation', row.hostDispatchId);
         continue;
       }
       if (!member.attempt.claimed && !member.attempt.everReady) continue;
