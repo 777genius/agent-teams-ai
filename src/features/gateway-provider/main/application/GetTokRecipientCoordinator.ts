@@ -139,6 +139,9 @@ export class GetTokRecipientCoordinator {
             return next;
           });
           assertCurrent?.();
+          // Only this invocation may roll back a first transition. An existing
+          // may_have_dispatched receipt represents a remote cleanup obligation.
+          let firstDispatchTransition = false;
           // Persist the first dispatch boundary with the final synchronous owner check.
           // Retries reuse the same idempotency receipt after an uncertain dispatch or
           // an already-bound operation; they must not create a new remote allocation.
@@ -161,6 +164,7 @@ export class GetTokRecipientCoordinator {
                 if (current.revision !== undefined)
                   throw new Error('GetTok setup receipt changed before dispatch.');
                 current.dispatchState = 'may_have_dispatched';
+                firstDispatchTransition = true;
                 return;
               }
               if (
@@ -183,6 +187,7 @@ export class GetTokRecipientCoordinator {
             await this.deps.store.mutate((stored) => {
               const current = stored.recipients[operation.bindingId];
               if (
+                firstDispatchTransition &&
                 current?.operationId === operation.operationId &&
                 current.phase === 'pending' &&
                 current.revision === undefined &&
