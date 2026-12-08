@@ -197,6 +197,7 @@ export async function fixture(onRefresh?: () => Promise<void>) {
     credentials,
     secrets,
     client,
+    withCredentialLock,
     callback,
     callbacks,
     publish,
