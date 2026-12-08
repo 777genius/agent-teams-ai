@@ -252,7 +252,8 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
       tooltipPaidLine.startsWith('Paid period: '),
       'Keyboard focus exposes the current complete paid window and end date'
     );
-    await desktop.evidence('shared-status-confirmed.json', await observe());
+    const confirmedEvidence = await poll('shared status success evidence', observe, 5_000);
+    await desktop.evidence('shared-status-confirmed.json', confirmedEvidence);
     await page.screenshot({
       path: path.join(desktop.dirs.evidence, 'shared-status-keyboard-tooltip.png'),
       fullPage: true,
