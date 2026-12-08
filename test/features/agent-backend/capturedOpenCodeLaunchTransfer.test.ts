@@ -98,7 +98,7 @@ await import(${JSON.stringify(pathToFileURL(source).href)});\n`;
   const definition = profile.teams[0];
   const owner = createFilesystemTeamOwner({ root: profile.owner.storageRoot, binding,
     members: definition.members, savedSettings: definition.savedSettings, grants: definition.grants,
-    assertRosterEditable: members => runtime.assertRosterEditable(binding.teamId, members) });
+    assertRosterEditable: (members, excludeOpening) => runtime.assertRosterEditable(binding.teamId, members, excludeOpening) });
   const team = { definition, owner, connection: owner.connect(profile.principalId) };
   const management = new ProviderManagementCoordinator([probeProfile], assertWriter,
     profile.owner.storageRoot, { captureFingerprintIdentity });
@@ -117,7 +117,10 @@ it('unchanged OpenCode readiness binds the original product roster before captur
     const f = await fixture();
     try {
       const handle = { handleId: 'TEST-handle' }, teamId = f.team.definition.binding.teamId;
-      // Retain the old launch source explicitly; an unstarted seed's model read now returns the product source.
+      // Retain the old launch source explicitly; startup now restores only metadata.
+      if (!prospective) {
+        await f.runtime.executeLaunch(teamId, 'capture', 'TEST-initial-capture', { initial: true });
+      }
       const read = async () => projectLaunchModelConfiguration(prospective
         ? await f.runtime.executeLaunch(teamId, 'model.configuration.read', 'TEST-read', {})
         : modelConfigurationFromLaunch(f.runtime.executeLaunch(teamId, 'configuration.read', 'TEST-read', {})));
@@ -277,10 +280,16 @@ it('captured OpenCode bare Start stays held while its original aggregate probe p
         runtime = await read();
         assert.ok(performance.now() < deadline, 'Original finite Runtime observation budget');
       }
-      const receipt = await readEmulatedSourceActionProbe({ profile: f.profile, team: 0, handleId, contextId,
-        commandId, payload, fingerprint: original.fingerprint, captureDigest: runtimeDigest(original.definition.capture) });
+      const probeReadback = { profile: f.profile, team: 0, handleId, contextId,
+        commandId, payload, fingerprint: original.fingerprint, captureDigest: runtimeDigest(original.definition.capture) };
+      const beforeReadback = await readFile(effectsPath, 'utf8');
+      const changedProfile = structuredClone(f.profile);
+      changedProfile.runtime!.members[0]!.accountBinding = 'TEST-changed-readback-account';
+      await expect(readEmulatedSourceActionProbe({ ...probeReadback, profile: changedProfile })).rejects.toThrow();
+      const receipt = await readEmulatedSourceActionProbe(probeReadback);
       expect(receipt).toMatchObject({ phase: 'completed', ok: true, resourceHeld: false });
       const beforeReplay = await readFile(effectsPath, 'utf8');
+      expect(beforeReplay).toBe(beforeReadback);
       const effects: Record<string, unknown>[] = beforeReplay.trim().split('\n').map(line => JSON.parse(line));
       const probes = effects.filter(row => row.event === 'input');
       expect(effects.filter(row => row.event === 'launch')).toHaveLength(2);

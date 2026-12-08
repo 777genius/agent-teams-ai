@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { CapturedRuntimeSourceCurrentHeldError } from '@features/agent-backend/main';
+
 import { parseOpenCodeInstallOptions } from '../../core/domain/installPolicy';
 
 import type {
@@ -61,21 +63,59 @@ export class CapturedOpenCodeRuntimeInstaller {
   }
 
   private async select(sources: CapturedRuntimeSources, options?: OpenCodeRuntimeInstallOptions) {
-    const original = await sources.current();
-    const intent = JSON.stringify(options ?? null),
-      previous = this.pending.get(original.sourceId);
+    const intent = JSON.stringify(options ?? null);
+    let original: RuntimeSourceSummary;
+    try {
+      original = await sources.current();
+    } catch (error) {
+      const sourceId = sources.capturedSourceId;
+      if (
+        !(error instanceof CapturedRuntimeSourceCurrentHeldError) ||
+        !sources.sourceAuthority ||
+        sourceId === undefined ||
+        this.pending.has(sourceId)
+      )
+        throw error;
+      // Protected current deliberately holds an unfinished family. Only an explicit selection
+      // may recover its original command, and never fall through to a new acquisition.
+      return this.track(sourceId, intent, async () => {
+        const recovered = await sources.recover();
+        if (!recovered) throw error;
+        const completed = this.completed(recovered);
+        const current = await sources.current();
+        if (
+          current.sourceId !== recovered.selection?.sourceId ||
+          current.revision !== completed.sourceRevision ||
+          current.cliVersion !== recovered.selection?.cliVersion ||
+          current.nativeGeneration !== recovered.selection?.nativeGeneration ||
+          current.engineVersion !== recovered.selection?.engineVersion ||
+          current.sourceKind !== recovered.selection?.sourceKind
+        )
+          throw error;
+        return completed;
+      });
+    }
+    const sourceId = sources.capturedSourceId ?? original.sourceId;
+    const previous = this.pending.get(sourceId);
     if (previous) {
       if (previous.intent !== intent)
         throw new Error('Another OpenCode selection is still in progress.');
       return previous.result;
     }
-    const result = this.execute(sources, original, options);
-    this.pending.set(original.sourceId, { intent, result });
+    return this.track(sourceId, intent, () => this.execute(sources, original, options));
+  }
+
+  private async track(
+    sourceId: string,
+    intent: string,
+    work: () => Promise<OpenCodeRuntimeStatus>
+  ): Promise<OpenCodeRuntimeStatus> {
+    const result = Promise.resolve().then(work);
+    this.pending.set(sourceId, { intent, result });
     try {
       return await result;
     } finally {
-      if (this.pending.get(original.sourceId)?.result === result)
-        this.pending.delete(original.sourceId);
+      if (this.pending.get(sourceId)?.result === result) this.pending.delete(sourceId);
     }
   }
 

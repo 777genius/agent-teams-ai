@@ -8023,12 +8023,48 @@ describe(
           tom: { launchState: 'confirmed_alive', bootstrapConfirmed: true },
         },
       });
-      await expect(
-        fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-state.json'), 'utf8')
-      ).rejects.toMatchObject({ code: 'ENOENT' });
-      await expect(
-        fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-summary.json'), 'utf8')
-      ).rejects.toMatchObject({ code: 'ENOENT' });
+      // Mixed native session bindings remain authoritative for later execution-log reads.
+      const persisted: unknown = JSON.parse(
+        await fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-state.json'), 'utf8')
+      );
+      expect(persisted).toMatchObject({
+        version: 2,
+        teamName,
+        publicationRunId: `run-${teamName}`,
+        launchPhase: 'finished',
+        teamLaunchState: 'clean_success',
+        expectedMembers: ['alice', 'bob', 'tom'],
+        summary: { confirmedCount: 3, pendingCount: 0, failedCount: 0 },
+      });
+      for (const input of adapter.launchInputs) {
+        const member = input.expectedMembers[0];
+        if (!member) throw new Error('Expected original secondary member');
+        expect(persisted).toMatchObject({
+          members: {
+            [member.name]: {
+              laneId: input.laneId,
+              runtimeRunId: input.runId,
+              runtimeSessionId: `session-${member.name}`,
+              launchState: 'confirmed_alive',
+              bootstrapConfirmed: true,
+            },
+          },
+        });
+      }
+      const summary: unknown = JSON.parse(
+        await fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-summary.json'), 'utf8')
+      );
+      expect(summary).toMatchObject({
+        version: 1,
+        teamName,
+        publicationRunId: `run-${teamName}`,
+        launchPhase: 'finished',
+        teamLaunchState: 'clean_success',
+        mixedAware: true,
+        confirmedCount: 3,
+        pendingCount: 0,
+        failedCount: 0,
+      });
 
       const statuses = await svc.getMemberSpawnStatuses(teamName);
       expect(statuses.teamLaunchState).toBe('clean_success');
