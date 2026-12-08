@@ -18,8 +18,10 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   drafts: GatewayManagedDraftRecoveryPort;
   receipt: GatewayProviderState['bindings'][number];
   owner?: string;
+  /** Keep a live renderer's first binding while a new team roster is not yet persisted. */
+  preserveUnpersisted?: boolean;
 }): Promise<void> {
-  const { store, clock, drafts, receipt, owner } = input;
+  const { store, clock, drafts, receipt, owner, preserveUnpersisted = false } = input;
   const getMemberModel = drafts.getMemberModel;
   if (!getMemberModel)
     throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
@@ -58,6 +60,10 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   const saved = await getMemberModel(current.teamName, current.memberName, {
     requireModel: hasCommittedPreviousManagedSource || hasOtherActiveManagedSource,
   });
+  // New-team preparation resolves the selected lead before its roster exists on disk.
+  // A live owner still owns that provisional binding; only save, discard or owner recovery
+  // may reconcile it after the roster's persisted state becomes authoritative.
+  if (!saved.saved && preserveUnpersisted) return;
   let previousRoute = previousSource ? getManagedModelRoute(previousSource) : undefined;
   // Recover older replaced bindings from the retained usage-source ledger.
   if (saved.saved && saved.model && saved.model !== currentRoute && !previous) {

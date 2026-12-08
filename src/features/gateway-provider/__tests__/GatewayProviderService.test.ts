@@ -395,6 +395,87 @@ it('allows provisional managed model reselection when the saved roster uses an i
   expect(await service.listBindings('team')).toEqual([]);
 });
 
+it('preserves a live first-time GetTok binding until a new team roster is persisted', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gateway-new-team-launch-draft-'));
+  const store = new JsonGatewayProviderStore(join(dir, 'store.json'));
+  const apiKeys = new FakeApiKeys();
+  const managedKeys = new FakeApiKeys();
+  let saved = false;
+  let savedModel: string | undefined;
+  const drafts = {
+    isMemberSaved: async () => saved,
+    getMemberModel: async (
+      _teamName: string,
+      _memberName: string,
+      options?: { requireModel?: boolean }
+    ) => {
+      if (options?.requireModel && !savedModel)
+        throw new Error('Cannot recover managed gateway binding without the persisted member model.');
+      return { saved, ...(savedModel ? { model: savedModel } : {}) };
+    },
+    hasSourceHistory: async () => false,
+    configurationOperation: async (_team: string, operation: () => Promise<void>) => operation(),
+  };
+  const service = new GatewayProviderService({
+    store,
+    credentials: new GatewayCredentialStore(apiKeys, managedKeys),
+    clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+    validateManagedBinding: async () => undefined,
+    drafts,
+  });
+  const profile = await service.saveProfile({
+    displayName: 'GetTok',
+    baseUrl: 'https://gettok.example',
+  });
+  const managed = {
+    kind: 'gettok' as const,
+    accountId: '1',
+    grantId: 'grant-new-team',
+    bindingId: 'binding-new-team',
+    keyId: 'key-new-team',
+    revision: 1,
+    runtimeId: 'opencode' as const,
+    modelId: 'model-new-team',
+  };
+  const binding = await service.bindMember(
+    {
+      teamName: 'new-team',
+      memberName: 'team-lead',
+      profileId: profile.id,
+      apiKey: 'new-team-managed-key',
+    },
+    'new-team-renderer',
+    managed,
+    null
+  );
+
+  expect(binding.managedDraftChange).toBe('replacement');
+  const resolved = await service.resolveMemberConnection(
+    'new-team',
+    'team-lead',
+    managed.modelId
+  );
+  expect(resolved?.gatewayUsageRef).toBe(binding.gatewayUsageRef);
+  expect((await service.listBindings('new-team'))[0]).toMatchObject({
+    gatewayUsageRef: binding.gatewayUsageRef,
+    managedDraftChange: 'replacement',
+  });
+
+  // Creation preparation has now completed and the ordinary team definition is durable.
+  saved = true;
+  savedModel = binding.managedModelRoute;
+  await service.reconcileGatewayDraftBindings(
+    'new-team',
+    ['team-lead'],
+    'new-team-renderer'
+  );
+  expect((await service.listBindings('new-team'))[0]).toMatchObject({
+    gatewayUsageRef: binding.gatewayUsageRef,
+    managedSaved: true,
+  });
+  expect((await service.listBindings('new-team'))[0]?.managedDraftChange).toBeUndefined();
+});
+
 it('restores a saved managed source after replacement cancellation and commits only persisted detach', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-draft-'));
   const storePath = join(dir, 'store.json');
