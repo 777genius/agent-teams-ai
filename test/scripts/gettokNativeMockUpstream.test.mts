@@ -7,7 +7,7 @@ import {
   startMockUpstream,
 } from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
 
-await test('native mock rejects a tool result whose assistant call changed the original arguments', async () => {
+await test('native mock rejects tool results with changed arguments or reversed transcript order', async () => {
   const upstream = await startMockUpstream({
     host: '127.0.0.1',
     nativeReadOnlyToolPath: '/synthetic-native-read-only-fixture',
@@ -73,6 +73,18 @@ await test('native mock rejects a tool result whose assistant call changed the o
       body: JSON.stringify(continuation({ ...input, memberId: 'bob' })),
     });
     assert.equal(mutated.status, 400);
+    assert.equal(upstream.events.filter((event) => event.kind === 'tool_result').length, 0);
+
+    const reversed = continuation(input);
+    const [userMessage, assistantMessage, toolMessage] = reversed.messages;
+    assert(userMessage && assistantMessage && toolMessage);
+    reversed.messages = [userMessage, toolMessage, assistantMessage];
+    const outOfOrder = await fetch(upstream.baseUrl + '/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(reversed),
+    });
+    assert.equal(outOfOrder.status, 400);
     assert.equal(upstream.events.filter((event) => event.kind === 'tool_result').length, 0);
 
     const exact = await fetch(upstream.baseUrl + '/v1/chat/completions', {
