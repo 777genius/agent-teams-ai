@@ -162,7 +162,9 @@ describe('gateway Host selection translation', () => {
       resolveTeamName
     );
     const invoke = (channel: string, request: unknown) =>
-      handlers.get(channel)!({ sender: new EventEmitter() }, request);
+      handlers.get(channel)!({
+        sender: Object.assign(new EventEmitter(), { isDestroyed: () => false }),
+      }, request);
     expect(await invoke(GATEWAY_PROVIDER_CHANNELS.listBindings, selection)).toEqual([
       { ...receipt, teamName: selection },
     ]);
@@ -198,6 +200,43 @@ describe('gateway Host selection translation', () => {
       ownershipSelection
     );
     expect(resolveTeamName.mock.calls).toEqual([[selection], [selection], [selection]]);
+  });
+
+  it('does not publish an unbind after its requesting document closes during Host resolution', async () => {
+    const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
+    let resolveOwner!: (owner: { teamName: string; assertCurrent(): void; ownershipSelection?: string }) => void;
+    const owner = new Promise<{ teamName: string; assertCurrent(): void; ownershipSelection?: string }>((resolve) => {
+      resolveOwner = resolve;
+    });
+    const unbindGatewayMember = vi.fn(async () => undefined);
+    const recoverGatewayDraftBindings = vi.fn(async () => undefined);
+    registerGatewayProviderIpc(
+      {
+        handle: (name: string, handler: (event: unknown, request: unknown) => unknown) =>
+          handlers.set(name, handler),
+      } as unknown as IpcMain,
+      {
+        unbindGatewayMember,
+        recoverGatewayDraftBindings,
+      } as unknown as GatewayProviderFeatureFacade,
+      async () => owner
+    );
+    let destroyed = false;
+    const sender = Object.assign(new EventEmitter(), { isDestroyed: () => destroyed });
+    const pending = handlers.get(GATEWAY_PROVIDER_CHANNELS.unbindMember)!(
+      { sender },
+      { teamName: 'host-team:original', memberName: 'alice' }
+    );
+    destroyed = true;
+    sender.emit('destroyed');
+    resolveOwner({
+      teamName: 'authored-team',
+      assertCurrent: () => {},
+      ownershipSelection: 'host-team:logical',
+    });
+    await expect(pending).rejects.toThrow('The gateway participant document closed.');
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(recoverGatewayDraftBindings).toHaveBeenCalledTimes(1));
   });
 
   it('retains the original document while Host ownership resolution is pending', async () => {
