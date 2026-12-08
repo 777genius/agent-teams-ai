@@ -136,8 +136,9 @@ test('unfinished or unbound human retries cannot adopt a seed or consume invalid
 
   for (const messages of [[completed, wrapped], [wrapped, completed]] as const) {
     const isolated = fixture();
-    const issued = isolated.turn(seed)!;
-    const exact = result(issued, challengeId);
+    isolated.turn(seed);
+    const exactChallenge = isolated.turn(seed)!;
+    const exact = result(exactChallenge, challengeId);
     const report = isolated.turn(...messages.map((message) =>
       message === completed ? exact : wrapped))!;
     assert.equal(report.name, 'agent-teams_message_send');
@@ -172,15 +173,15 @@ test('wrapped peers cannot invent completion from old or new tool-result blocks'
   const wrappedAck = prompt(artifactRetry(ackId, 'ACK:' + nonce), ackOrigin);
   assertRefusedWithoutMutation(f, wrappedChallenge);
   assertRefusedWithoutMutation(f, wrappedAck);
+  assertRefusedWithoutMutation(f, wrappedChallenge, ackResult, ackResult);
+  assertRefusedWithoutMutation(f, wrappedChallenge, { ...ackResult, is_error: true });
+  assertRefusedWithoutMutation(f, wrappedAck, ackResult);
   // The exact ACK receipt can be reconciled by the retry of the challenge that
   // caused that ACK, in either message order. It must never issue a second ACK.
   assert.equal(f.turn(ackResult, wrappedChallenge)?.text, '');
   const afterReceipt = snapshot(f);
   assert.equal(f.turn(wrappedChallenge, ackResult)?.text, '');
   assert.deepEqual(snapshot(f), afterReceipt);
-  assertRefusedWithoutMutation(f, wrappedChallenge, ackResult, ackResult);
-  assertRefusedWithoutMutation(f, wrappedChallenge, { ...ackResult, is_error: true });
-  assertRefusedWithoutMutation(f, wrappedAck, ackResult);
   f.turn(original, ackResult);
   const before = snapshot(f);
   assert.equal(f.turn(wrappedChallenge)?.text, '');
@@ -334,7 +335,8 @@ test('only a matching successful physical tool result advances; old and ambiguou
       'watchdog must not resend a challenge without its receipt');
     assert.equal(issued.id, challenge.id);
   }
-  const duplicate = fixture(), duplicateCall = duplicate.turn(seed)!;
+  const duplicate = fixture();
+  duplicate.turn(seed);
   assert.equal(duplicate.turn(seed, ok, ok)?.name, undefined);
   assert.equal(duplicate.actions.size, 0, 'duplicate receipts are ambiguous');
 
@@ -403,13 +405,13 @@ test('first model-visible wrapped challenge issues one fresh ACK, not an uncerta
   const receipt = result(ack, ackId);
   assertRefusedWithoutMutation(f, wrapped);
   assertRefusedWithoutMutation(f, original);
+  assertRefusedWithoutMutation(f, wrapped, { ...receipt, is_error: true });
+  assertRefusedWithoutMutation(f, wrapped, result(ack, ackId, { deliveredToInbox: false }));
+  assertRefusedWithoutMutation(f, wrapped, receipt, receipt);
   assert.equal(f.turn(receipt, wrapped)?.text, '',
     'the exact ACK receipt is reconciled even when it precedes the retry user frame');
   assert.equal(f.turn(prompt(artifactRetry(challengeId, 'CHALLENGE:' + nonce), peerOrigin), receipt)?.text, '',
     'the exact ACK receipt is also reconciled in the retry continuation');
-  assertRefusedWithoutMutation(f, wrapped, { ...receipt, is_error: true });
-  assertRefusedWithoutMutation(f, wrapped, result(ack, ackId, { deliveredToInbox: false }));
-  assertRefusedWithoutMutation(f, wrapped, receipt, receipt);
   assert.equal(f.turn(wrapped, receipt)?.text, '');
   assert.equal(f.actions.get('ack:' + nonce)?.messageId, ackId);
   assert.equal(f.turn(wrapped)?.name, undefined);
