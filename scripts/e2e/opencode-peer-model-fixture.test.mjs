@@ -594,3 +594,111 @@ test('early peer ACK stays pending until the original ACK sender receipt is comm
   assert.equal(decision?.text, '');
   assert.equal(result.actions.get('ack:' + nonce)?.messageId, 'committed-ack-message');
 });
+
+
+test('failed challenge receipt wakes an early peer delivery and refuses it', async () => {
+  const result = peerBody('challenge', 'challenge', true, true);
+  const seedEnvelope = JSON.stringify({
+    teamName,
+    to: 'user',
+    from: 'alice',
+    source: 'runtime_delivery',
+    relayOfMessageId: messageId,
+  });
+  const seedMessages = [{
+    role: 'user',
+    content: '<opencode_app_message_delivery>' + seedEnvelope +
+      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>PEER_SEED:alice:bob:' +
+      nonce + '</opencode_inbound_app_message>',
+  }];
+  const issued = result.model({ messages: seedMessages, tools: result.tools });
+  assert.equal(issued?.name, 'agent-teams_message_send');
+
+  const pending = result.model({ messages: result.messages, tools: result.tools });
+  let settled = false;
+  const observed = pending.then((decision) => {
+    settled = true;
+    return decision;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+
+  const callId = 'call_' + nonce.replaceAll('-', '') + '_challenge';
+  result.model({
+    messages: [
+      ...seedMessages,
+      {
+        role: 'assistant',
+        tool_calls: [{
+          id: callId,
+          type: 'function',
+          function: { name: 'agent-teams_message_send', arguments: JSON.stringify({
+            teamName, from: 'alice', to: 'bob', text: 'CHALLENGE:' + nonce,
+          }) },
+        }],
+      },
+      { role: 'tool', tool_call_id: callId, is_error: true, content: 'send failed' },
+    ],
+    tools: result.tools,
+  });
+  const decision = await observed;
+  assert.equal(decision?.name, undefined);
+  assert.match(decision?.text ?? '', /Unowned or unconfirmed/);
+  assert.equal(result.actions.has('challenge:' + nonce), false);
+});
+
+test('failed ACK receipt wakes an early ACK delivery and refuses it', async () => {
+  const result = peerBody('challenge');
+  assert.equal(result.decision?.name, 'agent-teams_message_send');
+  const ackEnvelope = JSON.stringify({
+    teamName,
+    to: 'bob',
+    from: 'alice',
+    source: 'runtime_delivery',
+    relayOfMessageId: 'failed-ack-message',
+  });
+  let settled = false;
+  const pending = result.model({
+    messages: [{
+      role: 'user',
+      content: '<opencode_app_message_delivery>' + ackEnvelope +
+        '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>ACK:' +
+        nonce + '</opencode_inbound_app_message>',
+    }],
+    tools: result.tools,
+  }).then((decision) => {
+    settled = true;
+    return decision;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+
+  const ackInput = {
+    teamName,
+    from: 'bob',
+    to: 'alice',
+    text: 'ACK:' + nonce,
+    source: 'runtime_delivery',
+    relayOfMessageId: result.challengeMessageId,
+  };
+  const ackCallId = 'call_' + nonce.replaceAll('-', '') + '_ack';
+  result.model({
+    messages: [
+      ...result.messages,
+      {
+        role: 'assistant',
+        tool_calls: [{
+          id: ackCallId,
+          type: 'function',
+          function: { name: 'agent-teams_message_send', arguments: JSON.stringify(ackInput) },
+        }],
+      },
+      { role: 'tool', tool_call_id: ackCallId, is_error: true, content: 'send failed' },
+    ],
+    tools: result.tools,
+  });
+  const decision = await pending;
+  assert.equal(decision?.name, undefined);
+  assert.match(decision?.text ?? '', /Unowned or unconfirmed/);
+  assert.equal(result.actions.has('ack:' + nonce), false);
+});
