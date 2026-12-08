@@ -32,6 +32,7 @@ export interface GatewayMemberBindingsState {
   runBinding?(operation: () => Promise<GatewayMemberBindingDto>): Promise<GatewayMemberBindingDto>;
   discardBinding?(binding: GatewayMemberBindingDto): Promise<void>;
   markDetached?(binding: GatewayMemberBindingDto): void;
+  isMemberReady?(memberName: string): boolean;
 }
 
 /** Dialog-local gateway facts and draft ownership; main revalidates credentials on launch. */
@@ -140,7 +141,10 @@ export function useGatewayMemberBindings(
     const isCurrent = () =>
       activeLookup.current === lookupContext && sequence.current === request;
     try {
-      if (draftMode) await session.retryCleanup(name);
+      // Cleanup for another participant must not suppress the authoritative
+      // binding read used by this picker. Member-specific readiness below still
+      // blocks a participant whose own receipt is awaiting exact cleanup.
+      if (draftMode) await session.retryCleanup(name).catch(() => undefined);
       if (!isCurrent()) return;
       const cleanupRevision = session.getCleanupState(name).revision;
       const bindings = await listGatewayBindings(name);
@@ -195,6 +199,17 @@ export function useGatewayMemberBindings(
       runBinding: session.runBinding,
       discardBinding: session.discardBinding,
       markDetached: session.markDetached,
+      isMemberReady: (memberName: string) => {
+        const memberCleanup = session.getCleanupState(name, memberName);
+        return Boolean(
+          current &&
+            !current.error &&
+            current.bindings !== undefined &&
+            bindingRequests === 0 &&
+            !memberCleanup.pending &&
+            !memberCleanup.error
+        );
+      },
       onBindingPendingChange,
       markSaved: (names: readonly string[]) =>
         session.markSaved(
