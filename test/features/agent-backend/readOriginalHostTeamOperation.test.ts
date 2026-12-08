@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { resolve } from 'node:path';
+
 import { DEFAULT_HOST_LIMITS } from '@agent-teams/legacy-agent-host/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -178,7 +180,7 @@ describe('Host gateway original-operation reads', () => {
         contextId: owner.contextId,
         teamName: 'TEST-authored',
         members: [],
-        savedSettings: { cwd: '/TEST/workspace', providerId: 'opencode', model: 'TEST/model' },
+        savedSettings: { cwd: resolve('TEST-workspace'), providerId: 'opencode', model: 'TEST/model' },
       },
     };
     const original = { ...owner, method: 'team.creation.submit', payload };
