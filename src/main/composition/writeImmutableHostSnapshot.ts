@@ -27,11 +27,19 @@ function syncDirectory(directory: string): void {
 }
 
 function existingSnapshotMatches(path: string, bytes: string): boolean {
-  const stat = lstatSync(path, { throwIfNoEntry: false });
+  const waitCell = new Int32Array(new SharedArrayBuffer(4));
+  const deadline = Date.now() + 5_000;
+  let stat = lstatSync(path, { throwIfNoEntry: false });
+  while (stat?.nlink !== undefined && stat.nlink > 1 && Date.now() < deadline) {
+    // A concurrent publisher may still be removing its private temporary hard link.
+    Atomics.wait(waitCell, 0, 0, 5);
+    stat = lstatSync(path, { throwIfNoEntry: false });
+  }
   if (!stat) return false;
   if (
     !stat.isFile() ||
     stat.isSymbolicLink() ||
+    stat.nlink !== 1 ||
     stat.size > MAX_CAPTURED_SNAPSHOT_BYTES ||
     (process.platform !== 'win32' && (stat.mode & 0o077) !== 0)
   )
@@ -43,7 +51,8 @@ function existingSnapshotMatches(path: string, bytes: string): boolean {
       !opened.isFile() ||
       opened.size > MAX_CAPTURED_SNAPSHOT_BYTES ||
       opened.dev !== stat.dev ||
-      opened.ino !== stat.ino
+      opened.ino !== stat.ino ||
+      opened.nlink !== 1
     )
       throw new Error('The original Host snapshot is unavailable');
     const buffer = Buffer.allocUnsafe(MAX_CAPTURED_SNAPSHOT_BYTES + 1);
@@ -81,6 +90,7 @@ export function writeImmutableHostSnapshot(
   const temporary = join(canonicalDirectory, `.${kind}-${sha256}-${randomUUID()}.tmp`);
   let descriptor: number | undefined;
   let created = false;
+  let temporaryPresent = true;
   try {
     descriptor = openSync(temporary, 'wx', 0o600);
     writeFileSync(descriptor, bytes, 'utf8');
@@ -94,17 +104,22 @@ export function writeImmutableHostSnapshot(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
+    // Remove this publisher's second link before any reader captures the final inode.
+    unlinkSync(temporary);
+    temporaryPresent = false;
+    if (created) syncDirectory(canonicalDirectory);
     if (!existingSnapshotMatches(path, bytes))
       throw new Error('The original Host snapshot is unavailable');
-    if (created) syncDirectory(canonicalDirectory);
     return { path, sha256 };
   } finally {
     if (descriptor !== undefined) closeSync(descriptor);
-    try {
-      unlinkSync(temporary);
-      if (created) syncDirectory(canonicalDirectory);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if (temporaryPresent) {
+      try {
+        unlinkSync(temporary);
+        if (created) syncDirectory(canonicalDirectory);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
     }
   }
 }
