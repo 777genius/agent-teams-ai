@@ -107,6 +107,29 @@ await test('paid source evidence rejects a conflicting run even when a correct r
   assert.throws(() => check([]), /actual OpenCode run/);
 });
 
+await test('native request qualification rejects conflicting output token controls', () => {
+  const call = {
+    requestId: 'TEST-request',
+    at: '2026-12-08T00:00:00Z',
+    path: '/v1/chat/completions',
+    model: 'fixture',
+    authFingerprint: 'TEST-auth',
+    inputTokens: 0,
+    outputTokens: 0,
+    requestBytes: 100,
+    requestedMaxOutputTokens: 8192,
+    outputTokenControls: ['max_tokens', 'max_completion_tokens'],
+    bootstrapProof: false,
+  } as const;
+  assert.throws(
+    () => assertQualifiedRequests([call]),
+    /exactly one output-token limit field/
+  );
+  assert.doesNotThrow(() =>
+    assertQualifiedRequests([{ ...call, outputTokenControls: ['max_tokens'] }])
+  );
+});
+
 await test('native one-shot deadline does not retry or accept a stalled command', async () => {
   let attempts = 0;
   let settle!: (value: string) => void;
