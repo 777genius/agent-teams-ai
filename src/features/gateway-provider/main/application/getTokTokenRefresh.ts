@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { assertToken } from './getTokConnectionState';
 
 import type { GetTokCredentialStore } from '../infrastructure/getTokCredentialStore';
@@ -17,8 +19,9 @@ export async function refreshGetTokToken(
   grantId: string,
   current: NativeTokenResult,
   now: () => number,
-  onReauthRequired: () => void
+  onReauthRequired: (attemptId: string) => void | Promise<void>
 ): Promise<NativeTokenResult> {
+  const attemptId = randomUUID();
   let mayHaveDispatched = false;
   let intentWriteApplied = false;
   let intentRevision: number | undefined;
@@ -53,6 +56,7 @@ export async function refreshGetTokToken(
         throw new Error('GetTok connection changed during refresh.');
       intentRevision = pending.revision;
       pending.refreshUnknown = true;
+      pending.refreshAttemptId = attemptId;
       intentWriteApplied = true;
     });
     mayHaveDispatched = true;
@@ -71,7 +75,8 @@ export async function refreshGetTokToken(
         !receipt ||
         receipt.accountId !== next.connection.accountId ||
         receipt.revoked ||
-        receipt.revocationPending
+        receipt.revocationPending ||
+        receipt.refreshAttemptId !== attemptId
       )
         throw new Error('GetTok connection changed during refresh.');
       if (receipt.revision !== intentRevision) {
@@ -98,11 +103,13 @@ export async function refreshGetTokToken(
           pending.accountId !== receipt.accountId ||
           pending.revision !== receipt.revision ||
           !pending.refreshUnknown ||
+          pending.refreshAttemptId !== attemptId ||
           pending.revoked ||
           pending.revocationPending
         )
           throw new Error('GetTok connection changed during refresh.');
         delete pending.refreshUnknown;
+        delete pending.refreshAttemptId;
         pending.revision = next.connection.revision;
       });
       return next;
@@ -120,8 +127,10 @@ export async function refreshGetTokToken(
             const pending = stored.connections[grantId];
             if (!pending || pending.accountId !== latest?.connection.accountId) return false;
             if (!pending.refreshUnknown) return true;
-            if (pending.revision !== intentRevision) return false;
+            if (pending.revision !== intentRevision || pending.refreshAttemptId !== attemptId)
+              return false;
             delete pending.refreshUnknown;
+            delete pending.refreshAttemptId;
             return true;
           });
           if (!rolledBack) throw new Error('GetTok connection changed during refresh.');
@@ -160,16 +169,21 @@ export async function refreshGetTokToken(
     } catch {
       // Keep the original uncertainty path below if the newer custody cannot be confirmed.
     }
-    await deps.store.mutate((stored) => {
+    const markedUnknown = await deps.store.mutate((stored) => {
       const pending = stored.connections[grantId];
       if (
         pending &&
+        stored.currentGrantId === grantId &&
         pending.accountId === latest?.connection.accountId &&
-        pending.revision === intentRevision
-      )
+        pending.revision === intentRevision &&
+        pending.refreshAttemptId === attemptId
+      ) {
         pending.refreshUnknown = true;
+        return true;
+      }
+      return false;
     });
-    onReauthRequired();
+    if (markedUnknown) await onReauthRequired(attemptId);
     throw new Error('GetTok sign-in is required.');
   }
 }
