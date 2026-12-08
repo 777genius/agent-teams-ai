@@ -86,6 +86,23 @@ export function isOpenCodeRuntimeDeliveryBlockerStillChecking(
 }
 
 /**
+ * A stream witness is not the durable delivery commit. The next turn must wait
+ * until the previous message's own ledger record is terminal.
+ */
+export function isCompletedOpenCodeRuntimeDeliveryStatus(
+  status: Pick<
+    OpenCodeRuntimeDeliveryStatus,
+    'accepted' | 'ledgerStatus' | 'responsePending'
+  >
+): boolean {
+  return (
+    status.accepted === true &&
+    status.ledgerStatus === 'responded' &&
+    status.responsePending === false
+  );
+}
+
+/**
  * The previous lead turn must have committed its own delivery before the next
  * user turn is sent. Stream output can appear before the relay/read-commit pass
  * releases the lane; sending immediately after the output witness can otherwise
@@ -97,25 +114,26 @@ export async function expectCompletedDelivery(
   messageId: string
 ): Promise<OpenCodeRuntimeDeliveryStatus> {
   assert(messageId.trim(), 'A completed delivery requires the original message identity');
-  const delivery = await poll('previous lead turn commits its delivery before the next turn', async () => {
-    const status = await invoke<OpenCodeRuntimeDeliveryStatus | null>(
-      desktop.page,
-      'teams',
-      'getOpenCodeRuntimeDeliveryStatus',
-      team,
-      messageId
-    );
-    if (
-      !status ||
-      status.messageId !== messageId ||
-      status.ledgerStatus !== 'responded' ||
-      status.accepted !== true ||
-      status.responsePending !== false
-    ) {
-      return false;
+  const delivery = await poll(
+    'previous lead turn commits its delivery before the next turn',
+    async () => {
+      const status = await invoke<OpenCodeRuntimeDeliveryStatus | null>(
+        desktop.page,
+        'teams',
+        'getOpenCodeRuntimeDeliveryStatus',
+        team,
+        messageId
+      );
+      if (
+        !status ||
+        status.messageId !== messageId ||
+        !isCompletedOpenCodeRuntimeDeliveryStatus(status)
+      ) {
+        return false;
+      }
+      return status;
     }
-    return status;
-  });
+  );
   await desktop.evidence('native-prior-turn-delivery-settled.json', {
     messageId: delivery.messageId,
     laneId: delivery.laneId ?? null,

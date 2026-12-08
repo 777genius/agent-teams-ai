@@ -13,7 +13,11 @@ import {
   authorizeDesktop,
   openSubscriptionCard,
 } from './gettok-native/browserFlow.mts';
-import { expectAllowanceRefusal, expectCompletedDelivery, expectExhaustedPeriod } from './gettok-native/exhaustionProof.mts';
+import {
+  expectAllowanceRefusal,
+  expectCompletedDelivery,
+  expectExhaustedPeriod,
+} from './gettok-native/exhaustionProof.mts';
 import {
   observeNativeControlPlane,
   observeNativeLifecycle,

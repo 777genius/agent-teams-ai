@@ -1,8 +1,3 @@
-import {
-  getOpenCodeRuntimeDeliveryStatusMessageId,
-  isOpenCodeRuntimeDeliveryBlockerStillChecking,
-} from '../../scripts/e2e/gettok-native/exhaustionProof.mts';
-import { nativeOutputWitness } from '../../scripts/e2e/gettok-native/runtimeOutputWitness.mts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -10,6 +5,13 @@ import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+
+import {
+  getOpenCodeRuntimeDeliveryStatusMessageId,
+  isCompletedOpenCodeRuntimeDeliveryStatus,
+  isOpenCodeRuntimeDeliveryBlockerStillChecking,
+} from '../../scripts/e2e/gettok-native/exhaustionProof.mts';
+import { nativeOutputWitness } from '../../scripts/e2e/gettok-native/runtimeOutputWitness.mts';
 
 import { startMockUpstream } from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
 import { assertSharedStatus } from '../../scripts/e2e/gettok-native/browserFlow.mts';
@@ -885,3 +887,24 @@ await test(
     assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: false }), false);
   }
 );
+
+await test('native next-turn gate waits for the previous delivery ledger commit', () => {
+  const responded = {
+    accepted: true,
+    ledgerStatus: 'responded' as const,
+    responsePending: false,
+  };
+  assert.equal(isCompletedOpenCodeRuntimeDeliveryStatus(responded), true);
+  assert.equal(
+    isCompletedOpenCodeRuntimeDeliveryStatus({ ...responded, responsePending: true }),
+    false
+  );
+  assert.equal(
+    isCompletedOpenCodeRuntimeDeliveryStatus({ ...responded, ledgerStatus: 'retry_scheduled' }),
+    false
+  );
+  assert.equal(
+    isCompletedOpenCodeRuntimeDeliveryStatus({ ...responded, accepted: false }),
+    false
+  );
+});
