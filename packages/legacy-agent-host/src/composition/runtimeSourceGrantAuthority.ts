@@ -290,7 +290,7 @@ export function captureRuntimeSourceRecipeOriginalInput(
               row.revision === choice.reference.revision
           )
         : undefined;
-  if ((choice.kind === 'reference' || account !== undefined) && !record) held();
+  if (choice.kind === 'reference' && !record) held();
   if (
     record &&
     (record.grant.runtimeId !== recipe.provider ||
