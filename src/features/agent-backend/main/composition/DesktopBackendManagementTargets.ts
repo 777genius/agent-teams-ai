@@ -3,6 +3,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { runtimeSourceManagementTargetId } from '@agent-teams/legacy-agent-host/runtime-sources';
+import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 import { captureProviderOAuthIntent } from '@features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore';
 import { captureManagedProviderRuntimePreferences } from '@features/runtime-provider-management/main/readiness';
 
