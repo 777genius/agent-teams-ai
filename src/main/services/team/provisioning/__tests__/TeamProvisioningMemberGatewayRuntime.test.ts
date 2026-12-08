@@ -453,6 +453,27 @@ describe('native GetTok recipient runtime', () => {
     runtimeId: 'opencode' as const,
     modelId: 'gpt-5',
   };
+  it('preserves an explicit ordinary OpenCode lead route when a GetTok binding remains', async () => {
+    const seams = seamsWithConnection(
+      connection({
+        memberName: 'team-lead',
+        managed,
+        fundingSource: 'gettok',
+        spec: { ...connection().spec, model: 'gpt-5' },
+      })
+    );
+
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        { teamName: 'team-a', providerId: 'opencode', model: 'openai/gpt-5' },
+        seams
+      )
+    ).resolves.toBeUndefined();
+
+    expect(seams.resolveMemberConnection).not.toHaveBeenCalled();
+    expect(seams.configureOpenCodeLocalProvider).not.toHaveBeenCalled();
+  });
+
   it('uses the lead own credential in the real OpenCode artifact owner', async () => {
     const seams = seamsWithConnection(
       connection({
