@@ -346,7 +346,7 @@ function mergeHostProfileSeeds(
       (account) => account.profileId === row.profileId
     );
     if (original) {
-      noteSupportRepair(original.template, row.template, row.profileId);
+      // compare records support repair only after the original account settings pass validation.
       compare(original.template, row.template);
       return original;
     }
