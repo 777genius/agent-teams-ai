@@ -220,9 +220,35 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +			"observedAt": time.Now().UTC().Format(time.RFC3339Nano),
 +		})
 +		if err == nil {
-+			// This private file contains only public correlation and an allowlisted
-+			// response code; the reader waits for a complete JSON observation.
-+			err = os.WriteFile(filename, evidence, 0o600)
++			// Publish only a complete private witness. A direct WriteFile can expose
++			// a truncated JSON file while the Desktop reader is polling it.
++			var temporary *os.File
++			temporary, err = os.CreateTemp(filepath.Dir(filename), ".native-denial-witness-*")
++			if err == nil {
++				temporaryName := temporary.Name()
++				defer os.Remove(temporaryName)
++				if err = temporary.Chmod(0o600); err == nil {
++					_, err = temporary.Write(evidence)
++				}
++				if err == nil {
++					err = temporary.Sync()
++				}
++				closeErr := temporary.Close()
++				if err == nil {
++					err = closeErr
++				}
++				if err == nil {
++					err = os.Rename(temporaryName, filename)
++				}
++				if err == nil {
++					var directory *os.File
++					directory, err = os.Open(filepath.Dir(filename))
++					if err == nil {
++						err = directory.Sync()
++						_ = directory.Close()
++					}
++				}
++			}
 +		}
 +		if err != nil {
 +			t.Errorf("native denial witness could not be retained: %v", err)
