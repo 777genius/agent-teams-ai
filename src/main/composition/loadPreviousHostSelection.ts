@@ -141,5 +141,5 @@ export function loadPreviousHostSelection(root: string) {
     readFileSync(selection.path, 'utf8')
   );
   assertCurrent();
-  return { profile, descriptor, selection: archived, assertCurrent };
+  return { profile, profileSelection: { path, sha256 }, descriptor, selection: archived, assertCurrent };
 }
