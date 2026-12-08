@@ -454,8 +454,8 @@ export async function qualifyObservedAccuracy(
       Number.isFinite(restoredViewPrefs.pxPerMin),
     'Restart did not restore a valid clock-relative timeline preference'
   );
-  // The consumer may rebase the serialized clock-relative value during cold startup.
-  // Stable view settings must survive; the actual rendered anchor below remains strict.
+  // The persisted preference must remain byte-for-byte stable while the app is
+  // closed; the mounted board then restores the saved clock-relative geometry.
   for (const key of ['pxPerMin', 'scrollTop', 'group', 'order'] as const) {
     assert.equal(
       restoredViewPrefs[key],
