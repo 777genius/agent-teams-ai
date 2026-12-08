@@ -98,7 +98,7 @@ await import(${JSON.stringify(pathToFileURL(source).href)});\n`;
   const definition = profile.teams[0];
   const owner = createFilesystemTeamOwner({ root: profile.owner.storageRoot, binding,
     members: definition.members, savedSettings: definition.savedSettings, grants: definition.grants,
-    assertRosterEditable: members => runtime.assertRosterEditable(binding.teamId, members) });
+    assertRosterEditable: (members, excludeOpening) => runtime.assertRosterEditable(binding.teamId, members, excludeOpening) });
   const team = { definition, owner, connection: owner.connect(profile.principalId) };
   const management = new ProviderManagementCoordinator([probeProfile], assertWriter,
     profile.owner.storageRoot, { captureFingerprintIdentity });
@@ -117,7 +117,10 @@ it('unchanged OpenCode readiness binds the original product roster before captur
     const f = await fixture();
     try {
       const handle = { handleId: 'TEST-handle' }, teamId = f.team.definition.binding.teamId;
-      // Retain the old launch source explicitly; an unstarted seed's model read now returns the product source.
+      // Retain the old launch source explicitly; startup now restores only metadata.
+      if (!prospective) {
+        await f.runtime.executeLaunch(teamId, 'capture', 'TEST-initial-capture', { initial: true });
+      }
       const read = async () => projectLaunchModelConfiguration(prospective
         ? await f.runtime.executeLaunch(teamId, 'model.configuration.read', 'TEST-read', {})
         : modelConfigurationFromLaunch(f.runtime.executeLaunch(teamId, 'configuration.read', 'TEST-read', {})));
