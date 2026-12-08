@@ -1800,7 +1800,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         request = f.operation(),
         capture = f.creation();
       const unadmittedLaunch = { ...capture.launch };
-        delete unadmittedLaunch.admission;
+      delete unadmittedLaunch.admission;
       const captured = {
         ...capture,
         partialCreated: true,
