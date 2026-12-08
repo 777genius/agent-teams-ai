@@ -506,7 +506,9 @@ describe('GatewayProviderService', () => {
         validateManagedBinding: async () => undefined,
         drafts,
       });
-    const service = create(new JsonGatewayProviderStore(storePath));
+    const store = new JsonGatewayProviderStore(storePath);
+    const service = create(store);
+    const serviceStoreRead = () => store.read();
     const profile = await service.saveProfile({
       displayName: 'GetTok',
       baseUrl: 'https://gettok.example',
@@ -573,7 +575,51 @@ describe('GatewayProviderService', () => {
       requireModelReads.slice(0, 3),
       'a committed previous managed route keeps exact saved-model evidence through repeated draft rebinds'
     ).toEqual([true, true, true]);
-  
+
+    // Explicitly choosing an ordinary model while a replacement is provisional
+    // stages a detach; it must not be mistaken for cancellation of that replacement.
+    await service.unbindMember(
+      {
+        teamName: 'team',
+        memberName: 'alice',
+        expectedBinding: {
+          gatewayUsageRef: finalReplacement.gatewayUsageRef,
+          boundAt: finalReplacement.boundAt,
+        },
+      },
+      'renderer-replacement'
+    );
+    expect(await service.listBindings('team', 'renderer-replacement')).toEqual([]);
+    const staged = (await service.listBindings('team'))[0];
+    expect(staged).toMatchObject({
+      gatewayUsageRef: finalReplacement.gatewayUsageRef,
+      managedDraftChange: 'detach',
+    });
+    expect((await serviceStoreRead()).bindings[0].draftChange).toMatchObject({
+      kind: 'detach',
+      previous: { gatewayUsageRef: previous.gatewayUsageRef },
+    });
+
+    // The separate discard path still cancels the draft and restores its original source.
+    await service.unbindMember(
+      {
+        teamName: 'team',
+        memberName: 'alice',
+        expectedBinding: {
+          gatewayUsageRef: finalReplacement.gatewayUsageRef,
+          boundAt: finalReplacement.boundAt,
+        },
+        discardDraft: true,
+      },
+      'renderer-replacement'
+    );
+    const afterDiscard = (await service.listBindings('team'))[0];
+    expect(afterDiscard).toMatchObject({
+      gatewayUsageRef: previous.gatewayUsageRef,
+      managedModelRoute: previous.managedModelRoute,
+    });
+    expect(afterDiscard.managedDraftChange).toBeUndefined();
+
     // A fresh Main instance models renderer/app restart before the edit was saved.
     const restartedStore = new JsonGatewayProviderStore(storePath);
     const restarted = create(restartedStore);
