@@ -337,12 +337,18 @@ export function executeRuntimeLaunch(
     )?.entries ?? [...options.entries.values()].filter((entry) => entry.team === team);
   if (operation === 'restorations.read')
     return { ...readLaunchRestorations(launch, options.runtime) };
-  if (operation === 'resume.prepare')
+  if (operation === 'resume.prepare') {
+    const activeLaunchId = team.launchId ?? team.definition.scope.runId;
+    // runtime.restore has no launch-id selector and is routed to the active launch.
+    // Never persist a resume intent on a retained inactive launch that cannot receive it.
+    if (requested !== undefined && requested !== activeLaunchId)
+      throw new TeamLaunchError('conflict', 'resume-source');
     return {
       ...prepareLaunchResume(launch, launchEntries, options.runtime, raw, () =>
-        options.readObservations?.(teamId, team.launchId ?? team.definition.scope.runId) ?? []
+        options.readObservations?.(teamId, activeLaunchId) ?? []
       ),
     };
+  }
   const startInput = operation === 'start' ? parseTeamLaunchStart(raw) : undefined;
   const retryInput =
     operation === 'retry'
