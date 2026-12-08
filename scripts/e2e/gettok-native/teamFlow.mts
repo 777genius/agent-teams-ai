@@ -139,10 +139,13 @@ async function selectOrdinary(
     .locator('[data-testid="gettok-ordinary-provider-activation"]')
     .getByRole('button', { name: 'Use OpenCode', exact: true })
     .click({ timeout: 60_000 });
-  await poll(
-    'same-runtime ordinary selection clears only its funding',
-    async () => !(await bindings(page, team)).some((binding) => binding.memberName === member)
+  const staged = (await bindings(page, team)).find((binding) => binding.memberName === member);
+  assert.equal(
+    staged?.gatewayUsageRef,
+    previous.gatewayUsageRef,
+    'The saved funding receipt must remain until the ordinary roster choice is saved'
   );
+  assert.equal(staged?.boundAt, previous.boundAt);
   const model = row.locator(
     `[data-testid="team-model-selector-model-option"][data-model-id=${JSON.stringify(`${ordinaryProvider}/${fixture.modelId}`)}]`
   );
@@ -259,12 +262,16 @@ export async function prepareTeamThroughUi(
   reportStage?.('detach-ordinary-teammate');
   await chooseGetTok(page, ordinary, fixture, team, ordinaryMember);
   await selectOrdinary(page, ordinary, fixture, team, ordinaryMember);
-  const current = await bindings(page, team);
+  const stagedBindings = await bindings(page, team);
   assert.deepEqual(
-    current.map((binding) => binding.memberName).sort(),
-    ['team-lead', managedMember].sort()
+    stagedBindings.map((binding) => binding.memberName).sort(),
+    ['team-lead', managedMember, ordinaryMember].sort(),
+    'The draft ordinary choice must not detach funding before Create succeeds'
   );
-  await desktop.evidence('ui-distinct-managed-recipients.json', current);
+  const retainedBeforeSave = stagedBindings.filter(
+    (binding) => binding.memberName !== ordinaryMember
+  );
+  await desktop.evidence('ui-distinct-managed-recipients.json', stagedBindings);
   await page.screenshot({
     path: path.join(desktop.dirs.evidence, 'ui-lead-member-ordinary.png'),
     fullPage: true,
@@ -310,7 +317,7 @@ export async function prepareTeamThroughUi(
   const saved = await invokeBounded<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', selection);
   const savedMember = saved?.members.find((item) => item.name === managedMember);
   const savedBindings = await bindings(page, selection);
-  const savedFunding = current.map((expected) => {
+  const savedFunding = retainedBeforeSave.map((expected) => {
     const actual = savedBindings.find((binding) => binding.memberName === expected.memberName);
     return {
       member: expected.memberName,
@@ -326,10 +333,14 @@ export async function prepareTeamThroughUi(
     memberModelMatchesSelection: savedMember?.model === member.managed?.modelId,
     memberProviderMatchesSelection: savedMember?.providerId === member.managed?.runtimeId,
   });
-  assert.equal(savedBindings.length, current.length, 'Saving must preserve the selected funding');
+  assert.equal(savedBindings.length, retainedBeforeSave.length, 'Save commits the staged detach');
+  assert(
+    !savedBindings.some((binding) => binding.memberName === ordinaryMember),
+    'The ordinary participant funding is detached only after the saved roster changes'
+  );
   assert(
     savedFunding.every((binding) => binding.present && binding.sameSource && binding.sameKey),
-    'Saving must preserve the exact lead and teammate funding sources'
+    'Saving must preserve the exact lead and managed teammate funding sources'
   );
   assert(saved && saved.providerId === 'opencode', 'The actual saved lead engine is OpenCode');
   assert(
@@ -656,9 +667,17 @@ export async function detachPaidMemberThroughUi(
   const page = desktop.page;
   const { dialog, target } = await openSavedMemberEditor(desktop, team, managedMember);
   await selectOrdinary(page, target, fixture, team, managedMember);
+  const beforeSave = (await bindings(page, team)).find(
+    (binding) => binding.memberName === managedMember
+  );
+  assert(beforeSave, 'The saved funding receipt remains while the edit is only a draft');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   const saved = await invokeBounded<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  assert(
+    !(await bindings(page, team)).some((binding) => binding.memberName === managedMember),
+    'The saved ordinary model and funding detach must commit together'
+  );
   assert.equal(
     saved?.members.find((member) => member.name === managedMember)?.providerId,
     'opencode'
