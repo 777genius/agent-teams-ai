@@ -70,6 +70,7 @@ export function createHostGatewayRuntime(deps: {
     | 'retireTeamGatewayBindings'
     | 'retireMemberGatewayBindings'
     | 'listGatewayUsageSources'
+    | 'listGatewayBindings'
     | 'prepareTeamPurgeRetirement'
     | 'completeTeamPurgeRetirement'
     | 'cancelTeamPurgeRetirement'
