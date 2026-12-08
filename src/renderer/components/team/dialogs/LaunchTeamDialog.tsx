@@ -3073,6 +3073,23 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
               />
             ) : null}
           </fieldset>
+          {hostVerifiedSelection && gatewayBindings.error ? (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300"
+            >
+              <span>{gatewayBindings.error}</span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={gatewayBindings.pending}
+                onClick={() => void gatewayBindings.refresh()}
+              >
+                Retry funding check
+              </Button>
+            </div>
+          ) : null}
           {/* Error display */}
           {activeError ? (
             <div className="flex items-start gap-2 rounded border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300">
