@@ -101,7 +101,7 @@ export async function refreshGetTokToken(
         pending.refreshUnknown = true;
         pending.refreshAttemptId = attemptId;
         intentWriteApplied = true;
-      });
+      }, { refreshIntent: true });
     });
     mayHaveDispatched = true;
     const next = await deps.client.refresh(latest.refreshToken);
