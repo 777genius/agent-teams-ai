@@ -504,7 +504,7 @@ export class GatewayProviderService {
       await attempt(receipt.teamName, async () => {
         const saved = await this.drafts!.isMemberSaved(receipt.teamName, receipt.memberName);
         const used = await this.drafts!.hasSourceHistory(receipt.gatewayUsageRef);
-        await this.store.mutate((state) => {
+        const removedStorageRef = await this.store.mutate((state) => {
           const index = state.bindings.findIndex(
             (binding) =>
               binding.teamName === receipt.teamName &&
@@ -513,7 +513,7 @@ export class GatewayProviderService {
               binding.boundAt === receipt.boundAt &&
               binding.draftOwner === receipt.draftOwner
           );
-          if (index === -1 || !eligible(state.bindings[index].draftOwner)) return;
+          if (index === -1 || !eligible(state.bindings[index].draftOwner)) return undefined;
           const source = state.sources.find(
             (entry) => entry.gatewayUsageRef === receipt.gatewayUsageRef
           );
@@ -523,13 +523,22 @@ export class GatewayProviderService {
               delete source.draftOnly;
               delete source.draftOwner;
             }
-          } else {
-            state.bindings.splice(index, 1);
-            retireSource(state, receipt.gatewayUsageRef, this.clock.now().toISOString());
-            if (source?.draftOnly)
-              state.sources = state.sources.filter((entry) => entry !== source);
+            return undefined;
           }
+          state.bindings.splice(index, 1);
+          retireSource(state, receipt.gatewayUsageRef, this.clock.now().toISOString());
+          if (!source?.draftOnly) return undefined;
+          state.sources = state.sources.filter((entry) => entry !== source);
+          return source.secretStorageRef;
         });
+        if (removedStorageRef) {
+          const latest = await this.store.read();
+          if (
+            !latest.sources.some((source) => source.secretStorageRef === removedStorageRef) &&
+            !latest.bindings.some((binding) => binding.apiKeyRef === removedStorageRef)
+          )
+            await this.credentials.remove(removedStorageRef);
+        }
       });
     }
     for (const receipt of snapshot.sources.filter(
@@ -538,23 +547,32 @@ export class GatewayProviderService {
       await attempt(receipt.teamName, async () => {
         const saved = await this.drafts!.isMemberSaved(receipt.teamName, receipt.memberName);
         const used = await this.drafts!.hasSourceHistory(receipt.gatewayUsageRef);
-        await this.store.mutate((state) => {
+        const removedStorageRef = await this.store.mutate((state) => {
           const source = state.sources.find(
             (entry) =>
               entry.gatewayUsageRef === receipt.gatewayUsageRef &&
               entry.draftOwner === receipt.draftOwner &&
               entry.lastBoundAt === receipt.lastBoundAt
           );
-          if (!source || !source.draftOnly || !eligible(source.draftOwner)) return;
+          if (!source || !source.draftOnly || !eligible(source.draftOwner)) return undefined;
           if (saved || used || source.hasRuntimeArtifact) {
             delete source.draftOnly;
             delete source.draftOwner;
-          } else if (
-            !state.bindings.some((binding) => binding.gatewayUsageRef === source.gatewayUsageRef)
-          ) {
-            state.sources = state.sources.filter((entry) => entry !== source);
+            return undefined;
           }
+          if (state.bindings.some((binding) => binding.gatewayUsageRef === source.gatewayUsageRef))
+            return undefined;
+          state.sources = state.sources.filter((entry) => entry !== source);
+          return source.secretStorageRef;
         });
+        if (removedStorageRef) {
+          const latest = await this.store.read();
+          if (
+            !latest.sources.some((source) => source.secretStorageRef === removedStorageRef) &&
+            !latest.bindings.some((binding) => binding.apiKeyRef === removedStorageRef)
+          )
+            await this.credentials.remove(removedStorageRef);
+        }
       });
     }
     if (pending.length) this.onBindingsChanged?.();
