@@ -30,7 +30,7 @@ const JAVASCRIPT_STRING_LITERAL_ESCAPES: Readonly<Record<string, string>> = {
   '\u2029': '\\u2029',
 };
 
-function javascriptStringLiteral(value: string): string {
+export function javascriptStringLiteral(value: string): string {
   const encoded = JSON.stringify(value);
   if (encoded === undefined) {
     throw new TypeError('Unable to encode JavaScript string literal.');

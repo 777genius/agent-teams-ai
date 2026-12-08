@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
-import { boardRoot, hostButton, projectSection, readBoard, refresh } from './scenario.ts';
+import { boardRoot, hostButton, javascriptStringLiteral, projectSection, readBoard, refresh } from './scenario.ts';
 import {
   assertNativeHistorySurvived,
   assertRestoredHistory,
@@ -252,7 +252,7 @@ export async function qualifyObservedAccuracy(
   );
   let board = new VisualBoard(s.client(), boardRoot());
   const forecastTriggerSelector = `[data-pr="${ETA_PR}"] .proj-end`;
-  const forecastTrigger = `${boardRoot()}?.querySelector(${JSON.stringify(forecastTriggerSelector)})`;
+  const forecastTrigger = `${boardRoot()}?.querySelector(${javascriptStringLiteral(forecastTriggerSelector)})`;
   await hoverForecastEnd(board, forecastTrigger);
   const forecastTooltip = await board.tooltipWitness(forecastTriggerSelector);
   assert(
@@ -313,7 +313,7 @@ export async function qualifyObservedAccuracy(
   assert.equal(score.p90AbsSec, score.medianAbsSec);
   assert.equal(score.biasSec, (result.actual - result.predicted) / 1000);
   const accuracyTriggerSelector = '.tb-accuracy';
-  const accuracyTrigger = `${boardRoot()}?.querySelector(${JSON.stringify(accuracyTriggerSelector)})`;
+  const accuracyTrigger = `${boardRoot()}?.querySelector(${javascriptStringLiteral(accuracyTriggerSelector)})`;
   await board.point(accuracyTrigger, 'hover');
   assert(
     (await board.tooltipWitness(accuracyTriggerSelector)).text.includes('1 estimates on 1 PR'),
