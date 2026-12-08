@@ -210,6 +210,8 @@ export class TeamOwner {
       binding: this.binding,
       store: this.store,
       readInbox: (memberName) => this.policy.readInbox(memberName),
+      readInboxStrict: (memberName) =>
+        this.policy.readInboxStrict?.(memberName) ?? this.policy.readInbox(memberName),
       state: () => this.state(),
       authorize: (principal, permission) => this.authorize(principal, permission),
       runtimeBindings: this.runtimeBindings,
