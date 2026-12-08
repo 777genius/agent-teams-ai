@@ -15,6 +15,44 @@ afterEach(async () => {
 });
 
 describe('GetTok receipt durability before remote mutations', () => {
+  it('does not persist a recipient dispatch receipt after the final owner check fails', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    const before = await f.store.read();
+    const assertCurrent = vi.fn(() => {
+      throw new Error('renderer no longer owns the recipient operation');
+    });
+
+    await expect(
+      f.store.mutate(
+        (state) => {
+          state.recipients['owner-fenced-operation'] = {
+            bindingId: 'owner-fenced-operation',
+            operationId: 'owner-fenced-operation-id',
+            expectedRevision: 0,
+            accountId: '1',
+            grantId: 'grant-1',
+            request: {
+              teamName: 'alpha',
+              memberName: 'owner-fenced-member',
+              modelId: 'test-model',
+              groupId: '1',
+              subscriptionId: '10',
+              runtimeId: 'opencode',
+            },
+            phase: 'pending',
+            dispatchState: 'not_dispatched',
+          };
+        },
+        { assertCurrent }
+      )
+    ).rejects.toThrow('renderer no longer owns the recipient operation');
+
+    expect(assertCurrent).toHaveBeenCalled();
+    expect((await f.store.read()).recipients).toEqual(before.recipients);
+  });
+
   it('prunes only terminal receipts when a confirmed withdrawal reaches the hard size cap', async () => {
     const f = await fixture();
     fixtures.push(f);
