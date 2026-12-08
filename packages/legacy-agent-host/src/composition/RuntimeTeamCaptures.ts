@@ -1,4 +1,8 @@
-import { captureRuntimeAccountTemplateView, selectedRuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
+import {
+  captureRuntimeAccountTemplateView,
+  runtimeAccountTemplateProfileIdForRecipe,
+  selectedRuntimeAccountTemplateView,
+} from './runtimeAccountTemplateView.js';
 import { assertRuntimeRosterReleased } from './runtimeControlAuthority.js';
 import { z } from 'zod';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
@@ -290,8 +294,22 @@ export class RuntimeTeamCaptures {
     excludeOpening?: Promise<unknown>
   ): Promise<string> {
     const admittedAt = Date.now();
-    const accountView = readiness && 'kind' in readiness && readiness.kind === 'create' && readiness.input.managementProfileId !== undefined
-      ? selectedRuntimeAccountTemplateView(captureRuntimeAccountTemplateView(this.options.profile, readiness.input.managementProfileId).profile) : undefined;
+    const defaultOpenCodeTemplate = this.options.profile.runtime?.providerTemplates.find(
+      (row) => row.provider === 'opencode'
+    );
+    const defaultAccountProfileId =
+      defaultOpenCodeTemplate?.provider === 'opencode'
+        ? runtimeAccountTemplateProfileIdForRecipe(this.options.profile, defaultOpenCodeTemplate)
+        : undefined;
+    const selectedAccountProfileId =
+      readiness && 'kind' in readiness && readiness.kind === 'create'
+        ? readiness.input.managementProfileId ?? defaultAccountProfileId
+        : defaultAccountProfileId;
+    const accountView = selectedAccountProfileId
+      ? selectedRuntimeAccountTemplateView(
+          captureRuntimeAccountTemplateView(this.options.profile, selectedAccountProfileId).profile
+        )
+      : undefined;
     accountView?.assertCurrent();
     const captureProfile = accountView?.profile ?? this.options.profile;
     const captureOptions = { ...this.options, profile: captureProfile,
