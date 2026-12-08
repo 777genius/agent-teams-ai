@@ -577,6 +577,71 @@ await test(
 );
 
 await test(
+  'shared status success evidence is bounded and failure cleanup still runs',
+  { timeout: 12_000 },
+  async () => {
+    let reads = 0;
+    let refreshClicked = false;
+    const pending = new Promise<never>(() => undefined);
+    const endsAt = '2027-01-01T00:00:00Z';
+    const paidUntil = 'Jan 1, 2027, 12:00 AM';
+    const paidLine = `Paid period: 2 / 10 USD · until ${paidUntil}`;
+    const detail = `2 USD remaining · paid until ${paidUntil}`;
+    const paragraph = { first: () => paragraph, textContent: async () => detail };
+    const card = {
+      count: async () => 1,
+      first: () => card,
+      locator: () => paragraph,
+      getByRole: () => ({ click: async () => { refreshClicked = true; } }),
+    };
+    const indicator = {
+      count: async () => 1,
+      getAttribute: async () => `GetTok subscription: Fixture plan\\n${paidLine}`,
+      focus: async () => undefined,
+    };
+    const evidence: { name: string; value: unknown }[] = [];
+    const desktop = {
+      dirs: { evidence: '/synthetic-evidence' },
+      evidence: async (name: string, value: unknown) => {
+        evidence.push({ name, value });
+      },
+      page: {
+        locator: (selector: string) => (selector.includes('indicator') ? indicator : card),
+        evaluate: async (_fn: unknown, argument?: string) => {
+          if (argument !== undefined) {
+            assert.equal(argument, endsAt);
+            return paidUntil;
+          }
+          reads += 1;
+          if (reads >= 6) return pending;
+          return {
+            sequence: reads === 1 ? 1 : reads === 2 ? 2 : 4,
+            phase: 'connected',
+            stale: false,
+            refreshing: refreshClicked && reads === 2,
+            status: {
+              observedAt: reads >= 3 ? 'after-refresh' : 'before-refresh',
+              freshness: 'current',
+              windows: [
+                { kind: 'paid_period', unlimited: false, remaining: '2', limit: '10', unit: 'USD', endsAt },
+              ],
+            },
+          };
+        },
+        getByRole: () => ({
+          waitFor: async () => undefined,
+          textContent: async () => paidLine,
+        }),
+        screenshot: async () => Buffer.alloc(0),
+        keyboard: { press: async () => undefined },
+      },
+    } as unknown as DesktopFixture;
+    await assert.rejects(assertSharedStatus(desktop), /Timed out: shared status success evidence/);
+    assert.deepEqual(evidence, [{ name: 'shared-status-failure.json', value: { observed: false } }]);
+  }
+);
+
+await test(
   'native evidence polling bounds an unresponsive in-flight read',
   { timeout: 2000 },
   async () => {
