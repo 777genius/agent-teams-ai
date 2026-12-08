@@ -47,7 +47,9 @@ export async function recoverGatewayDraftBindings(input: {
       );
       if (source?.managed) {
         if (!drafts.getMemberModel)
-          throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
+          throw new Error(
+            'Saved member model evidence is unavailable for managed gateway recovery.'
+          );
         await reconcileManagedGatewayBindingDraft({
           store,
           clock,

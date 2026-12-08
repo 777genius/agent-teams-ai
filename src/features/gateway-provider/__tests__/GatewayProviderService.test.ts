@@ -327,7 +327,9 @@ it('allows provisional managed model reselection when the saved roster uses an i
       const requireModel = options?.requireModel === true;
       requireModelReads.push(requireModel);
       if (requireModel)
-        throw new Error('Cannot recover managed gateway binding without the persisted member model.');
+        throw new Error(
+          'Cannot recover managed gateway binding without the persisted member model.'
+        );
       return { saved: true };
     },
     hasSourceHistory: async () => false,
@@ -453,11 +455,7 @@ it('preserves a live first-time GetTok binding until a new team roster is persis
   );
 
   expect(binding.managedDraftChange).toBe('replacement');
-  const resolved = await service.resolveMemberConnection(
-    'new-team',
-    'team-lead',
-    managed.modelId
-  );
+  const resolved = await service.resolveMemberConnection('new-team', 'team-lead', managed.modelId);
   expect(resolved?.gatewayUsageRef).toBe(binding.gatewayUsageRef);
   expect((await service.listBindings('new-team'))[0]).toMatchObject({
     gatewayUsageRef: binding.gatewayUsageRef,
@@ -467,11 +465,7 @@ it('preserves a live first-time GetTok binding until a new team roster is persis
   // Creation preparation has now completed and the ordinary team definition is durable.
   saved = true;
   savedModel = binding.managedModelRoute;
-  await service.reconcileGatewayDraftBindings(
-    'new-team',
-    ['team-lead'],
-    'new-team-renderer'
-  );
+  await service.reconcileGatewayDraftBindings('new-team', ['team-lead'], 'new-team-renderer');
   expect((await service.listBindings('new-team'))[0]).toMatchObject({
     gatewayUsageRef: binding.gatewayUsageRef,
     managedSaved: true,
@@ -627,9 +621,7 @@ it('restores a saved managed source after replacement cancellation and commits o
     },
     'renderer-detach'
   );
-  expect((await restarted.listBindings('team'))[0].gatewayUsageRef).toBe(
-    committed.gatewayUsageRef
-  );
+  expect((await restarted.listBindings('team'))[0].gatewayUsageRef).toBe(committed.gatewayUsageRef);
 
   await restarted.unbindMember(
     {

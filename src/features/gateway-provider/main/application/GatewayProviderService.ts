@@ -298,8 +298,8 @@ export class GatewayProviderService {
     const previousManagedRoute = previousBinding?.draftChange?.previous;
     const hasCommittedPreviousManagedRoute = Boolean(
       previousBindingSource?.managed &&
-        ((!previousBinding?.draftOwner && !previousBindingSource.draftOnly) ||
-          (previousManagedRoute && !previousManagedRoute.draftOwner))
+      ((!previousBinding?.draftOwner && !previousBindingSource.draftOnly) ||
+        (previousManagedRoute && !previousManagedRoute.draftOwner))
     );
     const savedModel = managedDraft
       ? await this.drafts!.getMemberModel!(teamName, memberName, {
@@ -565,7 +565,9 @@ export class GatewayProviderService {
             throw new GatewayValidationError('This managed participant is being edited elsewhere.');
           if (draftOwner) {
             if (!this.drafts?.getMemberModel)
-              throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
+              throw new Error(
+                'Saved member model evidence is unavailable for managed gateway recovery.'
+              );
             await reconcileManagedGatewayBindingDraft({
               store: this.store,
               clock: this.clock,
@@ -642,7 +644,8 @@ export class GatewayProviderService {
     await this.store.mutate((state) => {
       const removed = state.bindings.filter((binding) => binding.teamName === name);
       state.bindings = state.bindings.filter((binding) => binding.teamName !== name);
-      for (const binding of removed) retireGatewayUsageSource(state, binding.gatewayUsageRef, nowIso);
+      for (const binding of removed)
+        retireGatewayUsageSource(state, binding.gatewayUsageRef, nowIso);
     });
     this.onBindingsChanged?.();
   }
@@ -775,7 +778,6 @@ export class GatewayProviderService {
       );
     }
   }
-
 }
 
 export function sourceToUsageInfo(source: GatewayUsageSource): GatewayUsageSourceInfo {
