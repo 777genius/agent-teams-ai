@@ -638,7 +638,6 @@ it('restores a saved managed source after replacement cancellation and commits o
   await restarted.reconcileGatewayDraftBindings('team', ['alice']);
   expect(await restarted.listBindings('team')).toEqual([]);
   expect(requireModelReads.every(Boolean)).toBe(true);
-
   });
 
   it('allows roster retirement only for committed managed bindings', async () => {
@@ -758,6 +757,4 @@ it('restores a saved managed source after replacement cancellation and commits o
     ).rejects.toThrow('A committed managed binding is required');
     expect(await service.listBindings('provisional-team')).toHaveLength(1);
   });
-
-
 });
