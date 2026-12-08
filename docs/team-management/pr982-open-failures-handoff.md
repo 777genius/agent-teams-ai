@@ -84,7 +84,7 @@ Consequences for the open items in this file:
   pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
   ```
 
-  Ensure `/usr/bin/lsof` is installed; CI installs the `lsof` package before this lane.
+  Ensure `/usr/bin/lsof`, `xvfb-run` (Xvfb) and `xauth` are installed; CI installs the `lsof`, `xvfb` and `xauth` packages before this lane.
 
   Run the complete CI display wrapper (not bare `xvfb-run`):
 
@@ -98,10 +98,12 @@ Consequences for the open items in this file:
 
 ## FIXED in this branch
 
-- Project launch visibility: the earlier full-detail pending branch was excluded after review because
-  the logical team name is not the verified execution identity. Keep the safe pending presentation until
-  the ready IPC result supplies the physical execution team name; the Launch/liveness issue below is
-  not claimed fixed by this reconciliation.
+- Project launch visibility: when the pending context run matches the active provisioning run, the
+  current view intentionally keeps the existing full TeamDetailView visible under the logical team name
+  and shows the provisioning banner. That presentation is not proof of a verified physical execution
+  identity; only the ready IPC result supplies the executionTeamName used by the ready view. Other
+  unresolved/incomplete pending states continue to use the explicit status presentation. The
+  Launch/liveness issue below is not claimed fixed by this reconciliation.
 - Strict broker tsconfig: src/features/agent-backend was pulled into tools/owned-process-broker
   through nativeGateContext -> nativeGateDiagnostics -> nativeCapturedScenario (197 TS errors on
   Host process fixtures and owned native, all platforms). Heavy diagnostics split into
