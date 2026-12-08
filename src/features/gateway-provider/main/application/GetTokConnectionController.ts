@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import { NativeClientError } from '@get-tok/native-client';
 
@@ -227,6 +227,10 @@ export class GetTokConnectionController {
     priorPhase: GetTokSnapshot['phase'];
   }) {
     const { callback, attempt, generation } = input;
+    const enrollmentId = randomUUID();
+    let previousGrantId: string | undefined;
+    let previousAccountId: string | undefined;
+    let previousRevision: number | undefined;
     let exchanging = false;
     let custodyCommitted = false;
     let recoveringRevocation = false;
@@ -235,9 +239,18 @@ export class GetTokConnectionController {
       const mayExchange = await this.serialize(async () => {
         if (attempt.signal.aborted || this.generation !== generation) return false;
         this.enrollmentAttempt = attempt;
-        const previousGrantId = await this.deps.store.mutate((stored) => {
+        previousGrantId = await this.deps.store.mutate((stored) => {
           const previous = stored.currentGrantId;
-          stored.enrollment = { previousGrantId: previous, phase: 'exchanging' };
+          const previousConnection = previous ? stored.connections[previous] : undefined;
+          previousAccountId = previousConnection?.accountId;
+          previousRevision = previousConnection?.revision;
+          stored.enrollment = {
+            operationId: enrollmentId,
+            previousGrantId: previous,
+            ...(previousAccountId ? { previousAccountId } : {}),
+            ...(previousRevision !== undefined ? { previousRevision } : {}),
+            phase: 'exchanging',
+          };
           return previous;
         });
         // Cancellation can win while the durable intent is being written. The
@@ -245,8 +258,8 @@ export class GetTokConnectionController {
         if (attempt.signal.aborted || this.generation !== generation) {
           await this.deps.store.mutate((stored) => {
             if (
-              stored.enrollment?.phase === 'exchanging' &&
-              stored.enrollment.previousGrantId === previousGrantId
+              stored.enrollment?.operationId === enrollmentId &&
+              stored.enrollment.phase === 'exchanging'
             )
               delete stored.enrollment;
           });
@@ -327,7 +340,11 @@ export class GetTokConnectionController {
             // Cancel must not acknowledge withdrawal of an already committing selection.
             const revoked = stored.connections[token.connection.grantId]?.revoked === true;
             withdrawn = revoked || this.revokingGrants.has(token.connection.grantId);
-            cancelled = withdrawn || attempt.signal.aborted || this.generation !== generation;
+            cancelled =
+              withdrawn ||
+              attempt.signal.aborted ||
+              this.generation !== generation ||
+              stored.enrollment?.operationId !== enrollmentId;
             if (!cancelled) this.committingAttempt = attempt;
             const retainCurrent = stored.currentGrantId === token.connection.grantId;
             // The native owner serializes one active grant for this exact account/installation.
@@ -360,7 +377,7 @@ export class GetTokConnectionController {
               stored.currentGrantId = token.connection.grantId;
             if ((withdrawn || recoveringRevocation) && retainCurrent)
               delete stored.currentGrantId;
-            delete stored.enrollment;
+            if (stored.enrollment?.operationId === enrollmentId) delete stored.enrollment;
             return restoredConnection(stored, this.tokenRefreshes, input.priorPhase);
           });
           // Custody is confirmed now; a later cleanup failure cannot turn this
@@ -402,9 +419,16 @@ export class GetTokConnectionController {
       }
       if (exchanging) {
         await this.deps.store.mutate((stored) => {
-          if (stored.enrollment) stored.enrollment.phase = 'unknown';
-          if (stored.currentGrantId && stored.connections[stored.currentGrantId])
-            stored.connections[stored.currentGrantId].refreshUnknown = true;
+          const enrollment = stored.enrollment;
+          if (enrollment?.operationId !== enrollmentId) return;
+          enrollment.phase = 'unknown';
+          const previous = previousGrantId ? stored.connections[previousGrantId] : undefined;
+          if (
+            previous &&
+            previous.accountId === previousAccountId &&
+            previous.revision === previousRevision
+          )
+            previous.refreshUnknown = true;
         });
       }
       if (this.generation === generation || exchanging) {
