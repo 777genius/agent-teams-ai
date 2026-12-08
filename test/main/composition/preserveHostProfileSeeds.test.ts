@@ -1,9 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
-const nativePath = (value: string): string =>
-  process.platform === 'win32' ? `C:${value.replace(/\//gu, String.fromCharCode(92))}` : value;
-
 import { teamHostProfileSchema } from '../../../packages/legacy-agent-host/dist/composition/teamHostProfile.js';
 import { buildHostProfile } from '../../../src/main/composition/buildHostProfile';
 import {
@@ -13,6 +10,10 @@ import {
 } from '../../../src/main/composition/preserveHostProfileSeeds';
 
 import type { HostProfileFacts } from '../../../src/main/composition/buildHostProfile';
+
+const nativePath = (value: string): string =>
+  process.platform === 'win32' ? `C:${value.replace(/\//gu, String.fromCharCode(92))}` : value;
+
 
 function config(name = 'old', auto = false) {
   return {
