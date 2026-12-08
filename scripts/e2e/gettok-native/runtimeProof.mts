@@ -31,11 +31,21 @@ export const nativeMaximumInputBytes = 65_536;
 
 export function assertQualifiedRequests(
   calls: readonly MockUpstreamCall[],
-  expected: { outputTokens?: number; outputControl?: 'max_completion_tokens' } = {}
+  expected: {
+    outputTokens?: number;
+    outputControl?: 'max_completion_tokens';
+    authFingerprint?: string;
+  } = {}
 ): void {
   assert(calls.length > 0, 'The actual runtime must reach the synthetic upstream');
   for (const call of calls) {
     assert.equal(call.path, '/v1/chat/completions');
+    if (expected.authFingerprint !== undefined)
+      assert.equal(
+        call.authFingerprint,
+        expected.authFingerprint,
+        'Actual inference must use the expected upstream credential'
+      );
     assert(
       call.requestedMaxOutputTokens !== null &&
         Number.isSafeInteger(call.requestedMaxOutputTokens) &&

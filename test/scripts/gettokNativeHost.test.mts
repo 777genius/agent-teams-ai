@@ -9,7 +9,10 @@ import {
   readNativeDenialWitness,
 } from '../../scripts/e2e/gettok-native/exhaustionProof.mts';
 import { captureNativeLaunchDiagnostics } from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
-import { assertNativeRestartPreserved } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
+import {
+  assertNativeRestartPreserved,
+  assertQualifiedRequests,
+} from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import { expectBucket, expectOrdinaryRun } from '../../scripts/e2e/gettok-native/usageProof.mts';
 import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
@@ -18,6 +21,29 @@ import type {
   BackendCommandReceipt,
   BackendRuntimeSnapshot,
 } from '../../src/features/agent-backend/contracts/operations.ts';
+
+await test('managed request qualification rejects missing and foreign upstream credentials', () => {
+  const expected = { authFingerprint: 'synthetic-managed-fingerprint' };
+  const call = {
+    requestId: 'request',
+    at: '2026-12-01T00:00:00.000Z',
+    path: '/v1/chat/completions',
+    model: 'gpt-5.1',
+    authFingerprint: expected.authFingerprint,
+    inputTokens: 1,
+    outputTokens: 1,
+    requestBytes: 100,
+    requestedMaxOutputTokens: 32_000,
+    outputTokenControls: ['max_completion_tokens' as const],
+    bootstrapProof: false,
+  };
+  assert.doesNotThrow(() => assertQualifiedRequests([call], expected));
+  for (const authFingerprint of ['e3b0c44298fc', 'foreign-fingerprint'])
+    assert.throws(
+      () => assertQualifiedRequests([{ ...call, authFingerprint }], expected),
+      /expected upstream credential/
+    );
+});
 
 const messageId = '12345678-1234-1234-1234-123456789abc';
 const delivery = { memberId: 'lead', generation: 'generation-2', inputId: 'input-2' };

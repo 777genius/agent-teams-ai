@@ -104,6 +104,11 @@ async function run(): Promise<void> {
       .update(`Bearer ${ordinaryCredential}`)
       .digest('hex')
       .slice(0, 12);
+    // Public synthetic credential from nativeJoinedSeed in the pinned GetTok server fixture.
+    const managedFingerprint = createHash('sha256')
+      .update('Bearer synthetic-upstream-never-valid')
+      .digest('hex')
+      .slice(0, 12);
     stage = 'ordinary-runtime-fixture';
     await configureOrdinaryRuntime(desktop, fixture, upstream.baseUrl, ordinaryCredential);
     stage = 'desktop-start';
@@ -230,8 +235,8 @@ async function run(): Promise<void> {
     assertQualifiedRequests(nativeRequests, {
       outputTokens: nativeMaximumOutputTokens,
       outputControl: 'max_completion_tokens',
+      authFingerprint: managedFingerprint,
     });
-    assert(nativeRequests.every((call) => call.authFingerprint !== ordinaryFingerprint));
     await sendTurn(
       desktop,
       executionTeam,
@@ -300,6 +305,7 @@ async function run(): Promise<void> {
       {
         outputTokens: nativeMaximumOutputTokens,
         outputControl: 'max_completion_tokens',
+        authFingerprint: managedFingerprint,
       }
     );
     completed.push('actual-main-managed-saved-add-dispatch');
@@ -614,7 +620,7 @@ async function run(): Promise<void> {
     assertQualifiedRequests(upstream.calls);
     assertQualifiedRequests(
       upstream.calls.filter((call) => call.authFingerprint !== ordinaryFingerprint),
-      { outputControl: 'max_completion_tokens' }
+      { outputControl: 'max_completion_tokens', authFingerprint: managedFingerprint }
     );
     pendingPass = {
       team,
