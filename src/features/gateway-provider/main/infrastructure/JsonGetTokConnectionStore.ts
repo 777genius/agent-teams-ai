@@ -27,7 +27,13 @@ export interface GetTokLocalState {
   installationId: string;
   resource?: string;
   currentGrantId?: string;
-  enrollment?: { previousGrantId?: string; phase: 'exchanging' | 'unknown' };
+  enrollment?: {
+    operationId?: string;
+    previousGrantId?: string;
+    previousAccountId?: string;
+    previousRevision?: number;
+    phase: 'exchanging' | 'unknown';
+  };
   connections: Record<
     string,
     {
@@ -200,8 +206,13 @@ export class JsonGetTokConnectionStore {
         state.enrollment !== undefined &&
         (!record(state.enrollment) ||
           !['exchanging', 'unknown'].includes(state.enrollment.phase) ||
+          (state.enrollment.operationId !== undefined && !opaque(state.enrollment.operationId)) ||
           (state.enrollment.previousGrantId !== undefined &&
-            !opaque(state.enrollment.previousGrantId)))
+            !opaque(state.enrollment.previousGrantId)) ||
+          (state.enrollment.previousAccountId !== undefined &&
+            !decimalId(state.enrollment.previousAccountId)) ||
+          (state.enrollment.previousRevision !== undefined &&
+            !revision(state.enrollment.previousRevision)))
       )
         throw new Error('Invalid GetTok enrollment receipt.');
       for (const [bindingId, operation] of Object.entries(state.recipients)) {
