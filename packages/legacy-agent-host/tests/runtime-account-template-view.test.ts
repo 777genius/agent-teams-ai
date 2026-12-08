@@ -441,7 +441,8 @@ test('retained accounts equal to the old provider template retain their historic
     { sourceId: 'a'.repeat(64), revision: 'b'.repeat(64) },
     sources
   );
-  assert.equal(view, undefined);
+  assert.ok(view);
+  assert.deepEqual(view.templates[0]?.accountBinding, 'native');
   assert.deepEqual(
     runtimeRecipeRawSelection(profile.runtime, 'TEST-new', 'lead', 'opencode').slot,
     { kind: 'template', index: 0 }
