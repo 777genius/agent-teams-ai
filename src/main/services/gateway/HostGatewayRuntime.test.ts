@@ -980,7 +980,14 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     }
   );
 
-  it.each(['ack', 'lost-ack', 'different-generation', 'stopped', 'unopened'] as const)(
+  it.each([
+    'ack',
+    'lost-ack',
+    'different-generation',
+    'stopped',
+    'unopened',
+    'recovery-failure',
+  ] as const)(
     'prepares only the owned live project roster and retains its exact capture (%s)',
     async (mode) => {
       const f = await fixture();
@@ -1185,11 +1192,19 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
             capabilities: ['model'],
           },
         });
+        if (mode === 'recovery-failure')
+          vi.spyOn(f.metadata, 'readPendingHostLaunches').mockRejectedValueOnce(
+            new Error('TEST follow-up recovery unavailable')
+          );
         return mode === 'lost-ack'
           ? { ok: false, code: 'hold', outcome: 'unknown' }
           : { ok: true, value: originalReceipt };
       });
-      await f.runtime.operations(request, dispatch);
+      const result = await f.runtime.operations(request, dispatch);
+      if (mode === 'recovery-failure') {
+        expect(result).toEqual({ ok: true, value: originalReceipt });
+        expect(f.recoveryFailure).toHaveBeenCalled();
+      }
       expect(dispatch).toHaveBeenCalledOnce();
       if (inactive) {
         expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
