@@ -3,6 +3,80 @@ import { join } from 'node:path';
 
 import { TeamMetaStore } from '@main/services/team/TeamMetaStore';
 
+export interface GatewayMemberSavedModel {
+  saved: boolean;
+  model?: string;
+}
+
+function memberModelFromRoster(raw: string, memberName: string): { found: boolean; model?: string } {
+  const roster = JSON.parse(raw) as { members?: unknown };
+  if (
+    !roster ||
+    !Array.isArray(roster.members) ||
+    roster.members.some(
+      (entry: unknown) =>
+        !entry ||
+        typeof entry !== 'object' ||
+        typeof (entry as { name?: unknown }).name !== 'string' ||
+        !(entry as { name: string }).name.trim() ||
+        ((entry as { removedAt?: unknown }).removedAt != null &&
+          (typeof (entry as { removedAt: unknown }).removedAt !== 'number' ||
+            !Number.isFinite((entry as { removedAt: number }).removedAt)))
+    )
+  )
+    throw new Error('Cannot recover gateway drafts from an invalid saved roster.');
+  const entry = (roster.members as {
+    name: string;
+    removedAt?: number | null;
+    model?: unknown;
+  }[]).find((item) => item.name.trim().toLowerCase() === memberName.trim().toLowerCase());
+  if (!entry || entry.removedAt != null) return { found: false };
+  return {
+    found: true,
+    ...(typeof entry.model === 'string' && entry.model.trim()
+      ? { model: entry.model.trim() }
+      : {}),
+  };
+}
+
+/** Exact persisted model identity used to commit or roll back an uncommitted managed choice. */
+export async function getGatewayMemberSavedModel(
+  teamsBasePath: string,
+  teamName: string,
+  memberName: string
+): Promise<GatewayMemberSavedModel> {
+  if (!teamName || teamName === '.' || teamName === '..' || /[\\/\0]/.test(teamName))
+    throw new Error('Invalid gateway team name.');
+  if (memberName.trim().toLowerCase() === 'team-lead') {
+    const metaStore = new TeamMetaStore();
+    if (await metaStore.metadataFileExists(teamName, teamsBasePath)) {
+      const metadata = await metaStore.getMeta(teamName, teamsBasePath, {
+        requireCompleteFields: true,
+      });
+      if (!metadata) throw new Error('Cannot recover gateway drafts from invalid team metadata.');
+      return {
+        saved: !metadata.deletedAt,
+        ...(metadata.model?.trim() ? { model: metadata.model.trim() } : {}),
+      };
+    }
+  } else {
+    const saved = await isGatewayMemberSaved(teamsBasePath, teamName, memberName);
+    if (!saved) return { saved: false };
+  }
+  for (const filename of ['members.meta.json', 'config.json']) {
+    let raw: string;
+    try {
+      raw = await readFile(join(teamsBasePath, teamName, filename), 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    const result = memberModelFromRoster(raw, memberName);
+    if (result.found) return { saved: true, ...(result.model ? { model: result.model } : {}) };
+  }
+  return { saved: false };
+}
+
 /** Destructive draft recovery must distinguish a missing roster from an unreadable one. */
 export async function isGatewayMemberSaved(
   teamsBasePath: string,

@@ -9,6 +9,7 @@ export const GATEWAY_PROVIDER_CHANNELS = {
   listBindings: 'gateway-provider:listBindings',
   bindMember: 'gateway-provider:bindMember',
   unbindMember: 'gateway-provider:unbindMember',
+  reconcileDraftBindings: 'gateway-provider:reconcileDraftBindings',
 } as const;
 
 export interface GatewayProfileDto {
@@ -48,6 +49,8 @@ export interface GatewayMemberBindingDto {
   managedModelRoute?: string;
   /** Main confirmed this managed binding belongs to a saved member. */
   managedSaved?: true;
+  /** An uncommitted managed choice; Main retains the previous binding until save. */
+  managedDraftChange?: 'replacement' | 'detach';
   teamName: string;
   memberName: string;
   profileId: string;

@@ -14,7 +14,7 @@ import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
 import { app, BrowserWindow, shell, webContents } from 'electron';
 
 import { createGatewayLaunchRuntime } from './createGatewayLaunchRuntime';
-import { isGatewayMemberSaved } from './GatewayDraftRoster';
+import { getGatewayMemberSavedModel, isGatewayMemberSaved } from './GatewayDraftRoster';
 
 import type { TeamDataService } from '@main/services/team/TeamDataService';
 import type { IpcMain } from 'electron';
@@ -46,6 +46,7 @@ export function composeGatewayProviderRuntime(deps: {
     readManagedUsageDay: (binding, day) => requireNativeRuntime().readUsage(binding, day),
     drafts: {
       isMemberSaved: (team, member) => isGatewayMemberSaved(getTeamsBasePath(), team, member),
+      getMemberModel: (team, member) => getGatewayMemberSavedModel(getTeamsBasePath(), team, member),
       hasSourceHistory: (ref) => gatewayLaunchRuntime.hasSourceHistory(ref),
       onRecoveryFailure: () =>
         logger.warn('Gateway draft recovery deferred: saved team evidence is unavailable.'),

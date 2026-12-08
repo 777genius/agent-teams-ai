@@ -6,7 +6,7 @@ import { dirname } from 'path';
 import { readGetTokManagedBinding } from '../../contracts/managedBinding';
 
 import type { GatewayProviderStorePort } from '../../core/application/ports';
-import type { GatewayProviderState } from '../../core/domain';
+import type { GatewayBindingDraftChange, GatewayProviderState } from '../../core/domain';
 
 const MAX_STORE_BYTES = 4 * 1024 * 1024;
 
@@ -26,6 +26,33 @@ function readString(value: unknown): string | undefined {
 
 function readBoolean(value: unknown): boolean {
   return value === true;
+}
+
+function readBindingDraftChange(value: unknown): GatewayBindingDraftChange | undefined {
+  if (value === undefined || value === null) return undefined;
+  const record = asRecord(value);
+  if (!record || (record.kind !== 'replacement' && record.kind !== 'detach'))
+    throw new Error('Invalid gateway binding draft change.');
+  if (record.previous === undefined || record.previous === null) return { kind: record.kind };
+  const previous = asRecord(record.previous);
+  const profileId = readString(previous?.profileId);
+  const apiKeyRef = readString(previous?.apiKeyRef);
+  const gatewayUsageRef = readString(previous?.gatewayUsageRef);
+  const boundAt = readString(previous?.boundAt);
+  if (!profileId || !apiKeyRef || !gatewayUsageRef || !boundAt)
+    throw new Error('Invalid previous gateway binding receipt.');
+  const model = typeof previous?.model === 'string' ? previous.model : undefined;
+  return {
+    kind: record.kind,
+    previous: {
+      profileId,
+      apiKeyRef,
+      gatewayUsageRef,
+      boundAt,
+      ...(model !== undefined ? { model } : {}),
+      draftOwner: readString(previous?.draftOwner),
+    },
+  };
 }
 
 function normalizeState(value: unknown): GatewayProviderState {
@@ -74,6 +101,7 @@ function normalizeState(value: unknown): GatewayProviderState {
               gatewayUsageRef,
               boundAt,
               draftOwner: readString(binding?.draftOwner),
+              draftChange: readBindingDraftChange(binding?.draftChange),
             },
           ]
         : [];
