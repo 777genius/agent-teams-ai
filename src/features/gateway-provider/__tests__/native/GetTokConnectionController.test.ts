@@ -641,6 +641,39 @@ describe('GetTok native connection custody', () => {
     expect(f.client.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('does not disconnect a different account selected while the original request waits for the shared lock', async () => {
+    const f = await setup();
+    await f.connect();
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const held = f.withCredentialLock(async () => {
+      entered.resolve();
+      await release.promise;
+      f.secrets.set('grant-2', f.token('2', 'grant-2'));
+      await f.store.mutate((stored) => {
+        stored.connections['grant-2'] = { accountId: '2', revision: 1 };
+        stored.currentGrantId = 'grant-2';
+      });
+    });
+    await entered.promise;
+    const disconnect = f.controller.disconnect();
+    try {
+      await vi.waitFor(async () => {
+        expect((await f.store.read()).currentGrantId).toBe('grant-1');
+      });
+      release.resolve();
+      await expect(disconnect).rejects.toThrow('GetTok account changed before disconnect could commit.');
+    } finally {
+      release.resolve();
+      await held;
+    }
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBe('grant-2');
+    expect(local.connections['grant-1'].revocationPending).not.toBe(true);
+    expect(local.connections['grant-2'].revoked).not.toBe(true);
+    expect(f.client.revoke).not.toHaveBeenCalled();
+  });
+
   it('persists disconnect before remote work and retries a lost revoke acknowledgement', async () => {
     const f = await setup();
     await f.connect();
