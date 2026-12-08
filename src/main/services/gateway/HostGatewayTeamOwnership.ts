@@ -214,7 +214,7 @@ export function withHostRosterBindingRetirement(
   deps: {
     feature: Pick<
       GatewayProviderFeatureFacade,
-      'listGatewayUsageSources' | 'listGatewayBindings' | 'retireMemberGatewayBindings'
+      'readGatewayRetirementSnapshot' | 'retireMemberGatewayBindings'
     >;
     captureHost: CaptureHostTeamReads;
     configurationOperation<T>(teamName: string, operation: () => Promise<T>): Promise<T>;
@@ -267,7 +267,8 @@ export function withHostRosterBindingRetirement(
       const owner = await createHostGatewayTeamOwnership(async () => reads).resolveTeamName(
         selection
       );
-      const sources = (await deps.feature.listGatewayUsageSources()).filter((source) => {
+      const retirementSnapshot = await deps.feature.readGatewayRetirementSnapshot();
+      const sources = retirementSnapshot.sources.filter((source) => {
         if (
           source.teamName !== owner.teamName ||
           !source.hasActiveBinding ||
@@ -286,7 +287,7 @@ export function withHostRosterBindingRetirement(
         );
       });
       const bindings = sources.length
-        ? await deps.feature.listGatewayBindings(owner.teamName)
+        ? retirementSnapshot.bindings.filter((binding) => binding.teamName === owner.teamName)
         : [];
       owner.assertCurrent();
       return async (result: unknown) => {
