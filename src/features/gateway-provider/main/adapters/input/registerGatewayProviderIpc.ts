@@ -112,6 +112,9 @@ export function registerGatewayProviderIpc(
       throw new Error('Invalid expected gateway binding.');
     const expected = receipt as Record<string, unknown> | undefined;
     const owner = expected ? ownerFor(event.sender) : undefined;
+    // Draft disposal must follow any in-flight bind/stage from the same renderer.
+    if (owner && input.discardDraft === true)
+      await Promise.allSettled([...owner.pending]);
     const operation = feature.unbindGatewayMember(
       {
         teamName: requireString(input.teamName, 'Team name'),

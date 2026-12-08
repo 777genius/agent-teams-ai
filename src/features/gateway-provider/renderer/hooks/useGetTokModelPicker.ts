@@ -206,8 +206,8 @@ export function useGetTokModelPicker(input: {
     pendingOrdinary.current = null;
     await run(async () => {
       if (managed && binding && target) {
-        // The remote detach may commit even if its acknowledgement or read fails.
-        // Keep the exact choice until an authoritative refresh proves the outcome.
+        // Main stages the detach locally; the saved roster decides whether it commits.
+        // Keep the exact receipt until an authoritative refresh proves the outcome.
         const pending = {
           context,
           receipt: binding,
