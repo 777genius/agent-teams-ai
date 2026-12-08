@@ -23,8 +23,6 @@ export interface AtomicWriteOptions {
    * partially-written target.
    */
   beforeCommit?: () => Promise<void>;
-  /** Synchronous ownership check performed in the same turn as rename publication. */
-  beforeCommitSync?: () => void;
   /**
    * Cancellation is checked immediately before a synchronous publish attempt.
    * Once rename succeeds, later cancellation cannot undo or reject the commit.
@@ -186,16 +184,14 @@ async function renameWithRetry(
   src: string,
   dest: string,
   beforeAttempt?: () => Promise<void>,
-  signal?: AbortSignal,
-  beforeAttemptSync?: () => void
+  signal?: AbortSignal
 ): Promise<void> {
   for (let attempt = 1; attempt <= RENAME_PUBLISH_RETRY.maxAttempts; attempt++) {
     await beforeAttempt?.();
-    // No event-loop turn can invalidate ownership between this check and publication.
-    beforeAttemptSync?.();
+    // No event-loop turn can cancel between this check and synchronous publication.
     signal?.throwIfAborted();
     try {
-      if (signal || beforeAttemptSync) {
+      if (signal) {
         fs.renameSync(src, dest);
       } else {
         await fs.promises.rename(src, dest);
@@ -297,13 +293,7 @@ export async function atomicWriteAsync(
     });
 
     await syncFile(tmpPath, options.durability === 'strict');
-    await renameWithRetry(
-      tmpPath,
-      targetPath,
-      options.beforeCommit,
-      options.signal,
-      options.beforeCommitSync
-    );
+    await renameWithRetry(tmpPath, targetPath, options.beforeCommit, options.signal);
     if (options.syncDirectory) {
       await syncDirectory(dir, options.durability === 'strict');
     }
