@@ -392,7 +392,10 @@ export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSe
   });
   previous?.assertCurrent();
   const profileBytes = JSON.stringify(profile);
-  const profileFile = writeImmutableHostSnapshot(root, 'profile', profileBytes);
+  const profileFile =
+    previous && isDeepStrictEqual(profile, previous.profile)
+      ? previous.profileSelection
+      : writeImmutableHostSnapshot(root, 'profile', profileBytes);
   const descriptor = buildHostDescriptor(facts, profileFile);
   const oldRows = previous?.descriptor.management ?? [];
   const rowKey = (row: {
