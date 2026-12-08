@@ -373,11 +373,12 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       vi.spyOn(f.metadata, stage).mockRejectedValue(new Error('TEST metadata unavailable'));
       const dispatch = vi.fn(async () => {
         const capture = f.creation();
+        const { admission: _admission, ...unadmittedLaunch } = capture.launch;
         await f.runtime.operations({ ...ordinary, method: 'team.creation.capture' }, async () => ({
           ...capture,
           partialCreated: true,
           launch: {
-            ...capture.launch,
+            ...unadmittedLaunch,
             startedAtMs: null,
             ready: 0,
             status: 'pending',
@@ -483,10 +484,11 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
   it('releases an original unallocated null-binding member while retaining a live neighbor', async () => {
     const f = await fixture(),
       result = f.creation();
+    const { admission: _admission, ...unadmittedLaunch } = result.launch;
     const partial = {
       ...result,
       launch: {
-        ...result.launch,
+        ...unadmittedLaunch,
         status: 'partial',
         ready: 2,
         members: result.launch.members.map((member) =>
@@ -1784,11 +1786,12 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       const f = await fixture(),
         request = f.operation(),
         capture = f.creation();
+      const { admission: _admission, ...unadmittedLaunch } = capture.launch;
       const captured = {
         ...capture,
         partialCreated: true,
         launch: {
-          ...capture.launch,
+          ...unadmittedLaunch,
           startedAtMs: null,
           ready: 0,
           status: 'pending',
@@ -1879,11 +1882,12 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     const request = f.operation();
     const original = createTeamLaunchPreparationInputSchema.parse(request.payload);
     const full = f.creation();
+    const { admission: _admission, ...unadmittedLaunch } = full.launch;
     const recovered = createTeamLaunchCaptureResultSchema.parse({
       ...full,
       partialCreated: true,
       launch: {
-        ...full.launch,
+        ...unadmittedLaunch,
         startedAtMs: null,
         ready: 0,
         status: 'pending',
