@@ -321,6 +321,8 @@ describe('GetTok source selection within the existing picker', () => {
   );
   it('does not replay an old recovered choice after a newer ordinary model wins', async () => {
     const oldModel = vi.fn();
+    const markDetached = vi.fn();
+    target.bindings.markDetached = markDetached;
     vi.mocked(target.bindings.refresh)
       .mockRejectedValueOnce(new Error('synthetic post-detach read failure'))
       .mockResolvedValue([]);
@@ -331,6 +333,7 @@ describe('GetTok source selection within the existing picker', () => {
     await render();
     const newModel = vi.fn();
     await act(() => latest.navigate('codex', newModel));
+    expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
     expect(newModel).toHaveBeenCalledOnce();
     await act(() => latest.refresh());
     expect(oldModel).not.toHaveBeenCalled();
