@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -85,8 +86,14 @@ it('archives fixed-file originals before migration and appends a new runtime wit
   expect(read(migrated).profile).toEqual(original.profile);
   expect(readFileSync(oldProfile, 'utf8')).toBe(bytes);
   expect(readFileSync(oldDescriptor, 'utf8')).toBe(descriptorBytes);
-  expect(read(migrated).path).not.toBe(oldProfile);
+  expect(read(migrated).path).toBe(oldProfile);
   expect(readFileSync(read(migrated).path, 'utf8')).toBe(bytes);
+  const archivedProfile = join(
+    hostRoot,
+    'snapshots',
+    `profile-${createHash('sha256').update(bytes).digest('hex')}.json`
+  );
+  expect(readFileSync(archivedProfile, 'utf8')).toBe(bytes);
   const appended = read(prepare({}, true));
   expect(appended.profile.runtime!.providerTemplates!.map((row) => row.provider)).toEqual(['opencode', 'claude']);
   expect(appended.profile.runtime!.providerTemplates![0]).toEqual(original.profile.runtime!.providerTemplates![0]);
