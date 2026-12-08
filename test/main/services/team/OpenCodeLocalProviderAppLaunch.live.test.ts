@@ -416,6 +416,8 @@ liveDescribe('OpenCode local provider app launch live e2e', () => {
       },
       10_000
     );
+    const recoveryRequestStart = fakeServer.requests.length;
+    const recoveryChatBodyStart = fakeServer.chatBodies.length;
     const restartWarn = vi.mocked(console.warn);
     const restartWarningStart = restartWarn.mock.calls.length;
     await runLiveCaseStage(
@@ -449,7 +451,16 @@ liveDescribe('OpenCode local provider app launch live e2e', () => {
           harness,
           teamName
         );
-        return JSON.stringify({ snapshot, laneIndex }, null, 2);
+        return JSON.stringify(
+          {
+            snapshot,
+            laneIndex,
+            restoredProviderRequests: fakeServer.requests.slice(recoveryRequestStart),
+            restoredProviderChatBodyCount: fakeServer.chatBodies.length - recoveryChatBodyStart,
+          },
+          null,
+          2
+        );
       }
     );
 
