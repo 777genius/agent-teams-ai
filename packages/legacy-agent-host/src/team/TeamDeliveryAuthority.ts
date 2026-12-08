@@ -44,6 +44,7 @@ export function createTeamDeliveryAuthority(options: {
   store: TeamStore;
   /** Original inbox reader remains Team-owned; no second message ledger. */
   readInbox?: (memberName: string) => JsonValue[];
+  readInboxStrict?: (memberName: string) => JsonValue[];
   state(): OwnerState;
   authorize(principalId: string, permission: 'read' | 'message.write'): TeamGrant;
   runtimeBindings?: TeamRuntimeBindings | undefined;
@@ -256,7 +257,7 @@ export function createTeamDeliveryAuthority(options: {
           receipt: readProductCommand(options.store, intent.commandId),
           grant: options.authorize(intent.principalId, 'read'),
           members,
-          inbox: options.readInbox(member.name),
+          inbox: (options.readInboxStrict ?? options.readInbox)(member.name),
         }) !== null;
       } catch {
         return false;
