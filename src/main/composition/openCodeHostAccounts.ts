@@ -141,7 +141,8 @@ export function discoverOpenCodeHostAccounts(
 
 /** The native public catalog supplies custom route definitions without reading or transporting keys. */
 export async function loadSavedOpenCodeProviderDefinitions(
-  home: string
+  home: string,
+  options: { allowNetwork?: boolean } = {}
 ): Promise<Record<string, unknown>> {
   const managed = resolveClaudeMultimodelDataHomePath({ homeDir: home });
   const auth = readObject(join(managed, 'opencode', 'auth.json'));
@@ -151,7 +152,7 @@ export async function loadSavedOpenCodeProviderDefinitions(
     readObject(join(process.env.XDG_CACHE_HOME || join(home, '.cache'), 'opencode', 'models.json')) ??
     {};
   let catalog = cachedCatalog;
-  if (ids.some((id) => !catalog[id])) {
+  if (options.allowNetwork !== false && ids.some((id) => !catalog[id])) {
     try {
       const response = await fetch('https://models.dev/api.json', {
         signal: AbortSignal.timeout(10_000),
