@@ -1,4 +1,7 @@
-import { getPersistedLaunchMemberNames } from './TeamProvisioningLaunchStateProjection';
+import {
+  getPersistedLaunchMemberNames,
+  hasMixedLaunchMetadata,
+} from './TeamProvisioningLaunchStateProjection';
 import {
   type LaunchStateWriteOptions,
   type LaunchStateWriteResult,
@@ -181,7 +184,12 @@ export class TeamProvisioningPersistenceReconcileFacade<
       getPersistedLaunchMemberNames(snapshot)
     );
 
-    if (filteredSnapshot.teamLaunchState === 'clean_success' && launchPhase !== 'active') {
+    // Native lane/session bindings remain the authority for execution-log reads after readiness.
+    if (
+      filteredSnapshot.teamLaunchState === 'clean_success' &&
+      launchPhase !== 'active' &&
+      !hasMixedLaunchMetadata(filteredSnapshot)
+    ) {
       await this.clearPersistedLaunchStateNow(run.teamName, { expectedRunId: run.runId });
       // Disk cleanup must not discard the current evidence needed by live run/status consumers.
       return filteredSnapshot;

@@ -1,3 +1,9 @@
+import { TeamProvisioningLaunchStateStoreBoundary } from '@main/services/team/provisioning/TeamProvisioningLaunchStateStoreBoundary';
+import {
+  TeamProvisioningPersistenceReconcileFacade,
+  type TeamProvisioningPersistenceReconcileFacadePorts,
+} from '@main/services/team/provisioning/TeamProvisioningPersistenceReconcileFacade';
+import { createPersistedLaunchSnapshot } from '@main/services/team/TeamLaunchStateEvaluator';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OpenCodeMemberTranscriptBindingReader } from '../OpenCodeMemberTranscriptBindingReader';
@@ -5,6 +11,7 @@ import { OpenCodeMemberTranscriptBindingReader } from '../OpenCodeMemberTranscri
 import type { OpenCodeCommittedBootstrapSessionEvidence } from '@main/services/team/opencode/store/OpenCodeRuntimeManifestEvidenceReader';
 import type { TeamLaunchFreshness } from '@main/services/team/TeamLaunchFreshness';
 import type { TeamLaunchStateReadResult } from '@main/services/team/TeamLaunchStateStore';
+import type { PersistedTeamLaunchSnapshot } from '@shared/types';
 
 function fixture() {
   const evidence: OpenCodeCommittedBootstrapSessionEvidence = {
@@ -58,6 +65,124 @@ function fixture() {
 }
 
 describe('original OpenCode transcript identity', () => {
+  // A completed native launch still owns the exact publication used by UI transcript admission.
+  it.each(['primary', 'secondary:opencode:Builder'])(
+    'keeps successful OpenCode %s publication available to the strict transcript reader',
+    async (laneId) => {
+      const name = laneId === 'primary' ? 'team-lead' : 'Builder';
+      const at = '2026-12-06T00:00:00.000Z';
+      const run = { teamName: 'demo', runId: 'run-1', isLaunch: true, provisioningComplete: true };
+      const clean = createPersistedLaunchSnapshot({
+        teamName: 'demo',
+        expectedMembers: [name],
+        includeLeadMembers: true,
+        launchPhase: 'finished',
+        members: {
+          [name]: {
+            name,
+            hardFailure: false,
+            lastEvaluatedAt: at,
+            providerId: 'opencode',
+            laneId,
+            laneKind: laneId === 'primary' ? 'primary' : 'secondary',
+            laneOwnerProviderId: 'opencode',
+            runtimeRunId: 'run-1',
+            runtimeSessionId: 'ses_original',
+            launchState: 'confirmed_alive',
+            agentToolAccepted: true,
+            runtimeAlive: true,
+            bootstrapConfirmed: true,
+          },
+        },
+        updatedAt: at,
+      });
+      let disk: PersistedTeamLaunchSnapshot | null = { ...clean, publicationRunId: 'run-1' };
+      let tracked: string | null = 'run-1';
+      const clear = vi.fn(async () => {
+        disk = null;
+      });
+      const write = vi.fn(async (_team: string, next: PersistedTeamLaunchSnapshot) => {
+        disk = next;
+        return true;
+      });
+      const boundary = new TeamProvisioningLaunchStateStoreBoundary({
+        launchStateStore: { read: async () => disk, write, clear },
+        membersMetaStore: { getMembers: async () => [] },
+        getTrackedRunId: () => tracked,
+        applyOpenCodeSecondaryEvidenceOverlay: async ({ snapshot: selected }) => selected,
+        applyBootstrapStallOverlay: () => null,
+        areSnapshotsSemanticallyEqual: () => false,
+        clearBootstrapState: async () => undefined,
+        invalidateRuntimeSnapshotCaches: () => undefined,
+        logDebug: () => undefined,
+        nowMs: () => Date.parse(at),
+      });
+      const facade = new TeamProvisioningPersistenceReconcileFacade({
+        launchStateStoreBoundary: boundary,
+        readLaunchState: async () => disk,
+        readMembersMeta: async () => [],
+        overlayPrimaryBootstrapTruthIntoRunStatusesFromBootstrapState: async () => undefined,
+        buildLiveLaunchSnapshotForRun: () => clean,
+        invalidateRuntimeSnapshotCaches: () => undefined,
+        reconcile: {} as TeamProvisioningPersistenceReconcileFacadePorts<typeof run>['reconcile'],
+      });
+      await facade.persistLaunchStateSnapshot(run, 'finished');
+      const reader = new OpenCodeMemberTranscriptBindingReader({
+        readFreshness: async () => ({
+          version: 1,
+          teamName: 'demo',
+          kind: 'launch',
+          runId: 'run-1',
+        }),
+        stateStore: {
+          readResult: async () =>
+            disk ? { status: 'snapshot', snapshot: disk } : { status: 'absent' },
+        },
+        teamsBasePath: () => '/TEST-only/teams',
+        readEvidence: async () => ({
+          state: 'healthy',
+          committed: true,
+          activeRunId: 'run-1',
+          diagnostics: [],
+          sessions: [
+            {
+              id: 'ses_original',
+              teamName: 'demo',
+              memberName: name,
+              laneId,
+              runId: 'run-1',
+              source: 'runtime_bootstrap_checkin',
+              observedAt: null,
+            },
+          ],
+        }),
+      });
+      expect(await reader.read({ teamName: 'demo', memberName: name, laneId })).toMatchObject({
+        kind: 'bound',
+        mode: 'active',
+        runId: 'run-1',
+        laneId,
+        sessionId: 'ses_original',
+      });
+      expect(clear).not.toHaveBeenCalled();
+      expect(write).toHaveBeenCalledOnce();
+      expect(disk?.publicationRunId).toBe('run-1');
+
+      // Replacement and Stop revoke the original run; retaining native history grants no new write.
+      tracked = 'run-2';
+      const successor = { ...clean, publicationRunId: tracked };
+      disk = successor;
+      await facade.persistLaunchStateSnapshot(run, 'finished');
+      expect(disk).toBe(successor);
+      tracked = null;
+      disk = null;
+      await facade.persistLaunchStateSnapshot(run, 'finished');
+      expect(disk).toBeNull();
+      expect(clear).not.toHaveBeenCalled();
+      expect(write).toHaveBeenCalledOnce();
+    }
+  );
+
   it('selects exact lead/member SDK identities independently of the app publication ID', async () => {
     const f = fixture();
     for (const memberName of ['team-lead', 'alice']) {
