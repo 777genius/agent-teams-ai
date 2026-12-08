@@ -46,8 +46,14 @@ function fixture() {
   const actions = new Map<string, PeerAction>();
   const seedReports = new Map<string, PeerAction>();
   const decide = createPeerModelFixture({ teamName, candidates, actions, seedReports });
-  const turn = (...messages: Json[]) => decide({ messages, tools });
-  return { candidates, actions, seedReports, turn };
+  const turn = (...messages: Json[]): Decision | undefined => {
+    const decision = decide({ messages, tools });
+    assert(!(decision instanceof Promise), 'synchronous fixture case must not register a receipt waiter');
+    return decision;
+  };
+  const turnAsync = (...messages: Json[]): Promise<Decision | undefined> =>
+    Promise.resolve(decide({ messages, tools }));
+  return { candidates, actions, seedReports, turn, turnAsync };
 }
 
 // Shape and wording from the retained Linux artifact's ACK and reverse seed
@@ -161,7 +167,7 @@ test('wrapped peer challenge observes a full completed pair without any tool or 
   assert.deepEqual(snapshot(f), before);
 });
 
-test('wrapped peers cannot invent completion from old or new tool-result blocks', () => {
+test('wrapped peers cannot invent completion from old or new tool-result blocks', async () => {
   const f = fixture(), seed = prompt(seedText), challenge = f.turn(seed)!;
   f.turn(seed, result(challenge, challengeId));
   const peerOrigin = { teamName, from: 'bob', to: 'alice', source: 'runtime_delivery', relayOfMessageId: challengeId };
@@ -171,13 +177,32 @@ test('wrapped peers cannot invent completion from old or new tool-result blocks'
   const ackOrigin = { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
   const wrappedAck = prompt(artifactRetry(ackId, 'ACK:' + nonce), ackOrigin);
   assertRefusedWithoutMutation(f, wrappedChallenge);
-  assertRefusedWithoutMutation(f, wrappedAck);
+
+  const unsolicited = fixture();
+  unsolicited.actions.set('challenge:' + nonce, {
+    kind: 'challenge', from: 'alice', to: 'bob', nonce, text: 'CHALLENGE:' + nonce,
+    completedToolResult: true, callId: 'call_' + nonce.replaceAll('-', '') + '_challenge',
+    messageId: challengeId,
+  });
+  assertRefusedWithoutMutation(unsolicited, wrappedAck);
   assertRefusedWithoutMutation(f, wrappedChallenge, ackResult, ackResult);
   assertRefusedWithoutMutation(f, wrappedChallenge, { ...ackResult, is_error: true });
-  assertRefusedWithoutMutation(f, wrappedAck, ackResult);
+
+  // The receiver must remain pending for an ACK whose send was already issued,
+  // then settle silently only after the exact sender continuation is observed.
+  let ackSettled = false;
+  const pendingAck = f.turnAsync(wrappedAck).then((decision) => {
+    ackSettled = true;
+    return decision;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(ackSettled, false, 'do not consume a physically delivered ACK before its receipt');
+
   // The exact ACK receipt can be reconciled by the retry of the challenge that
   // caused that ACK, in either message order. It must never issue a second ACK.
   assert.equal(f.turn(ackResult, wrappedChallenge)?.text, '');
+  const ackDecision = await pendingAck;
+  assert.deepEqual(ackDecision, { id: 'silent_' + nonce.replaceAll('-', ''), text: '' });
   const afterReceipt = snapshot(f);
   assert.equal(f.turn(wrappedChallenge, ackResult)?.text, '');
   assert.deepEqual(snapshot(f), afterReceipt);
