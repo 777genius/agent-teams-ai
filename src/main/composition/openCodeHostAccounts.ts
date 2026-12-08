@@ -147,33 +147,39 @@ export async function loadSavedOpenCodeProviderDefinitions(
   const auth = readObject(join(managed, 'opencode', 'auth.json'));
   const ids = Object.keys(auth ?? {}).filter((id) => providerId.test(id));
   if (!ids.length) return {};
-  let catalog = readObject(
-    join(process.env.XDG_CACHE_HOME || join(home, '.cache'), 'opencode', 'models.json')
-  );
-  if (!catalog || ids.some((id) => !catalog?.[id])) {
-    const response = await fetch('https://models.dev/api.json', {
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok || !response.body)
-      throw new Error('OpenCode public provider catalog unavailable');
-    const reader = response.body.getReader(),
-      chunks: Uint8Array[] = [];
-    let length = 0;
+  const cachedCatalog =
+    readObject(join(process.env.XDG_CACHE_HOME || join(home, '.cache'), 'opencode', 'models.json')) ??
+    {};
+  let catalog = cachedCatalog;
+  if (ids.some((id) => !catalog[id])) {
     try {
-      for (;;) {
-        const item = await reader.read();
-        if (item.done) break;
-        length += item.value.byteLength;
-        if (length > 16 * 1024 * 1024) throw new Error('OpenCode public catalog exceeds limit');
-        chunks.push(item.value);
+      const response = await fetch('https://models.dev/api.json', {
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok || !response.body)
+        throw new Error('OpenCode public provider catalog unavailable');
+      const reader = response.body.getReader(),
+        chunks: Uint8Array[] = [];
+      let length = 0;
+      try {
+        for (;;) {
+          const item = await reader.read();
+          if (item.done) break;
+          length += item.value.byteLength;
+          if (length > 16 * 1024 * 1024) throw new Error('OpenCode public catalog exceeds limit');
+          chunks.push(item.value);
+        }
+      } finally {
+        await reader.cancel();
       }
-    } finally {
-      await reader.cancel();
+      const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+        throw new Error('OpenCode public catalog invalid');
+      // Offline starts retain every verified cached route; remote data fills only cache misses.
+      catalog = { ...(parsed as Record<string, unknown>), ...cachedCatalog };
+    } catch {
+      catalog = cachedCatalog;
     }
-    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-      throw new Error('OpenCode public catalog invalid');
-    catalog = parsed as Record<string, unknown>;
   }
   const result: Record<string, unknown> = {};
   for (const id of ids) {
