@@ -149,6 +149,7 @@ export const openCodeRuntimeMemberProfileSchema = common
     // V2 uses its own adapter, protocol and permission model.
     protocolRevision: z.enum(['1.18.35', '1.19.4', '2.0.0', '2.0.21', '2.1.4']),
     nativeGeneration: z.literal('v2').optional(),
+    credentialSource: z.enum(['native', 'app-managed']).optional(),
     embedded: openCodeV2EmbeddedProfileSchema.optional(),
     managedPreferences: openCodeManagedPreferencesSchema.optional(),
     mcpPolicyPlugin: z
