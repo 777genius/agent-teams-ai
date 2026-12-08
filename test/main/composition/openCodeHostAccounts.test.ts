@@ -107,6 +107,42 @@ describe('original OpenCode account discovery', () => {
     expect(accounts[1]?.settings.providerIds).toEqual(['kimi']);
   });
 
+  it('bounds multi-provider model projection while retaining the selected default route', async () => {
+    const providerIds = ['kimi', 'openrouter', 'deepinfra'];
+    write(join(root, 'managed', 'opencode', 'auth.json'), Object.fromEntries(
+      providerIds.map((id) => [id, { type: 'api', key: 'TEST-private' }])
+    ));
+    write(join(root, 'managed', 'opencode', 'global-runtime-preferences.json'), {
+      defaultModelId: 'kimi/vendor/model-0999',
+    });
+    write(join(root, 'cache', 'opencode', 'models.json'), Object.fromEntries(
+      providerIds.map((id) => [id, {
+        npm: '@ai-sdk/openai-compatible',
+        api: `https://${id}.example.test/v1`,
+        models: Object.fromEntries(Array.from({ length: 1000 }, (_, index) => [
+          `vendor/model-${String(index).padStart(4, '0')}`, {},
+        ])),
+      }])
+    ));
+    const providers = await loadSavedOpenCodeProviderDefinitions(root);
+    const account = discoverOpenCodeHostAccounts(root, providers)[1]!;
+    const environment = openCodeHostEnvironment({
+      home: join(root, 'managed-home'),
+      tmp: root,
+      path: process.platform === 'win32' ? 'C:\\Windows\\System32' : '/usr/bin:/bin',
+      providerIds: account.settings.providerIds,
+      providers: account.settings.providers,
+      configHome: join(root, 'managed-config'),
+      npmCache: join(root, 'managed-npm'),
+      dataHome: account.dataHome,
+    });
+    const content = environment.OPENCODE_CONFIG_CONTENT!;
+    expect(Buffer.byteLength(content, 'utf8')).toBeLessThanOrEqual(65_536);
+    const parsed = JSON.parse(content) as { provider: Record<string, { models: Record<string, unknown> }> };
+    expect(parsed.provider.kimi?.models).toHaveProperty('vendor/model-0999');
+    expect(Object.keys(parsed.provider.kimi!.models).length).toBeLessThan(1000);
+  });
+
   it('retains cached public routes when the remote catalog is unavailable', async () => {
     write(join(root, 'managed', 'opencode', 'auth.json'), {
       kimi: { type: 'api', key: 'TEST-kimi' },
