@@ -8,7 +8,7 @@ const CAPABILITIES = ['subscription:read', 'models:read', 'usage:read', 'recipie
 export function restoredConnection(
   local: GetTokLocalState,
   tokenRefreshes: Pick<ReadonlyMap<string, unknown>, 'has'>,
-  priorPhase?: GetTokSnapshot['phase']
+  priorReauthGrantId?: string
 ): Pick<GetTokSnapshot, 'phase' | 'accountId'> {
   const current = local.currentGrantId ? local.connections[local.currentGrantId] : undefined;
   const usable = current && !current.revoked && !current.revocationPending;
@@ -16,7 +16,7 @@ export function restoredConnection(
     current?.refreshUnknown && !tokenRefreshes.has(local.currentGrantId!);
   return {
     phase:
-      local.enrollment || (usable && (refreshUnknown || priorPhase === 'reauth_required'))
+      local.enrollment || (usable && (refreshUnknown || (priorReauthGrantId !== undefined && local.currentGrantId === priorReauthGrantId)))
         ? 'reauth_required'
         : usable
           ? 'connected'
