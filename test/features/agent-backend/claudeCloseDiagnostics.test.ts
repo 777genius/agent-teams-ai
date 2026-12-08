@@ -828,7 +828,7 @@ test('original V1 native catch retains finite cause before normalization without
   assert.equal(values.length, 3);
   const startup = subject() as ReturnType<typeof subject> & { open(): Promise<void> };
   Object.assign(startup, {
-    profile: { profileId: 'TEST-profile', configRevision: 'TEST-revision', timeoutMs: 1,
+    profile: { profileId: 'TEST-profile', configRevision: 'TEST-revision', timeoutMs: 1000,
       endpoint: 'http://127.0.0.1:1', executable: { path: 'TEST-not-executed' } },
     authority: { canAllocate: () => true, isCurrent: () => true }, verifyDirectories() {},
     custody: { launch: () => ({ stdout: { resume() {} } }) },
