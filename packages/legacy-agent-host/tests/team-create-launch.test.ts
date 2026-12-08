@@ -795,7 +795,10 @@ test('an interrupted published Create preserves B and permits an explicit proved
     assert.deepEqual(f.openedExecutables, [selectedC.executable.path, selectedC.executable.path]);
     await f.runtime.executeLaunch(teamId, 'start', 'TEST-fresh-start', nextScope);
     // The original partial Create cannot regain editable custody while the fresh Launch runs.
-    await assert.rejects(f.coordinator.submit('TEST-source-create', renewed), { code: 'hold' });
+    await assert.rejects(f.coordinator.submit('TEST-source-create', renewed), {
+      code: 'hold',
+      reason: 'creation-launch-unresolved',
+    });
     assert.equal(f.opens(), 2);
     assert.deepEqual(readFileSync(oldPath), oldBytes);
     assert.equal(f.registry.list('TEST-context').teams.length, 1);
