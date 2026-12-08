@@ -221,6 +221,7 @@ export const OpenCodeSourceDirectoryProvider = ({
     connectionContextToken,
   });
   const refreshDirectory = directory.refresh;
+  const refreshAccountStatus = accountRuntime.refresh;
   const requestRefresh = useCallback(() => {
     if (!scopeIsCurrent()) return;
     setDemand((current) => ({
@@ -228,8 +229,9 @@ export const OpenCodeSourceDirectoryProvider = ({
       consumers: current?.scope === demandScope ? current.consumers : new Set(),
       refresh: true,
     }));
+    if (accountRuntime.scoped) void refreshAccountStatus();
     refreshDirectory();
-  }, [demandScope, refreshDirectory, scopeIsCurrent]);
+  }, [accountRuntime.scoped, demandScope, refreshAccountStatus, refreshDirectory, scopeIsCurrent]);
   const error =
     enabled && !checking && !runtimeReady
       ? (runtimeError ?? runtimeStatus?.error ?? 'OpenCode runtime is not ready.')
