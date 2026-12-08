@@ -380,6 +380,7 @@ describe('TeamProvisioningMixedSecondaryLaneLaunchSetup', () => {
     ['active-manifest', 1],
     ['unreadable-manifest', 1],
     ['existing-run', 1],
+    ['root-changed-during-manifest', 1],
   ] as const)('consumes only the original snapshot retirement: %s', async (scenario, stops) => {
     const lane = createLane({
       ...(scenario === 'existing-run' ? { runId: 'assigned-run' } : {}),
@@ -416,9 +417,12 @@ describe('TeamProvisioningMixedSecondaryLaneLaunchSetup', () => {
     const read = vi.spyOn(OpenCodeRuntimeManifestEvidenceReader.prototype, 'read');
     if (scenario === 'unreadable-manifest') read.mockRejectedValue(new Error('unreadable'));
     else
-      read.mockResolvedValue({
-        highWatermark: 0,
-        activeRunId: scenario === 'active-manifest' ? 'run-old' : null,
+      read.mockImplementation(async () => {
+        if (scenario === 'root-changed-during-manifest') run.runId = 'replacement-root';
+        return {
+          highWatermark: 0,
+          activeRunId: scenario === 'active-manifest' ? 'run-old' : null,
+        };
       });
     try {
       expect((await setupMixedSecondaryLaneLaunch(run, lane, ports)).outcome).toBe('ready');
@@ -429,7 +433,7 @@ describe('TeamProvisioningMixedSecondaryLaneLaunchSetup', () => {
         );
       }
       expect(lane.retiredSnapshot).toBeUndefined();
-      expect(previousLaunchState.members.Bob.runtimeRunId).toBe('run-old');
+      expect(previousLaunchState.members.Bob?.runtimeRunId).toBe('run-old');
       if (scenario === 'exact') {
         lane.runId = null;
         lane.state = 'queued';

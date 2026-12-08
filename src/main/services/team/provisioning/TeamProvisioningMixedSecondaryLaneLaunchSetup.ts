@@ -208,6 +208,7 @@ export async function setupMixedSecondaryLaneLaunch<TRun extends MixedSecondaryL
     lane.diagnostics = [...requestedDiagnostics, ...migration.diagnostics];
     const laneCwd = lane.member.cwd?.trim() || run.request.cwd;
     const previousLaunchState = await ports.readLaunchState(run.teamName);
+    const attributed = await readAttributedCursorAgentProcesses().catch(() => []);
     const retiredSnapshotRunId =
       retiredSnapshot?.rootRunId === run.runId &&
       retiredSnapshot.teamName === run.teamName &&
@@ -228,10 +229,15 @@ export async function setupMixedSecondaryLaneLaunch<TRun extends MixedSecondaryL
       nextRunId: laneRunId,
       cwd: laneCwd,
       previousLaunchState,
-      ...(retiredSnapshotRunId && manifest?.activeRunId === null && !shouldAbortLaunch()
+      ...(retiredSnapshotRunId &&
+      manifest?.activeRunId === null &&
+      retiredSnapshot?.rootRunId === run.runId &&
+      retiredSnapshot.teamName === run.teamName &&
+      retiredSnapshot.laneId === lane.laneId &&
+      !shouldAbortLaunch()
         ? { retiredSnapshotRunId }
         : {}),
-      attributed: await readAttributedCursorAgentProcesses().catch(() => []),
+      attributed,
     });
     if (shouldAbortLaunch()) {
       if (lane.runId === laneRunId) lane.state = 'finished';
