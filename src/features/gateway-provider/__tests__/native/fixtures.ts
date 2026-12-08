@@ -63,7 +63,7 @@ export function status(accountId = '1', grantId = 'grant-1'): NativeStatus {
     ],
   };
 }
-export async function fixture() {
+export async function fixture(onRefresh?: () => Promise<void>) {
   const directory = await mkdtemp(join(tmpdir(), 'gettok-native-test-'));
   const store = new JsonGetTokConnectionStore(join(directory, 'connection.json'));
   await store.mutate((local) => {
@@ -147,7 +147,11 @@ export async function fixture() {
       retryIntervalMs: 25,
       preventLiveOwnerTakeover: true,
     });
-  const createController = (onEnrollmentLock?: () => void, onCredentialLock?: () => void) =>
+  const createController = (
+    onEnrollmentLock?: () => void,
+    onCredentialLock?: () => void,
+    refreshHook?: () => Promise<void>
+  ) =>
     new GetTokConnectionController({
       resource: 'https://gettok.example',
       client: client as unknown as ReturnType<typeof createNativeClient>,
@@ -169,10 +173,11 @@ export async function fixture() {
       },
       callback,
       publish,
+      ...(refreshHook ? { onRefresh: refreshHook } : {}),
       openExternal: vi.fn(async () => undefined),
       now: () => Date.parse('2026-12-06T00:00:00Z'),
     });
-  const controller = createController();
+  const controller = createController(undefined, undefined, onRefresh);
   const connect = async (value = token()) => {
     secrets.set(value.connection.grantId, value);
     await store.mutate((state) => {
