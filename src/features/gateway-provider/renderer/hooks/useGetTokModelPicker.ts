@@ -280,6 +280,25 @@ export function useGetTokModelPicker(input: {
     }
     if (binding?.managed?.kind === 'gettok' && binding.managed.modelId === model.id)
       target?.bindings.cancelStagedDetach?.(binding);
+    const detachedChoice = pendingOrdinary.current;
+    if (
+      detachedChoice?.context === context &&
+      !detachedChoice.detached &&
+      bindingsReady &&
+      target?.bindings.bindings !== undefined &&
+      !target.bindings.bindings.some(
+        (item) =>
+          item.teamName === detachedChoice.receipt.teamName &&
+          item.memberName === detachedChoice.receipt.memberName &&
+          item.gatewayUsageRef === detachedChoice.receipt.gatewayUsageRef &&
+          item.boundAt === detachedChoice.receipt.boundAt
+      )
+    ) {
+      // A later shared read has authoritatively confirmed this exact receipt is
+      // gone. A newer ordinary selection wins, but the draft must acknowledge
+      // the committed detach before it forgets the pending choice.
+      target.bindings.markDetached?.(detachedChoice.receipt);
+    }
     pendingOrdinary.current = null;
     pendingManaged.current = null;
     await run(async () => {
