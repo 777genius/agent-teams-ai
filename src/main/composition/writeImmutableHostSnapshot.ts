@@ -2,11 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync,
   fsyncSync,
+  fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
+  readSync,
   realpathSync,
   unlinkSync,
   writeFileSync,
@@ -31,11 +32,36 @@ function existingSnapshotMatches(path: string, bytes: string): boolean {
   if (
     !stat.isFile() ||
     stat.isSymbolicLink() ||
-    (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) ||
-    readFileSync(path, 'utf8') !== bytes
+    stat.size > MAX_CAPTURED_SNAPSHOT_BYTES ||
+    (process.platform !== 'win32' && (stat.mode & 0o077) !== 0)
   )
     throw new Error('The original Host snapshot is unavailable');
-  return true;
+  const descriptor = openSync(path, 'r');
+  try {
+    const opened = fstatSync(descriptor);
+    if (
+      !opened.isFile() ||
+      opened.size > MAX_CAPTURED_SNAPSHOT_BYTES ||
+      opened.dev !== stat.dev ||
+      opened.ino !== stat.ino
+    )
+      throw new Error('The original Host snapshot is unavailable');
+    const buffer = Buffer.allocUnsafe(MAX_CAPTURED_SNAPSHOT_BYTES + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = readSync(descriptor, buffer, offset, buffer.length - offset, offset);
+      if (count === 0) break;
+      offset += count;
+    }
+    if (
+      offset > MAX_CAPTURED_SNAPSHOT_BYTES ||
+      buffer.subarray(0, offset).toString('utf8') !== bytes
+    )
+      throw new Error('The original Host snapshot is unavailable');
+    return true;
+  } finally {
+    closeSync(descriptor);
+  }
 }
 
 /** Captured Host originals are immutable, including across app restarts and settings updates. */
