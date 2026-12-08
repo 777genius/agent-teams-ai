@@ -475,6 +475,60 @@ describe('native GetTok recipient runtime', () => {
     expect(seams.configureOpenCodeLocalProvider).not.toHaveBeenCalled();
   });
 
+  it('accepts an inherited raw managed model ID containing a slash without claiming ordinary routes', async () => {
+    const modelId = 'native/only';
+    const leadManaged = { ...managed, modelId };
+    const route = 'gateway-team-a-lead-0123456789ab/native/only';
+    const seams = seamsWithConnection(
+      connection({
+        memberName: 'team-lead',
+        managed: leadManaged,
+        fundingSource: 'gettok',
+        spec: { ...connection().spec, model: modelId },
+      })
+    );
+    seams.listMemberBindings = vi.fn(async () => [
+      {
+        teamName: 'team-a',
+        memberName: 'team-lead',
+        profileId: 'profile-1',
+        profileDisplayName: 'GetTok',
+        gatewayUsageRef: 'usage-ref-1',
+        boundAt: '2026-12-01T00:00:00Z',
+        credentialStatus: 'ready' as const,
+        managed: leadManaged,
+        managedModelRoute: route,
+      },
+    ]);
+    seams.configureOpenCodeLocalProvider = vi.fn(async () => ({
+      providerId: 'gateway-team-a-lead-0123456789ab',
+      modelRoute: route,
+    }));
+
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        { teamName: 'team-a', providerId: 'opencode', model: 'ordinary/native/only' },
+        seams
+      )
+    ).resolves.toBeUndefined();
+    expect(seams.resolveMemberConnection).not.toHaveBeenCalled();
+    expect(seams.configureOpenCodeLocalProvider).not.toHaveBeenCalled();
+
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        { teamName: 'team-a', providerId: 'opencode', model: modelId },
+        seams
+      )
+    ).resolves.toBe(route);
+    expect(seams.resolveMemberConnection).toHaveBeenCalledExactlyOnceWith(
+      'team-a',
+      'team-lead',
+      modelId,
+      { managedOnly: true }
+    );
+    expect(seams.configureOpenCodeLocalProvider).toHaveBeenCalledOnce();
+  });
+
   it('uses the lead own credential in the real OpenCode artifact owner', async () => {
     const seams = seamsWithConnection(
       connection({

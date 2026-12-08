@@ -444,16 +444,17 @@ export async function resolveOpenCodeGatewayLeadModel(
   if (request.providerId !== 'opencode' || !seams) return undefined;
   const selectedModel = request.model?.trim();
   if (selectedModel?.includes('/')) {
-    // An explicit OpenCode provider route is ordinary unless the current Host
-    // participant owns this exact managed route. Provider IDs are user-created
-    // configuration and their shape is not an ownership credential.
+    // A slash can belong to a raw catalog model ID or an explicit provider
+    // route. Only the current lead's exact binding may select managed funding.
     const bindings = await seams.listMemberBindings(request.teamName);
-    if (!bindings.some(
-      (binding) =>
-        binding.memberName === 'team-lead' &&
-        binding.managed?.kind === 'gettok' &&
-        binding.managedModelRoute === selectedModel
-    ))
+    if (
+      !bindings.some(
+        (binding) =>
+          binding.memberName === 'team-lead' &&
+          binding.managed?.kind === 'gettok' &&
+          (binding.managedModelRoute === selectedModel || binding.managed.modelId === selectedModel)
+      )
+    )
       return undefined;
   }
   const gateway = await resolveMemberGatewayRuntimeArgs({
