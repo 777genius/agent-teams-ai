@@ -23,7 +23,10 @@ import {
   prepareMainWindowsRuntimeSource,
   prepareMainWindowsRuntimeSourceRecovery,
 } from '../infrastructure/CapturedWindowsRuntimeSources';
-import { assertRetainedDesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
+import {
+  assertRetainedDesktopBackendDescriptor,
+  readRetainedDesktopOwnerOriginal,
+} from '../infrastructure/loadDesktopBackendDescriptor';
 
 import { CapturedCreationAccounts } from './CapturedCreationAccounts';
 import { CapturedManagementAccounts } from './CapturedManagementAccounts';
@@ -674,15 +677,36 @@ export class DesktopBackendManagementTargets {
       this.context.descriptor?.management?.filter(
         (entry) => entry.contextId === contextId && entry.projectPath === projectPath
       ) ?? [];
-    const byRuntime = (runtime: 'claude' | 'codex' | 'opencode') => {
+    const byRuntime = (runtime: 'claude' | 'codex') => {
       const matches = selected.filter((entry) => entry.runtimeId === runtime);
       if (matches.length > 1) throw new BackendRoutingError('invalid-binding');
       return matches[0];
     };
-    const claude = byRuntime('claude'),
-      codex = byRuntime('codex');
-    const common = claude ?? codex ?? byRuntime('opencode');
-    if (!common) throw new BackendRoutingError('unavailable');
+    const claude = byRuntime('claude');
+    const codex = byRuntime('codex');
+    const openCodeRows = selected.filter((entry) => entry.runtimeId === 'opencode');
+    const defaultOpenCode = (): (typeof openCodeRows)[number] | undefined => {
+      if (openCodeRows.length === 1) return openCodeRows[0];
+      const descriptor = this.context.descriptor;
+      const retained = this.context.retainedDescriptor;
+      if (!descriptor || !retained) return undefined;
+      const owner = descriptor.owners.find(
+        (candidate) => ownerKey(candidate) === ownerKey(descriptor.defaultOwner)
+      );
+      if (!owner) return undefined;
+      const original = readRetainedDesktopOwnerOriginal(retained, owner);
+      if (!original) return undefined;
+      const profile = teamHostProfileSchema.parse(original.profile.value);
+      const template = profile.runtime?.providerTemplates?.find((row) => row.provider === 'opencode');
+      if (!template) return undefined;
+      const seed = profile.management?.find(
+        (row) => row.provider === 'opencode' && row.accountBinding === template.accountBinding
+      );
+      return openCodeRows.find((row) => row.profileId === seed?.profileId);
+    };
+    const common = claude ?? codex ?? defaultOpenCode();
+    if (!common)
+      throw new BackendRoutingError(openCodeRows.length > 1 ? 'invalid-binding' : 'unavailable');
     const choices = [
       ...(claude ? [{ rootKind: 'claude' as const, selected: claude }] : []),
       ...(codex ? [{ rootKind: 'codex' as const, selected: codex }] : []),
