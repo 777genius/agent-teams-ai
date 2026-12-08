@@ -233,7 +233,31 @@ function mergeHostProfileSeeds(
     )
   )
     hold('namespace');
+  const repairedSupportAccounts = new Set<string>();
+  const repairedSupportProfiles = new Set<string>();
+  const noteSupportRepair = (
+    before: Seed,
+    after: Seed,
+    profileId?: string
+  ): void => {
+    if (
+      before.provider === 'opencode' &&
+      after.provider === 'opencode' &&
+      before.nativeGeneration === 'v2' &&
+      after.nativeGeneration === 'v2' &&
+      (before.embedded?.directory !== after.embedded?.directory ||
+        before.embedded?.manifestSha256 !== after.embedded?.manifestSha256)
+    ) {
+      repairedSupportAccounts.add(before.accountBinding);
+      if (profileId) repairedSupportProfiles.add(profileId);
+    }
+  };
   const compare = (before: Seed, after: Seed) => {
+    noteSupportRepair(
+      before,
+      after,
+      'profileId' in before ? before.profileId : undefined
+    );
     const matches = (prior.management ?? []).filter(
       (seed) =>
         seed.provider === before.provider &&
@@ -278,13 +302,18 @@ function mergeHostProfileSeeds(
     if (!observe) hold('account-roots');
     observe(seed, 'account-roots');
   }
-  const management = appendOriginals(
+  const managementBase = appendOriginals(
     prior.management ?? [],
     desired.management ?? [],
     (row) => row.profileId,
     compare
   );
-  const providerTemplates = appendOriginals(
+  const management = managementBase.map((row) =>
+    repairedSupportProfiles.has(row.profileId)
+      ? desired.management?.find((candidate) => candidate.profileId === row.profileId) ?? row
+      : row
+  );
+  const providerTemplateBase = appendOriginals(
     prior.runtime?.providerTemplates ?? [],
     desired.runtime?.providerTemplates ?? [],
     (row) => row.provider,
@@ -300,6 +329,13 @@ function mergeHostProfileSeeds(
         hold('account-roots');
     }
   );
+  const providerTemplates = providerTemplateBase.map((row) =>
+    repairedSupportAccounts.has(row.accountBinding)
+      ? desired.runtime?.providerTemplates.find(
+          (candidate) => candidate.provider === row.provider && candidate.accountBinding === row.accountBinding
+        ) ?? row
+      : row
+  );
   const desiredAccounts = (desired.runtime?.accountTemplates ?? []).map((row) => {
     const oldSeed = prior.management?.find((seed) => seed.profileId === row.profileId);
     if (!oldSeed) return row;
@@ -307,6 +343,7 @@ function mergeHostProfileSeeds(
       (account) => account.profileId === row.profileId
     );
     if (original) {
+      noteSupportRepair(original.template, row.template, row.profileId);
       compare(original.template, row.template);
       return original;
     }
@@ -322,11 +359,16 @@ function mergeHostProfileSeeds(
     compare(templates[0], row.template);
     return { profileId: row.profileId, template: templates[0] };
   });
-  const accountTemplates = appendOriginals(
+  const accountTemplateBase = appendOriginals(
     prior.runtime?.accountTemplates ?? [],
     desiredAccounts,
     (row) => row.profileId,
     (before, after) => compare(before.template, after.template)
+  );
+  const accountTemplates = accountTemplateBase.map((row) =>
+    repairedSupportProfiles.has(row.profileId)
+      ? desired.runtime?.accountTemplates?.find((candidate) => candidate.profileId === row.profileId) ?? row
+      : row
   );
   const members = appendOriginals(
     prior.runtime?.members ?? [],
