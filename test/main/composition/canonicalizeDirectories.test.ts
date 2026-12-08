@@ -51,6 +51,9 @@ describe('prepareHostSelection', () => {
       roots.push(root);
       const home = join(root, 'home');
       mkdirSync(home);
+      const managedDataHome = join(root, 'empty-managed-data');
+      mkdirSync(managedDataHome);
+      vi.stubEnv('CLAUDE_MULTIMODEL_DATA_HOME', managedDataHome);
       for (const key of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME'])
         vi.stubEnv(key, join(root, key));
       vi.stubEnv('CODEX_HOME', join(home, '.codex'));
