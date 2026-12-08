@@ -43,7 +43,9 @@ export async function executeProjectMemberSettingsRelaunch(input: {
   intent: NonNullable<ReplaceMembersRequest['memberSettingsRelaunch']>;
   commandId: string;
   alreadyCommitted?: boolean;
+  bindingsCommitted?: boolean;
   request: TeamLaunchRequest;
+  onSettingsCommitted?: () => void;
   onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>;
   launch: (request: TeamLaunchRequest) => Promise<void>;
 }): Promise<void> {
@@ -80,6 +82,11 @@ export async function executeProjectMemberSettingsRelaunch(input: {
     ) {
       throw new Error('Could not safely save member settings. Reopen the editor before retrying.');
     }
+    // Record the durable definition write before the independent renderer binding
+    // acknowledgement. If that acknowledgement fails, retry only that step.
+    input.onSettingsCommitted?.();
+  }
+  if (!input.bindingsCommitted) {
     await Promise.resolve(
       input.onMembersSaved?.({ includeTeamLead: intent.targetKind === 'lead' })
     );

@@ -2074,11 +2074,19 @@ export const TeamDetailView = memo(function TeamDetailView({
             intent: memberSettingsRelaunch,
             request,
             alreadyCommitted: launchDialogState.memberSettingsCommitted,
+            bindingsCommitted: launchDialogState.memberBindingsCommitted,
+            onSettingsCommitted: () => {
+              setLaunchDialogState((state) =>
+                state.memberSettingsCommandId === commandId
+                  ? { ...state, memberSettingsCommitted: true }
+                  : state
+              );
+            },
             onMembersSaved: async (options) => {
               await Promise.resolve(onMembersSaved?.(options));
               setLaunchDialogState((state) =>
                 state.memberSettingsCommandId === commandId
-                  ? { ...state, memberSettingsCommitted: true }
+                  ? { ...state, memberBindingsCommitted: true }
                   : state
               );
             },

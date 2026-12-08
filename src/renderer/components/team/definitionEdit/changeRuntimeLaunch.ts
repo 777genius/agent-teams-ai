@@ -8,7 +8,10 @@ export interface ChangeRuntimeLaunchState {
   memberSettingsDraft?: MemberSettingsRelaunchDraft;
   baselineMembers: ResolvedTeamMember[];
   memberSettingsCommandId?: string;
+  /** The guarded definition write has durably completed. */
   memberSettingsCommitted?: boolean;
+  /** The renderer's gateway-binding acknowledgement/reconciliation completed. */
+  memberBindingsCommitted?: boolean;
 }
 
 /** Preserve a member-settings intent across a project team's confirmed relaunch. */
