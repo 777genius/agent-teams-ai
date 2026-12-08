@@ -8,6 +8,7 @@ import { readProductCommand } from './commandEntries.js';
 import { formatTeamMessage } from './formatTeamMessage.js';
 import { teamCommandFingerprint } from './teamCommandFingerprint.js';
 import { deliveryFingerprint } from '../runtime/identity.js';
+import { RuntimeOwnerError } from '../runtime/contracts.js';
 import type { TeamStore, TeamRuntimeBindings } from './ports.js';
 import type { JsonValue } from '../contracts.js';
 import type { OwnerState } from './ownerState.js';
@@ -305,7 +306,10 @@ export function createTeamDeliveryAuthority(options: {
           members: [{ ...member, delivery: { ...memberBinding(intent.binding), teamName: options.binding.teamName } }],
           inbox: options.readInbox(member.name),
         }) !== null;
-      } catch { return false; }
+      } catch (error) {
+        if (error instanceof RuntimeOwnerError && error.code === 'hold') throw error;
+        return false;
+      }
     });
   }
   return {
