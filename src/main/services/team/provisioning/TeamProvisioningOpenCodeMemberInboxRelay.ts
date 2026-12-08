@@ -419,7 +419,6 @@ async function runOpenCodeMemberInboxRelayWork(
       ...(options.isCurrent ? { isCurrent: options.isCurrent } : {}),
     });
   };
-
   let taskRefInferenceTasks: Promise<readonly TeamTask[]> | null = null;
   const readTaskRefInferenceTasks = (): Promise<readonly TeamTask[]> => {
     taskRefInferenceTasks ??= ports.readTaskRefInferenceTasks(teamName).catch(() => []);
