@@ -46,6 +46,14 @@ export const RUNTIME_LOCAL_PROVIDER_PRESETS: readonly RuntimeLocalProviderPreset
     scannable: true,
   },
   {
+    id: 'opendesign-go',
+    providerId: 'opendesign-go',
+    displayName: 'OpenDesign Go',
+    defaultBaseUrl: 'https://amr-link.open-design.ai/v1',
+    description: 'Connect to OpenDesign Go (https://go.open-design.ai/) with an API key.',
+    scannable: false,
+  },
+  {
     id: 'custom',
     providerId: 'local',
     displayName: 'Custom OpenAI-compatible server',
@@ -115,8 +123,37 @@ export function normalizeRuntimeLocalProviderTarget(input: {
       'Credentials are not allowed in the provider URL.'
     );
   }
+  if (hasQueryOrFragment(url)) {
+    throw new RuntimeLocalProviderValidationError(
+      'Provider URL cannot include query parameters or a fragment.'
+    );
+  }
   const loopback = isLoopbackHostname(url.hostname);
-  if (!loopback && preset.id !== 'custom') {
+  const allowedRemotePresetBaseUrl =
+    preset.id !== 'custom' && !isRuntimeLocalProviderLoopbackUrl(preset.defaultBaseUrl)
+      ? preset.defaultBaseUrl
+      : null;
+  // Keep the HTTPS diagnostic for the built-in remote host before checking its
+  // exact HTTPS origin and canonical API path. Other origins still fail closed.
+  const remotePresetUrl = allowedRemotePresetBaseUrl
+    ? new URL(allowedRemotePresetBaseUrl)
+    : null;
+  if (
+    remotePresetUrl &&
+    url.hostname === remotePresetUrl.hostname &&
+    url.port === remotePresetUrl.port &&
+    url.protocol !== 'https:'
+  ) {
+    throw new RuntimeLocalProviderValidationError(
+      'Remote provider URLs must use HTTPS to protect model requests and API keys.'
+    );
+  }
+  if (
+    preset.id !== 'custom' &&
+    (allowedRemotePresetBaseUrl
+      ? !isRuntimeLocalProviderPresetUrl(rawBaseUrl, allowedRemotePresetBaseUrl)
+      : !loopback)
+  ) {
     throw new RuntimeLocalProviderValidationError(
       'Choose Custom OpenAI-compatible server for a remote endpoint.'
     );
@@ -135,11 +172,6 @@ export function normalizeRuntimeLocalProviderTarget(input: {
   if (!loopback && !privateNetwork && url.protocol !== 'https:') {
     throw new RuntimeLocalProviderValidationError(
       'Remote provider URLs must use HTTPS to protect model requests and API keys.'
-    );
-  }
-  if (url.search || url.hash) {
-    throw new RuntimeLocalProviderValidationError(
-      'Provider URL cannot include query parameters or a fragment.'
     );
   }
 
@@ -181,6 +213,32 @@ function containsControlCharacter(value: string): boolean {
 /** Builds the provider-qualified model route consumed by OpenCode. */
 export function buildRuntimeLocalProviderModelRoute(providerId: string, modelId: string): string {
   return `${providerId}/${modelId}`;
+}
+
+// URL.search/hash are empty for bare '?' and '#', although href retains them.
+function hasQueryOrFragment(url: URL): boolean {
+  return url.href.includes('?') || url.href.includes('#');
+}
+
+/** Matches a configured preset's exact origin and canonical API path. */
+export function isRuntimeLocalProviderPresetUrl(value: string, presetBaseUrl: string): boolean {
+  try {
+    const url = new URL(value);
+    const presetUrl = new URL(presetBaseUrl);
+    const normalizedPath = (pathname: string) => {
+      const path = pathname.replace(/\/+$/, '');
+      return path && path !== '/' ? path : '/v1';
+    };
+    return (
+      !url.username &&
+      !url.password &&
+      !hasQueryOrFragment(url) &&
+      url.origin === presetUrl.origin &&
+      normalizedPath(url.pathname) === normalizedPath(presetUrl.pathname)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Reports whether a valid URL targets an approved private or link-local network range. */

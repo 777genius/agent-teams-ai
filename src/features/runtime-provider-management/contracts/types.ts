@@ -611,6 +611,7 @@ export const RUNTIME_LOCAL_PROVIDER_PRESET_IDS = [
   'lm-studio',
   'atomic-chat',
   'llama.cpp',
+  'opendesign-go',
   'custom',
 ] as const;
 
