@@ -75,7 +75,7 @@ export async function attestOpenCodeV2ModelSelection(
         (selection.variant !== undefined &&
           selection.variant !== 'default' &&
           !model.variants.includes(selection.variant)) ||
-        (options.requireTools === true && model.supportsTools !== true) ||
+        (options.requireTools === true && model.supportsTools !== true)
       )
         throw new ManagementCommandError('invalid');
       return;
