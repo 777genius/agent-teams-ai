@@ -461,7 +461,7 @@ for (const retry of [false, true]) {
 test('early peer challenge stays pending until the original sender receipt is committed', async () => {
   const result = peerBody('challenge', 'challenge', true);
   let settled = false;
-  const pending = result.model({ messages: result.messages, tools: result.tools }).then((decision) => {
+  const pending = result.decision.then((decision) => {
     settled = true;
     return decision;
   });
@@ -513,4 +513,67 @@ test('early peer challenge stays pending until the original sender receipt is co
   assert.equal(decision?.input?.text, 'ACK:' + nonce);
   assert.equal(decision?.input?.relayOfMessageId, result.challengeMessageId);
   assert.equal(result.actions.get('challenge:' + nonce)?.messageId, result.challengeMessageId);
+});
+
+
+test('early peer ACK stays pending until the original ACK sender receipt is committed', async () => {
+  const result = peerBody('challenge');
+  assert.equal(result.decision?.name, 'agent-teams_message_send');
+  let settled = false;
+  const ackEnvelope = JSON.stringify({
+    teamName,
+    to: 'bob',
+    from: 'alice',
+    source: 'runtime_delivery',
+    relayOfMessageId: 'committed-ack-message',
+  });
+  const pendingAck = result.model({
+    messages: [{
+      role: 'user',
+      content: '<opencode_app_message_delivery>' + ackEnvelope +
+        '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>ACK:' +
+        nonce + '</opencode_inbound_app_message>',
+    }],
+    tools: result.tools,
+  }).then((decision) => {
+    settled = true;
+    return decision;
+  });
+  await Promise.resolve();
+  assert.equal(settled, false, 'do not consume an ACK before its send receipt exists');
+
+  const ackInput = {
+    teamName,
+    from: 'bob',
+    to: 'alice',
+    text: 'ACK:' + nonce,
+    source: 'runtime_delivery',
+    relayOfMessageId: result.challengeMessageId,
+  };
+  const ackCallId = 'call_' + nonce.replaceAll('-', '') + '_ack';
+  const senderContinuation = [
+    ...result.messages,
+    {
+      role: 'assistant',
+      tool_calls: [{
+        id: ackCallId,
+        type: 'function',
+        function: { name: 'agent-teams_message_send', arguments: JSON.stringify(ackInput) },
+      }],
+    },
+    {
+      role: 'tool',
+      tool_call_id: ackCallId,
+      content: JSON.stringify({
+        deliveredToInbox: true,
+        messageId: 'committed-ack-message',
+        message: { ...ackInput, messageId: 'committed-ack-message' },
+      }),
+    },
+  ];
+  result.model({ messages: senderContinuation, tools: result.tools });
+  const decision = await pendingAck;
+  assert.equal(decision?.id, 'silent_' + nonce.replaceAll('-', ''));
+  assert.equal(decision?.text, '');
+  assert.equal(result.actions.get('ack:' + nonce)?.messageId, 'committed-ack-message');
 });
