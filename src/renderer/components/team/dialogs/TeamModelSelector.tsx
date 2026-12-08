@@ -17,6 +17,7 @@ import {
 import { ProviderActivityStatusStrip } from '@renderer/components/common/ProviderActivityStatusStrip';
 import { ProviderBrandLogo } from '@renderer/components/common/ProviderBrandLogo';
 import { isOpenCodeCatalogHydrating } from '@renderer/components/runtime/providerConnectionUi';
+import { api } from '@renderer/api';
 import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Input } from '@renderer/components/ui/input';
@@ -3564,6 +3565,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
           loading={codexRuntimeStatusLoading}
           error={codexRuntimeError}
           onInstall={() => void installCodexRuntime?.()}
+          onRestart={() => void api.windowControls.relaunch()}
         />
         <OpenCodeLocalModelPrivateNetworkApprovalDialog
           target={creationPageActive ? (pendingPrivateNetworkSetup?.target ?? null) : null}
