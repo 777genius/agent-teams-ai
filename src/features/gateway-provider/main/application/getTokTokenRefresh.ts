@@ -179,8 +179,36 @@ export async function refreshGetTokToken(
           if (!rolledBack)
             throw new Error('GetTok connection changed during refresh.');
         } catch {
-          await onReauthRequired();
-          throw new Error('GetTok sign-in is required.');
+          // A rollback can remove our marker and then report a post-rename
+          // directory-sync failure. Re-read both durable authorities before
+          // requiring sign-in; only the same clean grant/revision is retryable.
+          const clean = await deps.withCredentialLock(async () => {
+            const durable = await deps.store.read();
+            const receipt = durable.connections[grantId];
+            if (
+              !receipt ||
+              !latest ||
+              receipt.accountId !== latest.connection.accountId ||
+              receipt.revision !== intentRevision ||
+              receipt.refreshUnknown ||
+              receipt.refreshAttemptId ||
+              receipt.revoked ||
+              receipt.revocationPending
+            )
+              return false;
+            const token = await deps.credentials.read(grantId);
+            return Boolean(
+              token &&
+                token.connection.grantId === grantId &&
+                token.connection.accountId === receipt.accountId &&
+                token.connection.revision === receipt.revision &&
+                token.refreshToken === latest.refreshToken
+            );
+          }).catch(() => false);
+          if (!clean) {
+            await onReauthRequired();
+            throw new Error('GetTok sign-in is required.');
+          }
         }
       }
       throw new Error('GetTok refresh could not start. Retry the connection.');
