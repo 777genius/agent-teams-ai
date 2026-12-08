@@ -791,7 +791,7 @@ test('original V1 native catch retains finite cause before normalization without
   assert.deepEqual(values.map(({ phase, code, status, source, line, column }) => ({ phase, code, status, source, line, column })),
     [{ phase: 'catalog-action', code: 'ECONNREFUSED', status: 503, source: 'readOpenCodeCatalog', line: 42, column: 7 }]);
   const nativeError = new Error('TEST-native-stack');
-  nativeError.stack = 'Error: TEST-native-stack\\n    at run (/TEST/OpenCodeManagementHost.js:77:8)';
+  nativeError.stack = 'Error: TEST-native-stack\n    at run (/TEST/OpenCodeManagementHost.js:77:8)';
   assert.deepEqual(
     projectOpenCodeNativeFailure('catalog-action', nativeError),
     {
