@@ -120,8 +120,15 @@ export function readTeamConversation(
   }
   options.assertCurrent();
   return {
-    revision: runtimeDigest({ binding: captured.binding, lead: captured.lead ?? null, members,
-      visible: captured.visible, sources: revisions }),
+    revision: runtimeDigest({
+      binding: captured.binding,
+      lead: captured.lead ?? null,
+      members,
+      visible: captured.visible,
+      sources: revisions,
+      // ACK recovery changes the Team-owned outbox, not the Runtime session file.
+      deliveryRevision: team.owner.conversationRevision(),
+    }),
     gaps: conversationGaps([...gaps]),
     ...(mode === 'messages' ? { messages: messages.map(row => row.value) } : {}),
   };
