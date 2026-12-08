@@ -199,11 +199,17 @@ export const MembersEditorSection = ({
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [agentTeamsMcpLockedForAll, setAgentTeamsMcpLockedForAll] = useState(false);
   const previousMcpPolicyByMemberIdRef = useRef<Map<string, MemberDraft['mcpPolicy']>>(new Map());
+  const membersRef = useRef(members);
+  membersRef.current = members;
 
   const emitMembersChange = (nextMembers: MemberDraft[]): void => {
-    onChange(
-      agentTeamsMcpLockedForAll ? forceActiveMembersToAgentTeamsMcp(nextMembers) : nextMembers
-    );
+    const committed = agentTeamsMcpLockedForAll
+      ? forceActiveMembersToAgentTeamsMcp(nextMembers)
+      : nextMembers;
+    // Keep same-commit callbacks composable: concurrent picker restoration
+    // effects must apply against the latest emitted roster, not a stale render.
+    membersRef.current = committed;
+    onChange(committed);
   };
 
   const toggleJsonEditor = (): void => {
@@ -292,7 +298,7 @@ export const MembersEditorSection = ({
     model?: string
   ): void => {
     emitMembersChange(
-      members.map((c) =>
+      membersRef.current.map((c) =>
         c.id === memberId
           ? (() => {
               const previousProviderId = c.providerId ?? inheritedProviderId ?? defaultProviderId;
