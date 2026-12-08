@@ -59,7 +59,7 @@ it('recovers a fully published snapshot left with its temporary hard link after 
 });
 
 it('compares snapshot bytes exactly instead of accepting different invalid UTF-8 bytes', () => {
-  const expected = '\\uFFFD';
+  const expected = '\uFFFD';
   const original = writeImmutableHostSnapshot(root, 'profile', expected);
   writeFileSync(original.path, Buffer.from([0x80]));
 
