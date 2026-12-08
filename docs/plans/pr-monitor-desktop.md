@@ -100,7 +100,10 @@ metadata, pull requests and commit statuses. Its Device Flow transport does not
 request private workflow-definition files through the Contents API, and the
 reader does not request deployment reports for this credential. Those two
 surfaces therefore require an authenticated GitHub CLI account; they are not
-silently treated as available through the shared App. Its user token is limited
+silently treated as available through the shared App.
+When connected through Device Flow, the renderer disables the deployment-reports
+checkbox and labels the GitHub CLI sign-in requirement instead of presenting the
+setting as available for that session. Its user token is limited
 by both the user's and the App's access. The sign-in notice identifies the App
 and these limits. An already authenticated GitHub CLI continues to use the full
 supported read path independently of App installation or Device Flow configuration.
