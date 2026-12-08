@@ -149,9 +149,11 @@ function nativeFailureFields(data: Fields) {
       ? (errorClasses as readonly string[]).includes(name)
         ? (name as (typeof errorClasses)[number])
         : null
-      : [root?.error, flattened?.error, data['error.error'], data.stack, data.error]
-          .map(leadingErrorClass)
-          .find((candidate) => candidate !== null) ?? null;
+      : data.level === 'ERROR'
+        ? [root?.error, flattened?.error, data['error.error'], data.stack, data.error]
+            .map(leadingErrorClass)
+            .find((candidate) => candidate !== null) ?? null
+        : null;
   const admissionCode =
     typeof code === 'string' && (admissionCodes as readonly string[]).includes(code)
       ? (code as (typeof admissionCodes)[number])

@@ -99,6 +99,13 @@ await test('structured and flattened native errors retain only fixed diagnostic 
   assert.equal(flattened.admissionCode, null);
   assert(!JSON.stringify(flattened).includes(secret));
 
+  const informational = nativeLifecycleSummary(
+    line('stream error', `error.error=${JSON.stringify('AI_APICallError: Bad Request ' + secret)}`)
+  ).events[0];
+  assert.equal(informational.level, 'INFO');
+  assert.equal(informational.errorClass, null);
+  assert(!JSON.stringify(informational).includes(secret));
+
   const stackOnly = nativeLifecycleSummary(
     line(
       'stream error',
