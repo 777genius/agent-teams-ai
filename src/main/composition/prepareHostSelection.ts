@@ -406,6 +406,19 @@ export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSe
   }) => JSON.stringify([row.runtimeId, row.contextId, row.projectPath, row.profileId]);
   const discoveredRows = descriptor.management;
   const oldRowKeys = new Set(oldRows.map(rowKey));
+  accountSettingsChanged.push(
+    ...(previous?.descriptor.management ?? [])
+      .filter(
+        (old) =>
+          old.runtimeId === 'opencode' &&
+          !discoveredRows.some((discovered) => rowKey(discovered) === rowKey(old))
+      )
+      .map((old) => ({
+        profileId: old.profileId,
+        reason: 'runtime-unavailable' as const,
+        blocked: true,
+      }))
+  );
   // Retain the seed, captured revision, and preference roots, but never retain stale
   // OpenCode availability. Missing discovery means the account cannot authorize new work.
   const management = [
