@@ -54,14 +54,30 @@ describe('confirmed project member settings relaunch', () => {
     const leadDraft = { ...draft, targetKind: 'lead' as const };
     const leadIntent = { ...intent, targetKind: 'lead' as const };
     const onMembersSaved = vi.fn();
-    const input = { logicalTeamName: 'builders', baseline: [{ name: 'alice' }] as never,
-      draft: leadDraft, intent: leadIntent, commandId: 'stable-command', request: { teamName: 'builders' } as never, launch, onMembersSaved };
+    const state = { persisted: false, bindings: false };
+    const input = {
+      logicalTeamName: 'builders',
+      baseline: [{ name: 'alice' }] as never,
+      draft: leadDraft,
+      intent: leadIntent,
+      commandId: 'stable-command',
+      request: { teamName: 'builders' } as never,
+      launch,
+      onSettingsCommitted: () => { state.persisted = true; },
+      onMembersSaved: async () => { state.bindings = true; onMembersSaved(); },
+    };
     await expect(executeProjectMemberSettingsRelaunch(input)).rejects.toThrow('launch failed');
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ targetKind: 'lead', leadRuntime: { model: 'new', effort: null } }));
     mocks.validate.mockImplementationOnce(() => { throw new Error('stale after save'); });
     const changedRequest = { teamName: 'builders', model: 'changed' } as never;
     const changedIntent = { ...leadIntent, model: 'changed' };
-    await expect(executeProjectMemberSettingsRelaunch({ ...input, alreadyCommitted: true, intent: changedIntent, request: changedRequest })).resolves.toBeUndefined();
+    await expect(executeProjectMemberSettingsRelaunch({
+      ...input,
+      alreadyCommitted: state.persisted,
+      bindingsCommitted: state.bindings,
+      intent: changedIntent,
+      request: changedRequest,
+    })).resolves.toBeUndefined();
     expect(mocks.update).toHaveBeenCalledTimes(1);
     expect(launch).toHaveBeenLastCalledWith(changedRequest);
     expect(onMembersSaved).toHaveBeenCalledExactlyOnceWith({ includeTeamLead: true });
