@@ -78,9 +78,7 @@ describe('gateway binding draft ownership', () => {
         },
       })
     );
-    expect(unbind).not.toHaveBeenCalledWith(
-      expect.objectContaining({ memberName: 'team-lead' })
-    );
+    expect(unbind).not.toHaveBeenCalledWith(expect.objectContaining({ memberName: 'team-lead' }));
   });
 
   it('keeps bound members when their saved roster removes another existing member', async () => {

@@ -53,10 +53,7 @@ export function useGatewayMemberBindings(
     confirmedNames?: readonly string[],
     options?: { includeTeamLead?: boolean }
   ): Promise<T>;
-  markSaved(
-    names: readonly string[],
-    options?: { includeTeamLead?: boolean }
-  ): Promise<void>;
+  markSaved(names: readonly string[], options?: { includeTeamLead?: boolean }): Promise<void>;
   releaseRetained(): void;
   discardRetained(): void;
 } {
@@ -105,9 +102,7 @@ export function useGatewayMemberBindings(
       try {
         return await session.run(
           operation,
-          confirmedNames &&
-            draft?.mode === 'roster' &&
-            options?.includeTeamLead !== false
+          confirmedNames && draft?.mode === 'roster' && options?.includeTeamLead !== false
             ? [...confirmedNames, 'team-lead']
             : confirmedNames,
           async (team, names) => {
@@ -207,10 +202,7 @@ export function useGatewayMemberBindings(
     };
   }, [refresh, name, cleanupState.revision]);
   const markSaved = useCallback(
-    async (
-      names: readonly string[],
-      options?: { includeTeamLead?: boolean }
-    ): Promise<void> => {
+    async (names: readonly string[], options?: { includeTeamLead?: boolean }): Promise<void> => {
       const currentName = nameRef.current;
       if (!currentName) return;
       const currentMode = draftModeRef.current;

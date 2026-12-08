@@ -119,7 +119,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
   const indicator = page.locator('[data-testid="gettok-subscription-indicator"]');
   assert.equal(await indicator.count(), 1, 'Exactly one global subscription indicator');
   const card = page.locator('[data-testid="gettok-subscription-card"]:visible').first();
-  const confirmedPaidLine = await poll(
+  await poll(
     'both surfaces display the same complete native paid-period values',
     async () => {
       const snapshot = await nativeSnapshot(page);
@@ -148,9 +148,38 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
   );
   await indicator.focus();
   await page.getByRole('tooltip').waitFor();
+  const tooltipPaidLine = await poll(
+    'keyboard tooltip and both surfaces match the current native paid-period snapshot',
+    async () => {
+      const snapshot = await nativeSnapshot(page);
+      const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
+      if (!period || period.unlimited || period.remaining === null || period.limit === null)
+        return false;
+      const [label, detail, paidUntil, tooltip] = await Promise.all([
+        indicator.getAttribute('aria-label'),
+        card.locator('p').first().textContent(),
+        page.evaluate(
+          (endsAt) =>
+            new Intl.DateTimeFormat(undefined, {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }).format(new Date(endsAt)),
+          period.endsAt
+        ),
+        page.getByRole('tooltip').textContent(),
+      ]);
+      const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
+      const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
+      return paidLine === expectedLine &&
+        detail?.trim() === `${period.remaining} ${period.unit} remaining · paid until ${paidUntil}` &&
+        tooltip?.split('\n').includes(expectedLine)
+        ? expectedLine
+        : false;
+    }
+  );
   assert(
-    (await page.getByRole('tooltip').textContent())?.split('\n').includes(confirmedPaidLine),
-    'Keyboard focus exposes the same complete paid window and end date'
+    tooltipPaidLine.startsWith('Paid period: '),
+    'Keyboard focus exposes the current complete paid window and end date'
   );
   await page.screenshot({
     path: path.join(desktop.dirs.evidence, 'shared-status-keyboard-tooltip.png'),

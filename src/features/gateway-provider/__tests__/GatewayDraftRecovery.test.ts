@@ -46,11 +46,8 @@ async function fixture() {
   const recoveryFailures: string[] = [];
   const drafts = {
     isMemberSaved: (team: string, member: string) => isGatewayMemberSaved(dir, team, member),
-    getMemberModel: (
-      team: string,
-      member: string,
-      options?: { requireModel?: boolean }
-    ) => getGatewayMemberSavedModel(dir, team, member, options),
+    getMemberModel: (team: string, member: string, options?: { requireModel?: boolean }) =>
+      getGatewayMemberSavedModel(dir, team, member, options),
     hasSourceHistory: (ref: string) => new GatewayRunMetadataStore(runsPath).hasSourceHistory(ref),
     onRecoveryFailure: (team: string) => {
       recoveryFailures.push(team);
@@ -82,10 +79,7 @@ async function fixture() {
 }
 
 /** Persist a saved member whose model is intentionally inherited or provider-defaulted. */
-async function saveInheritedMemberDraft(
-  dir: string,
-  syncModelsWithLead: boolean
-): Promise<void> {
+async function saveInheritedMemberDraft(dir: string, syncModelsWithLead: boolean): Promise<void> {
   const teams = vi.spyOn(pathDecoder, 'getTeamsBasePath').mockReturnValue(dir);
   const tasks = vi.spyOn(pathDecoder, 'getTasksBasePath').mockReturnValue(join(dir, 'tasks'));
   try {

@@ -62,9 +62,7 @@ function savedModelDraftPort(readSavedModel: () => string | undefined) {
   };
 }
 
-async function setup(
-  drafts?: Parameters<typeof createGatewayProviderFeature>[0]['drafts']
-) {
+async function setup(drafts?: Parameters<typeof createGatewayProviderFeature>[0]['drafts']) {
   const f = await fixture();
   fixtures.push(f);
   await f.connect();
@@ -665,11 +663,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
       'renderer-commit'
     );
     savedModel = replacement.managedModelRoute;
-    await f.gateway.reconcileGatewayDraftBindings(
-      'alpha',
-      ['team-lead'],
-      'renderer-commit'
-    );
+    await f.gateway.reconcileGatewayDraftBindings('alpha', ['team-lead'], 'renderer-commit');
 
     const previousSource = (await f.gateway.listGatewayUsageSources()).find(
       (source) => source.gatewayUsageRef === original.gatewayUsageRef
@@ -682,5 +676,4 @@ describe('native recipient lifecycle through the gateway owner', () => {
     await f.coordinator.retireUnused();
     expect(f.client.revokeRecipient).toHaveBeenCalledTimes(1);
   });
-
 });
