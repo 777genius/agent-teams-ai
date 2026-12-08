@@ -73,16 +73,21 @@ export function assertQualifiedRequests(
 }
 
 export async function installActualOpenCode(desktop: DesktopFixture): Promise<string> {
+  const stagedOverride = desktop.env.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH;
+  assert(
+    stagedOverride && path.isAbsolute(stagedOverride),
+    `Stage OpenCode ${nativeOpenCodeQualificationVersion} and set CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH; qualification must never install an unpinned latest binary.`
+  );
+  await stat(stagedOverride);
   const status = await withDeadline(
-    'actual OpenCode installation',
+    'staged pinned OpenCode status',
     () =>
       desktop.page.evaluate(async () => {
         const runtime = (window as unknown as { electronAPI: ElectronAPI }).electronAPI
           .openCodeRuntime;
-        const installed = await runtime.getStatus();
-        return installed.installed ? installed : runtime.install();
+        return runtime.getStatus();
       }),
-    240_000
+    30_000
   );
   assert(
     status.installed && status.binaryPath,
@@ -97,8 +102,7 @@ export async function installActualOpenCode(desktop: DesktopFixture): Promise<st
     nativeOpenCodeQualificationVersion,
     'The joined qualification must use the pinned OpenCode V1 fixture'
   );
-  const stagedOverride = desktop.env.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH;
-  if (stagedOverride) {
+  {
     assert.equal(status.source, 'override', 'Desktop must select the exact staged OpenCode binary');
     assert.equal(status.ignoredOverride, undefined, 'The staged binary override must not be ignored');
     assert.equal(status.binaryPath, stagedOverride, 'The runtime status must identify the staged binary');
