@@ -91,7 +91,9 @@ describe('captured OpenCode account availability notices', () => {
     } as never);
     const result = await fixture.port.loadView({ runtimeId: 'opencode' });
     expect(result.view?.accountChoices).toEqual([native]);
-    expect((result as { error?: { message?: string } }).error?.message).toBe('provider load failed');
+    expect((result as { error?: { message?: string } }).error?.message).toBe(
+      'provider load failed'
+    );
   });
 
   it('keeps account choices visible when provider directory loading fails', async () => {
