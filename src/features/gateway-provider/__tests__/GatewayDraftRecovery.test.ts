@@ -592,7 +592,7 @@ describe('gateway draft recovery', () => {
   });
 
   it('keeps ordinary APIs and live-owner cleanup independent of delayed startup recovery', async () => {
-    const { service, bind, storePath, apiKeys, drafts, profile } = await fixture();
+    const { service, bind, storePath, apiKeys, managedKeys, drafts, profile } = await fixture();
     await bind(service, 'stale', 'old-process');
     const feature = createGatewayProviderFeature({
       storePath,
