@@ -2179,8 +2179,11 @@ export const LaunchTeamDialog = (props: LaunchTeamDialogProps): React.JSX.Elemen
           if (isRelaunch) {
             await gatewayBindings.run(
               () =>
-                props.onRelaunch(launchRequest, nextMembers, intent, async () =>
-                  gatewayBindings.markSaved(nextMembers.map((member) => member.name))
+                props.onRelaunch(launchRequest, nextMembers, intent, async (options) =>
+                  gatewayBindings.markSaved(
+                    nextMembers.map((member) => member.name),
+                    options
+                  )
                 ),
               []
             );

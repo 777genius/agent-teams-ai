@@ -2055,7 +2055,7 @@ export const TeamDetailView = memo(function TeamDetailView({
       request: TeamLaunchRequest,
       nextMembers: TeamCreateRequest['members'],
       memberSettingsRelaunch?: import('@shared/types').ReplaceMembersRequest['memberSettingsRelaunch'],
-      onMembersSaved?: () => void | Promise<void>
+      onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>
     ): Promise<void> => {
       if (logicalTeamName) {
         if (memberSettingsRelaunch) {
@@ -2074,8 +2074,8 @@ export const TeamDetailView = memo(function TeamDetailView({
             intent: memberSettingsRelaunch,
             request,
             alreadyCommitted: launchDialogState.memberSettingsCommitted,
-            onMembersSaved: async () => {
-              await Promise.resolve(onMembersSaved?.());
+            onMembersSaved: async (options) => {
+              await Promise.resolve(onMembersSaved?.(options));
               setLaunchDialogState((state) =>
                 state.memberSettingsCommandId === commandId
                   ? { ...state, memberSettingsCommitted: true }

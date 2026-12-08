@@ -16,7 +16,7 @@ interface ExecuteTeamRelaunchOptions {
   stopTeam: (teamName: string) => Promise<void>;
   replaceMembers: (teamName: string, request: ReplaceMembersRequest) => Promise<void>;
   launchTeam: (request: TeamLaunchRequest) => Promise<unknown>;
-  onMembersSaved?: () => void | Promise<void>;
+  onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>;
 }
 
 export async function executeTeamRelaunch({
@@ -42,7 +42,9 @@ export async function executeTeamRelaunch({
       members,
       ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
     });
-    await Promise.resolve(onMembersSaved?.());
+    await Promise.resolve(
+      onMembersSaved?.({ includeTeamLead: memberSettingsRelaunch?.targetKind === 'lead' })
+    );
   }
   await launchTeam(request);
 }
