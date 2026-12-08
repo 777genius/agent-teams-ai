@@ -246,6 +246,36 @@ describe('GetTok native connection custody', () => {
     expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
   });
 
+  it('does not dispatch a consumed refresh token after an equal-revision custody change', async () => {
+    const f = await setup();
+    await f.connect();
+    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+    const rotated = {
+      ...f.token(),
+      accessToken: 'fixture-rotated-access',
+      refreshToken: 'fixture-rotated-refresh',
+    };
+    f.secrets.set('grant-1', expired);
+    vi.mocked(f.credentials.read)
+      .mockResolvedValueOnce(expired)
+      .mockImplementationOnce(async () => {
+        // Another owner completed rotation after this credential was read,
+        // without changing the durable grant revision.
+        f.secrets.set('grant-1', rotated);
+        return expired;
+      });
+
+    await expect(f.controller.token('grant-1')).rejects.toThrow('refresh could not start');
+    expect(f.client.refresh).not.toHaveBeenCalled();
+    expect((await f.store.read()).connections['grant-1']).toEqual({
+      accountId: '1',
+      revision: 1,
+    });
+    expect(f.secrets.get('grant-1')).toEqual(rotated);
+    await expect(f.controller.token('grant-1')).resolves.toEqual(rotated);
+    expect(f.client.refresh).not.toHaveBeenCalled();
+  });
+
   it('rolls back a published refresh intent when directory sync fails before dispatch', async () => {
     const f = await setup();
     await f.connect();

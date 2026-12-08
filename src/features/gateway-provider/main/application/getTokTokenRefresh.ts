@@ -73,21 +73,35 @@ export async function refreshGetTokToken(
     if (Date.parse(latest.expiresAt) > now() + 30_000) return latest;
     // A restart cannot know whether this one-use refresh reached the server.
     // Persist that uncertainty before dispatch; only completed rotated custody clears it.
-    await deps.store.mutate((stored) => {
-      const pending = stored.connections[grantId];
+    const candidate = latest;
+    await deps.withCredentialLock(async () => {
+      // Grant revision can remain unchanged after a successful token rotation.
+      // Compare secure custody under the same fence that publishes its successor.
+      const confirmed = await deps.credentials.read(grantId);
       if (
-        !pending ||
-        pending.accountId !== latest!.connection.accountId ||
-        pending.revision !== latest!.connection.revision ||
-        pending.revoked ||
-        pending.revocationPending ||
-        pending.refreshUnknown
+        !confirmed ||
+        confirmed.refreshToken !== candidate.refreshToken ||
+        confirmed.connection.accountId !== candidate.connection.accountId ||
+        confirmed.connection.revision !== candidate.connection.revision ||
+        confirmed.connection.installationId !== candidate.connection.installationId
       )
         throw new Error('GetTok connection changed during refresh.');
-      intentRevision = pending.revision;
-      pending.refreshUnknown = true;
-      pending.refreshAttemptId = attemptId;
-      intentWriteApplied = true;
+      await deps.store.mutate((stored) => {
+        const pending = stored.connections[grantId];
+        if (
+          !pending ||
+          pending.accountId !== candidate.connection.accountId ||
+          pending.revision !== candidate.connection.revision ||
+          pending.revoked ||
+          pending.revocationPending ||
+          pending.refreshUnknown
+        )
+          throw new Error('GetTok connection changed during refresh.');
+        intentRevision = pending.revision;
+        pending.refreshUnknown = true;
+        pending.refreshAttemptId = attemptId;
+        intentWriteApplied = true;
+      });
     });
     mayHaveDispatched = true;
     const next = await deps.client.refresh(latest.refreshToken);
