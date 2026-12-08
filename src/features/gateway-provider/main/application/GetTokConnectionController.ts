@@ -268,7 +268,7 @@ export class GetTokConnectionController {
           // same-account approval recovers that withdrawal; approving another
           // account is a normal sign-in and must not revoke the new grant.
           const recoveringRevocation =
-            recoveringRevocationAccountId === token.connection.accountId;
+            input.recoveringRevocationAccountId === token.connection.accountId;
           await this.serialize(async () =>
             this.deps.withCredentialLock(async () => {
               // A newer same-account approval may reuse the grant ID while returning
@@ -459,7 +459,7 @@ export class GetTokConnectionController {
     } finally {
       callback.close();
       this.settleAttempt(attempt);
-      if (recoveringRevocation || attempt.signal.aborted) await this.refresh();
+      if (input.recoveringRevocationAccountId || attempt.signal.aborted) await this.refresh();
     }
   }
   /** Release only this settled attempt; a successor keeps its own timer and ownership. */
