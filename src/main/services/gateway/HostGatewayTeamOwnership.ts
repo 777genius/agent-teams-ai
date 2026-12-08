@@ -84,19 +84,18 @@ export function createHostGatewayTeamOwnership(
 
   return {
     async resolveTeamName(selection: string) {
-      const captured = await capture();
       const draftName = selection.trim();
-      // Plain authored names remain on the legacy Gateway path. A partial Host
-      // catalog must not make an unrelated draft or saved Gateway name unusable.
+      // Plain authored names remain on the legacy Gateway path and must not
+      // depend on Host discovery being available at all.
       if (!isHostTeamSelectionKey(selection)) {
-        captured?.assertCurrent();
         return {
           teamName: draftName,
           selection,
           ownershipSelection: selection,
-          assertCurrent: () => captured?.assertCurrent(),
+          assertCurrent: () => undefined,
         };
       }
+      const captured = await capture();
       const reads = requireReads(captured);
       const binding = reads.logicalConnection(reads.connection(selection));
       const logical = hostTeamSelectionKey(binding.handle.handleId);
