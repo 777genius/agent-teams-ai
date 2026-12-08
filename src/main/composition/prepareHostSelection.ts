@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
+import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
 import { loadPreviousHostSelection, writeCurrentHostSelection } from './loadPreviousHostSelection';
@@ -472,11 +473,13 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
   }) => JSON.stringify([row.runtimeId, row.contextId, row.projectPath, row.profileId]);
   const discoveredRows = descriptor.management;
   const oldRowKeys = new Set(oldRows.map(rowKey));
+  const noticedProfiles = new Set(accountSettingsChanged.map((change) => change.profileId));
   accountSettingsChanged.push(
     ...(previous?.descriptor.management ?? [])
       .filter(
         (old) =>
           old.runtimeId === 'opencode' &&
+          !noticedProfiles.has(old.profileId) &&
           !discoveredRows.some((discovered) => rowKey(discovered) === rowKey(old))
       )
       .map((old) => ({
@@ -522,6 +525,9 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
     return selected(previous.selection);
   }
   const descriptorBytes = JSON.stringify(nextDescriptor);
+  const decodedDescriptor = decodeDesktopBackendDescriptor(JSON.parse(descriptorBytes));
+  if (decodedDescriptor.owners.length !== 1)
+    throw new Error('The original Host selection is unavailable');
   const selection = writeImmutableHostSnapshot(root, 'descriptor', descriptorBytes);
   previous?.assertCurrent();
   writeCurrentHostSelection(root, selection);
