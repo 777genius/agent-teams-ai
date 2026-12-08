@@ -1,6 +1,9 @@
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { deferred, fixture, status } from './fixtures';
+import { JsonGetTokConnectionStore } from '../../main/infrastructure/JsonGetTokConnectionStore';
 
 import type { NativeStatus, NativeTokenResult } from '@get-tok/native-client';
 
@@ -341,6 +344,42 @@ describe('GetTok native connection custody', () => {
     }
   );
 
+  it('does not clear a newer Desktop refresh attempt when an older pre-dispatch write rolls back', async () => {
+    const f = await setup();
+    await f.connect();
+    const expired = {
+      ...f.token(),
+      expiresAt: '2026-12-05T00:00:00Z',
+    };
+    f.secrets.set('grant-1', expired);
+    const otherOwner = new JsonGetTokConnectionStore(join(f.directory, 'connection.json'));
+    const originalMutate = f.store.mutate.bind(f.store);
+    let injected = false;
+    vi.spyOn(f.store, 'mutate').mockImplementation(async (change, options) => {
+      if (!injected) {
+        injected = true;
+        const staged = await f.store.read();
+        await change(staged);
+        await otherOwner.mutate((state) => {
+          const pending = state.connections['grant-1'];
+          pending.refreshUnknown = true;
+          pending.refreshAttemptId = 'other-owner-attempt';
+        });
+        throw new Error('synthetic pre-dispatch directory sync failure');
+      }
+      return originalMutate(change, options);
+    });
+
+    await expect(f.controller.token('grant-1')).rejects.toThrow('GetTok sign-in is required.');
+    const current = await otherOwner.read();
+    expect(current.connections['grant-1'].refreshUnknown).toBe(true);
+    expect(current.connections['grant-1'].refreshAttemptId).toBe('other-owner-attempt');
+    expect(f.client.refresh).not.toHaveBeenCalled();
+    expect(f.publish.mock.calls.some(([snapshot]) => snapshot.phase === 'reauth_required')).toBe(
+      false
+    );
+  });
+
   it('retains uncertainty across restart and never retries a consumed refresh token', async () => {
     const f = await setup();
     const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
@@ -352,6 +391,46 @@ describe('GetTok native connection custody', () => {
     await expect(f.controller.token('grant-1')).rejects.toThrow('sign-in');
     expect(f.client.refresh).toHaveBeenCalledTimes(1);
     expect(f.secrets.get('grant-1')?.refreshToken).toBe(expired.refreshToken);
+  });
+
+  it('does not let an older failed enrollment mark a newer Desktop grant uncertain', async () => {
+    const f = await setup();
+    await f.connect();
+    const second = f.createController();
+    await second.start();
+    const firstExchange = deferred<NativeTokenResult>();
+    const secondExchange = deferred<NativeTokenResult>();
+    f.client.exchange
+      .mockReturnValueOnce(firstExchange.promise)
+      .mockReturnValueOnce(secondExchange.promise);
+
+    try {
+      await f.controller.signIn();
+      f.callbacks[0].resolve('older-enrollment-code');
+      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+
+      await second.signIn();
+      f.callbacks[1].resolve('newer-enrollment-code');
+      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(2));
+
+      const beforeFailure = await f.store.read();
+      const newerOperationId = beforeFailure.enrollment?.operationId;
+      expect(newerOperationId).toBeTruthy();
+
+      firstExchange.reject(new Error('older exchange outcome is unknown'));
+      await vi.waitFor(async () => {
+        const current = await f.store.read();
+        expect(current.enrollment?.operationId).toBe(newerOperationId);
+      });
+      expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+
+      secondExchange.resolve(f.token('2', 'grant-2'));
+      await vi.waitFor(async () => {
+        expect((await f.store.read()).currentGrantId).toBe('grant-2');
+      });
+    } finally {
+      second.stop();
+    }
   });
 
   it('persists refresh uncertainty before dispatch so a restart cannot replay an unresolved rotation', async () => {
