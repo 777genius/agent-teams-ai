@@ -2120,8 +2120,21 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
       models: { [modelId]: { name: modelId } },
     } } }), { mode: 0o600 });
   }, () => { allocations++; });
-  const initial = await own.runtime.executeLaunch(own.team.definition.binding.teamId, 'configuration.read',
-    'TEST-retained-configuration', {}) as unknown as { launch: { launchId: string; rosterRevision: string } };
+  const teamId = own.team.definition.binding.teamId;
+  // Metadata-only initialization does not install a retained Launch. Select the
+  // original initial seed explicitly, without opening a native member.
+  assert.throws(() => own.runtime.executeLaunch(teamId, 'configuration.read',
+    'TEST-before-retained-capture', {}), { code: 'invalid', reason: 'team' });
+  const selected = await own.runtime.executeLaunch(teamId, 'capture',
+    'TEST-retained-initial-capture', { initial: true }) as unknown as {
+    launch: { launchId: string; rosterRevision: string };
+  };
+  const initial = await own.runtime.executeLaunch(teamId, 'configuration.read',
+    'TEST-retained-configuration', { launchId: selected.launch.launchId }) as unknown as {
+    launch: { launchId: string; rosterRevision: string };
+  };
+  assert.deepEqual(initial.launch, selected.launch);
+  assert.equal(allocations, 0);
   const originalRoster = own.team.connection.readRoster();
   const payload: TeamModelProbeSelection = {
     launchId: initial.launch.launchId, rosterRevision: initial.launch.rosterRevision,
