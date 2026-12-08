@@ -307,7 +307,7 @@ export async function prepareTeamThroughUi(
     return matches[0];
   });
   reportStage?.('verify-saved-funding');
-  const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', selection);
+  const saved = await invokeBounded<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', selection);
   const savedMember = saved?.members.find((item) => item.name === managedMember);
   const savedBindings = await bindings(page, selection);
   const savedFunding = current.map((expected) => {
@@ -367,7 +367,7 @@ export async function assertColdSavedTeam(
         !binding.projectContext && hostTeamSelectionKey(binding.handle.handleId) === owner.selection
     );
   });
-  const snapshot = await invoke<BackendOperationResult>(page, 'agentBackend', 'invoke', {
+  const snapshot = await invokeBounded<BackendOperationResult>(page, 'agentBackend', 'invoke', {
     handle: connection.handle,
     commandId: randomUUID(),
     operation: 'team.snapshot',
@@ -389,7 +389,7 @@ export async function assertColdSavedTeam(
     ]);
   const restored = await bindings(page, owner.selection);
   assert.deepEqual(restored.map(identity).sort(), owner.bindings.map(identity).sort());
-  const saved = await invoke<TeamCreateRequest | null>(
+  const saved = await invokeBounded<TeamCreateRequest | null>(
     page,
     'teams',
     'getSavedRequest',
@@ -658,7 +658,7 @@ export async function detachPaidMemberThroughUi(
   await selectOrdinary(page, target, fixture, team, managedMember);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
-  const saved = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  const saved = await invokeBounded<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
   assert.equal(
     saved?.members.find((member) => member.name === managedMember)?.providerId,
     'opencode'
