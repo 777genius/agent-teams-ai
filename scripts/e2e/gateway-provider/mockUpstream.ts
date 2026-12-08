@@ -279,6 +279,7 @@ export async function startMockUpstream(
       restartInput?: JsonRecord;
       toolName: string;
       toolArguments: JsonRecord;
+      turnKey: string;
     }
   >();
   const server = createServer((request, response) => {
@@ -410,13 +411,15 @@ export async function startMockUpstream(
                 (restartInput![key] as string).length > 0 &&
                 (restartInput![key] as string).length <= 256
             ) ||
-            !/^[a-f0-9]{64}$/.test(String(restartInput.rosterRevision))
+            typeof restartInput.rosterRevision !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(restartInput.rosterRevision)
           )
             return json(response, 400, { error: { message: 'Invalid native restart intent' } });
         }
         const nativeCommandId = restartInput?.commandId as string | undefined;
         const messages = Array.isArray(body.messages) ? body.messages.map(record) : [];
         const lastUser = messages.findLastIndex((item) => item.role === 'user');
+        const turnKey = JSON.stringify(messages.slice(0, lastUser + 1));
         const continuation = messages.slice(lastUser + 1);
         const results = continuation.filter((item) => item.role === 'tool');
         const result = results.find((item) => {
@@ -438,6 +441,7 @@ export async function startMockUpstream(
           }
           return (
             issued?.kind === (restart ? 'managed-restart' : 'read') &&
+            issued.turnKey === turnKey &&
             functionCall.name === issued.toolName &&
             isDeepStrictEqual(argumentsValue, issued.toolArguments) &&
             isDeepStrictEqual(issued.restartInput, restartInput)
@@ -465,7 +469,7 @@ export async function startMockUpstream(
             return json(response, 400, {
               error: { message: 'Expected the exact actual fixture tool result' },
             });
-          if (restart) issuedToolCalls.delete(result.tool_call_id as string);
+          issuedToolCalls.delete(result.tool_call_id as string);
           events.push({
             kind: 'tool_result',
             at: new Date().toISOString(),
@@ -507,6 +511,7 @@ export async function startMockUpstream(
         issuedToolCalls.set(toolCall.id, {
           kind: restart ? 'managed-restart' : 'read',
           restartInput,
+          turnKey,
           toolName: selectedTool.name as string,
           toolArguments,
         });
