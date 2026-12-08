@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -45,6 +45,26 @@ it('holds a replaced original instead of overwriting it with expected bytes', ()
   expect(() => writeImmutableHostSnapshot(root, 'profile', '{"config":"original"}'))
     .toThrow('original Host snapshot');
   expect(readFileSync(original.path, 'utf8')).toBe('TEST-replaced');
+});
+
+it('recovers a fully published snapshot left with its temporary hard link after a crash', () => {
+  const original = writeImmutableHostSnapshot(root, 'profile', '{"config":"original"}');
+  const temporary = join(root, 'snapshots', `.profile-${original.sha256}-abandoned.tmp`);
+  linkSync(original.path, temporary);
+
+  expect(statSync(original.path).nlink).toBe(2);
+  expect(writeImmutableHostSnapshot(root, 'profile', '{"config":"original"}')).toEqual(original);
+  expect(existsSync(temporary)).toBe(false);
+  expect(statSync(original.path).nlink).toBe(1);
+});
+
+it('compares snapshot bytes exactly instead of accepting different invalid UTF-8 bytes', () => {
+  const expected = '\\uFFFD';
+  const original = writeImmutableHostSnapshot(root, 'profile', expected);
+  writeFileSync(original.path, Buffer.from([0x80]));
+
+  expect(() => writeImmutableHostSnapshot(root, 'profile', expected))
+    .toThrow('original Host snapshot');
 });
 it('accepts multi-account captured profiles above 256 KiB', () => {
   const bytes = 'x'.repeat(1024 * 1024);
