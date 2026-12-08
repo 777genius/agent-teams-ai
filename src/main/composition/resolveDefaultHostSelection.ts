@@ -120,6 +120,7 @@ export async function resolveDefaultHostSelection(
       ...codex,
       ...opencode,
       ...(openCodePublicProviders !== undefined ? { openCodePublicProviders } : {}),
+      ...(supportMissing ? { opencodeSupportMissing: true } : {}),
     });
     return { selected };
   } catch (error) {
