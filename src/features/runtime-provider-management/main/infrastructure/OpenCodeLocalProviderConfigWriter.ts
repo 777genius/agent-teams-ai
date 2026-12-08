@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
+import { withFileLock } from '@agent-teams/legacy-agent-host/cross-team';
 import { findNodeAtLocation, type ParseError, parseTree } from 'jsonc-parser';
 
 import { buildRuntimeLocalProviderModelRoute } from '../../core/domain';
@@ -57,7 +58,21 @@ export class OpenCodeLocalProviderConfigWriter {
   }
 
   async writeConfig(input: LocalProviderConfigWriteInput): Promise<LocalProviderConfigWriteResult> {
-    return this.serialize(() => this.writeConfigNow(input));
+    return this.serialize(async () => {
+      const selected = await readOpenCodeConfigTarget({
+        scope: input.scope,
+        projectPath: input.projectPath,
+        homePath: this.homePath,
+        getEnvironment: this.getEnvironment,
+        ensureGlobalDirectory: true,
+        inlineContext: input,
+      });
+      return withFileLock(
+        selected.configPath,
+        () => this.writeConfigNow(input, selected.configPath),
+        { preventLiveOwnerTakeover: true }
+      );
+    });
   }
 
   retireGatewayProvider(
@@ -65,12 +80,20 @@ export class OpenCodeLocalProviderConfigWriter {
   ): Promise<{ retired: boolean }> {
     assertGatewayProviderTarget(target);
     return this.serialize(async () => {
+      const selected = await readOpenCodeConfigTarget({
+        scope: 'global',
+        homePath: this.homePath,
+        getEnvironment: this.getEnvironment,
+        inlineContext: { providerId: target.providerId },
+      });
+      return withFileLock(selected.configPath, async () => {
       const config = await readOpenCodeConfigTarget({
         scope: 'global',
         homePath: this.homePath,
         getEnvironment: this.getEnvironment,
         inlineContext: { providerId: target.providerId },
       });
+      if (config.configPath !== selected.configPath) throw ownershipConflict();
       const errors: ParseError[] = [];
       const tree = parseTree(config.raw ?? '{}', errors, { allowTrailingComma: true });
       if (!tree || tree.type !== 'object' || errors.length || hasDuplicateObjectProperties(tree)) {
@@ -117,11 +140,13 @@ export class OpenCodeLocalProviderConfigWriter {
       if (!retired) return { retired: false };
       await fs.unlink(location.markerPath);
       return { retired: true };
+      }, { preventLiveOwnerTakeover: true });
     });
   }
 
   private async writeConfigNow(
-    input: LocalProviderConfigWriteInput
+    input: LocalProviderConfigWriteInput,
+    expectedConfigPath: string
   ): Promise<LocalProviderConfigWriteResult> {
     const configTarget = await readOpenCodeConfigTarget({
       scope: input.scope,
@@ -132,6 +157,7 @@ export class OpenCodeLocalProviderConfigWriter {
       inlineContext: input,
     });
     const configPath = configTarget.configPath;
+    if (configPath !== expectedConfigPath) throw ownershipConflict();
     const raw = configTarget.raw ?? '{}\n';
     const isNewConfig = configTarget.raw === null;
     const parseErrors: ParseError[] = [];
