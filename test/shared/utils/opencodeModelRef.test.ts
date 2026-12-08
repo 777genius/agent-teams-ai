@@ -44,6 +44,14 @@ describe('opencodeModelRef', () => {
     );
   });
 
+  it('preserves custom labels when a custom provider reuses the OpenDesign Go source id', () => {
+    expect(getOpenCodeSourceDisplayName('opendesign-go')).toBe('OpenDesign Go');
+    expect(getOpenCodeSourceDisplayName('opendesign-go', 'OpenDesign Go')).toBe('OpenDesign Go');
+    expect(getOpenCodeSourceDisplayName('opendesign-go', 'My OpenAI-Compatible Endpoint')).toBe(
+      'My OpenAI-Compatible Endpoint'
+    );
+  });
+
   it('preserves the SuperGrok subscription label for the shared xAI source', () => {
     expect(getOpenCodeSourceDisplayName('xai', 'SuperGrok')).toBe('SuperGrok');
     expect(getOpenCodeSourceDisplayName('xai', 'xAI API')).toBe('xAI');

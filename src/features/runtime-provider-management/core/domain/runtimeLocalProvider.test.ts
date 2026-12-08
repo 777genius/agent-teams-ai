@@ -25,6 +25,65 @@ describe('runtimeLocalProvider', () => {
     expect(buildRuntimeLocalProviderModelRoute('atomic-chat', 'qwen3:8b')).toBe(
       'atomic-chat/qwen3:8b'
     );
+    expect(normalizeRuntimeLocalProviderTarget({ presetId: 'opendesign-go' })).toMatchObject({
+      providerId: 'opendesign-go',
+      baseUrl: 'https://amr-link.open-design.ai/v1',
+    });
+    expect(
+      normalizeRuntimeLocalProviderTarget({
+        presetId: 'opendesign-go',
+        baseUrl: 'https://amr-link.open-design.ai/',
+      })
+    ).toMatchObject({
+      providerId: 'opendesign-go',
+      baseUrl: 'https://amr-link.open-design.ai/v1',
+    });
+  });
+
+  it('enforces HTTPS and default host for built-in remote OpenDesign Go preset', () => {
+    expect(() =>
+      normalizeRuntimeLocalProviderTarget({
+        presetId: 'opendesign-go',
+        baseUrl: 'http://amr-link.open-design.ai/v1',
+      })
+    ).toThrow('must use HTTPS');
+    for (const baseUrl of [
+      'https://models.example.com/v1',
+      'https://amr-link.open-design.ai:8443/v1',
+      'http://amr-link.open-design.ai:8443/v1',
+      'https://amr-link.open-design.ai/custom',
+      'http://localhost:8080/v1',
+      'http://127.0.0.1:8080/v1',
+    ]) {
+      expect(() =>
+        normalizeRuntimeLocalProviderTarget({
+          presetId: 'opendesign-go',
+          baseUrl,
+        })
+      ).toThrow('Choose Custom OpenAI-compatible server');
+    }
+  });
+
+  it('rejects query and fragment delimiters, including empty ones', () => {
+    for (const presetId of ['opendesign-go', 'custom', 'ollama'] as const) {
+      const endpoint =
+        presetId === 'ollama'
+          ? 'http://127.0.0.1:11434/v1'
+          : 'https://amr-link.open-design.ai/v1';
+      for (const suffix of ['?', '#', '/?', '/#', '?x=1', '#fragment', '?#']) {
+        expect(() =>
+          normalizeRuntimeLocalProviderTarget({ presetId, baseUrl: endpoint + suffix })
+        ).toThrow('Provider URL cannot include query parameters or a fragment.');
+      }
+    }
+
+    // Percent-encoded punctuation within a path is not a query or fragment delimiter.
+    expect(
+      normalizeRuntimeLocalProviderTarget({
+        presetId: 'custom',
+        baseUrl: 'https://models.example.com/a%3Fb%23c/v1',
+      }).baseUrl
+    ).toBe('https://models.example.com/a%3Fb%23c/v1');
   });
 
   it('allows loopback and trusted remote HTTPS URLs for custom providers', () => {

@@ -17,7 +17,6 @@ defineProps<{
       <h3 class="feature-card__title">{{ title }}</h3>
     </div>
     <p class="feature-card__desc">{{ description }}</p>
-    <div class="feature-card__shine" />
   </div>
 </template>
 
@@ -31,20 +30,9 @@ defineProps<{
   border: 1px solid rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-    border-color 0.35s ease;
   height: 100%;
   display: flex;
   flex-direction: column;
-}
-
-.feature-card:hover {
-  transform: translateY(-4px);
-  border-color: var(--accent);
-  box-shadow: 0 16px 32px -10px rgba(0, 0, 0, 0.25),
-    0 0 0 1px var(--accent),
-    0 0 50px -20px var(--accent);
 }
 
 .feature-card__header {
@@ -70,12 +58,6 @@ defineProps<{
   border-radius: 12px;
   background: var(--accent);
   opacity: 0.12;
-  transition: opacity 0.35s ease, transform 0.35s ease;
-}
-
-.feature-card:hover .feature-card__icon-bg {
-  opacity: 0.22;
-  transform: scale(1.1);
 }
 
 .feature-card__icon {
@@ -100,38 +82,11 @@ defineProps<{
   flex-grow: 1;
 }
 
-.feature-card__shine {
-  position: absolute;
-  top: -50%;
-  left: -50%;
-  width: 200%;
-  height: 200%;
-  background: radial-gradient(
-    circle at 30% 30%,
-    rgba(255, 255, 255, 0.04) 0%,
-    transparent 60%
-  );
-  pointer-events: none;
-  transition: opacity 0.35s ease;
-  opacity: 0;
-}
-
-.feature-card:hover .feature-card__shine {
-  opacity: 1;
-}
-
 /* Dark theme adjustments */
 .v-theme--dark .feature-card {
   background: rgba(30, 41, 59, 0.6);
   border-color: rgba(148, 163, 184, 0.1);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-}
-
-.v-theme--dark .feature-card:hover {
-  background: rgba(30, 41, 59, 0.8);
-  box-shadow: 0 16px 32px -10px rgba(0, 0, 0, 0.4),
-    0 0 0 1px var(--accent),
-    0 0 50px -20px var(--accent);
 }
 
 .v-theme--dark .feature-card__title {
@@ -147,30 +102,11 @@ defineProps<{
   opacity: 0.18;
 }
 
-.v-theme--dark .feature-card:hover .feature-card__icon-bg {
-  opacity: 0.3;
-}
-
-.v-theme--dark .feature-card__shine {
-  background: radial-gradient(
-    circle at 30% 30%,
-    rgba(255, 255, 255, 0.06) 0%,
-    transparent 60%
-  );
-}
-
 /* Light theme adjustments */
 .v-theme--light .feature-card {
   background: rgba(255, 255, 255, 0.7);
   border-color: rgba(0, 0, 0, 0.06);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-}
-
-.v-theme--light .feature-card:hover {
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 16px 32px -10px rgba(0, 0, 0, 0.1),
-    0 0 0 1px var(--accent),
-    0 0 50px -20px var(--accent);
 }
 
 .v-theme--light .feature-card__title {
