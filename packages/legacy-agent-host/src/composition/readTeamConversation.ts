@@ -87,8 +87,21 @@ export function readTeamConversation(
       if (!lead) {
         const inputs = record?.inputs.filter(input => input.intent.inputId === message.inputId &&
           input.operationRef === message.operationRef) ?? [];
-        if (inputs.length !== 1 ||
-            !source.team.owner.isRetainedHumanDirectDelivery(inputs[0]!.intent, message.operationRef)) continue;
+        if (inputs.length !== 1) continue;
+        let retained = false;
+        try {
+          retained = source.team.owner.isRetainedHumanDirectDelivery(
+            inputs[0]!.intent,
+            message.operationRef
+          );
+        } catch (error) {
+          if (error instanceof RuntimeOwnerError && error.code === 'hold') {
+            gaps.add('retention');
+            continue;
+          }
+          throw error;
+        }
+        if (!retained) continue;
       }
       const text = message.blocks.map(block => block.text).join('\n');
       if (!text.trim()) continue;
