@@ -40,6 +40,7 @@ export function createGatewayLaunchRuntime(deps: {
     | 'markRuntimeArtifactActive'
     | 'markRuntimeArtifactRetired'
     | 'listGatewayUsageSources'
+    | 'listGatewayBindings'
     | 'retireTeamGatewayBindings'
     | 'retireMemberGatewayBindings'
     | 'prepareTeamPurgeRetirement'
