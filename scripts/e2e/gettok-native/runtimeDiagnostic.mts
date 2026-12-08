@@ -417,11 +417,12 @@ async function observeEndpoint(
 ): Promise<EndpointObservation> {
   const start = Date.now();
   if (start >= deadline) return { endpoint, status: null, elapsedMs: 0, code: 'timeout' };
+  const signal = AbortSignal.timeout(Math.max(1, deadline - start));
   try {
     const response = await fetch(reference.baseUrl + endpoint, {
       redirect: 'error',
       credentials: 'omit',
-      signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+      signal,
     });
     // 401 proves only listener/auth-middleware responsiveness. No private body
     // is parsed, and this request cannot substitute for a custody-checked read.
@@ -437,7 +438,7 @@ async function observeEndpoint(
       endpoint,
       status: null,
       elapsedMs: Date.now() - start,
-      code: Date.now() >= deadline ? 'timeout' : 'transport',
+      code: signal.aborted || Date.now() >= deadline ? 'timeout' : 'transport',
     };
   }
 }
