@@ -425,6 +425,26 @@ export async function requestWithLocalModelReadiness(
       throw new BackendRoutingError('hold', 'unknown');
     const capture = response.liveRosterCapture;
     const project = response.projectDefinition;
+    // Host has persisted the capture before the observer runs. Expiry after
+    // that point is an unknown dispatched outcome, never proof of no dispatch.
+    const capturedCurrent = () => {
+      try {
+        current();
+      } catch (error) {
+        if (error instanceof BackendRoutingError && error.outcome === 'not-dispatched')
+          throw new BackendRoutingError('hold', 'unknown');
+        throw error;
+      }
+    };
+    const capturedRemaining = () => {
+      try {
+        return readinessRemaining(budget);
+      } catch (error) {
+        if (error instanceof BackendRoutingError && error.outcome === 'not-dispatched')
+          throw new BackendRoutingError('hold', 'unknown');
+        throw error;
+      }
+    };
     if (
       project
         ? project.logicalCommandId !== command.commandId ||
@@ -441,7 +461,7 @@ export async function requestWithLocalModelReadiness(
     )
       return held();
     await routing.observeLiveRosterCapture?.(response);
-    current();
+    capturedCurrent();
     let origin: CapturedReadinessOrigin | undefined;
     if (capture.target.provider === 'opencode') {
       const inputs = captureReadinessInputs();
@@ -463,12 +483,12 @@ export async function requestWithLocalModelReadiness(
           targets: [
             { workspace: capture.target.workspace, providerId: capture.target.modelProviderId },
           ],
-          current,
+          current: capturedCurrent,
           budget,
         }),
         budget
       );
-      current();
+      capturedCurrent();
     }
     const result = await router.request(handle, {
       ...command,
@@ -476,7 +496,7 @@ export async function requestWithLocalModelReadiness(
       liveRoster: {
         phase: 'continue',
         captureDigest: capture.captureDigest,
-        remainingMs: readinessRemaining(budget),
+        remainingMs: capturedRemaining(),
       },
       ...(origin ? { localModelReadinessOrigin: origin } : {}),
     });
