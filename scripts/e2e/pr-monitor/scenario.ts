@@ -17,12 +17,35 @@ export interface NativeScenario {
   output: string;
 }
 
+/**
+ * JSON.stringify does not escape every delimiter that can terminate or alter
+ * generated JavaScript source. Keep interpolated values safe for CDP expressions.
+ */
+const JAVASCRIPT_STRING_LITERAL_ESCAPES: Readonly<Record<string, string>> = {
+  '<': '\\u003c',
+  '>': '\\u003e',
+  '&': '\\u0026',
+  '/': '\\u002f',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029',
+};
+
+function javascriptStringLiteral(value: string): string {
+  const encoded = JSON.stringify(value);
+  if (encoded === undefined) {
+    throw new TypeError('Unable to encode JavaScript string literal.');
+  }
+  return encoded.replace(/[<>&\/\u2028\u2029]/g, (character) =>
+    JAVASCRIPT_STRING_LITERAL_ESCAPES[character] ?? character
+  );
+}
+
 export function projectSection(repository = 'fixture'): string {
-  return `Array.from(document.querySelectorAll('section[aria-label="Pull Requests"]')).find(e=>e.getBoundingClientRect().width>0&&e.querySelector('header p')?.textContent?.toLowerCase()===${JSON.stringify('test/' + repository)})`;
+  return `Array.from(document.querySelectorAll('section[aria-label="Pull Requests"]')).find(e=>e.getBoundingClientRect().width>0&&e.querySelector('header p')?.textContent?.toLowerCase()===${javascriptStringLiteral('test/' + repository)})`;
 }
 
 export function hostButton(label: string, repository = 'fixture'): string {
-  return `Array.from((${projectSection(repository)})?.querySelectorAll('button')??[]).find(e=>e.textContent?.trim()===${JSON.stringify(label)})`;
+  return `Array.from((${projectSection(repository)})?.querySelectorAll('button')??[]).find(e=>e.textContent?.trim()===${javascriptStringLiteral(label)})`;
 }
 
 export function boardRoot(repository = 'fixture'): string {

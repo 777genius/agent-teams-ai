@@ -549,7 +549,7 @@ export async function qualifyObservedAccuracy(
         displayAcknowledgement: 'mounted visible InflightBoard',
         preferencesRestored: true,
         preferencesBeforeRestart: saved,
-        preferencesAfterRestart: JSON.parse(restoredPrefs as string),
+        preferencesAfterRestart: restoredViewPrefs,
         durableHistory: {
           ...history.receipt,
           beforeConsent: historyBeforeConsent,

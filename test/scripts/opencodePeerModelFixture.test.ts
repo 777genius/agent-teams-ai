@@ -259,7 +259,7 @@ test('original seed needs an independent real correlated report after its challe
   const challenge = f.turn(seed)!;
   assert.equal(challenge.name, 'agent-teams_message_send');
   assert.deepEqual(challenge.input, { teamName, from: 'alice', to: 'bob', text: 'CHALLENGE:' + nonce });
-  assert.deepEqual(f.turn(seed), challenge, 'no tool result does not advance');
+  assertRefusedWithoutMutation(f, seed);
   const challengeResult = result(challenge, challengeId);
   const report = f.turn(seed, challengeResult)!;
   assert.notEqual(report.id, challenge.id);

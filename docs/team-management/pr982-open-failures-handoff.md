@@ -55,6 +55,8 @@ Consequences for the open items in this file:
 - Offline Host Desktop lane (Linux): build the launcher, then set up local equivalents of the runner variables from the repository root. Use a fresh private temporary directory for each run:
 
   ```bash
+  nvm use 24.21.0
+  test "$(node -p 'process.version')" = v24.21.0
   export RUNNER_TEMP="$(mktemp -d)"
   export GITHUB_ENV="$RUNNER_TEMP/github-env"
   : > "$GITHUB_ENV"
@@ -81,6 +83,8 @@ Consequences for the open items in this file:
   node scripts/ensure-electron-install.cjs --strict
   pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
   ```
+
+  Ensure `/usr/bin/lsof` is installed; CI installs the `lsof` package before this lane.
 
   Run the complete CI display wrapper (not bare `xvfb-run`):
 
