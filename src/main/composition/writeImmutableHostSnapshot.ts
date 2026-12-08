@@ -66,12 +66,14 @@ function existingSnapshotMatches(path: string, bytes: string): boolean {
     if (
       !opened.isFile() ||
       opened.size > MAX_CAPTURED_SNAPSHOT_BYTES ||
+      opened.size !== stat.size ||
       opened.dev !== stat.dev ||
       opened.ino !== stat.ino ||
       opened.nlink !== 1
     )
       throw new Error('The original Host snapshot is unavailable');
-    const buffer = Buffer.allocUnsafe(MAX_CAPTURED_SNAPSHOT_BYTES + 1);
+    const expected = Buffer.from(bytes, 'utf8');
+    const buffer = Buffer.allocUnsafe(opened.size + 1);
     let offset = 0;
     while (offset < buffer.length) {
       const count = readSync(descriptor, buffer, offset, buffer.length - offset, offset);
@@ -79,8 +81,8 @@ function existingSnapshotMatches(path: string, bytes: string): boolean {
       offset += count;
     }
     if (
-      offset > MAX_CAPTURED_SNAPSHOT_BYTES ||
-      !buffer.subarray(0, offset).equals(Buffer.from(bytes, 'utf8'))
+      offset !== expected.length ||
+      !buffer.subarray(0, offset).equals(expected)
     )
       throw new Error('The original Host snapshot is unavailable');
     return true;
