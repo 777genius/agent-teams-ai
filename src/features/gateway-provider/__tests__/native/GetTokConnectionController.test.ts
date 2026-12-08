@@ -1,6 +1,9 @@
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { deferred, fixture, status } from './fixtures';
+import { JsonGetTokConnectionStore } from '../../main/infrastructure/JsonGetTokConnectionStore';
 
 import type { NativeStatus, NativeTokenResult } from '@get-tok/native-client';
 
@@ -340,6 +343,42 @@ describe('GetTok native connection custody', () => {
       }
     }
   );
+
+  it('does not clear a newer Desktop refresh attempt when an older pre-dispatch write rolls back', async () => {
+    const f = await setup();
+    await f.connect();
+    const expired = {
+      ...f.token(),
+      expiresAt: '2026-12-05T00:00:00Z',
+    };
+    f.secrets.set('grant-1', expired);
+    const otherOwner = new JsonGetTokConnectionStore(join(f.directory, 'connection.json'));
+    const originalMutate = f.store.mutate.bind(f.store);
+    let injected = false;
+    vi.spyOn(f.store, 'mutate').mockImplementation(async (change, options) => {
+      if (!injected) {
+        injected = true;
+        const staged = await f.store.read();
+        await change(staged);
+        await otherOwner.mutate((state) => {
+          const pending = state.connections['grant-1'];
+          pending.refreshUnknown = true;
+          pending.refreshAttemptId = 'other-owner-attempt';
+        });
+        throw new Error('synthetic pre-dispatch directory sync failure');
+      }
+      return originalMutate(change, options);
+    });
+
+    await expect(f.controller.token('grant-1')).rejects.toThrow('GetTok sign-in is required.');
+    const current = await otherOwner.read();
+    expect(current.connections['grant-1'].refreshUnknown).toBe(true);
+    expect(current.connections['grant-1'].refreshAttemptId).toBe('other-owner-attempt');
+    expect(f.client.refresh).not.toHaveBeenCalled();
+    expect(f.publish.mock.calls.some(([snapshot]) => snapshot.phase === 'reauth_required')).toBe(
+      false
+    );
+  });
 
   it('retains uncertainty across restart and never retries a consumed refresh token', async () => {
     const f = await setup();
