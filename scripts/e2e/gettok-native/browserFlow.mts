@@ -120,7 +120,11 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
   assert.equal(await indicator.count(), 1, 'Exactly one global subscription indicator');
   const card = page.locator('[data-testid="gettok-subscription-card"]:visible').first();
   const observe = async () => {
-    const snapshot = await nativeSnapshot(page);
+    const snapshot = await poll(
+      'bounded native snapshot for shared status evidence',
+      () => nativeSnapshot(page),
+      5_000
+    );
     const [label, detail] = await Promise.all([
       indicator.getAttribute('aria-label'),
       card.locator('p').first().textContent(),
