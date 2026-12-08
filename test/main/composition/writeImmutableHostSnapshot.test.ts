@@ -47,7 +47,7 @@ it('holds a replaced original instead of overwriting it with expected bytes', ()
   expect(readFileSync(original.path, 'utf8')).toBe('TEST-replaced');
 });
 it('accepts multi-account captured profiles above 256 KiB', () => {
-  const bytes = 'x'.repeat(300 * 1024);
+  const bytes = 'x'.repeat(1024 * 1024);
   const snapshot = writeImmutableHostSnapshot(root, 'profile', bytes);
   expect(readFileSync(snapshot.path, 'utf8')).toBe(bytes);
 });
