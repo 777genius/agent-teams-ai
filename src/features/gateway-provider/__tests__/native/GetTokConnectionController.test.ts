@@ -622,6 +622,43 @@ describe('GetTok native connection custody', () => {
   });
 
 
+  it('keeps newer confirmed same-grant exchange custody when an older refresh fails late', async () => {
+    const f = await setup();
+    await f.connect();
+    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+    f.secrets.set('grant-1', expired);
+    const newer = {
+      ...f.token(),
+      accessToken: 'fixture-access-newer-after-refresh-failure',
+      refreshToken: 'fixture-refresh-newer-after-refresh-failure',
+      connection: { ...f.token().connection, revision: 3 },
+    };
+    const response = deferred<NativeTokenResult>();
+    const second = f.createController();
+    f.client.refresh.mockReturnValueOnce(response.promise);
+    const refresh = f.controller.token('grant-1');
+    try {
+      await vi.waitFor(() => expect(f.client.refresh).toHaveBeenCalledTimes(1));
+      f.client.exchange.mockResolvedValueOnce(newer);
+      await second.signIn();
+      f.callbacks[0].resolve('newer-exchange-during-refresh');
+      await vi.waitFor(() => expect(second.snapshot().phase).toBe('connected'));
+      response.reject(new Error('synthetic stale refresh failure'));
+      await expect(refresh).resolves.toEqual(newer);
+      expect(f.secrets.get('grant-1')).toEqual(newer);
+      expect((await f.store.read()).connections['grant-1']).toMatchObject({
+        accountId: '1',
+        revision: 3,
+      });
+      expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+    } finally {
+      response.reject(new Error('synthetic stale refresh failure'));
+      await refresh.catch(() => undefined);
+      second.stop();
+    }
+  });
+
   it('a cancelled late exchange cannot replace the selected account and is revoked', async () => {
     const f = await setup();
     await f.connect();
