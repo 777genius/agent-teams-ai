@@ -158,7 +158,16 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
   try {
     // Refresh through the real UI action so the card and header share the latest
     // main-owned status after a completed paid-period mutation.
+    const beforeRefresh = await nativeSnapshot(page);
     await card.getByRole('button', { name: 'Refresh GetTok subscription', exact: true }).click();
+    await poll('requested native subscription refresh completes', async () => {
+      const snapshot = await nativeSnapshot(page);
+      return snapshot.sequence >= beforeRefresh.sequence + 3 &&
+        snapshot.phase === 'connected' &&
+        !snapshot.stale &&
+        !snapshot.refreshing &&
+        snapshot.status?.freshness === 'current';
+    });
     await poll(
       'both surfaces display the same complete current native paid-period values',
       async () => {
@@ -246,10 +255,14 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
     });
     await page.keyboard.press('Escape');
   } catch (error) {
-    await desktop.evidence(
-      'shared-status-failure.json',
-      await observe().catch(() => ({ observed: false }))
-    );
+    try {
+      const failureEvidence = await poll('shared status failure evidence', observe, 5_000).catch(
+        () => ({ observed: false })
+      );
+      await desktop.evidence('shared-status-failure.json', failureEvidence);
+    } catch {
+      // Failure diagnostics are best effort; preserve the original assertion and cleanup path.
+    }
     throw error;
   }
 }
