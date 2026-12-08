@@ -603,6 +603,19 @@ export class DesktopBackendManagementTargets {
     const descriptor = this.context.descriptor;
     if (this.context.state !== 'ready' || !descriptor) throw new BackendRoutingError('unavailable');
     if (
+      runtimeId === 'opencode' &&
+      descriptor.management?.some(
+        (row) =>
+          row.contextId === contextId &&
+          row.runtimeId === 'opencode' &&
+          row.nativeGeneration === 'v2' &&
+          this.context.options.accountSettingsChanged?.some(
+            (change) => change.profileId === row.profileId && change.reason === 'runtime-support' && change.blocked
+          )
+      )
+    )
+      return 'support-only';
+    if (
       descriptor.management?.some(
         (row) =>
           row.contextId === contextId && row.runtimeId === runtimeId && row.projectPath === null
