@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { api } from '@renderer/api';
 import {
@@ -39,6 +39,32 @@ interface AccountRuntimeSnapshot {
   error: string | null;
 }
 
+const statusSnapshots = new Map<string, AccountRuntimeSnapshot>();
+const statusListeners = new Map<string, Set<() => void>>();
+function subscribeStatus(scope: string, listener: () => void): () => void {
+  const listeners = statusListeners.get(scope) ?? new Set<() => void>();
+  listeners.add(listener);
+  statusListeners.set(scope, listeners);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) statusListeners.delete(scope);
+  };
+}
+function getStatusSnapshot(scope: string): AccountRuntimeSnapshot | null {
+  return statusSnapshots.get(scope) ?? null;
+}
+function publishStatus(scope: string, snapshot: AccountRuntimeSnapshot): void {
+  statusSnapshots.delete(scope);
+  statusSnapshots.set(scope, snapshot);
+  while (statusSnapshots.size > 64) {
+    const oldest = statusSnapshots.keys().next().value;
+    if (oldest === undefined) break;
+    statusSnapshots.delete(oldest);
+    statusListeners.get(oldest)?.forEach((listener) => listener());
+  }
+  statusListeners.get(scope)?.forEach((listener) => listener());
+}
+
 /** A selected account never borrows or publishes the global installation snapshot. */
 export function useAccountOpenCodeRuntimeStatus(input: {
   projectPath?: string | null;
@@ -59,25 +85,31 @@ export function useAccountOpenCodeRuntimeStatus(input: {
   const currentScope = useRef(scope);
   currentScope.current = scope;
   const sequence = useRef(0);
-  const [snapshot, setSnapshot] = useState<AccountRuntimeSnapshot | null>(null);
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeStatus(scope, listener),
+    [scope]
+  );
+  const getSnapshot = useCallback(() => getStatusSnapshot(scope), [scope]);
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const refresh = useCallback(async (): Promise<void> => {
     if (!enabled || !connectionContextToken || currentScope.current !== scope) return;
     const request = ++sequence.current;
     const current = () => currentScope.current === scope && sequence.current === request;
-    setSnapshot((previous) => ({
+    const previous = getStatusSnapshot(scope);
+    publishStatus(scope, {
       scope,
-      status: previous?.scope === scope ? previous.status : null,
+      status: previous?.status ?? null,
       loading: true,
       error: null,
-    }));
+    });
     try {
       const status = await readAccountStatus(scope, { projectPath, connectionContextToken });
-      if (current()) setSnapshot({ scope, status, loading: false, error: status.error ?? null });
+      if (current()) publishStatus(scope, { scope, status, loading: false, error: status.error ?? null });
     } catch (error) {
       if (current()) {
         const message =
           error instanceof Error ? error.message : 'Failed to check the selected OpenCode account.';
-        setSnapshot({
+        publishStatus(scope, {
           scope,
           status: { installed: false, source: 'missing', state: 'failed', error: message },
           loading: false,
