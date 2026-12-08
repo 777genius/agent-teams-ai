@@ -733,6 +733,51 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(f.client.revokeRecipient).toHaveBeenCalledTimes(1);
   });
 
+  it('preserves a possibly-dispatched receipt when renderer cancellation wins during replay publication', async () => {
+    const f = await setup();
+    const receipt = {
+      bindingId: 'possibly-dispatched',
+      operationId: 'possibly-dispatched-operation',
+      expectedRevision: 0,
+      accountId: '1',
+      grantId: 'grant-1',
+      request: { ...request },
+      phase: 'pending' as const,
+      dispatchState: 'may_have_dispatched' as const,
+    };
+    await f.store.mutate((state) => {
+      state.recipients[receipt.bindingId] = receipt;
+    });
+
+    let checks = 0;
+    const assertCurrent = () => {
+      checks += 1;
+      // The sixth check is the store's beforeCommitSync fence. The next check
+      // models renderer closure immediately after the durable replay publication.
+      if (checks === 7) throw new Error('synthetic renderer closed after publication');
+    };
+    await expect(f.coordinator.ensure(request, undefined, assertCurrent)).rejects.toThrow(
+      'synthetic renderer closed after publication'
+    );
+    expect(checks).toBe(7);
+    const retained = (await f.store.read()).recipients[receipt.bindingId];
+    expect(retained).toMatchObject({
+      phase: 'pending',
+      dispatchState: 'may_have_dispatched',
+    });
+    expect(retained.revision).toBeUndefined();
+
+    // Retirement must replay the same idempotent remote allocation, then revoke
+    // it; deleting the receipt here would orphan an allocation that may exist.
+    await f.coordinator.retireUnused();
+    expect(f.client.ensureRecipient).toHaveBeenCalledOnce();
+    expect(f.client.ensureRecipient.mock.calls[0]?.[1]).toBe(receipt.bindingId);
+    expect(f.receipts.size).toBe(1);
+    expect(f.client.revokeRecipient).toHaveBeenCalledOnce();
+    expect(f.client.revokeRecipient.mock.calls[0]?.[1]).toBe(receipt.bindingId);
+    expect((await f.store.read()).recipients[receipt.bindingId].phase).toBe('revoked');
+  });
+
   it.each([false, true])(
     'retires a durably admitted receipt known never to have been dispatched without replay (grant changed: %s)',
     async (changeGrant) => {
