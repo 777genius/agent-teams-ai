@@ -467,6 +467,24 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.gateway.listGatewayUsageSources())[0].fundingSource).toBe('gettok');
     expect(JSON.stringify(binding)).not.toContain('synthetic-key');
   });
+  it('replays the same idempotent operation when the already-bound model is selected again', async () => {
+    const f = await setup();
+    const first = await f.coordinator.ensure(request);
+    const second = await f.coordinator.ensure(request);
+
+    expect(second.gatewayUsageRef).toBe(first.gatewayUsageRef);
+    expect(second.managed?.bindingId).toBe(first.managed?.bindingId);
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
+    expect(f.client.ensureRecipient.mock.calls[0]).toEqual(
+      f.client.ensureRecipient.mock.calls[1]
+    );
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+    expect((await f.store.read()).recipients[first.managed!.bindingId]).toMatchObject({
+      phase: 'bound',
+      revision: first.managed!.revision,
+    });
+  });
+
   it('allocates a new fingerprint on model replacement and retains old source ownership through deferred retirement', async () => {
     const f = await setup();
     const first = await f.coordinator.ensure(request);
@@ -700,4 +718,28 @@ describe('native recipient lifecycle through the gateway owner', () => {
     await f.coordinator.retireUnused();
     expect(f.client.revokeRecipient).toHaveBeenCalledTimes(1);
   });
+
+  it('retires a durably admitted receipt known never to have been dispatched without replay', async () => {
+    const f = await setup();
+    const neverDispatched = {
+      bindingId: 'never-dispatched',
+      operationId: 'never-dispatched-operation',
+      expectedRevision: 0,
+      accountId: '1',
+      grantId: 'grant-1',
+      request: { ...request, memberName: 'never-dispatched-member' },
+      phase: 'pending' as const,
+      dispatchState: 'not_dispatched' as const,
+    };
+    await f.store.mutate((state) => {
+      state.recipients[neverDispatched.bindingId] = neverDispatched;
+    });
+
+    await f.coordinator.retireUnused();
+
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+    expect((await f.store.read()).recipients[neverDispatched.bindingId]).toBeUndefined();
+  });
+
 });
