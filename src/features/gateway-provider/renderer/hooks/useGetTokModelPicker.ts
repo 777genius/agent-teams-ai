@@ -218,8 +218,16 @@ export function useGetTokModelPicker(input: {
     pendingOrdinary.current = null;
     await run(async () => {
       if (managed && binding && target) {
-        // The remote detach may commit even if its acknowledgement or read fails.
-        // Keep the exact choice until an authoritative refresh proves the outcome.
+        // A saved receipt is detached only after the roster/save operation commits.
+        // Canceling or closing this dialog must leave the persisted model funded.
+        if (target.bindings.stageDetach) {
+          target.bindings.stageDetach(binding);
+          if (!isCurrent(contextVersion)) return;
+          setInspected(false);
+          selectOrdinary();
+          return;
+        }
+        // Compatibility fallback for callers without a draft-owning binding session.
         const pending = {
           context,
           receipt: binding,
