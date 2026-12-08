@@ -214,6 +214,7 @@ function openCodeTemplate(facts: HostProfileFacts) {
     endpoint: opencode.memberEndpoint,
     model: opencode.model,
     accountBinding: opencode.accountBinding,
+    ...(opencode.credentialSource ? { credentialSource: opencode.credentialSource } : {}),
     executable: { ...opencode.executable },
     environment: { ...opencode.environment },
     nativeOptions: { providerId: opencode.providerId, agent: OPENCODE_AGENT },
