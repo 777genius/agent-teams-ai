@@ -50,7 +50,6 @@ export class GetTokConnectionController {
   private cancellation?: { generation: number; work: Promise<void> };
   private attemptPriorPhase?: GetTokSnapshot['phase'];
   private signInWork?: Promise<void>;
-  private finishWork?: Promise<void>;
   private attemptTimer?: ReturnType<typeof setTimeout>;
   private refreshWork?: Promise<void>;
   private refreshAgain = false;
@@ -152,6 +151,9 @@ export class GetTokConnectionController {
       });
       if (startingGeneration !== this.generation) return;
     }
+    const recoveringRevocation =
+      !local.currentGrantId &&
+      Object.values(local.connections).some((item) => item.revocationPending);
     const attempt = new AbortController();
     const priorPhase = this.view.phase;
     this.attempt = attempt;
@@ -170,28 +172,23 @@ export class GetTokConnectionController {
         issuer: this.deps.resource,
         signal: attempt.signal,
       });
-      const finishWork = this.finishSignIn({
+      void this.finishSignIn({
         callback,
         attempt,
         generation,
         verifier,
         installationId: local.installationId,
+        recoveringRevocation,
         priorPhase,
+      }).catch(() => {
+        if (this.generation === generation)
+          this.publish({
+            phase: 'reauth_required',
+            stale: true,
+            message:
+              'GetTok recovery could not be saved. Check secure storage before trying again.',
+          });
       });
-      this.finishWork = finishWork;
-      void finishWork
-        .catch(() => {
-          if (this.generation === generation)
-            this.publish({
-              phase: 'reauth_required',
-              stale: true,
-              message:
-                'GetTok recovery could not be saved. Check secure storage before trying again.',
-            });
-        })
-        .finally(() => {
-          if (this.finishWork === finishWork) this.finishWork = undefined;
-        });
       const begun = await this.deps.client.begin(
         {
           installationId: local.installationId,
@@ -224,7 +221,8 @@ export class GetTokConnectionController {
     generation: number;
     verifier: string;
     installationId: string;
-      priorPhase: GetTokSnapshot['phase'];
+    recoveringRevocation: boolean;
+    priorPhase: GetTokSnapshot['phase'];
   }) {
     const { callback, attempt, generation } = input;
     let exchanging = false;
@@ -312,16 +310,7 @@ export class GetTokConnectionController {
           }
           let cancelled = true;
           let withdrawn = false;
-          let recoveringRevocation = false;
           const restored = await this.deps.store.mutate((stored) => {
-            // A pending withdrawal can be recovered only by the same GetTok account.
-            // A different approved account is a normal selection; the old withdrawal remains pending.
-            recoveringRevocation =
-              !stored.currentGrantId &&
-              Object.values(stored.connections).some(
-                (connection) =>
-                  connection.accountId === token.connection.accountId && connection.revocationPending
-              );
             // The store may wait for another write or its disk read before invoking us.
             // Decide cancellation here, then claim the commit without yielding: a later
             // Cancel must not acknowledge withdrawal of an already committing selection.
@@ -338,7 +327,7 @@ export class GetTokConnectionController {
               if (previous.accountId !== token.connection.accountId) {
                 // Successful switching withdraws this installation's retained old
                 // grants. Cancellation never disconnects the selected old account.
-                if (!cancelled && !recoveringRevocation && !previous.revoked)
+                if (!cancelled && !input.recoveringRevocation && !previous.revoked)
                   previous.revocationPending = true;
                 continue;
               }
@@ -354,11 +343,11 @@ export class GetTokConnectionController {
               ...(revoked ? { revoked: true } : {}),
               revocationPending:
                 !revoked &&
-                (withdrawn || recoveringRevocation || (cancelled && !retainCurrent)),
+                (withdrawn || input.recoveringRevocation || (cancelled && !retainCurrent)),
             };
-            if (!cancelled && !recoveringRevocation)
+            if (!cancelled && !input.recoveringRevocation)
               stored.currentGrantId = token.connection.grantId;
-            if ((withdrawn || recoveringRevocation) && retainCurrent)
+            if ((withdrawn || input.recoveringRevocation) && retainCurrent)
               delete stored.currentGrantId;
             delete stored.enrollment;
             return restoredConnection(stored, this.tokenRefreshes, input.priorPhase);
@@ -383,8 +372,8 @@ export class GetTokConnectionController {
           // retain the browser attempt or prevent withdrawal of this new account.
           this.settleAttempt(attempt);
           this.publish({
-            phase: recoveringRevocation ? 'revocation_pending' : 'connected',
-            accountId: recoveringRevocation ? undefined : token.connection.accountId,
+            phase: input.recoveringRevocation ? 'revocation_pending' : 'connected',
+            accountId: input.recoveringRevocation ? undefined : token.connection.accountId,
             status: null,
             models: [],
             stale: true,
@@ -694,27 +683,11 @@ export class GetTokConnectionController {
   async openPortal(): Promise<void> {
     await this.deps.openExternal(new URL('/subscriptions', this.deps.resource).toString());
   }
-  async disconnect(expectedAccountId: string): Promise<void> {
-    const selectedAccountId = expectedAccountId.trim();
-    if (!selectedAccountId) throw new Error('Select the GetTok account to disconnect.');
-    if (this.committingAttempt) {
-      const finishWork = this.finishWork;
-      if (!finishWork) throw new Error('GetTok sign-in is already completing. Retry disconnect.');
-      await finishWork.catch(() => undefined);
-      if (this.committingAttempt)
-        throw new Error('GetTok sign-in is still completing. Retry disconnect.');
-    } else {
-      await this.cancelSignIn();
-    }
-    if (this.attempt) await this.cancelSignIn();
+  async disconnect(): Promise<void> {
+    await this.cancelSignIn();
     ++this.generation;
     await this.serialize(async () => {
-      await this.deps.withCredentialLock(async () => {
-        await this.deps.store.mutate(
-          (stored) => markCurrentGetTokGrantRevocationPending(stored, selectedAccountId),
-          { terminal: true }
-        );
-      });
+      await this.deps.store.mutate(markCurrentGetTokGrantRevocationPending, { terminal: true });
       this.publish({
         phase: 'revocation_pending',
         status: null,
