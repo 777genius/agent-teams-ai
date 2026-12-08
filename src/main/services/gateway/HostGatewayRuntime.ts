@@ -617,6 +617,8 @@ export function createHostGatewayRuntime(deps: {
         if (prior.some((row) => row.host.selectionFingerprint !== fingerprint))
           throw new Error('The original Host command has a different model selection.');
         if (prior.length && prior.every((row) => row.hostDispatched)) return replay();
+        // A replay-only selection has no members to prepare after definitive no-dispatch.
+        if (replayOnly) throw new Error('The original Host dispatch is no longer retained.');
         retained = ['runtime.open', 'team.launch.retry'].includes(operation.method)
           ? ((await metadataOperation(managed, () =>
               metadata.readHostBindingOwners(
