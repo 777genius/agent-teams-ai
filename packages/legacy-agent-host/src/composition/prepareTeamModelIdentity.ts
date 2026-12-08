@@ -194,6 +194,9 @@ export function teamModelProbeMechanism(base: RuntimeMemberProfile): TeamModelPr
     environment: { ...base.environment },
     ...(base.windowsBroker ? { windowsBroker: { ...base.windowsBroker } } : {}),
     accountBinding: base.accountBinding,
+    ...(base.provider === 'opencode' && base.credentialSource
+      ? { credentialSource: base.credentialSource }
+      : {}),
     timeoutMs,
     modelProbeTimeoutMs,
   };
