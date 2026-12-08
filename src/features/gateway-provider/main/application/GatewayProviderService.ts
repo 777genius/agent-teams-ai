@@ -68,7 +68,11 @@ export interface GatewayProviderServiceDeps {
   ) => Promise<GatewayModelUsage[]>;
   drafts?: {
     isMemberSaved(teamName: string, memberName: string): Promise<boolean>;
-    getMemberModel?(teamName: string, memberName: string): Promise<{ saved: boolean; model?: string }>;
+    getMemberModel?(
+      teamName: string,
+      memberName: string,
+      options?: { requireModel?: boolean }
+    ): Promise<{ saved: boolean; model?: string }>;
     hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
     onRecoveryFailure?(teamName: string): void;
     configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
@@ -278,11 +282,22 @@ export class GatewayProviderService {
     const apiKey = request.apiKey.trim();
     if (!apiKey) throw new GatewayValidationError('Gateway API key is required.');
     const managedDraft = Boolean(managed && draftOwner && this.drafts?.getMemberModel);
+    const draftSnapshot = managedDraft ? await this.store.read() : undefined;
+    const previousBinding = draftSnapshot?.bindings.find(
+      (binding) => binding.teamName === teamName && binding.memberName === memberName
+    );
+    const previousBindingSource = previousBinding
+      ? draftSnapshot?.sources.find(
+          (source) => source.gatewayUsageRef === previousBinding.gatewayUsageRef
+        )
+      : undefined;
     const saved = managedDraft
       ? false
       : !draftOwner || !this.drafts || (await this.drafts.isMemberSaved(teamName, memberName));
     const savedModel = managedDraft
-      ? await this.drafts!.getMemberModel!(teamName, memberName)
+      ? await this.drafts!.getMemberModel!(teamName, memberName, {
+          requireModel: Boolean(previousBindingSource?.managed),
+        })
       : undefined;
     assertCurrent?.();
     const fingerprint = hashGatewayLiteral(apiKey);
@@ -393,13 +408,19 @@ export class GatewayProviderService {
       }
 
       const previous = state.bindings[bindingIndex];
+      const previousSource = previous
+        ? state.sources.find((source) => source.gatewayUsageRef === previous.gatewayUsageRef)
+        : undefined;
+      const previousModel = previousSource?.managed
+        ? getManagedModelRoute(previousSource)
+        : savedModel?.model;
       const previousReceipt: GatewayBindingSnapshot | undefined = previous
         ? (previous.draftChange?.previous ?? {
             profileId: previous.profileId,
             apiKeyRef: previous.apiKeyRef,
             gatewayUsageRef: previous.gatewayUsageRef,
             boundAt: previous.boundAt,
-            ...(savedModel?.model ? { model: savedModel.model } : {}),
+            ...(previousModel ? { model: previousModel } : {}),
             ...(previous.draftOwner ? { draftOwner: previous.draftOwner } : {}),
           })
         : undefined;

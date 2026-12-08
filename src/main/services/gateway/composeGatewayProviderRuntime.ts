@@ -46,7 +46,8 @@ export function composeGatewayProviderRuntime(deps: {
     readManagedUsageDay: (binding, day) => requireNativeRuntime().readUsage(binding, day),
     drafts: {
       isMemberSaved: (team, member) => isGatewayMemberSaved(getTeamsBasePath(), team, member),
-      getMemberModel: (team, member) => getGatewayMemberSavedModel(getTeamsBasePath(), team, member),
+      getMemberModel: (team, member, options) =>
+        getGatewayMemberSavedModel(getTeamsBasePath(), team, member, options),
       hasSourceHistory: (ref) => gatewayLaunchRuntime.hasSourceHistory(ref),
       onRecoveryFailure: () =>
         logger.warn('Gateway draft recovery deferred: saved team evidence is unavailable.'),

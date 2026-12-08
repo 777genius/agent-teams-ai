@@ -1,6 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import {
+  buildEffectiveTeamMemberSpec,
+  getExplicitLaunchModelSelection,
+  normalizeTeamMemberProviderId,
+} from '@main/services/team/provisioning/TeamProvisioningMemberSpecs';
 import { TeamMetaStore } from '@main/services/team/TeamMetaStore';
 
 export interface GatewayMemberSavedModel {
@@ -8,7 +13,15 @@ export interface GatewayMemberSavedModel {
   model?: string;
 }
 
-function memberModelFromRoster(raw: string, memberName: string): { found: boolean; model?: string } {
+export interface GatewayMemberSavedModelOptions {
+  /** Require exact model evidence when replacing or recovering an existing managed route. */
+  requireModel?: boolean;
+}
+
+function memberModelFromRoster(
+  raw: string,
+  memberName: string
+): { found: boolean; model?: string; providerId?: string } {
   const roster = JSON.parse(raw) as { members?: unknown };
   if (
     !roster ||
@@ -29,12 +42,16 @@ function memberModelFromRoster(raw: string, memberName: string): { found: boolea
     name: string;
     removedAt?: number | null;
     model?: unknown;
+    providerId?: unknown;
   }[]).find((item) => item.name.trim().toLowerCase() === memberName.trim().toLowerCase());
   if (!entry || entry.removedAt != null) return { found: false };
   return {
     found: true,
     ...(typeof entry.model === 'string' && entry.model.trim()
       ? { model: entry.model.trim() }
+      : {}),
+    ...(typeof entry.providerId === 'string' && entry.providerId.trim()
+      ? { providerId: entry.providerId.trim() }
       : {}),
   };
 }
@@ -43,26 +60,30 @@ function memberModelFromRoster(raw: string, memberName: string): { found: boolea
 export async function getGatewayMemberSavedModel(
   teamsBasePath: string,
   teamName: string,
-  memberName: string
+  memberName: string,
+  options: GatewayMemberSavedModelOptions = {}
 ): Promise<GatewayMemberSavedModel> {
   if (!teamName || teamName === '.' || teamName === '..' || /[\\/\0]/.test(teamName))
     throw new Error('Invalid gateway team name.');
-  if (memberName.trim().toLowerCase() === 'team-lead') {
-    const metaStore = new TeamMetaStore();
-    if (await metaStore.metadataFileExists(teamName, teamsBasePath)) {
-      const metadata = await metaStore.getMeta(teamName, teamsBasePath, {
-        requireCompleteFields: true,
-      });
-      if (!metadata) throw new Error('Cannot recover gateway drafts from invalid team metadata.');
-      return {
-        saved: !metadata.deletedAt,
-        ...(metadata.model?.trim() ? { model: metadata.model.trim() } : {}),
-      };
-    }
-  } else {
-    const saved = await isGatewayMemberSaved(teamsBasePath, teamName, memberName);
-    if (!saved) return { saved: false };
+  const saved = await isGatewayMemberSaved(teamsBasePath, teamName, memberName);
+  if (!saved) return { saved: false };
+
+  const metaStore = new TeamMetaStore();
+  const metadataExists = await metaStore.metadataFileExists(teamName, teamsBasePath);
+  const metadata = metadataExists
+    ? await metaStore.getMeta(teamName, teamsBasePath, { requireCompleteFields: true })
+    : null;
+  if (metadataExists && !metadata)
+    throw new Error('Cannot recover gateway drafts from invalid team metadata.');
+
+  let savedWithoutModel = false;
+  if (memberName.trim().toLowerCase() === 'team-lead' && metadata) {
+    const model = getExplicitLaunchModelSelection(metadata.model);
+    if (model) return { saved: true, model };
+    // A materialized roster may retain the exact lead model when older metadata does not.
+    savedWithoutModel = true;
   }
+
   for (const filename of ['members.meta.json', 'config.json']) {
     let raw: string;
     try {
@@ -72,7 +93,34 @@ export async function getGatewayMemberSavedModel(
       throw error;
     }
     const result = memberModelFromRoster(raw, memberName);
-    if (result.found) return { saved: true, ...(result.model ? { model: result.model } : {}) };
+    if (!result.found) continue;
+
+    if (metadata) {
+      const effective = buildEffectiveTeamMemberSpec(
+        {
+          name: memberName,
+          providerId: normalizeTeamMemberProviderId(result.providerId),
+          model: result.model,
+        },
+        {
+          providerId: metadata.providerId,
+          model: metadata.model,
+          syncModelsWithLead: metadata.syncModelsWithLead,
+        }
+      );
+      if (effective.model) return { saved: true, model: effective.model };
+    } else {
+      const explicit = getExplicitLaunchModelSelection(result.model);
+      if (explicit) return { saved: true, model: explicit };
+    }
+    savedWithoutModel = true;
+  }
+
+  if (savedWithoutModel) {
+    if (options.requireModel !== false)
+      throw new Error('Cannot recover managed gateway binding without the persisted member model.');
+    // An absent member model is valid for a first-time choice or an inherited provider default.
+    return { saved: true };
   }
   return { saved: false };
 }

@@ -6,7 +6,8 @@ import type { GatewayProviderState } from '../../core/domain';
 interface GatewayManagedDraftRecoveryPort {
   getMemberModel?(
     teamName: string,
-    memberName: string
+    memberName: string,
+    options?: { requireModel?: boolean }
   ): Promise<{ saved: boolean; model?: string }>;
   hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
 }
@@ -22,7 +23,6 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   const getMemberModel = drafts.getMemberModel;
   if (!getMemberModel)
     throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
-  const saved = await getMemberModel(receipt.teamName, receipt.memberName);
   const snapshot = await store.read();
   const current = snapshot.bindings.find(
     (binding) =>
@@ -43,6 +43,17 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   let previousSource = previous
     ? snapshot.sources.find((entry) => entry.gatewayUsageRef === previous!.gatewayUsageRef)
     : undefined;
+  const hasOtherActiveManagedSource = snapshot.sources.some(
+    (entry) =>
+      entry.gatewayUsageRef !== current.gatewayUsageRef &&
+      entry.teamName === current.teamName &&
+      entry.memberName === current.memberName &&
+      Boolean(entry.managed) &&
+      entry.hasActiveBinding
+  );
+  const saved = await getMemberModel(current.teamName, current.memberName, {
+    requireModel: Boolean(previousSource?.managed || hasOtherActiveManagedSource),
+  });
   let previousRoute = previousSource ? getManagedModelRoute(previousSource) : undefined;
   // Recover older replaced bindings from the retained usage-source ledger.
   if (saved.saved && saved.model && saved.model !== currentRoute && !previous) {

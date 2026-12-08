@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { isGatewayMemberSaved } from '@main/services/gateway/GatewayDraftRoster';
+import {
+  getGatewayMemberSavedModel,
+  isGatewayMemberSaved,
+} from '@main/services/gateway/GatewayDraftRoster';
 import { GatewayRunMetadataStore } from '@main/services/gateway/GatewayRunMetadataStore';
 import { createDraftTeamConfig } from '@main/services/team/createDraftTeamConfig';
 import { TeamDataService } from '@main/services/team/TeamDataService';
@@ -43,6 +46,11 @@ async function fixture() {
   const recoveryFailures: string[] = [];
   const drafts = {
     isMemberSaved: (team: string, member: string) => isGatewayMemberSaved(dir, team, member),
+    getMemberModel: (
+      team: string,
+      member: string,
+      options?: { requireModel?: boolean }
+    ) => getGatewayMemberSavedModel(dir, team, member, options),
     hasSourceHistory: (ref: string) => new GatewayRunMetadataStore(runsPath).hasSourceHistory(ref),
     onRecoveryFailure: (team: string) => {
       recoveryFailures.push(team);
@@ -73,6 +81,33 @@ async function fixture() {
   return { ...first, restart, profile, bind, dir, apiKeys, storePath, drafts, recoveryFailures };
 }
 
+/** Persist a saved member whose model is intentionally inherited or provider-defaulted. */
+async function saveInheritedMemberDraft(
+  dir: string,
+  syncModelsWithLead: boolean
+): Promise<void> {
+  const teams = vi.spyOn(pathDecoder, 'getTeamsBasePath').mockReturnValue(dir);
+  const tasks = vi.spyOn(pathDecoder, 'getTasksBasePath').mockReturnValue(join(dir, 'tasks'));
+  try {
+    await createDraftTeamConfig(
+      {
+        teamName: 'sandbox',
+        projectContextMode: 'shared',
+        runtimeSelectionVersion: 1,
+        cwd: join(dir, 'project'),
+        providerId: 'opencode',
+        model: 'gpt-5.1',
+        syncModelsWithLead,
+        members: [{ name: 'metered', providerId: 'opencode' }],
+      },
+      { teamMetaStore: new TeamMetaStore(), membersMetaStore: new TeamMembersMetaStore() }
+    );
+  } finally {
+    teams.mockRestore();
+    tasks.mockRestore();
+  }
+}
+
 /** Save through the ordinary owner without materializing a runtime or inventing a lead row. */
 async function saveConfigOnlyDraft(dir: string): Promise<void> {
   const teams = vi.spyOn(pathDecoder, 'getTeamsBasePath').mockReturnValue(dir);
@@ -97,6 +132,139 @@ async function saveConfigOnlyDraft(dir: string): Promise<void> {
 }
 
 describe('gateway draft recovery', () => {
+  it('reads the exact saved team-lead model before reconciling a managed binding draft', async () => {
+    const { dir } = await fixture();
+    await saveConfigOnlyDraft(dir);
+    await expect(getGatewayMemberSavedModel(dir, 'sandbox', 'team-lead')).resolves.toEqual({
+      saved: true,
+      model: 'gpt-5.1',
+    });
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('resolves the team model for a saved participant whose member model is inherited', async () => {
+    const { dir } = await fixture();
+    await saveInheritedMemberDraft(dir, true);
+    await expect(getGatewayMemberSavedModel(dir, 'sandbox', 'metered')).resolves.toEqual({
+      saved: true,
+      model: 'gpt-5.1',
+    });
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('allows a first managed binding when a saved participant has a valid provider default', async () => {
+    const { service, profile, dir, store } = await fixture();
+    await saveInheritedMemberDraft(dir, false);
+    const managed = {
+      kind: 'gettok' as const,
+      accountId: '1',
+      grantId: 'grant-first',
+      bindingId: 'binding-first',
+      keyId: 'key-first',
+      revision: 1,
+      runtimeId: 'opencode' as const,
+      modelId: 'new-model',
+    };
+    const binding = await service.bindMember(
+      {
+        teamName: 'sandbox',
+        memberName: 'metered',
+        profileId: profile.id,
+        apiKey: 'first-managed-key',
+      },
+      'first-gettok-renderer',
+      managed,
+      null
+    );
+    expect(binding).toMatchObject({ memberName: 'metered', managedDraftChange: 'replacement' });
+    expect((await store.read()).bindings[0]?.draftOwner).toBe('first-gettok-renderer');
+
+    await service.unbindMember(
+      {
+        teamName: 'sandbox',
+        memberName: 'metered',
+        expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
+        discardDraft: true,
+      },
+      'first-gettok-renderer'
+    );
+    expect(await service.listBindings('sandbox')).toEqual([]);
+    expect((await store.read()).sources).toEqual([]);
+  });
+
+  it('still requires exact model evidence before replacing an existing managed route', async () => {
+    const { service, profile, dir, store } = await fixture();
+    await saveInheritedMemberDraft(dir, false);
+    const oldManaged = {
+      kind: 'gettok' as const,
+      accountId: '1',
+      grantId: 'grant-old',
+      bindingId: 'binding-old',
+      keyId: 'key-old',
+      revision: 1,
+      runtimeId: 'opencode' as const,
+      modelId: 'old-model',
+    };
+    const previous = await service.bindMember(
+      {
+        teamName: 'sandbox',
+        memberName: 'metered',
+        profileId: profile.id,
+        apiKey: 'old-managed-key',
+      },
+      'managed-renderer',
+      oldManaged,
+      null
+    );
+    const rosterPath = join(dir, 'sandbox', 'members.meta.json');
+    const roster = JSON.parse(await readFile(rosterPath, 'utf8')) as {
+      members: { name: string; model?: string }[];
+    };
+    expect(previous.managedModelRoute).toBeTruthy();
+    roster.members[0]!.model = previous.managedModelRoute!;
+    await writeFile(rosterPath, JSON.stringify(roster));
+    await service.reconcileGatewayDraftBindings('sandbox', ['metered']);
+
+    const committed = (await service.listBindings('sandbox'))[0];
+    expect(committed).toMatchObject({ gatewayUsageRef: previous.gatewayUsageRef });
+
+    const missingEvidence = JSON.parse(await readFile(rosterPath, 'utf8')) as {
+      members: { name: string; model?: string }[];
+    };
+    delete missingEvidence.members[0].model;
+    await writeFile(rosterPath, JSON.stringify(missingEvidence));
+
+    await expect(
+      service.bindMember(
+        {
+          teamName: 'sandbox',
+          memberName: 'metered',
+          profileId: profile.id,
+          apiKey: 'new-managed-key',
+        },
+        'managed-renderer',
+        { ...oldManaged, bindingId: 'binding-new', keyId: 'key-new', modelId: 'new-model' },
+        { gatewayUsageRef: committed.gatewayUsageRef, boundAt: committed.boundAt }
+      )
+    ).rejects.toThrow('without the persisted member model');
+    expect((await store.read()).bindings).toHaveLength(1);
+    expect((await store.read()).bindings[0].gatewayUsageRef).toBe(committed.gatewayUsageRef);
+  });
+
+  it('refuses destructive recovery when a saved member roster has no model evidence', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-recovery-missing-model-'));
+    const teamDir = join(dir, 'sandbox');
+    await mkdir(teamDir, { recursive: true });
+    await writeFile(
+      join(teamDir, 'members.meta.json'),
+      JSON.stringify({ members: [{ name: 'alice' }] })
+    );
+    await expect(getGatewayMemberSavedModel(dir, 'sandbox', 'alice')).rejects.toThrow(
+      'without the persisted member model'
+    );
+    await rm(dir, { recursive: true, force: true });
+  });
+
   it.each(['document-close', 'restart'] as const)(
     'retains the implicit lead of a committed config-only draft after %s',
     async (transition) => {
