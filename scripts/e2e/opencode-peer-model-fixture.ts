@@ -278,8 +278,9 @@ export function createPeerModelFixture(options: {
 
       function continuePeerChallenge(completedChallenge: PeerAction): Decision | undefined {
       if (completedChallenge.messageId !== relay) return reject();
-      if (ack) {
-        return matchesCompleted(ack, 'ack', nonce, candidate.to, candidate.from, 'ACK:' + nonce)
+      const completedAck = options.actions.get('ack:' + nonce);
+      if (completedAck) {
+        return matchesCompleted(completedAck, 'ack', nonce, candidate.to, candidate.from, 'ACK:' + nonce)
           ? done() : reject();
       }
       // A repeated delivery cannot issue a second ACK while the first send is
@@ -307,6 +308,7 @@ export function createPeerModelFixture(options: {
           callId: ackCallId,
           messageId: ackMessageId,
         });
+        notifyAckReceipt(nonce);
         return done();
       }
       if (continuation.length !== 0) return reject();
