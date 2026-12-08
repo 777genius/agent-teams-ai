@@ -438,13 +438,16 @@ export async function resolveOpenCodeGatewayLeadModel(
   seams: MemberGatewayRuntimeSeams | null
 ): Promise<string | undefined> {
   if (request.providerId !== 'opencode' || !seams) return undefined;
-  const selectedProvider = request.model?.trim().split('/')[0];
+  const selectedModel = request.model?.trim();
+  const selectedProvider = selectedModel?.split('/')[0];
   // An explicit ordinary OpenCode provider is an intentional native choice.
   // A different participant's retained GetTok receipt must not reinterpret it.
-  if (selectedProvider?.includes('/') || (selectedProvider && !isManagedOpenCodeGatewayProviderId(selectedProvider))) {
-    const qualified = request.model?.includes('/') ? selectedProvider : undefined;
-    if (qualified) return undefined;
-  }
+  if (
+    selectedModel?.includes('/') &&
+    selectedProvider &&
+    !isManagedOpenCodeGatewayProviderId(selectedProvider)
+  )
+    return undefined;
   const gateway = await resolveMemberGatewayRuntimeArgs({
     seams,
     teamName: request.teamName,
