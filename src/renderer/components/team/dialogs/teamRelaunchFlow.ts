@@ -42,7 +42,7 @@ export async function executeTeamRelaunch({
       members,
       ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
     });
-    await onMembersSaved?.();
+    await Promise.resolve(onMembersSaved?.());
   }
   await launchTeam(request);
 }

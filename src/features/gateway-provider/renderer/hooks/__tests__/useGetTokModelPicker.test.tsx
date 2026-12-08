@@ -312,13 +312,13 @@ describe('GetTok source selection within the existing picker', () => {
       await render();
       await act(() => latest.navigate('opencode', selected));
       expect(selected).not.toHaveBeenCalled();
-      expect(markDetached).not.toHaveBeenCalled();
+      expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
       await act(() => latest.navigate(provider, vi.fn(), false));
       expect(unbindGatewayMember).toHaveBeenCalledOnce();
       expect(selected).not.toHaveBeenCalled();
       await act(() => latest.refresh());
       expect(unbindGatewayMember).toHaveBeenCalledOnce();
-      expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+      expect(markDetached).toHaveBeenCalledOnce();
       expect(selected).toHaveBeenCalledOnce();
     }
   );
@@ -710,6 +710,7 @@ describe('GetTok source selection within the existing picker', () => {
           teamName: receipt.teamName,
           memberName: receipt.memberName,
           expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+          discardDraft: true,
         });
       expect(latest.error).toContain('no longer available');
       expect(latest.busy).toBe(false);
@@ -740,6 +741,7 @@ describe('GetTok source selection within the existing picker', () => {
       teamName: receipt.teamName,
       memberName: receipt.memberName,
       expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+      discardDraft: true,
     });
   });
   it('preserves a provisional receipt saved before late eligibility loss', async () => {
@@ -1001,6 +1003,7 @@ describe('GetTok source selection within the existing picker', () => {
           teamName: receipt.teamName,
           memberName: receipt.memberName,
           expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+          discardDraft: true,
         });
     }
   );

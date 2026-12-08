@@ -9,8 +9,8 @@ import {
 import { OpenCodeLocalProviderConnector } from '@features/runtime-provider-management/main';
 import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 import { getTeamsBasePath } from '@main/utils/pathDecoder';
-import { createLogger } from '@shared/utils/logger';
 import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
+import { createLogger } from '@shared/utils/logger';
 import { app, BrowserWindow, shell, webContents } from 'electron';
 
 import { createGatewayLaunchRuntime } from './createGatewayLaunchRuntime';

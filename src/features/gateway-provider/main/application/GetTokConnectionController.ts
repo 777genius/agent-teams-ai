@@ -6,6 +6,7 @@ import { getTokLoopbackCallback } from '../infrastructure/getTokLoopbackCallback
 
 import { assertToken, restoredConnection } from './getTokConnectionState';
 import { refreshGetTokToken } from './getTokTokenRefresh';
+import { mapGetTokUsageRows } from './getTokUsageRows';
 
 import type { GetTokManagedBinding, GetTokSnapshot } from '../../contracts';
 import type { GetTokCredentialStore } from '../infrastructure/getTokCredentialStore';
@@ -681,18 +682,7 @@ export class GetTokConnectionController {
     });
     if (usage.analyticsStatus !== 'available' || usage.timezone !== 'UTC')
       throw new Error('GetTok analytics are unavailable.');
-    return usage.model_stats.map((row) => ({
-      model: row.model,
-      requests: row.requests,
-      inputTokens: row.input_tokens,
-      outputTokens: row.output_tokens,
-      cacheCreationTokens: row.cache_creation_tokens,
-      cacheReadTokens: row.cache_read_tokens,
-      totalTokens:
-        row.input_tokens + row.output_tokens + row.cache_creation_tokens + row.cache_read_tokens,
-      apiEquivalentUsd: row.cost,
-      billableUsd: row.actual_cost,
-    }));
+    return mapGetTokUsageRows(usage);
   }
   async openPortal(): Promise<void> {
     await this.deps.openExternal(new URL('/subscriptions', this.deps.resource).toString());

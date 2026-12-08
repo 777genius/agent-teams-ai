@@ -261,7 +261,6 @@ export async function relayOpenCodeMemberInboxMessagesWithPorts(
     });
     return buildOpenCodeMemberInboxQueuedBehindResult({ relayKey, messageId: onlyMessageId });
   }
-
   const generation: { work?: Promise<OpenCodeMemberInboxRelayResult> } = {};
   const isCurrentGeneration = (): boolean =>
     options.isCurrent?.() !== false && ports.inFlight.get(relayKey) === generation.work;
@@ -420,7 +419,6 @@ async function runOpenCodeMemberInboxRelayWork(
       ...(options.isCurrent ? { isCurrent: options.isCurrent } : {}),
     });
   };
-
   let taskRefInferenceTasks: Promise<readonly TeamTask[]> | null = null;
   const readTaskRefInferenceTasks = (): Promise<readonly TeamTask[]> => {
     taskRefInferenceTasks ??= ports.readTaskRefInferenceTasks(teamName).catch(() => []);
@@ -898,7 +896,6 @@ async function runOpenCodeMemberInboxRelayWork(
       ports,
     });
   }
-
   return dedupeOpenCodeMemberInboxRelayDiagnostics(result);
 }
 

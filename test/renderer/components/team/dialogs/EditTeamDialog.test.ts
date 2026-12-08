@@ -14,6 +14,7 @@ vi.mock('@renderer/api', () => ({
     gatewayProvider: {
       listGatewayBindings: vi.fn(async () => []),
       unbindGatewayMember: vi.fn(async () => {}),
+      reconcileGatewayDraftBindings: vi.fn(async () => undefined),
     },
     teams: {
       updateConfig: vi.fn(async () => {}),

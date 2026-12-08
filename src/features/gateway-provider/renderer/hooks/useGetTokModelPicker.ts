@@ -216,21 +216,38 @@ export function useGetTokModelPicker(input: {
           detached: false,
         };
         pendingOrdinary.current = pending;
-        // Register rollback before IPC so a lost acknowledgement is safe on close.
-        target.bindings.markDetached?.(binding);
-        pending.detached = true;
-        await unbindGatewayMember({
-          teamName: binding.teamName,
-          memberName: binding.memberName,
-          expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
-        });
-        const fresh = await target.bindings.refresh();
-        if (!fresh) throw new Error('GetTok funding read did not confirm detachment.');
+        try {
+          await unbindGatewayMember({
+            teamName: binding.teamName,
+            memberName: binding.memberName,
+            expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
+          });
+        } catch (error) {
+          // The stage may have committed even if its acknowledgement was lost.
+          target.bindings.markDetached?.(binding);
+          pending.detached = true;
+          throw error;
+        }
+        let fresh: readonly GatewayMemberBindingDto[] | void;
+        try {
+          fresh = await target.bindings.refresh();
+        } catch (error) {
+          // Keep rollback ownership while the authoritative read is unavailable.
+          target.bindings.markDetached?.(binding);
+          pending.detached = true;
+          throw error;
+        }
+        if (!fresh) {
+          target.bindings.markDetached?.(binding);
+          pending.detached = true;
+          throw new Error('GetTok funding read did not confirm detachment.');
+        }
         if (fresh.some((item) => item.memberName === binding.memberName)) {
-          target.bindings.unmarkDetached?.(binding);
           pendingOrdinary.current = null;
           throw new Error('GetTok funding changed during detachment; refresh before retrying.');
         }
+        target.bindings.markDetached?.(binding);
+        pending.detached = true;
         if (!isCurrent(contextVersion)) return;
         const disabled = ordinaryDisabledReason(destination);
         if (disabled) {
