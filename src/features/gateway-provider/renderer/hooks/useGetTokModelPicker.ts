@@ -48,7 +48,11 @@ export function useGetTokModelPicker(input: {
   const managed = binding?.managed?.kind === 'gettok';
   const bindingsReady =
     !target ||
-    (!target.bindings.pending && !target.bindings.error && target.bindings.bindings !== undefined);
+    (target.bindings.isMemberReady
+      ? target.bindings.isMemberReady(target.memberName.trim())
+      : !target.bindings.pending &&
+        !target.bindings.error &&
+        target.bindings.bindings !== undefined);
   const [inspected, setInspected] = useState<boolean | null>(
     input.initiallyInspectGetTok ? true : null
   );
