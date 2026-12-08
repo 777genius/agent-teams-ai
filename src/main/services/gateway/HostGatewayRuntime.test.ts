@@ -149,7 +149,18 @@ async function fixture() {
     startedAtMs: 1_791_000_000_000,
     observedAtMs: 1_791_000_000_100,
     status: 'ready' as const,
-    admission: { commandId: 'TEST-command' },
+    admission: {
+      commandId: 'TEST-command',
+      sourceRosterRevision: String(team.human.readRoster().revision),
+      members: team.human.readRoster().members.map((member) => ({
+        memberId: member.memberId,
+        configuration: {
+          name: member.name,
+          role: member.role,
+          settings: member.settings ?? {},
+        },
+      })),
+    },
     ready: 3,
     expected: 3,
     retryCapability: 'same-binding-no-allocation-only' as const,
