@@ -189,8 +189,8 @@ export const LeadModelRow = ({
 
   // Managed lead routes are participant-specific, including restored drafts.
   useEffect(() => {
-    if (nativeGetTok && syncModelsWithTeammates) onSyncModelsWithTeammatesChange(false);
-  }, [nativeGetTok, syncModelsWithTeammates, onSyncModelsWithTeammatesChange]);
+    if (nativeGetTok) onSyncModelsWithTeammatesChange(false);
+  }, [nativeGetTok, onSyncModelsWithTeammatesChange]);
 
   const syncDisabledExplanation =
     'GetTok requires a separate model and funding for each participant.';
