@@ -84,7 +84,7 @@ export function createHostTeamResume(input: {
   current: () => boolean;
   getSavedRequest: (teamName: string) => Promise<TeamCreateRequest | null>;
 }) {
-  let requested = false;
+  const requested = new Set<string>();
   let intent: BackendResumePrepareRequest | undefined;
   function assertCurrent(): void {
     if (!input.current()) throw new Error('Team context changed. Reopen launch.');
@@ -362,11 +362,7 @@ export function createHostTeamResume(input: {
   async function submit(source: HostTeamResumeSource, selections: Record<string, string>) {
     const observed = await query(source);
     const pending = pendingHostResume(observed);
-    if (
-      requested ||
-      pending?.members.some((member) => member.requested) ||
-      (!pending && hasUnresolvedHostResume(observed))
-    )
+    if (!pending && hasUnresolvedHostResume(observed))
       return progress(source, observed);
     await assertSource(source);
     if (pending) {
@@ -464,13 +460,14 @@ export function createHostTeamResume(input: {
         throw error;
       return progress(source, await query(source));
     }
-    if (preparation.members.some((member) => member.requested))
-      return progress(source, await query(source));
     await assertSource(source);
     for (const member of captured.members) {
+      const preparedMember = preparation.members.find((row) => row.memberId === member.memberId);
+      if (!preparedMember) throw new Error('Original Resume member is unavailable. Query its status.');
+      if (preparedMember.requested || preparedMember.refused) continue;
       await source.assertExecution?.();
       assertCurrent();
-      requested = true;
+      requested.add(member.memberId);
       try {
         const result = await input.backend.invoke({
           handle: source.handle,
@@ -505,7 +502,7 @@ export function createHostTeamResume(input: {
     assertSource,
     query,
     submit,
-    hasSubmitted: () => requested,
+    hasSubmitted: () => requested.size > 0,
     hasIntent: () => Boolean(intent),
   };
 }
