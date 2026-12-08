@@ -83,6 +83,23 @@ describe('gateway binding draft ownership', () => {
     );
   });
 
+  it('retains a committed detach for retry after the editor closes', async () => {
+    const saved = binding('existing');
+    const { draft, unbind } = setup(['existing'], [saved]);
+    unbind.mockRejectedValueOnce(new Error('synthetic unbind acknowledgement lost'));
+    draft.stageDetach(saved);
+    await draft.run(async () => undefined);
+    await vi.waitFor(() =>
+      expect(draft.getCleanupState('team').error).toBe('synthetic unbind acknowledgement lost')
+    );
+
+    draft.discard();
+    expect(draft.getCleanupState('team').error).toBe('synthetic unbind acknowledgement lost');
+    await draft.retryCleanup('team');
+    expect(unbind).toHaveBeenCalledTimes(2);
+    expect(draft.getCleanupState('team').error).toBeNull();
+  });
+
   it('keeps bound members when their saved roster removes another existing member', async () => {
     const removed = binding('removed');
     const { draft, unbind } = setup(['new'], [removed]);
