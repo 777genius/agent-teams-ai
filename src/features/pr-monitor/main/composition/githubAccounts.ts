@@ -13,6 +13,7 @@ import { createGhTransport } from '../infrastructure/ghTransport';
 import { createGitHubDeviceIssuer } from '../infrastructure/githubOAuth';
 
 import type { MonitorResult } from '../../contracts';
+import type { GitHubTransport } from '@pr-monitor/github';
 import type {
   DeviceIssuer,
   GitHubLoginConfiguration,
@@ -162,9 +163,20 @@ export function createGitHubAccounts(options: {
           throw new GitHubAuthorizationError('GitHub account changed.');
         if (signal.aborted || connection !== authority || connection.signal.aborted)
           throw new Error('GitHub disconnected.');
-        const transport = createFetchTransport({
+        const baseTransport = createFetchTransport({
           getToken: async () => (await token(connection, credential.accountId)).accessToken,
         });
+        // The shared App intentionally has no Contents permission. Do not issue
+        // private workflow-definition reads through Device Flow; the board can
+        // still show the run using its Actions metadata.
+        const transport: GitHubTransport = Object.assign(
+          async (request: Parameters<GitHubTransport>[0]) => {
+            if (/\/contents\/\.github\/workflows(?:\/|$)/.test(request.path))
+              return { status: 404, headers: {}, body: null };
+            return baseTransport(request);
+          },
+          { graphql: baseTransport.graphql }
+        );
         return {
           ok: true,
           value: {
@@ -173,7 +185,7 @@ export function createGitHubAccounts(options: {
             readRepositoryIdentity: (repository, checkSignal) =>
               readRepositoryIdentity(transport, repository, checkSignal),
             createReader: (_repository, expectedRepositoryId, history) =>
-              options.readers.get(transport, expectedRepositoryId, history),
+              options.readers.get(transport, expectedRepositoryId, history, false),
             isCurrent: async (checkSignal) =>
               !checkSignal.aborted &&
               connection === authority &&
