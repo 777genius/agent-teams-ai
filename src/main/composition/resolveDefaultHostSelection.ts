@@ -1,4 +1,5 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,6 +11,7 @@ import {
 } from './captureDefaultHostOpenCode';
 import { loadSavedOpenCodeProviderDefinitions } from './openCodeHostAccounts';
 import { prepareHostSelection } from './prepareHostSelection';
+import { loadPreviousHostSelection } from './loadPreviousHostSelection';
 import { HostProfileSettingsChanged } from './preserveHostProfileSeeds';
 
 import type { HostSelectionInputs, PreparedHostSelection } from './prepareHostSelection';
@@ -49,6 +51,35 @@ const PACKAGED_HOST_ENTRY = ['host', 'packages', '0000', 'dist', 'cli.js'] as co
 
 /** `AGENT_TEAMS_BACKEND=legacy` keeps the legacy execution path for this run. */
 export const BACKEND_SELECTION_ENV = 'AGENT_TEAMS_BACKEND';
+
+async function retainedOpenCodeBinary(userDataPath: string): Promise<{ path: string; version: string } | null> {
+  try {
+    const previous = loadPreviousHostSelection(join(userDataPath, 'agent-backend', 'host'));
+    if (!previous) return null;
+    previous.assertCurrent();
+    const defaultTemplate = previous.profile.runtime?.providerTemplates.find(
+      (row) => row.provider === 'opencode'
+    );
+    if (!defaultTemplate || defaultTemplate.provider !== 'opencode') return null;
+    const account = previous.profile.runtime?.accountTemplates?.find(
+      (row) => row.template.accountBinding === defaultTemplate.accountBinding
+    );
+    const selected = previous.descriptor.management?.find(
+      (row) =>
+        row.runtimeId === 'opencode' &&
+        row.accountBinding === defaultTemplate.accountBinding &&
+        row.profileId === (account?.profileId ?? row.profileId)
+    );
+    if (!selected || selected.executable.path.length === 0) return null;
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(selected.executable.path)) hash.update(chunk);
+    previous.assertCurrent();
+    if (hash.digest('hex') !== selected.executable.sha256) return null;
+    return { path: selected.executable.path, version: defaultTemplate.protocolRevision };
+  } catch {
+    return null;
+  }
+}
 
 function stagedNode(resourceRoot: string, platform: NodeJS.Platform, arch: string): string | null {
   const root = join(resourceRoot, 'legacy-agent-host', 'node');
@@ -92,7 +123,9 @@ export async function resolveDefaultHostSelection(
     codexPath && codexVersion && isQualifiedCodexVersion(codexVersion, input.platform, input.arch)
       ? { codexPath, codexProtocolRevision: codexVersion }
       : {};
-  const openCodeBinary = await input.resolveOpenCode?.().catch(() => null);
+  const resolvedOpenCodeBinary = await input.resolveOpenCode?.().catch(() => null);
+  const openCodeBinary =
+    resolvedOpenCodeBinary ?? (await retainedOpenCodeBinary(input.userDataPath));
   try {
     let supportMissing = false;
     const opencode: Awaited<ReturnType<typeof captureDefaultHostOpenCode>> =
