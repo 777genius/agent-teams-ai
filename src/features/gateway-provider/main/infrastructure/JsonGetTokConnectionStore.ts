@@ -126,7 +126,7 @@ export class JsonGetTokConnectionStore {
       directoryMode: 0o700,
       durability: 'strict',
       syncDirectory: true,
-      ...(assertCurrent ? { beforeCommitSync: assertCurrent } : {}),
+      ...(assertCurrent ? { beforeCommit: async () => assertCurrent() } : {}),
     });
     this.confirmationRequired = false;
   }
