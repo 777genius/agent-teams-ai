@@ -682,7 +682,12 @@ export async function selectHostGatewayMembers(
       {
         name,
         memberId: probe.memberId,
-        model: probe.model === '__provider_default__' ? prior?.model : probe.model,
+        model:
+          probe.model === '__provider_default__'
+            ? probe.draft?.providerId && probe.draft.providerId !== prior?.provider
+              ? undefined
+              : prior?.model
+            : probe.model,
         provider: probe.draft?.providerId ?? prior?.provider,
       },
     ];
