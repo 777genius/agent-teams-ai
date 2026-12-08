@@ -201,5 +201,11 @@ describe('original OpenCode account discovery', () => {
     expect(config.provider['kimi-code-plan']!.models).toHaveProperty('kimi-for-coding');
     expect(rows[1]!.providerId).toBe('kimi-code-plan');
     expect(rows[1]!.model).toBe('kimi-for-coding');
+    const managedTemplate = profile.runtime?.accountTemplates?.find(
+      (row) => row.profileId === rows[1]!.profileId
+    )?.template;
+    expect(managedTemplate?.credentialSource).toBe('app-managed');
+    expect(managedTemplate?.environment.HOME).not.toBe(root);
+    expect(managedTemplate?.environment.XDG_DATA_HOME).toBe(rows[1]!.environment.XDG_DATA_HOME);
   });
 });
