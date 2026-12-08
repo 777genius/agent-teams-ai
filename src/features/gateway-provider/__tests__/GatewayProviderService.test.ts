@@ -508,7 +508,6 @@ describe('GatewayProviderService', () => {
       });
     const store = new JsonGatewayProviderStore(storePath);
     const service = create(store);
-    const serviceStoreRead = () => store.read();
     const profile = await service.saveProfile({
       displayName: 'GetTok',
       baseUrl: 'https://gettok.example',
@@ -595,7 +594,7 @@ describe('GatewayProviderService', () => {
       gatewayUsageRef: finalReplacement.gatewayUsageRef,
       managedDraftChange: 'detach',
     });
-    expect((await serviceStoreRead()).bindings[0].draftChange).toMatchObject({
+    expect((await store.read()).bindings[0].draftChange).toMatchObject({
       kind: 'detach',
       previous: { gatewayUsageRef: previous.gatewayUsageRef },
     });
