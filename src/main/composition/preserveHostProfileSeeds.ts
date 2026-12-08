@@ -253,11 +253,6 @@ function mergeHostProfileSeeds(
     }
   };
   const compare = (before: Seed, after: Seed) => {
-    noteSupportRepair(
-      before,
-      after,
-      'profileId' in before ? before.profileId : undefined
-    );
     const matches = (prior.management ?? []).filter(
       (seed) =>
         seed.provider === before.provider &&
@@ -288,7 +283,15 @@ function mergeHostProfileSeeds(
           ? 'provider-route'
           : error.reason
       );
+      return;
     }
+    // A support receipt change is accepted only after all account roots, routes,
+    // and provider settings have matched the original captured account.
+    noteSupportRepair(
+      before,
+      after,
+      'profileId' in before ? before.profileId : undefined
+    );
   };
   // A removed managed account must retain its historical seed, but cannot
   // authorize new operations just because its old captured profile still exists.
