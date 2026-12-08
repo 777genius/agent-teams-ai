@@ -136,9 +136,8 @@ test('unfinished or unbound human retries cannot adopt a seed or consume invalid
 
   for (const messages of [[completed, wrapped], [wrapped, completed]] as const) {
     const isolated = fixture();
-    isolated.turn(seed);
-    const exactChallenge = isolated.turn(seed)!;
-    const exact = result(exactChallenge, challengeId);
+    const issued = isolated.turn(seed)!;
+    const exact = result(issued, challengeId);
     const report = isolated.turn(...messages.map((message) =>
       message === completed ? exact : wrapped))!;
     assert.equal(report.name, 'agent-teams_message_send');
