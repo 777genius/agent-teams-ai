@@ -359,6 +359,7 @@ export function nativeDesktopInheritedEnvironment(parent: NodeJS.ProcessEnv): No
 const exactEvidenceKeys = new Set([
   'sourceCommit',
   'runtimeBinarySha256',
+  'binarySha256',
   'nativeArchiveSha256',
   'runtimeLock',
 ]);
