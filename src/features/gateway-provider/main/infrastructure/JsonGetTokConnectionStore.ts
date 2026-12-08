@@ -83,7 +83,7 @@ export class JsonGetTokConnectionStore {
   }
   mutate<T>(
     change: (state: GetTokLocalState) => T | Promise<T>,
-    options?: { terminal: true }
+    options?: { terminal?: true; assertCurrent?: () => void }
   ): Promise<T> {
     const work = this.queue.then(() =>
       withFileLock(
@@ -92,6 +92,7 @@ export class JsonGetTokConnectionStore {
           const loaded = await this.load();
           const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
           const result = await change(state);
+          options?.assertCurrent?.();
           await this.persist(state, options?.terminal === true);
           return result;
         },
