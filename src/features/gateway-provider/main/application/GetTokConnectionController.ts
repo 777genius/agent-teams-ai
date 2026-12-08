@@ -587,6 +587,16 @@ export class GetTokConnectionController {
     const local = await this.deps.store.read();
     if (generation !== this.generation || local.currentGrantId !== grantId)
       throw new Error('GetTok account changed during setup.');
+    const current = local.connections[grantId];
+    if (current?.refreshUnknown && !local.enrollment) {
+      this.observedRefresh = {
+        grantId,
+        accountId: current.accountId,
+        revision: current.revision,
+      };
+      this.publish({ phase: 'reauth_required', stale: true });
+      throw new Error('GetTok sign-in is required.');
+    }
   }
   assertGeneration(accountId: string, generation: number): void {
     if (
