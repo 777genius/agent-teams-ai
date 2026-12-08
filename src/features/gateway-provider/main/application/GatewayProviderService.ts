@@ -100,6 +100,16 @@ function toProfileDto(profile: GatewayProviderState['profiles'][number]): Gatewa
   return { ...profile };
 }
 
+function bindingReferencesProfile(
+  binding: GatewayProviderState['bindings'][number],
+  profileId: string
+): boolean {
+  return (
+    binding.profileId === profileId ||
+    binding.draftChange?.previous?.profileId === profileId
+  );
+}
+
 export class GatewayProviderService {
   private readonly store: GatewayProviderStorePort;
   private readonly credentials: GatewayProviderServiceDeps['credentials'];
@@ -142,7 +152,7 @@ export class GatewayProviderService {
         });
         if (
           baseUrl !== existing.baseUrl &&
-          state.bindings.some((b) => b.profileId === existing.id)
+          state.bindings.some((binding) => bindingReferencesProfile(binding, existing.id))
         ) {
           throw new GatewayValidationError(
             'Unbind teammates from this profile before changing its URL, or create another profile.'
@@ -177,7 +187,7 @@ export class GatewayProviderService {
 
   async deleteProfile(id: string): Promise<void> {
     await this.store.mutate((state) => {
-      if (state.bindings.some((binding) => binding.profileId === id)) {
+      if (state.bindings.some((binding) => bindingReferencesProfile(binding, id))) {
         throw new GatewayValidationError('Unbind teammates from this profile before deleting it.');
       }
       const index = state.profiles.findIndex((profile) => profile.id === id);
@@ -212,6 +222,9 @@ export class GatewayProviderService {
           credentialStatus,
           managed: source?.managed,
           managedModelRoute: getManagedModelRoute(source),
+          ...(source?.managed && !binding.draftOwner && !source.draftOnly
+            ? { managedSaved: true as const }
+            : {}),
           ...(binding.draftChange ? { managedDraftChange: binding.draftChange.kind } : {}),
         };
       })
@@ -644,8 +657,13 @@ export class GatewayProviderService {
     await this.store.mutate((state) => {
       const removed = state.bindings.filter((binding) => binding.teamName === name);
       state.bindings = state.bindings.filter((binding) => binding.teamName !== name);
-      for (const binding of removed)
-        retireGatewayUsageSource(state, binding.gatewayUsageRef, nowIso);
+      const refs = new Set<string>();
+      for (const binding of removed) {
+        refs.add(binding.gatewayUsageRef);
+        if (binding.draftChange?.previous?.gatewayUsageRef)
+          refs.add(binding.draftChange.previous.gatewayUsageRef);
+      }
+      for (const ref of refs) retireGatewayUsageSource(state, ref, nowIso);
     });
     this.onBindingsChanged?.();
   }
