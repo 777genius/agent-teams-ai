@@ -338,7 +338,8 @@ export function executeRuntimeLaunch(
   if (operation === 'restorations.read')
     return { ...readLaunchRestorations(launch, options.runtime) };
   if (operation === 'resume.prepare') {
-    const activeLaunchId = team.launchId ?? team.definition.scope.runId;
+    const activeTeam = options.capturedTeams.get(teamId);
+    const activeLaunchId = activeTeam?.launchId ?? activeTeam?.definition.scope.runId;
     // runtime.restore has no launch-id selector and is routed to the active launch.
     // Never persist a resume intent on a retained inactive launch that cannot receive it.
     if (requested !== undefined && requested !== activeLaunchId)
