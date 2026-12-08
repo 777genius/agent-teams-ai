@@ -903,6 +903,30 @@ describe('MembersEditorSection Agent Teams MCP master checkbox', () => {
 });
 
 describe('gateway member runtime selection', () => {
+  it('composes same-commit provider updates from concurrent participant restores', () => {
+    const { host, onChange } = renderMembersEditor({
+      members: [
+        createMemberDraft({ id: 'alice-id', name: 'alice', providerId: 'anthropic', model: 'old-a' }),
+        createMemberDraft({ id: 'bob-id', name: 'bob', providerId: 'anthropic', model: 'old-b' }),
+      ],
+    });
+    onChange.mockClear();
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[data-testid="provider-alice"]')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="provider-bob"]')!.click();
+    });
+    expect(onChange).toHaveBeenCalledTimes(2);
+    const latest = onChange.mock.calls[1][0] as MemberDraft[];
+    expect(latest.find((member) => member.id === 'alice-id')).toMatchObject({
+      providerId: 'opencode',
+      model: '',
+    });
+    expect(latest.find((member) => member.id === 'bob-id')).toMatchObject({
+      providerId: 'opencode',
+      model: '',
+    });
+  });
+
   it.each([true, false])(
     'preserves only a bound gateway model when the provider changes (bound=%s)',
     (bound) => {
