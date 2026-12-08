@@ -71,11 +71,13 @@ describe('ApiKeyService', () => {
     vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
     vi.mocked(safeStorage.encryptString).mockImplementation((value) => Buffer.from(value));
     vi.mocked(safeStorage.decryptString).mockImplementation((value) => value.toString());
-    const vault = new ApiKeyService(tempDir, {
+    const vaultDirectory = path.join(tempDir, 'gettok-secrets');
+    const vault = new ApiKeyService(vaultDirectory, {
       requireSecureBackend: true,
       sharedDurableStore: true,
     });
     const write = vi.spyOn(atomicWrite, 'atomicWriteAsync');
+    const syncDirectory = vi.spyOn(atomicWrite, 'syncDirectoryDurably');
     const request = {
       name: 'GetTok credential',
       envVarName: 'GETTOK_AUTH_GRANT',
@@ -84,6 +86,7 @@ describe('ApiKeyService', () => {
     };
     try {
       const saved = await vault.save(request);
+      expect(syncDirectory).toHaveBeenCalledWith(tempDir);
       write.mockRejectedValueOnce(new Error('directory sync failed'));
       await expect(
         vault.replaceByEnvVarName({ ...request, value: 'rotated' })
@@ -95,6 +98,7 @@ describe('ApiKeyService', () => {
       }
     } finally {
       write.mockRestore();
+      syncDirectory.mockRestore();
     }
   });
 
