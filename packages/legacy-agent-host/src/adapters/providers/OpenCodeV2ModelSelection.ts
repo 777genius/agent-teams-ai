@@ -10,7 +10,6 @@ interface SelectedModel {
 }
 interface NativeCatalog {
   provider: { id: string; activation: string } | null;
-  defaultModel: { providerId: string; modelId: string } | null;
   models: readonly {
     id: string;
     enabled: boolean;
@@ -77,8 +76,6 @@ export async function attestOpenCodeV2ModelSelection(
           selection.variant !== 'default' &&
           !model.variants.includes(selection.variant)) ||
         (options.requireTools === true && model.supportsTools !== true) ||
-        catalog.defaultModel?.providerId !== selection.providerID ||
-        catalog.defaultModel.modelId !== selection.id
       )
         throw new ManagementCommandError('invalid');
       return;
