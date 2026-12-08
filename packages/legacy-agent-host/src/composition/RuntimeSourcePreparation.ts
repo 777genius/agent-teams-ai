@@ -754,7 +754,7 @@ export class RuntimeSourcePreparation {
     );
   }
 
-  private seedCurrent(
+  seedCurrent(
     grant: RuntimeSourceGrant,
     seed: ProviderManagementProfile,
     identity: CapturedHostFingerprintIdentity
@@ -801,7 +801,7 @@ export class RuntimeSourcePreparation {
     };
   }
 
-  private identity(descriptor?: SecretFingerprintKdf): CapturedHostFingerprintIdentity {
+  identity(descriptor?: SecretFingerprintKdf): CapturedHostFingerprintIdentity {
     this.assertCurrent();
     const identity = this.options.captureFingerprintIdentity?.() ?? held();
     identity.assertCurrent();
