@@ -36,6 +36,7 @@ const allocated = receipt('new');
 const expectedRemoval = {
   teamName: allocated.teamName,
   memberName: allocated.memberName,
+  discardDraft: true,
   expectedBinding: {
     gatewayUsageRef: allocated.gatewayUsageRef,
     boundAt: allocated.boundAt,

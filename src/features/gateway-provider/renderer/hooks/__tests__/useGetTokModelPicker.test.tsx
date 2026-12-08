@@ -489,6 +489,7 @@ describe('GetTok source selection within the existing picker', () => {
           teamName: receipt.teamName,
           memberName: receipt.memberName,
           expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+          discardDraft: true,
         });
     }
   );
@@ -582,6 +583,7 @@ describe('GetTok source selection within the existing picker', () => {
       teamName: receipt.teamName,
       memberName: receipt.memberName,
       expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+      discardDraft: true,
     });
   });
 
@@ -820,6 +822,7 @@ describe('GetTok source selection within the existing picker', () => {
           gatewayUsageRef: nextReceipt.gatewayUsageRef,
           boundAt: nextReceipt.boundAt,
         },
+        discardDraft: true,
       });
       expect(unbindGatewayMember).toHaveBeenCalledTimes(2);
       expect(latest.error).toContain('no longer available');
