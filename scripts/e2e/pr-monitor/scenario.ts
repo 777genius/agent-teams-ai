@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { isRecord, pause } from './visual-driver.ts';
+import { isRecord, javascriptStringLiteral, pause } from './visual-driver.ts';
+
+export { javascriptStringLiteral };
 
 import type { FixtureCdp } from './cdp.ts';
 import type { FixturePhase, FixtureState } from './fixture-state.ts';
@@ -15,29 +17,6 @@ export interface NativeScenario {
   audit(): Promise<unknown[]>;
   request: { contextId: string; projectId: string };
   output: string;
-}
-
-/**
- * JSON.stringify does not escape every delimiter that can terminate or alter
- * generated JavaScript source. Keep interpolated values safe for CDP expressions.
- */
-const JAVASCRIPT_STRING_LITERAL_ESCAPES: Readonly<Record<string, string>> = {
-  '<': '\\u003c',
-  '>': '\\u003e',
-  '&': '\\u0026',
-  '/': '\\u002f',
-  '\u2028': '\\u2028',
-  '\u2029': '\\u2029',
-};
-
-export function javascriptStringLiteral(value: string): string {
-  const encoded = JSON.stringify(value);
-  if (encoded === undefined) {
-    throw new TypeError('Unable to encode JavaScript string literal.');
-  }
-  return encoded.replace(/[<>&\/\u2028\u2029]/g, (character) =>
-    JAVASCRIPT_STRING_LITERAL_ESCAPES[character] ?? character
-  );
 }
 
 export function projectSection(repository = 'fixture'): string {
@@ -182,13 +161,14 @@ export async function readBoardWithAudit(
   return withRendererPaused(scenario, async () => {
     const before = (await scenario.audit()).length;
     const requestedAt = options.requestedAt ?? Date.now();
+    const request = {
+      ...scenario.request,
+      ...(options.includeLocalSessions ? { includeLocalSessions: true } : {}),
+      requestId: `TEST-${label}`,
+      windowStart: new Date(requestedAt - 30 * 60 * 60_000).toISOString(),
+    };
     const result = await scenario.client().evaluate(
-      `window.electronAPI.prMonitor.board(${JSON.stringify({
-        ...scenario.request,
-        ...(options.includeLocalSessions ? { includeLocalSessions: true } : {}),
-        requestId: `TEST-${label}`,
-        windowStart: new Date(requestedAt - 30 * 60 * 60_000).toISOString(),
-      })})`
+      `window.electronAPI.prMonitor.board(JSON.parse(${javascriptStringLiteral(JSON.stringify(request))}))`
     );
     const calls = (await scenario.audit()).slice(before).filter(isRecord);
     assert(
@@ -214,7 +194,7 @@ export async function readBoard(
 export function nativeExternalLinkReceiptPlugin(auditPath: string): string {
   const marker = 'await shell.openExternal(parsedUrl.toString());';
   const receipt = `prMonitorRecordExternalLink(
-    ${JSON.stringify(auditPath)},
+    ${javascriptStringLiteral(auditPath)},
     JSON.stringify({
       boundary: 'native-shell-after-validation',
       url: parsedUrl.toString(),
@@ -224,10 +204,10 @@ export function nativeExternalLinkReceiptPlugin(auditPath: string): string {
   );`;
   return `(() => {let observed=false;return {name:'pr-monitor-native-external-link-receipt',enforce:'pre',transform(source,id){
     if(!id.replaceAll('\\\\','/').endsWith('/main/ipc/utility.ts'))return;
-    const marker=${JSON.stringify(marker)};
+    const marker=${javascriptStringLiteral(marker)};
     if(source.split(marker).length!==2)throw new Error('Native external link receipt boundary changed');
     observed=true;
-    return "import {appendFileSync as prMonitorRecordExternalLink} from 'node:fs';\\n"+source.replace(marker,${JSON.stringify(receipt)});
+    return "import {appendFileSync as prMonitorRecordExternalLink} from 'node:fs';\\n"+source.replace(marker,${javascriptStringLiteral(receipt)});
   },buildEnd(){if(!observed)throw new Error('Native external link receipt boundary was not built');}};})()`;
 }
 

@@ -3,7 +3,7 @@ import { Session } from 'node:inspector/promises';
 import test, { type TestContext } from 'node:test';
 
 import type { FixtureCdp } from './cdp.ts';
-import { isRecord, VisualBoard } from './visual-driver.ts';
+import { isRecord, javascriptStringLiteral, VisualBoard } from './visual-driver.ts';
 
 interface Call {
   method: string;
@@ -70,6 +70,13 @@ function inspectorFixture(
   };
 }
 
+test('JavaScript string literal encoding escapes HTML delimiters and Unicode line separators', () => {
+  assert.equal(
+    javascriptStringLiteral('</script>&\u2028\u2029'),
+    '"\\u003c\\u002fscript\\u003e\\u0026\\u2028\\u2029"'
+  );
+});
+
 test('box probes keep the resolved target separate from their fixed function declaration', async (t) => {
   const selectors: string[] = [];
   const box = { x: 24.25, y: 315.5, width: 1592, height: 790 };
@@ -80,7 +87,7 @@ test('box probes keep the resolved target separate from their fixed function dec
       return target;
     },
   });
-  const selector = '[data-label="quotes \\" <tag> \u2028\u2029"]';
+  const selector = `[data-label='quotes " </script> & <tag> \u2028\u2029']`;
   const expression = fixture.board.element(selector);
   assert.deepEqual(await fixture.board.box(expression), box);
   assert.deepEqual(selectors, [selector]);
