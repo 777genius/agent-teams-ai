@@ -604,7 +604,7 @@ export class RuntimeOwner {
       const persistStop = () => {
         if (runtimeDigest(record) !== before) tx.put(record);
       };
-      persistExplicitStop(tx, record, binding, explicitCommandId);
+      persistExplicitStop(record, binding, explicitCommandId);
       if (
         record.phase === 'closed' &&
         record.sealed &&
