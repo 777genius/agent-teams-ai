@@ -286,7 +286,12 @@ function withHostSelectionLock<T>(root: string, work: () => T): T {
   for (;;) {
     try {
       mkdirSync(lock, { mode: 0o700 });
-      writeFileSync(join(lock, 'owner'), String(process.pid), { flag: 'wx', mode: 0o600 });
+      try {
+        writeFileSync(join(lock, 'owner'), String(process.pid), { flag: 'wx', mode: 0o600 });
+      } catch (error) {
+        rmSync(lock, { recursive: true, force: true });
+        throw error;
+      }
       break;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -304,9 +309,13 @@ function withHostSelectionLock<T>(root: string, work: () => T): T {
           stale = Date.now() - statSync(lock).mtimeMs > 30_000;
         }
       } catch (probeError) {
-        stale =
-          (probeError as NodeJS.ErrnoException).code === 'ENOENT' &&
-          Date.now() - statSync(lock).mtimeMs > 30_000;
+        if ((probeError as NodeJS.ErrnoException).code === 'ENOENT') {
+          try {
+            stale = Date.now() - statSync(lock).mtimeMs > 30_000;
+          } catch (statError) {
+            stale = (statError as NodeJS.ErrnoException).code === 'ENOENT';
+          }
+        }
       }
       if (stale) {
         rmSync(lock, { recursive: true, force: true });
