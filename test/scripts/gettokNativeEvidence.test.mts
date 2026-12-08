@@ -267,6 +267,7 @@ await test(
       const evidence: unknown[] = [];
       let reported = nativeOpenCodeQualificationVersion;
       const desktop = {
+        root,
         page: { evaluate: async () => ({ installed: true, binaryPath, version: reported }) },
         dirs: { sandbox: root },
         env: process.env,
@@ -281,6 +282,11 @@ await test(
       await binaryReports(nativeOpenCodeQualificationVersion);
       assert.equal(await installActualOpenCode(desktop), nativeOpenCodeQualificationVersion);
       assert.equal(evidence.length, 1);
+      const privateRuntime = JSON.parse(
+        await readFile(path.join(root, 'opencode-runtime-private.json'), 'utf8')
+      );
+      assert.equal(privateRuntime.binaryPath, binaryPath);
+      assert.match(privateRuntime.binarySha256, /^[a-f0-9]{64}$/);
       reported = '1.19.4';
       await assert.rejects(installActualOpenCode(desktop), /pinned OpenCode V1 fixture/);
       reported = nativeOpenCodeQualificationVersion;

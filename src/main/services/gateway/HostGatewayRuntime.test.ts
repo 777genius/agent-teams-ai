@@ -1670,7 +1670,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     let attempts = 0;
     const dispatch = vi.fn(async (observer?: HostRosterCaptureObserver) => {
       attempts++;
-      if (attempts === 1) throw new BackendRoutingError('TEST unknown dispatch', 'unknown');
+      if (attempts === 1) throw new BackendRoutingError('unavailable', 'unknown');
       expect(observer).toBeDefined();
       const [modelProviderId, modelId] = bob.managedModelRoute!.split('/');
       await observer!(
@@ -1693,7 +1693,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         value: f.team.human.replaceRoster({ ...replacement, commandId: request.commandId }),
       };
     });
-    await expect(f.runtime.operations(request, dispatch)).rejects.toThrow('TEST unknown dispatch');
+    await expect(f.runtime.operations(request, dispatch)).rejects.toThrow('Backend routing: unavailable');
     await f.runtime.operations(request, dispatch);
     const rows = await f.metadata.readHostOperation(
       request.ownerResourceRef,

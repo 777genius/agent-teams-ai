@@ -367,7 +367,8 @@ describe('GatewayRunMetadataStore', () => {
     const [retained] = await store.readHostOperation('TEST-owner', 'TEST-context', 'launch', 'TEST-dispatched');
     expect(retained.endedAt).toBeUndefined();
     expect(retained.hostDispatched).toBe(true);
-    await store.abortUnspawnedLaunch(id, 'no-allocation');
+    expect(retained.hostDispatchId).toBeDefined();
+    await store.abortUnspawnedLaunch(id, 'no-allocation', retained.hostDispatchId);
     const [settled] = await store.readHostOperation('TEST-owner', 'TEST-context', 'launch', 'TEST-dispatched');
     expect(settled.endedAt).toBeDefined();
   });
