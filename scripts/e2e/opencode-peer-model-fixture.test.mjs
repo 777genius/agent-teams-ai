@@ -121,7 +121,8 @@ function peerBody(kind, omitAction) {
   const command = kind === 'challenge' ? 'CHALLENGE:' + nonce : 'ACK:' + nonce;
   const envelope = JSON.stringify({
     teamName,
-    to: 'user',
+    // Match OpenCodeRuntimeMessageText's replyRecipient for each peer direction.
+    to: kind === 'challenge' ? 'alice' : 'bob',
     from,
     source: 'runtime_delivery',
     relayOfMessageId,
@@ -212,7 +213,7 @@ test('the exact challenge tool receipt on a retry continuation is accepted befor
     'Sent the requested peer challenge CHALLENGE:' + nonce + ' to bob.');
 });
 
-test('runtime-delivered peer challenge uses the local-user envelope and emits ACK', () => {
+test('runtime-delivered peer challenge uses the runtime peer envelope and emits ACK', () => {
   const result = peerBody('challenge');
   assert.equal(result.decision?.name, 'agent-teams_message_send');
   assert.equal(result.decision?.input?.from, 'bob');
@@ -221,7 +222,7 @@ test('runtime-delivered peer challenge uses the local-user envelope and emits AC
   assert.equal(result.decision?.input?.relayOfMessageId, 'committed-challenge-message');
 });
 
-test('runtime-delivered peer ACK uses the local-user envelope and commits a silent read', () => {
+test('runtime-delivered peer ACK uses the runtime peer envelope and commits a silent read', () => {
   const result = peerBody('ack');
   assert.equal(result.decision?.id, 'silent_' + nonce.replaceAll('-', ''));
   assert.equal(result.decision?.text, '');

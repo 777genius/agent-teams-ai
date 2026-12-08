@@ -76,6 +76,12 @@ Consequences for the open items in this file:
   ' "$RUNNER_TEMP/host-emulated-inputs.json")
   ```
 
+  The dependency install uses the `node-ci` profile and intentionally does not download Electron. Before the Desktop smoke reads `electron/path.txt` or launches Electron, install the pinned Electron binary and rebuild the SQLite native addon exactly as the CI lane does:
+  ```bash
+  node scripts/ensure-electron-install.cjs --strict
+  pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
+  ```
+
   Run the complete CI display wrapper (not bare `xvfb-run`):
 
   ```bash

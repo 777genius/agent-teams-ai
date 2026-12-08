@@ -354,34 +354,62 @@ export async function qualifyObservedAccuracy(
   // ETA deliberately contains one PR, so vertical scroll can be zero even when
   // restoration works. Prove the clock-relative horizontal anchor with an actual
   // nonzero, interior scroll position instead of treating zero as a viewport proof.
-  const timelineScroller = `${boardRoot()}?.querySelector('.scroller')`;
-  const timelineNowLabel = `${boardRoot()}?.querySelector('.now-label')`;
+  const timelineGeometry = `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');if(!e||!now)return null;return {scrollLeft:e.scrollLeft,nowLeft:parseFloat(now.style.left)};})()`;
+  const readViewPrefsEntries = async (): Promise<{ key: string; value: string }[]> => {
+    const result: unknown = await s.client().evaluate(`(()=>{const prefix='inflight:view:v1:';const entries=[];for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key?.startsWith(prefix)){const value=localStorage.getItem(key);if(value!==null)entries.push({key,value});}}return entries;})()`);
+    assert(Array.isArray(result));
+    return result.filter((entry): entry is { key: string; value: string } =>
+      isRecord(entry) && typeof entry.key === 'string' && typeof entry.value === 'string'
+    );
+  };
+  const expectedPrefsKey = `inflight:view:v1:${encodeURIComponent(JSON.stringify([s.request.contextId, s.request.projectId]))}`;
   const chosenScrollLeft = await s.client().evaluate(
-    `(()=>{const e=${timelineScroller};if(!e)return null;const max=e.scrollWidth-e.clientWidth;if(max<64)return null;e.scrollLeft=Math.floor(max/2);return e.scrollLeft;})()`
+    `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');if(!e)return null;const max=e.scrollWidth-e.clientWidth;if(max<64)return null;e.scrollLeft=Math.floor(max/2);return e.scrollLeft;})()`
   );
   assert(
     typeof chosenScrollLeft === 'number' && chosenScrollLeft > 0,
     'ETA timeline must have a nonzero interior horizontal scroll position'
   );
-  const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
-  await s.client().waitFor(
-    `(()=>{const e=${timelineScroller},now=${timelineNowLabel};const raw=${prefs};if(!e||!now||!raw)return false;const p=JSON.parse(raw);return Math.abs(parseFloat(now.style.left)-e.scrollLeft-p.leftBeforeNowMs*p.pxPerMin/60000)<=2&&e.scrollLeft>0;})()`,
-    'nonzero rendered timeline anchor is persisted by the real board'
-  );
-  const previousPrefs = await s.client().evaluate(prefs);
-  assert(typeof previousPrefs === 'string');
-  const saved: unknown = JSON.parse(previousPrefs);
-  assert(
-    isRecord(saved) &&
-      saved.group === 'stage' &&
-      saved.order === 'number' &&
-      typeof saved.pxPerMin === 'number' &&
-      Number.isFinite(saved.pxPerMin) &&
-      typeof saved.scrollTop === 'number' &&
-      Number.isFinite(saved.scrollTop) &&
-      typeof saved.leftBeforeNowMs === 'number' &&
-      Number.isFinite(saved.leftBeforeNowMs)
-  );
+  const preferenceDeadline = Date.now() + 30_000;
+  let saved: Record<string, unknown> | undefined;
+  while (Date.now() < preferenceDeadline) {
+    const entry = (await readViewPrefsEntries()).find((row) => row.key === expectedPrefsKey);
+    const geometry: unknown = await s.client().evaluate(timelineGeometry);
+    if (
+      entry &&
+      isRecord(geometry) &&
+      typeof geometry.scrollLeft === 'number' &&
+      typeof geometry.nowLeft === 'number' &&
+      Number.isFinite(geometry.scrollLeft) &&
+      Number.isFinite(geometry.nowLeft) &&
+      geometry.scrollLeft > 0
+    ) {
+      const candidate: unknown = JSON.parse(entry.value);
+      if (
+        isRecord(candidate) &&
+        candidate.group === 'stage' &&
+        candidate.order === 'number' &&
+        typeof candidate.pxPerMin === 'number' &&
+        Number.isFinite(candidate.pxPerMin) &&
+        typeof candidate.scrollTop === 'number' &&
+        Number.isFinite(candidate.scrollTop) &&
+        typeof candidate.leftBeforeNowMs === 'number' &&
+        Number.isFinite(candidate.leftBeforeNowMs) &&
+        Math.abs(
+          geometry.nowLeft - geometry.scrollLeft -
+            (candidate.leftBeforeNowMs * candidate.pxPerMin) / 60_000
+        ) <= 2
+      ) {
+        saved = candidate;
+        break;
+      }
+    }
+    await pause(150);
+  }
+  assert(saved, 'real board did not persist the scoped nonzero timeline anchor');
+  const savedLeftBeforeNowMs = saved.leftBeforeNowMs as number;
+  const savedPxPerMin = saved.pxPerMin as number;
+  const savedAnchorPx = (savedLeftBeforeNowMs * savedPxPerMin) / 60_000;
   const restarted = await input.restart();
   assert.equal(
     (await s.audit()).length,
@@ -401,18 +429,20 @@ export async function qualifyObservedAccuracy(
     scored.value.scored.filter(matches),
     'Normal app disposal lost completed accuracy observations'
   );
-  const restoredPrefs = await s.client().evaluate(prefs);
-  assert(typeof restoredPrefs === 'string');
-  const restoredViewPrefs: unknown = JSON.parse(restoredPrefs);
+  const restoredEntry = (await readViewPrefsEntries()).find((row) => row.key === expectedPrefsKey);
+  assert(restoredEntry, 'Restart did not restore scoped view preferences');
+  const restoredViewPrefs: unknown = JSON.parse(restoredEntry.value);
   assert(
     isRecord(restoredViewPrefs) &&
       typeof restoredViewPrefs.leftBeforeNowMs === 'number' &&
-      Number.isFinite(restoredViewPrefs.leftBeforeNowMs),
-    'Restart did not restore scoped view preferences'
+      Number.isFinite(restoredViewPrefs.leftBeforeNowMs) &&
+      typeof restoredViewPrefs.pxPerMin === 'number' &&
+      Number.isFinite(restoredViewPrefs.pxPerMin),
+    'Restart did not restore a valid clock-relative timeline preference'
   );
-  // Before consent and board mount, the serialized clock-relative anchor must
-  // survive unchanged. The live viewport below proves the rebase to the new clock.
-  for (const key of ['pxPerMin', 'scrollTop', 'group', 'order', 'leftBeforeNowMs'] as const) {
+  // The consumer may rebase the serialized clock-relative value during cold startup.
+  // Stable view settings must survive; the actual rendered anchor below remains strict.
+  for (const key of ['pxPerMin', 'scrollTop', 'group', 'order'] as const) {
     assert.equal(
       restoredViewPrefs[key],
       saved[key],
@@ -421,7 +451,15 @@ export async function qualifyObservedAccuracy(
   }
   await input.openProject();
   await s.client().waitFor(
-    `(()=>{const e=${timelineScroller},now=${timelineNowLabel};return Boolean(e&&now&&e.scrollLeft>0&&Math.abs(parseFloat(now.style.left)-e.scrollLeft-${saved.leftBeforeNowMs * saved.pxPerMin / 60_000})<=2);})()`,
+    `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');return Boolean(e&&now&&e.scrollLeft>0&&Number.isFinite(parseFloat(now.style.left)));})()`,
+    'same project mounts its restored nonzero timeline viewport'
+  );
+  const restoredGeometry: unknown = await s.client().evaluate(timelineGeometry);
+  assert(
+    isRecord(restoredGeometry) &&
+      typeof restoredGeometry.scrollLeft === 'number' &&
+      typeof restoredGeometry.nowLeft === 'number' &&
+      Math.abs(restoredGeometry.nowLeft - restoredGeometry.scrollLeft - savedAnchorPx) <= 2,
     'same project restores its nonzero clock-relative timeline anchor'
   );
   await s

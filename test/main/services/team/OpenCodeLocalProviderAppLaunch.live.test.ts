@@ -120,13 +120,13 @@ liveDescribe('OpenCode local provider app launch live e2e', () => {
     );
     expect(verificationModes).toEqual(['compatibility', 'deep']);
     expect(preflight.status, JSON.stringify(preflight, null, 2)).toBe('notes');
-    // Source metadata alone is not execution proof. The normal owned native
-    // probe below proves the model by observing its original terminal and cleanup.
+    // The model probe is ready; the overall preflight remains notes because source
+    // metadata cannot prove context size. The owned native probe below proves execution.
     expect(
       preflight.modelResultsById[LOCAL_MODEL],
       JSON.stringify(preflight, null, 2)
     ).toMatchObject({
-      status: 'notes',
+      status: 'ready',
     });
     // Source-detail copy is not a stable contract; readiness and the warning are asserted above.
     expect(preflight.warnings).toEqual([
