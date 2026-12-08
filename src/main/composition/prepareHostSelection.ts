@@ -40,6 +40,8 @@ export interface HostSelectionInputs {
   opencodeProtocolRevision?: '1.18.35' | '1.19.4' | '2.1.4';
   /** Fully verified pinned support delivery; absent preserves the historical V1 profile. */
   opencodeV2?: HostOpenCodeV2;
+  /** V2 native binary is retained but its selected support payload needs repair. */
+  opencodeSupportMissing?: boolean;
   /** Protocol revision of that Codex CLI; defaults to the first supported one. */
   codexProtocolRevision?: '0.162.0' | '0.169.0';
   /** Account environment the Claude process runs with (real HOME, no test overrides). */
@@ -363,7 +365,19 @@ export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSe
   const preserved = previous
     ? preserveHostProfileSeedsWithAccountSettings(previous.profile, desired)
     : { profile: desired, accountSettingsChanged: [] };
-  const { profile, accountSettingsChanged } = preserved;
+  const { profile } = preserved;
+  const accountSettingsChanged = [
+    ...preserved.accountSettingsChanged,
+    ...(input.opencodeSupportMissing
+      ? (previous?.profile.management ?? [])
+          .filter((row) => row.provider === 'opencode' && row.nativeGeneration === 'v2')
+          .map((row) => ({
+            profileId: row.profileId,
+            reason: 'runtime-support' as const,
+            blocked: true,
+          }))
+      : []),
+  ];
   const selected = (selection: { path: string; sha256: string }): PreparedHostSelection => ({
     ...selection,
     ...(accountSettingsChanged.length
