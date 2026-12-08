@@ -17,7 +17,7 @@ export type HostUnavailableReason =
 /** Safe diagnostics for one existing account; never replacement authority. */
 export interface HostAccountSettingsChange {
   profileId: string;
-  reason: 'account-roots' | 'provider-route' | 'provider-set' | 'runtime-endpoint';
+  reason: 'account-roots' | 'provider-route' | 'provider-set' | 'runtime-endpoint' | 'runtime-support';
   blocked: boolean;
 }
 
