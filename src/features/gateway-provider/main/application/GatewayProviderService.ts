@@ -18,6 +18,7 @@ import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraf
 import {
   getManagedModelRoute,
   retireGatewayUsageSource,
+  retireOrRetainPreviousGatewaySource,
 } from './GatewayProviderStateHelpers';
 
 import type {
@@ -464,24 +465,14 @@ export class GatewayProviderService {
       } else {
         const previous = state.bindings[bindingIndex];
         state.bindings[bindingIndex] = binding;
-        if (previous.gatewayUsageRef !== source.gatewayUsageRef) {
-          const retainedPreviousRef = binding.draftChange?.previous?.gatewayUsageRef;
-          if (managedDraft && retainedPreviousRef === previous.gatewayUsageRef) {
-            // The previous source is the rollback authority until this draft is saved or
-            // recovered. Keep it active so the native retirement worker cannot revoke it.
-            const retainedPrevious = state.sources.find(
-              (candidate) => candidate.gatewayUsageRef === previous.gatewayUsageRef
-            );
-            if (retainedPrevious) {
-              retainedPrevious.hasActiveBinding = true;
-              delete retainedPrevious.lastUnboundAt;
-            }
-          } else {
-            // Superseded provisional sources can retire; the original committed source
-            // remains active through the draftChange.previous receipt.
-            retireGatewayUsageSource(state, previous.gatewayUsageRef, nowIso);
-          }
-        }
+        if (previous.gatewayUsageRef !== source.gatewayUsageRef)
+          retireOrRetainPreviousGatewaySource(
+            state,
+            previous,
+            binding,
+            managedDraft,
+            nowIso
+          );
       }
       return {
         teamName,
