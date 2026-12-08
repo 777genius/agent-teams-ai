@@ -201,6 +201,18 @@ export function createGatewayBindingDraft(
       owned.delete(key(binding));
       return;
     }
+    const id = key(binding);
+    const stagedDetach = owned.get(id);
+    if (
+      stagedDetach &&
+      detachedPrevious.has(id) &&
+      stagedDetach.gatewayUsageRef === binding.gatewayUsageRef &&
+      stagedDetach.boundAt !== binding.boundAt
+    ) {
+      owned.set(id, binding);
+      generations.set(binding, receiptGeneration);
+      return;
+    }
     const baseline = initial.get(binding.teamName);
     const saved = baseline?.get(binding.memberName);
     if (saved?.gatewayUsageRef === binding.gatewayUsageRef) {
