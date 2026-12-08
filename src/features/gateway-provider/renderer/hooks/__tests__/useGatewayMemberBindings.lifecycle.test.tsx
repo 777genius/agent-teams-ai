@@ -287,6 +287,18 @@ describe('current team identity for saved binding reconciliation', () => {
     vi.unstubAllGlobals();
   });
 
+  it('skips Main reconciliation for a project-copy dialog without a logical team owner', async () => {
+    await act(async () => {
+      root!.render(
+        <StrictMode>
+          <Harness mode="addition" teamName="" />
+        </StrictMode>
+      );
+    });
+    await act(async () => latest.markSaved(['carol']));
+    expect(reconcile).not.toHaveBeenCalled();
+  });
+
   it('uses the hydrated team name when a save callback was captured before the dialog opened', async () => {
     await act(async () => {
       root!.render(
