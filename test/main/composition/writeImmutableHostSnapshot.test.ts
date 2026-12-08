@@ -46,8 +46,14 @@ it('holds a replaced original instead of overwriting it with expected bytes', ()
     .toThrow('original Host snapshot');
   expect(readFileSync(original.path, 'utf8')).toBe('TEST-replaced');
 });
+it('accepts multi-account captured profiles above 256 KiB', () => {
+  const bytes = 'x'.repeat(300 * 1024);
+  const snapshot = writeImmutableHostSnapshot(root, 'profile', bytes);
+  expect(readFileSync(snapshot.path, 'utf8')).toBe(bytes);
+});
+
 it('rejects snapshots over the captured profile limit before publishing a file', () => {
-  const oversized = 'x'.repeat(256 * 1024 + 1);
+  const oversized = 'x'.repeat(512 * 1024 + 1);
   expect(() => writeImmutableHostSnapshot(root, 'profile', oversized)).toThrow(
     'captured profile limit'
   );
