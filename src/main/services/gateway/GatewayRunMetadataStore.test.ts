@@ -43,6 +43,38 @@ function nativeRun(
 }
 
 describe('GatewayRunMetadataStore', () => {
+  it('retains concurrent Host launch receipts from separate Desktop store instances', async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), 'gateway-run-metadata-'));
+    const filePath = path.join(directory, 'runs.json');
+    const stores = [new GatewayRunMetadataStore(filePath), new GatewayRunMetadataStore(filePath)];
+    const ids = await Promise.all(
+      stores.map((store, index) =>
+        store.snapshotHostLaunch({
+          teamName: 'sandbox',
+          memberName: 'alice',
+          providerId: 'opencode',
+          gatewayUsageRef: `source-${index}`,
+          host: {
+            ownerResourceRef: 'TEST-owner',
+            contextId: 'TEST-context',
+            operation: 'launch',
+            commandId: `TEST-command-${index}`,
+            selectionFingerprint: 'TEST-selection',
+          },
+        })
+      )
+    );
+    await Promise.all(stores.map((store, index) => store.markHostDispatched([ids[index]])));
+    const reader = new GatewayRunMetadataStore(filePath);
+    const receipts = await reader.readPendingHostLaunches();
+    expect(receipts.map((receipt) => receipt.id).sort()).toEqual([...ids].sort());
+    expect(receipts.every((receipt) => receipt.hostDispatched)).toBe(true);
+    const retire = vi.fn(async () => undefined);
+    await reader.runWhenStopped('source-0', retire);
+    await reader.runWhenStopped('source-1', retire);
+    expect(retire).not.toHaveBeenCalled();
+  });
+
   it('preserves historical native stop times across later team stops and late discovery', async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), 'gateway-run-metadata-'));
     const store = new GatewayRunMetadataStore(path.join(directory, 'runs.json'));
