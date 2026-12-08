@@ -41,7 +41,7 @@ interface MessageReadOptions {
   key: string;
   changes: TeamProductChanges;
   fenced<T>(action: () => T): T;
-  authority(): { grant: TeamGrant; members: readonly TeamMember[]; removedMembers: readonly { name: string }[] };
+  authority(): { grant: TeamGrant; members: readonly TeamMember[]; removedMembers: readonly Pick<TeamMember, 'memberId' | 'name'>[] };
   productMessages(grant: TeamGrant, members: readonly { name: string }[]): JsonValue[];
   productRevision(): string;
   conversation?: TeamConversationReadPort;
