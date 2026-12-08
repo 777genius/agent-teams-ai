@@ -695,27 +695,37 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(f.client.revokeRecipient).toHaveBeenCalledTimes(1);
   });
 
-  it('retires a durably admitted receipt known never to have been dispatched without replay', async () => {
-    const f = await setup();
-    const neverDispatched = {
-      bindingId: 'never-dispatched',
-      operationId: 'never-dispatched-operation',
-      expectedRevision: 0,
-      accountId: '1',
-      grantId: 'grant-1',
-      request: { ...request, memberName: 'never-dispatched-member' },
-      phase: 'pending' as const,
-      dispatchState: 'not_dispatched' as const,
-    };
-    await f.store.mutate((state) => {
-      state.recipients[neverDispatched.bindingId] = neverDispatched;
-    });
+  it.each([false, true])(
+    'retires a durably admitted receipt known never to have been dispatched without replay (grant changed: %s)',
+    async (changeGrant) => {
+      const f = await setup();
+      const neverDispatched = {
+        bindingId: 'never-dispatched',
+        operationId: 'never-dispatched-operation',
+        expectedRevision: 0,
+        accountId: '1',
+        grantId: 'grant-1',
+        request: { ...request, memberName: 'never-dispatched-member' },
+        phase: 'pending' as const,
+        dispatchState: 'not_dispatched' as const,
+      };
+      await f.store.mutate((state) => {
+        state.recipients[neverDispatched.bindingId] = neverDispatched;
+      });
+      if (changeGrant) {
+        f.controller.stop();
+        f.client.status.mockResolvedValue(status('2', 'grant-2'));
+        await f.connect(f.token('2', 'grant-2'));
+      }
+      const token = vi.spyOn(f.controller, 'token');
 
-    await f.coordinator.retireUnused();
+      await f.coordinator.retireUnused();
 
-    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
-    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
-    expect((await f.store.read()).recipients[neverDispatched.bindingId]).toBeUndefined();
-  });
+      expect(token).not.toHaveBeenCalled();
+      expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+      expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+      expect((await f.store.read()).recipients[neverDispatched.bindingId]).toBeUndefined();
+    }
+  );
 
 });
