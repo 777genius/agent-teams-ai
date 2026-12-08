@@ -278,6 +278,8 @@ export function useGetTokModelPicker(input: {
       setError('GetTok model setup needs recovery. Refresh participant funding first.');
       return;
     }
+    if (binding?.managed?.kind === 'gettok' && binding.managed.modelId === model.id)
+      target?.bindings.cancelStagedDetach?.(binding);
     pendingOrdinary.current = null;
     pendingManaged.current = null;
     await run(async () => {
