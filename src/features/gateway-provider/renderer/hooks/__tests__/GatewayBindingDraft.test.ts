@@ -61,6 +61,28 @@ describe('gateway binding draft ownership', () => {
     }
   );
 
+  it('preserves the lead baseline while replacing only the saved teammate roster', async () => {
+    const lead = binding('team-lead');
+    const removed = binding('removed');
+    const { draft, unbind } = setup(['team-lead', 'removed', 'worker'], [lead, removed]);
+    draft.markSaved('team', ['worker'], true, ['team-lead']);
+    draft.discard();
+    await vi.waitFor(() =>
+      expect(unbind).toHaveBeenCalledExactlyOnceWith({
+        teamName: removed.teamName,
+        memberName: removed.memberName,
+        discardDraft: true,
+        expectedBinding: {
+          gatewayUsageRef: removed.gatewayUsageRef,
+          boundAt: removed.boundAt,
+        },
+      })
+    );
+    expect(unbind).not.toHaveBeenCalledWith(
+      expect.objectContaining({ memberName: 'team-lead' })
+    );
+  });
+
   it('keeps bound members when their saved roster removes another existing member', async () => {
     const removed = binding('removed');
     const { draft, unbind } = setup(['new'], [removed]);

@@ -189,12 +189,39 @@ it('passes the target guard into persistence and does not launch after a write c
   expect(launchTeam).not.toHaveBeenCalled();
 });
 
+it('reconciles the lead only when the relaunch intent persisted it', async () => {
+  const onMembersSaved = vi.fn();
+  const intent = {
+    memberName: 'team-lead',
+    targetKind: 'lead' as const,
+    expectedFingerprint: 'original',
+    expectedTeamSettingsFingerprint: 'editor-team-baseline',
+    baseline: [{ memberName: 'team-lead', expectedFingerprint: 'original' }],
+    model: 'gateway-team-lead-0123456789ab/fixture-model',
+    effort: null,
+  };
+  await executeTeamRelaunch({
+    rosterReadOnly: false,
+    teamName: 'test-only',
+    isTeamAlive: false,
+    request: { teamName: 'test-only', cwd: '/tmp/test-only' },
+    members: [],
+    memberSettingsRelaunch: intent,
+    stopTeam: vi.fn(),
+    replaceMembers: vi.fn(),
+    onMembersSaved,
+    launchTeam: vi.fn(),
+  });
+  expect(onMembersSaved).toHaveBeenCalledExactlyOnceWith({ includeTeamLead: true });
+});
+
 it.each([true, false])(
   'acknowledges saved members before a subsequent launch failure (saved=%s)',
   async (saved) => {
     const onMembersSaved = vi.fn();
     const launchTeam = vi.fn(async () => {
       expect(onMembersSaved).toHaveBeenCalledOnce();
+      expect(onMembersSaved).toHaveBeenCalledWith({ includeTeamLead: false });
       throw new Error('launch failed');
     });
     await expect(

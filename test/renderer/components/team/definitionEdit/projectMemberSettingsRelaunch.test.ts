@@ -37,8 +37,10 @@ describe('confirmed project member settings relaunch', () => {
     mocks.stop.mockImplementation(async () => { order.push('stop'); });
     mocks.update.mockImplementation(async () => { order.push('save'); return { outcome: 'completed', effect: 'persisted_only' }; });
     const launch = vi.fn(async () => { order.push('launch'); });
+    const onMembersSaved = vi.fn();
     await executeProjectMemberSettingsRelaunch({ logicalTeamName: 'builders', baseline: [{ name: 'alice' }] as never,
-      draft, intent, commandId: 'stable-command', request: { teamName: 'builders' } as never, launch });
+      draft, intent, commandId: 'stable-command', request: { teamName: 'builders' } as never, launch, onMembersSaved });
+    expect(onMembersSaved).toHaveBeenCalledExactlyOnceWith({ includeTeamLead: false });
     expect(order).toEqual(['stop', 'save', 'launch']);
     expect(mocks.stop).toHaveBeenCalledWith('builders');
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({
@@ -51,8 +53,9 @@ describe('confirmed project member settings relaunch', () => {
     const launch = vi.fn().mockRejectedValueOnce(new Error('launch failed')).mockResolvedValueOnce(undefined);
     const leadDraft = { ...draft, targetKind: 'lead' as const };
     const leadIntent = { ...intent, targetKind: 'lead' as const };
+    const onMembersSaved = vi.fn();
     const input = { logicalTeamName: 'builders', baseline: [{ name: 'alice' }] as never,
-      draft: leadDraft, intent: leadIntent, commandId: 'stable-command', request: { teamName: 'builders' } as never, launch };
+      draft: leadDraft, intent: leadIntent, commandId: 'stable-command', request: { teamName: 'builders' } as never, launch, onMembersSaved };
     await expect(executeProjectMemberSettingsRelaunch(input)).rejects.toThrow('launch failed');
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ targetKind: 'lead', leadRuntime: { model: 'new', effort: null } }));
     mocks.validate.mockImplementationOnce(() => { throw new Error('stale after save'); });
@@ -61,6 +64,7 @@ describe('confirmed project member settings relaunch', () => {
     await expect(executeProjectMemberSettingsRelaunch({ ...input, alreadyCommitted: true, intent: changedIntent, request: changedRequest })).resolves.toBeUndefined();
     expect(mocks.update).toHaveBeenCalledTimes(1);
     expect(launch).toHaveBeenLastCalledWith(changedRequest);
+    expect(onMembersSaved).toHaveBeenCalledExactlyOnceWith({ includeTeamLead: true });
   });
 
   it('does not mark an uncertain recovery result committed or launch on retry', async () => {

@@ -40,7 +40,7 @@ interface LaunchDialogRelaunchMode extends LaunchDialogBase {
     request: TeamLaunchRequest,
     members: TeamCreateRequest['members'],
     intent?: import('@shared/types').ReplaceMembersRequest['memberSettingsRelaunch'],
-    onMembersSaved?: () => void | Promise<void>
+    onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>
   ) => Promise<void>;
 }
 

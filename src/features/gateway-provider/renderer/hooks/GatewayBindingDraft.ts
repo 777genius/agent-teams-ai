@@ -130,15 +130,30 @@ export function createGatewayBindingDraft(
       latest.clear();
     }
   };
-  const mark = (teamName: string, names: readonly string[], replaceRoster = false): void => {
+  const mark = (
+    teamName: string,
+    names: readonly string[],
+    replaceRoster = false,
+    preserveNames: readonly string[] = []
+  ): void => {
     const baseline = initial.get(teamName);
+    const preserved = new Set(preserveNames);
     if (replaceRoster) {
       for (const binding of latest.get(teamName) ?? []) {
-        if (baseline?.has(binding.memberName) && !names.includes(binding.memberName))
+        if (
+          baseline?.has(binding.memberName) &&
+          !names.includes(binding.memberName) &&
+          !preserved.has(binding.memberName)
+        )
           owned.set(key(binding), binding);
       }
     }
     const saved = new Map(replaceRoster ? undefined : baseline);
+    if (replaceRoster) {
+      for (const memberName of preserved) {
+        if (baseline?.has(memberName)) saved.set(memberName, baseline.get(memberName));
+      }
+    }
     for (const memberName of names)
       saved.set(
         memberName,

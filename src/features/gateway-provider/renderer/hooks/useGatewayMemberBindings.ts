@@ -53,7 +53,10 @@ export function useGatewayMemberBindings(
     confirmedNames?: readonly string[],
     options?: { includeTeamLead?: boolean }
   ): Promise<T>;
-  markSaved(names: readonly string[]): Promise<void>;
+  markSaved(
+    names: readonly string[],
+    options?: { includeTeamLead?: boolean }
+  ): Promise<void>;
   releaseRetained(): void;
   discardRetained(): void;
 } {
@@ -203,16 +206,29 @@ export function useGatewayMemberBindings(
       sequence.current += 1;
     };
   }, [refresh, name, cleanupState.revision]);
-  const markSaved = useCallback(async (names: readonly string[]): Promise<void> => {
-    const currentName = nameRef.current;
-    if (!currentName) return;
-    const currentMode = draftModeRef.current;
-    const savedNames = currentMode === 'roster' ? [...names, 'team-lead'] : [...names];
-    await reconcileGatewayDraftBindings(currentName, savedNames);
-    const bindings = await listGatewayBindings(currentName);
-    session.reconcile(currentName, savedNames, bindings);
-    session.markSaved(currentName, savedNames, currentMode === 'roster');
-  }, [session]);
+  const markSaved = useCallback(
+    async (
+      names: readonly string[],
+      options?: { includeTeamLead?: boolean }
+    ): Promise<void> => {
+      const currentName = nameRef.current;
+      if (!currentName) return;
+      const currentMode = draftModeRef.current;
+      const includeTeamLead = options?.includeTeamLead !== false;
+      const savedNames =
+        currentMode === 'roster' && includeTeamLead ? [...names, 'team-lead'] : [...names];
+      await reconcileGatewayDraftBindings(currentName, savedNames);
+      const bindings = await listGatewayBindings(currentName);
+      session.reconcile(currentName, savedNames, bindings);
+      session.markSaved(
+        currentName,
+        savedNames,
+        currentMode === 'roster',
+        currentMode === 'roster' && !includeTeamLead ? ['team-lead'] : []
+      );
+    },
+    [session]
+  );
   const releaseRetained = useCallback(() => {
     const ownerKey = retainedOwnerKeyRef.current;
     if (ownerKey && retainedDraftSessions.get(ownerKey) === session)
