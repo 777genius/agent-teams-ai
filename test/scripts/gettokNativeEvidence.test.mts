@@ -447,6 +447,7 @@ for (const scenario of [
     };
     const desktop = {
       dirs: { evidence: '/synthetic-evidence' },
+      evidence: async () => undefined,
       page: {
         locator: (selector: string) => (selector.includes('indicator') ? indicator : card),
         evaluate: async (_fn: unknown, argument?: string) => {
