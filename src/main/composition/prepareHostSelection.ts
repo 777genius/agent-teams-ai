@@ -255,8 +255,11 @@ export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSe
                 providerId: 'opencode',
                 model: 'big-pickle',
               };
+              const accountHome =
+                account.kind === 'native' ? home : join(accountRoot, 'home');
+              mkdirSync(accountHome, { recursive: true, mode: 0o700 });
               const dirs = openCodeHostEnvironment({
-                home,
+                home: accountHome,
                 tmp: join(root, 'tmp'),
                 path: `${dirname(node.path)}:/usr/bin:/bin`,
                 providerIds: account.settings.providerIds,
