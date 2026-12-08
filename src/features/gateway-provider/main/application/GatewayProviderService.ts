@@ -629,10 +629,10 @@ export class GatewayProviderService {
           });
           return;
         }
-        if (current.draftChange) {
-          if (draftOwner && current.draftOwner !== draftOwner)
+        if (current.draftChange && draftOwner && source?.managed) {
+          if (current.draftOwner !== draftOwner)
             throw new GatewayValidationError('This managed participant is being edited elsewhere.');
-          if (draftOwner) {
+          if (request.discardDraft) {
             if (!this.drafts?.getMemberModel)
               throw new Error(
                 'Saved member model evidence is unavailable for managed gateway recovery.'
@@ -646,6 +646,32 @@ export class GatewayProviderService {
             });
             return;
           }
+          // An explicit ordinary-provider choice supersedes an in-flight
+          // replacement draft. Preserve its original committed source so the
+          // saved roster can either commit the detach or cancel it safely.
+          await this.store.mutate((state) => {
+            const index = state.bindings.findIndex(
+              (binding) =>
+                binding.teamName === teamName &&
+                binding.memberName === memberName &&
+                binding.gatewayUsageRef === expected.gatewayUsageRef &&
+                binding.boundAt === expected.boundAt &&
+                binding.draftOwner === draftOwner
+            );
+            if (index === -1) return;
+            const binding = state.bindings[index];
+            binding.draftChange = {
+              kind: 'detach',
+              ...(binding.draftChange?.previous
+                ? { previous: binding.draftChange.previous }
+                : {}),
+            };
+          });
+          this.liveDraftOwners.add(draftOwner);
+          return;
+        } else if (current.draftChange) {
+          if (draftOwner && current.draftOwner !== draftOwner)
+            throw new GatewayValidationError('This managed participant is being edited elsewhere.');
         } else if (draftOwner && source?.managed && this.drafts?.getMemberModel) {
           if (request.discardDraft) return;
           const savedModel = await this.drafts.getMemberModel(teamName, memberName);
