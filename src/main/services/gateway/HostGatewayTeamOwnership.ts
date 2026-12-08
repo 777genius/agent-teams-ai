@@ -136,12 +136,12 @@ export function createHostGatewayTeamOwnership(
       memberName: string,
       ownershipSelection?: string
     ): Promise<boolean> {
-      const captured = await capture();
       if (ownershipSelection !== undefined && !isHostTeamSelectionKey(ownershipSelection)) {
         if (!isLegacyMemberSaved)
           throw new Error('Legacy Gateway ownership is unavailable. Refresh and retry.');
         return isLegacyMemberSaved(teamName, memberName);
       }
+      const captured = await capture();
       if (
         !captured &&
         !isHostTeamSelectionKey(ownershipSelection ?? teamName) &&

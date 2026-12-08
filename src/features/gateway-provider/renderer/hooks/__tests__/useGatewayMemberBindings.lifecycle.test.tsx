@@ -327,9 +327,13 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
       await act(async () => cleanup.resolve());
     }
     expect(latest.pending).toBe(true);
+    expect(latest.boundMemberNames.has('new')).toBe(true);
+    expect(latest.isMemberReady('new')).toBe(false);
+    expect(latest.isMemberReady('existing')).toBe(true);
     await act(async () => freshBindings.resolve([existing]));
     expect(latest.pending).toBe(false);
     expect(latest.boundMemberNames.has('new')).toBe(false);
+    expect(latest.isMemberReady('new')).toBe(true);
     await act(() => latest.run(save));
     expect(save).toHaveBeenCalledOnce();
   });

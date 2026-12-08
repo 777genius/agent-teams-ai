@@ -130,14 +130,24 @@ describe('gateway ownership through the existing captured Host readers', () => {
     expect(f.legacyMemberSaved).toHaveBeenCalledWith('ordinary-gateway-team', 'alice');
   });
 
-  it('does not fall back if capturing the configured Host fails', async () => {
+  it('keeps explicit legacy ownership independent of a failing Host capture', async () => {
     const legacyMemberSaved = vi.fn(async () => true);
-    const gateway = createHostGatewayTeamOwnership(async () => {
+    const capture = vi.fn(async () => {
       throw new Error('Host source context changed');
-    }, legacyMemberSaved);
-    await expect(gateway.resolveTeamName('legacy-team')).rejects.toThrow('context changed');
+    });
+    const gateway = createHostGatewayTeamOwnership(capture, legacyMemberSaved);
+    const selected = await gateway.resolveTeamName('legacy-team');
+    await expect(
+      gateway.isMemberSaved('legacy-team', 'alice', selected.ownershipSelection)
+    ).resolves.toBe(true);
+    expect(capture).not.toHaveBeenCalled();
+    expect(legacyMemberSaved).toHaveBeenCalledExactlyOnceWith('legacy-team', 'alice');
     await expect(gateway.isMemberSaved('legacy-team', 'alice')).rejects.toThrow('context changed');
-    expect(legacyMemberSaved).not.toHaveBeenCalled();
+    await expect(
+      gateway.isMemberSaved('legacy-team', 'alice', 'host-team:unknown')
+    ).rejects.toThrow('context changed');
+    await expect(gateway.resolveTeamName('host-team:unknown')).rejects.toThrow('context changed');
+    expect(legacyMemberSaved).toHaveBeenCalledTimes(1);
   });
 
   it('resolves the authored name independently of a displayed label', async () => {

@@ -35,6 +35,7 @@ export function createGatewayBindingDraft(
   const removing = new Map<string, Promise<void>>();
   const cleanupRequested = new Set<Binding>();
   let cleanupRevision = 0;
+  const memberCleanupRevisions = new Map<string, number>();
   const cleanupErrors = new Map<string, string>();
   let cleanupObserver: ((state: CleanupState) => void) | undefined;
   let context: Context | null = null;
@@ -75,7 +76,10 @@ export function createGatewayBindingDraft(
     );
     return {
       pending: teamName === undefined && memberName === undefined ? removing.size > 0 : pending.length > 0,
-      revision: cleanupRevision,
+      revision:
+        teamName !== undefined && memberName !== undefined
+          ? (memberCleanupRevisions.get(key({ teamName, memberName })) ?? 0)
+          : cleanupRevision,
       error: failed ? cleanupErrors.get(receiptId(failed)) ?? null : null,
     };
   };
@@ -102,7 +106,7 @@ export function createGatewayBindingDraft(
       })
       .then(() => {
         release(binding);
-        if (dispatched) cleanupRevision++;
+        if (dispatched) memberCleanupRevisions.set(key(binding), ++cleanupRevision);
       })
       .catch((error: unknown) => {
         if (!retains(binding)) {

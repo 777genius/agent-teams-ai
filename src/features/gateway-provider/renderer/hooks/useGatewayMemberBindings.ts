@@ -213,7 +213,8 @@ export function useGatewayMemberBindings(
             current.bindings !== undefined &&
             bindingRequests === 0 &&
             !memberCleanup.pending &&
-            !memberCleanup.error
+            !memberCleanup.error &&
+            current.cleanupRevision >= memberCleanup.revision
         );
       },
       onBindingPendingChange,
