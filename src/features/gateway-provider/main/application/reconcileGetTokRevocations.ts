@@ -8,8 +8,9 @@ type Dependencies = Pick<
     client: ReturnType<typeof createNativeClient>;
     store: JsonGetTokConnectionStore;
     credentials: GetTokCredentialStore;
+    withCredentialLock<T>(work: () => Promise<T>): Promise<T>;
   },
-  'client' | 'store' | 'credentials'
+  'client' | 'store' | 'credentials' | 'withCredentialLock'
 >;
 
 export async function reconcileGetTokRevocations(
