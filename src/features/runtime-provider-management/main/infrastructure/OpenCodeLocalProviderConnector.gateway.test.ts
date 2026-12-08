@@ -101,7 +101,10 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
     ).rejects.toMatchObject({ code: 'config-conflict' });
   });
 
-  it.each(['changed', 'missing', 'symlink'] as const)(
+  const replayStates = process.platform === 'win32'
+    ? (['changed', 'missing'] as const)
+    : (['changed', 'missing', 'symlink'] as const);
+  it.each(replayStates)(
     'refuses immutable source replay when its owned credential is %s',
     async (state) => {
       await connector.configureGatewayProvider(input(), target);
