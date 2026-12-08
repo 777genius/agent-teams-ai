@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   createTeamLaunchCaptureResultSchema,
   createTeamLaunchPreparationInputSchema,
+  createTeamLaunchSubmitResultSchema,
 } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 import { BackendRoutingError } from '@features/agent-backend/main';
 import {
@@ -443,7 +444,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     ).rejects.toThrow('lost creation ACK');
     const original = f.readOperation.getMockImplementation()!;
     const created = f.creation();
-    const recovered = createTeamLaunchCaptureResultSchema.parse({
+    const recovered = createTeamLaunchSubmitResultSchema.parse({
       ...created,
       launch: {
         ...created.launch,
