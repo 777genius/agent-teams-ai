@@ -154,14 +154,8 @@ export function runtimeAccountTemplateViewForReference(
   const matches = profile.runtime.accountTemplates.filter((row) => row.profileId === profileId);
   if (matches.length !== 1) return fail();
   const account = matches[0]!;
-  // An existing captured template keeps its original raw slot when its bytes already match.
-  if (
-    !selectedRuntimeAccountTemplateView(profile) &&
-    profile.runtime.providerTemplates?.some((template) =>
-      managementValuesEqual(template, account.template)
-    )
-  )
-    return undefined;
+  // Account identity is a slot role, not a byte comparison with the default template.
+  // Even identical bytes must retain the account-template index for cold Launch.
   return captureRuntimeAccountTemplateView(profile, profileId);
 }
 
