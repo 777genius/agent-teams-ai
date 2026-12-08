@@ -87,7 +87,9 @@ async function handleGetStatus(
     const installation = await captureDesktopRuntimeInstallation(
       _event,
       'opencode',
-      options?.connectionContextToken === undefined ? undefined : options
+      options?.connectionContextToken === undefined && options?.projectPath === undefined
+        ? undefined
+        : options
     );
     if (options?.connectionContextToken !== undefined && installation.kind !== 'captured')
       throw new Error('Selected OpenCode account is unavailable');
