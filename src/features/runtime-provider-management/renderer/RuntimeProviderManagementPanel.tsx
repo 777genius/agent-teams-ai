@@ -330,7 +330,7 @@ export const RuntimeProviderManagementPanel = ({
         <RuntimeProviderManagementPanelView
           state={providerContextReady ? state : maskRuntimeProviderStateForScope(state)}
           actions={guardedActions}
-          disabled={disabled || !providerContextReady || !accountReady}
+          disabled={disabled || !providerContextReady}
           projectPath={effectiveProjectPath}
           projectContextProjects={projectContextProjects}
           projectContextLoading={projectContextLoading || !projectContextResolved}
