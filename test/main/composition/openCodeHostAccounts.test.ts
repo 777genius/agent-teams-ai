@@ -29,6 +29,7 @@ describe('original OpenCode account discovery', () => {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     rmSync(root, { recursive: true, force: true });
   });
 
