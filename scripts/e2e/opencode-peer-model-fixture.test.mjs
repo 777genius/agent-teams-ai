@@ -84,7 +84,7 @@ function body(input) {
   return { decision, candidate: candidates.get(nonce), actions, seedReports, model, messages, tools };
 }
 
-function peerBody(kind, omitAction, waitForChallengeReceipt = false) {
+function peerBody(kind, omitAction, waitForChallengeReceipt = false, deferDecision = false) {
   const candidates = new Map([[
     nonce,
     { from: 'alice', to: 'bob', seedMessageId: messageId },
@@ -144,7 +144,7 @@ function peerBody(kind, omitAction, waitForChallengeReceipt = false) {
     type: 'function',
     function: { name: 'agent-teams_message_send' },
   }];
-  const decision = model({ messages, tools });
+  const decision = deferDecision ? undefined : model({ messages, tools });
   return { decision, actions, model, messages, tools, challengeMessageId, relayOfMessageId };
 
 }
@@ -458,16 +458,8 @@ for (const retry of [false, true]) {
 }
 
 
-test('early peer challenge stays pending until the original sender receipt is committed', async () => {
-  const result = peerBody('challenge', 'challenge', true);
-  let settled = false;
-  const pending = result.decision.then((decision) => {
-    settled = true;
-    return decision;
-  });
-  await Promise.resolve();
-  assert.equal(settled, false, 'do not return a refusal that could commit the inbox read');
-
+test('early peer challenge stays pending only after its matching send has been issued', async () => {
+  const result = peerBody('challenge', 'challenge', true, true);
   const seedEnvelope = JSON.stringify({
     teamName,
     to: 'user',
@@ -481,6 +473,24 @@ test('early peer challenge stays pending until the original sender receipt is co
     to: 'bob',
     text: 'CHALLENGE:' + nonce,
   };
+  const seedMessages = [{
+    role: 'user',
+    content: '<opencode_app_message_delivery>' + seedEnvelope +
+      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>PEER_SEED:alice:bob:' +
+      nonce + '</opencode_inbound_app_message>',
+  }];
+  const issued = result.model({ messages: seedMessages, tools: result.tools });
+  assert.equal(issued?.name, 'agent-teams_message_send');
+  assert.equal(issued?.input?.text, 'CHALLENGE:' + nonce);
+
+  let settled = false;
+  const pending = result.model({ messages: result.messages, tools: result.tools }).then((decision) => {
+    settled = true;
+    return decision;
+  });
+  await Promise.resolve();
+  assert.equal(settled, false, 'do not return a refusal that could commit the inbox read');
+
   const callId = 'call_' + nonce.replaceAll('-', '') + '_challenge';
   const senderContinuation = [
     {
@@ -513,6 +523,13 @@ test('early peer challenge stays pending until the original sender receipt is co
   assert.equal(decision?.input?.text, 'ACK:' + nonce);
   assert.equal(decision?.input?.relayOfMessageId, result.challengeMessageId);
   assert.equal(result.actions.get('challenge:' + nonce)?.messageId, result.challengeMessageId);
+});
+
+test('unsolicited early peer challenge is refused instead of waiting without an issued send', () => {
+  const result = peerBody('challenge', 'challenge', true);
+  assert.equal(result.decision?.id, 'rejected_' + nonce);
+  assert.equal(result.decision?.name, undefined);
+  assert.equal(result.actions.has('challenge:' + nonce), false);
 });
 
 
