@@ -100,6 +100,10 @@ export function useGetTokModelPicker(input: {
       const pending = pendingManaged.current;
       const matchesPending =
         pending?.context === context && binding && hasManagedReceipt([binding], pending.receipt);
+      // A list may expose a superseding provisional receipt while this picker
+      // is still reconciling its own accepted operation. Never apply a route
+      // that does not match the exact receipt the user selected.
+      if (pending?.context === context && !matchesPending) return;
       if (input.selectedModel === ownedRoute) {
         if (matchesPending) pendingManaged.current = null;
         appliedReconciliation.current = null;
