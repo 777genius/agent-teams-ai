@@ -200,6 +200,26 @@ function prepareProfile(originalSandbox: string, broker: string, selected: Selec
       ],
     },
   };
+  // This gate qualifies a retained native session. Seed one exact, synthetic
+  // Claude transcript so the selected namespace can prove the session exists
+  // before Runtime asks the provider for native readiness.
+  const member = profile.runtime.members[0]!;
+  const claudeNamespace = realpathSync.native(environment.CLAUDE_CONFIG_DIR!);
+  const memberCwd = realpathSync.native(member.cwd);
+  environment.CLAUDE_CONFIG_DIR = claudeNamespace;
+  member.cwd = memberCwd;
+  const project = join(claudeNamespace, 'projects', 'native-retained-host');
+  mkdirSync(project, { recursive: true });
+  writeFileSync(
+    join(project, `${member.sessionId}.jsonl`),
+    JSON.stringify({
+      type: 'user',
+      sessionId: member.sessionId,
+      isSidechain: false,
+      cwd: memberCwd,
+    }) + '\n',
+    { flag: 'wx' }
+  );
   const source = join(root, 'TEST-captured-profile.json');
   writeFileSync(source, JSON.stringify(profile), { flag: 'wx' });
   const host: SelectedHostProfile = {
