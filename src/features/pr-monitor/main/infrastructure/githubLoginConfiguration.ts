@@ -20,7 +20,7 @@ export function githubLoginConfiguration(): GitHubLoginConfiguration | null {
         clientId,
         scope: '',
         permissionNotice: hasOverride
-          ? 'GitHub will show the app permissions you authorize. Pull Requests uses only read requests.'
+          ? 'GitHub will show the app permissions you authorize. Pull Requests uses only read requests. Deployment reports and workflow-file details require GitHub CLI sign-in.'
           : 'Agent Teams Connect has read-only Actions, checks, metadata, pull request and commit-status access. Deployment reports and workflow-file details require GitHub CLI sign-in. Choose repository access on GitHub, then sign in here.',
         ...(!hasOverride && {
           installationUrl: 'https://github.com/apps/agent-teams-connect/installations/new',
@@ -30,6 +30,6 @@ export function githubLoginConfiguration(): GitHubLoginConfiguration | null {
         clientId,
         scope: 'repo',
         permissionNotice:
-          'For private repositories, GitHub OAuth requires the repo scope, which also permits writes. Pull Requests uses only read requests. Review this access on GitHub before approving.',
+          'For private repositories, GitHub OAuth requires the repo scope, which also permits writes. Pull Requests uses only read requests. Deployment reports and workflow-file details require GitHub CLI sign-in. Review this access on GitHub before approving.',
       };
 }
