@@ -592,6 +592,36 @@ describe('GetTok native connection custody', () => {
     expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
   });
 
+  it('recognizes same-revision refresh custody committed before a directory-sync error', async () => {
+    const f = await setup();
+    await f.connect({ ...f.token(), expiresAt: '2026-12-05T00:00:00Z' });
+    const rotated = {
+      ...f.token(),
+      accessToken: 'fixture-access-same-revision-rotated',
+      refreshToken: 'fixture-refresh-same-revision-rotated',
+      connection: { ...f.token().connection, revision: 1 },
+    };
+    f.client.refresh.mockResolvedValueOnce(rotated);
+    const mutate = f.store.mutate.bind(f.store);
+    let writes = 0;
+    vi.spyOn(f.store, 'mutate').mockImplementation(async (change, options) => {
+      writes += 1;
+      const result = await mutate(change, options);
+      if (writes === 2)
+        throw new Error('synthetic directory sync failure after receipt rename');
+      return result;
+    });
+
+    await expect(f.controller.token('grant-1')).resolves.toEqual(rotated);
+    expect(f.secrets.get('grant-1')).toEqual(rotated);
+    expect((await f.store.read()).connections['grant-1']).toMatchObject({
+      revision: 1,
+      refreshUnknown: undefined,
+      refreshAttemptId: undefined,
+    });
+    expect(f.controller.snapshot().phase).toBe('connected');
+  });
+
   it('commits the returned rotated token when the first receipt publication fails', async () => {
     const f = await setup();
     const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
