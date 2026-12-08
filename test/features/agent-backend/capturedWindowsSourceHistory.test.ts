@@ -3,12 +3,15 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, win32 } from 'node:path';
+import { performance } from 'node:perf_hooks';
 
 import { applyLaunchConfiguration, buildOpenCodeCoordinationConfig, buildOpenCodeCoordinationEnvironment,
-  buildOpenCodeManagementEnvironment, runtimeMemberProfileSchema, runtimeSourceRecipeIdentity,
+  buildOpenCodeManagementEnvironment, captureExistingHostFingerprintIdentityReader, HOST_CUSTODY_LAUNCH_MS,
+  PreparedRuntimeSourceBase, runtimeMemberProfileSchema, runtimeSourceRecipeIdentity,
   selectOpenCodeCoordinationProvider, teamModelProbeMechanism, withOpenCodeModelLimits } from '@agent-teams/legacy-agent-host/owned-process';
 import { afterEach, expect, it } from 'vitest';
 
+import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileRuntimeSourceIndex } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
 import { OpenCodeManagementHost } from '../../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeManagementHost.js';
@@ -21,7 +24,8 @@ import { CapturedWindowsRuntimeSources } from '../../../src/features/agent-backe
 import { captureWindowsSourceAssociation } from '../../../src/features/agent-backend/main/infrastructure/capturedWindowsSourceAssociation';
 
 import type { SelectedWindowsProcessProfile } from '../../../src/features/agent-backend/main/infrastructure/CapturedWindowsRuntimeSources';
-import type { NativeProcessProfile, ResolvedLaunchSpec, RuntimeSourceProcessOrigin } from '@agent-teams/legacy-agent-host/owned-process';
+import type { CapturedHostFingerprintIdentity, HostLauncherSourceSelection, NativeProcessProfile,
+  ResolvedLaunchSpec, RuntimeMemberProfile, RuntimeSourceProcessOrigin } from '@agent-teams/legacy-agent-host/owned-process';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -99,6 +103,8 @@ function fixture(options: { allowB?: boolean; sameHome?: boolean; creation?: boo
     })), management: [seed],
     runtime: { members: [member('A'), member('B')], providerTemplates: [template] },
     ...(options.creation ? { creation: { contextIds: ['TEST-context-A'] } } : {}) });
+  const expected = { ownerId: context.owner.ownerId, profileId: context.owner.profileId };
+  new FileHostFingerprintIdentity(root, expected, () => {}).createInitial(() => {});
   const input = publishRuntimeSourceSchema.parse({ grant: { targetId: 'c'.repeat(64), ownerId: context.owner.ownerId,
     ownerRevision: context.owner.revision, contextId: 'TEST-context-A', projectPath: options.creation ? seed.cwd : null, runtimeId: provider,
     profileId: seed.profileId, configRevision: seed.configRevision, teamScopes: [scope('A'), ...(options.allowB ? [scope('B')] : [])] },
@@ -124,7 +130,7 @@ function fixture(options: { allowB?: boolean; sameHome?: boolean; creation?: boo
   const record = publish(input);
   const profile = (name: 'A' | 'B'): SelectedWindowsProcessProfile => {
     const value = member(name);
-    return { ...value, association: captureWindowsSourceAssociation('member', value)!,
+    return { ...value, association: captureWindowsSourceAssociation('member', value, name === 'A' ? 0 : 1)!,
       ...(options.openCode ? { environmentRecipe: { kind: 'member' as const, profile: value } } : {}) };
   };
   const spec = (name: 'A' | 'B'): ResolvedLaunchSpec => {
@@ -135,13 +141,66 @@ function fixture(options: { allowB?: boolean; sameHome?: boolean; creation?: boo
   const origin = (name: 'A' | 'B'): RuntimeSourceProcessOrigin => ({ sourceId: input.grant.targetId, revision: record.revision,
     origin: { kind: 'runtime', scope: scope(name), projectPath: seed.cwd, teamId: scope(name).teamId,
       memberId: 'TEST-member', recipeIdentity: runtimeSourceRecipeIdentity(member(name)) } });
-  const main = new CapturedWindowsRuntimeSources(context, [input.grant], [profile('A'), profile('B')], () => {});
+  // Each cold Main has its own read-only reader of the actual existing TEST Header.
+  const identities = new WeakMap<CapturedWindowsRuntimeSources, () => CapturedHostFingerprintIdentity>();
+  const createMain = (profiles: SelectedWindowsProcessProfile[], source = context) => {
+    const reader = captureExistingHostFingerprintIdentityReader(root, expected, () => {});
+    const readIdentity = () => {
+      const identity = reader.readExisting();
+      if (!identity) throw new Error('TEST original Header missing');
+      return identity;
+    };
+    const main = new CapturedWindowsRuntimeSources(source, [input.grant], profiles, () => {}, undefined, readIdentity);
+    identities.set(main, readIdentity);
+    return main;
+  };
+  const prepare = async (
+    main: CapturedWindowsRuntimeSources,
+    origin: RuntimeSourceProcessOrigin,
+    role: 'member' | 'template' = 'member',
+    index = 0,
+    recipe?: RuntimeMemberProfile
+  ): Promise<RuntimeSourceProcessOrigin> => {
+    const readIdentity = identities.get(main);
+    if (!readIdentity) throw new Error('TEST missing original Main');
+    const identity = readIdentity();
+    const { sourceId, revision } = origin;
+    const selection: HostLauncherSourceSelection = origin.origin.kind === 'management'
+      ? { kind: 'management-source', sourceId, revision, index,
+        profileId: origin.origin.profileId, configRevision: origin.origin.configRevision }
+      : { kind: 'runtime-source', sourceId, revision, role, index,
+        memberId: origin.origin.memberId, scope: origin.origin.scope, projectPath: origin.origin.projectPath };
+    const request = {
+      deadline: performance.now() + HOST_CUSTODY_LAUNCH_MS,
+      assertCurrent: () => identity.assertCurrent(),
+    };
+    // The Host-side BASE proof is independently derived from the same original material.
+    const qualified = origin.origin.kind === 'runtime' && recipe?.provider === 'opencode'
+      ? { ...origin, origin: { ...origin.origin, ...(await PreparedRuntimeSourceBase.create(
+        recipe, identity, request.assertCurrent, request.assertCurrent
+      )).read(recipe, identity) } }
+      : origin;
+    const original = main.prepareLauncherSelection(selection, identity, request);
+    try {
+      await original.result;
+    } finally {
+      expect(await original.settlement).toEqual({ confirmed: true });
+    }
+    original.assertCurrent();
+    main.assertPreparedSelection(qualified, identity);
+    return qualified;
+  };
+  const main = createMain([profile('A'), profile('B')]);
   const admit = (name: 'A' | 'B') => ({ capability: `TEST-${name}`, phase: 'prepare' as const, runtimeSourceOrigin: origin(name) });
-  return { root, context, input, record, retained, next, broker, member, profile, template, spec, origin, admit, main, store, seed };
+  return { root, context, input, record, retained, next, broker, member, profile, template, spec, origin, admit, main, store, seed, createMain, prepare };
 }
 
-it('same original image cannot transfer A source authority to B account and Team', () => {
+it('same original image cannot transfer A source authority to B account and Team', async () => {
   const f = fixture();
+  expect(f.main.select(f.spec('A'), f.next.sha256, f.broker, f.admit('A'))).toBeUndefined();
+  await expect(f.prepare(f.main, f.origin('A'), 'member', 1)).rejects.toThrow();
+  await expect(f.prepare(f.main, f.origin('B'), 'member', 1)).rejects.toThrow();
+  await f.prepare(f.main, f.origin('A'));
   expect(f.main.select(f.spec('A'), f.next.sha256, f.broker, f.admit('A'))?.profile.environment)
     .toEqual(f.profile('A').environment);
   expect(f.main.select(f.spec('B'), f.next.sha256, f.broker, f.admit('B'))).toBeUndefined();
@@ -149,10 +208,12 @@ it('same original image cannot transfer A source authority to B account and Team
   expect(f.main.select(f.spec('A'), f.next.sha256, f.broker, { capability: 'TEST-no-origin', phase: 'prepare' })).toBeUndefined();
 });
 
-it('same image and HOME still require exact original Team, scope and recipe association', () => {
+it('same image and HOME still require exact original Team, scope and recipe association', async () => {
   const f = fixture({ sameHome: true });
   expect(f.spec('A')).toEqual(f.spec('B'));
   expect(runtimeSourceRecipeIdentity(f.member('A'))).toEqual(runtimeSourceRecipeIdentity(f.member('B')));
+  await f.prepare(f.main, f.origin('A'));
+  await expect(f.prepare(f.main, f.origin('B'), 'member', 1)).rejects.toThrow();
   expect(f.main.select(f.spec('A'), f.next.sha256, f.broker, f.admit('A'))).toBeDefined();
   expect(f.main.select(f.spec('B'), f.next.sha256, f.broker, f.admit('B'))).toBeUndefined();
   const a = f.origin('A');
@@ -168,35 +229,39 @@ it('same image and HOME still require exact original Team, scope and recipe asso
     { ...f.admit('A'), runtimeSourceOrigin: origin })).toBeUndefined();
 });
 
-it('the existing source grant can explicitly authorize B while preserving B own original namespace', () => {
+it('the existing source grant can explicitly authorize B while preserving B own original namespace', async () => {
   const f = fixture({ allowB: true });
+  await f.prepare(f.main, f.origin('B'), 'member', 1);
   expect(f.main.select(f.spec('B'), f.next.sha256, f.broker, f.admit('B'))?.profile.environment)
     .toEqual(f.profile('B').environment);
-  const management = { ...f.profile('A'), association: captureWindowsSourceAssociation('management', f.seed)! };
-  const main = new CapturedWindowsRuntimeSources(f.context, [f.input.grant], [management], () => {});
+  const management = { ...f.profile('A'), association: captureWindowsSourceAssociation('management', f.seed, 0)! };
+  const main = f.createMain([management]);
   const origin = { sourceId: f.input.grant.targetId, revision: f.record.revision,
     origin: { kind: 'management', profileId: f.seed.profileId, configRevision: f.seed.configRevision } } satisfies RuntimeSourceProcessOrigin;
+  await f.prepare(main, origin);
   expect(main.select(f.spec('A'), f.next.sha256, f.broker, { ...f.admit('A'), runtimeSourceOrigin: origin })).toBeDefined();
   expect(main.select(f.spec('A'), f.next.sha256, f.broker, { ...f.admit('A'), runtimeSourceOrigin:
     { ...origin, origin: { ...origin.origin, configRevision: 'TEST-foreign' } } })).toBeUndefined();
 });
 
-it('an original template admits an eligible new Team/worktree, never relabels an existing Team', () => {
+it('an original template admits an eligible new Team/worktree, never relabels an existing Team', async () => {
   const f = fixture({ creation: true, sameHome: true });
-  const selected = { ...f.template, association: captureWindowsSourceAssociation('template', f.template)! };
-  const main = new CapturedWindowsRuntimeSources(f.context, [f.input.grant], [selected], () => {});
+  const selected = { ...f.template, association: captureWindowsSourceAssociation('template', f.template, 0)! };
+  const main = f.createMain([selected]);
   const cwd = join(f.root, 'TEST-worktree'); mkdirSync(cwd);
   const origin = { sourceId: f.input.grant.targetId, revision: f.record.revision,
     origin: { kind: 'runtime', scope: { teamId: 'TEST-new-team', projectId: 'TEST-context-A', workspaceId: 'TEST-context-A' },
       teamId: 'TEST-new-team', memberId: 'TEST-new-member', projectPath: f.seed.cwd,
       recipeIdentity: runtimeSourceRecipeIdentity(f.template) } } satisfies RuntimeSourceProcessOrigin;
+  await f.prepare(main, origin, 'template');
   expect(main.select({ ...f.spec('A'), cwd }, f.next.sha256, f.broker,
     { ...f.admit('A'), runtimeSourceOrigin: origin })).toBeDefined();
   expect(main.select(f.spec('B'), f.next.sha256, f.broker, { ...f.admit('B'), runtimeSourceOrigin:
     { ...origin, origin: { ...origin.origin, teamId: 'TEST-team-B', scope: { ...origin.origin.scope, teamId: 'TEST-team-B' } } } })).toBeUndefined();
   for (const providerTemplates of [[], [{ ...f.template, accountBinding: 'TEST-foreign-template-account' }]]) {
-    const changed = new CapturedWindowsRuntimeSources({ ...f.context,
-      runtime: { ...f.context.runtime, providerTemplates } }, [f.input.grant], [selected], () => {});
+    const changed = f.createMain([selected], { ...f.context,
+      runtime: { ...f.context.runtime, providerTemplates } });
+    await expect(f.prepare(changed, origin, 'template')).rejects.toThrow();
     expect(changed.select({ ...f.spec('A'), cwd }, f.next.sha256, f.broker,
       { ...f.admit('A'), runtimeSourceOrigin: origin })).toBeUndefined();
   }
@@ -205,10 +270,12 @@ it('an original template admits an eligible new Team/worktree, never relabels an
     [f.input.grant], [selected], () => {})).toThrow();
 });
 
-it('cold Main validates the original history and rechecks its successful receipt before resume', () => {
+it('cold Main validates the original history and rechecks its successful receipt before resume', async () => {
   const f = fixture();
+  await f.prepare(f.main, f.origin('A'));
   const capture = f.main.select(f.spec('A'), f.next.sha256, f.broker, f.admit('A'))!;
-  const cold = new CapturedWindowsRuntimeSources(f.context, [f.input.grant], [f.profile('A')], () => {});
+  const cold = f.createMain([f.profile('A')]);
+  await f.prepare(cold, f.origin('A'));
   expect(cold.select(f.spec('A'), f.next.sha256, f.broker, f.admit('A'))).toBeDefined();
   const saved = f.store.read(f.input.commandId)!;
   f.store.write({ ...saved, phase: 'held', resourceHeld: false });
@@ -217,14 +284,15 @@ it('cold Main validates the original history and rechecks its successful receipt
 });
 
 
-it('retained A and published B keep their entire environment through cold Main prepare and resume', () => {
+it('retained A and published B keep their entire environment through cold Main prepare and resume', async () => {
   const f = fixture({ retainOriginal: true, environment: {
     PATH: 'TEST captured path', NODE_OPTIONS: '--conditions=TEST-original', TEST_IMMUTABLE: 'original',
   } });
-  const cold = new CapturedWindowsRuntimeSources(f.context, [f.input.grant], [f.profile('A')], () => {});
+  const cold = f.createMain([f.profile('A')]);
   for (const record of [f.retained!, f.record]) {
     const spec = { ...f.spec('A'), executable: record.candidate.executable.path };
     const origin = { ...f.origin('A'), revision: record.revision };
+    await f.prepare(cold, origin);
     for (const phase of ['prepare', 'resume'] as const) {
       const admission = { ...f.admit('A'), phase, runtimeSourceOrigin: origin };
       expect(cold.select(spec, record.candidate.executable.sha256, f.broker, admission)).toBeDefined();
@@ -248,7 +316,7 @@ function constructedManagementProfile(profile: ConstructorParameters<typeof Open
   return captured;
 }
 
-it('published V1 source/default and two model-limit overlays admit eligible member and template management probes', () => {
+it('published V1 source/default and two model-limit overlays admit eligible member and template management probes', async () => {
   const f = fixture({ openCode: true, creation: true, sameHome: true });
   for (const kind of ['member', 'template'] as const) {
     const original = kind === 'member' ? f.member('A') : f.template;
@@ -262,7 +330,7 @@ it('published V1 source/default and two model-limit overlays admit eligible memb
     if (probe.provider !== 'opencode') throw new Error('TEST V1 probe');
     const captured = constructedManagementProfile(probe);
     const profile: SelectedWindowsProcessProfile = { ...original,
-      association: captureWindowsSourceAssociation(kind, original)!,
+      association: captureWindowsSourceAssociation(kind, original, 0)!,
       environmentRecipe: { kind, profile: original } };
     const origin: RuntimeSourceProcessOrigin = kind === 'member' ? f.origin('A') : {
       sourceId: f.input.grant.targetId, revision: f.record.revision, origin: {
@@ -271,11 +339,13 @@ it('published V1 source/default and two model-limit overlays admit eligible memb
         recipeIdentity: runtimeSourceRecipeIdentity(original),
       },
     };
-    const cold = new CapturedWindowsRuntimeSources(f.context, [f.input.grant], [profile], () => {});
+    const cold = f.createMain([profile]);
+    const qualifiedOrigin = await f.prepare(cold, origin, kind, 0, original);
     const spec = { ...f.spec('A'), environment: Object.entries(captured.environment).map(([key, value]) => key + '=' + value) };
     const config: Record<string, unknown> = JSON.parse(captured.environment.OPENCODE_CONFIG_CONTENT!);
     for (const phase of ['prepare', 'resume'] as const) {
-      const admission = { ...f.admit('A'), phase, runtimeSourceOrigin: origin };
+      const admission = { ...f.admit('A'), phase, runtimeSourceOrigin: qualifiedOrigin };
+      expect(cold.select(spec, f.next.sha256, f.broker, { ...admission, runtimeSourceOrigin: origin })).toBeUndefined();
       expect(cold.select(spec, f.next.sha256, f.broker, admission)).toBeDefined();
       const environment = Object.entries({ ...captured.environment,
         OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config, instructions: ['TEST substituted preserved configuration'] }) })
@@ -285,7 +355,7 @@ it('published V1 source/default and two model-limit overlays admit eligible memb
   }
 });
 
-it('published ordinary V1 management admits actual same-value limit reconstruction without normalizing captured bytes', () => {
+it('published ordinary V1 management admits actual same-value limit reconstruction without normalizing captured bytes', async () => {
   const f = fixture({ openCode: true });
   if (f.seed.provider !== 'opencode') throw new Error('TEST V1 management');
   const published = { ...applyOpenCodeRuntimeSource(f.seed, f.input.candidate), executable: f.next };
@@ -295,17 +365,18 @@ it('published ordinary V1 management admits actual same-value limit reconstructi
   expect(published.environment.OPENCODE_CONFIG_CONTENT).toContain('"limit":{"output":1000,"context":12000}');
   expect(captured.environment.OPENCODE_CONFIG_CONTENT).toContain('"limit":{"context":12000,"output":1000}');
   const profile: SelectedWindowsProcessProfile = { ...f.seed,
-    association: captureWindowsSourceAssociation('management', f.seed)!,
+    association: captureWindowsSourceAssociation('management', f.seed, 0)!,
     environmentRecipe: { kind: 'management', profile: f.seed } };
-  const main = new CapturedWindowsRuntimeSources(f.context, [f.input.grant], [profile], () => {});
+  const main = f.createMain([profile]);
   const origin: RuntimeSourceProcessOrigin = { sourceId: f.input.grant.targetId, revision: f.record.revision,
     origin: { kind: 'management', profileId: f.seed.profileId, configRevision: f.seed.configRevision } };
+  await f.prepare(main, origin);
   const spec = { ...f.spec('A'), environment: Object.entries(captured.environment).map(([key, value]) => key + '=' + value) };
   for (const phase of ['prepare', 'resume'] as const)
     expect(main.select(spec, f.next.sha256, f.broker, { ...f.admit('A'), phase, runtimeSourceOrigin: origin })).toBeDefined();
 });
 
-it('published V1 general coordination uses its actual pure builders and keeps immutable entries in cold Main', () => {
+it('published V1 general coordination uses its actual pure builders and keeps immutable entries in cold Main', async () => {
   const f = fixture({ openCode: true, managementEnvironment: { HOME: 'C:\\TEST\\source-home',
     USERPROFILE: 'C:\\TEST\\source-home', XDG_CONFIG_HOME: 'C:\\TEST\\source-config', XDG_DATA_HOME: 'C:\\TEST\\source-data',
     XDG_CACHE_HOME: 'C:\\TEST\\source-cache', XDG_STATE_HOME: 'C:\\TEST\\source-state' } });
@@ -332,11 +403,12 @@ it('published V1 general coordination uses its actual pure builders and keeps im
   expect(environment.NODE_OPTIONS).toBe(f.seed.environment.NODE_OPTIONS);
   expect(Object.hasOwn(environment, 'OPENCODE_CAPTURED_FLAG')).toBe(false);
   const profile: SelectedWindowsProcessProfile = { ...f.seed,
-    association: captureWindowsSourceAssociation('management', f.seed)!,
+    association: captureWindowsSourceAssociation('management', f.seed, 0)!,
     environmentRecipe: { kind: 'management', profile: f.seed } };
-  const cold = new CapturedWindowsRuntimeSources(f.context, [f.input.grant], [profile], () => {});
+  const cold = f.createMain([profile]);
   const origin: RuntimeSourceProcessOrigin = { sourceId: f.input.grant.targetId, revision: f.record.revision,
     origin: { kind: 'management', profileId: f.seed.profileId, configRevision: f.seed.configRevision } };
+  await f.prepare(cold, origin);
   for (const phase of ['prepare', 'resume'] as const) {
     const admission = { ...f.admit('A'), phase, runtimeSourceOrigin: origin };
     const spec = (value: Record<string, string>): ResolvedLaunchSpec => ({ ...f.spec('A'),
