@@ -641,9 +641,11 @@ export async function readRetainedRuntimeSources(
         );
         let material = row.entry.sourceMaterial;
         if (!material) {
+          const identity = state.identity(input.sourceIdentity.fingerprintKdf);
           const proof = state.preparation.proofs.current(
             selectedSeed,
-            input.sourceIdentity.fingerprintKdf
+            input.sourceIdentity.fingerprintKdf,
+            state.seedCurrent(row.record.grant, selectedSeed, identity)
           );
           if (proof.selectionDigest(input.grant) !== input.sourceIdentity.selectionDigest)
             throw new RuntimeSourceUnavailable();
