@@ -29,7 +29,7 @@ export function createGatewayBindingDraft(
   // a distinct, observed saved receipt. Each needs its own exact retirement.
   const rosterRetirements = new Map<string, Binding>();
   const stagedDetaches = new Map<string, Binding>();
-  const committedDetaches = new Set<string>();
+  const committedDetachIds = new Set<string>();
   const generations = new WeakMap<Binding, number>();
   let generation = 0;
   const removing = new Map<string, Promise<void>>();
@@ -45,14 +45,14 @@ export function createGatewayBindingDraft(
   const retains = (binding: Binding): boolean =>
     owned.get(key(binding)) === binding ||
     rosterRetirements.get(receiptId(binding)) === binding ||
-    stagedDetaches.get(receiptId(binding)) === binding || committedDetaches.has(receiptId(binding));
+    stagedDetaches.get(receiptId(binding)) === binding || committedDetachIds.has(receiptId(binding));
   const release = (binding: Binding): void => {
     if (owned.get(key(binding)) === binding) owned.delete(key(binding));
     if (rosterRetirements.get(receiptId(binding)) === binding)
       rosterRetirements.delete(receiptId(binding));
     if (stagedDetaches.get(receiptId(binding)) === binding)
       stagedDetaches.delete(receiptId(binding));
-    committedDetaches.delete(receiptId(binding));
+    committedDetachIds.delete(receiptId(binding));
     cleanupRequested.delete(binding);
     cleanupErrors.delete(receiptId(binding));
   };
@@ -186,7 +186,7 @@ export function createGatewayBindingDraft(
     // closes before an unbind acknowledgement is confirmed.
     for (const binding of committedDetaches) {
       const id = receiptId(binding);
-      committedDetaches.add(id);
+      committedDetachIds.add(id);
       void remove(binding);
     }
     publishCleanup();
@@ -336,7 +336,7 @@ export function createGatewayBindingDraft(
       // A saved receipt is untouched when the dialog is canceled. Provisional
       // receipts remain in owned and are still removed by the normal flush.
       for (const id of stagedDetaches.keys())
-        if (!committedDetaches.has(id)) stagedDetaches.delete(id);
+        if (!committedDetachIds.has(id)) stagedDetaches.delete(id);
       void flush();
     },
     markSaved: mark,
