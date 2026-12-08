@@ -34,7 +34,8 @@ function readObject(file: string, jsonc = false): Record<string, unknown> | null
       throw new Error('Invalid OpenCode metadata');
     return value as Record<string, unknown>;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    if (['ENOENT', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? ''))
+      return null;
     if (
       error instanceof SyntaxError ||
       (error instanceof Error && error.message === 'Invalid OpenCode metadata')
