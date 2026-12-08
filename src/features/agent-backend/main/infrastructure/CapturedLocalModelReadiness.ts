@@ -771,6 +771,22 @@ export function captureCreatedTeamConversation(options: {
       }
       await options.creationCapture?.(commandId, captured, structuredClone(result));
       await retain(commandId, result);
+      // Host creation capture and its Main observer are already durable. From
+      // this point on, an exhausted request budget is an unknown dispatched
+      // outcome, not evidence that the Host creation never happened.
+      const capturedBudget = {
+        remainingMs: () => {
+          try {
+            const remaining = budget.remainingMs();
+            if (remaining <= 0) throw new BackendRoutingError('hold', 'unknown');
+            return remaining;
+          } catch (error) {
+            if (error instanceof BackendRoutingError && error.outcome === 'not-dispatched')
+              throw new BackendRoutingError('hold', 'unknown');
+            throw error;
+          }
+        },
+      };
       const execution = result.execution ?? result.creation.record;
       const handle = { handleId: execution.binding.handleId };
       const definition = {
@@ -786,7 +802,7 @@ export function captureCreatedTeamConversation(options: {
         launchId: result.launch.launchId,
         rosterRevision: result.launch.rosterRevision,
         guard: options.guard,
-        budget,
+        budget: capturedBudget,
         capture: true,
       });
       if (!read.capture || read.capture.preparationId !== captured.preparationId) return held();
@@ -797,7 +813,7 @@ export function captureCreatedTeamConversation(options: {
         ...read,
         capture: read.capture,
         guard: options.guard,
-        budget,
+        budget: capturedBudget,
       });
       return retain(
         commandId,
@@ -806,7 +822,7 @@ export function captureCreatedTeamConversation(options: {
           captured,
           options.guard,
           { launchId: result.launch.launchId, rosterRevision: result.launch.rosterRevision },
-          remaining
+          capturedBudget
         )
       );
     },
