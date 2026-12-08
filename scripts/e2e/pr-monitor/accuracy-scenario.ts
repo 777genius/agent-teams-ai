@@ -468,6 +468,12 @@ export async function qualifyObservedAccuracy(
     `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');return Boolean(e&&now&&e.scrollLeft>0&&Number.isFinite(parseFloat(now.style.left)));})()`,
     'same project mounts its restored nonzero timeline viewport'
   );
+  // Board mount precedes its persisted viewport effect; wait for the exact saved
+  // geometry rather than sampling the first nonzero layout frame.
+  await s.client().waitFor(
+    `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');return Boolean(e&&now&&Math.abs(parseFloat(now.style.left)-e.scrollLeft-${savedAnchorPx})<=2);})()`,
+    'same project restores its saved clock-relative timeline anchor'
+  );
   const restoredGeometry: unknown = await s.client().evaluate(timelineGeometry);
   const restoredLeftBeforeNowMs = restoredViewPrefs.leftBeforeNowMs as number;
   assert.equal(
