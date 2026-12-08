@@ -39,28 +39,33 @@ export function createGatewayBindingDraft(
   let savesIdle: Promise<void> = Promise.resolve();
   let settleSaves: (() => void) | undefined;
   const hasRetainedCleanup = (teamName?: string): boolean =>
-    [...cleanupRequested].some(
-      (binding) =>
-        owned.get(key(binding)) === binding &&
-        (teamName === undefined || binding.teamName === teamName)
-    );
+    [...cleanupRequested].some((binding) => {
+      const current = owned.get(key(binding));
+      return (
+        current !== undefined &&
+        receiptId(current) === receiptId(binding) &&
+        (teamName === undefined || current.teamName === teamName)
+      );
+    });
   const getCleanupState = (teamName?: string): CleanupState => ({
     pending:
       teamName === undefined
         ? removing.size > 0
         : [...cleanupRequested].some(
             (binding) =>
-              binding.teamName === teamName &&
-              removing.has(JSON.stringify([key(binding), binding.gatewayUsageRef, binding.boundAt]))
+              binding.teamName === teamName && removing.has(receiptId(binding))
           ),
     revision: cleanupRevision,
     error: (() => {
-      const failed = [...cleanupRequested].find(
-        (binding) =>
-          owned.get(key(binding)) === binding &&
-          (teamName === undefined || binding.teamName === teamName) &&
+      const failed = [...cleanupRequested].find((binding) => {
+        const current = owned.get(key(binding));
+        return (
+          current !== undefined &&
+          receiptId(current) === receiptId(binding) &&
+          (teamName === undefined || current.teamName === teamName) &&
           cleanupErrors.has(receiptId(binding))
-      );
+        );
+      });
       return failed ? (cleanupErrors.get(receiptId(failed)) ?? null) : null;
     })(),
   });
@@ -78,28 +83,43 @@ export function createGatewayBindingDraft(
         // A save already in flight may adopt this exact receipt. Wait for its
         // commit decision before issuing an irreversible remote unbind.
         if (pendingSaves) await savesIdle;
-        if (owned.get(id) !== binding) return;
+        const current = owned.get(id);
+        if (!current || receiptId(current) !== receiptKey) return;
         dispatched = true;
         return unbind({
-          teamName: binding.teamName,
-          memberName: binding.memberName,
-          expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
+          teamName: current.teamName,
+          memberName: current.memberName,
+          expectedBinding: {
+            gatewayUsageRef: current.gatewayUsageRef,
+            boundAt: current.boundAt,
+          },
           discardDraft: true,
-          ...(binding.managedSaved === true ? { retireSaved: true } : {}),
+          // A staged detach is a rollback of the saved receipt, not permanent
+          // roster retirement. Only a committed removed member sends retireSaved.
+          ...(current.managedSaved === true && !detachedPrevious.has(id)
+            ? { retireSaved: true }
+            : {}),
         });
       })
       .then(() => {
-        if (owned.get(id) === binding) owned.delete(id);
+        const current = owned.get(id);
+        if (current && receiptId(current) === receiptKey) owned.delete(id);
         detachedPrevious.delete(id);
         cleanupRequested.delete(binding);
+        if (current) cleanupRequested.delete(current);
         cleanupErrors.delete(receiptKey);
         if (dispatched) cleanupRevision++;
       })
       .catch((error: unknown) => {
-        if (owned.get(id) !== binding) {
+        const current = owned.get(id);
+        if (!current || receiptId(current) !== receiptKey) {
           cleanupRequested.delete(binding);
           cleanupErrors.delete(receiptKey);
         } else {
+          if (current !== binding) {
+            cleanupRequested.delete(binding);
+            cleanupRequested.add(current);
+          }
           cleanupErrors.set(receiptKey, error instanceof Error ? error.message : String(error));
         }
         reportError(error);
@@ -195,6 +215,10 @@ export function createGatewayBindingDraft(
       if (previous && receiptId(previous) !== receiptId(binding)) {
         cleanupRequested.delete(previous);
         cleanupErrors.delete(receiptId(previous));
+      } else if (previous && cleanupRequested.delete(previous)) {
+        // A list read may return a fresh DTO object for the same durable receipt.
+        // Transfer cleanup ownership by receipt identity, not object identity.
+        cleanupRequested.add(binding);
       }
       owned.set(key(binding), binding);
       generations.set(binding, receiptGeneration);
