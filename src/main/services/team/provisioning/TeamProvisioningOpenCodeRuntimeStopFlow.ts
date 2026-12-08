@@ -224,6 +224,7 @@ export async function stopSingleMixedSecondaryRuntimeLane(
     clearedOwnedLane = true;
     if (
       reason === 'relaunch' &&
+      rootRunId &&
       !storageOnly &&
       lane.laneId === targetLaneId &&
       run.teamName === targetTeamName

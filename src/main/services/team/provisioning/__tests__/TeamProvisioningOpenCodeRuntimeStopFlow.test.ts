@@ -502,6 +502,31 @@ describe('OpenCode runtime stop flow', () => {
     );
   });
 
+  it.each([undefined, ''])(
+    'does not publish a retirement receipt without a root run identity (%s)',
+    async (runId) => {
+      const run: SingleMixedSecondaryRuntimeLaneStopRun = { ...makeSingleLaneRun(), runId };
+      const ports = makeSingleLaneStopPorts();
+      const lane = makeSingleLane();
+
+      await stopSingleMixedSecondaryRuntimeLane(run, lane, 'relaunch', ports);
+
+      expectFinalSingleLaneState(lane);
+      expect(ports.clearCalls).toEqual([
+        {
+          teamName: 'team-a',
+          laneId: 'secondary-worker',
+          expectedRunId: 'lane-run-existing',
+        },
+      ]);
+      expect(ports.deleteSecondaryRuntimeRun).toHaveBeenCalledExactlyOnceWith(
+        'team-a',
+        'secondary-worker'
+      );
+      expect(lane.retiredSnapshot).toBeUndefined();
+    }
+  );
+
   it('retains a single lane and storage when no adapter can confirm stop', async () => {
     const ports = makeSingleLaneStopPorts({ adapter: null });
     const lane = makeSingleLane();
