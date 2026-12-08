@@ -74,6 +74,14 @@ export function claudeHostEnvironment(input: {
     DISABLE_TELEMETRY: '1',
     DISABLE_ERROR_REPORTING: '1',
     NO_COLOR: '1',
+    ...(process.env.AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL === '1' &&
+    process.env.ANTHROPIC_BASE_URL &&
+    process.env.ANTHROPIC_API_KEY
+      ? {
+          ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
+          ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+        }
+      : {}),
   };
 }
 
