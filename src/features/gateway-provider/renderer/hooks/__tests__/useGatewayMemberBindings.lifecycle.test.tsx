@@ -126,6 +126,26 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith(expectedRemoval);
   });
 
+  it('keeps an unrelated participant ready when another participant cleanup repeatedly fails', async () => {
+    await mount(mode);
+    await allocate();
+    unbind.mockRejectedValue(new Error('fixture cleanup unavailable'));
+    await expect(
+      act(async () => {
+        await latest.discardBinding!(allocated);
+      })
+    ).rejects.toThrow();
+    list.mockResolvedValue([existing, allocated]);
+
+    await act(async () => {
+      await latest.refresh();
+    });
+
+    expect(latest.pending).toBe(true);
+    expect(latest.isMemberReady('existing')).toBe(true);
+    expect(latest.isMemberReady('new')).toBe(false);
+  });
+
   it('does not remove a pre-existing binding when the dialog closes', async () => {
     await mount(mode);
 
