@@ -53,7 +53,12 @@ async function setup() {
     listGatewayUsageSources: vi.fn(async () => [source]),
     retireTeamGatewayBindings: vi.fn(async () => undefined),
     retireMemberGatewayBindings: vi.fn(async () => undefined),
-  };
+    listGatewayBindings: vi.fn(async () => []),
+    prepareTeamPurgeRetirement: vi.fn(async () => undefined),
+    completeTeamPurgeRetirement: vi.fn(async () => undefined),
+    cancelTeamPurgeRetirement: vi.fn(async () => undefined),
+    listPendingTeamPurgeRetirements: vi.fn(async () => []),
+  } satisfies Parameters<typeof createGatewayLaunchRuntime>[0]['feature'];
   const connector = {
     configureGatewayProvider: vi.fn(),
     retireGatewayProvider: vi.fn(async () => ({ retired: true })),
