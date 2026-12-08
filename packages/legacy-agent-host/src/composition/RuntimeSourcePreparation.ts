@@ -710,9 +710,10 @@ export class RuntimeSourcePreparation {
     });
   }
 
-  current(seed: ProviderManagementProfile): PreparedRuntimeSourceSeed {
+  current(seed: ProviderManagementProfile, grant: RuntimeSourceGrant): PreparedRuntimeSourceSeed {
     const identity = this.identity();
-    return this.proofs.current(seed, identity.value.fingerprintKdf);
+    const assertOriginal = this.seedCurrent(grant, seed, identity);
+    return this.proofs.current(seed, identity.value.fingerprintKdf, assertOriginal);
   }
 
   /** A retained chain keeps the first actual receipt anchor; a new chain uses a strong proof. */
@@ -727,7 +728,7 @@ export class RuntimeSourcePreparation {
         throw new RuntimeSourceUnavailable();
       return original.selectionDigest;
     }
-    return this.current(seed).selectionDigest(grant);
+    return this.current(seed, grant).selectionDigest(grant);
   }
 
   private prepareOriginal(
