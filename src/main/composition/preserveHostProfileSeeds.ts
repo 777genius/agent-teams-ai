@@ -144,13 +144,17 @@ function sameSeedSettings(prior: Seed, desired: Seed, publicCatalog: boolean): v
     hold('seed-revision');
   if (prior.provider !== desired.provider || prior.accountBinding !== desired.accountBinding)
     hold('account-roots');
-  if (
-    !isDeepStrictEqual(
-      roots.map((key) => prior.environment[key]),
-      roots.map((key) => desired.environment[key])
-    )
-  )
-    hold('account-roots');
+  const priorRoots = roots.map((key) => prior.environment[key]);
+  const desiredRoots = roots.map((key) => desired.environment[key]);
+  if (!isDeepStrictEqual(priorRoots, desiredRoots)) {
+    const codexHomeOnly =
+      prior.provider === 'codex' &&
+      desired.provider === 'codex' &&
+      roots.every((key) =>
+        key === 'CODEX_HOME' || prior.environment[key] === desired.environment[key]
+      );
+    hold(codexHomeOnly ? 'provider-route' : 'account-roots');
+  }
   if (!isDeepStrictEqual(prior.executable, desired.executable)) hold('provider-route');
   if (prior.provider !== 'opencode' || desired.provider !== 'opencode') return;
   if (prior.endpoint !== desired.endpoint) hold('runtime-endpoint');
@@ -246,14 +250,20 @@ function mergeHostProfileSeeds(
     } catch (error) {
       if (!(error instanceof HostProfileSettingsChanged)) throw error;
       const recoverableOpenCodeChange =
-        before.provider === 'opencode' && accountChange(error.reason);
+        before.provider === 'opencode' &&
+        (accountChange(error.reason) || error.reason === 'invalid-configuration');
       const recoverableCliUpdate =
         (before.provider === 'claude' || before.provider === 'codex') &&
         (error.reason === 'provider-route' || error.reason === 'seed-revision');
       if (!observe || (!recoverableOpenCodeChange && !recoverableCliUpdate)) throw error;
       // Keep the saved executable/session seed, but block only this provider account.
       // A supported CLI update must not make the entire Host unavailable.
-      observe(before, error.reason === 'seed-revision' ? 'provider-route' : error.reason);
+      observe(
+        before,
+        error.reason === 'seed-revision' || error.reason === 'invalid-configuration'
+          ? 'provider-route'
+          : error.reason
+      );
     }
   };
   // A removed managed account must retain its historical seed, but cannot
