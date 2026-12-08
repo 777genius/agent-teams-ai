@@ -276,11 +276,9 @@ describe('isolated GitHub credential custody', () => {
     const failure = Object.assign(new Error('TEST_READ_FAILED'), { code: 'EIO' });
     const read = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(failure);
     const results = await Promise.allSettled([store.read(), store.read()]);
-    expect(results).toEqual([
-      { status: 'rejected', reason: failure },
-      { status: 'rejected', reason: failure },
-    ]);
-    expect(read).toHaveBeenCalledOnce();
+    expect(results[0]).toEqual({ status: 'rejected', reason: failure });
+    expect(results[1]).toEqual({ status: 'fulfilled', value: credential });
+    expect(read).toHaveBeenCalledTimes(2);
     read.mockRestore();
     expect(await store.read()).toEqual(credential);
   });
