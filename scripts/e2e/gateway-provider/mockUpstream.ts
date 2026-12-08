@@ -418,14 +418,15 @@ export async function startMockUpstream(
         const messages = Array.isArray(body.messages) ? body.messages.map(record) : [];
         const lastUser = messages.findLastIndex((item) => item.role === 'user');
         const continuation = messages.slice(lastUser + 1);
-        const assistantCalls = continuation
-          .filter((item) => item.role === 'assistant' && Array.isArray(item.tool_calls))
-          .flatMap((item) => (item.tool_calls as unknown[]).map(record));
         const results = continuation.filter((item) => item.role === 'tool');
         const result = results.find((item) => {
           const toolCallId = typeof item.tool_call_id === 'string' ? item.tool_call_id : undefined;
           const issued = toolCallId ? issuedToolCalls.get(toolCallId) : undefined;
-          const assistantCall = assistantCalls.find((call) => call.id === toolCallId);
+          const assistantCall = continuation
+            .slice(0, continuation.indexOf(item))
+            .filter((message) => message.role === 'assistant' && Array.isArray(message.tool_calls))
+            .flatMap((message) => (message.tool_calls as unknown[]).map(record))
+            .find((call) => call.id === toolCallId);
           const functionCall = record(assistantCall?.function);
           let argumentsValue: unknown;
           try {
