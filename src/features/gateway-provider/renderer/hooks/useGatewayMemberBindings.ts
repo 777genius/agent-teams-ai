@@ -36,6 +36,7 @@ export interface GatewayMemberBindingsState {
   runBinding?(operation: () => Promise<GatewayMemberBindingDto>): Promise<GatewayMemberBindingDto>;
   discardBinding?(binding: GatewayMemberBindingDto): Promise<void>;
   markDetached?(binding: GatewayMemberBindingDto): void;
+  unmarkDetached?(binding: GatewayMemberBindingDto): void;
 }
 
 /** Dialog-local gateway facts and draft ownership; main revalidates credentials on launch. */
@@ -202,6 +203,7 @@ export function useGatewayMemberBindings(
       runBinding: session.runBinding,
       discardBinding: session.discardBinding,
       markDetached: session.markDetached,
+      unmarkDetached: session.unmarkDetached,
       onBindingPendingChange,
       markSaved: async (names: readonly string[]) => {
         const savedNames = draftMode === 'roster' ? [...names, 'team-lead'] : [...names];

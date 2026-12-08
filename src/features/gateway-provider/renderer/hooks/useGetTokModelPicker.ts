@@ -216,6 +216,9 @@ export function useGetTokModelPicker(input: {
           detached: false,
         };
         pendingOrdinary.current = pending;
+        // Register rollback before IPC so a lost acknowledgement is safe on close.
+        target.bindings.markDetached?.(binding);
+        pending.detached = true;
         await unbindGatewayMember({
           teamName: binding.teamName,
           memberName: binding.memberName,
@@ -224,11 +227,10 @@ export function useGetTokModelPicker(input: {
         const fresh = await target.bindings.refresh();
         if (!fresh) throw new Error('GetTok funding read did not confirm detachment.');
         if (fresh.some((item) => item.memberName === binding.memberName)) {
+          target.bindings.unmarkDetached?.(binding);
           pendingOrdinary.current = null;
           throw new Error('GetTok funding changed during detachment; refresh before retrying.');
         }
-        target.bindings.markDetached?.(binding);
-        pending.detached = true;
         if (!isCurrent(contextVersion)) return;
         const disabled = ordinaryDisabledReason(destination);
         if (disabled) {
@@ -385,6 +387,7 @@ export function useGetTokModelPicker(input: {
           fresh
         ) {
           if (fresh.some((item) => item.memberName === pending.receipt.memberName)) {
+            target.bindings.unmarkDetached?.(pending.receipt);
             pendingOrdinary.current = null;
             throw new Error('The participant funding changed during recovery.');
           }

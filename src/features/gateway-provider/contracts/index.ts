@@ -72,6 +72,8 @@ export interface GatewayUnbindMemberRequest {
   memberName: string;
   /** Remove only the binding allocated by this draft, if it is still current. */
   expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'>;
+  /** Cleanup path: never create a new staged detach when no draft exists. */
+  discardDraft?: boolean;
 }
 
 export interface GatewayProbeModelsRequest {

@@ -742,6 +742,7 @@ export class GatewayProviderService {
             return;
           }
         } else if (draftOwner && source?.managed && this.drafts?.getMemberModel) {
+          if (request.discardDraft) return;
           const savedModel = await this.drafts.getMemberModel(teamName, memberName);
           await this.store.mutate((state) => {
             const index = state.bindings.findIndex(

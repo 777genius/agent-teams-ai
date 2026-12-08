@@ -29,6 +29,7 @@ export function createGatewayBindingDraft(
   let generation = 0;
   const removing = new Map<string, Promise<void>>();
   const cleanupRequested = new Set<Binding>();
+  const detachedPrevious = new Map<string, Binding | undefined>();
   let cleanupRevision = 0;
   const cleanupErrors = new Map<string, string>();
   let cleanupObserver: ((state: CleanupState) => void) | undefined;
@@ -83,10 +84,12 @@ export function createGatewayBindingDraft(
           teamName: binding.teamName,
           memberName: binding.memberName,
           expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
+          discardDraft: true,
         });
       })
       .then(() => {
         if (owned.get(id) === binding) owned.delete(id);
+        detachedPrevious.delete(id);
         cleanupRequested.delete(binding);
         cleanupErrors.delete(receiptKey);
         if (dispatched) cleanupRevision++;
@@ -147,6 +150,7 @@ export function createGatewayBindingDraft(
     for (const [id, binding] of owned) {
       if (binding.teamName === teamName && names.includes(binding.memberName)) {
         owned.delete(id);
+        detachedPrevious.delete(id);
         cleanupRequested.delete(binding);
         cleanupErrors.delete(receiptId(binding));
       }
@@ -248,8 +252,25 @@ export function createGatewayBindingDraft(
     markDetached(binding: Binding): void {
       // Main hides this staged detach only from the current editor. Keep an exact
       // receipt so cancel/close reconciles against the still-persisted model.
-      owned.set(key(binding), binding);
+      const id = key(binding);
+      if (!detachedPrevious.has(id)) detachedPrevious.set(id, owned.get(id));
+      owned.set(id, binding);
       generations.set(binding, generation);
+      publishCleanup();
+    },
+    unmarkDetached(binding: Binding): void {
+      const id = key(binding);
+      const current = owned.get(id);
+      if (
+        !current ||
+        current.gatewayUsageRef !== binding.gatewayUsageRef ||
+        current.boundAt !== binding.boundAt
+      )
+        return;
+      const previous = detachedPrevious.get(id);
+      if (previous) owned.set(id, previous);
+      else owned.delete(id);
+      detachedPrevious.delete(id);
       publishCleanup();
     },
     reconcile(teamName: string, names: readonly string[], bindings: readonly Binding[]): void {
@@ -269,6 +290,7 @@ export function createGatewayBindingDraft(
             !current.managedDraftChange)
         ) {
           owned.delete(id);
+          detachedPrevious.delete(id);
           cleanupRequested.delete(ownedBinding);
           cleanupErrors.delete(receiptId(ownedBinding));
         }
