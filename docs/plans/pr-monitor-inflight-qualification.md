@@ -1580,6 +1580,8 @@ The native E14 and E15 scenarios check these two distinct cases.
 
 ## Feature-to-evidence traceability
 
+**Historical candidate checkpoint (2026-12-07, before final #1377 qualification):** The implementation and local-test descriptions and the Native / visual status cells in the feature crosswalk below preserve the earlier candidate snapshot. Their `Pending E05/E10`, `Pending E11`, and similar labels are historical and are superseded by the final delivery qualification at the top of this document. The separate **Live evidence / remaining boundary** column is intentionally retained: fixture-provider receipts do not claim authorized live-account or production evidence.
+
 The existing [§16.12 F→S→T crosswalk](pr-monitor-inflight-full-parity.md#1612-f01f25-acceptance-crosswalk--exact-work-and-proof)
 remains the authoritative mapping of F01–F25 to S001–S108 and the planned test
 suites. The [§18 source refinements S109–S132](pr-monitor-inflight-full-parity.md#18-additional-24-source-specific-implementation-steps-s109s132)
