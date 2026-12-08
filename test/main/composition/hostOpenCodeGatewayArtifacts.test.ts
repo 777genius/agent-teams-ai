@@ -113,6 +113,20 @@ const credentialPath = (reference: string): string => {
 const hash = (value: string | Uint8Array): string =>
   createHash('sha256').update(value).digest('hex');
 
+it('creates the private config directory lazily before the first ownership check', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-host-gateway-fresh-')));
+  roots.push(root);
+  const expected = hostOpenCodeArtifactPaths(root).configHome;
+  const host = createHostOpenCodeGatewayConnector(root);
+  await expect(stat(expected)).rejects.toMatchObject({ code: 'ENOENT' });
+
+  expect(host.configHome).toBe(expected);
+  expect(await realpath(expected)).toBe(expected);
+  const directory = await stat(expected);
+  expect(directory.isDirectory()).toBe(true);
+  if (process.platform !== 'win32') expect(directory.mode & 0o777).toBe(0o700);
+});
+
 it('joins canonical Main policy and private native config to the same exact recipient keys', async () => {
   const f = await fixture();
   const configured = await Promise.all(['team-lead', 'alice'].map(f.configure));
