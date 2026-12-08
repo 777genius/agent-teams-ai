@@ -43,6 +43,27 @@ export class PackageOnlyCodexRuntimeInstaller {
     };
   }
 
+  private async unsupportedOverride(): Promise<string | null> {
+    const overrides = [
+      process.env.CODEX_CLI_PATH?.trim(),
+      getCachedShellEnv()?.CODEX_CLI_PATH?.trim(),
+    ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+    for (const override of overrides) {
+      try {
+        const result = await execCli(override, ['--version'], {
+          env: buildEnrichedEnv(override),
+          timeout: 15_000,
+          windowsHide: true,
+        });
+        const version = result.stdout.trim().split(/\s+/).filter(Boolean).at(-1) ?? null;
+        if (version && !isQualifiedCodexVersion(normalizeVersion(version))) return override;
+      } catch {
+        // An unlaunchable override cannot shadow the verified managed package after restart.
+      }
+    }
+    return null;
+  }
+
   private async checked<T>(request: PackageOnlyCodexInstallRequest, work: () => Promise<T>) {
     request.resolver.assertCurrent();
     try {
@@ -53,31 +74,23 @@ export class PackageOnlyCodexRuntimeInstaller {
   }
 
   async getStatus(request: PackageOnlyCodexInstallRequest): Promise<CodexRuntimeStatus> {
-    return this.status(await this.checked(request, () => this.native.getStatus()));
+    const unsupported = await this.unsupportedOverride();
+    const status = await this.checked(request, () => this.native.getStatus());
+    if (!unsupported) return this.status(status);
+    return {
+      ...status,
+      state: 'failed',
+      needsRestart: false,
+      updateAvailable: false,
+      error: 'The selected CODEX_CLI_PATH points to an unsupported Codex version. Remove or correct the override before using Codex in teams.',
+    };
   }
 
   async install(request: PackageOnlyCodexInstallRequest): Promise<CodexRuntimeStatus> {
-    const overrides = [
-      process.env.CODEX_CLI_PATH?.trim(),
-      getCachedShellEnv()?.CODEX_CLI_PATH?.trim(),
-    ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
-    for (const override of overrides) {
-      let version: string | null = null;
-      try {
-        const result = await execCli(override, ['--version'], {
-          env: buildEnrichedEnv(override),
-          timeout: 15_000,
-          windowsHide: true,
-        });
-        version = result.stdout.trim().split(/\s+/).filter(Boolean).at(-1) ?? null;
-      } catch {
-        // An unlaunchable override cannot shadow the verified managed package after restart.
-      }
-      if (version && !isQualifiedCodexVersion(normalizeVersion(version))) {
-        throw new Error(
-          'The selected CODEX_CLI_PATH points to an unsupported Codex version. Remove or correct the override before installing the managed team runtime.'
-        );
-      }
+    if (await this.unsupportedOverride()) {
+      throw new Error(
+        'The selected CODEX_CLI_PATH points to an unsupported Codex version. Remove or correct the override before installing the managed team runtime.'
+      );
     }
     const result = await this.checked(request, () =>
       this.native.installCaptured({
