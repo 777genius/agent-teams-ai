@@ -2037,22 +2037,11 @@ test(
         }
       }
     );
-    const a = cache.prepare(
-      seed,
-      originalDescriptor,
-      () => {},
-      () => {
-        if (!aCurrent) throw new Error('TEST original A was lost');
-      }
-    );
-    const b = cache.prepare(
-      seed,
-      originalDescriptor,
-      () => {},
-      () => {
-        if (!aCurrent) throw new Error('TEST original A was lost');
-      }
-    );
+    const assertOriginal = () => {
+      if (!aCurrent) throw new Error('TEST original A was lost');
+    };
+    const a = cache.prepare(seed, originalDescriptor, () => {}, assertOriginal);
+    const b = cache.prepare(seed, originalDescriptor, () => {}, assertOriginal);
     const settled = Promise.allSettled([a, b]);
     try {
       await entered.promise;
