@@ -3151,11 +3151,13 @@ test('fenced material read separately checks the cached seed original and the ne
   const b = f.make(proofs); await b.material.prepare(() => {});
   const a = f.make(proofs); await a.material.prepare(() => {});
   a.reset(); b.reset(); a.material.assertCurrent();
-  assert.deepEqual([a.count(), b.count()], [4, 4], 'same key never substitutes A for cached original B');
+  assert.deepEqual([a.count(), b.count()], [4, 0], 'A reads its own owner-scoped proof');
   b.rawSeed.environment.TEST_SECRET = 'TEST-revoked-B';
-  assert.throws(() => a.material.assertCurrent(), { code: 'held' });
+  assert.doesNotThrow(() => a.material.assertCurrent(), 'B mutations cannot invalidate A');
+  assert.deepEqual([a.count(), b.count()], [8, 0]);
+  assert.throws(() => b.material.assertCurrent(), { code: 'held' });
   b.rawSeed.environment.TEST_SECRET = f.seed.environment.TEST_SECRET!;
-  assert.throws(() => a.material.assertCurrent(), { code: 'held' }, 'observed B loss remains sticky');
+  assert.throws(() => b.material.assertCurrent(), { code: 'held' }, 'observed B loss remains sticky');
   assert.equal(f.nativeChecks(), 0);
 });
 
@@ -3234,42 +3236,44 @@ test('fenced material scope cannot be forged, leaked through a public hook or re
 
 
 for (const alias of ['seed', 'descriptor'] as const)
-  test(`fenced material checks cached owner raw ${alias} again after its physical post guard`, async t => {
-    const f = await fencedMaterialFixture(t), proofs = new PreparedRuntimeSourceSeeds();
-    const rawSeed = structuredClone(f.seed), descriptor = structuredClone(f.identity.value.fingerprintKdf);
-    let calls = 0, armed = false, retainedDescriptor = descriptor;
+  test(`fenced material checks its own raw ${alias} again after the physical post guard`, async t => {
+    const f = await fencedMaterialFixture(t), a = f.make();
+    let armed = false, retainedDescriptor = f.identity.value.fingerprintKdf;
     const create = PreparedRuntimeSourceSeed.create;
     const capture = t.mock.method(PreparedRuntimeSourceSeed, 'create', (...args: Parameters<typeof create>) => {
       retainedDescriptor = args[1]; return create(...args);
     });
-    await proofs.prepare(rawSeed, descriptor, () => {
-      f.current();
-      if (++calls === 2 && armed) {
-        if (alias === 'seed') rawSeed.environment.TEST_SECRET = 'TEST-post-guard-mutation';
-        else assert.equal(Reflect.set(retainedDescriptor, 'salt', 'e'.repeat(32)), true);
-      }
-    }, () => {});
+    await a.material.prepare(() => {});
     capture.mock.restore();
-    const a = f.make(proofs); await a.material.prepare(() => {});
-    calls = 0; armed = true;
+    const originalSalt = retainedDescriptor.salt;
+    a.reset();
+    a.hook(() => {
+      if (!armed || a.count() !== 3) return;
+      if (alias === 'seed') a.rawSeed.environment.TEST_SECRET = 'TEST-post-guard-mutation';
+      else assert.equal(Reflect.set(retainedDescriptor, 'salt', 'e'.repeat(32)), true);
+    });
+    armed = true;
     assert.throws(() => a.material.assertCurrent(), { code: 'held' });
-    rawSeed.environment.TEST_SECRET = f.seed.environment.TEST_SECRET!;
-    assert.equal(Reflect.set(retainedDescriptor, 'salt', f.identity.value.fingerprintKdf.salt), true);
+    a.rawSeed.environment.TEST_SECRET = f.seed.environment.TEST_SECRET!;
+    assert.equal(Reflect.set(retainedDescriptor, 'salt', originalSalt), true);
     armed = false;
+    a.hook();
     assert.throws(() => a.material.assertCurrent(), { code: 'held' }, 'observed post-guard local loss remains sticky');
     assert.equal(f.nativeChecks(), 0);
   });
 
 
 for (const alias of ['getter', 'proxy'] as const)
-  test(`fenced material refuses cached post-guard raw ${alias} before it can mutate the physical Header`, async t => {
-    const f = await fencedMaterialFixture(t), proofs = new PreparedRuntimeSourceSeeds();
-    const rawSeed = structuredClone(f.seed), environment = structuredClone(rawSeed.environment);
-    let armed = false, calls = 0, effects = 0;
+  test(`fenced material refuses its own post-guard raw ${alias} before it can mutate the physical Header`, async t => {
+    const f = await fencedMaterialFixture(t), a = f.make();
+    const rawSeed = a.rawSeed, environment = structuredClone(rawSeed.environment);
+    let armed = false, effects = 0;
     const effect = () => { effects++; writeFileSync(f.headerPath, 'TEST forbidden raw alias Header mutation'); };
-    await proofs.prepare(rawSeed, f.identity.value.fingerprintKdf, () => {
-      f.current();
-      if (++calls !== 2 || !armed) return;
+    await a.material.prepare(() => {});
+    const header = readFileSync(f.headerPath);
+    a.reset();
+    a.hook(() => {
+      if (!armed || a.count() !== 3) return;
       if (alias === 'getter') Object.defineProperty(rawSeed.environment, 'TEST_SECRET', {
         configurable: true, enumerable: true, get() { effect(); return environment.TEST_SECRET; },
       });
@@ -3278,12 +3282,11 @@ for (const alias of ['getter', 'proxy'] as const)
         get(target, key, receiver) { effect(); return Reflect.get(target, key, receiver); },
         getOwnPropertyDescriptor(target, key) { effect(); return Reflect.getOwnPropertyDescriptor(target, key); },
       });
-    }, () => {});
-    const a = f.make(proofs); await a.material.prepare(() => {});
-    const header = readFileSync(f.headerPath); calls = 0; armed = true;
+    });
+    armed = true;
     assert.throws(() => a.material.assertCurrent(), { code: 'held' });
     assert.equal(effects, 0, 'the final pure check must not invoke a captured raw getter or Proxy trap');
     assert.deepEqual(readFileSync(f.headerPath), header);
-    rawSeed.environment = environment; armed = false;
+    rawSeed.environment = environment; armed = false; a.hook();
     assert.throws(() => a.material.assertCurrent(), { code: 'held' }, 'unsafe original data loss is sticky');
   });
