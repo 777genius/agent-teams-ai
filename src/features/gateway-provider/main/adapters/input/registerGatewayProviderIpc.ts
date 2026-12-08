@@ -145,7 +145,7 @@ export function registerGatewayProviderIpc(
       throw error;
     }
   });
-  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.unbindMember, (_event, request: unknown) => {
+  ipcMain.handle(GATEWAY_PROVIDER_CHANNELS.unbindMember, (event, request: unknown) => {
     if (!request || typeof request !== 'object') throw new Error('Invalid unbind request.');
     const input = request as Record<string, unknown>;
     const receipt = input.expectedBinding;
@@ -165,16 +165,20 @@ export function registerGatewayProviderIpc(
         : {}),
     };
     if (!resolveTeamName) return feature.unbindGatewayMember(captured);
-    return (async () => {
+    return withDraftOwner(event.sender, async (_draftOwner, assertDocumentCurrent) => {
       const selected = await resolveTeamName(captured.teamName);
-      selected.assertCurrent();
+      const assertCurrent = () => {
+        assertDocumentCurrent();
+        selected.assertCurrent();
+      };
+      assertCurrent();
       await feature.unbindGatewayMember(
         { ...captured, teamName: selected.teamName },
-        selected.assertCurrent,
+        assertCurrent,
         selected.ownershipSelection
       );
-      selected.assertCurrent();
-    })();
+      assertCurrent();
+    });
   });
   return withDraftOwner;
 }
