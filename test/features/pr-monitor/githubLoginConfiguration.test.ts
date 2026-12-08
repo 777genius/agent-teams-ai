@@ -25,6 +25,7 @@ describe('native GitHub App registration selection', () => {
     expect(githubLoginConfiguration()).toMatchObject({
       clientId: 'TEST_OVERRIDE_CLIENT_ID',
       scope: '',
+      permissionNotice: expect.stringContaining('Deployment reports and workflow-file details require GitHub CLI sign-in'),
     });
     expect(githubLoginConfiguration()).not.toHaveProperty('installationUrl');
   });
@@ -36,6 +37,11 @@ describe('native GitHub App registration selection', () => {
       clientId: 'TEST_OAUTH_CLIENT_ID',
       scope: 'repo',
       permissionNotice: expect.stringContaining('also permits writes'),
+    });
+    expect(githubLoginConfiguration()?.permissionNotice).toContain(
+      'Deployment reports and workflow-file details require GitHub CLI sign-in'
+    );
+    expect(githubLoginConfiguration()).not.toHaveProperty('installationUrl');
     });
     expect(githubLoginConfiguration()).not.toHaveProperty('installationUrl');
   });
