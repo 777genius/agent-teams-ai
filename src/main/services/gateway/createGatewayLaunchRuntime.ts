@@ -125,12 +125,20 @@ export function createGatewayLaunchRuntime(deps: {
             ...target,
             providerId: toOpenCodeGatewayProviderId(target),
           };
-          const result = await deps.connector.retireGatewayProvider(request);
-          const captured = deps.host
-            ? await deps.host.connector.retireGatewayProvider(request)
-            : { retired: true };
-          if (result.retired && captured.retired)
+          const [result, captured] = await Promise.allSettled([
+            deps.connector.retireGatewayProvider(request),
+            deps.host
+              ? deps.host.connector.retireGatewayProvider(request)
+              : Promise.resolve({ retired: true }),
+          ]);
+          if (
+            result.status === 'fulfilled' &&
+            captured.status === 'fulfilled' &&
+            result.value.retired &&
+            captured.value.retired
+          )
             await deps.feature.markRuntimeArtifactRetired(source.gatewayUsageRef);
+          else throw new Error('A stopped OpenCode artifact owner has not confirmed retirement.');
         });
       } catch {
         deps.onRetirementFailure?.();
