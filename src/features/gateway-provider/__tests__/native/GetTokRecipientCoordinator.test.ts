@@ -142,7 +142,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     const pending = f.coordinator.ensure(request);
     const rejected = expect(pending).rejects.toThrow('GetTok account changed during setup.');
     await entered.promise;
-    await f.controller.disconnect();
+    await f.controller.disconnect('1');
     catalog.resolve({
       contractVersion: 1,
       observedAt: '2026-12-06T00:00:00Z',
@@ -373,7 +373,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     const rejected = expect(cleanup).rejects.toThrow('GetTok account changed during setup.');
     await entered.promise;
     f.client.revoke.mockRejectedValueOnce(new Error('synthetic withdrawal unavailable'));
-    await f.controller.disconnect();
+    await f.controller.disconnect('1');
     release.resolve();
     await rejected;
     const local = await f.store.read();
@@ -573,7 +573,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     });
     const cleanup = f.coordinator.retireUnused();
     await vi.waitFor(() => expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2));
-    await f.controller.disconnect();
+    await f.controller.disconnect('1');
     const terminal = (await f.store.read()).recipients;
     expect(Object.values(terminal)[0].phase).toBe('revoked');
     expect(f.secrets.size).toBe(0);
