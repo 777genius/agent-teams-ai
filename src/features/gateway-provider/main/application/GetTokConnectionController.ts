@@ -50,6 +50,7 @@ export class GetTokConnectionController {
   private cancellation?: { generation: number; work: Promise<void> };
   private attemptPriorPhase?: GetTokSnapshot['phase'];
   private attemptPriorGrantId?: string;
+  private reauthRequiredGrant?: { grantId: string; accountId: string; revision: number };
   private signInWork?: Promise<void>;
   private finishWork?: Promise<void>;
   private attemptTimer?: ReturnType<typeof setTimeout>;
@@ -565,6 +566,11 @@ export class GetTokConnectionController {
               pending.refreshAttemptId === attemptId &&
               generation === this.generation
             )
+              this.reauthRequiredGrant = {
+                grantId,
+                accountId: current.connection.accountId,
+                revision: current.connection.revision,
+              };
               this.publish({
                 phase: 'reauth_required',
                 stale: true,
@@ -650,17 +656,34 @@ export class GetTokConnectionController {
     await this.reconcileRevocation();
     const local = await this.deps.store.read();
     const grantId = local.currentGrantId;
+    const connection = grantId ? local.connections[grantId] : undefined;
+    if (local.enrollment && !this.attempt) return;
     if (
       grantId &&
-      local.connections[grantId]?.refreshUnknown &&
+      connection?.refreshUnknown &&
       !this.tokenRefreshes.has(grantId) &&
       !this.attempt
     ) {
+      this.reauthRequiredGrant = {
+        grantId,
+        accountId: connection.accountId,
+        revision: connection.revision,
+      };
       this.publish({ phase: 'reauth_required', stale: true });
       return;
     }
-    if (!grantId || this.view.phase === 'reauth_required' || this.view.phase === 'authorizing')
-      return;
+    if (!grantId || this.view.phase === 'authorizing') return;
+    if (this.view.phase === 'reauth_required') {
+      const previous = this.reauthRequiredGrant;
+      const unchanged =
+        previous?.grantId === grantId &&
+        previous.accountId === connection?.accountId &&
+        previous.revision === connection?.revision;
+      if (unchanged) return;
+      // A different durable grant/revision may have been committed by another
+      // Desktop process. Reconcile it instead of pinning this window to stale UI.
+      this.reauthRequiredGrant = undefined;
+    }
     const generation = this.generation;
     this.publish({ refreshing: true });
     try {
@@ -672,6 +695,7 @@ export class GetTokConnectionController {
       await this.assertCurrent(grantId, generation);
       if (status.accountId !== token.connection.accountId || status.grantId !== grantId)
         throw new Error('GetTok status ownership changed.');
+      this.reauthRequiredGrant = undefined;
       this.publish({
         phase: 'connected',
         accountId: status.accountId,
@@ -705,14 +729,21 @@ export class GetTokConnectionController {
           this.publish({ message: 'GetTok participant cleanup is pending and will be retried.' })
         );
     } catch (error) {
-      if (generation === this.generation)
+      if (generation === this.generation) {
+        const requiresReauth =
+          error instanceof NativeClientError && (error.status === 401 || error.status === 403);
+        if (requiresReauth && connection)
+          this.reauthRequiredGrant = {
+            grantId,
+            accountId: connection.accountId,
+            revision: connection.revision,
+          };
         this.publish({
-          ...(error instanceof NativeClientError && (error.status === 401 || error.status === 403)
-            ? { phase: 'reauth_required' as const }
-            : {}),
+          ...(requiresReauth ? { phase: 'reauth_required' as const } : {}),
           stale: true,
           message: 'Could not update GetTok. The last known status is shown.',
         });
+      }
     } finally {
       if (generation === this.generation) this.publish({ refreshing: false });
     }
