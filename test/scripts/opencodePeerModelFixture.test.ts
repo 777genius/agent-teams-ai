@@ -40,12 +40,15 @@ function result(call: Decision, messageId: string, patch: Json = {}): Json {
     ...patch,
   }) };
 }
-function fixture() {
+function fixture(waitForChallengeReceipt = false) {
   const candidates = new Map<string, PeerCandidate>([[nonce, { from: 'alice', to: 'bob' }],
     [reverseNonce, { from: 'bob', to: 'alice' }]]);
   const actions = new Map<string, PeerAction>();
   const seedReports = new Map<string, PeerAction>();
-  const decide = createPeerModelFixture({ teamName, candidates, actions, seedReports });
+  const decide = createPeerModelFixture({
+    teamName, candidates, actions, seedReports,
+    ...(waitForChallengeReceipt ? { waitForChallengeReceipt: true } : {}),
+  });
   const turn = (...messages: Json[]): Decision | undefined => {
     const decision = decide({ messages, tools });
     assert(!(decision instanceof Promise), 'synchronous fixture case must not register a receipt waiter');
@@ -457,4 +460,115 @@ test('first wrapped challenge still requires the exact completed physical challe
   assertRefusedWithoutMutation(f, wrapped);
   saved.completedToolResult = true;
   assert.equal(f.turn(wrapped)?.name, 'agent-teams_message_send');
+});
+
+
+test('early peer ACK remains pending until the exact ACK send receipt is committed', async () => {
+  const f = fixture();
+  const seed = prompt(seedText);
+  const challenge = f.turn(seed)!;
+  const challengeReceipt = result(challenge, challengeId);
+  const report = f.turn(seed, challengeReceipt)!;
+  f.turn(seed, challengeReceipt, result(report, reportId));
+
+  const peerOrigin = {
+    teamName, from: 'bob', to: 'alice', source: 'runtime_delivery', relayOfMessageId: challengeId,
+  };
+  const inboundChallenge = prompt('CHALLENGE:' + nonce, peerOrigin);
+  const ack = f.turn(inboundChallenge)!;
+  assert.equal(ack.name, 'agent-teams_message_send');
+  assert.equal(ack.input?.text, 'ACK:' + nonce);
+
+  let settled = false;
+  const earlyAck = prompt('ACK:' + nonce, {
+    teamName, from: 'alice', to: 'bob', source: 'runtime_delivery', relayOfMessageId: ackId,
+  });
+  const pending = f.turnAsync(earlyAck).then((decision) => {
+    settled = true;
+    return decision;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, 'a delivered ACK must not be consumed before its send receipt');
+
+  const continuation = f.turn(inboundChallenge, result(ack, ackId));
+  assert.equal(continuation?.text, '');
+  const decision = await pending;
+  assert.deepEqual(decision, { id: 'silent_' + nonce.replaceAll('-', ''), text: '' });
+  assert.equal(f.actions.get('ack:' + nonce)?.messageId, ackId);
+});
+
+test('early peer challenge remains pending until its exact challenge send receipt is committed', async () => {
+  const f = fixture(true);
+  const seed = prompt(seedText);
+  const challenge = f.turn(seed)!;
+  assert.equal(challenge.name, 'agent-teams_message_send');
+
+  let settled = false;
+  const inboundChallenge = prompt('CHALLENGE:' + nonce, {
+    teamName, from: 'alice', to: 'bob', source: 'runtime_delivery', relayOfMessageId: challengeId,
+  });
+  const pending = f.turnAsync(inboundChallenge).then((decision) => {
+    settled = true;
+    return decision;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, 'an early challenge must remain pending until the sender receipt');
+
+  const continuation = f.turn(seed, result(challenge, challengeId));
+  assert.equal(continuation?.name, 'agent-teams_message_send');
+  assert.equal(continuation?.input?.text, 'Sent the requested peer challenge CHALLENGE:' + nonce + ' to bob.');
+  const decision = await pending;
+  assert.equal(decision?.name, 'agent-teams_message_send');
+  assert.equal(decision?.input?.text, 'ACK:' + nonce);
+  assert.equal(decision?.input?.relayOfMessageId, challengeId);
+  assert.equal(f.actions.get('challenge:' + nonce)?.messageId, challengeId);
+});
+
+test('terminal failed peer challenge receipt wakes the waiting receiver and refuses without mutation', async () => {
+  const f = fixture(true);
+  const seed = prompt(seedText);
+  const challenge = f.turn(seed)!;
+  let settled = false;
+  const pending = f.turnAsync(prompt('CHALLENGE:' + nonce, {
+    teamName, from: 'alice', to: 'bob', source: 'runtime_delivery', relayOfMessageId: challengeId,
+  })).then((decision) => {
+    settled = true;
+    return decision;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+  const failure = result(challenge, challengeId, { deliveredToInbox: false });
+  const continuation = f.turn(seed, failure);
+  assert.equal(continuation?.id, 'rejected_' + nonce);
+  const decision = await pending;
+  assert.equal(decision?.id, 'rejected_' + nonce);
+  assert.equal(f.actions.has('challenge:' + nonce), false);
+  assert.equal(f.seedReports.size, 0);
+});
+
+test('terminal failed peer ACK receipt wakes the waiting receiver and refuses without mutation', async () => {
+  const f = fixture();
+  const seed = prompt(seedText);
+  const challenge = f.turn(seed)!;
+  const challengeReceipt = result(challenge, challengeId);
+  const report = f.turn(seed, challengeReceipt)!;
+  f.turn(seed, challengeReceipt, result(report, reportId));
+  const inboundChallenge = prompt('CHALLENGE:' + nonce, {
+    teamName, from: 'bob', to: 'alice', source: 'runtime_delivery', relayOfMessageId: challengeId,
+  });
+  const ack = f.turn(inboundChallenge)!;
+  let settled = false;
+  const pending = f.turnAsync(prompt('ACK:' + nonce, {
+    teamName, from: 'alice', to: 'bob', source: 'runtime_delivery', relayOfMessageId: ackId,
+  })).then((decision) => {
+    settled = true;
+    return decision;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+  const continuation = f.turn(inboundChallenge, result(ack, ackId, { deliveredToInbox: false }));
+  assert.equal(continuation?.id, 'rejected_' + nonce);
+  const decision = await pending;
+  assert.equal(decision?.id, 'rejected_' + nonce);
+  assert.equal(f.actions.has('ack:' + nonce), false);
 });
