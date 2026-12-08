@@ -164,8 +164,10 @@ const manifest = { root, workspace, baseUrl: model.baseUrl, cdpPort: port,
 await json(path.join(evidence, 'manifest.json'), manifest);
 let app: ChildProcess | undefined;
 let epoch = 0;
+let normalAppEpochs = 0;
+let finished = false;
 async function start() {
-  assert(!app || app.exitCode !== null || app.signalCode !== null, 'previous app must quit normally before reopen');
+  assert(!app || (app.exitCode === 0 && app.signalCode === null), 'previous app must quit normally before reopen');
   const log = await open(path.join(evidence, `app-${++epoch}.log`), 'a', 0o600);
   const command = packagedExecutable ?? node;
   const args = packagedExecutable ? [`--remote-debugging-port=${port}`]
@@ -173,18 +175,23 @@ async function start() {
   app = spawn(command, args, { cwd: packagedApp ? workspace : repo,
     env, detached: Boolean(packagedApp), stdio: ['ignore', log.fd, log.fd] });
   await log.close();
-  app.once('exit', (code, signal) => { void json(path.join(evidence, `app-${epoch}-exit.json`), { code, signal }); });
+  const appEpoch = epoch;
+  app.once('exit', (code, signal) => {
+    if (code === 0 && signal === null) normalAppEpochs++;
+    void json(path.join(evidence, `app-${appEpoch}-exit.json`), { code, signal });
+  });
   await json(path.join(evidence, 'status.json'), { epoch, appPid: app.pid,
     ...(packagedApp ? { ownedProcessGroup: app.pid } : {}), modelRequests: observations });
   console.log(JSON.stringify({ root, epoch, appPid: app.pid, cdpPort: port, syntheticBackend: true }));
 }
 async function finish() {
-  assert(!app || app.exitCode !== null || app.signalCode !== null, 'quit owned app normally before finish');
+  assert(!app || (app.exitCode === 0 && app.signalCode === null), 'quit owned app normally before finish');
   await model.close();
   await json(path.join(evidence, 'model-summary.json'), {
     syntheticBackend: true, observations, rejectedRequests, errorCount: model.errors.length,
-    requestsCount: model.receipts.length, normalAppEpochs: epoch,
+    requestsCount: model.receipts.length, normalAppEpochs,
   });
+  finished = true;
 }
 await start();
 const commands = createInterface({ input: process.stdin });
@@ -200,4 +207,12 @@ for await (const command of commands) {
     await finish(); commands.close(); process.stdin.pause(); break;
   }
   else throw new Error('Only status, reopen, or finish are accepted');
+}
+if (!finished) {
+  await model.close();
+  await json(path.join(evidence, 'model-summary.json'), {
+    syntheticBackend: true, observations, rejectedRequests, errorCount: model.errors.length,
+    requestsCount: model.receipts.length, normalAppEpochs, stdinEnded: true,
+    appExit: app ? { code: app.exitCode, signal: app.signalCode } : null,
+  });
 }
