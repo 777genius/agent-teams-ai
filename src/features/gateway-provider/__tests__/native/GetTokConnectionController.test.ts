@@ -1107,6 +1107,56 @@ describe('GetTok native connection custody', () => {
     }
   );
 
+  it('does not admit another Desktop account using the previous account status', async () => {
+    const f = await setup();
+    await f.connect();
+    expect(f.controller.snapshot().status?.subscription?.planName).toBe('Synthetic plan');
+    f.secrets.set('grant-2', f.token('2', 'grant-2'));
+    await f.store.mutate((local) => {
+      local.connections['grant-2'] = { accountId: '2', revision: 1 };
+      local.currentGrantId = 'grant-2';
+    });
+    const binding = {
+      kind: 'gettok' as const,
+      accountId: '2',
+      grantId: 'grant-2',
+      bindingId: 'binding-2',
+      keyId: '100',
+      revision: 1,
+      runtimeId: 'opencode' as const,
+      modelId: 'fixture-model',
+    };
+    await expect(f.controller.validateBinding(binding)).rejects.toThrow('Reconnect');
+
+    f.client.status.mockRejectedValueOnce(new Error('synthetic status timeout'));
+    await f.controller.refresh();
+    expect(f.controller.snapshot()).toMatchObject({
+      status: null,
+      models: [],
+      stale: true,
+    });
+    expect(f.controller.snapshot().phase).not.toBe('connected');
+    await expect(f.controller.validateBinding(binding)).rejects.toThrow('Reconnect');
+
+    f.client.status.mockResolvedValue(status('2', 'grant-2'));
+    await f.controller.refresh();
+    expect(f.controller.snapshot()).toMatchObject({
+      accountId: '2',
+      phase: 'connected',
+      stale: false,
+    });
+    await expect(f.controller.validateBinding(binding)).resolves.toBeUndefined();
+
+    f.client.status.mockRejectedValueOnce(new Error('same account timeout'));
+    await f.controller.refresh();
+    expect(f.controller.snapshot()).toMatchObject({
+      accountId: '2',
+      phase: 'connected',
+      stale: true,
+    });
+    expect(f.controller.snapshot().status?.subscription?.planName).toBe('Synthetic plan');
+  });
+
   it('coalesces refreshes while issuing a fresh status read after an account switch', async () => {
     const f = await setup();
     await f.connect();
