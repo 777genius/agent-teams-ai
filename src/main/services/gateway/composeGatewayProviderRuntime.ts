@@ -34,6 +34,7 @@ export function composeGatewayProviderRuntime(deps: {
   captureHost?: CaptureHostTeamReads;
   readHostOperation?(operation: HostTeamOperation): Promise<unknown>;
   assertHostArtifactOwner?(operation: HostTeamOperation, configHome: string): Promise<void> | void;
+  onShutdown?(stop: () => void): void;
 }) {
   const logger = createLogger('GatewayBindings');
   const isLegacyMemberSaved = (team: string, member: string) =>
@@ -116,7 +117,8 @@ export function composeGatewayProviderRuntime(deps: {
       }
     },
     onShutdown: (stop) => {
-      app.once('before-quit', stop);
+      if (deps.onShutdown) deps.onShutdown(stop);
+      else app.once('before-quit', stop);
     },
   });
   nativeRuntimeRef.current = native;
