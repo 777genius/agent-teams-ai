@@ -225,30 +225,32 @@ export class GetTokConnectionController {
       const code = await callback.result;
       const exchanged = await this.deps.withEnrollmentLock(async () => {
         try {
-          const mayExchange = await this.serialize(async () => {
-            if (attempt.signal.aborted || this.generation !== generation) return false;
-            this.enrollmentAttempt = attempt;
-            await this.deps.store.mutate((stored) => {
-              const previousGrantId = stored.currentGrantId;
-              stored.enrollment = {
-                previousGrantId,
-                previousRevision: previousGrantId
-                  ? stored.connections[previousGrantId]?.revision
-                  : undefined,
-                attemptId: enrollmentId,
-                phase: 'exchanging',
-              };
-            });
-            // Cancellation can win while the durable intent is being written. The
-            // authorization code is still unused, so remove only this attempt's intent.
-            if (attempt.signal.aborted || this.generation !== generation) {
+          const mayExchange = await this.serialize(() =>
+            this.deps.withCredentialLock(async () => {
+              if (attempt.signal.aborted || this.generation !== generation) return false;
+              this.enrollmentAttempt = attempt;
               await this.deps.store.mutate((stored) => {
-                if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
+                const previousGrantId = stored.currentGrantId;
+                stored.enrollment = {
+                  previousGrantId,
+                  previousRevision: previousGrantId
+                    ? stored.connections[previousGrantId]?.revision
+                    : undefined,
+                  attemptId: enrollmentId,
+                  phase: 'exchanging',
+                };
               });
-              return false;
-            }
-            return true;
-          });
+              // Cancellation can win while the durable intent is being written. The
+              // authorization code is still unused, so remove only this attempt's intent.
+              if (attempt.signal.aborted || this.generation !== generation) {
+                await this.deps.store.mutate((stored) => {
+                  if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
+                });
+                return false;
+              }
+              return true;
+            })
+          );
           if (!mayExchange) return false;
           exchanging = true;
           const token = await this.deps.client.exchange(
@@ -545,7 +547,7 @@ export class GetTokConnectionController {
   }
   async current() {
     const local = await this.deps.store.read();
-    if (!local.currentGrantId || this.view.phase !== 'connected')
+    if (!local.currentGrantId || local.enrollment || this.view.phase !== 'connected')
       throw new Error('Sign in to GetTok first.');
     const generation = this.generation;
     const token = await this.token(local.currentGrantId);
@@ -580,6 +582,7 @@ export class GetTokConnectionController {
           this.view.phase !== 'connected' ||
           this.view.accountId !== accountId ||
           local.currentGrantId !== grantId ||
+          local.enrollment ||
           !current ||
           current.accountId !== accountId ||
           current.revoked ||
@@ -634,7 +637,9 @@ export class GetTokConnectionController {
       // Remember only this temporary refusal, not a server-required sign-in.
       if (
         !local.enrollment && !current.revoked && !current.revocationPending &&
-        (this.view.phase === 'connected' || this.observedRefresh?.grantId === grantId)
+        (this.view.phase === 'connected' ||
+          this.view.phase === 'disconnected' ||
+          this.observedRefresh?.grantId === grantId)
       )
         this.observedRefresh = { grantId, accountId: current.accountId, revision: current.revision };
       this.publish({ phase: 'reauth_required', stale: true });
@@ -718,6 +723,7 @@ export class GetTokConnectionController {
     const connection = local.connections[binding.grantId];
     if (
       local.currentGrantId !== binding.grantId ||
+      local.enrollment ||
       connection?.accountId !== binding.accountId ||
       connection.revoked ||
       connection.revocationPending ||

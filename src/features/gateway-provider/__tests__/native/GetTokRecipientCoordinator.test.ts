@@ -288,6 +288,25 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.store.read()).recipients).toEqual({});
   });
 
+  it('does not allocate a recipient when foreign enrollment wins during catalog lookup', async () => {
+    const f = await setup();
+    const catalog = await f.client.models('fixture-access-grant-1');
+    f.client.models.mockImplementationOnce(async () => {
+      await f.store.mutate((local) => {
+        local.enrollment = { previousGrantId: 'grant-1', phase: 'unknown' };
+      });
+      return catalog;
+    });
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('GetTok account changed');
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+    expect((await f.store.read()).recipients).toEqual({});
+    await f.store.mutate((local) => {
+      delete local.enrollment;
+    });
+    await expect(f.coordinator.ensure(request)).resolves.toBeDefined();
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
+  });
+
   it('rechecks the original Host owner after secure storage without replacing a saved binding', async () => {
     const f = await setup();
     const first = await f.coordinator.ensure(request);

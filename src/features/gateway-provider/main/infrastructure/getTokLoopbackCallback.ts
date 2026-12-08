@@ -47,7 +47,7 @@ export async function getTokLoopbackCallback(input: {
       return;
     }
     const code = url.searchParams.get('code');
-    if (code && url.searchParams.has('error')) {
+    if (url.searchParams.has('code') && url.searchParams.has('error')) {
       response.writeHead(400).end('Invalid sign-in response.');
       return;
     }

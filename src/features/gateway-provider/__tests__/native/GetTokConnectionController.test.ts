@@ -1157,6 +1157,70 @@ describe('GetTok native connection custody', () => {
     expect(f.controller.snapshot().status?.subscription?.planName).toBe('Synthetic plan');
   });
 
+  it('holds managed admission and recipient dispatch while a foreign enrollment is unresolved', async () => {
+    const f = await setup();
+    await f.connect();
+    const selected = await f.controller.current();
+    const binding = {
+      kind: 'gettok' as const,
+      accountId: '1',
+      grantId: 'grant-1',
+      bindingId: 'binding-fixture',
+      keyId: '100',
+      revision: 1,
+      runtimeId: 'opencode' as const,
+      modelId: 'fixture-model',
+    };
+    const dispatch = vi.fn(async () => undefined);
+    await f.store.mutate((local) => {
+      local.enrollment = { previousGrantId: 'grant-1', phase: 'unknown' };
+    });
+    expect(f.controller.snapshot().phase).toBe('connected');
+    await expect(f.controller.validateBinding(binding)).rejects.toThrow('Reconnect');
+    await expect(f.controller.current()).rejects.toThrow('Sign in');
+    await expect(
+      f.controller.withCurrentGrant(
+        selected.grantId,
+        selected.token.connection.accountId,
+        selected.generation,
+        dispatch
+      )
+    ).rejects.toThrow('GetTok account changed');
+    expect(dispatch).not.toHaveBeenCalled();
+
+    await f.store.mutate((local) => {
+      delete local.enrollment;
+    });
+    await expect(f.controller.validateBinding(binding)).resolves.toBeUndefined();
+    await expect(
+      f.controller.withCurrentGrant(
+        selected.grantId,
+        selected.token.connection.accountId,
+        selected.generation,
+        dispatch
+      )
+    ).resolves.toBeUndefined();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers a foreign account after its durable refresh marker clears', async () => {
+    const f = await setup();
+    await f.connect();
+    f.secrets.set('grant-2', f.token('2', 'grant-2'));
+    await f.store.mutate((local) => {
+      local.connections['grant-2'] = { accountId: '2', revision: 1, refreshUnknown: true };
+      local.currentGrantId = 'grant-2';
+    });
+    await f.controller.refresh();
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'reauth_required', status: null });
+    await f.store.mutate((local) => {
+      delete local.connections['grant-2'].refreshUnknown;
+    });
+    f.client.status.mockResolvedValue(status('2', 'grant-2'));
+    await f.controller.refresh();
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
+  });
+
   it('coalesces refreshes while issuing a fresh status read after an account switch', async () => {
     const f = await setup();
     await f.connect();
