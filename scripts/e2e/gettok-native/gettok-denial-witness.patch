@@ -402,7 +402,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 +func (body *nativeJoinedIncompleteBody) Close() error { return nil }
  
  // nativeJoinedObserveInput observes only bytes the real handler consumes from
-@@ -604,4 +962,5 @@
+@@ -604,5 +962,6 @@
  	require.NoError(t, json.Unmarshal([]byte(paidIdentity), &paid))
  	require.NoError(t, paid.Terms.Validate())
 +	require.GreaterOrEqual(t, paid.Terms.MaxAccepted, 8, "accepted-request capacity must not mask paid-period exhaustion")
@@ -411,7 +411,7 @@ diff --git a/backend/internal/app/native_subscription_scenario_integration_test.
 diff --git a/integrations/payments-host/src/test/synthetic-host.ts b/integrations/payments-host/src/test/synthetic-host.ts
 --- a/integrations/payments-host/src/test/synthetic-host.ts
 +++ b/integrations/payments-host/src/test/synthetic-host.ts
-@@ -201,8 +201,8 @@
+@@ -201,7 +201,7 @@
      groupIds: [groupId], groupRates: { [String(groupId)]: 1 }, models: [model],
      // Working turns retain MCP tool schemas and prior conversation after restart.
      // Match the full synthetic Desktop qualification ceiling without changing production terms.
