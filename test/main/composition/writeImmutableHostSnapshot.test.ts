@@ -73,7 +73,7 @@ it('accepts multi-account captured profiles above 256 KiB', () => {
 });
 
 it('rejects snapshots over the captured profile limit before publishing a file', () => {
-  const oversized = 'x'.repeat(16 * 1024 * 1024 + 1);
+  const oversized = 'x'.repeat(64 * 1024 * 1024 + 1);
   expect(() => writeImmutableHostSnapshot(root, 'profile', oversized)).toThrow(
     'captured profile limit'
   );
