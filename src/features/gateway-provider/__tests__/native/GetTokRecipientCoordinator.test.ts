@@ -583,6 +583,44 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.store.read()).recipients).toEqual(terminal);
     expect(f.client.revokeRecipient).not.toHaveBeenCalled();
   });
+  it('preserves dispatch uncertainty when replay is cancelled after durable publication', async () => {
+    const f = await setup();
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+      await f.ensure(args[0], args[1], args[2]);
+      throw new Error('synthetic lost create response');
+    });
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('lost create response');
+    const original = Object.values((await f.store.read()).recipients)[0];
+    expect(original).toMatchObject({ phase: 'pending', dispatchState: 'may_have_dispatched' });
+
+    let published = false;
+    const mutate = f.store.mutate.bind(f.store);
+    vi.spyOn(f.store, 'mutate').mockImplementation(async (...args) => {
+      const result = await mutate(...args);
+      if (args[1]?.assertCurrent) published = true;
+      return result;
+    });
+    await expect(
+      f.coordinator.ensure(request, undefined, () => {
+        if (published) throw new Error('synthetic renderer navigation after replay publication');
+      })
+    ).rejects.toThrow('synthetic renderer navigation after replay publication');
+
+    const retained = Object.values((await f.store.read()).recipients)[0];
+    expect(retained).toMatchObject({
+      phase: 'pending',
+      dispatchState: 'may_have_dispatched',
+      operationId: original.operationId,
+    });
+    expect(f.client.ensureRecipient).toHaveBeenCalledOnce();
+
+    await f.coordinator.retireUnused();
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
+    expect(f.client.ensureRecipient.mock.calls[0]).toEqual(f.client.ensureRecipient.mock.calls[1]);
+    expect(f.client.revokeRecipient).toHaveBeenCalledOnce();
+    expect(Object.values((await f.store.read()).recipients)[0].phase).toBe('revoked');
+  });
+
   it('does not overwrite a changed operation while resolving an old lost create response', async () => {
     const f = await setup();
     f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
