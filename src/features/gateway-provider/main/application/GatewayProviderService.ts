@@ -408,13 +408,19 @@ export class GatewayProviderService {
       }
 
       const previous = state.bindings[bindingIndex];
+      const previousSource = previous
+        ? state.sources.find((source) => source.gatewayUsageRef === previous.gatewayUsageRef)
+        : undefined;
+      const previousModel = previousSource?.managed
+        ? getManagedModelRoute(previousSource)
+        : savedModel?.model;
       const previousReceipt: GatewayBindingSnapshot | undefined = previous
         ? (previous.draftChange?.previous ?? {
             profileId: previous.profileId,
             apiKeyRef: previous.apiKeyRef,
             gatewayUsageRef: previous.gatewayUsageRef,
             boundAt: previous.boundAt,
-            ...(savedModel?.model ? { model: savedModel.model } : {}),
+            ...(previousModel ? { model: previousModel } : {}),
             ...(previous.draftOwner ? { draftOwner: previous.draftOwner } : {}),
           })
         : undefined;

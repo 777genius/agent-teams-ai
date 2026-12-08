@@ -220,7 +220,8 @@ describe('gateway draft recovery', () => {
     const roster = JSON.parse(await readFile(rosterPath, 'utf8')) as {
       members: { name: string; model?: string }[];
     };
-    roster.members[0].model = 'gateway-gettok-old/old-model';
+    expect(previous.managedModelRoute).toBeTruthy();
+    roster.members[0]!.model = previous.managedModelRoute!;
     await writeFile(rosterPath, JSON.stringify(roster));
     await service.reconcileGatewayDraftBindings('sandbox', ['metered']);
 
