@@ -132,11 +132,19 @@ export async function restartDesktopEmulatedRuntimeApp(options: {
 /** Same owned app lifecycle, explicitly read-only mixed saved-source branch; no runtime adoption. */
 async function restartFiniteMixedImport(options: Parameters<typeof restartDesktopEmulatedRuntimeApp>[0]): Promise<DesktopCdpPort> {
   const { app, cdp, group, fixture, repo, mode, evidence, cdpLibrary } = options;
+  const assertNoRuntimeLaunches = (rows: readonly Record<string, unknown>[]) =>
+    assert.deepEqual(
+      rows.filter((row) => row.event === 'launch' && row.role === 'runtime'),
+      [],
+      'read-only mixed import must not launch any Runtime peer'
+    );
   assert.equal(mode, FINITE_IMPORT_MODE); assert.equal(finiteMixedSavedImportSelected(), true);
   const seed = await finiteImportJson(join(fixture.root, 'finite-stopped-import-seed.json'));
   assert.equal(seed.sourceKind, FINITE_MIXED_SOURCE_KIND); assert.equal(seed.sourceRuntimeAllocations, 0);
   const before = await readFiniteMixedImportedProduct(fixture.root, seed);
-  const inputs = (await readDesktopEmulatedRuntimeEffects(fixture)).filter(row => row.event === 'input' && row.marker !== 'TEST_MODEL_PROBE');
+  const initialEffects = await readDesktopEmulatedRuntimeEffects(fixture);
+  assertNoRuntimeLaunches(initialEffects);
+  const inputs = initialEffects.filter(row => row.event === 'input' && row.marker !== 'TEST_MODEL_PROBE');
   assert.deepEqual(inputs, []);
   assertOwnedCdpListener(group); await verifyDesktopEmulatedRuntimeFixture(fixture);
   const hosts = groupMembers(group).filter(row => command(row.pid) === `${fixture.node} ${fixture.hostEntry}`);
@@ -186,7 +194,9 @@ async function restartFiniteMixedImport(options: Parameters<typeof restartDeskto
   assert.deepEqual(second.compiledBundleHashesAfterStartup, bundlePins);
   assert.deepEqual(await readFiniteMixedImportedProduct(fixture.root, seed), before);
   assert.deepEqual(await stoppedImportSourceBytes(fixture.root, seed.roots as string[]), seed.before);
-  assert.deepEqual((await readDesktopEmulatedRuntimeEffects(fixture)).filter(row => row.event === 'input' && row.marker !== 'TEST_MODEL_PROBE'), []);
+  const finalEffects = await readDesktopEmulatedRuntimeEffects(fixture);
+  assertNoRuntimeLaunches(finalEffects);
+  assert.deepEqual(finalEffects.filter(row => row.event === 'input' && row.marker !== 'TEST_MODEL_PROBE'), []);
   second.runtimeAllocations = 0; second.sourceReplays = 0; second.status = 'PASS'; proof.status = 'PASS';
   return connected.cdp;
 }
