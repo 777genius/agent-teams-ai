@@ -110,7 +110,7 @@ export async function resolveDefaultHostSelection(
       };
     const openCodePublicProviders =
       !input.prepare && opencode.opencodePath
-        ? await loadSavedOpenCodeProviderDefinitions(homedir()).catch(() => undefined)
+        ? await loadSavedOpenCodeProviderDefinitions(homedir(), { allowNetwork: false }).catch(() => undefined)
         : undefined;
     const selected = (input.prepare ?? prepareHostSelection)({
       userDataPath: input.userDataPath,
