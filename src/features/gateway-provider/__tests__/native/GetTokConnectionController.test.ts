@@ -79,12 +79,14 @@ describe('GetTok native connection custody', () => {
     });
     await f.controller.refresh();
     expect(f.controller.snapshot()).toMatchObject({ phase: 'reauth_required', accountId: '1' });
-    expect(f.client.status).not.toHaveBeenCalled();
+    // The initial connect read is retained; neither refresh may retry the uncertain grant.
+    expect(f.client.status).toHaveBeenCalledTimes(1);
 
     const otherDesktop = f.createController();
     try {
       await otherDesktop.start();
       expect(otherDesktop.snapshot()).toMatchObject({ phase: 'reauth_required', accountId: '1' });
+      expect(f.client.status).toHaveBeenCalledTimes(1);
       f.client.exchange.mockResolvedValue(f.token('2', 'grant-2'));
       f.client.status.mockResolvedValue(status('2', 'grant-2'));
       await otherDesktop.signIn();
@@ -92,6 +94,7 @@ describe('GetTok native connection custody', () => {
       await vi.waitFor(() =>
         expect(otherDesktop.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' })
       );
+      expect(f.client.status.mock.calls.filter(([token]) => token === 'fixture-access-grant-1')).toHaveLength(1);
 
       await f.controller.refresh();
 
