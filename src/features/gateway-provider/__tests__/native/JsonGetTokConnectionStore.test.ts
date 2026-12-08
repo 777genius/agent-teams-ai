@@ -166,6 +166,91 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect((await f.store.read()).recipients[next.bindingId].phase).toBe('bound');
   });
 
+  it('retains admitted completion capacity when terminal cleanup uses the withdrawal reserve', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    const baseline = await f.store.read();
+    const pending = {
+      bindingId: 'pending',
+      operationId: 'operation-pending',
+      expectedRevision: 0,
+      accountId: '1',
+      grantId: 'grant-1',
+      request: {
+        teamName: 'alpha',
+        memberName: 'lead',
+        modelId: 'test-model',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode' as const,
+      },
+      phase: 'pending' as const,
+      dispatchState: 'not_dispatched' as const,
+    };
+    const completion = {
+      ...pending,
+      dispatchState: 'may_have_dispatched' as const,
+      keyId: '9'.repeat(64),
+      revision: Number.MAX_SAFE_INTEGER,
+      gatewayUsageRef: 'f'.repeat(64),
+    };
+    const reserve =
+      Buffer.byteLength(JSON.stringify(completion)) - Buffer.byteLength(JSON.stringify(pending));
+    const target = 1024 * 1024 - reserve - 1;
+    const recipients: typeof baseline.recipients = { pending };
+    let bytes = Buffer.byteLength(JSON.stringify({ ...baseline, recipients }));
+    let last = '';
+    for (let i = 0; ; i++) {
+      const id = `bound-${i}`;
+      const receipt = {
+        ...pending,
+        bindingId: id,
+        operationId: `operation-${i}`,
+        request: { ...pending.request, memberName: `member-${i}` },
+        phase: 'bound' as const,
+        keyId: '100',
+        revision: 1,
+      };
+      const size = Buffer.byteLength(JSON.stringify(id)) +
+        Buffer.byteLength(JSON.stringify(receipt)) + 2;
+      if (bytes + size > target) break;
+      recipients[id] = receipt;
+      bytes += size;
+      last = id;
+    }
+    // Fill the final partial receipt using valid bounded fields, without changing
+    // the pending operation or inventing extra persisted fields.
+    let remaining = target - bytes;
+    for (const [field, limit] of [
+      ['modelId', 256], ['teamName', 160], ['memberName', 160],
+    ] as const) {
+      const request = recipients[last].request;
+      const count = Math.min(remaining, limit - request[field].length);
+      request[field] += 'x'.repeat(count);
+      remaining -= count;
+    }
+    expect(remaining).toBe(0);
+    expect(Buffer.byteLength(JSON.stringify({ ...baseline, recipients }))).toBe(target);
+    // A valid near-cap legacy state, or state after other terminal withdrawals.
+    await f.store.mutate((state) => { state.recipients = recipients; }, { terminal: true });
+    await expect(f.store.mutate((state) => {
+      state.recipients[last].phase = 'revoking';
+    }, { terminal: true })).rejects.toThrow('GetTok state exceeds its limit.');
+    expect((await f.store.read()).recipients[last].phase).toBe('bound');
+    await f.store.mutate((state) => {
+      Object.assign(state.recipients.pending, { ...completion, phase: 'bound' });
+    });
+    expect((await f.store.read()).recipients.pending).toMatchObject({
+      phase: 'bound',
+      keyId: completion.keyId,
+      gatewayUsageRef: completion.gatewayUsageRef,
+    });
+    await expect(f.store.mutate((state) => {
+      state.recipients.extra = { ...pending, bindingId: 'extra', operationId: 'operation-extra' };
+    })).rejects.toThrow('GetTok state exceeds its limit.');
+  });
+
   it('leaves authorization recoverable when cancellation cannot confirm a failed exchange receipt', async () => {
     const f = await fixture();
     fixtures.push(f);

@@ -71,9 +71,8 @@ const MAX_STATE_BYTES = 1024 * 1024;
 const WITHDRAWAL_RESERVE_BYTES = 64 * 1024;
 
 /** Admission reserves the largest valid server receipt and SHA-256 Gateway source ID. */
-function requiredStateBytes(state: GetTokLocalState, body: string, terminal: boolean): number {
+function requiredStateBytes(state: GetTokLocalState, body: string): number {
   let bytes = Buffer.byteLength(body);
-  if (terminal) return bytes;
   for (const receipt of Object.values(state.recipients)) {
     if (receipt.phase !== 'pending') continue;
     const completed = {
@@ -113,27 +112,38 @@ export class JsonGetTokConnectionStore {
       withFileLock(this.file, async () => {
         const loaded = await this.load();
         const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
+        const previouslyReserved = requiredStateBytes(state, JSON.stringify(state));
         const result = await change(state);
-        await this.persist(state, options?.terminal === true);
+        await this.persist(state, options?.terminal === true, previouslyReserved);
         return result;
       }, { preventLiveOwnerTakeover: true })
     );
     this.queue = work.catch(() => undefined);
     return work;
   }
-  private async persist(state: GetTokLocalState, terminal: boolean): Promise<void> {
+  private async persist(
+    state: GetTokLocalState,
+    terminal: boolean,
+    previouslyReserved: number
+  ): Promise<void> {
     let body = JSON.stringify(state);
-    // New receipts cannot exhaust the bytes needed to durably withdraw a grant.
-    // Confirmed cleanup may use the reserve, never pending allocations.
-    const cap = terminal ? MAX_STATE_BYTES : MAX_STATE_BYTES - WITHDRAWAL_RESERVE_BYTES;
-    if (requiredStateBytes(state, body, terminal) > cap) {
+    // Cleanup may spend the withdrawal reserve but must retain pending completion space.
+    // After cleanup, a previously admitted completion may consume its reservation,
+    // without allowing new growth above the ordinary admission cap.
+    const cap = terminal
+      ? MAX_STATE_BYTES
+      : Math.max(
+          MAX_STATE_BYTES - WITHDRAWAL_RESERVE_BYTES,
+          Math.min(MAX_STATE_BYTES, previouslyReserved)
+        );
+    if (requiredStateBytes(state, body) > cap) {
       // A confirmed remote withdrawal is terminal: only these receipts need
       // no further replay or remote cleanup. Never prune pending/bound/revoking.
       for (const [id, receipt] of Object.entries(state.recipients))
         if (receipt.phase === 'revoked') delete state.recipients[id];
       body = JSON.stringify(state);
     }
-    if (requiredStateBytes(state, body, terminal) > cap) throw new Error('GetTok state exceeds its limit.');
+    if (requiredStateBytes(state, body) > cap) throw new Error('GetTok state exceeds its limit.');
     // A rejected rename or sync is not a rollback receipt. Confirm whichever
     // state remains visible before a later read can authorize remote work.
     this.confirmationRequired = true;

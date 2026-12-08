@@ -30,6 +30,8 @@ on:
       - 'scripts/e2e/gettok-native*'
       - 'scripts/e2e/gettok-native/**'
       - 'scripts/e2e/gateway-provider/mockUpstream.ts'
+      - 'scripts/e2e/task-folders/shutdown.ts'
+      - 'scripts/e2e/release-updater/serialized-function.mts'
       - 'scripts/tsconfig/tsconfig.desktop-e2e.json'
       - 'test/scripts/gettokNative*.test.mts'
       - 'vendor/gettok/**'
