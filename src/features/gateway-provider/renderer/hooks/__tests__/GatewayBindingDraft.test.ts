@@ -540,3 +540,58 @@ it('discards a cancelled late binding even if the same dialog was reopened for t
   await pending;
   expect(unbind).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ memberName: 'new' }));
 });
+
+it('retains a staged managed detach as a reversible cleanup receipt until saved', async () => {
+  const previous = {
+    ...binding('existing'),
+    managedModelRoute: 'gateway-team-lead-0123456789ab/fixture-model',
+    managed: {
+      kind: 'gettok' as const,
+      accountId: '1',
+      grantId: 'grant',
+      bindingId: 'binding',
+      keyId: 'key',
+      revision: 1,
+      runtimeId: 'opencode' as const,
+      modelId: 'fixture-model',
+    },
+  };
+  const { draft, unbind } = setup(['existing'], [previous]);
+  draft.markDetached(previous);
+  draft.discard();
+  await vi.waitFor(() =>
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: previous.teamName,
+      memberName: previous.memberName,
+      expectedBinding: {
+        gatewayUsageRef: previous.gatewayUsageRef,
+        boundAt: previous.boundAt,
+      },
+    })
+  );
+});
+
+it('releases a managed draft receipt only after Main confirms the saved model', async () => {
+  const candidate = {
+    ...binding('existing'),
+    managedDraftChange: 'replacement' as const,
+    managedModelRoute: 'gateway-team-lead-0123456789ab/fixture-model',
+    managed: {
+      kind: 'gettok' as const,
+      accountId: '1',
+      grantId: 'grant',
+      bindingId: 'binding',
+      keyId: 'key',
+      revision: 1,
+      runtimeId: 'opencode' as const,
+      modelId: 'fixture-model',
+    },
+  };
+  const { draft, unbind } = setup(['existing'], [binding('existing')]);
+  draft.register(candidate);
+  draft.reconcile('team', ['existing'], [{ ...candidate, managedDraftChange: undefined }]);
+  draft.markSaved('team', ['existing']);
+  draft.discard();
+  await Promise.resolve();
+  expect(unbind).not.toHaveBeenCalled();
+});

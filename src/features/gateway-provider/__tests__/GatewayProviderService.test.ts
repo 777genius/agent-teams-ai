@@ -310,3 +310,127 @@ it('conditionally unbinds only the expected draft binding, retaining a newer own
   await service.unbindMember({ ...owner, expectedBinding: second });
   expect((await store.read()).bindings).toHaveLength(0);
 });
+
+it('restores a saved managed source after replacement cancellation and commits only persisted detach', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-draft-'));
+  const storePath = join(dir, 'store.json');
+  const apiKeys = new FakeApiKeys();
+  const managedKeys = new FakeApiKeys();
+  let savedModel: string | undefined;
+  const drafts = {
+    isMemberSaved: async () => true,
+    getMemberModel: async () => ({ saved: true, ...(savedModel ? { model: savedModel } : {}) }),
+    hasSourceHistory: async () => false,
+    configurationOperation: async (_team: string, operation: () => Promise<void>) => operation(),
+  };
+  const create = (store: JsonGatewayProviderStore) =>
+    new GatewayProviderService({
+      store,
+      credentials: new GatewayCredentialStore(apiKeys, managedKeys),
+      clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+      validateManagedBinding: async () => undefined,
+      drafts,
+    });
+  const service = create(new JsonGatewayProviderStore(storePath));
+  const profile = await service.saveProfile({
+    displayName: 'GetTok',
+    baseUrl: 'https://gettok.example',
+  });
+  const request = {
+    teamName: 'team',
+    memberName: 'alice',
+    profileId: profile.id,
+    apiKey: 'managed-key-old',
+  };
+  const oldManaged = {
+    kind: 'gettok' as const,
+    accountId: '1',
+    grantId: 'grant-1',
+    bindingId: 'binding-old',
+    keyId: 'key-old',
+    revision: 1,
+    runtimeId: 'opencode' as const,
+    modelId: 'old-model',
+  };
+  const previous = await service.bindMember(request, undefined, oldManaged);
+  savedModel = previous.managedModelRoute;
+  const newManaged = { ...oldManaged, bindingId: 'binding-new', keyId: 'key-new', modelId: 'new-model' };
+  const replacement = await service.bindMember(
+    { ...request, apiKey: 'managed-key-new' },
+    'renderer-replacement',
+    newManaged,
+    { gatewayUsageRef: previous.gatewayUsageRef, boundAt: previous.boundAt }
+  );
+  expect(replacement.managedDraftChange).toBe('replacement');
+  expect(replacement.managedSaved).toBeUndefined();
+
+  // A fresh Main instance models renderer/app restart before the edit was saved.
+  const restarted = create(new JsonGatewayProviderStore(storePath));
+  await restarted.recoverDraftBindings();
+  const restored = (await restarted.listBindings('team'))[0];
+  expect(restored).toMatchObject({
+    gatewayUsageRef: previous.gatewayUsageRef,
+    managedModelRoute: previous.managedModelRoute,
+  });
+  expect((await restarted.store.read()).bindings[0].draftChange).toBeUndefined();
+
+  // A new replacement is committed only when the saved roster contains its exact route.
+  const committedCandidate = await restarted.bindMember(
+    { ...request, apiKey: 'managed-key-new' },
+    'renderer-commit',
+    newManaged,
+    { gatewayUsageRef: restored.gatewayUsageRef, boundAt: restored.boundAt }
+  );
+  savedModel = committedCandidate.managedModelRoute;
+  await restarted.reconcileGatewayDraftBindings('team', ['alice']);
+  const committed = (await restarted.listBindings('team'))[0];
+  expect(committed).toMatchObject({
+    gatewayUsageRef: committedCandidate.gatewayUsageRef,
+    managedModelRoute: committedCandidate.managedModelRoute,
+  });
+  expect(committed.managedDraftChange).toBeUndefined();
+
+  // Detach remains invisible only to its editor and is reversible until the ordinary model is saved.
+  await restarted.unbindMember(
+    {
+      teamName: 'team',
+      memberName: 'alice',
+      expectedBinding: {
+        gatewayUsageRef: committed.gatewayUsageRef,
+        boundAt: committed.boundAt,
+      },
+    },
+    'renderer-detach'
+  );
+  expect(await restarted.listBindings('team', 'renderer-detach')).toEqual([]);
+  expect((await restarted.listBindings('team'))[0].managedDraftChange).toBe('detach');
+  await restarted.unbindMember(
+    {
+      teamName: 'team',
+      memberName: 'alice',
+      expectedBinding: {
+        gatewayUsageRef: committed.gatewayUsageRef,
+        boundAt: committed.boundAt,
+      },
+    },
+    'renderer-detach'
+  );
+  expect((await restarted.listBindings('team'))[0].gatewayUsageRef).toBe(
+    committed.gatewayUsageRef
+  );
+
+  await restarted.unbindMember(
+    {
+      teamName: 'team',
+      memberName: 'alice',
+      expectedBinding: {
+        gatewayUsageRef: committed.gatewayUsageRef,
+        boundAt: committed.boundAt,
+      },
+    },
+    'renderer-detach-commit'
+  );
+  savedModel = 'claude-sonnet-4-5';
+  await restarted.reconcileGatewayDraftBindings('team', ['alice']);
+  expect(await restarted.listBindings('team')).toEqual([]);
+});
