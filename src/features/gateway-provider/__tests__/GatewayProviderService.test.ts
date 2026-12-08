@@ -365,14 +365,15 @@ it('restores a saved managed source after replacement cancellation and commits o
   expect(replacement.managedSaved).toBeUndefined();
 
   // A fresh Main instance models renderer/app restart before the edit was saved.
-  const restarted = create(new JsonGatewayProviderStore(storePath));
+  const restartedStore = new JsonGatewayProviderStore(storePath);
+  const restarted = create(restartedStore);
   await restarted.recoverDraftBindings();
   const restored = (await restarted.listBindings('team'))[0];
   expect(restored).toMatchObject({
     gatewayUsageRef: previous.gatewayUsageRef,
     managedModelRoute: previous.managedModelRoute,
   });
-  expect((await restarted.store.read()).bindings[0].draftChange).toBeUndefined();
+  expect((await restartedStore.read()).bindings[0].draftChange).toBeUndefined();
 
   // A new replacement is committed only when the saved roster contains its exact route.
   const committedCandidate = await restarted.bindMember(
