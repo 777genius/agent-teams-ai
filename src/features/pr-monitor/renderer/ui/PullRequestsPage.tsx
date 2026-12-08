@@ -132,7 +132,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
             aria-label={
               deploymentsRequireCli
                 ? 'Read GitHub deployment reports for this project (requires GitHub CLI sign-in)'
-                : 'Read GitHub deployment reports for this project'
+                : 'Read GitHub deployment reports for this project (this session only)'
             }
             checked={!deploymentsRequireCli && props.includeDeployments === true}
             disabled={deploymentsRequireCli}
