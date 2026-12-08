@@ -4327,7 +4327,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     }
   },
 
-  launchTeam: async (request: TeamLaunchRequest, dispatch = api.teams.launchTeam) => {
+  launchTeam: async (request: TeamLaunchRequest, dispatch?: typeof api.teams.launchTeam) => {
+    // Do not compare API wrapper functions by identity: createHostTeamsApi
+    // returns a fresh launchTeam closure on each property access.
+    const isDefaultDispatcher = dispatch === undefined;
+    const launch = dispatch ?? api.teams.launchTeam;
     const analyticsStartedAtMs = Date.now();
     const existingTeamData = selectTeamDataForName(get(), request.teamName);
     const launchAnalyticsContext = buildTeamLaunchAnalyticsContext(
@@ -4400,7 +4404,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       // launch/progress uses the logical team. Reset its persisted policy before
       // native launch; otherwise an old "allow all" selection survives relaunch.
       const context =
-        dispatch === api.teams.launchTeam
+        isDefaultDispatcher
           ? await api.teams.getProjectContextView(request.teamName, request.cwd)
           : null;
       if (!isContextRequestScopeCurrent(get, requestScope)) {
@@ -4415,7 +4419,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       if (!isContextRequestScopeCurrent(get, requestScope)) {
         throw new Error('The project context changed before the team could launch. Try again.');
       }
-      const response = await unwrapIpc('team:launch', () => dispatch(request));
+      const response = await unwrapIpc('team:launch', () => launch(request));
       if (response.launchStatus === 'unconfirmed')
         throw new Error(
           'Team saved. Launch was not confirmed. Check this team before launching again.'
