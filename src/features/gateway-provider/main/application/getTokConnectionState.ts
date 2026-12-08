@@ -22,9 +22,16 @@ export function markGetTokGrantRevoked(
   delete state.enrollment;
 }
 
-export function markCurrentGetTokGrantRevocationPending(state: GetTokLocalState): void {
+export function markCurrentGetTokGrantRevocationPending(
+  state: GetTokLocalState,
+  expectedAccountId: string
+): void {
   const grantId = state.currentGrantId;
-  if (grantId && state.connections[grantId]) state.connections[grantId].revocationPending = true;
+  if (!grantId) return;
+  const current = state.connections[grantId];
+  if (!current || current.accountId !== expectedAccountId)
+    throw new Error('GetTok account changed before disconnect. Refresh and retry.');
+  current.revocationPending = true;
   delete state.currentGrantId;
 }
 
