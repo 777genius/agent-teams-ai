@@ -480,6 +480,12 @@ describe('OpenCode runtime stop flow', () => {
 
     await stopSingleMixedSecondaryRuntimeLane(makeSingleLaneRun(), lane, 'relaunch', ports);
 
+    expect(lane.retiredSnapshot).toEqual({
+      rootRunId: 'aggregate-run',
+      teamName: 'team-a',
+      laneId: 'secondary-worker',
+      runId: 'lane-run-existing',
+    });
     expect(ports.readLaunchState).toHaveBeenCalledWith('team-a');
     expect(ports.clearCalls).toEqual([
       {
@@ -507,6 +513,7 @@ describe('OpenCode runtime stop flow', () => {
     expect(ports.clearCalls).toEqual([]);
     expect(ports.deleteSecondaryRuntimeRun).not.toHaveBeenCalled();
     expect(lane.runId).toBe('lane-run-existing');
+    expect(lane.retiredSnapshot).toBeUndefined();
   });
 
   it('passes the existing lane run id and request cwd fallback to adapter stop', async () => {
@@ -546,6 +553,7 @@ describe('OpenCode runtime stop flow', () => {
       force: true,
     });
     expectFinalSingleLaneState(lane);
+    expect(lane.retiredSnapshot).toBeUndefined();
   });
 
   it('preserves a same-lane replacement installed while exact storage cleanup is awaiting', async () => {
@@ -582,6 +590,7 @@ describe('OpenCode runtime stop flow', () => {
     expect(ports.deleteSecondaryRuntimeRun).not.toHaveBeenCalled();
     expect(lane.runId).toBe('lane-run-replacement');
     expect(lane.state).toBe('launching');
+    expect(lane.retiredSnapshot).toBeUndefined();
   });
 
   it.each([true, false])(

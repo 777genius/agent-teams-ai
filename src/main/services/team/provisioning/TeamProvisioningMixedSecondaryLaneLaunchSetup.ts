@@ -1,4 +1,5 @@
 import { readAttributedCursorAgentProcesses } from '../opencode/bridge/CursorAgentAttributionRecords';
+import { OpenCodeRuntimeManifestEvidenceReader } from '../opencode/store/OpenCodeRuntimeManifestEvidenceReader';
 
 import { createOpenCodeSecondaryLaneLaunchAttempt } from './OpenCodeSecondaryLaneLaunchAttempt';
 import { publishMixedSecondaryLaneStatusInBackground } from './TeamProvisioningMixedSecondaryLaneStatusPublish';
@@ -11,6 +12,7 @@ import type { MixedSecondaryRuntimeLaneState } from './TeamProvisioningSecondary
 import type { PersistedTeamLaunchSnapshot, TeamCreateRequest } from '@shared/types';
 
 export interface MixedSecondaryLaneLaunchSetupRun {
+  runId: string;
   teamName: string;
   cancelRequested: boolean;
   processKilled: boolean;
@@ -96,6 +98,8 @@ export async function setupMixedSecondaryLaneLaunch<TRun extends MixedSecondaryL
   lane.launchStartedAtMs = ports.nowMs();
   lane.queuedAtMs = lane.queuedAtMs ?? lane.launchStartedAtMs;
   const requestedDiagnostics = [...lane.diagnostics];
+  const retiredSnapshot = lane.runId === null ? lane.retiredSnapshot : undefined;
+  delete lane.retiredSnapshot;
   const laneRunId = (lane.runId ??= ports.randomUuid());
   const shouldAbortLaunch = (): boolean =>
     launchAttempt.stopRequested ||
@@ -204,6 +208,19 @@ export async function setupMixedSecondaryLaneLaunch<TRun extends MixedSecondaryL
     lane.diagnostics = [...requestedDiagnostics, ...migration.diagnostics];
     const laneCwd = lane.member.cwd?.trim() || run.request.cwd;
     const previousLaunchState = await ports.readLaunchState(run.teamName);
+    const retiredSnapshotRunId =
+      retiredSnapshot?.rootRunId === run.runId &&
+      retiredSnapshot.teamName === run.teamName &&
+      retiredSnapshot.laneId === lane.laneId
+        ? retiredSnapshot.runId
+        : undefined;
+    // A retained transcript is not independent custody evidence. If fresh
+    // manifest evidence is active or unreadable, preserve the original cleanup.
+    const manifest = retiredSnapshotRunId
+      ? await new OpenCodeRuntimeManifestEvidenceReader({ teamsBasePath: ports.teamsBasePath() })
+          .read(run.teamName, lane.laneId)
+          .catch(() => null)
+      : null;
     await stopLeftoverOpenCodeSecondaryLaneRuns({
       adapter,
       teamName: run.teamName,
@@ -211,6 +228,9 @@ export async function setupMixedSecondaryLaneLaunch<TRun extends MixedSecondaryL
       nextRunId: laneRunId,
       cwd: laneCwd,
       previousLaunchState,
+      ...(retiredSnapshotRunId && manifest?.activeRunId === null && !shouldAbortLaunch()
+        ? { retiredSnapshotRunId }
+        : {}),
       attributed: await readAttributedCursorAgentProcesses().catch(() => []),
     });
     if (shouldAbortLaunch()) {
