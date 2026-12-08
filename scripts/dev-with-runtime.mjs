@@ -708,7 +708,16 @@ async function main() {
       cwd: uiRepoRoot,
       env: process.env,
     });
-    await stageNode();
+    try {
+      await stageNode();
+    } catch (error) {
+      // Keep Electron available so the Host recovery notice can explain node-missing.
+      // Successful staging still requires the exact pinned archive and binary checks.
+      console.error(
+        'Host Node staging is unavailable; opening the desktop with Host held:',
+        error instanceof Error ? error.message : String(error)
+      );
+    }
   }
   stageLinuxNodeExec();
 
