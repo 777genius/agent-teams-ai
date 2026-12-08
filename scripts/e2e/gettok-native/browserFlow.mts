@@ -158,7 +158,11 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
   try {
     // Refresh through the real UI action so the card and header share the latest
     // main-owned status after a completed paid-period mutation.
-    const beforeRefresh = await nativeSnapshot(page);
+    const beforeRefresh = await poll(
+      'pre-refresh native subscription snapshot',
+      () => nativeSnapshot(page),
+      5_000
+    );
     await card.getByRole('button', { name: 'Refresh GetTok subscription', exact: true }).click();
     await poll('requested native subscription refresh completes', async () => {
       const snapshot = await nativeSnapshot(page);
