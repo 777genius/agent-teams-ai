@@ -23,6 +23,7 @@ import * as path from 'path';
 import { cleanupAnthropicTeamApiKeyHelperMaterial } from '../../runtime/anthropicTeamApiKeyHelper';
 import { mergeJsonSettingsArgs } from '../../runtime/cliSettingsArgs';
 import { resolveTeamProviderId } from '../../runtime/providerRuntimeEnv';
+import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { atomicWriteAsync } from '../atomicWrite';
 import { buildNativeAppManagedBootstrapSpecs } from '../bootstrap/NativeAppManagedBootstrapContextBuilder';
 import { ClaudeBinaryResolver } from '../ClaudeBinaryResolver';
@@ -614,6 +615,10 @@ export class TeamProvisioningMemberLifecycleController {
       preliminaryMemberSpec.providerBackendId
     );
     const provisioningEnv = await this.buildProvisioningEnv(providerId, providerBackendId, {
+      ...(providerId === 'opencode' &&
+      isManagedOpenCodeGatewayProviderId(preliminaryMemberSpec.model?.split('/')[0])
+        ? { gatewayMember: true }
+        : {}),
       teamRuntimeAuth: {
         teamName: input.teamName,
         memberName: input.configuredMember.name,
@@ -824,6 +829,10 @@ export class TeamProvisioningMemberLifecycleController {
       preliminaryMemberSpec.providerBackendId
     );
     const provisioningEnv = await this.buildProvisioningEnv(providerId, providerBackendId, {
+      ...(providerId === 'opencode' &&
+      isManagedOpenCodeGatewayProviderId(preliminaryMemberSpec.model?.split('/')[0])
+        ? { gatewayMember: true }
+        : {}),
       teamRuntimeAuth: {
         teamName: input.teamName,
         memberName: input.configuredMember.name,
