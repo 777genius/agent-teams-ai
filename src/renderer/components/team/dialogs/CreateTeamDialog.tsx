@@ -615,7 +615,7 @@ export const CreateTeamDialog = ({
   });
   // A managed GetTok lead owns a participant-specific route; it cannot be
   // inherited by teammates through the ordinary lead-sync shortcut.
-  const hasManagedLeadBinding = gatewayBindings.boundMemberNames.includes('team-lead');
+  const hasManagedLeadBinding = gatewayBindings.boundMemberNames.has('team-lead');
   const syncModelsWithLead = storedSyncModelsWithLead && !hasManagedLeadBinding;
   const memberModelNormalizationDeferredProviderIds = useMemo<ReadonlySet<TeamProviderId>>(
     () => (codexSnapshotPending ? new Set<TeamProviderId>(['codex']) : new Set()),
