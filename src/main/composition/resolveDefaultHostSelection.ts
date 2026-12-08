@@ -64,13 +64,22 @@ async function retainedOpenCodeBinary(userDataPath: string): Promise<{ path: str
     const account = previous.profile.runtime?.accountTemplates?.find(
       (row) => row.template.accountBinding === defaultTemplate.accountBinding
     );
-    const selected = previous.descriptor.management?.find(
+    const profileId = account?.profileId;
+    const descriptorRow = previous.descriptor.management?.find(
       (row) =>
         row.runtimeId === 'opencode' &&
-        row.accountBinding === defaultTemplate.accountBinding &&
-        row.profileId === (account?.profileId ?? row.profileId)
+        row.profileId === (profileId ??
+          previous.profile.management?.find(
+            (seed) => seed.provider === 'opencode' && seed.accountBinding === defaultTemplate.accountBinding
+          )?.profileId)
     );
-    if (!selected || selected.executable.path.length === 0) return null;
+    const selected = previous.profile.management?.find(
+      (row) =>
+        row.provider === 'opencode' &&
+        row.accountBinding === defaultTemplate.accountBinding &&
+        row.profileId === descriptorRow?.profileId
+    );
+    if (!descriptorRow || !selected || selected.executable.path.length === 0) return null;
     const hash = createHash('sha256');
     for await (const chunk of createReadStream(selected.executable.path)) hash.update(chunk);
     previous.assertCurrent();
