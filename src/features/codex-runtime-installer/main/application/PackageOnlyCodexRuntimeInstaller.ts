@@ -74,6 +74,7 @@ export class PackageOnlyCodexRuntimeInstaller {
   }
 
   async getStatus(request: PackageOnlyCodexInstallRequest): Promise<CodexRuntimeStatus> {
+    request.resolver.assertCurrent();
     const unsupported = await this.unsupportedOverride();
     const status = await this.checked(request, () => this.native.getStatus());
     if (!unsupported) return this.status(status);
