@@ -800,10 +800,20 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
     preserveOrdinaryModel || getTok.managed || getTok.active || !getTok.bindingsReady;
   const onOrdinaryValueChangeRef = useRef(onOrdinaryValueChange);
   const onProviderChangeRef = useRef(onProviderChange);
+  const onRuntimeSelectionChangeRef = useRef(onRuntimeSelectionChange);
   useLayoutEffect(() => {
     onOrdinaryValueChangeRef.current = onOrdinaryValueChange;
     onProviderChangeRef.current = onProviderChange;
-  }, [onOrdinaryValueChange, onProviderChange]);
+    onRuntimeSelectionChangeRef.current = onRuntimeSelectionChange;
+  }, [onOrdinaryValueChange, onProviderChange, onRuntimeSelectionChange]);
+  const activateOrdinaryProvider = (nextProvider: TeamProviderId): void => {
+    if (onRuntimeSelectionChangeRef.current) {
+      onRuntimeSelectionChangeRef.current(nextProvider, '');
+      return;
+    }
+    onProviderChangeRef.current(nextProvider);
+    onOrdinaryValueChangeRef.current('');
+  };
   const onValueChange = (nextModel: string): void => {
     void getTok.navigate('ordinary', () => onOrdinaryValueChangeRef.current(nextModel), true, selectedProviderId);
   };
@@ -3136,7 +3146,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                     onActivate={() =>
                       void getTok.navigate(effectiveProviderId, () => {
                         setInspectedProviderId(null);
-                        onProviderChangeRef.current(effectiveProviderId);
+                        activateOrdinaryProvider(effectiveProviderId);
                       }, true, effectiveProviderId)
                     }
                   />
@@ -3152,7 +3162,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                         if (!isProviderSelectable('opencode')) return;
                         void getTok.navigate('opencode', () => {
                           setInspectedProviderId(null);
-                          onProviderChangeRef.current('opencode');
+                          activateOrdinaryProvider('opencode');
                         }, true, 'opencode')
                       }}
                     />
