@@ -207,7 +207,7 @@ export class GatewayProviderService {
           credentialStatus,
           managed: source?.managed,
           managedModelRoute: getManagedModelRoute(source),
-          managedDraftChange: binding.draftChange?.kind,
+          ...(binding.draftChange ? { managedDraftChange: binding.draftChange.kind } : {}),
         };
       })
     );
@@ -454,7 +454,7 @@ export class GatewayProviderService {
         ...(source.managed && !binding.draftOwner && !source.draftOnly
           ? { managedSaved: true as const }
           : {}),
-        managedDraftChange: binding.draftChange?.kind,
+        ...(binding.draftChange ? { managedDraftChange: binding.draftChange.kind } : {}),
       };
     }, assertCurrent);
     return result;
