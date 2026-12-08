@@ -93,4 +93,5 @@ export interface GatewayProviderApi {
   listGatewayBindings(teamName?: string): Promise<GatewayMemberBindingDto[]>;
   bindGatewayMember(request: GatewayBindMemberRequest): Promise<GatewayMemberBindingDto>;
   unbindGatewayMember(request: GatewayUnbindMemberRequest): Promise<void>;
+  reconcileGatewayDraftBindings(teamName: string, memberNames: string[]): Promise<void>;
 }

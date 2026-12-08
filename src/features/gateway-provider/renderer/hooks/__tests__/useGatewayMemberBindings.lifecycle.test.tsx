@@ -14,6 +14,7 @@ import type { GatewayMemberBindingDto } from '../../../contracts';
 vi.mock('../../adapters/gatewayProviderApi', () => ({
   listGatewayBindings: vi.fn(),
   unbindGatewayMember: vi.fn(),
+  reconcileGatewayDraftBindings: vi.fn(async () => undefined),
 }));
 
 const list = vi.mocked(listGatewayBindings);

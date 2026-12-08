@@ -20,6 +20,7 @@ vi.mock('@renderer/api', () => ({ api: { gatewayProvider: { nativeGetTok: mocks 
 vi.mock('../../adapters/gatewayProviderApi', () => ({
   listGatewayBindings: vi.fn(),
   unbindGatewayMember: vi.fn(async () => undefined),
+  reconcileGatewayDraftBindings: vi.fn(async () => undefined),
 }));
 vi.mock('../useGetTokConnection', () => ({
   useGetTokConnection: () => ({
