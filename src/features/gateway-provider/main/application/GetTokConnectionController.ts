@@ -498,6 +498,7 @@ export class GetTokConnectionController {
     attempt.abort();
     this.attempt = undefined;
     this.attemptPriorPhase = undefined;
+    this.attemptPriorGrantId = undefined;
     if (this.attemptTimer) clearTimeout(this.attemptTimer);
     this.deps.onSignInSettled?.();
     const cancellation = { generation, work: Promise.resolve() };
