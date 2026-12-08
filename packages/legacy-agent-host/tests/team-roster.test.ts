@@ -7,9 +7,14 @@ import { createFilesystemTeamOwner as createOwner } from '../dist/adapters/team/
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
 import { digest } from '../dist/team/identity.js';
-import { parseLiveRosterPrivateInput, parseLiveRosterResponse } from '../dist/team/liveRosterMembership.js';
+import {
+  isCurrentCapturedLiveRosterReceipt,
+  parseLiveRosterPrivateInput,
+  parseLiveRosterResponse,
+} from '../dist/team/liveRosterMembership.js';
 import { isManagedOpenCodeGatewayProviderId } from '../dist/composition/managedOpenCodeProviderId.js';
 import type { LiveRosterOriginal } from '../dist/team/liveRosterMembership.js';
+import type { StoredRosterReceipt } from '../dist/team/rosterContracts.js';
 import type { FilesystemTeamOwnerOptions } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
 import type {
@@ -768,6 +773,41 @@ test('storage budgets and corrupt recorded settings hold without a replacement i
   f.store.write('state.json', state);
   assert.throws(() => f.human.readRoster(), code('hold'));
   assert.equal(f.store.read(`commands/${digest('TEST-not-admitted')}.json`), undefined);
+});
+
+test('only the exact captured receipt can release a live roster capture', () => {
+  const capture = { launchId: 'TEST-launch', captureDigest: 'a'.repeat(64) };
+  const receipt = {
+    commandId: 'TEST-command',
+    revision: 'TEST-revision',
+    principalId: 'TEST-principal',
+    fingerprint: 'TEST-fingerprint',
+    liveMembership: {
+      schemaVersion: 1,
+      phase: 'captured',
+      launchId: capture.launchId,
+      sourceCaptureDigest: capture.captureDigest,
+    },
+  } as unknown as StoredRosterReceipt;
+  assert.equal(isCurrentCapturedLiveRosterReceipt(receipt, capture), true);
+  assert.equal(
+    isCurrentCapturedLiveRosterReceipt(
+      { ...receipt, liveMembership: { ...receipt.liveMembership!, phase: 'held' } },
+      capture
+    ),
+    false
+  );
+  assert.equal(
+    isCurrentCapturedLiveRosterReceipt(
+      {
+        ...receipt,
+        liveMembership: { ...receipt.liveMembership!, sourceCaptureDigest: 'b'.repeat(64) },
+      },
+      capture
+    ),
+    false
+  );
+  assert.equal(isCurrentCapturedLiveRosterReceipt(undefined, capture), false);
 });
 
 test('verified roster lookup proves the original payload after later edits without replaying effects', (t) => {
