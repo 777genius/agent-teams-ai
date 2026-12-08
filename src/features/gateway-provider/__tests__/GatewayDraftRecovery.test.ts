@@ -38,6 +38,9 @@ async function fixture() {
     async readValueById(id: string) {
       return values.get(id) ?? null;
     },
+    async delete(id: string) {
+      values.delete(id);
+    },
   };
   const credentials = new GatewayCredentialStore(apiKeys);
   const recoveryFailures: string[] = [];
@@ -484,6 +487,10 @@ describe('gateway draft recovery', () => {
       { teamName: 'healthy', memberName: 'unsaved', profileId: profile.id, apiKey: 'unsaved-key' },
       'dead-renderer'
     );
+    // Capture the abandoned credential reference before recovery removes its last source.
+    const abandonedRef = (await store.read()).sources.find(
+      (source) => source.teamName === 'healthy' && source.memberName === 'unsaved'
+    )!.secretStorageRef;
     // Explicit startup recovery preserves the bad team without blocking healthy connections.
     const feature = createGatewayProviderFeature({ storePath, apiKeys, drafts });
     await feature.recoverGatewayDraftBindings();
@@ -499,6 +506,7 @@ describe('gateway draft recovery', () => {
       'dead-renderer'
     );
     expect(state.sources).toHaveLength(2);
+    expect(await apiKeys.readValueById(abandonedRef)).toBeNull();
     expect(recoveryFailures).toEqual(['sandbox']);
   });
 });
