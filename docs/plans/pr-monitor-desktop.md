@@ -96,10 +96,14 @@ device-code initialization before releasing this fallback. Expiring user tokens
 and refresh are supported without a client secret.
 
 Agent Teams Connect has read-only repository permissions for Actions, checks,
-metadata, pull requests and commit statuses. Its user token is limited by both
-the user's and the App's access. The sign-in notice identifies the App and its
-read-only permissions. An already authenticated GitHub CLI continues to work
-independently of App installation or Device Flow configuration.
+metadata, pull requests and commit statuses. Its Device Flow transport does not
+request private workflow-definition files through the Contents API, and the
+reader does not request deployment reports for this credential. Those two
+surfaces therefore require an authenticated GitHub CLI account; they are not
+silently treated as available through the shared App. Its user token is limited
+by both the user's and the App's access. The sign-in notice identifies the App
+and these limits. An already authenticated GitHub CLI continues to use the full
+supported read path independently of App installation or Device Flow configuration.
 
 The disconnected desktop sign-in area offers **Choose repositories on GitHub**.
 It opens the App's installation page through the existing external-link action;
