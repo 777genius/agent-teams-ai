@@ -35,6 +35,7 @@ import {
   withDeadline,
   type DesktopFixture,
 } from '../../scripts/e2e/gettok-native/support.mts';
+import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
 import { assertPaidRunOwnership, matchesPaidBucketCost } from '../../scripts/e2e/gettok-native/usageProof.mts';
 
@@ -808,6 +809,20 @@ await test('native request qualification checks the actual single total-completi
   } finally {
     await upstream.close();
   }
+});
+
+await test('native lifecycle evidence retains the newest bounded log tail', () => {
+  const latest =
+    'timestamp=2026-12-08T15:00:00.000Z level=INFO message=created id=ses_latest time.created=1796742000000';
+  const source = [
+    'timestamp=2026-12-08T14:00:00.000Z level=INFO message=created id=ses_early time.created=1796738400000',
+    ...Array.from({ length: 4100 }, (_, index) => `unrelated-${index}`),
+    latest,
+  ].join('\n');
+  const summary = nativeLifecycleSummary(source);
+  assert.equal(summary.truncated, true);
+  assert.deepEqual(summary.events.map((event) => event.event), ['session_created_observed']);
+  assert.equal(summary.events[0].session, 1);
 });
 
 await test('native read evidence requires the issued tool call identity', async () => {
