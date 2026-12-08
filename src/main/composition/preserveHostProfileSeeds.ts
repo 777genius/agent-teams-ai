@@ -196,7 +196,7 @@ function appendOriginals<T>(
 
 export interface HostAccountSettingsChange {
   profileId: string;
-  reason: 'account-roots' | 'provider-route' | 'provider-set' | 'runtime-endpoint';
+  reason: 'account-roots' | 'provider-route' | 'provider-set' | 'runtime-endpoint' | 'runtime-support';
   blocked: boolean;
 }
 function accountChange(reason: SettingsChange): reason is HostAccountSettingsChange['reason'] {
