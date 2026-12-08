@@ -16,6 +16,7 @@ import { runtimeRecipeRawSelection } from '../dist/composition/runtimeRecipe.js'
 import {
   captureRuntimeAccountTemplateView,
   runtimeAccountTemplateViewForReference,
+  runtimeAccountTemplateProfileIdForRecipe,
   assertRuntimeAccountTemplateViewOriginal,
 } from '../dist/composition/runtimeAccountTemplateView.js';
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
@@ -115,6 +116,19 @@ test('private variants validate exact management seed without widening provider 
   const reusedId = structuredClone(profile);
   reusedId.runtime!.accountTemplates![1]!.profileId = 'native';
   assert.equal(teamHostProfileSchema.safeParse(reusedId).success, false);
+});
+
+test('ordinary capture resolves the default OpenCode template to its original account slot', (t) => {
+  const { profile } = fixture(t);
+  const template = profile.runtime!.providerTemplates![0]!;
+  assert.equal(runtimeAccountTemplateProfileIdForRecipe(profile, template), 'native');
+  const profileId = runtimeAccountTemplateProfileIdForRecipe(profile, template);
+  const view = profileId ? captureRuntimeAccountTemplateView(profile, profileId) : undefined;
+  assert.equal(view?.templates[0]!.accountBinding, 'native');
+  assert.deepEqual(
+    runtimeRecipeRawSelection(view?.profile.runtime, 'TEST-new', 'lead', 'opencode').slot,
+    { kind: 'account-template', index: 0, profileId: 'native' }
+  );
 });
 
 test('cached immutable selected view owns its real raw account slot and keeps legacy slot intact', (t) => {
