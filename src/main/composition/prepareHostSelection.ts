@@ -390,7 +390,8 @@ export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSe
     ...oldRows.map((old) => {
       if (old.runtimeId !== 'opencode') return old;
       const discovered = discoveredRows.find((row) => rowKey(row) === rowKey(old));
-      const hasSavedConnections = discovered?.hasSavedConnections === true;
+      const hasSavedConnections =
+        discovered?.runtimeId === 'opencode' && discovered.hasSavedConnections === true;
       return old.hasSavedConnections === hasSavedConnections
         ? old
         : { ...old, hasSavedConnections };
