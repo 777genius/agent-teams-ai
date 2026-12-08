@@ -497,10 +497,7 @@ export function createHostGatewayRuntime(deps: {
             contextId: operation.contextId,
             handleId,
           });
-          let result: unknown;
-          try {
-            result = await dispatch();
-          } catch (error) {
+          const result = await dispatch().catch(async (error: unknown) => {
             if (
               (error instanceof BackendRoutingError || error instanceof HostClientError) &&
               error.outcome === 'not-dispatched' &&
@@ -513,7 +510,7 @@ export function createHostGatewayRuntime(deps: {
               }
             }
             throw error;
-          }
+          });
           if (record(result) && result.ok === false) {
             if (result.outcome === 'not-dispatched' && !existingIntent) {
               try {
