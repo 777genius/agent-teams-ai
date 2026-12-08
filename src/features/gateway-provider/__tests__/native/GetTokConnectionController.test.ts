@@ -70,7 +70,7 @@ describe('GetTok native connection custody', () => {
     expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
   });
 
-  it('reconciles reauthentication after another Desktop commits a different healthy grant', async () => {
+  it('reconciles reauthentication after another Desktop completes a different healthy sign-in', async () => {
     const f = await setup();
     await f.connect();
     await f.store.mutate((state) => {
@@ -81,17 +81,25 @@ describe('GetTok native connection custody', () => {
     expect(f.controller.snapshot()).toMatchObject({ phase: 'reauth_required', accountId: '1' });
     expect(f.client.status).not.toHaveBeenCalled();
 
-    f.secrets.set('grant-2', f.token('2', 'grant-2'));
-    await f.store.mutate((state) => {
-      state.connections['grant-2'] = { accountId: '2', revision: 1 };
-      state.currentGrantId = 'grant-2';
-      delete state.enrollment;
-    });
-    f.client.status.mockResolvedValue(status('2', 'grant-2'));
-    await f.controller.refresh();
+    const otherDesktop = f.createController();
+    try {
+      await otherDesktop.start();
+      expect(otherDesktop.snapshot()).toMatchObject({ phase: 'reauth_required', accountId: '1' });
+      f.client.exchange.mockResolvedValue(f.token('2', 'grant-2'));
+      f.client.status.mockResolvedValue(status('2', 'grant-2'));
+      await otherDesktop.signIn();
+      f.callbacks[0].resolve('synthetic-other-desktop-switch');
+      await vi.waitFor(() =>
+        expect(otherDesktop.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' })
+      );
 
-    expect(f.client.status).toHaveBeenCalledWith('fixture-access-grant-2');
-    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
+      await f.controller.refresh();
+
+      expect(f.client.status).toHaveBeenCalledWith('fixture-access-grant-2');
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2', stale: false });
+    } finally {
+      otherDesktop.stop();
+    }
   });
 
   it('owns one browser attempt and publishes only sanitized account/status data', async () => {
