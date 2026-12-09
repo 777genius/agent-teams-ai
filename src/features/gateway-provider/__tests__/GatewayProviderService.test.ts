@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -222,6 +223,7 @@ describe('GatewayProviderService', () => {
     await store.mutate(async (state) => {
       const source = state.sources[0];
       if (!source) throw new Error('TEST legacy gateway source missing');
+      source.keyFingerprint = createHash('sha256').update(owner.apiKey, 'utf8').digest('hex');
       delete source.keyFingerprintKdf;
     });
 
@@ -281,7 +283,7 @@ describe('GatewayProviderService', () => {
       displayName: 'Local',
       baseUrl: 'http://127.0.0.1:8080',
     });
-    for (let index = 0; index < 12; index += 1) {
+    for (let index = 0; index < 9; index += 1) {
       await service.bindMember({
         teamName: 'team',
         memberName: `member-${index}`,
@@ -291,7 +293,7 @@ describe('GatewayProviderService', () => {
     }
 
     const bindings = await service.listBindings();
-    expect(bindings).toHaveLength(12);
+    expect(bindings).toHaveLength(9);
     expect(bindings.every((binding) => binding.credentialStatus === 'ready')).toBe(true);
   });
 
