@@ -217,9 +217,24 @@ export function createPeerModelFixture(options: {
               to: candidate.to,
               text: 'CHALLENGE:' + nonce,
             });
-            if (typeof messageId !== 'string') {
+            if (messageId === null) {
               notifyChallengeReceipt(nonce);
               return reject();
+            }
+            if (messageId === undefined) {
+              // The retry arrived before the original challenge receipt. Keep
+              // this human continuation pending; the sender's exact receipt
+              // will wake it, while a terminal failure wakes it to refuse.
+              return waitForChallengeReceipt(nonce).then(() => {
+                const completed = options.actions.get('challenge:' + nonce);
+                if (!matchesCompleted(completed, 'challenge', nonce,
+                  candidate.from, candidate.to, 'CHALLENGE:' + nonce)) return reject();
+                return send('seed-report', candidate.from, 'user',
+                  'Sent the requested peer challenge CHALLENGE:' + nonce + ' to ' + candidate.to + '.', {
+                    summary: 'Peer challenge sent to ' + candidate.to,
+                    source: 'runtime_delivery', relayOfMessageId: relay,
+                  }) ?? done();
+              });
             }
             options.actions.set('challenge:' + nonce, {
               kind: 'challenge',
@@ -305,9 +320,19 @@ export function createPeerModelFixture(options: {
           source: 'runtime_delivery',
           relayOfMessageId: relay,
         });
-        if (typeof ackMessageId !== 'string') {
+        if (ackMessageId === null) {
           notifyAckReceipt(nonce);
           return reject();
+        }
+        if (ackMessageId === undefined) {
+          // A duplicate ordinary challenge is not a terminal send failure.
+          // Hold the original inbox delivery until the exact ACK receipt settles.
+          return waitForAckReceipt(nonce).then(() => {
+            const completed = options.actions.get('ack:' + nonce);
+            return matchesCompleted(completed, 'ack', nonce,
+              candidate.to, candidate.from, 'ACK:' + nonce) &&
+              completed.messageId === relay ? done() : reject();
+          });
         }
         options.actions.set('ack:' + nonce, {
           kind: 'ack',
