@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
+import { safeStorage } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({
@@ -12,10 +14,6 @@ vi.mock('electron', () => ({
     decryptString: vi.fn(),
   },
 }));
-
-import { safeStorage } from 'electron';
-
-import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 
 describe('ApiKeyService', () => {
   let tempDir: string;
@@ -39,6 +37,60 @@ describe('ApiKeyService', () => {
     await fs.writeFile(path.join(tempDir, 'api-keys.json'), '{invalid');
     await expect(service.list()).resolves.toEqual([]);
   });
+
+  it.each(['save', 'replace', 'delete'] as const)(
+    'preserves existing credentials when %s cannot read a fresh snapshot',
+    async (operation) => {
+      const file = path.join(tempDir, 'api-keys.json');
+      const saved = await service.save({
+        name: 'Existing key',
+        envVarName: 'EXISTING_KEY',
+        value: 'existing-secret',
+        scope: 'user',
+      });
+      const before = await fs.readFile(file, 'utf8');
+      await service.list();
+      const error = Object.assign(new Error('synthetic credential read failure'), { code: 'EIO' });
+      const readFailure = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(error);
+      const next = {
+        name: 'New key',
+        envVarName: 'NEW_KEY',
+        value: 'new-secret',
+        scope: 'user' as const,
+      };
+      try {
+        const work =
+          operation === 'save'
+            ? service.save(next)
+            : operation === 'replace'
+              ? service.replaceByEnvVarName(next)
+              : service.delete(saved.id);
+        await expect(work).rejects.toBe(error);
+      } finally {
+        readFailure.mockRestore();
+      }
+      expect(await fs.readFile(file, 'utf8')).toBe(before);
+      await expect(service.readValueById(saved.id)).resolves.toBe('existing-secret');
+      await service.save(next);
+      expect((await service.list()).map((key) => key.envVarName)).toEqual([
+        'EXISTING_KEY',
+        'NEW_KEY',
+      ]);
+    }
+  );
+
+  it.each(['{invalid', '{}'])(
+    'refuses to overwrite invalid stored credentials after a fallback read: %s',
+    async (invalid) => {
+      const file = path.join(tempDir, 'api-keys.json');
+      await fs.writeFile(file, invalid);
+      await expect(service.list()).resolves.toEqual([]);
+      await expect(
+        service.save({ name: 'New key', envVarName: 'NEW_KEY', value: 'new-secret', scope: 'user' })
+      ).rejects.toThrow();
+      expect(await fs.readFile(file, 'utf8')).toBe(invalid);
+    }
+  );
 
   it('persists projectPath for project-scoped API keys', async () => {
     const projectPath = path.join(tempDir, 'project-a');
@@ -185,5 +237,43 @@ describe('ApiKeyService', () => {
       consoleError.mockRestore();
       consoleWarn.mockRestore();
     }
+  });
+  it('merges concurrent credential writes from independent Desktop vault owners', async () => {
+    const otherOwner = new ApiKeyService(tempDir);
+    await Promise.all([
+      service.save({
+        name: 'Gateway key',
+        envVarName: 'GATEWAY_KEY_A',
+        value: 'gateway-secret',
+        scope: 'user',
+      }),
+      otherOwner.save({
+        name: 'GetTok credential',
+        envVarName: 'GETTOK_AUTH_A',
+        value: 'native-secret',
+        scope: 'user',
+      }),
+    ]);
+
+    const fromFirst = await service.list();
+    const fromSecond = await otherOwner.list();
+    expect(fromFirst.map((entry) => entry.envVarName).sort()).toEqual([
+      'GATEWAY_KEY_A',
+      'GETTOK_AUTH_A',
+    ]);
+    expect(fromSecond.map((entry) => entry.envVarName).sort()).toEqual([
+      'GATEWAY_KEY_A',
+      'GETTOK_AUTH_A',
+    ]);
+
+    await otherOwner.replaceByEnvVarName({
+      name: 'GetTok credential',
+      envVarName: 'GETTOK_AUTH_A',
+      value: 'rotated-native-secret',
+      scope: 'user',
+    });
+    await expect(
+      service.readValueById(fromFirst.find((entry) => entry.envVarName === 'GETTOK_AUTH_A')!.id)
+    ).resolves.toBe('rotated-native-secret');
   });
 });

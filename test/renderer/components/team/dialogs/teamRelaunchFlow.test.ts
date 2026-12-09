@@ -189,12 +189,39 @@ it('passes the target guard into persistence and does not launch after a write c
   expect(launchTeam).not.toHaveBeenCalled();
 });
 
+it('reconciles the lead only when the relaunch intent persisted it', async () => {
+  const onMembersSaved = vi.fn();
+  const intent = {
+    memberName: 'team-lead',
+    targetKind: 'lead' as const,
+    expectedFingerprint: 'original',
+    expectedTeamSettingsFingerprint: 'editor-team-baseline',
+    baseline: [{ memberName: 'team-lead', expectedFingerprint: 'original' }],
+    model: 'gateway-team-lead-0123456789ab/fixture-model',
+    effort: null,
+  };
+  await executeTeamRelaunch({
+    rosterReadOnly: false,
+    teamName: 'test-only',
+    isTeamAlive: false,
+    request: { teamName: 'test-only', cwd: '/tmp/test-only' },
+    members: [],
+    memberSettingsRelaunch: intent,
+    stopTeam: vi.fn(),
+    replaceMembers: vi.fn(),
+    onMembersSaved,
+    launchTeam: vi.fn(),
+  });
+  expect(onMembersSaved).toHaveBeenCalledExactlyOnceWith({ includeTeamLead: true });
+});
+
 it.each([true, false])(
   'acknowledges saved members before a subsequent launch failure (saved=%s)',
   async (saved) => {
     const onMembersSaved = vi.fn();
     const launchTeam = vi.fn(async () => {
       expect(onMembersSaved).toHaveBeenCalledOnce();
+      expect(onMembersSaved).toHaveBeenCalledWith({ includeTeamLead: false });
       throw new Error('launch failed');
     });
     await expect(
@@ -245,3 +272,96 @@ it.each([false, true])(
     expect(calls).toEqual(isTeamAlive ? ['stop', 'launch'] : ['launch']);
   }
 );
+
+it('retries binding acknowledgement after the roster write without replaying that write', async () => {
+  const state = { replaced: undefined as string | undefined, bindings: false };
+  const validateBeforeReplace = vi.fn();
+  const stopTeam = vi.fn();
+  const replaceMembers = vi.fn();
+  const launchTeam = vi.fn();
+  let acknowledgementAttempts = 0;
+  const onMembersSaved = vi.fn(async () => {
+    acknowledgementAttempts += 1;
+    if (acknowledgementAttempts === 1) throw new Error('binding refresh unavailable');
+  });
+  const input = {
+    rosterReadOnly: false,
+    teamName: 'test-team',
+    isTeamAlive: true,
+    request: { teamName: 'test-team', cwd: '/tmp/test-project' },
+    members: [{ name: 'alice', model: 'new-model' }],
+    memberSettingsRelaunch: {
+      memberName: 'alice',
+      targetKind: 'member' as const,
+      expectedFingerprint: 'before',
+      expectedTeamSettingsFingerprint: 'team-before',
+      baseline: [{ memberName: 'alice', expectedFingerprint: 'before' }],
+      model: 'new-model',
+      effort: null,
+    },
+    validateBeforeReplace,
+    stopTeam,
+    replaceMembers,
+    launchTeam,
+    onMembersSaved,
+    onMembersReplaced: (fingerprint: string) => {
+      state.replaced = fingerprint;
+    },
+    onBindingsCommitted: () => {
+      state.bindings = true;
+    },
+  };
+
+  await expect(executeTeamRelaunch(input)).rejects.toThrow('binding refresh unavailable');
+  expect(state).toEqual({ replaced: expect.any(String), bindings: false });
+  expect(validateBeforeReplace).toHaveBeenCalledTimes(2);
+  expect(stopTeam).toHaveBeenCalledOnce();
+  expect(replaceMembers).toHaveBeenCalledOnce();
+  expect(launchTeam).not.toHaveBeenCalled();
+
+  await executeTeamRelaunch({
+    ...input,
+    committedReplacement: state.replaced,
+    bindingsCommitted: state.bindings,
+  });
+
+  expect(validateBeforeReplace).toHaveBeenCalledTimes(2);
+  expect(stopTeam).toHaveBeenCalledOnce();
+  expect(replaceMembers).toHaveBeenCalledOnce();
+  expect(onMembersSaved).toHaveBeenCalledTimes(2);
+  expect(state.bindings).toBe(true);
+  expect(launchTeam).toHaveBeenCalledOnce();
+});
+
+it('rejects edited retries after the roster was saved but acknowledgement failed', async () => {
+  let committedReplacement: string | undefined;
+  const replaceMembers = vi.fn();
+  const launchTeam = vi.fn();
+  const acknowledge = vi.fn().mockRejectedValue(new Error('funding read failed'));
+  const input = {
+    rosterReadOnly: false,
+    teamName: 'test-team',
+    isTeamAlive: false,
+    request: { teamName: 'test-team', cwd: '/tmp/test-project' },
+    members: [{ name: 'alice', model: 'model-a' }],
+    stopTeam: vi.fn(),
+    replaceMembers,
+    launchTeam,
+    onMembersSaved: acknowledge,
+    onMembersReplaced: (fingerprint: string) => {
+      committedReplacement = fingerprint;
+    },
+  };
+  await expect(executeTeamRelaunch(input)).rejects.toThrow('funding read failed');
+  acknowledge.mockResolvedValue(undefined);
+  await expect(
+    executeTeamRelaunch({
+      ...input,
+      committedReplacement,
+      members: [{ name: 'alice', model: 'model-b' }],
+    })
+  ).rejects.toThrow(/settings changed after they were saved/);
+  expect(replaceMembers).toHaveBeenCalledOnce();
+  expect(acknowledge).toHaveBeenCalledOnce();
+  expect(launchTeam).not.toHaveBeenCalled();
+});

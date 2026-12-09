@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
+import { useGetTokConnection } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { OpenCodeLocalModelLimitsCard } from '@features/runtime-provider-management/renderer';
 import { UnselectedTeamProvider } from '@features/team-templates/renderer';
@@ -43,17 +44,20 @@ import { Button } from '../../ui/button';
 import { getModelTriggerToneClass } from './memberModelToneClasses';
 import { RosterParticipantFrame, RosterParticipantIdentity } from './RosterParticipantFrame';
 
+import type { GatewayMemberBindingsState } from '@features/gateway-provider/renderer';
 import type { EffortLevel, TeamProviderId } from '@shared/types';
 
 export { ANTHROPIC_LONG_CONTEXT_PRICING_URL, ANTHROPIC_SONNET_EXTRA_USAGE_WARNING };
 
 interface LeadModelRowProps {
+  gatewayBindings?: GatewayMemberBindingsState;
   runtimeSelectionUnresolved?: boolean;
   providerId: TeamProviderId;
   model: string;
   effort?: EffortLevel;
   limitContext: boolean;
   onProviderChange: (providerId: TeamProviderId) => void;
+  onRuntimeSelectionChange?: (providerId: TeamProviderId, model: string) => void;
   onModelChange: (model: string) => void;
   onEffortChange: (effort: string) => void;
   onEffortAutoReset?: () => void;
@@ -78,12 +82,14 @@ interface LeadModelRowProps {
 }
 
 export const LeadModelRow = ({
+  gatewayBindings,
   runtimeSelectionUnresolved = false,
   providerId,
   model,
   effort,
   limitContext,
   onProviderChange,
+  onRuntimeSelectionChange,
   onModelChange,
   onEffortChange,
   onEffortAutoReset,
@@ -110,6 +116,8 @@ export const LeadModelRow = ({
   const { isLight } = useTheme();
   const hasActiveProviderNotice = Boolean(providerNoticeById?.[providerId]);
   const [modelExpanded, setModelExpanded] = useState(hasActiveProviderNotice);
+  const [inspectGetTok, setInspectGetTok] = useState(false);
+  const getTokConnection = useGetTokConnection();
   const leadColorSet = getTeamColorSet(resolveTeamLeadColorName());
   const openCodeDefault = useOpenCodeDefaultRouteLabel(
     projectPath,
@@ -122,11 +130,16 @@ export const LeadModelRow = ({
     projectPath
   );
   const resolvedDefault = openCodeDefault ?? runtimeDefault;
-  const modelButtonLabel = model.trim()
-    ? getProviderScopedTeamModelLabel(providerId, model.trim())
-    : resolvedDefault
-      ? t('modelSelector.defaultWithResolved', { model: resolvedDefault.label })
-      : t('members.leadModel.defaultModel');
+  const nativeGetTok = gatewayBindings?.bindings?.some(
+    (item) => item.memberName === 'team-lead' && item.managed
+  );
+  const modelButtonLabel = nativeGetTok
+    ? `GetTok · ${model.trim()}`
+    : model.trim()
+      ? getProviderScopedTeamModelLabel(providerId, model.trim())
+      : resolvedDefault
+        ? t('modelSelector.defaultWithResolved', { model: resolvedDefault.label })
+        : t('members.leadModel.defaultModel');
   // The trigger is narrow: lead with the model so truncation cuts the marker,
   // not the model. The full label stays in the tooltip and aria-label.
   const modelButtonText = resolvedDefault
@@ -194,7 +207,7 @@ export const LeadModelRow = ({
       isLight={isLight}
       layout={isFlatRoster ? 'flat' : 'lead'}
       dataRole="lead-row"
-      expanded={!runtimeSelectionUnresolved && modelExpanded}
+      expanded={(!runtimeSelectionUnresolved || inspectGetTok) && modelExpanded}
     >
       <div className="min-w-0">
         <RosterParticipantIdentity avatarSrc={agentAvatarUrl('team-lead', 32)}>
@@ -217,7 +230,21 @@ export const LeadModelRow = ({
       </div>
       <div className="min-w-0 space-y-1">
         {runtimeSelectionUnresolved ? (
-          <UnselectedTeamProvider onSelect={onProviderChange} />
+          <UnselectedTeamProvider
+            onSelect={(provider) => {
+              setInspectGetTok(false);
+              setModelExpanded(false);
+              onProviderChange(provider);
+            }}
+            onInspectGetTok={
+              gatewayBindings && getTokConnection.supported
+                ? () => {
+                    setInspectGetTok(true);
+                    setModelExpanded(true);
+                  }
+                : undefined
+            }
+          />
         ) : (
           <div
             className={cn(
@@ -286,11 +313,16 @@ export const LeadModelRow = ({
           </div>
         </div>
       ) : null}
-      {!runtimeSelectionUnresolved && modelExpanded ? (
+      {(!runtimeSelectionUnresolved || inspectGetTok) && modelExpanded ? (
         <div className={cn('col-span-full min-w-0 space-y-2', isFlatRoster ? '-mx-1.5' : 'mx-0.5')}>
           <TeamModelSelector
+            initiallyInspectGetTok={inspectGetTok}
+            getTokRecipient={
+              gatewayBindings ? { memberName: 'team-lead', bindings: gatewayBindings } : undefined
+            }
             providerId={providerId}
             onProviderChange={onProviderChange}
+            onRuntimeSelectionChange={onRuntimeSelectionChange}
             value={model}
             limitContext={limitContext}
             onValueChange={onModelChange}

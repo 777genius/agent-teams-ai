@@ -12,7 +12,11 @@ export type TokenUsageBillingMode = 'api' | 'subscription' | 'free' | 'unknown';
 
 export type TokenUsageRunStatus = 'running' | 'completed' | 'failed' | 'unknown';
 
+export type TokenUsageFundingSource = 'gettok' | 'other';
+export type TokenUsageSourceFilter = 'all' | TokenUsageFundingSource;
+
 export interface TokenUsageSnapshotRequest {
+  sourceFilter?: TokenUsageSourceFilter;
   /** Canonical identities take priority over legacy raw-name filters. */
   teamIds?: string[];
   teamName?: string;
@@ -131,6 +135,8 @@ export interface TokenUsageRunSourceDto {
 }
 
 export interface TokenUsageRunDto {
+  /** Immutable launch-time source; absent legacy evidence belongs to Other. */
+  fundingSource?: TokenUsageFundingSource;
   appRunId: string;
   parentAppRunId?: string;
   teamName?: string;
@@ -158,6 +164,8 @@ export interface TokenUsageRunDto {
 }
 
 export interface TokenUsageEventDto {
+  /** Source captured at ingestion, including gateway aggregates without a real run. */
+  fundingSource?: TokenUsageFundingSource;
   id: string;
   appRunId: string;
   requestId?: string;
@@ -193,6 +201,7 @@ export interface TokenUsageEventDto {
 
 export type TokenUsageGatewayDegradedReason =
   | 'http_unavailable'
+  | 'history_incomplete'
   | 'credential_changed'
   | 'credential_missing';
 
@@ -203,6 +212,12 @@ export interface TokenUsageGatewaySourceStateDto {
   agentId?: string;
   /** Last continuously imported and stabilized UTC day. */
   watermarkDay?: string;
+  /** Next retained GetTok day to re-read for delayed settlement corrections. */
+  getTokRepairDay?: string;
+  /** Inclusive fixed end of the current retained GetTok repair sweep. */
+  getTokRepairThroughDay?: string;
+  /** Failed retained reads remain degraded independently of the rotating repair cursor. */
+  getTokUnresolvedDays?: Record<string, TokenUsageGatewayDegradedReason>;
   lastUsedAt?: string;
   finalUsageDay?: string;
   degraded: boolean;

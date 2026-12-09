@@ -95,7 +95,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { AdvancedCliSection } from './AdvancedCliSection';
 import { AnthropicFastModeSelector } from './AnthropicFastModeSelector';
-import { assignCreatedTeamToOrganization } from './assignCreatedTeamToOrganization';
+import { createTeamSetupCompletion } from './assignCreatedTeamToOrganization';
 import { CodexFastModeSelector } from './CodexFastModeSelector';
 import { CodexReconnectPrompt, shouldShowCodexReconnectPrompt } from './CodexReconnectPrompt';
 import { consumeTeamCopySeedOnce } from './createTeamCopySeed';
@@ -186,7 +186,7 @@ import {
   shouldHideProvisioningProviderStatusList,
   updateProviderCheck,
 } from './ProvisioningProviderStatusList';
-import { resolveConfigOnlyCwd } from './resolveConfigOnlyCwd';
+import { resolveConfigOnlyCwd, toConfigOnlyTeamRequest } from './resolveConfigOnlyCwd';
 import { CreateTeamProviderStatusStrip } from './RetryOpenCodeStatus';
 import { SkipPermissionsCheckbox } from './SkipPermissionsCheckbox';
 import { TeamHistoryModeField } from './TeamHistoryModeField';
@@ -404,6 +404,7 @@ export const CreateTeamDialog = ({
     cwd?: string;
   }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [finishConfig, setFinishConfig] = useState<(() => Promise<void>) | null>(null);
   const [submissionFence] = useState(optionalPreflight.createProviderSubmissionFence);
   const submittedTeamNameRef = useRef<string | null>(null);
   const [organizationStructure, setOrganizationStructure] =
@@ -551,6 +552,7 @@ export const CreateTeamDialog = ({
   };
   const resetUIState = (): void => {
     submittedTeamNameRef.current = null;
+    setFinishConfig(null);
     setLocalError(null);
     setFieldErrors({});
     setIsSubmitting(false);
@@ -732,63 +734,55 @@ export const CreateTeamDialog = ({
     );
     return new Map<TeamProviderId, string | null>(entries);
   }, [projectScopedCliStatus?.providers]);
-  const setSelectedModel = useCallback(
-    (value: string): void => {
-      const normalizedValue = normalizeExplicitTeamModelForUi(selectedProviderId, value);
+  const setLeadSelection = useCallback(
+    (providerId: TeamProviderId, model: string | undefined, explicitProvider = false): void => {
+      const nextProvider = explicitProvider
+        ? normalizeLeadProviderForMode(providerId, multimodelEnabled)
+        : providerId;
+      if (explicitProvider && model !== undefined && nextProvider !== providerId) return;
+      const nextModel =
+        model === undefined
+          ? runtimeSelectionVersion === 1
+            ? ''
+            : getStoredTeamModel(nextProvider)
+          : normalizeExplicitTeamModelForUi(nextProvider, model);
       const nextEffort = getAvailableTeamEffortValue({
-        providerId: selectedProviderId,
-        model: normalizedValue,
-        limitContext: effectiveAnthropicRuntimeLimitContext,
-        providerStatus: runtimeProviderStatusById.get(selectedProviderId),
+        providerId: nextProvider,
+        model: nextModel,
+        limitContext: nextProvider === 'anthropic' ? limitContext : false,
+        providerStatus: runtimeProviderStatusById.get(nextProvider),
         value: selectedEffort,
       });
-      setSelectedModelRaw(normalizedValue);
-      if (runtimeSelectionVersion === 1 && !runtimeSelectionUnresolved)
-        setRuntimeSelection(1, selectedProviderId, normalizedValue);
-      setStoredCreateTeamModel(selectedProviderId, normalizedValue);
+      if (explicitProvider) {
+        setSelectedProviderIdRaw(nextProvider);
+        setStoredCreateTeamProvider(nextProvider);
+      }
+      setSelectedModelRaw(nextModel);
+      if (runtimeSelectionVersion === 1 && (explicitProvider || !runtimeSelectionUnresolved))
+        setRuntimeSelection(1, nextProvider, model === undefined ? undefined : nextModel);
+      if (model !== undefined) setStoredCreateTeamModel(nextProvider, nextModel);
       if (nextEffort !== selectedEffort) {
         setSelectedEffortRaw(nextEffort);
         setStoredCreateTeamEffort(nextEffort);
       }
     },
     [
-      effectiveAnthropicRuntimeLimitContext,
+      multimodelEnabled,
+      limitContext,
       runtimeProviderStatusById,
       selectedEffort,
-      selectedProviderId,
       runtimeSelectionVersion,
       runtimeSelectionUnresolved,
       setRuntimeSelection,
     ]
   );
+  const setSelectedModel = useCallback(
+    (model: string): void => setLeadSelection(selectedProviderId, model),
+    [selectedProviderId, setLeadSelection]
+  );
   const setSelectedProviderId = useCallback(
-    (value: TeamProviderId): void => {
-      const normalizedValue = normalizeLeadProviderForMode(value, multimodelEnabled);
-      if (runtimeSelectionVersion === 1) setRuntimeSelection(1, normalizedValue);
-      const nextModel = runtimeSelectionVersion === 1 ? '' : getStoredTeamModel(normalizedValue);
-      const nextEffort = getAvailableTeamEffortValue({
-        providerId: normalizedValue,
-        model: nextModel,
-        limitContext: normalizedValue === 'anthropic' ? limitContext : false,
-        providerStatus: runtimeProviderStatusById.get(normalizedValue),
-        value: selectedEffort,
-      });
-      setSelectedProviderIdRaw(normalizedValue);
-      setStoredCreateTeamProvider(normalizedValue);
-      setSelectedModelRaw(nextModel);
-      if (nextEffort !== selectedEffort) {
-        setSelectedEffortRaw(nextEffort);
-        setStoredCreateTeamEffort(nextEffort);
-      }
-    },
-    [
-      runtimeSelectionVersion,
-      setRuntimeSelection,
-      limitContext,
-      multimodelEnabled,
-      runtimeProviderStatusById,
-      selectedEffort,
-    ]
+    (providerId: TeamProviderId): void => setLeadSelection(providerId, undefined, true),
+    [setLeadSelection]
   );
   const runtimeProviderLoadingById = useMemo(
     () =>
@@ -1814,6 +1808,7 @@ export const CreateTeamDialog = ({
         ? []
         : buildMembersFromDrafts(effectiveMemberDrafts, {
             inheritedProviderId: runtimeSelectionUnresolved ? undefined : selectedProviderId,
+            gatewayBindings,
           }),
       cwd: effectiveCwd,
       prompt: prompt.trim() || undefined,
@@ -1846,6 +1841,7 @@ export const CreateTeamDialog = ({
       teamColor,
       soloTeam,
       effectiveMemberDrafts,
+      gatewayBindings,
       effectiveCwd,
       prompt,
       selectedProviderId,
@@ -2119,6 +2115,15 @@ export const CreateTeamDialog = ({
     onClose();
   };
   const handleSubmit = (): void => {
+    if (finishConfig) {
+      if (isSubmitting) return;
+      setIsSubmitting(true);
+      setLocalError(null);
+      void finishConfig()
+        .catch((error) => setLocalError(error instanceof Error ? error.message : String(error)))
+        .finally(() => setIsSubmitting(false));
+      return;
+    }
     if (gatewayBindings.pending) return;
     if (!canCreate || !draftLoaded) return;
     if (organizationPlacementEnabled && !selectedOrganizationPlacement) {
@@ -2191,53 +2196,43 @@ export const CreateTeamDialog = ({
             cwd: effectiveCwd,
             projectFolder: api.projectFolder,
           });
-          await gatewayBindings.run(() =>
-            api.teams.createConfig({
-              runtimeSelectionVersion: request.runtimeSelectionVersion,
-              teamName: request.teamName,
-              projectContextMode: request.projectContextMode,
-              displayName: request.displayName,
-              description: request.description,
-              color: request.color,
-              members: request.members,
-              cwd: configOnlyCwd,
-              prompt: request.prompt,
-              providerId: request.providerId,
-              providerBackendId: request.providerBackendId,
-              model: resolvePersistedTeamModel({
-                model: request.model,
-                selectedModel: effectiveSelectedModel,
-                providerId: request.providerId,
-                globalStatus: globalRuntimeProviderStatusById.get('anthropic'),
-                scopedStatus: runtimeProviderStatusById.get(selectedProviderId),
-                projectSelectionReady: launchPreflightSelectionReady,
-                probedCwd: effectiveCwd,
-                persistedCwd: configOnlyCwd,
-                limitContext: effectiveAnthropicRuntimeLimitContext,
-              }),
-              effort: request.effort,
-              fastMode: request.fastMode,
-              syncModelsWithLead: request.syncModelsWithLead,
-              limitContext: request.limitContext,
-              skipPermissions: request.skipPermissions,
-              worktree: request.worktree,
-              extraCliArgs: request.extraCliArgs,
-            })
-          );
-          await assignCreatedTeamToOrganization({
+          const complete = createTeamSetupCompletion({
             placement: selectedOrganizationPlacement,
-            teamName: request.teamName,
-            label: request.displayName || request.teamName,
-            failureTitle: t('create.placementFailure.title', {
-              defaultValue: 'Team created, not placed',
-            }),
-            failureMessage: t('create.placementFailure.message', {
-              teamName: request.teamName,
-              defaultValue: 'Assign this team from the Organization Map; do not create it again.',
-            }),
-            acknowledgeLabel: t('create.placementFailure.acknowledge', { defaultValue: 'Got it' }),
+            request,
+            cwd: configOnlyCwd,
+            t,
+            onComplete: finishAcceptedCreation,
           });
-          await finishAcceptedCreation(request.teamName, configOnlyCwd);
+          await gatewayBindings.run(async () => {
+            await api.teams.createConfig(
+              toConfigOnlyTeamRequest(
+                request,
+                configOnlyCwd,
+                resolvePersistedTeamModel({
+                  model: request.model,
+                  selectedModel: effectiveSelectedModel,
+                  providerId: request.providerId,
+                  globalStatus: globalRuntimeProviderStatusById.get('anthropic'),
+                  scopedStatus: runtimeProviderStatusById.get(selectedProviderId),
+                  projectSelectionReady: launchPreflightSelectionReady,
+                  probedCwd: effectiveCwd,
+                  persistedCwd: configOnlyCwd,
+                  limitContext: effectiveAnthropicRuntimeLimitContext,
+                })
+              )
+            );
+            // The team exists now. A failed funding read retries completion, never creation.
+            setFinishConfig(() => async () => {
+              await gatewayBindings.markSaved(
+                request.members.map((member) => member.name),
+                {
+                  teamName: request.teamName,
+                }
+              );
+              await complete();
+            });
+          });
+          await complete();
         } catch (error) {
           optionalPreflight.resumeInterruptedProviderPreflight(
             prepareChecksRef.current,
@@ -2353,11 +2348,13 @@ export const CreateTeamDialog = ({
   );
   const createActionLabel = isSubmitting
     ? t('create.actions.creating')
-    : launchTeam && (presentedPrepareState === 'loading' || canSkipPreflight())
-      ? canSkipPreflight()
-        ? t('create.actions.skipPreflightAndCreate')
-        : t('create.prepare.checkingProviders')
-      : t('create.actions.create');
+    : finishConfig
+      ? 'Finish team setup'
+      : launchTeam && (presentedPrepareState === 'loading' || canSkipPreflight())
+        ? canSkipPreflight()
+          ? t('create.actions.skipPreflightAndCreate')
+          : t('create.prepare.checkingProviders')
+        : t('create.actions.create');
   const providerSettingsOverlay = (
     <ProvisioningProviderRuntimeSettingsDialog
       openProviderId={active ? providerSettingsProviderId : null}
@@ -2590,14 +2587,15 @@ export const CreateTeamDialog = ({
                         : undefined
                     }
                     disabled={
-                      !canCreate ||
-                      !draftLoaded ||
-                      gatewayBindings.pending ||
                       isSubmitting ||
-                      (launchTeam && !launchPreflightSelectionReady) ||
-                      (prepareState === 'loading' && !canSkipPreflight()) ||
-                      hasCreateFormErrors ||
-                      prepareBlocksCreate
+                      (!finishConfig &&
+                        (!canCreate ||
+                          !draftLoaded ||
+                          gatewayBindings.pending ||
+                          (launchTeam && !launchPreflightSelectionReady) ||
+                          (prepareState === 'loading' && !canSkipPreflight()) ||
+                          hasCreateFormErrors ||
+                          prepareBlocksCreate))
                     }
                     onClick={handleSubmit}
                   >
@@ -2744,6 +2742,9 @@ export const CreateTeamDialog = ({
                 onManageProviders={invalidatePrepareProvider}
                 providerReadyById={providerReadyById}
                 onProviderChange={setSelectedProviderId}
+                onRuntimeSelectionChange={(providerId, model) =>
+                  setLeadSelection(providerId, model, true)
+                }
                 onModelChange={setSelectedModel}
                 onEffortChange={setSelectedEffort}
                 onLimitContextChange={setLimitContext}

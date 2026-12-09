@@ -290,6 +290,12 @@
     "viewDetails": "Zobacz szczegóły"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Źródło użycia",
+      "all": "Wszystkie",
+      "other": "Inne",
+      "getTokHistory": "Historia GetTok może się zmienić po opóźnionym rozliczeniu. Dostępny limit subskrypcji jest widoczny na karcie GetTok."
+    },
     "title": "Użycie",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

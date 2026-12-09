@@ -1,12 +1,12 @@
 # Gateway providers
 
-Desktop-only feature for per-teammate API-key routing through an Anthropic/OpenAI-compatible gateway. The team lead keeps its existing connection.
+Desktop-only feature for per-teammate API-key routing through an Anthropic/OpenAI-compatible gateway and native GetTok subscription funding for the OpenCode team lead and teammates. Ordinary gateway routing and GetTok funding retain their respective owners.
 
 - `contracts/index.ts`: profile/binding DTOs and IPC API; credentials are input-only.
 - `core/domain/index.ts`: canonical endpoint and immutable owner/source identity policies.
 - `main/index.ts`: composition, usage-source access and runtime mappings.
 - `preload/index.ts`: gateway IPC bridge.
-- `renderer/index.ts`: profile settings, member selector and dialog-local binding lookup.
+- `renderer/index.ts`: profile settings, member selector, dialog-local binding lookup, native GetTok connection and model picker hooks, provider tab, subscription card and funding feedback.
 
 `GatewayProviderService` owns profile, key-owner and binding changes. `JsonGatewayProviderStore` serializes those changes; literals live in the existing `ApiKeyService`. Sources retain their endpoint, approval and owner after a profile or binding is removed.
 
@@ -45,7 +45,14 @@ startup recover those provisional receipts under the existing roster configurati
 fence. Initial recovery starts in the background after that fence is wired and does
 not gate app startup or ordinary gateway APIs. Service-local live owners protect
 current renderer drafts; startup reclaims only previous-process receipts, while
-explicit renderer-loss recovery releases its owner's receipts. Saved members in `members.meta.json` or `config.json`, launch-history sources,
+explicit renderer-loss recovery releases its owner's receipts. Legacy UUID owners
+have no process identity: the first new-version startup records a receipt-specific
+OS-uptime observation in the existing store and retains the draft. A later startup
+recovers it only if OS uptime is lower than that exact observation, proving that
+its writer's boot ended. Owner, source or receipt changes invalidate the observation;
+wall-clock changes and receipt age never establish abandonment. An app-only restart,
+or a new boot whose uptime already exceeds the recorded value, remains inconclusive.
+Current PID owners keep their process-liveness guard. Saved members in `members.meta.json` or `config.json`, launch-history sources,
 and runtime artifacts retain their bindings and immutable key ownership. Recovery
 never infers abandonment from age or an offline team. Unreadable roster/history
 evidence preserves that team's ownership, logs a safe warning, and lets healthy

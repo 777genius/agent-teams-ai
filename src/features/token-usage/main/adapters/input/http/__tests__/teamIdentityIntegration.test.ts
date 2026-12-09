@@ -145,6 +145,36 @@ async function fixture(coverageVersion?: 1 | 2) {
 }
 
 describe('real JSON ledger, budgets, evaluator and HTTP composition', () => {
+  it('rejects invalid funding-source query filters instead of returning zero usage totals', async () => {
+    const f = await fixture();
+    try {
+      for (const query of [
+        'sourceFilter=invalid',
+        'sourceFilter=',
+        'sourceFilter=GETTOK',
+        'sourceFilter=gettok&sourceFilter=other',
+      ]) {
+        const invalid = await f.app.inject(`${TOKEN_USAGE_SNAPSHOT_ROUTE}?${query}`);
+        expect(invalid.statusCode).toBe(400);
+        expect(invalid.json()).toEqual({ error: 'Invalid usage source filter.' });
+        expect(invalid.json()).not.toHaveProperty('summary');
+      }
+      for (const [filter, expectedTokens] of [
+        ['all', 100],
+        ['other', 100],
+        ['gettok', 0],
+      ] as const) {
+        const response = await f.app.inject(`${TOKEN_USAGE_SNAPSHOT_ROUTE}?sourceFilter=${filter}`);
+        expect(response.statusCode).toBe(200);
+        expect(response.json<TokenUsageAnalyticsSnapshotDto>().summary.totalTokens).toBe(
+          expectedTokens
+        );
+      }
+    } finally {
+      await f.app.close();
+    }
+  });
+
   // This catches the original merged row/totals and optional-event-name filtering bug.
   it('splits 20/80 analytics while retaining legacy 100 and routes canonical/raw filters', async () => {
     const f = await fixture();

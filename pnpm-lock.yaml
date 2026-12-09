@@ -235,6 +235,9 @@ importers:
       '@get-modular/assembly':
         specifier: 0.8.0
         version: 0.8.0
+      '@get-tok/native-client':
+        specifier: file:vendor/gettok/get-tok-native-client-0.1.0.tgz
+        version: file:vendor/gettok/get-tok-native-client-0.1.0.tgz
       '@headless-tree/core':
         specifier: 1.7.0
         version: 1.7.0
@@ -1680,6 +1683,11 @@ packages:
   '@get-modular/core@0.8.0':
     resolution: {integrity: sha512-c2zLxvmvSAZPtHXbURkT4LNydqVY2YGRbcoF58hc2tvNe/JzH/6cVZbpO3XEQZXJ2z4W3eBPK9vpN8U9wmXMMQ==}
     engines: {node: '>=24.18.0 <25 || >=26.10.0 <27'}
+
+  '@get-tok/native-client@file:vendor/gettok/get-tok-native-client-0.1.0.tgz':
+    resolution: {integrity: sha512-pN/FRKxHm+gEmQLdJjjPxIuPf+DAFllUhsYYjmEOvYUyj3lo28uhLtDZ+DV4GEFexgoio9oTtiUpZ7DgAPA9PA==, tarball: file:vendor/gettok/get-tok-native-client-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=24.22.1 <25 || >=26.12.1 <27'}
 
   '@headless-tree/core@1.7.0':
     resolution: {integrity: sha512-LxcX7LNepwfOPrZcs4PNfDwCzbi326uCAX5jYBfw94jI+pZQA7ANaE/No3LW0XFgcBcQtK/G2bInbVEhLF1C/Q==}
@@ -14033,6 +14041,8 @@ snapshots:
       '@get-modular/core': 0.8.0
 
   '@get-modular/core@0.8.0': {}
+
+  '@get-tok/native-client@file:vendor/gettok/get-tok-native-client-0.1.0.tgz': {}
 
   '@headless-tree/core@1.7.0': {}
 

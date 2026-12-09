@@ -1,3 +1,4 @@
+import { getInheritableGatewayModel } from './TeamProvisioningMemberSpecs';
 import {
   materializeOpenCodeRuntimeAdapterDefaults,
   type OpenCodeRuntimeDefaultsPorts,
@@ -7,6 +8,9 @@ import type { TeamRuntimeLanePlan } from '@features/team-runtime-lanes';
 import type { TeamCreateRequest, TeamLaunchRequest, TeamProviderId } from '@shared/types';
 
 export interface OpenCodeRuntimeAdapterPreparationPorts extends OpenCodeRuntimeDefaultsPorts {
+  resolveLeadGatewayModel?(
+    request: TeamCreateRequest | TeamLaunchRequest
+  ): Promise<string | undefined>;
   resolveOpenCodeMemberWorkspacesForRuntime(params: {
     teamName: string;
     baseCwd: string;
@@ -43,7 +47,22 @@ export async function prepareOpenCodeRuntimeAdapterLaunch<
   },
   ports: OpenCodeRuntimeAdapterPreparationPorts
 ): Promise<PreparedOpenCodeRuntimeAdapterLaunch<TRequest>> {
-  const materialized = await materializeOpenCodeRuntimeAdapterDefaults(params, ports);
+  const explicitLeadRoute = params.request.model
+    ? await ports.resolveLeadGatewayModel?.(params.request)
+    : undefined;
+  // Persisted OpenCode routes carry a participant's credential identity. Only the raw
+  // model may participate in ordinary model inheritance on a subsequent launch.
+  const request =
+    params.request.providerId === 'opencode' && params.request.model
+      ? {
+          ...params.request,
+          model: getInheritableGatewayModel(params.request.model),
+        }
+      : params.request;
+  const materialized = await materializeOpenCodeRuntimeAdapterDefaults(
+    { ...params, request },
+    ports
+  );
   const launchRequest = materialized.request;
   const effectiveMembers = await ports.resolveOpenCodeMemberWorkspacesForRuntime({
     teamName: launchRequest.teamName,
@@ -56,6 +75,12 @@ export async function prepareOpenCodeRuntimeAdapterLaunch<
     effectiveMembers,
     launchRequest.cwd
   );
+  // Resolve the lead after ordinary model inheritance: its credential-bearing route must not
+  // be copied into another participant's independent connection.
+  const leadGatewayModel = params.request.model
+    ? explicitLeadRoute
+    : await ports.resolveLeadGatewayModel?.(launchRequest);
+  if (leadGatewayModel) launchRequest.model = leadGatewayModel;
   const runtimeLaunchMembers = ports.buildOpenCodeRuntimeAdapterLaunchMembers(
     launchRequest,
     effectiveMembers,

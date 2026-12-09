@@ -6,6 +6,7 @@ import { ClaudeBinaryResolver } from '../ClaudeBinaryResolver';
 
 import {
   type MemberGatewayRuntimeSeams,
+  resolveOpenCodeGatewayLeadModel,
   resolveOpenCodeGatewayMemberModels,
 } from './TeamProvisioningMemberGatewayRuntime';
 import {
@@ -231,6 +232,11 @@ export class TeamProvisioningPrepareFacade {
     members: TeamCreateRequest['members'];
   }): Promise<PreparedOpenCodeRuntimeAdapterLaunch<TRequest>> {
     return prepareOpenCodeRuntimeAdapterLaunch(params, {
+      resolveLeadGatewayModel: (request) =>
+        resolveOpenCodeGatewayLeadModel(
+          request,
+          this.ports.getMemberGatewayRuntimeSeams?.() ?? null
+        ),
       resolveClaudePath: this.resolveClaudeBinaryPath,
       buildProvisioningEnv: (providerId, providerBackendId) =>
         this.ports.buildProvisioningEnv(providerId, providerBackendId),

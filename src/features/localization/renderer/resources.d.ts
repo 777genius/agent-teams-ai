@@ -56,7 +56,7 @@ export default interface Resources {
       },
       "loadFailed": "Unable to load attention status",
       "loading": "Loading attention status…",
-      "nothing": "Nothing needs your attention right now.",
+      "nothing": "Tasks awaiting your decision and unread team chats will appear here.",
       "openTask": "Open task: {{subject}} in {{team}}",
       "partial": "Some teams could not be loaded. Counts may be incomplete.",
       "refresh": "Refresh attention status",
@@ -1548,6 +1548,12 @@ export default interface Resources {
         "output": "Output",
         "reasoning": "Reasoning"
       },
+      "sourceFilter": {
+        "all": "All",
+        "getTokHistory": "GetTok history can change after delayed settlement. Subscription allowance is shown in the GetTok card.",
+        "label": "Usage source",
+        "other": "Other"
+      },
       "sources": {
         "costEstimated": "Cost est.",
         "gatewayExact": "Gateway exact",
@@ -3029,7 +3035,6 @@ export default interface Resources {
         "additionalEvents": "Additional delivery events",
         "agentGuide": "Agent Teams step-by-step guide",
         "desktopOnly": "Desktop only",
-        "exampleFormat": "Example format (not a real credential):",
         "eventLabels": {
           "all_tasks_completed": "All tasks completed",
           "cross_team_message": "Cross-team message",
@@ -3049,6 +3054,7 @@ export default interface Resources {
           "usage_budget_warning": "Usage budget warning",
           "user_inbox": "Message for you"
         },
+        "exampleFormat": "Example format (not a real credential):",
         "officialGuide": "Official provider instructions",
         "pausedDisabled": "Automatic delivery is paused: Enable System Notifications is OFF. Enable system notifications to resume. Manual Test still works.",
         "pausedSnoozed": "Automatic delivery is snoozed until {{time}}. Click Clear Snooze above to resume. Manual Test still works.",
@@ -4219,22 +4225,6 @@ export default interface Resources {
       }
     },
     "customTemplates": {
-      "bulk": {
-        "create": "Create Template",
-        "createTitle": "Create template",
-        "chooseTemplate": "Choose a template",
-        "invalidEditorJson": "Use a JSON object with name, description, teamPrompt and members. Each member accepts only name, role and workflow as text.",
-        "createDescription": "Choose a name and add instructions and members for this reusable template.",
-        "createUnresolved": "The template may have been saved. Close this dialog and check your library before trying again.",
-        "exportAll": "Export All",
-        "exporting": "Exporting…",
-        "exported": "All templates exported.",
-        "exportFailed": "Could not export templates. Please try again.",
-        "tooLarge": "The library is too large to export as one file. Export templates individually instead.",
-        "importDone": "Template import finished",
-        "importSummary": "{{imported}} imported, {{skipped}} skipped because their names already exist.",
-        "importStopped": "Import stopped because an item could not be imported; check your library before trying again."
-      },
       "actions": {
         "addMember": "Add member",
         "copyToMyTemplates": "Copy to My Templates",
@@ -4249,6 +4239,22 @@ export default interface Resources {
         "save": "Save template",
         "saveAsTemplate": "Save as Template",
         "templates": "Templates"
+      },
+      "bulk": {
+        "chooseTemplate": "Choose a template",
+        "create": "Create Template",
+        "createDescription": "Choose a name and add instructions and members for this reusable template.",
+        "createTitle": "Create template",
+        "createUnresolved": "The template may have been saved. Close this dialog and check your library before trying again.",
+        "exportAll": "Export All",
+        "exportFailed": "Could not export templates. Please try again.",
+        "exported": "All templates exported.",
+        "exporting": "Exporting…",
+        "importDone": "Template import finished",
+        "importStopped": "Import stopped because an item could not be imported; check your library before trying again.",
+        "importSummary": "{{imported}} imported, {{skipped}} skipped because their names already exist.",
+        "invalidEditorJson": "Use a JSON object with name, description, teamPrompt and members. Each member accepts only name, role and workflow as text.",
+        "tooLarge": "The library is too large to export as one file. Export templates individually instead."
       },
       "copyBuiltin": {
         "action": "Copy to My Templates",
@@ -4358,10 +4364,10 @@ export default interface Resources {
         "description": "Export “{{name}}” as a portable JSON file.",
         "errors": {
           "downloadFailed": "The download could not be started. Try again.",
-          "transportFailed": "The export request could not be completed. Try again.",
           "filePickerFailed": "The file picker could not be opened.",
           "fileWriteFailed": "The file could not be written. Try again.",
-          "invalidRequest": "The export request was invalid."
+          "invalidRequest": "The export request was invalid.",
+          "transportFailed": "The export request could not be completed. Try again."
         },
         "exporting": "Exporting…",
         "success": "Export successful",
@@ -6272,18 +6278,18 @@ export default interface Resources {
       "title": "CLI Processes"
     },
     "projectContextView": {
-      "incomplete": "The team launch in project “{{project}}” did not finish. Retry the launch.";
-      "unknown": "The previous run in project “{{project}}” has not been confirmed stopped. Check its status before launching again.";
-      "retryLaunch": "Retry launch";
-      "recoveryProject": "Check the unfinished launch in project “{{project}}” before editing this team.";
-      "openProject": "Open project";
       "empty": "{{team}} has no tasks or chats in this project yet. Click Launch to start it here.",
       "emptyTitle": "Not launched in this project yet",
+      "incomplete": "The team launch in project “{{project}}” did not finish. Retry the launch.",
       "loading": "Loading team project history…",
+      "openProject": "Open project",
       "pending": "Preparing this project's team context. Tasks and messages will appear once the runtime is ready.",
       "projectMissing": "This history belongs to a project that is no longer in your project list.",
+      "recoveryProject": "Check the unfinished launch in project “{{project}}” before editing this team.",
       "retry": "Retry",
-      "selectProject": "Open a project to see this team's tasks and chats."
+      "retryLaunch": "Retry launch",
+      "selectProject": "Open a project to see this team's tasks and chats.",
+      "unknown": "The previous run in project “{{project}}” has not been confirmed stopped. Check its status before launching again."
     },
     "projectPath": {
       "browse": "Browse",
@@ -6344,7 +6350,7 @@ export default interface Resources {
         "bootstrapStalledWithOpenCodeWait": "{{stalled}}; Waiting for OpenCode: {{names}}",
         "countPendingDiagnostic": "{{count}} {{label}}",
         "failed": {
-          "manualPermissionUnsupported": "This launch method does not support manual tool approval. Choose a launch method that supports approvals, then retry.";
+          "manualPermissionUnsupported": "This launch method does not support manual tool approval. Choose a launch method that supports approvals, then retry.",
           "memberFailedToStart": "{{name}} failed to start",
           "teammatesFailedRatio": "{{count}}/{{total}} teammates failed to start",
           "teammatesFailedToStart": "{{count}} teammates failed to start"
@@ -7367,7 +7373,7 @@ export default interface Resources {
       "createDraft": "Create draft team",
       "createFailed": "Failed to create the imported team",
       "creating": "Creating...",
-      "description": "Choose a local agent team folder, then review every imported instruction before creating a draft.",
+      "description": "Choose a local agent team folder and review its instructions before creating a draft team. To reuse a team setup without importing a team, use Templates instead.",
       "inspectFailed": "Failed to inspect the selected folder",
       "invalidTeamName": "Use kebab-case letters, numbers, and dashes, up to 64 characters.",
       "leadPrompt": "Lead prompt",

@@ -47,6 +47,7 @@ interface TeamRosterEditorSectionProps {
   runtimeProviderStatusById?: ReadonlyMap<TeamProviderId, CliProviderStatus | null | undefined>;
   providerReadyById?: Partial<Record<TeamProviderId, boolean>>;
   onProviderChange: (providerId: TeamProviderId) => void;
+  onRuntimeSelectionChange?: (providerId: TeamProviderId, model: string) => void;
   onModelChange: (model: string) => void;
   onEffortChange: (effort: string) => void;
   onEffortAutoReset?: () => void;
@@ -115,6 +116,7 @@ const TeamRosterEditorSectionImpl = ({
   runtimeProviderStatusById,
   providerReadyById,
   onProviderChange,
+  onRuntimeSelectionChange,
   onModelChange,
   onEffortChange,
   onEffortAutoReset,
@@ -225,6 +227,7 @@ const TeamRosterEditorSectionImpl = ({
         headerExtra={
           <div className="space-y-3">
             <LeadModelRow
+              gatewayBindings={gatewayBindings}
               projectPath={projectPath}
               runtimeSelectionUnresolved={runtimeSelectionUnresolved}
               providerId={providerId}
@@ -232,6 +235,7 @@ const TeamRosterEditorSectionImpl = ({
               effort={effort}
               limitContext={limitContext}
               onProviderChange={onProviderChange}
+              onRuntimeSelectionChange={onRuntimeSelectionChange}
               onModelChange={onModelChange}
               onEffortChange={onEffortChange}
               onEffortAutoReset={onEffortAutoReset}

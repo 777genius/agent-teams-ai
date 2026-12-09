@@ -3,24 +3,29 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { listGatewayBindings } from '../../adapters/gatewayProviderApi';
 import {
-  type GatewayMemberBindingsState,
-  useGatewayMemberBindings,
-} from '../useGatewayMemberBindings';
+  listGatewayBindings,
+  reconcileGatewayDraftBindings,
+} from '../../adapters/gatewayProviderApi';
+import { useGatewayMemberBindings } from '../useGatewayMemberBindings';
 
 vi.mock('../../adapters/gatewayProviderApi', () => ({
   listGatewayBindings: vi.fn(),
   unbindGatewayMember: vi.fn(),
+  reconcileGatewayDraftBindings: vi.fn(async () => undefined),
 }));
 const list = vi.mocked(listGatewayBindings);
 const binding = (memberName: string) =>
   ({ memberName }) as Awaited<ReturnType<typeof listGatewayBindings>>[number];
 let root: Root;
 let container: HTMLDivElement;
-let latest: GatewayMemberBindingsState;
+let latest: ReturnType<typeof useGatewayMemberBindings>;
 const Harness = ({ team }: { team: string }) => {
   latest = useGatewayMemberBindings(team);
+  return null;
+};
+const RosterHarness = ({ team }: { team: string }) => {
+  latest = useGatewayMemberBindings(team, { memberNames: ['worker'], mode: 'roster' });
   return null;
 };
 async function render(team: string) {
@@ -31,6 +36,7 @@ async function render(team: string) {
 describe('useGatewayMemberBindings', () => {
   beforeEach(() => {
     list.mockReset();
+    vi.mocked(reconcileGatewayDraftBindings).mockClear();
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     container = document.createElement('div');
     root = createRoot(container);
@@ -73,6 +79,17 @@ describe('useGatewayMemberBindings', () => {
     await act(async () => resolveOld([binding('old-member')]));
     expect(latest.boundMemberNames.has('new-member')).toBe(true);
     expect(latest.boundMemberNames.has('old-member')).toBe(false);
+  });
+
+  it('can reconcile saved teammates without prematurely reconciling the lead selection', async () => {
+    list.mockResolvedValue([]);
+    await act(async () => {
+      root.render(<RosterHarness team="team-a" />);
+    });
+    await act(async () => {
+      await latest.markSaved(['worker'], { includeTeamLead: false });
+    });
+    expect(reconcileGatewayDraftBindings).toHaveBeenLastCalledWith('team-a', ['worker']);
   });
 
   it('preserves models when binding lookup fails', async () => {

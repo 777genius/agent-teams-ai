@@ -106,7 +106,8 @@ import { useShallow } from 'zustand/react/shallow';
 
 import {
   buildChangeRuntimeLaunchState,
-  type ChangeRuntimeLaunchState,
+  memberSettingsRelaunchCheckpoint,
+  type TeamLaunchDialogState,
 } from './definitionEdit/changeRuntimeLaunch';
 import { getDefinitionEditAccess } from './definitionEdit/definitionEditAccess';
 import {
@@ -123,6 +124,10 @@ import { TeamScheduleSection } from './definitionEdit/TeamScheduleSection';
 import { AddMemberDialog } from './dialogs/AddMemberDialog';
 import { EditTeamDialog } from './dialogs/EditTeamDialog';
 import { LaunchTeamDialogLoadingFallback } from './dialogs/LaunchTeamDialogLoadingFallback';
+import {
+  type MemberAdditionProgress,
+  submitMemberAdditionBatch,
+} from './dialogs/memberAdditionFlow';
 import { RemoveMemberConfirmDialog } from './dialogs/RemoveMemberConfirmDialog';
 import { ReviewDialog } from './dialogs/ReviewDialog';
 import { executeTeamRelaunch } from './dialogs/teamRelaunchFlow';
@@ -147,7 +152,6 @@ import { resolvePinnedTeamActionTop } from './teamDetailLayout';
 import { TeamStatusBadge } from './TeamStatusBadge';
 import { useTeamStopControl } from './useTeamStopControl';
 
-import type { AddMemberEntry } from './dialogs/AddMemberDialog';
 import type { TeamLaunchDialogMode } from './dialogs/LaunchTeamDialog';
 import type { MemberSettingsRelaunchDraft } from '@features/team-provisioning/renderer';
 import type { TeamMessagesPanelMode } from '@renderer/types/teamMessagesPanelMode';
@@ -1255,12 +1259,7 @@ export const TeamDetailView = memo(function TeamDetailView({
   const [addingMemberLoading, setAddingMemberLoading] = useState(false);
   const [removeMemberConfirm, setRemoveMemberConfirm] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<EditTarget>(null);
-  const [launchDialogState, setLaunchDialogState] = useState<
-    Omit<Partial<ChangeRuntimeLaunchState>, 'open' | 'mode'> & {
-      open: boolean;
-      mode: TeamLaunchDialogMode;
-    }
-  >({
+  const [launchDialogState, setLaunchDialogState] = useState<TeamLaunchDialogState>({
     open: false,
     mode: 'launch',
   });
@@ -1299,16 +1298,16 @@ export const TeamDetailView = memo(function TeamDetailView({
     const state = useStore.getState();
     const existingUsageTab = state.getAllPaneTabs().find((tab) => tab.type === 'token-usage');
     if (existingUsageTab) {
-      state.setTokenUsageTeamFilter(existingUsageTab.id, teamName);
+      state.setTokenUsageTeamFilter(existingUsageTab.id, logicalTeamName ?? teamName);
       state.setActiveTab(existingUsageTab.id);
       return;
     }
     state.openTab({
       type: 'token-usage',
       label: 'Usage',
-      teamName,
+      teamName: logicalTeamName ?? teamName,
     });
-  }, [teamName]);
+  }, [logicalTeamName, teamName]);
   const visualizeButtonStyle = useMemo<CSSProperties>(
     () =>
       isLight
@@ -1338,6 +1337,9 @@ export const TeamDetailView = memo(function TeamDetailView({
     window.addEventListener('toggle-team-graph', handler);
     return () => window.removeEventListener('toggle-team-graph', handler);
   }, [handleOpenGraphTab, teamName]);
+  const memberAdditionProgressRef = useRef<Map<string, Map<string, MemberAdditionProgress>>>(
+    new Map()
+  );
   const [sendDialogOpen, setSendDialogOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -2055,7 +2057,7 @@ export const TeamDetailView = memo(function TeamDetailView({
       request: TeamLaunchRequest,
       nextMembers: TeamCreateRequest['members'],
       memberSettingsRelaunch?: import('@shared/types').ReplaceMembersRequest['memberSettingsRelaunch'],
-      onMembersSaved?: () => void
+      onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>
     ): Promise<void> => {
       if (logicalTeamName) {
         if (memberSettingsRelaunch) {
@@ -2074,11 +2076,19 @@ export const TeamDetailView = memo(function TeamDetailView({
             intent: memberSettingsRelaunch,
             request,
             alreadyCommitted: launchDialogState.memberSettingsCommitted,
-            onMembersSaved: () => {
-              onMembersSaved?.();
+            bindingsCommitted: launchDialogState.memberBindingsCommitted,
+            onSettingsCommitted: () => {
               setLaunchDialogState((state) =>
                 state.memberSettingsCommandId === commandId
                   ? { ...state, memberSettingsCommitted: true }
+                  : state
+              );
+            },
+            onMembersSaved: async (options) => {
+              await Promise.resolve(onMembersSaved?.(options));
+              setLaunchDialogState((state) =>
+                state.memberSettingsCommandId === commandId
+                  ? { ...state, memberBindingsCommitted: true }
                   : state
               );
             },
@@ -2095,6 +2105,11 @@ export const TeamDetailView = memo(function TeamDetailView({
       await executeTeamRelaunch({
         teamName,
         isTeamAlive: data?.isAlive === true,
+        ...memberSettingsRelaunchCheckpoint(
+          launchDialogState,
+          setLaunchDialogState,
+          Boolean(memberSettingsRelaunch)
+        ),
         request,
         members: nextMembers,
         rosterReadOnly: false,
@@ -3472,29 +3487,17 @@ export const TeamDetailView = memo(function TeamDetailView({
                   projectPath={data.config.projectPath}
                   adding={addingMemberLoading}
                   onClose={() => setAddMemberDialogOpen(false)}
-                  onAdd={async (entries: AddMemberEntry[], onMemberAdded) => {
-                    setAddingMemberLoading(true);
-                    try {
-                      for (const entry of entries) {
-                        await memberActions.add({
-                          name: entry.name,
-                          role: entry.role,
-                          workflow: entry.workflow,
-                          isolation: entry.isolation,
-                          providerId: entry.providerId,
-                          providerBackendId: entry.providerBackendId,
-                          model: entry.model,
-                          effort: entry.effort,
-                          fastMode: entry.fastMode,
-                          mcpPolicy: entry.mcpPolicy,
-                        });
-                        onMemberAdded?.(entry.name);
-                      }
-                      setAddMemberDialogOpen(false);
-                    } finally {
-                      setAddingMemberLoading(false);
-                    }
-                  }}
+                  onAdd={(entries, onMemberAdded) =>
+                    submitMemberAdditionBatch({
+                      teamName,
+                      entries,
+                      progressByTeam: memberAdditionProgressRef.current,
+                      addMember: memberActions.add,
+                      acknowledgeMember: onMemberAdded,
+                      onAddingChange: setAddingMemberLoading,
+                      onCompleted: () => setAddMemberDialogOpen(false),
+                    })
+                  }
                 />
               )}
 
