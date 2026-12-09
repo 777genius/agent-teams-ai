@@ -10,6 +10,7 @@ import {
 } from '../../scripts/e2e/gettok-native/exhaustionProof.mts';
 import { captureNativeLaunchDiagnostics } from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
 import {
+  assertManagedNativeRestartRequests,
   assertNativeRestartPreserved,
   assertQualifiedRequests,
 } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
@@ -43,6 +44,35 @@ await test('managed request qualification rejects missing and foreign upstream c
       () => assertQualifiedRequests([{ ...call, authFingerprint }], expected),
       /expected upstream credential/
     );
+});
+
+await test('native managed restart rejects an ordinary credential on only the continuation', () => {
+  const managedFingerprint = 'synthetic-managed-fingerprint';
+  const first = {
+    requestId: 'restart-tool-call',
+    at: '2026-12-01T00:00:00.000Z',
+    path: '/v1/chat/completions',
+    model: 'gpt-5.1',
+    authFingerprint: managedFingerprint,
+    inputTokens: 0,
+    outputTokens: 0,
+    requestBytes: 100,
+    requestedMaxOutputTokens: 32_000,
+    outputTokenControls: ['max_completion_tokens' as const],
+    bootstrapProof: false,
+  };
+  const continuation = { ...first, requestId: 'restart-tool-result' };
+  assert.doesNotThrow(() =>
+    assertManagedNativeRestartRequests([first, continuation], managedFingerprint)
+  );
+  assert.throws(
+    () =>
+      assertManagedNativeRestartRequests(
+        [first, { ...continuation, authFingerprint: 'ordinary-fixture-fingerprint' }],
+        managedFingerprint
+      ),
+    /expected upstream credential/
+  );
 });
 
 const messageId = '12345678-1234-1234-1234-123456789abc';

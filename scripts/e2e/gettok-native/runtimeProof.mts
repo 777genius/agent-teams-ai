@@ -243,13 +243,27 @@ export function assertNativeRestartPreserved(
   assert(after.runtime.attached && after.runtime.nativeReady && !after.runtime.sealed);
 }
 
+export function assertManagedNativeRestartRequests(
+  calls: readonly MockUpstreamCall[],
+  managedFingerprint: string
+): void {
+  assert.equal(calls.length, 2, 'Only the existing lead call and result continuation may infer');
+  assertQualifiedRequests(calls, {
+    outputTokens: nativeMaximumOutputTokens,
+    outputControl: 'max_completion_tokens',
+    authFingerprint: managedFingerprint,
+  });
+  assert(calls.every((call) => call.inputTokens === 0 && call.outputTokens === 0));
+}
+
 /** Real lead DO -> native MCP -> exact owner refusal, followed by the same member working. */
 export async function expectManagedNativeRestartHold(
   desktop: DesktopFixture,
   logicalTeam: string,
   executionTeam: string,
   memberName: string,
-  upstream: MockUpstream
+  upstream: MockUpstream,
+  managedFingerprint: string
 ): Promise<void> {
   const handle = { handleId: parseHostTeamSelectionKey(executionTeam) };
   const read = async (
@@ -332,13 +346,7 @@ export async function expectManagedNativeRestartHold(
   assert.equal(events[1]!.kind, 'tool_result');
   assert(events[0]!.toolCallId && events[0]!.toolCallId === events[1]!.toolCallId);
   assert.deepEqual(events[1]!.refusal, nativeManagedRestartRefusal);
-  const calls = upstream.calls.slice(callsBefore);
-  assert.equal(calls.length, 2, 'Only the existing lead call and result continuation may infer');
-  assertQualifiedRequests(calls, {
-    outputTokens: nativeMaximumOutputTokens,
-    outputControl: 'max_completion_tokens',
-  });
-  assert(calls.every((call) => call.inputTokens === 0 && call.outputTokens === 0));
+  assertManagedNativeRestartRequests(upstream.calls.slice(callsBefore), managedFingerprint);
   const afterHold = await observe();
   assert.equal(
     upstream.arrivalCount - arrivalsBefore,

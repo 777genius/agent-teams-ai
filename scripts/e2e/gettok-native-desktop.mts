@@ -260,7 +260,14 @@ async function run(): Promise<void> {
     });
 
     stage = 'native-managed-restart-hold';
-    await expectManagedNativeRestartHold(desktop, team, executionTeam, managedMember, upstream);
+    await expectManagedNativeRestartHold(
+      desktop,
+      team,
+      executionTeam,
+      managedMember,
+      upstream,
+      managedFingerprint
+    );
     completed.push('native-managed-restart-held-with-original-runtime-retained');
 
     stage = 'main-managed-added-runtime';
