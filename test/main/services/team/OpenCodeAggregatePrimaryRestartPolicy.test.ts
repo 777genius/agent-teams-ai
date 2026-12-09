@@ -1,3 +1,4 @@
+import type { TeamLaunchStateReadResult } from '@main/services/team/TeamLaunchStateStore';
 import type { ProvisioningRun } from '@main/services/team/provisioning/TeamProvisioningRunModel';
 import {
   clearCancelledAggregateRestartState,
@@ -112,7 +113,7 @@ describe('failed aggregate predecessor publication retirement', () => {
     const clear = vi.fn(async (_team: string, authorized?: () => boolean, expected?: string) => {
       if (authorized?.() && expected === persisted) persisted = null;
     });
-    const readResult = vi.fn(async () =>
+    const readResult = vi.fn(async (): Promise<TeamLaunchStateReadResult> =>
       persisted === null
         ? ({ status: 'absent' } as const)
         : ({ status: 'unreadable', reason: 'retained' } as const)

@@ -4397,10 +4397,9 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     let responseRunId: string | null = null;
     try {
       // Reset the verified physical runtime policy before native launch.
-      const context =
-        isDefaultDispatcher
-          ? await api.teams.getProjectContextView(request.teamName, request.cwd)
-          : null;
+      const context = isDefaultDispatcher
+        ? await api.teams.getProjectContextView(request.teamName, request.cwd)
+        : null;
       if (
         !isContextRequestScopeCurrent(get, requestScope) ||
         !teamProvisioningAttemptTracker.isCurrent(request.teamName, attemptId)
