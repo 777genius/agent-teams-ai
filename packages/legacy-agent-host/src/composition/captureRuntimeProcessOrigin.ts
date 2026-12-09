@@ -108,7 +108,7 @@ export function captureRecipeLauncherSourceSelection(options: {
 }): RuntimeLauncherSourceOriginal {
   const { sources, teamId, memberId } = options;
   const configured = options.profile.runtime?.members.some(row => row.teamId === teamId && row.memberId === memberId);
-  const accountView = configured ? undefined : runtimeAccountTemplateViewForReference(options.profile, options.reference, sources);
+  const accountView = configured || options.original ? undefined : runtimeAccountTemplateViewForReference(options.profile, options.reference, sources);
   const profile = accountView?.profile ?? options.profile;
   const originalProfile = options.profile;
   if (teamId !== options.scope.teamId) throw new RuntimeSourceUnavailable();
