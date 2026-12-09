@@ -2257,7 +2257,10 @@ export const CreateTeamDialog = ({
         const createdName = await gatewayBindings.run(() =>
           submitCreate(
             { ...request, createdTeamReadiness: createdReadiness.readiness },
-            (captured) => onCreate(captured, selectedOrganizationPlacement ?? undefined)
+            (captured) => onCreate(captured, selectedOrganizationPlacement ?? undefined),
+            selectedMemberProviders.includes('opencode')
+              ? (openCodeAccounts.connectionContextToken ?? 'opencode-account-unselected')
+              : undefined
           )
         );
         await finishAcceptedCreation(createdName ?? request.teamName, effectiveCwd || undefined);
