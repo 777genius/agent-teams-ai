@@ -108,6 +108,21 @@ test('outbox/receipt/inbox mismatches fail closed without alternative message in
   assert.equal(matches({ inbox: [] }), null);
 });
 
+test('indexed retained inbox proof preserves exact-one-message semantics', () => {
+  const indexed = new Map([[messageId, inbox]]);
+  assert.deepEqual(verifiedRetainedHumanDirectSource({
+    intent, receipt, grant, members: [bob], inbox, inboxByMessageId: indexed,
+  }), { memberId: bob.memberId, messageId });
+  assert.equal(verifiedRetainedHumanDirectSource({
+    intent, receipt, grant, members: [bob], inbox: [],
+    inboxByMessageId: new Map([[messageId, [...inbox, ...inbox]]]),
+  }), null, 'duplicate indexed message IDs remain ambiguous');
+  assert.equal(verifiedRetainedHumanDirectSource({
+    intent, receipt, grant, members: [bob], inbox,
+    inboxByMessageId: new Map(),
+  }), null, 'an indexed miss must not fall back to scanning unrelated rows');
+});
+
 test('retained history keeps original human identity without restoring live suggestion authority', () => {
   for (const retainedGrant of [
     { ...grant, permissions: ['read'] as TeamGrant['permissions'] },
