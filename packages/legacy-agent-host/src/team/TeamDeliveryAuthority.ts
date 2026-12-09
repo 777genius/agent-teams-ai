@@ -331,9 +331,14 @@ export function createTeamDeliveryAuthority(options: {
   ): boolean[] {
     return options.store.fenced(() => {
       const inboxes = new Map<string, JsonValue[]>();
-      return rows.map(row =>
-        isRetainedHumanDirectWithinFence(row.raw, row.operationRef, inboxes)
-      );
+      return rows.map(row => {
+        try {
+          return isRetainedHumanDirectWithinFence(row.raw, row.operationRef, inboxes);
+        } catch (error) {
+          if (error instanceof RuntimeOwnerError && error.code === 'hold') return null;
+          return false;
+        }
+      });
     });
   }
   return {
