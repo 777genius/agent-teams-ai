@@ -9,6 +9,7 @@ import type { RuntimeConversationGap } from '../runtime/activityContracts.js';
 import type { HostedTeam } from './MemberEntry.js';
 import type { RetainedNativeLaunch } from './createRuntimeNativeMemberCreation.js';
 import type { TeamConversationCapture, TeamConversationView } from '../team/ownerMessageReads.js';
+import type { ImmutableDelivery } from '../team/contracts.js';
 import type { JsonValue } from '../contracts.js';
 
 interface ConversationOptions {
@@ -85,7 +86,7 @@ export function readTeamConversation(
     if (mode === 'metadata') continue;
     const retainedByMessage = new Map<string, boolean | null>();
     if (!lead && record) {
-      const candidates = new Map<string, { raw: typeof record.inputs[number]['intent']; operationRef: string }>();
+      const candidates = new Map<string, { raw: ImmutableDelivery; operationRef: string }>();
       for (const message of value.messages ?? []) {
         const key = JSON.stringify([message.inputId, message.operationRef]);
         if (retainedByMessage.has(key) || candidates.has(key)) continue;
