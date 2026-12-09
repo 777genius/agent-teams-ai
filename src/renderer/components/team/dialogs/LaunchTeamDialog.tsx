@@ -3083,8 +3083,8 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={gatewayBindings.pending}
-                onClick={() => void gatewayBindings.refresh()}
+                disabled={gatewayBindings.refreshing}
+                onClick={() => void gatewayBindings.refresh().catch(() => undefined)}
               >
                 Retry funding check
               </Button>

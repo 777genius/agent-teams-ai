@@ -26,6 +26,8 @@ export interface GatewayMemberBindingsState {
   bindings?: readonly GatewayMemberBindingDto[];
   boundMemberNames: ReadonlySet<string>;
   pending: boolean;
+  /** Active funding read, distinct from unresolved readiness errors. */
+  refreshing?: boolean;
   error: string | null;
   refresh(binding?: GatewayMemberBindingDto): Promise<readonly GatewayMemberBindingDto[] | void>;
   onBindingPendingChange?: (pending: boolean) => void;
@@ -137,10 +139,16 @@ export function useGatewayMemberBindings(
     error: string | null;
     cleanupRevision: number;
   } | null>(null);
+  const [activeRefresh, setActiveRefresh] = useState<{
+    lookupContext: typeof lookupContext;
+    request: number;
+  } | null>(null);
+  const refreshing = activeRefresh?.lookupContext === lookupContext;
   const refresh = useCallback(async () => {
     if (activeLookup.current !== lookupContext) return;
     const request = ++sequence.current;
     if (!name) return [];
+    setActiveRefresh({ lookupContext, request });
     const isCurrent = () =>
       activeLookup.current === lookupContext && sequence.current === request;
     try {
@@ -173,6 +181,10 @@ export function useGatewayMemberBindings(
         });
       }
       throw error;
+    } finally {
+      if (activeLookup.current === lookupContext) {
+        setActiveRefresh((active) => (active?.request === request ? null : active));
+      }
     }
   }, [name, session, draftMode, lookupContext]);
   useEffect(() => {
@@ -193,10 +205,12 @@ export function useGatewayMemberBindings(
         Boolean(name) &&
         (!current ||
           Boolean(current.error) ||
+          refreshing ||
           bindingRequests > 0 ||
           cleanupState.pending ||
           Boolean(cleanupState.error) ||
           current.cleanupRevision !== cleanupState.revision),
+      refreshing,
       error: current?.error ?? cleanupState.error,
       run,
       runBinding: session.runBinding,
@@ -238,6 +252,7 @@ export function useGatewayMemberBindings(
     [
       current,
       name,
+      refreshing,
       refresh,
       cleanupState,
       session,
