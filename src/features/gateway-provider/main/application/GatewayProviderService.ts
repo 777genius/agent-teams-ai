@@ -595,7 +595,8 @@ export class GatewayProviderService {
     }
     const credential = await this.credentials.readExact(
       source.secretStorageRef,
-      source.keyFingerprint
+      source.keyFingerprint,
+      source.keyFingerprintKdf
     );
     return this.readUsageDayImpl({ baseUrl, apiKey: credential.value, day: normalizedDay });
   }
@@ -606,13 +607,14 @@ export class GatewayProviderService {
     baseUrl: string
   ): Promise<void> {
     for (const source of state.sources) {
-      const matches = source.keyFingerprintKdf
-        ? secretFingerprintsEqual(
-            (await deriveSecretFingerprint(apiKey, source.keyFingerprintKdf)).fingerprint,
-            source.keyFingerprint
-          )
-        : (await this.credentials.readLegacyValue(source.secretStorageRef)) !== null &&
-          sameSecret((await this.credentials.readLegacyValue(source.secretStorageRef))!, apiKey);
+      let matches = false;
+      if (source.keyFingerprintKdf) {
+        const derived = await deriveSecretFingerprint(apiKey, source.keyFingerprintKdf);
+        matches = secretFingerprintsEqual(derived.fingerprint, source.keyFingerprint);
+      } else {
+        const stored = await this.credentials.readLegacyValue(source.secretStorageRef);
+        matches = stored !== null && sameSecret(stored, apiKey);
+      }
       if (matches && source.canonicalEndpoint !== baseUrl) {
         throw new GatewayValidationError(
           'This key is already bound to another gateway endpoint. Use a new key for this profile.'
