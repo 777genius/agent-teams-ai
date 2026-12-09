@@ -59,12 +59,6 @@ export interface GatewayProviderServiceDeps {
 const NAME_MAX_LENGTH = 120;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-function sameSecret(left: string, right: string): boolean {
-  const a = Buffer.from(left, 'utf8');
-  const b = Buffer.from(right, 'utf8');
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 function matchesLegacyFingerprint(value: string, fingerprint: string): boolean {
   // Compatibility-only verification of the pre-KDF fingerprint. Never persist a new
   // credential digest with this fast legacy algorithm.
