@@ -237,6 +237,44 @@ describe('GatewayProviderService', () => {
     });
   });
 
+  it('does not migrate a legacy usage source when its stored secret was edited', async () => {
+    const { service, store, apiKeys } = await createService();
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    const owner = {
+      teamName: 'team',
+      memberName: 'alice',
+      profileId: profile.id,
+      apiKey: 'gw-key-original',
+    };
+    const original = await service.bindMember(owner);
+    const originalState = await store.read();
+    const originalFingerprint = originalState.sources[0]?.keyFingerprint;
+    if (!originalFingerprint) throw new Error('TEST original gateway fingerprint missing');
+    await store.mutate(async (state) => {
+      delete state.sources[0]?.keyFingerprintKdf;
+    });
+    // Simulate a user editing the shared API-key record outside the gateway binding.
+    apiKeys.records.set('key-1', 'gw-key-replacement');
+
+    const replacement = await service.bindMember({ ...owner, apiKey: 'gw-key-replacement' });
+    const state = await store.read();
+    expect(replacement.gatewayUsageRef).not.toBe(original.gatewayUsageRef);
+    expect(state.sources).toHaveLength(2);
+    expect(state.sources.find((source) => source.gatewayUsageRef === original.gatewayUsageRef)).toMatchObject({
+      keyFingerprint: originalFingerprint,
+      secretStorageRef: 'key-1',
+      hasActiveBinding: false,
+    });
+    expect(state.sources.find((source) => source.gatewayUsageRef === replacement.gatewayUsageRef)).toMatchObject({
+      secretStorageRef: 'key-2',
+      hasActiveBinding: true,
+      keyFingerprintKdf: { version: 1 },
+    });
+  });
+
   it('rejects another owner and a different endpoint before probing', async () => {
     const { service } = await createService();
     const profile = await service.saveProfile({
