@@ -579,6 +579,12 @@ export class TeamOwner {
   isRetainedHumanDirectDelivery(raw: ImmutableDelivery, operationRef: string): boolean {
     return this.deliveryAuthority.isRetainedHumanDirect(raw, operationRef);
   }
+  /** Batch historical display proofs under one fresh Team fence and recipient inbox snapshot. */
+  isRetainedHumanDirectDeliveries(
+    rows: readonly { raw: ImmutableDelivery; operationRef: string }[]
+  ): boolean[] {
+    return this.deliveryAuthority.isRetainedHumanDirectBatch(rows);
+  }
   /** Changes when a Team ACK/recovery updates any retained delivery receipt. */
   conversationRevision() {
     return this.store.fenced(() => this.store.metadata?.('outbox'));
