@@ -1,5 +1,7 @@
 import crypto, { timingSafeEqual } from 'node:crypto';
 
+import { deriveSecretFingerprint, secretFingerprintsEqual } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+
 import {
   gatewayBindingKey,
   GatewayValidationError,
@@ -292,7 +294,7 @@ export class GatewayProviderService {
       });
 
       if (!source) {
-        const gatewayUsageRef = hashGatewayUsageRef(baseUrl, fingerprint);
+        const gatewayUsageRef = hashGatewayUsageRef(baseUrl, fingerprint.fingerprint);
         source = {
           gatewayUsageRef,
           canonicalEndpoint: baseUrl,
