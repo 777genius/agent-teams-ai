@@ -98,12 +98,12 @@ Consequences for the open items in this file:
 
 ## FIXED in this branch
 
-- Project launch visibility: when the pending context run matches the active provisioning run, the
-  current view intentionally keeps the existing full TeamDetailView visible under the logical team name
-  and shows the provisioning banner. That presentation is not proof of a verified physical execution
-  identity; only the ready IPC result supplies the executionTeamName used by the ready view. Other
-  unresolved/incomplete pending states continue to use the explicit status presentation. The
-  Launch/liveness issue below is not claimed fixed by this reconciliation.
+- Project launch visibility: while a per-project launch is pending, the logical draft remains
+  hidden behind the explicit pending presentation and provisioning banner. The full TeamDetailView
+  mounts only after the ready IPC result supplies a verified physical executionTeamName; this avoids
+  showing logical-draft members, tasks or destructive actions as though they belonged to the physical
+  execution. Unresolved/incomplete pending states continue to use their explicit status presentation.
+  The separate Launch/liveness issue below is not claimed fixed by this reconciliation.
 - Strict broker tsconfig: src/features/agent-backend was pulled into tools/owned-process-broker
   through nativeGateContext -> nativeGateDiagnostics -> nativeCapturedScenario (197 TS errors on
   Host process fixtures and owned native, all platforms). Heavy diagnostics split into
