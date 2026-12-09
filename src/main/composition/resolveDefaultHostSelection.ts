@@ -206,8 +206,8 @@ export async function resolveDefaultHostSelection(
     const openCodePublicProviders =
       !input.prepare && opencode.opencodePath
         ? {
-            ...retainedManagedOpenCodeProviders(input.userDataPath),
             ...(await loadSavedOpenCodeProviderDefinitions(homedir(), { allowNetwork: false }).catch(() => ({}))),
+            ...retainedManagedOpenCodeProviders(input.userDataPath),
           }
         : undefined;
     const selected = (input.prepare ?? prepareHostSelection)({
