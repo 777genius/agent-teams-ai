@@ -272,6 +272,28 @@ describe('GetTok source selection within the existing picker', () => {
     expect(unbindGatewayMember).toHaveBeenCalledTimes(1);
     expect(selected).toHaveBeenCalledOnce();
   });
+  it('recovers an ordinary choice when a subsequent GetTok enrollment fails', async () => {
+    const selected = vi.fn();
+    vi.mocked(target.bindings.refresh)
+      .mockRejectedValueOnce(new Error('synthetic post-unbind read error'))
+      .mockResolvedValue([]);
+    await render();
+    await act(() => latest.navigate('opencode', selected));
+    expect(selected).not.toHaveBeenCalled();
+
+    target.bindings = { ...target.bindings, bindings: [], boundMemberNames: new Set() };
+    await render();
+    mocks.ensureRecipient.mockRejectedValueOnce(new Error('synthetic enrollment failure'));
+    await act(() => latest.choose(model));
+    expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(selected).not.toHaveBeenCalled();
+
+    await act(() => latest.refresh());
+    expect(selected).toHaveBeenCalledOnce();
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(selectRuntime).not.toHaveBeenCalled();
+  });
   it('keeps a visible retry when the funding recovery read is superseded', async () => {
     const selected = vi.fn();
     vi.mocked(target.bindings.refresh)

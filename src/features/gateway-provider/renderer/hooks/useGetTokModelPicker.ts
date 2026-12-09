@@ -308,11 +308,11 @@ export function useGetTokModelPicker(input: {
       )
     ) {
       // A later shared read has authoritatively confirmed this exact receipt is
-      // gone. A newer ordinary selection wins, but the draft must acknowledge
-      // the committed detach before it forgets the pending choice.
+      // gone. Acknowledge the committed detach, but retain the ordinary UI
+      // choice until Main accepts a replacement managed receipt.
       target.bindings.markDetached?.(detachedChoice.receipt);
+      detachedChoice.detached = true;
     }
-    pendingOrdinary.current = null;
     pendingManaged.current = null;
     await run(async () => {
       const native = api.gatewayProvider?.nativeGetTok;
@@ -337,6 +337,9 @@ export function useGetTokModelPicker(input: {
         if (!committedSaved) await target.bindings.discardBinding?.(ensured);
         throw new Error('GetTok did not return the selected participant model route.');
       }
+      // Main accepted the replacement; recovery now belongs to its exact
+      // managed receipt, not the previously pending ordinary UI choice.
+      if (pendingOrdinary.current === detachedChoice) pendingOrdinary.current = null;
       // An accepted Main-side binding can outlive a failed follow-up UI read.
       // Retain only this exact model choice until the next fresh binding read.
       let cleanup: Promise<void> | undefined;
