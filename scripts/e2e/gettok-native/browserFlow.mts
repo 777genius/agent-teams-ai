@@ -251,11 +251,11 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
           page.getByRole('tooltip').textContent(),
         ]);
         const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
-        const paidLine = label?.split('\\n').find((line) => line.startsWith('Paid period: '));
+        const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
         if (
           paidLine !== expectedLine ||
           detail?.trim() !== `${period.remaining} ${period.unit} remaining · paid until ${paidUntil}` ||
-          !tooltip?.split('\\n').includes(expectedLine)
+          !tooltip?.split('\n').includes(expectedLine)
         )
           return false;
         // Retain the exact main-process snapshot and surfaces that passed the
