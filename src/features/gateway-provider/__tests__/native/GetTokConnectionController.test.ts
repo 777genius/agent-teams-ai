@@ -32,6 +32,33 @@ function observeCallbackCompletion(f: Awaited<ReturnType<typeof setup>>) {
 }
 
 describe('GetTok native connection custody', () => {
+  it.each([true, false])('installs polling only if startup is still active (stop=%s)', async (stop) => {
+    const f = await setup();
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const refresh = vi.spyOn(f.controller, 'refresh').mockImplementationOnce(async () => {
+      entered.resolve(undefined);
+      await release.promise;
+    });
+    const intervals = vi.spyOn(globalThis, 'setInterval');
+    const startup = f.controller.start();
+    try {
+      await entered.promise;
+      if (stop) f.controller.stop();
+      release.resolve(undefined);
+      await startup;
+      expect(intervals.mock.calls.filter(([, delay]) => delay === 30_000)).toHaveLength(
+        stop ? 0 : 1
+      );
+    } finally {
+      release.resolve(undefined);
+      await startup;
+      f.controller.stop();
+      intervals.mockRestore();
+      refresh.mockRestore();
+    }
+  });
+
   it.each([undefined, 'https://another-service.example'])(
     'refuses saved credentials without the same confirmed origin (%s)',
     async (resource) => {

@@ -55,6 +55,7 @@ export class GetTokConnectionController {
   private tokenRefreshes = new Map<string, Promise<NativeTokenResult>>();
   private observedRefresh?: { grantId: string; accountId: string; revision: number };
   private timer?: ReturnType<typeof setInterval>;
+  private pollingGeneration = 0;
   private generation = 0;
   private readonly access: ReturnType<typeof createGetTokConnectionAccess>;
   constructor(private readonly deps: Dependencies) {
@@ -88,6 +89,7 @@ export class GetTokConnectionController {
   }
 
   async start(): Promise<void> {
+    const pollingGeneration = ++this.pollingGeneration;
     // Only a process that owns the shared enrollment lock may downgrade an
     // interrupted intent. A second Desktop startup must not mark a live exchange unknown.
     await this.deps.withEnrollmentLock(() =>
@@ -127,14 +129,18 @@ export class GetTokConnectionController {
         : null,
     });
     await this.refresh();
+    if (pollingGeneration !== this.pollingGeneration) return;
+    if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => {
       void this.refresh().catch(() => undefined);
     }, 30_000);
     this.timer.unref();
   }
   stop(): void {
+    ++this.pollingGeneration;
     void this.cancelSignIn().catch(() => undefined);
     if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
   }
   signIn(): Promise<void> {
     if (this.signInWork) return this.signInWork;
