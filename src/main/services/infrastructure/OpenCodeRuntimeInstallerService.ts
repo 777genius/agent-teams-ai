@@ -93,7 +93,6 @@ export {
   resolveCachedVerifiedOpenCodeRuntimeBinaryPath,
 } from './openCodeRuntimeResolverCache';
 export { verifyOpenCodeRuntimePackageIntegrity } from '@features/opencode-runtime-installer/main';
-
 const logger = createLogger('OpenCodeRuntimeInstallerService');
 
 const CHANNEL = 'openCodeRuntime:progress';
@@ -123,7 +122,6 @@ interface OpenCodeRuntimeManifest {
 function getRuntimeRootPath(): string {
   return path.join(getAppDataPath(), 'runtimes', 'opencode');
 }
-
 function getCurrentManifestPath(): string {
   return path.join(getRuntimeRootPath(), 'current.json');
 }
@@ -184,7 +182,6 @@ export async function isSupportedOpenCodeRuntimeBinaryPath(
   }
   return matchesOpenCodeRuntimeGeneration(binaryPath, version.version, generation);
 }
-
 function getExecutableName(): string {
   return process.platform === 'win32' ? 'opencode.exe' : 'opencode';
 }
@@ -239,7 +236,6 @@ function collectNvmOpenCodeBinaryCandidates(): string[] {
     'bin'
   );
 }
-
 function collectVersionedOpenCodeBinaryCandidates(rootPath: string, binSegment = ''): string[] {
   let versions: string[];
   try {
@@ -277,7 +273,6 @@ async function probeOpenCodeBinaryVersionCached(
   if (cached && Date.now() - cached.cachedAt < cached.ttlMs) {
     return cached.result;
   }
-
   const inFlight = versionProbeInFlight.get(cacheKey);
   if (inFlight) {
     return inFlight;
@@ -352,7 +347,6 @@ interface OpenCodeRuntimeBinaryResolveOptions {
   shellEnvTimeoutMs?: number;
   includeShellEnv?: boolean;
 }
-
 function getPathProbeCacheKey(options: OpenCodeRuntimeBinaryResolveOptions = {}): string {
   if (options.includeShellEnv === false) {
     return 'no-shell-env';
@@ -391,7 +385,6 @@ async function probeFirstWorkingPathOpenCodeBinary(
   const selected = found ?? search.firstUnqualified;
   return selected ? { ok: true, ...selected } : { ok: false, firstFailure: search.firstFailure };
 }
-
 async function probeShellEnvOpenCodeBinaryCandidates(
   options: OpenCodeRuntimeBinaryResolveOptions,
   search: OpenCodeBinaryCandidateSearch
@@ -462,7 +455,6 @@ export async function resolveVerifiedOpenCodeRuntimeBinaryPath(
   if (cached && Date.now() - cached.cachedAt < cached.ttlMs) {
     return cached.binaryPath;
   }
-
   const inFlight = runtimeBinaryResolveInFlight.get(cacheKey);
   if (inFlight) {
     return inFlight;
@@ -512,7 +504,6 @@ export class OpenCodeRuntimeInstallerService {
   private latestStatusAt = 0;
   private statusPromise: Promise<OpenCodeRuntimeStatus> | null = null;
   private statusCacheGeneration = 0;
-
   constructor(
     private readonly v2Support: Pick<
       OpenCodeV2SupportInstaller,
@@ -543,7 +534,6 @@ export class OpenCodeRuntimeInstallerService {
     if (this.installPromise) {
       return this.installPromise;
     }
-
     if (this.latestStatus && Date.now() - this.latestStatusAt < this.getStatusCacheTtlMs()) {
       return this.latestStatus;
     }
@@ -585,7 +575,6 @@ export class OpenCodeRuntimeInstallerService {
     this.rememberStatusIfCurrent(versionAwareStatus, statusCacheGeneration);
     return versionAwareStatus;
   }
-
   private async resolveInstalledStatus(): Promise<OpenCodeRuntimeStatus> {
     const status = await resolveOpenCodeStatusWithOverride(
       process.env,
@@ -643,7 +632,6 @@ export class OpenCodeRuntimeInstallerService {
     this.rememberStatus(status);
     safeSendToRenderer(this.mainWindow, CHANNEL, status);
   }
-
   private rememberStatusIfCurrent(
     status: OpenCodeRuntimeStatus,
     statusCacheGeneration: number
@@ -734,7 +722,6 @@ export class OpenCodeRuntimeInstallerService {
       diagnostics: result.firstFailure.diagnostics,
     };
   }
-
   private async installInternal(
     options: OpenCodeRuntimeInstallOptions,
     target: OpenCodeInstallTarget
@@ -926,7 +913,6 @@ export class OpenCodeRuntimeInstallerService {
           verified.version !== platformMetadata.version
         )
           throw new Error('Downloaded OpenCode binary version does not match its package');
-
         const currentManifest = await readCurrentManifest();
         const canReuseExistingRuntime =
           currentManifest?.platformPackage === selected.packageName &&
