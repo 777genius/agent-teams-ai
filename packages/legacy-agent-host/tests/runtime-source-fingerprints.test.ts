@@ -1151,7 +1151,7 @@ test('selected template resolution permits only the established public label pro
   await owner.close();
 });
 
-test('a captured current pointer can retire without poisoning the same shared historical seed proof', async (t) => {
+test('a captured current pointer can retire without poisoning an independent historical original', async (t) => {
   const f = selectedFixture(t),
     warm = f.open(),
     published = await f.publish(warm, 'TEST-current-first');
@@ -1170,15 +1170,16 @@ test('a captured current pointer can retire without poisoning the same shared hi
   const pa = owner.prepareRecipeSelection(a, () => {}),
     pb = owner.prepareRecipeSelection(b, () => {});
   await Promise.all([pa.result, pb.result, pa.settlement, pb.settlement]);
-  assert.equal(derive.mock.callCount(), 1);
+  assert.equal(derive.mock.callCount(), 2, 'Current and historical selections retain separate original owners');
   const next = await f.publish(owner, 'TEST-current-second');
+  assert.equal(derive.mock.callCount(), 3, 'The publication prepares its own original owner');
   assert.notEqual(next.selection!.revision, published.selection!.revision);
   assert.throws(() => a.assertCurrent(), { code: 'held' });
   b.assertCurrent();
   assert.deepEqual(owner.resolvePreparedRecipe(b, f.recipe), f.recipe);
   const again = owner.prepareRecipeSelection(b, () => {});
   (await again.result).assertCurrent();
-  assert.equal(derive.mock.callCount(), 1, 'Historical replay retains the actual shared proof');
+  assert.equal(derive.mock.callCount(), 3, 'Historical replay retains its own actual proof');
   assert.throws(() => a.assertCurrent(), { code: 'held' });
   await owner.close();
 });
@@ -1371,8 +1372,7 @@ test(
     await f.publish(warm, 'TEST-cutoff-original');
     await warm.close();
     const owner = f.open(),
-      a = owner.captureRecipeSelection(f.selection),
-      b = owner.captureRecipeSelection(f.selection);
+      a = owner.captureRecipeSelection(f.selection);
     const entered = Promise.withResolvers<void>(),
       release = Promise.withResolvers<void>();
     const create = PreparedRuntimeSourceSeed.create;
@@ -1391,7 +1391,7 @@ test(
     const pa = owner.prepareRecipeSelection(a, () => {
       if (!active) throw new Error('TEST expired A');
     });
-    const pb = owner.prepareRecipeSelection(b, () => {});
+    const pb = owner.prepareRecipeSelection(a, () => {});
     const refused = assert.rejects(pa.result, /TEST expired A|held/);
     try {
       await entered.promise;
@@ -1407,7 +1407,7 @@ test(
     (await pb.result).assertCurrent();
     assert.deepEqual(await pa.settlement, { confirmed: true });
     assert.deepEqual(await pb.settlement, { confirmed: true });
-    assert.deepEqual(owner.resolvePreparedRecipe(b, f.recipe), f.recipe);
+    assert.deepEqual(owner.resolvePreparedRecipe(a, f.recipe), f.recipe);
     assert.equal(derive.mock.callCount(), 1);
     await owner.close();
   }

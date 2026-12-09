@@ -526,9 +526,8 @@ export function captureRuntimeSourceStructuralHistory(ports: {
   };
   const frame = read();
   const assertCurrent = () => {
-    ports.assertOriginal();
+    const next = read();
     try {
-      const next = read();
       for (const record of frame.index.records)
         if (
           !isDeepStrictEqual(

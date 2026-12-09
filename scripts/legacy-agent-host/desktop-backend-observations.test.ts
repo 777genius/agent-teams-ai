@@ -12,7 +12,7 @@ import { runInNewContext } from 'node:vm';
 import type { TestContext } from 'node:test';
 import { digest } from './desktop-backend-fixture.ts';
 import { desktopBackendEnvironment } from './desktop-runtime-source-fixture.ts';
-import { desktopFiniteHeapNodeOptions, desktopInstallerSourceMapEnvironment, normalizeDesktopDevNodeOptions } from '../lib/desktop-finite-node-options.ts';
+import { desktopFiniteHeapNodeOptions, desktopFiniteHostBuildResources, desktopInstallerSourceMapEnvironment, normalizeDesktopDevNodeOptions } from '../lib/desktop-finite-node-options.ts';
 import { observeDesktopEmulatedRuntimeChildren, readDesktopEmulatedPeerRefusal } from './desktop-emulated-runtime-fixture.ts';
 import { createDesktopProcessRootOracle } from './desktop-process-root-oracle.ts';
 import { readDesktopMembershipFile, readDesktopMembershipPublication } from './desktop-live-membership-file.ts';
@@ -467,9 +467,12 @@ test('4096 MiB TEST heap crosses the real closed fixture and original dev normal
     const selected = environment();
     assert.deepEqual(selected, { ...ordinary, NODE_OPTIONS: '--max-old-space-size=4096',
       LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: '1', LEGACY_DESKTOP_BACKEND_GO: '1',
-      LEGACY_DESKTOP_EMULATED_ONLY: '1', LEGACY_DESKTOP_PROOF_MODE: mode });
-    for (const key of ['SENTRY_AUTH_TOKEN', 'AGENT_TEAMS_DISABLE_SOURCEMAPS', 'UV_THREADPOOL_SIZE',
-      'GOMAXPROCS', 'GOMEMLIMIT', 'GOGC']) assert.equal(Object.hasOwn(selected, key), false);
+      LEGACY_DESKTOP_EMULATED_ONLY: '1', LEGACY_DESKTOP_PROOF_MODE: mode,
+      ...(mode === 'team-ui' ? { GOMAXPROCS: '1', GOMEMLIMIT: '1GiB', GOGC: '50' } : {}) });
+    for (const key of ['SENTRY_AUTH_TOKEN', 'AGENT_TEAMS_DISABLE_SOURCEMAPS', 'UV_THREADPOOL_SIZE'])
+      assert.equal(Object.hasOwn(selected, key), false);
+    if (mode !== 'team-ui') for (const key of ['GOMAXPROCS', 'GOMEMLIMIT', 'GOGC'])
+      assert.equal(Object.hasOwn(selected, key), false);
     const uiEnvironment = { ...selected, UV_THREADPOOL_SIZE: '16' };
     const expected = { ...uiEnvironment }, minimums: Array<number | undefined> = [];
     normalizeDesktopDevNodeOptions(uiEnvironment, (env, minimum) => {
@@ -493,7 +496,7 @@ test('4096 MiB TEST startup refuses changed flags or admission before invoking t
   const admitted: Record<string, string | undefined> = {
     LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
     LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: '1', LEGACY_DESKTOP_PROOF_MODE: finite4096UiModes[0],
-    NODE_OPTIONS: '--max-old-space-size=4096',
+    NODE_OPTIONS: '--max-old-space-size=4096', GOMAXPROCS: '1', GOMEMLIMIT: '1GiB', GOGC: '50',
   };
   let calls = 0;
   const normalize = (env: Record<string, string | undefined>, minimum?: number) => {
@@ -518,6 +521,49 @@ test('4096 MiB TEST startup refuses changed flags or admission before invoking t
   assert.throws(() => normalizeDesktopDevNodeOptions({ ...admitted }, (env) => {
     env.NODE_OPTIONS = '--max-old-space-size=8192';
   }, 'linux', 'x64'), /must retain its fixed Node option/);
+});
+
+test('Team TEST resources project only exact captured compiler settings and refuse drift', () => {
+  const admitted: Record<string, string | undefined> = {
+    LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
+    LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: '1', LEGACY_DESKTOP_PROOF_MODE: 'team-ui',
+    NODE_OPTIONS: '--max-old-space-size=4096', GOMAXPROCS: '1', GOMEMLIMIT: '1GiB', GOGC: '50',
+    SENTRY_AUTH_TOKEN: 'PRIVATE-unrelated-token',
+  };
+  const expected = {
+    scope: 'team-ui TEST startup only',
+    environment: { NODE_OPTIONS: '--max-old-space-size=4096', GOMAXPROCS: '1', GOMEMLIMIT: '1GiB', GOGC: '50' },
+    hostBuildArguments: ['--checkers', '1', '--singleThreaded'],
+  };
+  const receipt = desktopFiniteHostBuildResources(admitted, 'linux', 'x64');
+  assert.ok(receipt);
+  assert.deepEqual(receipt, expected);
+  assert.equal(JSON.stringify(receipt).includes('PRIVATE'), false);
+  receipt.hostBuildArguments.push('--noCheck');
+  assert.deepEqual(desktopFiniteHostBuildResources(admitted, 'linux', 'x64'), expected,
+    'a consumer cannot mutate subsequent compiler arguments through the returned receipt');
+  for (const key of ['GOMAXPROCS', 'GOMEMLIMIT', 'GOGC']) {
+    for (const value of [undefined, '', '0', '2GiB', 'off', admitted[key] + ' ']) {
+      const environment = { ...admitted, [key]: value }, before = { ...environment };
+      assert.throws(() => desktopFiniteHostBuildResources(environment, 'linux', 'x64'), new RegExp('fixed ' + key));
+      let normalized = false;
+      assert.throws(() => normalizeDesktopDevNodeOptions(environment, () => { normalized = true; }, 'linux', 'x64'));
+      assert.equal(normalized, false); assert.deepEqual(environment, before);
+    }
+    assert.throws(() => normalizeDesktopDevNodeOptions({ ...admitted }, (environment, minimum) => {
+      originalDevNodeOptions(environment, minimum); environment[key] = 'changed';
+    }, 'linux', 'x64'), new RegExp('fixed ' + key));
+  }
+  assert.throws(() => normalizeDesktopDevNodeOptions({ ...admitted }, (environment, minimum) => {
+    originalDevNodeOptions(environment, minimum); delete environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_4096;
+  }, 'linux', 'x64'), /retain its captured Host resources/);
+  for (const [key, value] of [['AGENT_TEAMS_HOST_CANDIDATE', '1'], ['AGENT_TEAMS_BACKEND', 'legacy']] as const)
+    assert.throws(() => desktopFiniteHostBuildResources({ ...admitted, [key]: value }, 'linux', 'x64'), /original Host prebuild/);
+  for (const mode of finite4096UiModes.slice(1))
+    assert.equal(desktopFiniteHostBuildResources({ ...admitted, LEGACY_DESKTOP_PROOF_MODE: mode, GOMEMLIMIT: 'ambient' },
+      'linux', 'x64'), undefined, 'other existing 4096 modes receive no new Host resource profile');
+  const ordinary = { ...admitted }; delete ordinary.LEGACY_DESKTOP_TEST_FINITE_HEAP_4096;
+  assert.equal(desktopFiniteHostBuildResources(ordinary, 'linux', 'x64'), undefined);
 });
 
 const finiteV2HeapContexts: ReadonlyArray<Record<string, string>> = [
@@ -3518,7 +3564,7 @@ test('membership poll rechecks a descriptor retired at the final path observatio
 test('normal desktop dev prepares the Host without resolving a fork or requiring a manual descriptor', async () => {
   const source = fs.readFileSync(new URL('../dev-with-runtime.mjs', import.meta.url), 'utf8');
   const mainSource = source.slice(source.indexOf('async function main()'), source.indexOf('main().catch('));
-  async function launch(env: Record<string, string>, print = false) {
+  async function launch(env: Record<string, string>, print = false, observeCommand?: () => void) {
     const events: string[] = [];
     const commands: { command: string; args: string[]; env: Record<string, string> }[] = [];
     const output: string[] = [];
@@ -3535,12 +3581,16 @@ test('normal desktop dev prepares the Host without resolving a fork or requiring
       },
       readPackageManagerCommand: () => 'pnpm',
       runOrExit: (command: string, args: string[], options: { env: Record<string, string> }) => {
+        observeCommand?.();
         commands.push({ command, args: [...args], env: { ...options.env } });
         events.push(args.includes('@agent-teams/legacy-agent-host') ? 'build-host' : args[0]!);
       },
       stageNode: async () => { events.push('stage-node'); },
       stageLinuxNodeExec: () => { events.push('stage-linux-launcher'); },
-      normalizeDesktopDevNodeOptions: () => {}, ensureMinimumNodeOldSpaceEnv: () => {},
+      desktopFiniteHostBuildResources,
+      normalizeDesktopDevNodeOptions: (environment: Record<string, string | undefined>) => {
+        events.push('normalize'); normalizeDesktopDevNodeOptions(environment, originalDevNodeOptions);
+      }, ensureMinimumNodeOldSpaceEnv: originalDevNodeOptions,
       resolveElectronViteArgs: async (args: string[]) => args,
       ensureTerminalPlatformRuntime: () => events.push('terminal'),
       formatRuntimeVersionForDisplay: (text: string) => text,
@@ -3552,6 +3602,7 @@ test('normal desktop dev prepares the Host without resolving a fork or requiring
   // A stale fork override cannot pull the default Host back into the fork downloader.
   const normal = await launch({ CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: '/TEST-stale-fork' });
   assert.equal(normal.events.includes('fork'), false);
+  assert.deepEqual(normal.commands[0]!.args, ['--filter', '@agent-teams/legacy-agent-host', 'build']);
   assert.ok(normal.events.indexOf('build-host') < normal.events.indexOf('stage-node'));
   assert.ok(normal.events.indexOf('stage-node') < normal.events.indexOf('exec'));
   const dev = normal.commands.at(-1)!;
@@ -3580,4 +3631,45 @@ test('normal desktop dev prepares the Host without resolving a fork or requiring
   assert.equal(candidate.events.includes('build-host'), false);
   assert.equal(candidate.events.includes('stage-node'), false);
   assert.equal(candidate.commands.at(-1)!.env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH, '/TEST-original');
+
+  if (process.platform === 'linux' && process.arch === 'x64') {
+    const selected = { LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
+      LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: '1', LEGACY_DESKTOP_PROOF_MODE: 'team-ui',
+      NODE_OPTIONS: '--max-old-space-size=4096', GOMAXPROCS: '1', GOMEMLIMIT: '1GiB', GOGC: '50',
+      NODE_BINARY: '/TEST-node', AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH: '/TEST-original',
+      AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256: 'a'.repeat(64) };
+    const finite = await launch({ ...selected });
+    assert.equal(finite.commands[0]!.command, 'pnpm');
+    assert.deepEqual(finite.commands[0]!.args,
+      ['--filter', '@agent-teams/legacy-agent-host', 'build', '--checkers', '1', '--singleThreaded']);
+    assert.deepEqual(finite.commands[0]!.env, selected, 'fixed Go resources are present before the original Host build');
+    assert.ok(finite.events.indexOf('build-host') < finite.events.indexOf('normalize'));
+    assert.ok(finite.events.indexOf('stage-node') < finite.events.indexOf('exec'));
+    assert.equal(finite.events.includes('fork'), false);
+    const ui = finite.commands.at(-1)!;
+    assert.deepEqual(ui.args, ['exec', 'electron-vite', 'dev', '--remoteDebuggingPort', '9222']);
+    for (const key of ['NODE_OPTIONS', 'GOMAXPROCS', 'GOMEMLIMIT', 'GOGC', 'NODE_BINARY',
+      'AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH', 'AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256'] as const)
+      assert.equal(ui.env[key], selected[key], 'original Vite invocation retains ' + key);
+    assert.equal(ui.env.AGENT_TEAMS_DISABLE_SOURCEMAPS, undefined);
+    assert.equal(ui.env.AGENT_TEAMS_HOST_CANDIDATE, undefined);
+    for (const [key, values] of [
+      ['GOMAXPROCS', ['', '2']], ['GOMEMLIMIT', ['', '2GiB']], ['GOGC', ['', 'off']],
+      ['LEGACY_DESKTOP_BACKEND_GO', ['', '0']], ['LEGACY_DESKTOP_EMULATED_ONLY', ['', '0']],
+      ['LEGACY_DESKTOP_TEST_FINITE_HEAP_4096', ['', '0']], ['LEGACY_DESKTOP_PROOF_MODE', ['team-ui ', 'native-mixed-create-launch-ui']],
+      ['NODE_OPTIONS', ['', '--max-old-space-size=8192']], ['AGENT_TEAMS_HOST_CANDIDATE', ['1']],
+      ['AGENT_TEAMS_BACKEND', ['legacy']], ['AGENT_TEAMS_DISABLE_SOURCEMAPS', ['1']],
+    ] as const) for (const value of values) {
+      let commandStarted = false;
+      await assert.rejects(launch({ ...selected, [key]: value }, false, () => { commandStarted = true; }));
+      assert.equal(commandStarted, false, key + ' drift refused before any Host build, download or Vite command');
+    }
+    for (const key of ['GOMAXPROCS', 'GOMEMLIMIT', 'GOGC', 'LEGACY_DESKTOP_BACKEND_GO',
+      'LEGACY_DESKTOP_EMULATED_ONLY', 'NODE_OPTIONS']) {
+      const missing: Record<string, string> = { ...selected }; delete missing[key];
+      let commandStarted = false;
+      await assert.rejects(launch(missing, false, () => { commandStarted = true; }));
+      assert.equal(commandStarted, false, 'missing ' + key + ' refused before the original Host compiler');
+    }
+  }
 });

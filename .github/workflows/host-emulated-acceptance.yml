@@ -965,6 +965,7 @@ jobs:
           import { validateDesktopFiniteStoppedImport } from './scripts/legacy-agent-host/desktop-finite-stopped-import-validation.ts';
           import { validateDesktopRetainedOriginal } from './scripts/legacy-agent-host/desktop-retained-original-validation.ts';
           import { readDesktopStoppedImportSeed, stoppedImportSourceBytes } from './scripts/legacy-agent-host/desktop-stopped-import-fixture.ts';
+          import { desktopFiniteHeapAppEnvironment, desktopFiniteHostBuildResources } from './scripts/lib/desktop-finite-node-options.ts';
           const inputs = JSON.parse(readFileSync(join(process.env.RUNNER_TEMP, 'host-emulated-inputs.json'), 'utf8'));
           assert.equal(inputs.sourceHead, process.env.HOST_EMULATED_SOURCE_HEAD);
           assert.equal(inputs.platform + '-' + inputs.architecture, process.env.HOST_EMULATED_PLATFORM);
@@ -1060,6 +1061,10 @@ jobs:
             assert.equal(receipt.status, 'PASS'); assert.equal(receipt.mode, mode);
             assert.equal(receipt.source.head, process.env.HOST_EMULATED_SOURCE_HEAD);
             assert.equal(receipt.source.dirty, false);
+            const startupResources = desktopFiniteHostBuildResources(desktopFiniteHeapAppEnvironment({
+              ...process.env, LEGACY_DESKTOP_PROOF_MODE: mode,
+            }));
+            assert.deepEqual(receipt.startupResources, startupResources, 'exact selected TEST startup resources');
             assert.deepEqual(receipt.linuxChildExecInput, linuxChildExec);
             if (linuxChildExec) assert.equal(receipt.linuxChildExecInputVerifiedAfterCleanup, true);
             const runtimeProvider = { 'emulated-codex-runtime-ui': 'codex', 'emulated-claude-runtime-ui': 'claude', 'emulated-opencode-runtime-ui': 'opencode' }[mode];

@@ -4,7 +4,169 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 9 December 2026
 
-### Current checkpoint: fresh strict output, remaining failures
+### Current checkpoint: Gateway, Stop and complete type-scope accounting
+
+The `fa4bbae1` Gateway cohort has 201 applicable functional PASS: 200 existing
+cases and the corrected public-boundary composed fixture (Git blob
+`a72f7ff8d06b05539763a028e84b1b099fc24ee7`). Its recovered original-config run
+passed 1/1 in 11.79 s (1.486 s case body), with Node26 and actual Host Node24,
+one worker, unchanged 15 s timeout and no added memory flags. The earlier
+killed batch and killed public-fixture attempt remain incomplete; they are not
+additional successful executions. The composed case proves ordinary legacy
+key refusal, explicit same-key re-entry, KDF migration with retained accounting,
+byte-identical owned OpenCode artifact reuse and cold-owner recovery.
+
+On frozen `fa4bbae1`, the other original regression cohort passed 302/302:
+289 Vitest and 13 Node candidate-closure cases, zero failures/skips/cancellations.
+It covers retained source/owner fences, Windows proof lifetime, captured OAuth,
+account privacy, renderer account selection and packaging target filtering.
+The old 44-case Stop boundary result does not qualify the incoming `59cc68ef`
+change. That exact source has now passed its three affected suites 46 + 26 + 19
+= **91/91**, plus **48/48** default Host selection/profile-seed cases. These
+original sequential runners retain their configurations and assertions; full
+before/after tracked/untracked source and Host/ledger dist manifests match.
+
+| `59cc68ef` working snapshot gate | Result |
+| --- | --- |
+| Fresh strict ledger and Host builds, Node24 | PASS, 2.043 s / 10.047 s, complete 216 ledger and 1456 Host output files, no missing/extra. |
+| Original root `tsconfig.json`, Node26 | INCOMPLETE: SIGKILL, raw exit -9, 38.279 s, empty compiler log. No TypeScript diagnostic was produced; the cause of the signal is not established. |
+| All eight root auxiliary type projects | PASS. |
+| Original legacy-Host script type project | PASS. |
+| Full original Host test type project, Node24 | PASS, 36.070 s. |
+| Original MCP source and test type projects | PASS. |
+
+This is 12/13 completed type scopes, not a passing workspace typecheck. Every
+compiler used its original project/include/strictness options; scheduling flags
+`--checkers 1 --singleThreaded` were applied to each invocation separately with
+Go 1 GiB / GOMAXPROCS=1 / GOGC=50. A preceding unmodified compound
+`pnpm typecheck:workspace` command exited 137 in its default Host prebuild;
+that command was not made green by the later direct scope results. Source
+remained unchanged across the strict scope run, and the fresh compiled closure
+remained unchanged throughout all type checks. The snapshots contain the
+explicitly recorded uncommitted resource/Gateway/doc portion, not a claimed
+clean published candidate.
+
+The next Create62 original run retains all existing assertions and deadlines.
+Its narrow diagnostic addition records the already-returned Start projection
+and performs one raw read of the exact new C Launch journal only after the
+original allocation wait fails. Diagnostic read/emission errors do not replace
+the original wait error; cleanup still runs. This identifies the durable
+attempt state that earlier cleanup discarded and does not introduce a new
+Runtime observer, guard, poll, timer or production behavior.
+
+Evidence: `gateway-fa4b-*`, `root-regression-fa4b-*`,
+`root-stop-selection-59cc-*`, `workspace-types-59cc-*`, and
+`strict-workspace-59cc-3tpm_y_u/{report.json,*-full-manifest.json.gz}`.
+The shared branch subsequently advanced to `7900f5c7`; its bounded Host
+observation, shared GitHub sign-in and node-gyp integration received independent
+source review with zero blockers. Their new execution scopes are qualified
+separately; commit-message validation claims are not this continuation's PASS. The actual Desktop journey, C10 pair, interrupted
+Create62 and the full root type gate remain open. Queued/cancelled CI and an
+outdated unresolved CodeQL thread are not successful validation results.
+
+#### Accepted incoming snapshot `7900f5c7`: dependency alignment and affected types
+
+The original Node26 frozen installer passed in 24.059 s with its supported
+`--child-concurrency=1`, `node-ci` profile and Electron download skip. The exact
+installed node-gyp patch hash is
+`b528720b507354e453b487ecab8a18269939feee87fc5d7980948cd79d70f95e`;
+its installed `lib/install.js` was compared with upstream plus that patch.
+Lock/source and all three unique native SQLite binary hashes stayed unchanged.
+
+Fresh strict Node24 ledger/Host builds passed (2.002 / 10.011 s), with complete
+216 / 1456 outputs. Four of five affected type scopes passed: full Host tests
+(including the incoming observation cases and the failure-only Create62
+addition), Desktop E2E scripts, native-tar fixtures, and the exact new Gateway
+fixture. The Gateway scope extends the original strict root config and retains
+all six original ambient declarations, with no compiler-options overrides; it
+is not a replacement for the incomplete full root typecheck. PR Monitor's
+original type project received SIGKILL (raw -9) after 32.367 s with an empty
+compiler log; no retry or changed type scope was substituted for it.
+
+Full manifests match across these executions, including the nine explicitly
+recorded dirty paths. Generated output remained complete and unchanged during
+typing. Native-tar runtime tests and actual Desktop were not run in this window.
+Evidence: `qualification-7900-deps-types-0q77_7in/combined-summary.json` and its
+full compressed manifests, original command logs and scoped config.
+
+The subsequent `6cebd50a` integration adds PR Monitor's natural Electron
+retirement/CDP-close qualification. Its six-file source review found no blocker;
+the RootTeamUI CDP transport and existing process-ledger methods are unchanged.
+The incoming commit's 22 regression claims are not relabelled as executions by
+this continuation. The nine-file fix portion is published on that preserved
+integration; actual Desktop capture must use its exact published source.
+
+### Earlier checkpoint: retained V2 binding and actual Desktop startup
+
+
+The shared branch advanced through the incoming main/PR #1340 integrations and
+the reviewed `79ee25a1` retained V2 member-binding correction. Those incoming
+changes are preserved; this continuation did not merge #982 into main.
+
+| Exact source and scope | Observed result |
+| --- | --- |
+| `d7fd71d1` clean ledger → Host strict build | PASS, complete 108 ledger / 727 Host JS/declaration pairs, no missing or extra output. |
+| `d7fd71d1` V1 coordination and protected extension roots | 22/22 PASS, no failures, cancellations or skips; full manifests unchanged. |
+| `d7fd71d1` original actual Team UI | INCOMPLETE, original driver exit 1 after 33.960 s. Original Host prebuild exited 137 before Vite/Electron/CDP; no user-control proof or screenshot. The 180 s startup budget was not exhausted. Original verifier refused the incomplete receipt; cleanup remaining census is empty. |
+| `79ee25a1` fresh clean ledger → Host strict build | PASS, 14.452 s; complete 108 ledger / 728 Host JS/declaration pairs, no missing or extra output. |
+| `79ee25a1` original ordinary + embedded checkpoint tests | 41/41 PASS, 68.296 s, zero failures/cancellations/skips. |
+| `79ee25a1` root embedded-member tests | 9/9 PASS, 23.629 s, Node 26.12.1 / one worker with actual Host Node 24.21.0. |
+
+Each execution records its own full before/after source, HEAD and generated-output
+manifest. The successful strict builds use pinned Node 24.21.0, Go memory limit
+1 GiB, GOMAXPROCS=1, GOGC=50 and the compiler scheduling arguments
+`--checkers 1 --singleThreaded`; strictness, project options and emission remain
+unchanged. The actual Desktop attempt used the existing original 4096 profile,
+which did not yet pass those compiler limits into its earlier Host prebuild.
+Exit 137 alone does not establish a product or compiler defect.
+
+Electron 44.10.1 prerequisites and controller/MCP builds passed. A local Node26 /
+undici proxy mismatch first blocked native headers download. Unmodified node-gyp
+under Node24 then verified the exact official 44.10.1 headers in its standard
+cache, and the original Node26 Electron ABI rebuild succeeded. No dependency,
+TLS, runtime version or source patch was used for that transport preparation.
+
+The retained V2 correction received two independent source reviews without a
+confirmed blocker. Its fresh private selection uses the existing bounded KDF;
+markerless comparisons require a nominal original restore; closing capture
+projects the issued marker without new crypto or owner authority. The executed
+negative cases include malformed/plain-legacy markers, original loss during KDF,
+exact consuming requests, immutable custody and sealed closing. Added preclaim
+work is not a timing fix: original Create62 and C10 remain unqualified.
+
+Evidence: `fresh-host-strict-d7fd71d1-*`, `host-v1-extensions-d7fd71d1-*`,
+`desktop-team-d7fd71d1-g_0yoewi` (original logs, receipts and full manifests),
+`fresh-host-strict-79ee25a1-*`, `host-checkpoint-79ee25a1-*`, and
+`root-embedded-member-79ee25a1-*`. Remote CI cancelled predecessor runs when the
+shared branch advanced; no cancelled/queued result is counted as PASS.
+
+#### Narrow implementation plan following the observed failures
+
+| Work | Estimated changed LOC | Complexity / reliability / confidence, 1–10 | Acceptance |
+| --- | --- | --- | --- |
+| Bound the existing explicit 4096 Team UI TEST compiler startup | 75 existing code/workflow + 90–140 tests | 4 / 9 / 8 | Validate fixed Go limits and checker scheduling before the original Host build; record only closed resource values; retain Node/source/capture, source maps and every original deadline/assertion. Other modes and normal dev remain unchanged. Independent review, focused contract/VM tests, then fresh published-source actual UI and original verifier are required. |
+| Compose ordinary Gateway legacy-artifact recovery | 150–250 test LOC plus a short existing-doc note | 5 / 8 / 8 | Real store/credential/connector/runtime owners; ordinary legacy credential refusal before explicit same-key re-entry; source KDF migration with accounting preservation; exact owned artifact reuse without deletion and cold feature/vault/connector reuse. Only OS secure-storage and HTTP boundaries may be fixtures. No production migration change is justified before a concrete defect. |
+
+The resource correction passed eight focused configuration/original-main VM
+cases, strict legacy-Host script types, scoped fast lint and the unchanged source
+size gate on the recorded `79ee25a1` working diff. Independent review found no
+blocker. Its original actual UI journey still requires clean publication, fresh
+capture and the original verifier; no Desktop PASS is inferred from these gates.
+
+Incoming `fa4bbae1` restores exact legacy artifact comparison. An earlier draft
+planned mandatory unbind/retirement after re-entry; it was never executed and
+is superseded by the intended compatible reuse path. Ordinary legacy credentials
+still require explicit re-entry; managed GetTok legacy reads use only their
+dedicated secure vault with valid managed ownership. New fingerprints remain
+KDF-based, present malformed descriptors fail closed, and unchanged original
+artifact markers are not rewritten. Gateway and Windows/OAuth/account-privacy
+subsets received independent source review without a confirmed blocker; the
+incoming commit's stated test counts are not claimed as this continuation's
+execution evidence. The composed test covers ordinary user-supplied Gateway,
+not managed GetTok or actual native Stop. Existing retirement checks remain a
+separate contract; an asynchronous unbind acknowledgement never proves cleanup.
+
+### Earlier checkpoint: fresh strict output, remaining failures
 
 Latest continuation after the `fabf4257` publication:
 
