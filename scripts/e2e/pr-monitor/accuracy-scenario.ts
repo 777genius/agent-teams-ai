@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
-import { boardRoot, hostButton, javascriptStringLiteral, projectSection, readBoard, refresh } from './scenario.ts';
+import { boardRoot, javascriptStringLiteral, readBoard, refresh } from './scenario.ts';
 import {
   assertNativeHistorySurvived,
   assertRestoredHistory,

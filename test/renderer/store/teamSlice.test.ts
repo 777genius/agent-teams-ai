@@ -8417,6 +8417,94 @@ describe('teamSlice actions', () => {
       expect(store.getState().toolApprovalSettings.autoAllowAll).toBe(false);
     });
 
+    it('refuses a superseded launch before it can overwrite the physical approval policy', async () => {
+      const store = createSliceStore();
+      const context = {
+        mode: 'per_project' as const,
+        state: 'ready' as const,
+        executionTeamName: 'ptc-project-a',
+        workContextId: 'work-a',
+        projectPath: '/tmp/project-a',
+      };
+      const preflight = createDeferredPromise<typeof context>();
+      hoisted.getProjectContextView.mockReturnValueOnce(preflight.promise).mockResolvedValue(context);
+      hoisted.getProvisioningStatus.mockResolvedValue({
+        runId: 'run-1',
+        teamName: 'builders',
+        state: 'ready',
+        message: 'Ready',
+        startedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      const request = { teamName: 'builders', cwd: '/tmp/project-a' };
+
+      const older = store.getState().launchTeam({ ...request, skipPermissions: true });
+      const rejected = expect(older).rejects.toThrow(/superseded/i);
+      await store.getState().launchTeam({ ...request, skipPermissions: false });
+      preflight.resolve(context);
+      await rejected;
+
+      expect(hoisted.launchTeam).toHaveBeenCalledExactlyOnceWith({
+        ...request,
+        skipPermissions: false,
+      });
+      expect(hoisted.updateToolApprovalSettings).toHaveBeenCalledTimes(1);
+      expect(hoisted.updateToolApprovalSettings).toHaveBeenCalledWith(
+        'ptc-project-a',
+        expect.objectContaining({ autoAllowAll: false })
+      );
+      expect(store.getState().toolApprovalSettingsByTeam['ptc-project-a']?.autoAllowAll).toBe(false);
+      expect(
+        JSON.parse(window.localStorage.getItem('team:toolApprovalSettings:ptc-project-a') ?? '{}')
+      ).toMatchObject({ autoAllowAll: false });
+    });
+
+    it('refuses a superseded launch after its physical policy write acknowledges', async () => {
+      const store = createSliceStore();
+      hoisted.getProjectContextView.mockResolvedValue({
+        mode: 'per_project',
+        state: 'ready',
+        executionTeamName: 'ptc-project-a',
+        workContextId: 'work-a',
+        projectPath: '/tmp/project-a',
+      });
+      hoisted.getProvisioningStatus.mockResolvedValue({
+        runId: 'run-1',
+        teamName: 'builders',
+        state: 'ready',
+        message: 'Ready',
+        startedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      const priorWrite = createDeferredPromise<void>();
+      const currentWrite = createDeferredPromise<void>();
+      hoisted.updateToolApprovalSettings
+        .mockImplementationOnce(() => priorWrite.promise)
+        .mockImplementationOnce(() => currentWrite.promise);
+      const request = { teamName: 'builders', cwd: '/tmp/project-a' };
+
+      const older = store.getState().launchTeam({ ...request, skipPermissions: true });
+      const rejected = expect(older).rejects.toThrow(/superseded/i);
+      await vi.waitFor(() => expect(hoisted.updateToolApprovalSettings).toHaveBeenCalledTimes(1));
+      const newer = store.getState().launchTeam({ ...request, skipPermissions: false });
+      await flushMicrotasks();
+      priorWrite.resolve();
+      await rejected;
+      await vi.waitFor(() => expect(hoisted.updateToolApprovalSettings).toHaveBeenCalledTimes(2));
+
+      expect(hoisted.launchTeam).not.toHaveBeenCalled();
+      expect(hoisted.updateToolApprovalSettings).toHaveBeenLastCalledWith(
+        'ptc-project-a',
+        expect.objectContaining({ autoAllowAll: false })
+      );
+      currentWrite.resolve();
+      await newer;
+      expect(hoisted.launchTeam).toHaveBeenCalledExactlyOnceWith({
+        ...request,
+        skipPermissions: false,
+      });
+    });
+
     it('invokes an explicitly supplied launch dispatcher without default project preflight', async () => {
       const store = createSliceStore();
       const request = {
@@ -8905,6 +8993,75 @@ describe('teamSlice actions', () => {
       await newRejection;
       vi.useRealTimers();
     });
+
+    it.each([
+      ['createTeam', false],
+      ['createTeam', true],
+      ['launchTeam', false],
+      ['launchTeam', true],
+    ] as const)(
+      '%s does not publish an older successful response (newer settled: %s)',
+      async (operation, newerSettled) => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-09-05T02:45:00.000Z'));
+        const store = createSliceStore();
+        const oldResponse = createDeferredPromise<{ runId: string }>();
+        const newResponse = createDeferredPromise<{ runId: string }>();
+        hoisted[operation]
+          .mockImplementationOnce(() => oldResponse.promise)
+          .mockImplementationOnce(() => newResponse.promise);
+        const request = {
+          teamName: 'my-team',
+          cwd: '/tmp/project',
+          members: [],
+          providerId: 'anthropic' as const,
+        };
+
+        const oldLaunch = store.getState()[operation]({ ...request, model: 'sonnet' });
+        await Promise.resolve();
+        const newLaunch = store.getState()[operation]({ ...request, model: 'haiku' });
+        await Promise.resolve();
+        expect(hoisted[operation]).toHaveBeenCalledTimes(2);
+        const newFloor = store.getState().provisioningStartedAtFloorByTeam['my-team']!;
+        hoisted.getProvisioningStatus.mockResolvedValue({
+          runId: 'run-new',
+          teamName: 'my-team',
+          state: 'ready',
+          message: 'Ready',
+          startedAt: newFloor,
+          updatedAt: newFloor,
+        });
+
+        if (newerSettled) {
+          newResponse.resolve({ runId: 'run-new' });
+          await newLaunch;
+        }
+        const before = store.getState();
+        const statusCalls = hoisted.getProvisioningStatus.mock.calls.length;
+        const storedParams = window.localStorage.getItem('team:launchParams:my-team');
+        oldResponse.resolve({ runId: 'run-old' });
+        expect(await oldLaunch).toEqual(
+          operation === 'createTeam' ? { runId: 'run-old' } : 'run-old'
+        );
+
+        const after = store.getState();
+        expect(after.currentProvisioningRunIdByTeam).toEqual(
+          before.currentProvisioningRunIdByTeam
+        );
+        expect(after.currentRuntimeRunIdByTeam).toEqual(before.currentRuntimeRunIdByTeam);
+        expect(after.provisioningRuns).toEqual(before.provisioningRuns);
+        expect(after.launchParamsByTeam['my-team']?.model).toBe('haiku');
+        expect(window.localStorage.getItem('team:launchParams:my-team')).toBe(storedParams);
+        expect(hoisted.getProvisioningStatus).toHaveBeenCalledTimes(statusCalls);
+
+        if (!newerSettled) {
+          newResponse.resolve({ runId: 'run-new' });
+          await newLaunch;
+        }
+        expect(store.getState().currentProvisioningRunIdByTeam['my-team']).toBe('run-new');
+        expect(store.getState().currentRuntimeRunIdByTeam['my-team']).toBe('run-new');
+      }
+    );
 
     it.each(['createTeam', 'launchTeam'] as const)(
       '%s clears cleanup busy pending state and waits for an explicit retry',

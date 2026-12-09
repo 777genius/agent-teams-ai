@@ -31,6 +31,12 @@ export interface MemberGatewayBinding {
   draftOwner?: string;
 }
 
+/** Persisted per-record derivation parameters for a gateway secret fingerprint. */
+export interface SecretFingerprintKdf {
+  version: 1;
+  salt: string;
+}
+
 export interface GatewayUsageSource {
   gatewayUsageRef: string;
   canonicalEndpoint: string;

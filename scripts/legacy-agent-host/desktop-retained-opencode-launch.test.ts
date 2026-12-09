@@ -19,9 +19,13 @@ const savedRequest = { ...input.request, members: [{ name: 'bob', role: 'Develop
   model: 'test-legacy/TEST-model', mcpPolicy: { mode: 'appOnly' } }] };
 
 // Execute the actual Main admission state machine; only its captured authority ports are finite fixtures.
-// Its imports are type-only. Node's transformer handles its parameter properties without a build/install.
+// Node's transformer handles parameter properties without a build/install. Resolve the real
+// runtime contract from its file URL because a data URL has no relative module base.
+const contractUrl = new URL(
+  '../../src/features/agent-backend/contracts/retainedLegacyLaunch.ts', import.meta.url);
 const coordinatorSource = readFileSync(new URL(
-  '../../src/features/agent-backend/core/application/RetainedLegacyLaunchCoordinator.ts', import.meta.url), 'utf8');
+  '../../src/features/agent-backend/core/application/RetainedLegacyLaunchCoordinator.ts', import.meta.url), 'utf8')
+  .replace("from '../../contracts/retainedLegacyLaunch';", `from ${JSON.stringify(contractUrl.href)};`);
 interface Coordinator {
   request(request: Row): Promise<Row>;
   shutdown(): Promise<void>;

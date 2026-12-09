@@ -284,8 +284,9 @@ test('Windows equivalent drive and extended-length root spellings preserve the s
   const plainRoot = f.root.startsWith('\\\\?\\') ? f.root.slice(4) : f.root;
   const drive = /^([a-z]):\\/i.exec(plainRoot);
   assert.ok(drive, 'Windows fixture root must use a drive-letter path');
+  const driveLetter = drive[1]!;
   const alternateDrive =
-    (drive[1] === drive[1].toLowerCase() ? drive[1].toUpperCase() : drive[1].toLowerCase()) +
+    (driveLetter === driveLetter.toLowerCase() ? driveLetter.toUpperCase() : driveLetter.toLowerCase()) +
     plainRoot.slice(1);
   const extendedRoot = '\\\\?\\' + plainRoot;
   for (const root of [alternateDrive, extendedRoot]) {

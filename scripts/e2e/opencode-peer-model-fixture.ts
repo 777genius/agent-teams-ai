@@ -146,12 +146,15 @@ export function createPeerModelFixture(options: {
     const retry = parsed.retryId;
     const captured = retry && parsed.command === '' ? [...options.candidates]
       .filter(([, candidate]) => candidate.seedMessageId === retry) : [];
-    const nonce = seed?.[3] ?? peer?.[2] ?? (captured.length === 1 ? captured[0]![0] : undefined);
-    if (!nonce) return peerRetry ? malformed() : undefined;
-    const candidate = options.candidates.get(nonce);
+    const candidateNonce = seed?.[3] ?? peer?.[2] ?? (captured.length === 1 ? captured[0]![0] : undefined);
+    if (!candidateNonce) return peerRetry ? malformed() : undefined;
+    const nonce: string = candidateNonce;
+    const candidateValue = options.candidates.get(nonce);
     const reject = (): Decision => ({ id: 'rejected_' + nonce, text: 'Unowned or unconfirmed peer directive' });
     const done = (): Decision => ({ id: 'done_' + nonce, text: '' });
-    if (!candidate || candidate.from === candidate.to) return reject();
+    if (!candidateValue || candidateValue.from === candidateValue.to) return reject();
+    // Capture the validated candidate as a non-optional immutable reference for async receipt waiters.
+    const candidate: PeerCandidate = candidateValue;
     const relay = origin?.relayOfMessageId;
     if (origin?.teamName !== options.teamName || typeof relay !== 'string' || !relay.trim() ||
         (retry !== undefined && retry !== relay)) return reject();
@@ -286,7 +289,7 @@ export function createPeerModelFixture(options: {
         'CHALLENGE:' + nonce) || challenge.messageId !== relay) return reject();
       return continuePeerChallenge(challenge);
 
-      function continuePeerChallenge(completedChallenge: PeerAction): Decision | undefined {
+      function continuePeerChallenge(completedChallenge: PeerAction): Decision | undefined | Promise<Decision | undefined> {
       if (completedChallenge.messageId !== relay) return reject();
       const completedAck = options.actions.get('ack:' + nonce);
       if (completedAck) {
