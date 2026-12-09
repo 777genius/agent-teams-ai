@@ -40,17 +40,19 @@ export async function executeTeamRelaunch({
   onBindingsCommitted,
   onMembersSaved,
 }: ExecuteTeamRelaunchOptions): Promise<void> {
-  if (!rosterReadOnly && !alreadyReplaced) {
-    await validateBeforeReplace?.();
+  if (!alreadyReplaced) {
+    if (!rosterReadOnly) await validateBeforeReplace?.();
     if (isTeamAlive) {
       await stopTeam(teamName);
-      await validateBeforeReplace?.();
+      if (!rosterReadOnly) await validateBeforeReplace?.();
     }
-    await replaceMembers(teamName, {
-      members,
-      ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
-    });
-    onMembersReplaced?.();
+    if (!rosterReadOnly) {
+      await replaceMembers(teamName, {
+        members,
+        ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
+      });
+      onMembersReplaced?.();
+    }
   }
   if (!rosterReadOnly && !bindingsCommitted) {
     await Promise.resolve(
