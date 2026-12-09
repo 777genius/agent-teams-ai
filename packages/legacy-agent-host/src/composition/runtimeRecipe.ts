@@ -196,7 +196,7 @@ export async function prepareRuntimeSourcePublicationIdentity(
     if (
       prior &&
       prior.selectionDigest !==
-        originalRuntimeSourceSelectionDigest(prior, input.grant, seed, state.preparation.proofs)
+        state.preparation.current(seed, input.grant).selectionDigest(input.grant)
     )
       fail();
     const selection = {
@@ -236,12 +236,7 @@ export async function prepareRuntimeSourcePublicationIdentity(
             state.assertOriginalGrant(input.grant, previous.grant);
             if (
               saved.selectionDigest !==
-              originalRuntimeSourceSelectionDigest(
-                saved,
-                previous.grant,
-                seed,
-                state.preparation.proofs
-              )
+              state.preparation.current(seed, previous.grant).selectionDigest(previous.grant)
             )
               fail();
             assertRuntimeSourceQualification(seed, previous.candidate);
