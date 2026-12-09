@@ -531,7 +531,23 @@ export class GatewayProviderService {
     const pending = snapshot.bindings.filter((binding) => eligible(binding.draftOwner));
     for (const receipt of pending) {
       await attempt(receipt.teamName, async () => {
-        const saved = await this.drafts!.isMemberSaved(receipt.teamName, receipt.memberName);
+        const memberSaved = await this.drafts!.isMemberSaved(receipt.teamName, receipt.memberName);
+        const source = snapshot.sources.find(
+          (candidate) => candidate.gatewayUsageRef === receipt.gatewayUsageRef
+        );
+        const managedRoute = getManagedModelRoute(source);
+        const saved =
+          source?.managed?.kind === 'gettok'
+            ? Boolean(
+                managedRoute &&
+                  this.drafts!.isManagedModelSaved &&
+                  (await this.drafts!.isManagedModelSaved(
+                    receipt.teamName,
+                    receipt.memberName,
+                    managedRoute
+                  ))
+              )
+            : memberSaved;
         const used = await this.drafts!.hasSourceHistory(receipt.gatewayUsageRef);
         const removedStorageRef = await this.store.mutate((state) => {
           const index = state.bindings.findIndex(
