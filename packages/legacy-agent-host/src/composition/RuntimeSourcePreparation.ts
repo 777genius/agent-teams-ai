@@ -4,6 +4,7 @@ import {
   captureRuntimeSourceSeedCurrent,
   initializeRuntimeSourceOriginals,
   observeOriginalRuntimeSourceNamespace,
+  readUnfinishedRuntimeSource,
 } from './verifyRuntimeSourceCandidate.js';
 import type {
   RuntimeSourcePreparationOptions,
@@ -541,6 +542,11 @@ export class RuntimeSourcePreparation {
     return Object.freeze({ result, settlement: settlement.promise });
   }
 
+  /** Checking-only configuration work participates in the existing owner's actual settlement. */
+  observeConfiguration<T>(read: (assertCurrent: () => void) => Promise<T>): Promise<T> {
+    return this.trackSelectedPreparation(read, () => {}).result;
+  }
+
   captureRecipeSelection(raw: RuntimeSourceRecipeSelection): RuntimeSourceRecipeOriginal {
     const input = captureRuntimeSourceRecipeOriginalInput(
       {
@@ -697,7 +703,7 @@ export class RuntimeSourcePreparation {
   /** A retained chain keeps the first actual receipt anchor; a new chain uses a strong proof. */
   initialRevision(grant: RuntimeSourceGrant, seed: ProviderManagementProfile): string {
     const first = this.options.read().records.find((row) => row.grant.targetId === grant.targetId);
-    const original = first ? this.receipt(first.commandId) : this.unfinished(grant);
+    const original = first ? this.receipt(first.commandId) : readUnfinishedRuntimeSource(this.options.commands, grant);
     if (original) {
       const identity = this.identity();
       const assertOriginal = this.seedCurrent(grant, seed, identity);
@@ -769,7 +775,7 @@ export class RuntimeSourcePreparation {
       identity: (descriptor) => this.identity(descriptor),
       seedCurrent: (...args) => this.seedCurrent(...args),
       receipt: (commandId) => this.receipt(commandId),
-      unfinished: (grant) => this.unfinished(grant),
+      unfinished: (grant) => readUnfinishedRuntimeSource(this.options.commands, grant),
     };
   }
 
@@ -786,15 +792,4 @@ export class RuntimeSourcePreparation {
     return receipt;
   }
 
-  private unfinished(grant: RuntimeSourceGrant): StoredRuntimeSourceCommand | undefined {
-    const rows = [...this.options.commands.list()].filter(
-      (row): row is StoredRuntimeSourceCommand =>
-        row.kind === 'runtime.source' &&
-        row.sourceId === grant.targetId &&
-        row.phase !== 'published' &&
-        (row.phase !== 'held' || row.resourceHeld)
-    );
-    if (rows.length > 1) held();
-    return rows[0];
-  }
 }

@@ -9,6 +9,7 @@ import {
   captureOpenCodeConfigurationSource,
   OpenCodeConfigurationError,
 } from './OpenCodeConfigurationSource.js';
+import type { CapturedOpenCodeConfigurationSource } from './OpenCodeConfigurationSource.js';
 import {
   verifyRuntimeSourceCandidate,
   verifyRuntimeSourceExecutable,
@@ -55,6 +56,7 @@ export interface RuntimeSourceCustody {
   operations: Set<Promise<void>>;
   check?: RuntimeSourceNativeCheck;
   nativePreparation?: PreparedRuntimeSourceNativeCheck;
+  configuration?: CapturedOpenCodeConfigurationSource;
   sourceMaterial?: Readonly<{
     seed: PreparedRuntimeSourceSeed;
     candidate: PreparedRuntimeSourceCandidate;
@@ -101,6 +103,58 @@ export function assertRuntimeSourceOriginal(
     entry.originalLost = true;
     throw error;
   }
+}
+
+/** A terminal refusal has no retained effect, but uncertain or published custody remains owned. */
+export function canRetireRuntimeSourceCustody(entry: RuntimeSourceCustody): boolean {
+  return !entry.originalLost &&
+    entry.operations.size === 0 &&
+    !entry.record &&
+    (!entry.check || entry.clean === true) &&
+    (!entry.receipt || (entry.receipt.phase === 'held' && !entry.receipt.resourceHeld));
+}
+
+/** Same Index-owned operation and settlement; this helper stores no state of its own. */
+export function runRuntimeSourceCustodyOperation<T>(
+  entry: RuntimeSourceCustody,
+  run: () => Promise<T>,
+  assertCurrent: () => void,
+  retire: () => void
+): Promise<T> {
+  const settlement = Promise.withResolvers<void>();
+  entry.operations.add(settlement.promise);
+  const finish = () => {
+    try {
+      assertCurrent();
+    } finally {
+      entry.operations.delete(settlement.promise);
+      try {
+        retire();
+      } finally {
+        settlement.resolve();
+      }
+    }
+  };
+  let result: Promise<T>;
+  try {
+    result = run();
+  } catch (error) {
+    result = Promise.reject(error);
+  }
+  return result.then(
+    (value) => {
+      finish();
+      return value;
+    },
+    (error) => {
+      try {
+        finish();
+      } catch {
+        /* Keep the original rejection and its retained negative custody. */
+      }
+      throw error;
+    }
+  );
 }
 
 /** A clean physical observation is final; an explicit later attempt may retry only this check. */
@@ -205,7 +259,7 @@ export async function qualifyRuntimeSourcePublication(
   seed: ProviderManagementProfile,
   candidate: RuntimeSourceCandidate,
   ports: SourceTransitions & { assertReleased(): void },
-  finalize: () => RuntimeSourcePublication
+  finalize: (assertQualifiedCurrent: () => void) => RuntimeSourcePublication
 ): Promise<RuntimeSourcePublication> {
   let receipt = entry.receipt;
   if (!receipt) throw new ManagementCommandError('held');
@@ -219,7 +273,9 @@ export async function qualifyRuntimeSourcePublication(
   )
     return { commandId: entry.commandId, phase: 'held', reason: 'native-outcome-unknown' };
   try {
-    await verifyRuntimeSourceCandidate(seed, candidate, assertCurrent);
+    const configuration = await verifyRuntimeSourceCandidate(seed, candidate, assertCurrent, entry.configuration);
+    if (configuration) entry.configuration = configuration;
+    else delete entry.configuration;
   } catch (error) {
     if (receipt.resourceHeld || !['prepared', 'verified'].includes(receipt.phase)) throw error;
     ports.assertCurrent(true);
@@ -227,9 +283,22 @@ export async function qualifyRuntimeSourcePublication(
     ports.write({ ...entry.receipt!, phase: 'held', resourceHeld: false, reason }, true);
     throw new RuntimeSourceAdmissionError(reason);
   }
+  // A cold qualification has no prior carrier in its base material guard. Keep the
+  // completed capture outside that guard's closure so it cannot refer to itself.
+  const configuration = entry.configuration;
+  const qualifiedCurrent = (cleanup = false) => {
+    ports.assertCurrent(cleanup);
+    if (!cleanup && configuration && !configuration.isCurrent())
+      throw new OpenCodeConfigurationError('configuration-changed');
+  };
+  const qualifiedPorts: SourceTransitions = {
+    ...ports,
+    assertCurrent: qualifiedCurrent,
+    create: (current) => { qualifiedCurrent(); return ports.create(current); },
+  };
   if (!indexed && candidate.nativeCli && receipt.phase !== 'verified') {
     ports.assertReleased();
-    receipt = await verifyRuntimeSourceNative(entry, seed, candidate, ports);
+    receipt = await verifyRuntimeSourceNative(entry, seed, candidate, qualifiedPorts);
   }
   if (!indexed && receipt.phase === 'held')
     return {
@@ -237,17 +306,18 @@ export async function qualifyRuntimeSourcePublication(
       phase: 'held',
       ...(receipt.reason ? { reason: receipt.reason } : {}),
     };
-  assertCurrent();
+  qualifiedCurrent();
   const checks: Awaited<ReturnType<typeof verifyRuntimeSourceExecutable>>[] = [];
   try {
-    checks.push(await verifyRuntimeSourceExecutable(candidate.executable, assertCurrent));
+    checks.push(await verifyRuntimeSourceExecutable(candidate.executable, qualifiedCurrent));
     if (candidate.nativeCli)
       checks.push(
-        await verifyRuntimeSourceExecutable(candidate.nativeCli.executable, assertCurrent)
+        await verifyRuntimeSourceExecutable(candidate.nativeCli.executable, qualifiedCurrent)
       );
     for (const check of checks) check.assertCurrent();
     if (candidate.openCodeConfiguration)
-      captureOpenCodeConfigurationSource(seed, candidate.openCodeConfiguration);
+      captureOpenCodeConfigurationSource(seed, candidate.openCodeConfiguration, undefined,
+        undefined, undefined, configuration?.prepared);
   } catch (error) {
     for (const check of checks) check.close();
     ports.assertCurrent(true);
@@ -257,7 +327,8 @@ export async function qualifyRuntimeSourcePublication(
   }
   try {
     // No await or Promise handoff separates the final physical checks from this transition.
-    return finalize();
+    qualifiedCurrent();
+    return finalize(qualifiedCurrent);
   } finally {
     for (const check of checks) check.close();
   }

@@ -1,4 +1,4 @@
-import { captureOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, prepareOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeV2Configuration } from '../adapters/providers/OpenCodeV2CapturedConfiguration.js';
 import {
   capturedOpenCodeV2KeysEqual,
@@ -134,10 +134,11 @@ export async function prepareInitialRuntimeSource(
   assertPreparationCurrent();
   const source =
     original.nativeGeneration !== 'v2' || original.embedded?.configurationSource
-      ? captureOpenCodeConfigurationSource(
+      ? await prepareOpenCodeConfigurationSource(
           original,
           original.embedded?.configurationSource,
-          ownerCurrent
+          ownerCurrent,
+          () => { owner(); assertPreparationCurrent(); owner(); }
         )
       : undefined;
   const config = source?.read();

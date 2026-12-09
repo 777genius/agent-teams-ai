@@ -2350,9 +2350,11 @@ test('each nested candidate field participates in C without replacing the seed o
       row.nativeCli!.version = '2.1.5';
     },
     (row) => {
+      assert.ok(row.openCodeConfiguration && !('version' in row.openCodeConfiguration));
       row.openCodeConfiguration!.files[0]!.digest = '7'.repeat(64);
     },
     (row) => {
+      assert.ok(row.openCodeConfiguration && !('version' in row.openCodeConfiguration));
       row.openCodeConfiguration!.inlineDigest = null;
     },
     (row) => {
@@ -2479,6 +2481,8 @@ test('observed candidate raw-body loss remains sticky after identical restoratio
   const f = await candidateMaterialFixture(t),
     raw = structuredClone(f.candidate);
   const proof = await f.prepared.prepareCandidate(f.grant, f.candidate, f.current, () => {});
+  assert.ok(f.candidate.openCodeConfiguration && !('version' in f.candidate.openCodeConfiguration));
+  assert.ok(raw.openCodeConfiguration && !('version' in raw.openCodeConfiguration));
   f.candidate.openCodeConfiguration!.files[0]!.digest = '9'.repeat(64);
   assert.throws(() => f.prepared.candidateIdentity(proof, f.grant, raw), { code: 'held' });
   f.candidate.openCodeConfiguration!.files[0]!.digest = raw.openCodeConfiguration!.files[0]!.digest;

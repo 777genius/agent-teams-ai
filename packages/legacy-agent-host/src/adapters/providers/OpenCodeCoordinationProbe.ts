@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { createOpenCodeV1DriverFactory } from '@agent-teams/provider-implementations/opencode';
 
 import { captureOpenCodeConfigurationSource } from './OpenCodeConfigurationSource.js';
+import type { PreparedOpenCodeConfigurationSource } from './OpenCodeConfigurationSource.js';
 import { coordinationAgent, coordinationV1Permissions, selectOpenCodeCoordinationProvider,
   buildOpenCodeCoordinationEnvironment, buildOpenCodeCoordinationConfig } from './nativeLaunchEnvironment.js';
 export { coordinationAgent, coordinationV1Permissions } from './nativeLaunchEnvironment.js';
@@ -49,11 +50,11 @@ const absent = (path: string): void => {
  * General local source reduction belongs to the separately connected policy.
  */
 export function captureCoordinationConfiguration(profile: OpenCodeManagementProfile,
-  input: ModelProbeInput, ownerCurrent: () => boolean) {
+  input: ModelProbeInput, ownerCurrent: () => boolean, prepared?: PreparedOpenCodeConfigurationSource) {
   if (process.platform !== 'linux') return invalid();
   const v2 = profile.nativeGeneration === 'v2';
   const source = captureOpenCodeConfigurationSource(profile,
-    v2 ? profile.embedded?.configurationSource : undefined, ownerCurrent);
+    v2 ? profile.embedded?.configurationSource : undefined, ownerCurrent, undefined, undefined, prepared);
   const original = source.read();
   for (const key of ['mcp', 'plugin', 'plugins', 'command', 'commands', 'mode', 'instructions', 'tools'])
     if (Object.hasOwn(original, key)) invalid();

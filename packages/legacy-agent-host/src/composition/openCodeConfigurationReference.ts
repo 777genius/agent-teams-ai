@@ -1,5 +1,6 @@
 import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
+import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u);
 const id = z
@@ -20,7 +21,7 @@ export const openCodeConfiguredModelSchema = z
   .strict();
 export type OpenCodeConfiguredModel = z.infer<typeof openCodeConfiguredModelSchema>;
 /** Private source identities only. Raw configuration and credential bytes never enter a receipt. */
-export const openCodeConfigurationReferenceSchema = z
+export const legacyOpenCodeConfigurationReferenceSchema = z
   .object({
     scope: z.enum(['global', 'project']),
     files: z
@@ -42,4 +43,22 @@ export const openCodeConfigurationReferenceSchema = z
     inlineDigest: digest.nullable(),
   })
   .strict();
+export const protectedOpenCodeConfigurationReferenceSchema = z
+  .object({
+    version: z.literal(2),
+    scope: z.enum(['global', 'project']),
+    fingerprint: digest,
+    fingerprintKdf: secretFingerprintKdfSchema,
+  })
+  .strict();
+export const openCodeConfigurationReferenceSchema = z.union([
+  legacyOpenCodeConfigurationReferenceSchema,
+  protectedOpenCodeConfigurationReferenceSchema,
+]);
+export type LegacyOpenCodeConfigurationReference = z.infer<
+  typeof legacyOpenCodeConfigurationReferenceSchema
+>;
+export type ProtectedOpenCodeConfigurationReference = z.infer<
+  typeof protectedOpenCodeConfigurationReferenceSchema
+>;
 export type OpenCodeConfigurationReference = z.infer<typeof openCodeConfigurationReferenceSchema>;

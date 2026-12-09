@@ -33,14 +33,17 @@ export function captureOpenCodeV2Configuration(
   if (retained && (!RetainedOpenCodeProbeOriginal.is(retained) || purpose !== 'model' || preparedAuth)) invalid();
   const profile = structuredClone(raw),
     embedded = profile.embedded;
-  if (existing && (!embedded?.configurationSource ||
-      managementDigest(embedded.configurationSource) !== existing.source.digest ||
-      !existing.source.matchesConfiguration(existing.config))) invalid();
-  if (existing && !existing.source.isCurrent()) throw new OpenCodeConfigurationError('configuration-changed');
-  const source = existing?.source ?? (embedded?.configurationSource
-    ? captureOpenCodeConfigurationSource(profile, embedded.configurationSource, ownerCurrent)
-    : undefined);
+  const reference = embedded?.configurationSource;
+  const source = existing && reference && Object.hasOwn(reference, 'version')
+    ? captureOpenCodeConfigurationSource(profile, reference, ownerCurrent,
+        undefined, undefined, existing.source.prepared)
+    : existing?.source ?? (reference
+        ? captureOpenCodeConfigurationSource(profile, reference, ownerCurrent) : undefined);
+  if (existing && (!reference || !source || managementDigest(reference) !== source.digest ||
+      !source.matchesConfiguration(existing.config))) invalid();
+  if (source && !source.isCurrent()) throw new OpenCodeConfigurationError('configuration-changed');
   const config = existing ? structuredClone(existing.config) : source?.read();
+  if (source && config && !source.matchesConfiguration(config)) invalid();
   const prepared = selectOpenCodeV2CapturedConfiguration(profile, selection, config, purpose);
   const configuration = prepared.configuration;
   let key: CapturedOpenCodeV2Key | undefined;
@@ -68,6 +71,7 @@ export function captureOpenCodeV2Configuration(
   };
   check();
   return Object.freeze({
+    source,
     configuration,
     isCurrent,
     ...(key ? { key: bindOpenCodeV2ConfigurationKey(key, isCurrent) } : {}),

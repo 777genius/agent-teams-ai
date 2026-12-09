@@ -13,6 +13,7 @@ export class RetainedOpenCodeAccount {
   readonly digest: string;
   readonly nativeCredentialScopeDigest: string | undefined;
   readonly authCredential = undefined;
+  readonly configurationSource: NonNullable<CapturedOpenCodeAccount['configuration']>['source'];
   readonly #origin: RetainedOpenCodeProbeOriginal;
   readonly #original: Readonly<StoredModelProbe>;
   readonly #profile: OpenCodeManagementProfile;
@@ -27,6 +28,7 @@ export class RetainedOpenCodeAccount {
     this.#original = structuredClone(original);
     this.#profile = structuredClone(profile);
     this.#source = { ...source };
+    this.configurationSource = source.configuration?.source;
     this.#selection = structuredClone(source.selection);
     this.#configuration = structuredClone(source.configuration?.configuration ?? null);
     this.#configuredKey = typeof source.configuredKey === 'string' ? source.configuredKey : null;

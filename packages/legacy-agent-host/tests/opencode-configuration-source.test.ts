@@ -14,7 +14,9 @@ import { ManagementResourceFence } from '../dist/management/ManagementResourceFe
 import { managementDigest } from '../dist/management/identity.js';
 import type { LocalModelReadinessOrigin, ReadinessSourceReference } from '../dist/management/commandRecords.js';
 import { localModelReadinessOriginSchema, ManagementCommandError } from '../dist/management/commandRecords.js';
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, prepareOpenCodeConfigurationSource,
+  PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { openCodeConfigurationReferenceSchema } from '../dist/composition/openCodeConfigurationReference.js';
 import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
 import { captureOpenCodeV2SessionCredential } from '../dist/adapters/providers/OpenCodeV2SessionCredential.js';
 import { capturedOpenCodeV2KeysEqual, OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
@@ -54,6 +56,133 @@ function fixture(t: { after(cleanup: () => void): void }) {
   };
   return { root, home, project, xdg, input, write };
 }
+
+test('protected configuration references retain complete raw material and expose no independent fast witness', async (t) => {
+  const f = fixture(t), path = join(f.project, 'opencode.json');
+  f.write(path, { provider: { 'TEST-local': { options: { apiKey: 'TEST-protected-reference-key' } } } });
+  const legacy = captureOpenCodeConfigurationSource(f.input);
+  const prepared = await PreparedOpenCodeConfigurationSource.fresh(
+    f.input, testOpenCodeFingerprintKdf, () => true, () => {});
+  const reference = prepared.reference, encoded = JSON.stringify(reference);
+  assert.deepEqual(Object.keys(reference).sort(), ['fingerprint', 'fingerprintKdf', 'scope', 'version']);
+  assert.equal(reference.version, 2);
+  assert.deepEqual(reference.fingerprintKdf, testOpenCodeFingerprintKdf);
+  for (const digest of [...legacy.reference.files.map(row => row.digest), legacy.reference.inlineDigest])
+    if (digest) assert.ok(!encoded.includes(digest), 'fresh durable form omits every historical fast witness');
+  assert.ok(!encoded.includes('TEST-protected-reference-key'));
+  assert.deepEqual(openCodeConfigurationReferenceSchema.parse(reference), reference);
+  const originalBytes = readFileSync(path);
+  mkdirSync(join(f.xdg, 'opencode'));
+  const cold = await prepareOpenCodeConfigurationSource(f.input, reference, () => true, () => {});
+  assert.deepEqual(cold.reference, reference);
+  assert.deepEqual(cold.read(), legacy.read());
+  assert.deepEqual(readFileSync(path), originalBytes, 'cold verification does not rewrite configuration');
+  const noKdf = t.mock.method(crypto, 'scrypt', () => assert.fail('completed synchronous capture must not derive'));
+  try {
+    syncBuiltinESMExports();
+    const observed = captureOpenCodeConfigurationSource(f.input, reference,
+      () => true, undefined, undefined, cold.prepared);
+    assert.equal(observed.isCurrent(), true);
+    assert.equal(observed.selectedKeyOrigin('TEST-local')?.value, 'TEST-protected-reference-key');
+    assert.deepEqual(captureOpenCodeConfigurationSource(f.input, legacy.reference).reference, legacy.reference,
+      'the exact historical original remains a synchronous read');
+  } finally { noKdf.mock.restore(); syncBuiltinESMExports(); }
+  const padded = { ...f.input, environment: { ...f.input.environment,
+    OPENCODE_CONFIG_CONTENT: ' \n' + f.input.environment.OPENCODE_CONFIG_CONTENT + '\n ' } };
+  assert.deepEqual(captureOpenCodeConfigurationSource(padded).reference, legacy.reference,
+    'legacy trimming remains exact');
+  await assert.rejects(prepareOpenCodeConfigurationSource(padded, reference, () => true, () => {}),
+    { reason: 'configuration-changed' }, 'protected verification includes the original inline bytes');
+});
+
+test('protected configuration consumption refuses absent, forged and structurally supplied native captures', async (t) => {
+  const f = fixture(t);
+  const prepared = await PreparedOpenCodeConfigurationSource.fresh(
+    f.input, testOpenCodeFingerprintKdf, () => true, () => {});
+  const reference = prepared.reference;
+  const actual = captureOpenCodeConfigurationSource(f.input, reference, () => true,
+    undefined, undefined, prepared);
+  assert.throws(() => captureOpenCodeConfigurationSource(f.input, reference), { reason: 'configuration-changed' });
+  const forged: PreparedOpenCodeConfigurationSource = Object.create(PreparedOpenCodeConfigurationSource.prototype);
+  Object.defineProperty(forged, 'capture', { value: () => actual });
+  assert.throws(() => captureOpenCodeConfigurationSource(f.input, reference, () => true,
+    undefined, undefined, forged), { reason: 'configuration-changed' });
+  const profile = { ...f.input, provider: 'opencode' as const, profileId: 'TEST-profile',
+    configRevision: 'TEST-config', accountBinding: 'TEST-account', timeoutMs: 1000,
+    endpoint: 'http://127.0.0.1:1', executable: { path: join(f.root, 'TEST-unused'), sha256: 'a'.repeat(64) },
+    nativeGeneration: 'v2' as const, protocolRevision: '2.1.4' as const,
+    nativeModel: { providerId: 'TEST-local', modelId: 'TEST-model' },
+    embedded: { version: '2.1.4' as const, directory: f.root, manifestSha256: 'b'.repeat(64),
+      platform: 'linux' as const, arch: 'x64' as const, externalDirectory: 'deny' as const,
+      configurationSource: reference } };
+  const { prepared: _nominal, ...structural } = actual;
+  assert.throws(() => captureOpenCodeV2Configuration(profile, profile.nativeModel, () => true,
+    'model', { source: structural, config: actual.read() }), { reason: 'configuration-changed' });
+  assert.equal(captureOpenCodeV2Configuration(profile, profile.nativeModel, () => true,
+    'model', { source: actual, config: actual.read() }).isCurrent(), true);
+  const wrong = { ...reference, fingerprint: '0'.repeat(64) };
+  assert.throws(() => captureOpenCodeConfigurationSource(f.input, wrong, () => true,
+    undefined, undefined, prepared), { reason: 'configuration-changed' });
+  assert.equal(actual.isCurrent(), true, 'another caller mismatch does not poison the original');
+  for (const malformed of [
+    { ...reference, version: 3 }, { ...reference, fingerprintKdf: undefined },
+    { ...reference, fingerprintKdf: { version: 1, salt: 'invalid' } },
+    { ...reference, files: [] }, { ...reference, inlineDigest: null },
+  ]) assert.equal(openCodeConfigurationReferenceSchema.safeParse(malformed).success, false);
+});
+
+for (const drift of ['source', 'owner', 'descriptor', 'operation'] as const)
+  test(`protected configuration refuses ${drift} drift during actual crypto settlement`, async (t) => {
+    const f = fixture(t), path = join(f.project, 'opencode.json');
+    f.write(path, { model: 'TEST-local/TEST-model' });
+    let owner = true, operation = true;
+    const issued = await PreparedOpenCodeConfigurationSource.fresh(
+      f.input, testOpenCodeFingerprintKdf, () => true, () => {});
+    const reference = issued.reference;
+    const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const derive = crypto.scrypt;
+    const pause = t.mock.method(crypto, 'scrypt',
+      (...args: Parameters<typeof crypto.scrypt>) => {
+        const [password, salt, length, options, callback] = args;
+        started.resolve();
+        return derive(password, salt, length, options, (error, value) => {
+          void release.promise.then(() => callback(error, value));
+        });
+      });
+    try {
+      syncBuiltinESMExports();
+      const pending = prepareOpenCodeConfigurationSource(f.input, reference, () => owner,
+        () => { assert.equal(operation, true, 'TEST original operation retired'); });
+      const refusal = assert.rejects(pending);
+      await started.promise;
+      if (drift === 'source') f.write(path, { model: 'TEST-local/TEST-changed' });
+      else if (drift === 'owner') owner = false;
+      else if (drift === 'operation') operation = false;
+      else reference.fingerprintKdf.salt = 'f'.repeat(32);
+      release.resolve();
+      await refusal;
+    } finally {
+      release.resolve(); pause.mock.restore(); syncBuiltinESMExports();
+    }
+  });
+
+test('a completed protected configuration retains observed original input loss after byte restoration', async (t) => {
+  const f = fixture(t);
+  const prepared = await PreparedOpenCodeConfigurationSource.fresh(
+    f.input, testOpenCodeFingerprintKdf, () => true, () => {});
+  const reference = prepared.reference;
+  const captured = captureOpenCodeConfigurationSource(f.input, reference, () => true,
+    undefined, undefined, prepared);
+  const original = f.input.environment.OPENCODE_CONFIG_CONTENT;
+  f.input.environment.OPENCODE_CONFIG_CONTENT = '{"model":"TEST-changed-original"}';
+  assert.equal(captured.isCurrent(), false);
+  f.input.environment.OPENCODE_CONFIG_CONTENT = original;
+  assert.equal(captured.isCurrent(), false, 'restoring identical original input does not restore lost custody');
+  assert.throws(() => captureOpenCodeConfigurationSource(f.input, reference, () => true,
+    undefined, undefined, prepared), { reason: 'configuration-changed' });
+  const cold = await prepareOpenCodeConfigurationSource(f.input, reference, () => true, () => {});
+  assert.equal(cold.isCurrent(), true, 'a separate cold verification may establish its own original');
+});
 
 test('captured configuration and selected key joins compare private values without hashing credentials', (t) => {
   const f = fixture(t);

@@ -1,3 +1,5 @@
+export { refreshRuntimeSourceConfiguration } from './runtimeSourceConfiguration.js';
+import { assertRuntimeSourceConfigurationAdmission } from './runtimeSourceConfiguration.js';
 import {
   RuntimeSourceNativeVersion,
   qualifyRuntimeSourcePublication,
@@ -24,16 +26,11 @@ import {
 import {
   runtimeSourcePublishInputSchema,
   runtimeSourceInputReadSchema,
-  refreshRuntimeConfigurationInputSchema,
   runtimeSourceManagementOriginalRequestSchema,
   runtimeSourceManagementOriginalResponseSchema,
   protectedRuntimeSourceInputSchema,
 } from './runtimeSourceContracts.js';
 import { captureOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
-import {
-  readOpenCodeConfiguredModel,
-  selectOpenCodeV2ProviderConfiguration,
-} from './openCodeSelectedProviderConfiguration.js';
 import type {
   RuntimeSourceCustody,
   PreparedRuntimeSourceNativeCheck,
@@ -313,7 +310,7 @@ export function readRuntimeSourceManagementOriginal(
 }
 
 /** Exact completed replay returns metadata only, without re-admission or material preparation. */
-function completedRuntimeSourceReplay(
+export function completedRuntimeSourceReplay(
   state: RuntimeSourcePublicationPorts,
   requested: PublishRuntimeSource,
   entry: RuntimeSourceCustody
@@ -355,6 +352,7 @@ export async function publishRuntimeSourceCandidate(
   );
   state.assertOriginal(entry);
   const seed = state.seed(requested.grant);
+  assertRuntimeSourceConfigurationAdmission(state, requested, seed, entry);
   if (
     !entry.record &&
     state.currentPrepared({ grant: entry.grant }, requested.commandId).revision !==
@@ -365,8 +363,17 @@ export async function publishRuntimeSourceCandidate(
     input,
     fingerprint,
     record,
-    assertCurrent: assertMaterial,
+    assertCurrent: assertPreparedMaterial,
   } = await prepareRuntimeSourcePublicationIdentity(state, requested, seed, entry);
+  const originalConfiguration = entry.configuration?.prepared
+    ? captureOpenCodeConfigurationSource(seed, input.candidate.openCodeConfiguration ?? fail('held'),
+        undefined, undefined, undefined, entry.configuration.prepared)
+    : undefined;
+  const assertMaterial = () => {
+    assertPreparedMaterial();
+    if (originalConfiguration && !originalConfiguration.isCurrent()) fail('held');
+    assertPreparedMaterial();
+  };
   state.assertOriginal(entry);
   const prior = state.commands.read(input.commandId);
   if (prior) {
@@ -471,25 +478,26 @@ export async function publishRuntimeSourceCandidate(
         );
       },
     },
-    () => {
+    (assertQualifiedCurrent) => {
       const known = state.lookupPrepared({ grant: entry.grant, commandId: input.commandId }, entry);
       if (known?.phase === 'published') return known;
       // No await separates original fd/path checks from the existing atomic publication.
       // Admission preserves auth/config bindings and cannot replace an admitted profile ID.
-      assertMaterial();
+      assertQualifiedCurrent();
       if ('sourceIdentity' in input) {
         if (!entry.record) state.writeIndex(entry, record, state.seedRevision(input.grant, seed));
         else if (!isDeepStrictEqual(entry.record, record)) fail('held');
-        assertMaterial();
+        assertQualifiedCurrent();
         admit(managementProfile);
-        assertMaterial();
       } else {
         admit(managementProfile);
+        assertQualifiedCurrent();
         state.writeIndex(entry, record, state.seedRevision(input.grant, seed));
       }
+      assertQualifiedCurrent();
       const { reason: _reason, ...ack } = entry.receipt ?? fail('held');
       state.writeReceipt(entry, { ...ack, phase: 'published', resourceHeld: false });
-      assertMaterial();
+      assertQualifiedCurrent();
       return {
         commandId: input.commandId,
         phase: 'published',
@@ -497,104 +505,6 @@ export async function publishRuntimeSourceCandidate(
       };
     }
   );
-}
-
-export async function refreshRuntimeSourceConfiguration(
-  state: RuntimeSourcePublicationPorts,
-  raw: unknown,
-  admit: (profile: ProviderManagementProfile) => void
-): Promise<RuntimeSourcePublication> {
-  state.assertWriter();
-  if (state.sealed) fail('held');
-  const input = refreshRuntimeConfigurationInputSchema.parse(raw);
-  input.grant = state.bindGrant(input.grant, input.commandId);
-  const entry = state.custody(input.grant, input.commandId);
-  return state.operation(entry, async () => {
-    const prior = state.commands.read(input.commandId);
-    const publishedOriginal =
-      'sourceAuthority' in input.grant &&
-      prior?.kind === 'runtime.source' &&
-      prior.phase === 'published' &&
-      Object.hasOwn(prior, 'sourceIdentity');
-    if (!publishedOriginal)
-      await state.preparation.prepare(input.grant, input.commandId, true, () =>
-        state.assertOriginal(entry)
-      );
-    const seed = state.seed(input.grant);
-    if (prior) {
-      if (prior.kind !== 'runtime.source') fail('conflict');
-      const original = state.publicationSnapshot(prior, input.grant);
-      const previous = publishedOriginal
-        ? state
-            .familyOriginals(input.grant)
-            .records.find((row) => row.revision === original.expectedRevision)
-        : undefined;
-      if (
-        original.intent !== 'configuration' ||
-        original.expectedRevision !== input.expectedRevision ||
-        (publishedOriginal &&
-          !isDeepStrictEqual(
-            input.openCodePreferences ?? previous?.candidate.openCodePreferences,
-            original.candidate.openCodePreferences
-          ))
-      )
-        fail('conflict');
-      if (publishedOriginal)
-        return completedRuntimeSourceReplay(state, original, entry) ?? fail('held');
-      return state.publish(original, admit);
-    }
-    if (seed.provider !== 'opencode') fail('invalid');
-    if (
-      state.currentPrepared({ grant: input.grant }, input.commandId).revision !==
-      input.expectedRevision
-    )
-      fail('conflict');
-    const previous =
-      'sourceAuthority' in input.grant
-        ? state.familyOriginals(input.grant).tail
-        : state
-            .read()
-            .records.find(
-              (record) =>
-                record.grant.targetId === input.grant.targetId &&
-                record.revision === input.expectedRevision
-            );
-    const candidate: RuntimeSourceCandidate = {
-      ...(previous?.candidate ?? { sourceKind: 'captured', executable: seed.executable }),
-    };
-    if (input.openCodePreferences) candidate.openCodePreferences = input.openCodePreferences;
-    if (seed.nativeGeneration === 'v2' && seed.embedded) {
-      const captured = captureOpenCodeConfigurationSource(
-        seed,
-        undefined,
-        () => !state.sealed,
-        input.grant.projectPath === null ? 'global' : 'project'
-      );
-      const config = captured.read(),
-        configuredModel = readOpenCodeConfiguredModel(config);
-      const selectedModel =
-        readOpenCodeConfiguredModel({
-          model: candidate.openCodePreferences?.defaultModelId ?? undefined,
-        }) ??
-        configuredModel ??
-        seed.nativeModel;
-      if (!selectedModel) fail('invalid');
-      selectOpenCodeV2ProviderConfiguration(config, selectedModel, seed.environment);
-      candidate.openCodeConfiguration = captured.reference;
-      delete candidate.openCodeDefault;
-      if (configuredModel) candidate.openCodeDefault = configuredModel;
-    } else if (seed.nativeGeneration === 'v2' || !input.openCodePreferences) fail('invalid');
-    return state.publish(
-      {
-        grant: input.grant,
-        commandId: input.commandId,
-        expectedRevision: input.expectedRevision,
-        intent: 'configuration',
-        candidate,
-      },
-      admit
-    );
-  });
 }
 
 export function captureRuntimeSourcePublicationInput(

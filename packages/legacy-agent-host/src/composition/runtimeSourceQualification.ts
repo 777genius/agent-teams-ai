@@ -3,8 +3,10 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, read, realpathSyn
 import { verifyOpenCodeV2EmbeddedGraph } from '../adapters/providers/OpenCodeV2EmbeddedGraph.js';
 import {
   captureOpenCodeConfigurationSource,
+  prepareOpenCodeConfigurationSource,
   OpenCodeConfigurationError,
 } from '../adapters/providers/OpenCodeConfigurationSource.js';
+import type { CapturedOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import {
   readOpenCodeConfiguredModel,
@@ -108,13 +110,20 @@ export function assertRuntimeSourceQualification(
 export async function verifyRuntimeSourceCandidate(
   seed: ProviderManagementProfile,
   candidate: RuntimeSourceCandidate,
-  assertCurrent: () => void
-): Promise<void> {
+  assertCurrent: () => void,
+  prepared?: CapturedOpenCodeConfigurationSource
+): Promise<CapturedOpenCodeConfigurationSource | undefined> {
   assertCurrent();
   assertRuntimeSourceQualification(seed, candidate);
+  const ownerCurrent = () => { assertCurrent(); return true; };
   const configuration = candidate.openCodeConfiguration
-    ? captureOpenCodeConfigurationSource(seed, candidate.openCodeConfiguration)
+    ? prepared
+      ? captureOpenCodeConfigurationSource(seed, candidate.openCodeConfiguration,
+          ownerCurrent, undefined, undefined, prepared.prepared)
+      : await prepareOpenCodeConfigurationSource(seed, candidate.openCodeConfiguration,
+          ownerCurrent, assertCurrent)
     : undefined;
+  assertCurrent();
   if (configuration && seed.provider === 'opencode') {
     const config = configuration.read(),
       selected = readOpenCodeConfiguredModel(config);
@@ -146,6 +155,7 @@ export async function verifyRuntimeSourceCandidate(
   } finally {
     for (const check of checks) check.close();
   }
+  return configuration;
 }
 
 /** Bounded reads retain the original descriptor until the caller's synchronous acceptance. */

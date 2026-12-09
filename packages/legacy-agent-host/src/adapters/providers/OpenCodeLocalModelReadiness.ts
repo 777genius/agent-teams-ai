@@ -99,7 +99,8 @@ export function createOpenCodeLocalModelReadiness(
   target.assertMatches(profile);
   account.assertTarget(target);
   const source = captureOpenCodeConfigurationSource(profile,
-    profile.nativeGeneration === 'v2' ? profile.embedded?.configurationSource : undefined, ownerCurrent);
+    profile.nativeGeneration === 'v2' ? profile.embedded?.configurationSource : undefined, ownerCurrent,
+    undefined, undefined, account.configurationSource?.prepared);
   const policyOrigin = origin ? captureOpenCodeReadinessOrigin(origin, profile, input.providerId, ownerCurrent) : undefined;
   const raw = source.read(), providers = object(raw.provider) ? raw.provider : {};
   const candidate = providers[input.providerId];

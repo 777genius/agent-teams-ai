@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import crypto, { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
@@ -30,6 +31,11 @@ import { assertRuntimeSourceQualification } from '../dist/composition/verifyRunt
 import { providerManagementProfileSchema } from '../dist/management/profile.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { managementDigest } from '../dist/management/identity.js';
+import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { readStoredRuntimeSourcePublication } from '../dist/composition/runtimeSourceGrantAuthority.js';
+import { installRuntimeSourceAuthority } from '../dist/composition/readProfile.js';
+import { teamHostProfileSchema } from '../dist/composition/teamHostProfile.js';
+import { protectedRuntimeSourceGrantSchema, runtimeSourceFamilyAddress } from '../dist/composition/runtimeSourceContracts.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
 import type {
@@ -151,6 +157,7 @@ function fixture(t: TestContext, provider: 'codex' | 'claude' | 'opencode' = 'co
   });
   return {
     root,
+    lease,
     profile,
     grant,
     index,
@@ -594,6 +601,23 @@ test(
     });
     assert(seed.provider === 'opencode' && seed.embedded);
     f.profile.management = [seed];
+    const installedProfile = teamHostProfileSchema.parse(f.profile);
+    const authority = { version: 1 as const, kind: 'host-profile' as const,
+      owner: { ownerId: installedProfile.owner.ownerId,
+        profileId: installedProfile.owner.profileId, storageRoot: f.root },
+      slot: { runtimeId: 'opencode' as const, managementSlot: 0, profileId: seed.profileId } };
+    const grant = protectedRuntimeSourceGrantSchema.parse({ ...f.grant,
+      targetId: runtimeSourceFamilyAddress(authority, {
+        contextId: f.grant.contextId, projectPath: f.root }).sourceId,
+      sourceAuthority: { version: 1, kind: 'host-profile' } });
+    const open = (options: Parameters<typeof createTestRuntimeSourceIndex>[2] = {}) =>
+      createTestRuntimeSourceIndex(installedProfile, f.assertWriter, {
+        sourceAuthority: installRuntimeSourceAuthority(installedProfile, f.lease,
+          { kind: 'programmatic-host-profile' }), ...options });
+    const index = open();
+    const input = async (commandId: string, selected: RuntimeSourceCandidate) => ({
+      grant, commandId, expectedRevision: (await index.current({ grant })).revision,
+      candidate: selected });
     const selectedEngine = engine('TEST-selected-engine');
     const candidate = (
       name: string,
@@ -609,12 +633,12 @@ test(
         nativeCli: { ...cli.nativeCli!, generation: 'v2' },
       };
     };
-    const first = await f.index.publish(
-      (await f.input('TEST-v2-first', candidate('TEST-v2-first', '2.9.0'))),
+    const first = await index.publish(
+      (await input('TEST-v2-first', candidate('TEST-v2-first', '2.9.0'))),
       () => {}
     );
     const full = {
-      grant: f.grant,
+      grant,
       commandId: 'TEST-v2-next',
       expectedRevision: first.selection!.revision,
       candidate: candidate('TEST-v2-next', '2.9.1'),
@@ -628,7 +652,7 @@ test(
         nativeCli: full.candidate.nativeCli!,
       },
     };
-    const selected = await f.index.publish(native, (admitted) => {
+    const selected = await index.publish(native, (admitted) => {
       assert.deepEqual(admitted.executable, relocated);
       assert.equal(
         admitted.provider === 'opencode' && admitted.embedded?.directory,
@@ -637,14 +661,15 @@ test(
     });
     assert.equal(selected.selection?.cliVersion, '2.9.1');
     assert.equal(selected.selection?.engineVersion, '2.1.4');
-    await f.index.publish(
-      (await f.input(
+    await index.publish(
+      (await input(
         'TEST-v2-later',
         candidate('TEST-v2-later', '2.9.2', original.executable, originalEngine)
       )),
       () => {}
     );
-    const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter);
+    await assert.doesNotReject(index.close(), 'the original published source owner closes before restart');
+    const cold = open();
     assert.deepEqual(await cold.publish(native, () => assert.fail('native replay')), selected);
     assert.deepEqual(await cold.publish(full, () => assert.fail('full replay')), selected);
     assert.deepEqual(f.reads(), ['TEST-v2-first', 'TEST-v2-next', 'TEST-v2-later']);
@@ -657,9 +682,10 @@ test(
       } },
     }), { mode: 0o600 });
     writeConfig('TEST-config-A');
-    assert.equal((await cold.current({ grant: f.grant })).configurationCurrent, false);
-    const refresh = { grant: f.grant, commandId: 'TEST-config-refresh',
-      expectedRevision: (await cold.current({ grant: f.grant })).revision };
+    const legacyReference = captureOpenCodeConfigurationSource(seed).reference;
+    assert.equal((await cold.current({ grant })).configurationCurrent, false);
+    const refresh = { grant, commandId: 'TEST-config-refresh',
+      expectedRevision: (await cold.current({ grant })).revision };
     const write = FileManagementCommandStore.prototype.write;
     const fault = t.mock.method(FileManagementCommandStore.prototype, 'write',
       function (this: FileManagementCommandStore, row: Parameters<typeof write>[0]) {
@@ -675,24 +701,100 @@ test(
       assert.ok(!JSON.stringify(admitted).includes('TEST-config-secret'));
     }), /TEST config lost ACK/);
     fault.mock.restore();
-    const afterAckLoss = createTestRuntimeSourceIndex(f.profile, f.assertWriter);
-    const originalRefresh = (await afterAckLoss.lookup({ grant: f.grant, commandId: refresh.commandId }));
+    const refreshedReceipt = f.store.read(refresh.commandId);
+    assert.ok(refreshedReceipt?.kind === 'runtime.source');
+    const reference = readStoredRuntimeSourcePublication(refreshedReceipt).candidate.openCodeConfiguration;
+    assert.ok(reference && 'version' in reference && reference.version === 2,
+      'the real fresh configuration publication persists the protected reference');
+    const persisted = readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8') +
+      refreshedReceipt.publicationJson;
+    for (const digest of [...legacyReference.files.map(row => row.digest), legacyReference.inlineDigest])
+      if (digest) assert.ok(!persisted.includes(digest), 'neither durable container retains an independent fast verifier');
+    await assert.rejects(cold.close(), { code: 'held' },
+      'a failed ACK write keeps the failed owner negative even after physical native cleanup');
+    const afterAckLoss = open();
+    assert.equal((await afterAckLoss.lookup({ grant, commandId: refresh.commandId }))?.phase, 'verified',
+      'an index row is not an admission acknowledgement');
+    const originalRefresh = await afterAckLoss.recover({ grant }, admitted => {
+      assert.ok(admitted.provider === 'opencode');
+      assert.equal(admitted.nativeModel?.modelId, 'TEST-config-A');
+    });
     assert.equal(originalRefresh?.phase, 'published');
-    assert.equal((await afterAckLoss.current({ grant: f.grant })).configurationCurrent, true);
+    assert.equal(f.reads().length, 4, 'cold recovery does not repeat a verified native process');
+    await assert.doesNotReject(afterAckLoss.close(), 'the recovered source owner closes before metadata restart');
+    const indexBytes = readFileSync(join(f.root, 'runtime-sources', 'index.json'));
+    const headerBytes = readFileSync(join(f.root, '.host-fingerprint-identity.json'));
+    const coldMetadata = open();
+    const noReceiptWrite = t.mock.method(FileManagementCommandStore.prototype, 'write',
+      () => assert.fail('cold configuration currentness cannot write a command receipt'));
+    const noHeaderCreation = t.mock.method(FileHostFingerprintIdentity.prototype, 'createInitial',
+      () => assert.fail('cold configuration currentness cannot create an identity header'));
+    const readStarted = performance.now();
+    try { assert.equal((await coldMetadata.current({ grant })).configurationCurrent, true); }
+    finally { noReceiptWrite.mock.restore(); noHeaderCreation.mock.restore(); }
+    t.diagnostic(`cold protected configuration current: ${Math.round(performance.now() - readStarted)}ms`);
+    assert.deepEqual(readFileSync(join(f.root, 'runtime-sources', 'index.json')), indexBytes);
+    assert.deepEqual(readFileSync(join(f.root, '.host-fingerprint-identity.json')), headerBytes);
+    const acknowledged = f.store.read(refresh.commandId);
+    assert.ok(acknowledged?.kind === 'runtime.source' && acknowledged.phase === 'published');
+    const cryptoStarted = Promise.withResolvers<void>(), releaseCrypto = Promise.withResolvers<void>();
+    const derive = crypto.scrypt;
+    const pauseCrypto = t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+      const [password, salt, length, options, callback] = args;
+      cryptoStarted.resolve();
+      return derive(password, salt, length, options, (error, value) => {
+        void releaseCrypto.promise.then(() => callback(error, value));
+      });
+    });
+    try {
+      syncBuiltinESMExports();
+      const reading = coldMetadata.current({ grant });
+      const refused = assert.rejects(reading, { code: 'held' });
+      await Promise.race([cryptoStarted.promise, reading.then(() => assert.fail('protected cold read must verify its original'))]);
+      f.store.write({ ...acknowledged, phase: 'held', reason: 'source-changed' });
+      releaseCrypto.resolve();
+      await refused;
+    } finally {
+      releaseCrypto.resolve(); pauseCrypto.mock.restore(); syncBuiltinESMExports();
+      f.store.write(acknowledged);
+    }
+    await assert.doesNotReject(coldMetadata.close(), 'a settled checking-only read leaves no native custody');
+    assert.deepEqual(readFileSync(join(f.root, 'runtime-sources', 'index.json')), indexBytes);
+    assert.deepEqual(readFileSync(join(f.root, '.host-fingerprint-identity.json')), headerBytes);
     writeConfig('TEST-config-B');
-    assert.equal((await afterAckLoss.current({ grant: f.grant })).configurationCurrent, false);
-    assert.deepEqual(await afterAckLoss.refreshConfiguration(refresh, () => assert.fail('config replay')),
+    const nextOwner = open();
+    assert.equal((await nextOwner.current({ grant })).configurationCurrent, false);
+    assert.deepEqual(await nextOwner.refreshConfiguration(refresh, () => assert.fail('config replay')),
       originalRefresh, 'lost ACK recovers only original publication even after its source changes');
-    const next = await afterAckLoss.refreshConfiguration({ ...refresh, commandId: 'TEST-config-next',
+    const next = await nextOwner.refreshConfiguration({ ...refresh, commandId: 'TEST-config-next',
       expectedRevision: originalRefresh!.selection!.revision }, admitted => {
       assert(admitted.provider === 'opencode');
       assert.equal(admitted.nativeModel?.modelId, 'TEST-config-B');
     });
     assert.notEqual(next.selection?.revision, originalRefresh?.selection?.revision);
-    assert.deepEqual((await afterAckLoss.lookup({ grant: f.grant, commandId: refresh.commandId })), originalRefresh);
+    assert.deepEqual((await nextOwner.lookup({ grant, commandId: refresh.commandId })), originalRefresh);
     assert.ok(!readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8').includes('TEST-config-secret'));
     assert.equal(f.reads().length, 5, 'two publications verify native CLI once; replay has no process effect');
-    await f.index.close();
+    await assert.doesNotReject(nextOwner.close(), 'the next completed source owner closes before a direct attempt');
+    const nextReceipt = f.store.read('TEST-config-next');
+    assert.ok(nextReceipt?.kind === 'runtime.source');
+    const direct = { grant, candidate: readStoredRuntimeSourcePublication(nextReceipt).candidate,
+      commandId: 'TEST-cold-config-drift', expectedRevision: next.selection!.revision };
+    const coldDirect = open({
+      createNativeCheck: () => assert.fail('changed cold configuration cannot allocate a native verifier'),
+    });
+    const changedBeforeNative = t.mock.method(FileManagementCommandStore.prototype, 'write',
+      function (this: FileManagementCommandStore, row: Parameters<typeof write>[0]) {
+        write.call(this, row);
+        if (row.commandId === direct.commandId && row.phase === 'verifying') writeConfig('TEST-config-C');
+      });
+    try {
+      const refused = await coldDirect.publish(direct, () => assert.fail('changed cold configuration cannot admit'));
+      assert.equal(refused.phase, 'held');
+      assert.equal(f.store.read(direct.commandId)?.resourceHeld, false, 'no native resource was allocated');
+    } finally { changedBeforeNative.mock.restore(); }
+    assert.equal(f.reads().length, 5, 'cold guard refusal has no native process effect');
+    await assert.doesNotReject(coldDirect.close(), 'configuration refusal still permits exact cleanup');
   }
 );
 
@@ -1052,6 +1154,52 @@ test(
       },
     });
     assert.equal((await cold.publish(input, () => assert.fail('shutdown replay'))).phase, 'held');
+  }
+);
+
+test('clean refused source custody retires after duplicate settlement before a later publication',
+  { skip: process.platform === 'win32' ? 'POSIX process fixture' : false, timeout: 10000 },
+  async (t) => {
+    const f = fixture(t),
+      input = await f.input('TEST-clean-refused',
+        f.candidate('TEST-clean-refused', '0.162.0', '0.161.0'));
+    const enqueued = Promise.withResolvers<void>();
+    const duplicates: Promise<RuntimeSourcePublication>[] = [];
+    const write = FileManagementCommandStore.prototype.write;
+    let queued = false;
+    const enqueue = (remaining: number) => queueMicrotask(() => {
+      const duplicate = f.index.publish(input, () => assert.fail('a duplicate refusal cannot admit'));
+      void duplicate.catch(() => {});
+      duplicates.push(duplicate);
+      if (remaining > 1) enqueue(remaining - 1);
+      else enqueued.resolve();
+    });
+    const heldWrite = t.mock.method(FileManagementCommandStore.prototype, 'write',
+      function (this: FileManagementCommandStore, row: Parameters<typeof write>[0]) {
+        write.call(this, row);
+        if (!queued && row.commandId === input.commandId && row.phase === 'held') {
+          queued = true;
+          enqueue(8);
+        }
+      });
+    let refused: RuntimeSourcePublication;
+    try {
+      refused = await f.index.publish(input, () => assert.fail('unqualified native version'));
+      await enqueued.promise;
+      for (const duplicate of await Promise.all(duplicates)) assert.deepEqual(duplicate, refused);
+    } finally { heldWrite.mock.restore(); }
+    assert.deepEqual(refused, { commandId: input.commandId, phase: 'held',
+      reason: 'native-version-mismatch' });
+    const receipt = f.store.read(input.commandId);
+    assert.equal(receipt?.resourceHeld, false, 'the actual native check completed cleanup');
+    assert.deepEqual(f.reads(), ['TEST-clean-refused'], 'duplicate settlement never repeats native work');
+    const accepted = await f.index.publish(await f.input('TEST-after-clean-refusal'), () => {});
+    assert.equal(accepted.phase, 'published');
+    assert.deepEqual(await f.index.lookup({ grant: f.grant, commandId: input.commandId }), refused,
+      'the durable refusal remains independently readable after the family advances');
+    assert.deepEqual(f.store.read(input.commandId), receipt, 'retirement never rewrites the refusal');
+    await assert.doesNotReject(f.index.close(), 'released refusal does not poison later successful cleanup');
+    assert.deepEqual(f.reads(), ['TEST-clean-refused', 'TEST-after-clean-refusal']);
   }
 );
 

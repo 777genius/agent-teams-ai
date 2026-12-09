@@ -38,6 +38,7 @@ export class PreparedOpenCodeAccount {
   readonly digest: string | undefined;
   readonly selection: Readonly<{ providerId: string; modelId: string }>;
   readonly configuration: ReturnType<typeof captureOpenCodeV2Configuration> | undefined;
+  readonly configurationSource: ReturnType<typeof captureOpenCodeV2Configuration>['source'];
   readonly fingerprintKdf: Readonly<SecretFingerprintKdf>;
   readonly credential: PreparedOpenCodeV2Credential | undefined;
   readonly authCredential: PreparedOpenCodeV2Credential | undefined;
@@ -61,6 +62,7 @@ export class PreparedOpenCodeAccount {
     this.selection = Object.freeze({ ...snapshot.selection });
     this.#configuredKey = typeof source.configuredKey === 'string' ? source.configuredKey : null;
     this.configuration = source.configuration;
+    this.configurationSource = source.configuration?.source;
     this.#configurationSnapshot = snapshot.configuration;
     this.#retainedCurrent = retainedCurrent;
     this.#fileCheckpoint = fileCheckpoint;

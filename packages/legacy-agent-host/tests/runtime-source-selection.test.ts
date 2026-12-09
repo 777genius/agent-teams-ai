@@ -1703,6 +1703,7 @@ for (const kind of ['desktop', 'host-profile'] as const) {
       input
     );
     const first = sourceAuthority.readStoredProtectedRuntimeSourcePublication(receipt, record);
+    assert.ok(first.candidate.openCodeConfiguration && !('version' in first.candidate.openCodeConfiguration));
     first.candidate.openCodeConfiguration!.files[0]!.digest = '6'.repeat(64);
     first.sourceIdentity.fingerprintKdf.salt = '7'.repeat(32);
     assert.deepEqual(
@@ -1877,6 +1878,7 @@ test('protected source N F and R match independent fixed canonical vectors and p
     );
   }
   const candidate = structuredClone(input.candidate);
+  assert.ok(candidate.openCodeConfiguration && !('version' in candidate.openCodeConfiguration));
   candidate.openCodeConfiguration!.inlineDigest = '0'.repeat(64);
   assert.equal(
     sourceAuthority.protectedRuntimeSourceFingerprint({ ...input, candidate }),
@@ -1911,9 +1913,11 @@ test('protected source original relation checks every raw candidate branch indep
       value.openCodeConfiguration!.scope = 'global';
     },
     (value) => {
+      assert.ok(value.openCodeConfiguration && !('version' in value.openCodeConfiguration));
       value.openCodeConfiguration!.files[0]!.digest = '0'.repeat(64);
     },
     (value) => {
+      assert.ok(value.openCodeConfiguration && !('version' in value.openCodeConfiguration));
       value.openCodeConfiguration!.inlineDigest = null;
     },
     (value) => {

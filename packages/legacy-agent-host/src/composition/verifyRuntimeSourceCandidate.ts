@@ -116,7 +116,7 @@ export function readRuntimeSourceFamilyOriginals(options: {
   return { family, records, commands, tail: tails[0], assertReleased };
 }
 
-function observeSourceReceipt(
+export function observeSourceReceipt(
   state: RuntimeSourcePublicationPorts,
   receipt: StoredRuntimeSourceCommand,
   record?: RuntimeSourceRecord
@@ -151,6 +151,15 @@ function observeSourceReceipt(
   return assertCurrent;
 }
 
+/** Pure legacy selection; preparation/custody and settlement remain in their existing owner. */
+export function readUnfinishedRuntimeSource(commands: ManagementCommandStore, grant: RuntimeSourceGrant) {
+  const rows = [...commands.list()].filter((row): row is StoredRuntimeSourceCommand =>
+    row.kind === 'runtime.source' && row.sourceId === grant.targetId &&
+    row.phase !== 'published' && (row.phase !== 'held' || row.resourceHeld));
+  if (rows.length > 1) held();
+  return rows[0];
+}
+
 function sourceMetadataSummary(
   state: RuntimeSourcePublicationPorts,
   grant: RuntimeSourceGrant,
@@ -166,12 +175,12 @@ function sourceMetadataSummary(
   return summary;
 }
 
-/** New current is metadata only; family debt is checked before any selected material work. */
-export function readCurrentRuntimeSourceMetadata(
+/** Original metadata is captured before selected configuration verification; it issues no effect authority. */
+export function captureCurrentRuntimeSourceMetadata(
   state: RuntimeSourcePublicationPorts,
   grant: RuntimeSourceGrant,
   commandId?: string
-): RuntimeSourceSummary {
+) {
   state.assertWriter();
   const frame = state.familyOriginals(grant);
   frame.assertReleased(commandId);
@@ -197,8 +206,32 @@ export function readCurrentRuntimeSourceMetadata(
         ...state.summary(grant, seed),
         revision: emptyRuntimeSourceRevision(grant.targetId),
       };
+  const assertCurrent = () => {
+    state.assertWriter();
+    assertReceipt?.();
+    const next = state.familyOriginals(grant);
+    next.assertReleased(commandId);
+    if (!isDeepStrictEqual(next.records, frame.records) ||
+        !isDeepStrictEqual(next.commands, frame.commands) ||
+        !isDeepStrictEqual(next.tail, frame.tail) ||
+        !isDeepStrictEqual(state.seed(grant), seed)) held();
+    frame.family.assertCurrent();
+    state.assertWriter();
+  };
+  assertCurrent();
+  return { summary, seed, record, assertCurrent };
+}
+
+/** Internal revision reads remain synchronous; protected configuration is verified by public current(). */
+export function readCurrentRuntimeSourceMetadata(
+  state: RuntimeSourcePublicationPorts,
+  grant: RuntimeSourceGrant,
+  commandId?: string
+): RuntimeSourceSummary {
+  const { summary, seed, record, assertCurrent } = captureCurrentRuntimeSourceMetadata(state, grant, commandId);
   if (seed.provider === 'opencode' && seed.nativeGeneration === 'v2' && seed.embedded) {
     const reference = record?.candidate.openCodeConfiguration ?? seed.embedded.configurationSource;
+    if (reference && 'version' in reference) return summary;
     try {
       const source = captureOpenCodeConfigurationSource(
         seed,
@@ -211,9 +244,7 @@ export function readCurrentRuntimeSourceMetadata(
       summary.configurationCurrent = false;
     }
   }
-  assertReceipt?.();
-  frame.family.assertCurrent();
-  state.assertWriter();
+  assertCurrent();
   return summary;
 }
 

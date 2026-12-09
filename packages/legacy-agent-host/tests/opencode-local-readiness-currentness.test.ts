@@ -169,6 +169,7 @@ test('initial V2 fallback preflight keeps policy before auth and uses only its f
 test('initial V2 Resume preflight freshly observes absent config and auth with the original policy origin', async t => {
   const f = await fixture(t, 'absent'), seen = observations(t, f.paths);
   const source = f.profile.embedded!.configurationSource!;
+  assert.ok(!('version' in source), 'this fixture retains the exact markerless original');
   assert.equal(source.files.length, 6); assert.equal(source.inlineDigest, null);
   assert.ok(source.files.every(file => !fs.existsSync(file.path)));
   assert.equal(fs.existsSync(f.paths.authentication), false);
