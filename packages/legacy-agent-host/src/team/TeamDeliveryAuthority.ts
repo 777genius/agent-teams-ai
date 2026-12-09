@@ -307,7 +307,9 @@ export function createTeamDeliveryAuthority(options: {
           digest(intent.attachments ?? []) !== digest(receipt.command.payload.attachments ?? [])) return false;
       let inbox = inboxes.get(member.name);
       if (!inbox) {
-        inbox = options.readInbox(member.name);
+        const readInbox = options.readInboxStrict ?? options.readInbox;
+        if (!readInbox) return false;
+        inbox = readInbox(member.name);
         inboxes.set(member.name, inbox);
       }
       let inboxByMessageId = inboxIndexes.get(member.name);
