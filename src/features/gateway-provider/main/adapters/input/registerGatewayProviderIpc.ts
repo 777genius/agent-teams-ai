@@ -108,6 +108,8 @@ export function registerGatewayProviderIpc(
     if (!request || typeof request !== 'object') throw new Error('Invalid unbind request.');
     const input = request as Record<string, unknown>;
     const receipt = input.expectedBinding;
+    if ((input.discardDraft === true || input.retireSaved === true) && receipt === undefined)
+      throw new Error('An exact gateway binding is required for draft disposal or roster retirement.');
     if (receipt !== undefined && (!receipt || typeof receipt !== 'object'))
       throw new Error('Invalid expected gateway binding.');
     const expected = receipt as Record<string, unknown> | undefined;

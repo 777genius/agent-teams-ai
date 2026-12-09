@@ -302,6 +302,12 @@ describe('GatewayProviderService', () => {
     const owner = { teamName: 'team', memberName: 'alice', profileId: profile.id };
     const first = await service.bindMember({ ...owner, apiKey: 'gw-before' });
     const second = await service.bindMember({ ...owner, apiKey: 'gw-after' });
+    for (const action of [{ discardDraft: true }, { retireSaved: true }]) {
+      await expect(service.unbindMember({ ...owner, ...action })).rejects.toThrow(
+        'An exact gateway binding is required'
+      );
+      expect((await service.listBindings('team'))[0].gatewayUsageRef).toBe(second.gatewayUsageRef);
+    }
     await service.unbindMember({ ...owner, expectedBinding: first });
     expect((await service.listBindings('team'))[0].gatewayUsageRef).toBe(second.gatewayUsageRef);
     await service.unbindMember({ ...owner, expectedBinding: { ...second, boundAt: 'stale-time' } });

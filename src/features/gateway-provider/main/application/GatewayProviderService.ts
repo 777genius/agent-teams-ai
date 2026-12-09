@@ -560,6 +560,8 @@ export class GatewayProviderService {
     const teamName = requireName(request.teamName, 'Team name');
     const memberName = requireName(request.memberName, 'Member name');
     const expected = request.expectedBinding;
+    if ((request.discardDraft || request.retireSaved) && !expected)
+      throw new GatewayValidationError('An exact gateway binding is required for draft disposal or roster retirement.');
     if (
       expected !== undefined &&
       (!expected ||
