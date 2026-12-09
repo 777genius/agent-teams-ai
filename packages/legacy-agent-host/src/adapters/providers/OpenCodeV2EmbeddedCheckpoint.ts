@@ -6,6 +6,8 @@ import { secretFingerprintKdfSchema } from '../../management/secretFingerprint.j
 import { PreparedOpenCodeV2Credential } from './PreparedOpenCodeV2Credential.js';
 import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
 import { AcceptedOpenCodeV2FileKey, DeferredOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
+import { PreparedOpenCodeV2MemberBinding } from './PreparedOpenCodeV2MemberBinding.js';
+import type { OpenCodeV2SelectionBinding } from './PreparedOpenCodeV2MemberBinding.js';
 import type { SecretFingerprintKdf } from '../../management/secretFingerprint.js';
 import type { MemberProvider, MemberProviderContext } from './MemberProvider.js';
 
@@ -42,21 +44,40 @@ export interface ParsedOpenCodeV2EmbeddedCheckpoint {
   readonly nativeFileKeyWitness?: string;
   readonly fileIdentityVersion?: 1 | 2;
   readonly credential?: CredentialWitness;
+  readonly selectionBinding?: OpenCodeV2SelectionBinding;
+}
+
+function selectionBinding(value: unknown): OpenCodeV2SelectionBinding {
+  const fields = fieldsOf(value);
+  exactFields(fields, ['version', 'fingerprint', 'fingerprintKdf']);
+  const fingerprint: unknown = fields.fingerprint?.value;
+  if (fields.version?.value !== 1 || typeof fingerprint !== 'string' || !/^[a-f0-9]{64}$/u.test(fingerprint))
+    return unavailable();
+  const kdf = fieldsOf(fields.fingerprintKdf?.value);
+  exactFields(kdf, ['version', 'salt']);
+  const parsed = secretFingerprintKdfSchema.safeParse({ version: kdf.version?.value, salt: kdf.salt?.value });
+  if (!parsed.success) return unavailable();
+  return Object.freeze({ version: 1, fingerprint, fingerprintKdf: Object.freeze(parsed.data) });
 }
 
 /** Readonly parsing includes historical values. It never grants a new native allocation. */
 export function readOpenCodeV2EmbeddedCheckpoint(value: unknown): ParsedOpenCodeV2EmbeddedCheckpoint {
   const fields = fieldsOf(value);
   if (!Object.hasOwn(fields, 'kind')) return { kind: 'legacy', checkpoint: nativeCheckpoint(value) };
+  const marked = Object.hasOwn(fields, 'selectionBinding');
+  if (marked && (!fields.selectionBinding?.enumerable || !Object.hasOwn(fields.selectionBinding, 'value')))
+    return unavailable();
+  const marker = marked ? { selectionBinding: selectionBinding(fields.selectionBinding!.value) } : {};
   if (fields.kind?.value === 'opencode-v2-file-checkpoint') {
-    exactFields(fields, ['kind', 'version', 'checkpoint', 'nativeFileKeyWitness']);
+    exactFields(fields, ['kind', 'version', 'checkpoint', 'nativeFileKeyWitness', ...(marked ? ['selectionBinding'] : [])]);
     const nativeFileKeyWitness: unknown = fields.nativeFileKeyWitness?.value;
     const version = fields.version?.value;
-    if (version !== 1 && version !== 2 || typeof nativeFileKeyWitness !== 'string') return unavailable();
+    if (version !== 1 && version !== 2 || typeof nativeFileKeyWitness !== 'string' || marked && version === 1)
+      return unavailable();
     return { kind: 'file', checkpoint: nativeCheckpoint(fields.checkpoint?.value), nativeFileKeyWitness,
-      fileIdentityVersion: version };
+      fileIdentityVersion: version, ...marker };
   }
-  exactFields(fields, ['kind', 'version', 'checkpoint', 'credential']);
+  exactFields(fields, ['kind', 'version', 'checkpoint', 'credential', ...(marked ? ['selectionBinding'] : [])]);
   if (fields.kind?.value !== 'opencode-v2-credential-checkpoint' || fields.version?.value !== 1)
     return unavailable();
   const credential = fieldsOf(fields.credential?.value);
@@ -68,7 +89,7 @@ export function readOpenCodeV2EmbeddedCheckpoint(value: unknown): ParsedOpenCode
   const parsed = secretFingerprintKdfSchema.safeParse({ version: kdf.version?.value, salt: kdf.salt?.value });
   if (!parsed.success) return unavailable();
   return { kind: 'credential', checkpoint: nativeCheckpoint(fields.checkpoint?.value),
-    credential: Object.freeze({ digest, fingerprintKdf: Object.freeze(parsed.data) }) };
+    credential: Object.freeze({ digest, fingerprintKdf: Object.freeze(parsed.data) }), ...marker };
 }
 
 /** Same original evidence for live and already-sealed closing capture; no new derivation. */
@@ -79,10 +100,14 @@ export function captureOpenCodeV2EmbeddedCheckpoint(options: {
   credential?: PreparedOpenCodeV2Credential;
   nativeSessionId?: string;
   scopeDigest?: string;
+  binding?: PreparedOpenCodeV2MemberBinding;
 }): CheckpointResult {
   const { result, source, proof, credential } = options;
   if (!result.ok) return result;
   try {
+    if (!PreparedOpenCodeV2MemberBinding.is(options.binding)) return { ok: false, code: 'unavailable' };
+    const originalBinding = options.binding.checkpointMarker();
+    const marker = originalBinding ? { selectionBinding: originalBinding } : {};
     const checkpoint = nativeCheckpoint(result.value);
     if (checkpoint.nativeSessionId !== options.nativeSessionId) return { ok: false, code: 'unavailable' };
     if (!source) {
@@ -90,14 +115,17 @@ export function captureOpenCodeV2EmbeddedCheckpoint(options: {
           (credential.present ? credential.digest : undefined) !== options.scopeDigest)
         return { ok: false, code: 'unavailable' };
       return { ...result, value: { kind: 'opencode-v2-credential-checkpoint', version: 1, checkpoint,
-        credential: { digest: credential.digest, fingerprintKdf: { ...credential.fingerprintKdf } } } };
+        credential: { digest: credential.digest, fingerprintKdf: { ...credential.fingerprintKdf } }, ...marker } };
     }
     if (credential || !proof || !AcceptedOpenCodeV2FileKey.matches(proof, source) ||
         proof.scopeDigest !== options.scopeDigest) return { ok: false, code: 'unavailable' };
-    if (proof.originalPolicy().kind === 'legacy') return result;
+    if (proof.originalPolicy().kind === 'legacy')
+      return originalBinding ? { ok: false, code: 'unavailable' } : result;
+    if (originalBinding && DeferredOpenCodeV2FileKey.isLegacyRestore(source))
+      return { ok: false, code: 'unavailable' };
     return { ...result, value: { kind: 'opencode-v2-file-checkpoint',
       version: DeferredOpenCodeV2FileKey.isLegacyRestore(source) ? 1 : 2, checkpoint,
-      nativeFileKeyWitness: proof.encoded } };
+      nativeFileKeyWitness: proof.encoded, ...marker } };
   } catch { return { ok: false, code: 'unavailable' }; }
 }
 
@@ -118,6 +146,7 @@ export class PreparedOpenCodeV2EmbeddedCheckpoint {
   readonly readCheckpoint: MemberProviderContext['readCheckpoint'];
   readonly fileKeyOriginal: FileKeyOriginal | undefined;
   readonly selectedFile: DeferredOpenCodeV2FileKey | undefined;
+  readonly selectionBinding: OpenCodeV2SelectionBinding | undefined;
   readonly #source: DeferredOpenCodeV2FileKey | undefined;
   readonly #request: MemberProviderContext['request'];
   readonly #credential: PreparedOpenCodeV2Credential | undefined;
@@ -126,7 +155,8 @@ export class PreparedOpenCodeV2EmbeddedCheckpoint {
   private constructor(request: MemberProviderContext['request'], nativeSessionId: string,
     read: MemberProviderContext['readCheckpoint'], proof: FileKeyOriginal | undefined,
     credential: PreparedOpenCodeV2Credential | undefined, source: DeferredOpenCodeV2FileKey | undefined,
-    selectedFile: DeferredOpenCodeV2FileKey | undefined, current: () => void) {
+    selectedFile: DeferredOpenCodeV2FileKey | undefined, current: () => void,
+    binding: OpenCodeV2SelectionBinding | undefined) {
     current();
     this.#request = structuredClone(request);
     this.nativeSessionId = nativeSessionId;
@@ -134,6 +164,7 @@ export class PreparedOpenCodeV2EmbeddedCheckpoint {
     this.fileKeyOriginal = proof;
     this.#source = source;
     this.selectedFile = selectedFile;
+    this.selectionBinding = binding;
     this.#credential = credential;
     this.#current = current;
     Object.freeze(this);
@@ -194,7 +225,7 @@ export class PreparedOpenCodeV2EmbeddedCheckpoint {
     const fileKeyOriginal = proof ?? (parsed.kind === 'legacy'
       ? Object.freeze({ kind: 'legacy-checkpoint' as const }) : undefined);
     const prepared = new PreparedOpenCodeV2EmbeddedCheckpoint(request, parsed.checkpoint.nativeSessionId,
-      read, fileKeyOriginal, credential, source, selectedFile, current);
+      read, fileKeyOriginal, credential, source, selectedFile, current, parsed.selectionBinding);
     preparationCurrent();
     return prepared;
   }

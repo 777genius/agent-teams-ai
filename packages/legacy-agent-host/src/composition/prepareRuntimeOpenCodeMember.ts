@@ -17,6 +17,7 @@ import {
 } from '../adapters/providers/OpenCodeV2EmbeddedCheckpoint.js';
 import type { PreparedOpenCodeV2EmbeddedCheckpoint } from '../adapters/providers/OpenCodeV2EmbeddedCheckpoint.js';
 import type { PreparedOpenCodeAccount } from '../adapters/providers/PreparedOpenCodeAccount.js';
+import { PreparedOpenCodeV2MemberBinding } from '../adapters/providers/PreparedOpenCodeV2MemberBinding.js';
 import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 import type { MemberEntry } from './MemberEntry.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
@@ -44,6 +45,7 @@ export interface PreparedRuntimeMemberProvider {
   readonly entry: MemberEntry;
   readonly account: PreparedOpenCodeAccount;
   readonly checkpoint?: PreparedOpenCodeV2EmbeddedCheckpoint;
+  readonly memberBinding?: PreparedOpenCodeV2MemberBinding;
   readonly readinessFileKey?: PreparedModelFileKey;
   assertCurrent(): void;
   assertRuntimeCurrent(): void;
@@ -426,12 +428,21 @@ export function prepareRuntimeOpenCodeMember(
       );
       assertPreparationCurrent();
     }
+    const memberBinding = originalProfile.nativeGeneration === 'v2' && originalProfile.protocolRevision === '2.1.4'
+      ? await PreparedOpenCodeV2MemberBinding.prepare({
+          profile: entry.profile, binding: entry.binding, request,
+          fingerprintKdf: target.fingerprintKdf,
+          ...(checkpoint ? { checkpoint } : {}),
+          assertCurrent, assertPreparationCurrent,
+        }) : undefined;
+    assertPreparationCurrent();
     const launchPreparation = await prepareLauncher(readiness.attempt.deadlineMs);
     assertPreparationCurrent();
     const assertPrepared = () =>
       observe(() => {
         account.assertCurrent();
         checkpoint?.assertMatches(request, account);
+        memberBinding?.assertMatches(entry.profile, entry.binding, request);
       });
     const assertRuntimeCurrent = () => {
       if (!observe(() => account.runtimeCurrent())) throw new RuntimeOwnerError('hold');
@@ -440,6 +451,7 @@ export function prepareRuntimeOpenCodeMember(
       entry,
       account,
       ...(checkpoint ? { checkpoint } : {}),
+      ...(memberBinding ? { memberBinding } : {}),
       ...(readinessFileKey ? { readinessFileKey } : {}),
       assertCurrent: assertPrepared,
       assertRuntimeCurrent,

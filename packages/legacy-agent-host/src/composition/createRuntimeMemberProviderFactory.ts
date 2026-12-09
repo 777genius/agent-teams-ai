@@ -457,6 +457,7 @@ export function createRuntimeMemberProviderFactory(options: {
                 preparedOpenCodeAccount: prepared.account,
                 observePreparedOpenCode: prepared.observe,
                 ...(prepared.checkpoint ? { preparedOpenCodeCheckpoint: prepared.checkpoint } : {}),
+                ...(prepared.memberBinding ? { preparedOpenCodeBinding: prepared.memberBinding } : {}),
               }
             : {}),
           ...(processOrigin ? { processOrigin } : {}),

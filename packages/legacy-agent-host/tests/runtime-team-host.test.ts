@@ -41,7 +41,8 @@ import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadine
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { captureInitialRuntimeModelAdmission } from '../dist/composition/initialRuntimeModelAdmission.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
-import { captureOpenCodeV2EmbeddedCheckpoint, PreparedOpenCodeV2EmbeddedCheckpoint } from '../dist/adapters/providers/OpenCodeV2EmbeddedCheckpoint.js';
+import { captureOpenCodeV2EmbeddedCheckpoint, PreparedOpenCodeV2EmbeddedCheckpoint, readOpenCodeV2EmbeddedCheckpoint } from '../dist/adapters/providers/OpenCodeV2EmbeddedCheckpoint.js';
+import { openCodeV2MemberBindingSelection } from '../dist/adapters/providers/PreparedOpenCodeV2MemberBinding.js';
 import { FileHostFingerprintIdentity, captureExistingHostFingerprintIdentityReader } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
@@ -872,16 +873,26 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
     tx => tx.get()?.inputs[0]?.phase === 'terminal'), 'the original OpenCode input must settle');
   const account = initial.contexts[0]!.preparedOpenCodeAccount;
   assert.ok(account?.credential, 'the actual factory supplies its same original credential');
+  const originalMemberBinding = initial.contexts[0]!.preparedOpenCodeBinding;
+  assert.ok(originalMemberBinding);
+  const originalSelection = originalMemberBinding.checkpointMarker();
+  assert.ok(originalSelection, 'fresh allocation carries a protected selection from the actual factory');
+  assert.deepEqual(originalSelection.fingerprintKdf, account.fingerprintKdf);
+  const originalHeader = readFileSync(join(initial.root, '.host-fingerprint-identity.json'), 'utf8');
   const credential = account.credential, scopeDigest = account.nativeCredentialScopeDigest;
   assert.ok(scopeDigest, 'the original present credential has its native scope digest');
   const nativeCheckpoint = controlledOpenCodeCheckpoint();
   initial.session().checkpoint = () => captureOpenCodeV2EmbeddedCheckpoint({
     result: { ok: true, value: nativeCheckpoint }, credential,
+    binding: originalMemberBinding,
     nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest,
   });
   const checkpoint = await initial.rpc('runtime.checkpoint', { ...target, checkpointId: 'TEST-initial-checkpoint' }) as {
     ok: boolean; value: { status: string; reference: string } };
   assert.equal(checkpoint.ok, true); assert.equal(checkpoint.value.status, 'published');
+  const originalPayload = new FileRuntimeStore(initial.root).readCheckpointPayload(checkpoint.value.reference);
+  const originalOpaque = JSON.stringify(originalPayload);
+  assert.deepEqual(readOpenCodeV2EmbeddedCheckpoint(originalPayload.opaque).selectionBinding, originalSelection);
   assert.equal((await initial.rpc('runtime.stop', target) as { ok: boolean }).ok, true);
   const originalBinding = initial.contexts[0]!.endpoint.binding;
   assert.equal(new FileRuntimeStore(initial.root).fenced(originalBinding, tx => tx.get()?.custody), 'released');
@@ -894,6 +905,12 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
   assert.equal(resumed.ok, true, JSON.stringify(resumed));
   await settleLaunch();
   assert.equal(initial.opens(), 2, 'the existing validated checkpoint continuation needs no fresh model preparation');
+  const restoredContext = initial.contexts[1]!;
+  assert.notEqual(restoredContext.request.generation, initial.contexts[0]!.request.generation);
+  assert.deepEqual(restoredContext.preparedOpenCodeAccount?.fingerprintKdf, account.fingerprintKdf);
+  assert.deepEqual(restoredContext.preparedOpenCodeBinding?.checkpointMarker(), originalSelection);
+  assert.equal(readFileSync(join(initial.root, '.host-fingerprint-identity.json'), 'utf8'), originalHeader);
+  assert.equal(JSON.stringify(new FileRuntimeStore(initial.root).readCheckpointPayload(checkpoint.value.reference)), originalOpaque);
   assert.equal([...new FileManagementCommandStore(initial.root).list()].length, 0,
     'neither ordinary initial allocation nor checkpoint continuation creates a model probe');
   assert.equal((await initial.rpc('runtime.stop', { ...target, expectedGeneration: resumed.value.generation }) as { ok: boolean }).ok, true);
@@ -1121,6 +1138,10 @@ for (const fileVersion of [1, 2] as const)
     assert.ok(originalFile);
     const originalContext = f.contexts[0]!, account = originalContext.preparedOpenCodeAccount;
     assert.ok(account?.configuration?.selectedFile);
+    const originalMemberBinding = originalContext.preparedOpenCodeBinding;
+    assert.ok(originalMemberBinding);
+    const originalSelection = originalMemberBinding.checkpointMarker();
+    assert.ok(originalSelection);
     const nativeCheckpoint = controlledOpenCodeCheckpoint(), originalProof = originalFile;
     const source = account.configuration.selectedFile;
     f.session().checkpoint = () => fileVersion === 1
@@ -1128,6 +1149,7 @@ for (const fileVersion of [1, 2] as const)
           checkpoint: nativeCheckpoint, nativeFileKeyWitness: originalProof.encoded } }
       : captureOpenCodeV2EmbeddedCheckpoint({
           result: { ok: true, value: nativeCheckpoint }, source,
+          binding: originalMemberBinding,
           proof: originalProof, nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: originalProof.scopeDigest,
         });
     const checkpoint = await f.rpc('runtime.checkpoint', { ...f.target, checkpointId: 'TEST-file-original' }) as {
@@ -1163,6 +1185,14 @@ for (const fileVersion of [1, 2] as const)
     assert.equal(resumed.ok, true, JSON.stringify(resumed));
     assert.equal(completedAccounts, 1); assert.equal(f.opens(), 2);
     assert.equal(f.contexts[1]!.isCurrent(), true);
+    const restoredContext = f.contexts[1]!, restoredBinding = restoredContext.preparedOpenCodeBinding;
+    assert.ok(restoredBinding);
+    assert.notEqual(restoredContext.request.generation, originalContext.request.generation);
+    assert.deepEqual(restoredContext.preparedOpenCodeAccount?.fingerprintKdf, account.fingerprintKdf);
+    assert.deepEqual(restoredBinding.checkpointMarker(), fileVersion === 1 ? undefined : originalSelection);
+    if (fileVersion === 1) assert.equal(restoredBinding.read(restoredContext.profile,
+      restoredContext.endpoint.binding, restoredContext.request),
+      runtimeDigest(openCodeV2MemberBindingSelection(restoredContext.profile, restoredContext.endpoint.binding)));
     assert.equal(JSON.stringify(retained.readCheckpointPayload(checkpoint.value.reference)), originalOpaque);
   });
 
@@ -3240,9 +3270,12 @@ async function crashRetainedOpenCodeProducer(t: TestContext, root: string): Prom
   assert.ok(scopeDigest);
   const credential = account.credential,
     native = controlledOpenCodeCheckpoint();
+  const memberBinding = context.preparedOpenCodeBinding;
+  assert.ok(memberBinding);
   f.session().checkpoint = () =>
     captureOpenCodeV2EmbeddedCheckpoint({
       result: { ok: true, value: native },
+      binding: memberBinding,
       credential,
       nativeSessionId: native.nativeSessionId,
       scopeDigest,
@@ -5055,12 +5088,13 @@ test('Codex fresh Restart refuses native allocation at its exact original deadli
   const restart = { launchId: launch.value.launchId, rosterRevision: launch.value.rosterRevision,
     memberId: 'alice-id', expectedGeneration: opened.value.generation, action: 'restart' };
   const restartNow = Date.now();
-  let owner: TeamLaunchOwner | undefined, refreshes = 0, refusal: unknown;
+  const ownerCapture: { owner?: TeamLaunchOwner } = {};
+  let refreshes = 0, refusal: unknown;
   let clockProof: { validAt: number; refusedAt: number; deadlineRefreshes: number } | undefined;
   const startMember = TeamLaunchOwner.prototype.startMember;
   t.mock.method(TeamLaunchOwner.prototype, 'startMember', function (
     this: TeamLaunchOwner, ...args: Parameters<typeof startMember>
-  ) { owner = this; return startMember.apply(this, args); });
+  ) { ownerCapture.owner = this; return startMember.apply(this, args); });
   const refresh = TeamLaunchOwner.prototype.refresh;
   t.mock.method(TeamLaunchOwner.prototype, 'refresh', function (this: TeamLaunchOwner) {
     refreshes++; return refresh.call(this);
@@ -5084,6 +5118,7 @@ test('Codex fresh Restart refuses native allocation at its exact original deadli
         { commandId: 'TEST-cost-expired-restart' }) as { ok: boolean };
       assert.equal(result.ok, true, JSON.stringify(result));
     }
+    const owner = ownerCapture.owner;
     assert.ok(owner);
     await owner.settlePreparations();
     assert.deepEqual(clockProof, { validAt: restartNow + 999, refusedAt: restartNow + 1000,

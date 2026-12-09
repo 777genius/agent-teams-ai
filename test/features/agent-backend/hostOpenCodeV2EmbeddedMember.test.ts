@@ -89,6 +89,7 @@ vi.mock(
   })
 );
 import { createOpenCodeV2EmbeddedMemberProvider } from '../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedMemberProvider';
+import { PreparedOpenCodeV2MemberBinding } from '../../../packages/legacy-agent-host/src/adapters/providers/PreparedOpenCodeV2MemberBinding';
 import { teamModelProbeProfile } from '../../../packages/legacy-agent-host/src/composition/teamLaunchModelProbe';
 
 import {
@@ -180,8 +181,9 @@ async function fixture(image = true) {
     delegateContext = context;
   };
   controlled.captureOwned = (owned) => { ownedSession = owned; };
+  const binding = { backendId: 'TEST-backend', teamId: 'TEST-team', memberId: 'TEST-member' };
   const catalogReceipt = {
-    sequence: 1, binding: { memberId: 'TEST-member' }, toolNames: ['TEST-tool'],
+    sequence: 1, binding, toolNames: ['TEST-tool'],
   };
   const getCatalogReceipt = vi.fn((): typeof catalogReceipt | undefined => catalogReceipt);
   const canAllocate = vi.fn(() => true);
@@ -226,7 +228,7 @@ async function fixture(image = true) {
     },
     request,
     endpoint: {
-      binding: { memberId: 'TEST-member' },
+      binding,
       getCatalogReceipt,
     },
     instructions: 'TEST original context',
@@ -252,11 +254,17 @@ async function fixture(image = true) {
     modelId: selection.model.id,
   }, fingerprintIdentity, context.isCurrent);
   context.preparedOpenCodeAccount = prepared.account;
+  context.preparedOpenCodeBinding = await PreparedOpenCodeV2MemberBinding.prepare({
+    profile: context.profile, binding: context.endpoint.binding, request,
+    fingerprintKdf: prepared.account.fingerprintKdf,
+    assertCurrent: () => { if (!context.isCurrent()) throw new Error('TEST owner unavailable'); },
+  });
   expect(controlled.server).not.toHaveBeenCalled();
   expect(controlled.client).not.toHaveBeenCalled();
   const provider = createOpenCodeV2EmbeddedMemberProvider(context);
   return {
     provider,
+    context,
     request,
     stop,
     resolve,
@@ -290,6 +298,20 @@ async function fixture(image = true) {
     },
   };
 }
+
+test('a replaced prepared binding cannot reach the delegate or change its closing selection', async () => {
+  const f = await fixture();
+  const original = f.context.preparedOpenCodeBinding;
+  f.context.preparedOpenCodeBinding = await PreparedOpenCodeV2MemberBinding.prepare({
+    profile: f.context.profile, binding: f.context.endpoint.binding, request: f.request,
+    fingerprintKdf: { version: 1, salt: '9'.repeat(32) }, assertCurrent: () => {},
+  });
+  expect(f.context.preparedOpenCodeBinding).not.toBe(original);
+  await expect(f.provider.factory.open(f.request)).rejects.toThrow('unavailable');
+  expect(controlled.server).not.toHaveBeenCalled();
+  expect(controlled.client).not.toHaveBeenCalled();
+  expect(await f.provider.cleanup()).toBe(true);
+});
 
 test.each(['false', 'throw'] as const)('missing catalog and %s allocation stop the original opening without further polling', async mode => {
   const f = await fixture(), failure = new Error('TEST original allocation refused');

@@ -14,6 +14,7 @@ import { openCodeV2EmbeddedConfig } from './OpenCodeV2EmbeddedConfig.js';
 import { attestOpenCodeV2ModelSelection } from './OpenCodeV2ModelSelection.js';
 import { captureOpenCodeV2SessionCredential } from './OpenCodeV2SessionCredential.js';
 import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
+import { PreparedOpenCodeV2MemberBinding } from './PreparedOpenCodeV2MemberBinding.js';
 import { captureOpenCodeV2EmbeddedCheckpoint, PreparedOpenCodeV2EmbeddedCheckpoint } from './OpenCodeV2EmbeddedCheckpoint.js';
 import type { FileKeyOriginal } from './OpenCodeV2EmbeddedCheckpoint.js';
 export { captureOpenCodeV2EmbeddedCheckpoint, prepareOpenCodeV2EmbeddedCheckpoint } from './OpenCodeV2EmbeddedCheckpoint.js';
@@ -87,6 +88,7 @@ export function createOpenCodeV2EmbeddedMemberProvider(
     !cleanupUnknown &&
     !abort.signal.aborted &&
     context.isCurrent() &&
+    context.preparedOpenCodeBinding === preparedBinding &&
     runtimeDigest(context.request) === capturedRequest &&
     managementValuesEqual(context.profile, capturedProfile) &&
     runtimeDigest(context.endpoint.binding) === capturedEndpoint &&
@@ -95,6 +97,9 @@ export function createOpenCodeV2EmbeddedMemberProvider(
     capturedMcpSourceCurrent(profile);
   const preparedAccount = context.preparedOpenCodeAccount;
   if (!(preparedAccount instanceof PreparedOpenCodeAccount)) return unavailable();
+  const preparedBinding = context.preparedOpenCodeBinding;
+  if (!PreparedOpenCodeV2MemberBinding.is(preparedBinding)) return unavailable();
+  preparedBinding.assertMatches(profile, context.endpoint.binding, context.request);
   preparedAccount.assertSelection({ providerId: profile.nativeOptions.providerId, modelId: profile.model });
   const configuration = preparedAccount.configuration ?? unavailable();
   const preparedCheckpoint = context.preparedOpenCodeCheckpoint;
@@ -557,6 +562,7 @@ export function createOpenCodeV2EmbeddedMemberProvider(
     const proof = credential.fileProof();
     return captureOpenCodeV2EmbeddedCheckpoint({
       result,
+      binding: preparedBinding,
       ...(selectedFile ? { source: selectedFile } : {}),
       ...(proof ? { proof } : {}),
       ...(preparedAccount.credential ? { credential: preparedAccount.credential } : {}),
@@ -623,6 +629,7 @@ export function createOpenCodeV2EmbeddedMemberProvider(
           delegate = createOpenCodeV2MemberProvider(
             {
               ...context,
+              preparedOpenCodeBinding: preparedBinding,
               ...(attachments ? { attachments } : {}),
               ...(restored ? { readCheckpoint: restored.readCheckpoint } : {}),
               isCurrent: current,
