@@ -1,7 +1,8 @@
-import { atomicWriteAsync } from '@main/utils/atomicWrite';
+import { mkdir, readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+
 import { secretFingerprintKdfSchema } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
-import { mkdir, readFile } from 'fs/promises';
-import { dirname } from 'path';
+import { atomicWriteAsync } from '@main/utils/atomicWrite';
 
 import type { GatewayProviderStorePort } from '../../core/application/ports';
 import type { GatewayProviderState } from '../../core/domain';
