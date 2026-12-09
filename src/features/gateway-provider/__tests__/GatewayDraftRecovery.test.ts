@@ -100,6 +100,32 @@ async function saveConfigOnlyDraft(dir: string): Promise<void> {
 }
 
 describe('gateway draft recovery', () => {
+  it('does not treat an ordinary config-only lead as a committed managed funding choice', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-draft-'));
+    try {
+      await saveConfigOnlyDraft(dir);
+      const route = 'gateway-sandbox-team-lead-0123456789ab/gpt-5.1';
+      expect(
+        await isGatewayManagedModelSaved(dir, 'sandbox', 'team-lead', route)
+      ).toBe(false);
+
+      const metaPath = join(dir, 'sandbox', 'team.meta.json');
+      const metadata = JSON.parse(await readFile(metaPath, 'utf8')) as Record<string, unknown>;
+      await writeFile(
+        metaPath,
+        JSON.stringify({ ...metadata, providerId: 'opencode', model: route })
+      );
+      expect(
+        await isGatewayManagedModelSaved(dir, 'sandbox', 'team-lead', route)
+      ).toBe(true);
+      expect(
+        await isGatewayManagedModelSaved(dir, 'sandbox', 'team-lead', 'gateway-other/gpt-5.1')
+      ).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it.each(['document-close', 'restart'] as const)(
     'retains the implicit lead of a committed config-only draft after %s',
     async (transition) => {
