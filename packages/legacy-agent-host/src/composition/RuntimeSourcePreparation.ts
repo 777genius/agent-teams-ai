@@ -701,9 +701,11 @@ export class RuntimeSourcePreparation {
     const first = this.options.read().records.find((row) => row.grant.targetId === grant.targetId);
     const original = first ? this.receipt(first.commandId) : this.unfinished(grant);
     if (original) {
+      const identity = this.identity();
+      const assertOriginal = this.seedCurrent(grant, seed, identity);
       if (
         original.selectionDigest !==
-        originalRuntimeSourceSelectionDigest(original, grant, seed, this.proofs)
+        originalRuntimeSourceSelectionDigest(original, grant, seed, this.proofs, assertOriginal)
       )
         throw new RuntimeSourceUnavailable();
       return original.selectionDigest;
