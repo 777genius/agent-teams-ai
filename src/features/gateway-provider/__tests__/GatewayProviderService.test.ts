@@ -220,7 +220,9 @@ describe('GatewayProviderService', () => {
     };
     const original = await service.bindMember(owner);
     await store.mutate(async (state) => {
-      delete state.sources[0].keyFingerprintKdf;
+      const source = state.sources[0];
+      if (!source) throw new Error('TEST legacy gateway source missing');
+      delete source.keyFingerprintKdf;
     });
 
     expect((await service.listBindings())[0].credentialStatus).toBe('credential_changed');
@@ -228,7 +230,7 @@ describe('GatewayProviderService', () => {
     const state = await store.read();
     expect(migrated.gatewayUsageRef).toBe(original.gatewayUsageRef);
     expect(state.sources).toHaveLength(1);
-    expect(state.sources[0].keyFingerprintKdf).toMatchObject({ version: 1 });
+    expect(state.sources[0]?.keyFingerprintKdf).toMatchObject({ version: 1 });
     expect(await service.resolveMemberConnection('team', 'alice')).toMatchObject({
       gatewayUsageRef: original.gatewayUsageRef,
       apiKey: 'gw-key-alice',
