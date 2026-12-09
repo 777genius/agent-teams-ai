@@ -4,10 +4,28 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { stageCandidateClosure } from './candidate-closure.ts';
+import type { CandidatePackage } from './candidate-closure.ts';
 import { stageNode } from './stage-node.ts';
 
 /** Relative to the packaged `legacy-agent-host` resource folder; read by resolveDefaultHostSelection. */
 export const PACKAGED_HOST_ENTRY = 'host/packages/0000/dist/cli.js';
+
+/** Cross-building Intel macOS on Apple Silicon must not silently omit the Claude SDK binary. */
+export function assertCrossArchitectureClaudeSdk(
+  packages: readonly CandidatePackage[],
+  target: string,
+  buildPlatform: NodeJS.Platform,
+  buildArch: string
+): void {
+  const [targetPlatform, targetArch] = target.split('-');
+  if (targetPlatform !== 'darwin' || buildPlatform !== 'darwin' || targetArch === buildArch) return;
+  const nativeName = `@anthropic-ai/claude-agent-sdk-${targetPlatform}-${targetArch}`;
+  const sdk = packages.find((row) => row.name === '@anthropic-ai/claude-agent-sdk');
+  assert.ok(
+    sdk && !sdk.missingOptional.includes(nativeName) && packages.some((row) => row.name === nativeName),
+    `Cross-architecture macOS build ${target} is missing ${nativeName}; install the target optional dependency or build on a matching runner`
+  );
+}
 
 /**
  * Product build staging: the pinned Node and the compiled Host with its installed runtime dependency
@@ -27,6 +45,7 @@ export async function stageHost(platform = `${process.platform}-${process.arch}`
     // Generated output only: always rebuilt from the current compiled Host.
     await rm(hostRoot, { recursive: true, force: true });
     const packages = await stageCandidateClosure(repository, hostRoot);
+    assertCrossArchitectureClaudeSdk(packages, platform, process.platform, process.arch);
     const host = packages.find((row) => row.name === '@agent-teams/legacy-agent-host');
     assert.ok(host && host.path === 'packages/0000', 'Host must be the closure root');
     assert.ok(
