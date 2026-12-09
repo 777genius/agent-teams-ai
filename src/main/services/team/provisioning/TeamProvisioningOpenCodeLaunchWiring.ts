@@ -31,6 +31,7 @@ import type {
   TeamRuntimeLaunchResult,
   TeamRuntimeMemberSpec,
 } from '../runtime';
+import type { LaunchStateClearOptions } from './TeamProvisioningLaunchStateStoreBoundary';
 import type { OpenCodeAggregateLaunchPromptPorts } from './TeamProvisioningOpenCodeAggregateLaunchPrompt';
 import type { OpenCodeSharedRuntimeFailureScope } from './TeamProvisioningOpenCodeSharedRuntimeFailurePolicy';
 import type {
@@ -99,7 +100,12 @@ export interface OpenCodeLaunchWiringRuntimeRunEntry {
 }
 
 export interface TeamProvisioningOpenCodeLaunchWiringHost<Run> {
-  beginLaunchPublication(teamName: string, runId: string, members: string[], isAuthorized: () => boolean): Promise<boolean>;
+  beginLaunchPublication(
+    teamName: string,
+    runId: string,
+    members: string[],
+    isAuthorized: () => boolean
+  ): Promise<boolean>;
 
   runtimeAdapterRunByTeam: Map<string, OpenCodeLaunchWiringRuntimeRunEntry>;
   provisioningRunByTeam: Map<string, string>;
@@ -138,7 +144,7 @@ export interface TeamProvisioningOpenCodeLaunchWiringHost<Run> {
   ): TeamLaunchResponse;
   resetTeamScopedTransientStateForNewRun(teamName: string): void;
   readLaunchState(teamName: string): Promise<TeamRuntimeLaunchInput['previousLaunchState']>;
-  clearPersistedLaunchState(teamName: string, options?: { expectedRunId?: string }): Promise<void>;
+  clearPersistedLaunchState(teamName: string, options?: LaunchStateClearOptions): Promise<void>;
   invalidateRuntimeSnapshotCaches(teamName: string): void;
   launchOpenCodeAggregatePrimaryLane(input: {
     run: Run;

@@ -330,7 +330,6 @@ import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import {
   RuntimeSourceUnavailable,
-  originalRuntimeSourceSelectionDigest,
   runtimeSourceNativeIdentityMatches,
 } from './runtimeSourceGrantAuthority.js';
 import type { RuntimeMemberProfile, RuntimeProfile } from './runtimeProfile.js';

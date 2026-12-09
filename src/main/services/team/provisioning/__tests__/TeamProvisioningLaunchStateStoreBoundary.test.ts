@@ -312,6 +312,85 @@ describe('TeamProvisioningLaunchStateStoreBoundary', () => {
     );
   });
 
+  it('keeps an observed untracked run fenced without confirmed retirement', async () => {
+    const { boundary, ports, setTrackedRunId } = createBoundary();
+    await boundary.writeLaunchStateSnapshotNow('demo', snapshot(), { runId: 'run-1' });
+    setTrackedRunId(null);
+
+    await boundary.clearPersistedLaunchState('demo', { expectedRunId: 'run-1' });
+
+    expect(ports.launchStateStore.clear).not.toHaveBeenCalled();
+    expect(boundary.getWrittenRunIdByTeam().get('demo')).toBe('run-1');
+  });
+
+  it('retires the confirmed original run through its persisted identity after Stop untracks it', async () => {
+    const { boundary, ports, setTrackedRunId } = createBoundary();
+    await boundary.writeLaunchStateSnapshotNow('demo', snapshot(), { runId: 'run-1' });
+    setTrackedRunId(null);
+
+    await boundary.clearPersistedLaunchState('demo', {
+      expectedRunId: 'run-1',
+      retiredRun: { runId: 'run-1', isCurrent: () => true },
+    });
+
+    expect(ports.launchStateStore.clear).toHaveBeenCalledWith(
+      'demo',
+      expect.any(Function),
+      'run-1'
+    );
+    expect(boundary.getWrittenRunIdByTeam().has('demo')).toBe(false);
+    expect(ports.clearBootstrapState).not.toHaveBeenCalled();
+  });
+
+  it.each(['different retirement', 'tracked successor', 'written successor'] as const)(
+    'refuses confirmed retirement when it sees a %s',
+    async (replacement) => {
+      const { boundary, ports, setTrackedRunId } = createBoundary();
+      await boundary.writeLaunchStateSnapshotNow('demo', snapshot(), { runId: 'run-1' });
+      setTrackedRunId(replacement === 'tracked successor' ? 'run-2' : null);
+      if (replacement === 'written successor') {
+        boundary.getWrittenRunIdByTeam().set('demo', 'run-2');
+      }
+
+      await boundary.clearPersistedLaunchState('demo', {
+        expectedRunId: 'run-1',
+        retiredRun: {
+          runId: replacement === 'different retirement' ? 'run-2' : 'run-1',
+          isCurrent: () => true,
+        },
+      });
+
+      expect(ports.launchStateStore.clear).not.toHaveBeenCalled();
+      expect(boundary.getWrittenRunIdByTeam().get('demo')).toBe(
+        replacement === 'written successor' ? 'run-2' : 'run-1'
+      );
+    }
+  );
+
+  it('rechecks retirement after waiting for the launch-state queue', async () => {
+    const { boundary, ports, setTrackedRunId } = createBoundary();
+    await boundary.writeLaunchStateSnapshotNow('demo', snapshot(), { runId: 'run-1' });
+    setTrackedRunId(null);
+    const queued = deferred();
+    const gate = deferred();
+    const preceding = boundary.enqueue('demo', async () => {
+      queued.resolve();
+      await gate.promise;
+    });
+    await queued.promise;
+    let retirementIsCurrent = true;
+    const clearing = boundary.clearPersistedLaunchState('demo', {
+      expectedRunId: 'run-1',
+      retiredRun: { runId: 'run-1', isCurrent: () => retirementIsCurrent },
+    });
+    retirementIsCurrent = false;
+    gate.resolve();
+    await Promise.all([preceding, clearing]);
+
+    expect(ports.launchStateStore.clear).not.toHaveBeenCalled();
+    expect(boundary.getWrittenRunIdByTeam().get('demo')).toBe('run-1');
+  });
+
   it('clears run-scoped persisted state, last-written state, and runtime caches', async () => {
     const { boundary, ports, setTrackedRunId } = createBoundary();
 
