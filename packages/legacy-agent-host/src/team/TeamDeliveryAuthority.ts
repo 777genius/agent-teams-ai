@@ -273,45 +273,67 @@ export function createTeamDeliveryAuthority(options: {
     }
   }
   /** Historical display proof only; never authorizes admission, suggestions or provider work. */
-  function isRetainedHumanDirect(raw: ImmutableDelivery, operationRef: string): boolean {
-    return options.store.fenced(() => {
-      try {
-        if (!options.readInbox) return false;
-        safeSegment(raw.deliveryId);
-        const intent = options.store.read<DeliveryIntent>(`outbox/${raw.deliveryId}.json`);
-        if (!intent || intent.phase === 'not_admitted' ||
-            digest(deliveryIdentity(raw)) !== digest(deliveryIdentity(intent))) return false;
-        const proof = intent.runtimeReceipt;
-        if (!proof || typeof proof !== 'object' || Array.isArray(proof) ||
-            proof.schemaVersion !== 1 || proof.inputId !== intent.inputId ||
-            proof.operationRef !== operationRef || proof.fingerprint !== deliveryFingerprint(raw) ||
-            !proof.binding || typeof proof.binding !== 'object' || Array.isArray(proof.binding) ||
-            digest(memberBinding(proof.binding as unknown as RuntimeMemberBinding)) !==
-              digest(memberBinding(intent.binding))) return false;
-        const state = options.state();
-        const member = state.members.find(row => row.memberId === intent.binding.memberId) ??
-          state.removedMembers?.find(row => row.memberId === intent.binding.memberId);
-        const grant = state.grants.find(row => row.principalId === intent.principalId);
-        if (!member || !grant) return false;
-        const receipt = readProductCommand(options.store, intent.commandId);
-        if (!receipt || digest(receipt.binding) !== digest(options.binding) ||
-            receipt.fingerprint !== teamCommandFingerprint(receipt) ||
-            receipt.authorityRevision !== intent.authorityRevision ||
-            receipt.goal !== undefined || receipt.hostCommand !== undefined || receipt.workSyncNudge !== undefined ||
-            receipt.command.operation !== 'message.send' ||
-            formatTeamMessage(receipt.command.payload, 'user', intent.messageId,
-              receipt.messageRecipientRole) !== intent.content ||
-            digest(intent.attachments ?? []) !== digest(receipt.command.payload.attachments ?? [])) return false;
-        return verifiedRetainedHumanDirectSource({ intent, receipt, grant,
-          // Composition has validated this exact original Runtime lineage before this read.
-          // Keep its delivery coordinate local; never replace or authorize the live roster.
-          members: [{ ...member, delivery: { ...memberBinding(intent.binding), teamName: options.binding.teamName } }],
-          inbox: options.readInbox(member.name),
-        }) !== null;
-      } catch (error) {
-        if (error instanceof RuntimeOwnerError && error.code === 'hold') throw error;
-        return false;
+  function isRetainedHumanDirectWithinFence(
+    raw: ImmutableDelivery,
+    operationRef: string,
+    inboxes: Map<string, JsonValue[]>
+  ): boolean {
+    try {
+      safeSegment(raw.deliveryId);
+      const intent = options.store.read<DeliveryIntent>(`outbox/${raw.deliveryId}.json`);
+      if (!intent || intent.phase === 'not_admitted' ||
+          digest(deliveryIdentity(raw)) !== digest(deliveryIdentity(intent))) return false;
+      const proof = intent.runtimeReceipt;
+      if (!proof || typeof proof !== 'object' || Array.isArray(proof) ||
+          proof.schemaVersion !== 1 || proof.inputId !== intent.inputId ||
+          proof.operationRef !== operationRef || proof.fingerprint !== deliveryFingerprint(raw) ||
+          !proof.binding || typeof proof.binding !== 'object' || Array.isArray(proof.binding) ||
+          digest(memberBinding(proof.binding as unknown as RuntimeMemberBinding)) !==
+            digest(memberBinding(intent.binding))) return false;
+      const state = options.state();
+      const member = state.members.find(row => row.memberId === intent.binding.memberId) ??
+        state.removedMembers?.find(row => row.memberId === intent.binding.memberId);
+      const grant = state.grants.find(row => row.principalId === intent.principalId);
+      if (!member || !grant) return false;
+      const receipt = readProductCommand(options.store, intent.commandId);
+      if (!receipt || digest(receipt.binding) !== digest(options.binding) ||
+          receipt.fingerprint !== teamCommandFingerprint(receipt) ||
+          receipt.authorityRevision !== intent.authorityRevision ||
+          receipt.goal !== undefined || receipt.hostCommand !== undefined || receipt.workSyncNudge !== undefined ||
+          receipt.command.operation !== 'message.send' ||
+          formatTeamMessage(receipt.command.payload, 'user', intent.messageId,
+            receipt.messageRecipientRole) !== intent.content ||
+          digest(intent.attachments ?? []) !== digest(receipt.command.payload.attachments ?? [])) return false;
+      let inbox = inboxes.get(member.name);
+      if (!inbox) {
+        inbox = options.readInbox(member.name);
+        inboxes.set(member.name, inbox);
       }
+      return verifiedRetainedHumanDirectSource({ intent, receipt, grant,
+        // Composition has validated this exact original Runtime lineage before this read.
+        // Keep its delivery coordinate local; never replace or authorize the live roster.
+        members: [{ ...member, delivery: { ...memberBinding(intent.binding), teamName: options.binding.teamName } }],
+        inbox,
+      }) !== null;
+    } catch (error) {
+      if (error instanceof RuntimeOwnerError && error.code === 'hold') throw error;
+      return false;
+    }
+  }
+  function isRetainedHumanDirect(raw: ImmutableDelivery, operationRef: string): boolean {
+    return options.store.fenced(() =>
+      isRetainedHumanDirectWithinFence(raw, operationRef, new Map())
+    );
+  }
+  /** One fresh Team fence and one inbox snapshot per recipient for a whole conversation projection. */
+  function isRetainedHumanDirectBatch(
+    rows: readonly { raw: ImmutableDelivery; operationRef: string }[]
+  ): boolean[] {
+    return options.store.fenced(() => {
+      const inboxes = new Map<string, JsonValue[]>();
+      return rows.map(row =>
+        isRetainedHumanDirectWithinFence(row.raw, row.operationRef, inboxes)
+      );
     });
   }
   return {
@@ -320,6 +342,7 @@ export function createTeamDeliveryAuthority(options: {
     authorizeIntent,
     isOriginalHumanDirect,
     isRetainedHumanDirect,
+    isRetainedHumanDirectBatch,
     /** Only TeamOwner's closed synchronous operation supplies this fresh full state. */
     providerAuthorized: (state: OwnerState, grant: TeamGrant, binding: RuntimeMemberBinding) =>
       memberAuthorizedInState(state, binding, 'dispatch') &&
