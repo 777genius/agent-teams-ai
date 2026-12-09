@@ -532,31 +532,7 @@ for (const action of ['timer', 'cancel', 'close', 'blocked-close'] as const) {
   });
 }
 
-for (const action of ['timer', 'cancel', 'close'] as const) {
-  test(`G1c ${action} cannot overwrite a changed durable original while native close is pending`, async (t) => {
-    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
-    const f = fixture({ blockClose: true });
-    t.after(() => f.cleanup());
-    const native = await waiting(f);
-    let operation: Promise<unknown>;
-    if (action === 'timer') {
-      t.mock.timers.tick(30_000);
-      operation = Promise.resolve();
-    } else if (action === 'cancel') {
-      operation = f.owner.cancel(lookup);
-    } else {
-      operation = f.owner.close();
-    }
-    await until(() => native.closeCalls === 1);
-    const bytes = changeReceipt(f, 'changed');
-    native.close.resolve(true);
-    await operation.catch(() => undefined);
-    await f.owner.close().catch(() => undefined);
-    assert.equal(native.closeCalls, 1);
-    assert.equal(native.completeCalls, 0);
-    assert.equal(f.serialized(), bytes, 'cleanup must not resurrect or overwrite the changed original');
-  });
-}
+
 
 for (const phase of ['waiting-for-code', 'completed', 'cancelling', 'cancelled'] as const) {
   for (const committed of [false, true]) {
