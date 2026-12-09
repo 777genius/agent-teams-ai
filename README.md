@@ -1,6 +1,6 @@
-# Lead your AI agent teams
+# You're the boss - Lead your AI agent teams
 
-[Watch the team in action](https://agentteams.live/)
+[Boss, watch video](https://agentteams.live/)
 
 <p align="center">
   <a href="https://agentteams.live/">
