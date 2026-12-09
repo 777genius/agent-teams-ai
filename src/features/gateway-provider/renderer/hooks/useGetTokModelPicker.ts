@@ -79,7 +79,7 @@ export function useGetTokModelPicker(input: {
   const inputRef = useRef(input);
   inputRef.current = input;
   const appliedReconciliation = useRef<string | null>(null);
-  const ownedRoute = binding?.managed?.kind === 'gettok' ? binding.managedModelRoute : undefined;
+  const ownedRoute = managed ? binding?.managedModelRoute : undefined;
   useEffect(() => {
     // Restore the authored model from Main's accepted managed source on cold
     // reopen; never resurrect the replaced credential from Renderer.

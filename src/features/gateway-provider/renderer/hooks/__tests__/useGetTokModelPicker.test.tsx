@@ -177,6 +177,13 @@ describe('GetTok source selection within the existing picker', () => {
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(mocks.ensureRecipient).not.toHaveBeenCalled();
   });
+  it('does not restore a GetTok route that another editor has staged for detach', async () => {
+    target = createTarget([{ ...receipt, managedSaved: true, managedDraftChange: 'detach' }]);
+    savedModel = 'ordinary-model';
+    await render();
+    expect(latest.managed).toBe(false);
+    expect(selectRuntime).not.toHaveBeenCalled();
+  });
   it('inspection does not remove funding; selecting ordinary OpenCode removes it even when engine is unchanged', async () => {
     await render();
     const inspect = vi.fn();

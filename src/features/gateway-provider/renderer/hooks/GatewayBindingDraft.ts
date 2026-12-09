@@ -103,10 +103,12 @@ export function createGatewayBindingDraft(
       })
       .then(() => {
         const current = owned.get(id);
-        if (current && receiptId(current) === receiptKey) owned.delete(id);
-        detachedPrevious.delete(id);
+        if (!current || receiptId(current) === receiptKey) {
+          owned.delete(id);
+          detachedPrevious.delete(id);
+          if (current) cleanupRequested.delete(current);
+        }
         cleanupRequested.delete(binding);
-        if (current) cleanupRequested.delete(current);
         cleanupErrors.delete(receiptKey);
         if (dispatched) cleanupRevision++;
       })
@@ -382,7 +384,8 @@ export function createGatewayBindingDraft(
       )
         return;
       await remove(receipt);
-      if (owned.get(key(binding)) === receipt)
+      const current = owned.get(key(binding));
+      if (current && receiptId(current) === receiptId(receipt))
         throw new Error('The provisional gateway binding still requires cleanup.');
     },
     update(next: Context | null): void {
