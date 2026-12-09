@@ -90,6 +90,32 @@ async function retainedOpenCodeBinary(userDataPath: string): Promise<{ path: str
   }
 }
 
+/** Reuse verified captured managed routes when the public model catalog is unavailable. */
+function retainedManagedOpenCodeProviders(userDataPath: string): Record<string, unknown> {
+  try {
+    const previous = loadPreviousHostSelection(join(userDataPath, 'agent-backend', 'host'));
+    if (!previous) return {};
+    previous.assertCurrent();
+    const providers: Record<string, unknown> = {};
+    for (const seed of previous.profile.management ?? []) {
+      if (seed.provider !== 'opencode' || seed.credentialSource !== 'app-managed') continue;
+      const raw = seed.environment.OPENCODE_CONFIG_CONTENT;
+      if (typeof raw !== 'string') continue;
+      const config: unknown = JSON.parse(raw);
+      if (!config || typeof config !== 'object' || Array.isArray(config)) continue;
+      const definitions = (config as Record<string, unknown>).provider;
+      if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions)) continue;
+      for (const [id, definition] of Object.entries(definitions))
+        if (!Object.hasOwn(providers, id)) providers[id] = definition;
+    }
+    previous.assertCurrent();
+    return providers;
+  } catch {
+    // A corrupt or no-longer-current snapshot is never used as route evidence.
+    return {};
+  }
+}
+
 function stagedNode(resourceRoot: string, platform: NodeJS.Platform, arch: string): string | null {
   const root = join(resourceRoot, 'legacy-agent-host', 'node');
   let versions: string[];
@@ -166,7 +192,10 @@ export async function resolveDefaultHostSelection(
       };
     const openCodePublicProviders =
       !input.prepare && opencode.opencodePath
-        ? await loadSavedOpenCodeProviderDefinitions(homedir(), { allowNetwork: false }).catch(() => undefined)
+        ? {
+            ...retainedManagedOpenCodeProviders(input.userDataPath),
+            ...(await loadSavedOpenCodeProviderDefinitions(homedir(), { allowNetwork: false }).catch(() => ({}))),
+          }
         : undefined;
     const selected = (input.prepare ?? prepareHostSelection)({
       userDataPath: input.userDataPath,
