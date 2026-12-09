@@ -633,6 +633,7 @@ export const EditTeamDialog = ({
             <MembersEditorSection
               members={members}
               onChange={(nextMembers) => {
+                if (saving || pendingSave) return;
                 clearTransientErrors();
                 setMembers(nextMembers);
               }}

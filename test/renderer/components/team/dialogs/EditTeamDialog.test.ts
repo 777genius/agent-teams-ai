@@ -4,10 +4,16 @@ import { createRoot } from 'react-dom/client';
 import { MembersEditorSection } from '@renderer/components/team/members/MembersEditorSection';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice')>(),
-  ProjectContextRecoveryNotice: () => React.createElement('div', { 'data-testid': 'project-recovery' }, 'Open blocking project'),
-}));
+vi.mock(
+  '@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@renderer/components/team/definitionEdit/ProjectContextRecoveryNotice')
+    >()),
+    ProjectContextRecoveryNotice: () =>
+      React.createElement('div', { 'data-testid': 'project-recovery' }, 'Open blocking project'),
+  })
+);
 
 vi.mock('@renderer/api', () => ({
   api: {
@@ -1258,62 +1264,70 @@ describe('EditTeamDialog', () => {
     });
   });
 
-  it.each([false, true])('surfaces a partial roster refusal with recovery only when required (%s)', async (projectRefusal) => {
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    vi.mocked(api.teams.updateConfig).mockResolvedValue({} as any);
-    vi.mocked(api.teams.replaceMembers).mockRejectedValueOnce(Object.assign(new Error('disk write failed'), projectRefusal ? { failure: { code: 'TEAM_PROJECT_CONTEXT_UNRECONCILED' } } : {}));
-    const onSaved = vi.fn();
-
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-
-    await act(async () => {
-      root.render(
-        React.createElement(EditTeamDialog, {
-          open: true,
-          teamName: 'live-team',
-          currentName: 'Current Team',
-          currentDescription: 'desc',
-          currentColor: 'blue',
-          currentMembers: [{ name: 'alice', role: 'Reviewer' }] as any,
-          isTeamAlive: true,
-          projectPath: '/tmp/project',
-          onClose: vi.fn(),
-          onChangeLeadRuntime: vi.fn(),
-          onSaved,
-        })
+  it.each([false, true])(
+    'surfaces a partial roster refusal with recovery only when required (%s)',
+    async (projectRefusal) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      vi.mocked(api.teams.updateConfig).mockResolvedValue({} as any);
+      vi.mocked(api.teams.replaceMembers).mockRejectedValueOnce(
+        Object.assign(
+          new Error('disk write failed'),
+          projectRefusal ? { failure: { code: 'TEAM_PROJECT_CONTEXT_UNRECONCILED' } } : {}
+        )
       );
-      await Promise.resolve();
-    });
+      const onSaved = vi.fn();
 
-    const saveButton = Array.from(host.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Save'
-    );
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
 
-    await act(async () => {
-      host
-        .querySelector('[data-testid="change-member-role"]')
-        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
+      await act(async () => {
+        root.render(
+          React.createElement(EditTeamDialog, {
+            open: true,
+            teamName: 'live-team',
+            currentName: 'Current Team',
+            currentDescription: 'desc',
+            currentColor: 'blue',
+            currentMembers: [{ name: 'alice', role: 'Reviewer' }] as any,
+            isTeamAlive: true,
+            projectPath: '/tmp/project',
+            onClose: vi.fn(),
+            onChangeLeadRuntime: vi.fn(),
+            onSaved,
+          })
+        );
+        await Promise.resolve();
+      });
 
-    await act(async () => {
-      saveButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
+      const saveButton = Array.from(host.querySelectorAll('button')).find(
+        (button) => button.textContent === 'Save'
+      );
 
-    expect(host.textContent).toContain(
-      'Team settings were saved, but member changes failed: disk write failed'
-    );
-    expect(onSaved).toHaveBeenCalledTimes(1);
-    expect(Boolean(host.querySelector('[data-testid="project-recovery"]'))).toBe(projectRefusal);
+      await act(async () => {
+        host
+          .querySelector('[data-testid="change-member-role"]')
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await Promise.resolve();
+      });
 
-    await act(async () => {
-      root.unmount();
-      await Promise.resolve();
-    });
-  });
+      await act(async () => {
+        saveButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await Promise.resolve();
+      });
+
+      expect(host.textContent).toContain(
+        'Team settings were saved, but member changes failed: disk write failed'
+      );
+      expect(onSaved).toHaveBeenCalledTimes(1);
+      expect(Boolean(host.querySelector('[data-testid="project-recovery"]'))).toBe(projectRefusal);
+
+      await act(async () => {
+        root.unmount();
+        await Promise.resolve();
+      });
+    }
+  );
 
   it('allows retrying save after config-only partial save once refreshed settings props catch up', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -1629,6 +1643,7 @@ it.each(['rename-existing-member', 'remove-existing-member'])(
       expect(api.gatewayProvider.unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
         teamName: draftReceipt.teamName,
         memberName: draftReceipt.memberName,
+        discardDraft: true,
         expectedBinding: {
           gatewayUsageRef: draftReceipt.gatewayUsageRef,
           boundAt: draftReceipt.boundAt,
@@ -1668,6 +1683,18 @@ it.each([false, true])(
       expect(host.textContent).not.toContain('member changes failed');
       expect(onSaved).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();
+
+      // Simulate a catalog normalization callback, which can fire despite inert.
+      const committedDraft = vi.mocked(MembersEditorSection).mock.lastCall![0];
+      await act(async () => {
+        committedDraft.onChange(
+          committedDraft.members.map((member) => ({ ...member, model: '' }))
+        );
+      });
+      expect(vi.mocked(MembersEditorSection).mock.lastCall![0].members).toEqual(
+        committedDraft.members
+      );
+      expect(host.textContent).toContain('funding acknowledgement unavailable');
 
       await act(async () => save());
       expect(updateConfig).toHaveBeenCalledTimes(1);

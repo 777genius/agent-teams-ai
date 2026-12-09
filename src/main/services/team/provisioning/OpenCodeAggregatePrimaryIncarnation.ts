@@ -129,17 +129,16 @@ export function captureRetainedSecondaryDelivery(
     : null;
 }
 
-export function createAggregatePrimaryRestartFailure(
+function hasCurrentRetainedSecondaryDelivery(
   run: Pick<
     ProvisioningRun,
     'teamName' | 'runId' | 'processKilled' | 'cancelRequested' | 'retainedSecondaryDelivery'
   >,
   lease: OpenCodeAggregatePrimaryRestartLease,
-  ports: Parameters<typeof retainSecondaryAggregateOwnership>[2],
-  message: string
-): Error {
+  ports: Parameters<typeof retainSecondaryAggregateOwnership>[2]
+): boolean {
   const fact = run.retainedSecondaryDelivery;
-  if (
+  return Boolean(
     fact &&
     ports.mayRestore() &&
     !run.cancelRequested &&
@@ -152,7 +151,16 @@ export function createAggregatePrimaryRestartFailure(
     (!ports.getTrackedRunId() || ports.getTrackedRunId() === run.runId) &&
     !ports.getRuntimeOwner(run.teamName) &&
     JSON.stringify(ports.captureRetainedSecondaryDelivery?.()) === JSON.stringify(fact)
-  ) {
+  );
+}
+
+export function createAggregatePrimaryRestartFailure(
+  run: Parameters<typeof hasCurrentRetainedSecondaryDelivery>[0],
+  lease: OpenCodeAggregatePrimaryRestartLease,
+  ports: Parameters<typeof retainSecondaryAggregateOwnership>[2],
+  message: string
+): Error {
+  if (hasCurrentRetainedSecondaryDelivery(run, lease, ports)) {
     return new OpenCodeRetainedPrimaryRestartError(message, {
       teamName: run.teamName,
       memberName: lease.memberName,
@@ -161,6 +169,52 @@ export function createAggregatePrimaryRestartFailure(
     });
   }
   return new Error(message);
+}
+
+type AggregatePrimaryFailurePorts = Parameters<typeof retainSecondaryAggregateOwnership>[2] & {
+  publishFailed(message: string, error: unknown, confirmedRetainedSecondaryRuntime?: true): void;
+};
+
+/** Preserve exact secondary ownership and report a failed primary handoff. */
+export function publishAggregatePrimaryRestartFailure(
+  run: ProvisioningRun,
+  lease: OpenCodeAggregatePrimaryRestartLease,
+  ports: AggregatePrimaryFailurePorts,
+  message: string,
+  summary: string
+): Error {
+  retainSecondaryAggregateOwnership(run, lease, ports);
+  const failure = createAggregatePrimaryRestartFailure(run, lease, ports, message);
+  ports.publishFailed(summary, failure);
+  return failure;
+}
+
+/** A failed publication clear cannot allocate a successor or orphan live secondary lanes. */
+export async function clearStoppedAggregatePrimaryPublication(
+  run: ProvisioningRun,
+  lease: OpenCodeAggregatePrimaryRestartLease,
+  ports: AggregatePrimaryFailurePorts & {
+    clearPublication(runId: string): Promise<void>;
+    assertCurrent(): void;
+  }
+): Promise<void> {
+  const clearingRunId = run.runId;
+  const assertCurrent = (): void => {
+    ports.assertCurrent();
+    if (run.runId !== clearingRunId) throw getCancelledAggregateLaunchError(run.teamName);
+  };
+  try {
+    await ports.clearPublication(clearingRunId);
+  } catch (error) {
+    assertCurrent();
+    retainSecondaryAggregateOwnership(run, lease, ports);
+    if (hasCurrentRetainedSecondaryDelivery(run, lease, ports)) {
+      ports.publishFailed('OpenCode primary restart blocked by launch-state cleanup', error, true);
+    }
+    // No handoff occurred: preserve the ordinary error instead of an invalid same-run IPC outcome.
+    throw error;
+  }
+  assertCurrent();
 }
 
 /** A restored primary owns a new incarnation even though the requested restart failed. */

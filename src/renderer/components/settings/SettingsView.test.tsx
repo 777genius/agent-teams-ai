@@ -19,7 +19,10 @@ const loading = vi.hoisted(() => {
 vi.mock('@features/localization/renderer', () => ({
   useAppTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock('@renderer/api', () => ({ isElectronMode: () => true }));
+vi.mock('@renderer/api', () => ({
+  isElectronMode: () => true,
+  api: { gatewayProvider: {} },
+}));
 vi.mock('@features/external-agent-connection/renderer', () => ({
   ExternalAgentConnectionSettings: () => null,
 }));

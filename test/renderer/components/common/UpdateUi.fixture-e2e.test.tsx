@@ -25,6 +25,8 @@ describe('app update UI fixture-e2e', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    // This desktop updater fixture has no native funding owner.
+    vi.stubGlobal('electronAPI', { gatewayProvider: {} });
     localStorage.clear();
     useStore.setState({
       updateStatus: 'idle',

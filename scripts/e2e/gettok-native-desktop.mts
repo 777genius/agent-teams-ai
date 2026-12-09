@@ -49,6 +49,7 @@ import {
   ordinaryMember,
   prepareTeamThroughUi,
 } from './gettok-native/teamFlow.mts';
+import { stopTeamWithEvidence } from './gettok-native/teamStop.mts';
 import {
   assertRetainedSourcePartitions,
   assertSourcePartitions,
@@ -221,7 +222,7 @@ async function run(): Promise<void> {
     stage = 'usage-source-partitions';
     await assertSourcePartitions(desktop, team, executionTeam, second, ordinaryMember);
     stage = 'stop-team-before-detach';
-    await invoke(desktop.page, 'teams', 'stop', team);
+    await stopTeamWithEvidence(desktop, team, 'native-stop-before-detach.json');
     teamNeedsCleanup = false;
     stage = 'detach-paid-member';
     await detachPaidMemberThroughUi(desktop, fixture, team, (step) => {
@@ -319,7 +320,7 @@ async function run(): Promise<void> {
     const cancellationEventStart = upstream.events.length;
     const stopRequestedAt = new Date().toISOString();
     stage = 'stop-team-after-cancellation';
-    await invoke(desktop.page, 'teams', 'stop', team);
+    await stopTeamWithEvidence(desktop, team, 'native-stop-after-cancellation.json');
     teamNeedsCleanup = false;
     await held;
     const cancelled = await poll('actual runtime stop propagates upstream cancellation', async () =>
@@ -375,7 +376,7 @@ async function run(): Promise<void> {
       '-after-refusal'
     );
     stage = 'stop-team-after-exhaustion';
-    await invoke(desktop.page, 'teams', 'stop', team);
+    await stopTeamWithEvidence(desktop, team, 'native-stop-after-exhaustion.json');
     teamNeedsCleanup = false;
     assert.equal(upstream.calls.length, refusal.callsBefore);
     stage = 'retained-history-after-exhaustion';
