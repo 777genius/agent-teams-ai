@@ -77,6 +77,7 @@ export function createHostGatewayRuntime(deps: {
     | 'completeTeamPurgeRetirement'
     | 'cancelTeamPurgeRetirement'
     | 'listPendingTeamPurgeRetirements'
+    | 'readGatewayRetirementSnapshot'
   >;
   connector: Pick<OpenCodeLocalProviderConnector, 'configureGatewayProvider'>;
   metadata: Metadata;

@@ -47,6 +47,7 @@ export function createGatewayLaunchRuntime(deps: {
     | 'completeTeamPurgeRetirement'
     | 'cancelTeamPurgeRetirement'
     | 'listPendingTeamPurgeRetirements'
+    | 'readGatewayRetirementSnapshot'
   >;
   connector: Pick<
     OpenCodeLocalProviderConnector,
