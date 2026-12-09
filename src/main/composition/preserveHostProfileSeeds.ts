@@ -334,7 +334,7 @@ function mergeHostProfileSeeds(
   );
   const providerTemplates = providerTemplateBase.map((row) =>
     repairedSupportAccounts.has(row.accountBinding)
-      ? desired.runtime?.providerTemplates.find(
+      ? desired.runtime?.providerTemplates?.find(
           (candidate) => candidate.provider === row.provider && candidate.accountBinding === row.accountBinding
         ) ?? row
       : row
