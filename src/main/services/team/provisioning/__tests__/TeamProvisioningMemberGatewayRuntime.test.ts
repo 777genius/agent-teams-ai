@@ -109,6 +109,50 @@ describe('resolveMemberGatewayRuntimeArgs', () => {
   });
 });
 
+describe('OpenCode lead gateway preparation', () => {
+  it('forwards the exact submitted provisional lead route to Main resolution', async () => {
+    const route = 'gateway-team-lead-0123456789ab/model-new';
+    const resolved = connection({
+      memberName: 'team-lead',
+      spec: { ...connection().spec, model: 'model-new' },
+    });
+    const seams = seamsWithConnection(resolved);
+    const result = await resolveOpenCodeGatewayLeadModel(
+      { teamName: 'team-a', providerId: 'opencode', model: route },
+      seams
+    );
+    expect(seams.resolveMemberConnection).toHaveBeenCalledExactlyOnceWith(
+      'team-a',
+      'team-lead',
+      'model-new',
+      { managedOnly: true, submittedManagedRoute: route }
+    );
+    expect(result).toBeTruthy();
+  });
+});
+
+describe('OpenCode lead gateway preparation', () => {
+  it('forwards the exact submitted provisional lead route to Main resolution', async () => {
+    const route = 'gateway-team-lead-0123456789ab/model-new';
+    const resolved = connection({
+      memberName: 'team-lead',
+      spec: { ...connection().spec, model: 'model-new' },
+    });
+    const seams = seamsWithConnection(resolved);
+    const result = await resolveOpenCodeGatewayLeadModel(
+      { teamName: 'team-a', providerId: 'opencode', model: route },
+      seams
+    );
+    expect(seams.resolveMemberConnection).toHaveBeenCalledExactlyOnceWith(
+      'team-a',
+      'team-lead',
+      'model-new',
+      { managedOnly: true, submittedManagedRoute: route }
+    );
+    expect(result).toBeTruthy();
+  });
+});
+
 describe('gateway launch ownership', () => {
   it.each(['anthropic', 'codex'] as const)(
     'persists an unbound %s boundary without changing global credentials',
