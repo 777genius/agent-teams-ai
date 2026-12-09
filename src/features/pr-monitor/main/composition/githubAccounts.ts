@@ -175,7 +175,28 @@ export function createGitHubAccounts(options: {
               return { status: 404, headers: {}, body: null };
             return baseTransport(request);
           },
-          { graphql: baseTransport.graphql }
+          {
+            graphql: async (request) => {
+              // The shared App has no Contents permission. Do not send the
+              // executed-workflow-file GraphQL operation to GitHub either.
+              // Null nodes preserve Actions metadata without requesting source.
+              if (request.operation === 'repository-board-workflow-files') {
+                const ids = request.variables.ids;
+                if (
+                  !Array.isArray(ids) ||
+                  ids.length > 2 ||
+                  ids.some((id) => typeof id !== 'string')
+                )
+                  return { status: 400, headers: {}, body: null };
+                return {
+                  status: 200,
+                  headers: {},
+                  body: { data: { nodes: ids.map(() => null) } },
+                };
+              }
+              return baseTransport.graphql!(request);
+            },
+          }
         );
         return {
           ok: true,
