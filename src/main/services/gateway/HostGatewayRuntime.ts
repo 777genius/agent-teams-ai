@@ -394,7 +394,7 @@ export function createHostGatewayRuntime(deps: {
             correlated?.hostBindings?.find(
               (binding) => !originalMemberId || binding.memberId === originalMemberId
             );
-          const recoveryRead =
+          const recoveryRead: HostTeamOperation =
             original.method === 'runtime.restore' && expected
               ? {
                   ...original,

@@ -397,8 +397,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       vi.spyOn(f.metadata, stage).mockRejectedValue(new Error('TEST metadata unavailable'));
       const dispatch = vi.fn(async () => {
         const capture = f.creation();
-        const unadmittedLaunch = { ...capture.launch };
-        delete unadmittedLaunch.admission;
+        const { admission: _admission, ...unadmittedLaunch } = capture.launch;
         await f.runtime.operations({ ...ordinary, method: 'team.creation.capture' }, async () => ({
           ...capture,
           partialCreated: true,
@@ -509,8 +508,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
   it('releases an original unallocated null-binding member while retaining a live neighbor', async () => {
     const f = await fixture(),
       result = f.creation();
-    const unadmittedLaunch = { ...result.launch };
-    delete unadmittedLaunch.admission;
+    const { admission: _admission, ...unadmittedLaunch } = result.launch;
     const partial = {
       ...result,
       launch: {
@@ -1425,13 +1423,13 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     ).rejects.toThrow('lost ACK');
     expect(await f.metadata.readPendingHostLaunches()).toHaveLength(3);
     const later = f.launch();
-    later.admission = { commandId: 'TEST-another-start-command' };
+    later.admission = { ...later.admission, commandId: 'TEST-another-start-command' };
     f.readOperation.mockImplementation(async () => ({ ok: true, value: later }));
     await f.create().reconcile();
     expect((await f.metadata.readPendingHostLaunches()).every((row) => row.runs.length === 0)).toBe(
       true
     );
-    later.admission = { commandId: 'TEST-command' };
+    later.admission = { ...later.admission, commandId: 'TEST-command' };
     for (const member of later.members) member.binding.generation = 'later-generation';
     f.readOperation.mockImplementation(async () => ({ ok: true, value: later }));
     await f.create().reconcile();
@@ -1944,8 +1942,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       const f = await fixture(),
         request = f.operation(),
         capture = f.creation();
-      const unadmittedLaunch = { ...capture.launch };
-      delete unadmittedLaunch.admission;
+      const { admission: _admission, ...unadmittedLaunch } = capture.launch;
       const captured = {
         ...capture,
         partialCreated: true,
@@ -2041,8 +2038,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     const request = f.operation();
     const original = createTeamLaunchPreparationInputSchema.parse(request.payload);
     const full = f.creation();
-    const unadmittedLaunch = { ...full.launch };
-    delete unadmittedLaunch.admission;
+    const { admission: _admission, ...unadmittedLaunch } = full.launch;
     const recovered = createTeamLaunchCaptureResultSchema.parse({
       ...full,
       partialCreated: true,
