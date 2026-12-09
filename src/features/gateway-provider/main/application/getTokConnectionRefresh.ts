@@ -149,15 +149,20 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
       },
       models: models.models
         .filter((model) => model.runtimeId === 'opencode' && model.protocol === 'openai-chat')
-        .map((model) => ({
-          id: model.id,
-          displayName: model.displayName,
-          groupId: model.groupId,
-          subscriptionId: model.subscriptionId,
-          runtimeId: 'opencode',
-          available: model.available,
-          reason: model.reason,
-        })),
+        .map((model) => {
+          // Match the model ID bounds enforced by IPC and durable recipient receipts.
+          const supported =
+            model.id.trim().length > 0 && model.id.length <= 256 && !/[\x00-\x1f]/.test(model.id);
+          return {
+            id: model.id,
+            displayName: model.displayName,
+            groupId: model.groupId,
+            subscriptionId: model.subscriptionId,
+            runtimeId: 'opencode',
+            available: model.available && supported,
+            reason: supported ? model.reason : 'This model is not supported in Desktop.',
+          };
+        }),
     });
     retireUnusedInBackground(context, generation);
   } catch (error) {

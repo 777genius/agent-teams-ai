@@ -1,3 +1,4 @@
+import { createNativeClient } from '@get-tok/native-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { deferred, fixture, status } from './fixtures';
@@ -12,11 +13,77 @@ afterEach(async () => {
   }
 });
 
-async function setup(onRefresh: () => Promise<void>) {
+async function setup(onRefresh?: () => Promise<void>) {
   const f = await fixture(onRefresh);
   fixtures.push(f);
   return f;
 }
+
+describe('GetTok model selection projection', () => {
+  it.each([
+    { name: '256-character ID', id: 'm'.repeat(256), supported: true },
+    { name: '257-character ID', id: 'm'.repeat(257), supported: false },
+    { name: 'whitespace-only ID', id: '   ', supported: false },
+    { name: 'ID containing a control character', id: 'fixture\u001fmodel', supported: false },
+    { name: 'ID with significant surrounding spaces', id: ' fixture-model ', supported: true },
+  ])('preserves the exact $name with matching local availability', async ({ id, supported }) => {
+    const f = await setup();
+    const model = {
+      id,
+      displayName: 'Fixture model',
+      groupId: '20',
+      subscriptionId: '10',
+      runtimeId: 'opencode',
+      protocol: 'openai-chat',
+      endpoint: 'https://gettok.example/v1',
+      available: true,
+      reason: null,
+    };
+    // Exercise the installed client's wire validation before Desktop's stricter projection.
+    const native = createNativeClient({
+      baseUrl: 'https://gettok.example',
+      transport: async () =>
+        new Response(
+          JSON.stringify({
+            code: 0,
+            data: {
+              contractVersion: 1,
+              observedAt: '2026-12-06T00:00:00Z',
+              models: [
+                model,
+                { ...model, id: 'server-unavailable', available: false, reason: 'Plan expired.' },
+                { ...model, runtimeId: 'unsupported-runtime' },
+                { ...model, protocol: 'unsupported-protocol' },
+              ],
+            },
+          })
+        ),
+    });
+    f.client.models.mockImplementation(native.models);
+    await f.connect();
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', stale: false });
+    expect(f.controller.snapshot().models).toEqual([
+      {
+        id,
+        displayName: model.displayName,
+        groupId: model.groupId,
+        subscriptionId: model.subscriptionId,
+        runtimeId: 'opencode',
+        available: supported,
+        reason: supported ? null : 'This model is not supported in Desktop.',
+      },
+      {
+        id: 'server-unavailable',
+        displayName: model.displayName,
+        groupId: model.groupId,
+        subscriptionId: model.subscriptionId,
+        runtimeId: 'opencode',
+        available: false,
+        reason: 'Plan expired.',
+      },
+    ]);
+  });
+});
 
 describe('GetTok background participant cleanup', () => {
   it('readies the restored account and coalesces cleanup while status refreshes continue', async () => {
