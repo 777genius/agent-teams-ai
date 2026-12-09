@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 
-import { deriveSecretFingerprint, secretFingerprintsEqual } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+import {
+  deriveSecretFingerprint,
+  secretFingerprintsEqual,
+} from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 
 import type { SecretFingerprintKdf } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
@@ -40,7 +43,7 @@ export class GatewayCredentialStore {
   ): Promise<ResolvedGatewayCredential> {
     let value: string | null;
     try {
-      value = await this.apiKeys.readValueById(storageRef);
+      value = await this.apiKeys.readValueById(storageRef, { requireSecureBackend: true });
     } catch {
       throw new GatewayCredentialError(
         'The gateway key record cannot be decrypted. Re-enter the original key.',
@@ -83,6 +86,7 @@ export class GatewayCredentialStore {
   }
 
   async readLegacyValue(storageRef: string): Promise<string | null> {
+    // Compatibility-only comparison after explicit key re-entry; never a launch credential.
     return this.apiKeys.readValueById(storageRef);
   }
 
@@ -96,19 +100,26 @@ export class GatewayCredentialStore {
   }): Promise<string> {
     if (input.existingStorageRef) {
       try {
-        await this.readExact(input.existingStorageRef, input.keyFingerprint, input.keyFingerprintKdf);
+        await this.readExact(
+          input.existingStorageRef,
+          input.keyFingerprint,
+          input.keyFingerprintKdf
+        );
         return input.existingStorageRef;
       } catch {
         // Deleted or edited through the shared editor: restore a dedicated record for the
         // same fingerprint so accounting identity (usage ref) does not change.
       }
     }
-    const saved = await this.apiKeys.save({
-      name: `Gateway ${input.teamName}/${input.memberName}`,
-      envVarName: `GATEWAY_KEY_${input.keyFingerprint.slice(0, 16).toUpperCase()}`,
-      value: input.apiKey,
-      scope: 'user',
-    });
+    const saved = await this.apiKeys.save(
+      {
+        name: `Gateway ${input.teamName}/${input.memberName}`,
+        envVarName: `GATEWAY_KEY_${input.keyFingerprint.slice(0, 16).toUpperCase()}`,
+        value: input.apiKey,
+        scope: 'user',
+      },
+      { requireSecureBackend: true }
+    );
     return saved.id;
   }
 }

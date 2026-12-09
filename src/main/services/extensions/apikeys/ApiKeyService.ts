@@ -33,6 +33,10 @@ const ENV_KEY_RE = /^[A-Z_][A-Z0-9_]{0,100}$/i;
 /** How the value was encrypted on disk */
 type EncryptionMethod = 'safeStorage' | 'aes-local' | 'base64';
 
+interface ApiKeyStoragePolicy {
+  requireSecureBackend?: boolean;
+}
+
 interface StoredApiKey {
   id: string;
   name: string;
@@ -64,7 +68,7 @@ export class ApiKeyService {
 
   constructor(
     claudeDir?: string,
-    private readonly policy: { requireSecureBackend?: boolean } = {}
+    private readonly policy: ApiKeyStoragePolicy = {}
   ) {
     const baseDir = claudeDir ?? path.join(os.homedir(), '.claude');
     this.filePath = path.join(baseDir, 'api-keys.json');
@@ -85,8 +89,11 @@ export class ApiKeyService {
     }));
   }
 
-  async save(request: ApiKeySaveRequest): Promise<ApiKeyEntry> {
-    return this.serialize(async () => this.saveSnapshot(request, [...(await this.readStore())]));
+  /** Main-only policy can strengthen this operation without changing the shared vault. */
+  async save(request: ApiKeySaveRequest, policy: ApiKeyStoragePolicy = {}): Promise<ApiKeyEntry> {
+    return this.serialize(async () =>
+      this.saveSnapshot(request, [...(await this.readStore())], policy)
+    );
   }
 
   /** Main-only replacement of a feature's singleton credential, in one atomic snapshot. */
@@ -112,7 +119,7 @@ export class ApiKeyService {
   private async saveSnapshot(
     request: ApiKeySaveRequest,
     keys: StoredApiKey[],
-    options: Pick<AtomicWriteOptions, 'signal' | 'durability'> = {}
+    options: Pick<AtomicWriteOptions, 'signal' | 'durability'> & ApiKeyStoragePolicy = {}
   ): Promise<ApiKeyEntry> {
     if (!request.name?.trim()) throw new Error('Key name is required');
     if (!request.envVarName?.trim()) throw new Error('Environment variable name is required');
@@ -127,7 +134,7 @@ export class ApiKeyService {
     }
 
     const now = new Date().toISOString();
-    const { method, value } = this.encrypt(request.value);
+    const { method, value } = this.encrypt(request.value, options.requireSecureBackend);
 
     if (request.id) {
       const idx = keys.findIndex((k) => k.id === request.id);
@@ -156,7 +163,7 @@ export class ApiKeyService {
       });
     }
 
-    await this.writeStore(keys, options);
+    await this.writeStore(keys, { signal: options.signal, durability: options.durability });
     const saved = keys[request.id ? keys.findIndex((k) => k.id === request.id) : keys.length - 1];
     return {
       id: saved.id,
@@ -242,11 +249,11 @@ export class ApiKeyService {
    * Main-only exact read for feature-owned credentials.
    * Returns null when the record is gone; throws when it cannot be decrypted.
    */
-  async readValueById(id: string): Promise<string | null> {
+  async readValueById(id: string, policy: ApiKeyStoragePolicy = {}): Promise<string | null> {
     const keys = await this.readStore();
     const stored = keys.find((key) => key.id === id);
     if (!stored) return null;
-    return this.decryptStored(stored);
+    return this.decryptStored(stored, policy.requireSecureBackend);
   }
 
   async getStorageStatus(): Promise<ApiKeyStorageStatus> {
@@ -298,14 +305,17 @@ export class ApiKeyService {
     }
   }
 
-  private encrypt(value: string): { method: EncryptionMethod; value: string } {
+  private encrypt(
+    value: string,
+    requireSecureBackend = false
+  ): { method: EncryptionMethod; value: string } {
     // Try OS keychain first
     if (this.isSecureBackend()) {
       try {
         const buf = safeStorage.encryptString(value);
         return { method: 'safeStorage', value: buf.toString('base64') };
       } catch (err) {
-        if (this.policy.requireSecureBackend)
+        if (this.policy.requireSecureBackend || requireSecureBackend)
           throw new Error(
             'Secure system credential storage failed. Unlock your keychain and try again.'
           );
@@ -313,7 +323,7 @@ export class ApiKeyService {
       }
     }
 
-    if (this.policy.requireSecureBackend)
+    if (this.policy.requireSecureBackend || requireSecureBackend)
       throw new Error(
         'Secure system credential storage is unavailable. Unlock your keychain and try again.'
       );
@@ -330,9 +340,12 @@ export class ApiKeyService {
     }
   }
 
-  private decryptStored(stored: StoredApiKey): string {
+  private decryptStored(stored: StoredApiKey, requireSecureBackend = false): string {
     const method = this.resolveMethod(stored);
-    if (this.policy.requireSecureBackend && (method !== 'safeStorage' || !this.isSecureBackend()))
+    if (
+      (this.policy.requireSecureBackend || requireSecureBackend) &&
+      (method !== 'safeStorage' || !this.isSecureBackend())
+    )
       throw new Error(
         'Secure system credential storage is unavailable. Unlock your keychain and sign in again.'
       );
