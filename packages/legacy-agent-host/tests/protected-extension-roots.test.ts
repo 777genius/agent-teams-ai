@@ -302,7 +302,7 @@ test(
     f.forbidMaterial();
     const receipt = cold.extensions.mutations.lookup({ ...selection, commandId: input.commandId });
     assert.equal(receipt?.phase, 'held');
-    assert.deepEqual(cold.extensions.mutations.pending({ ...selection, command }), receipt);
+    assert.deepEqual(await cold.extensions.mutations.pending({ ...selection, command }), receipt);
     assert.deepEqual(await cold.extensions.mutations.execute(input), receipt);
     assert.equal(
       cold.extensions.mutations.lookup({ ...selection, commandId: 'TEST-absent-extension' }),
@@ -434,7 +434,7 @@ test('legacy Skill native-trash completion settles only its retained row and kee
 test('cold markerless Extension lookup, pending and replay never dispatch or acquire a fresh identity', async t => {
   const f = fixture(t), { input, selection, row } = f.seedExtension(), before = f.bytes(), owner = f.open();
   assert.equal(owner.extensions.mutations.lookup({ ...selection, commandId: input.commandId })?.phase, 'held');
-  assert.equal(owner.extensions.mutations.pending({ ...selection, command: input.command })?.commandId, input.commandId);
+  assert.equal((await owner.extensions.mutations.pending({ ...selection, command: input.command }))?.commandId, input.commandId);
   assert.equal((await owner.extensions.mutations.execute(input)).commandId, input.commandId);
   assert.deepEqual(f.store.read(input.commandId), row);
   assert.deepEqual(f.bytes(), before);

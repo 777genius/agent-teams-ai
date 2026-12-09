@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { managementCommandIdentityShape } from '../management/commandIdentity.js';
+import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 
 export const storedExtensionCommandSchema = z
   .object({
@@ -10,10 +11,24 @@ export const storedExtensionCommandSchema = z
     scope: z.enum(['user', 'global', 'project', 'local']),
     targetId: z.string().regex(/^[a-f0-9]{64}$/u),
     intentDigest: z.string().regex(/^[a-f0-9]{64}$/u),
+    fingerprintKdf: secretFingerprintKdfSchema.optional(),
+    intentFingerprintKdf: secretFingerprintKdfSchema.optional(),
     phase: z.enum(['claimed', 'completed', 'failed', 'held']),
     finishedAtMs: z.number().int().positive().safe().optional(),
   })
   .strict()
+  .refine((row) => {
+    const fingerprint = Object.hasOwn(row, 'fingerprintKdf');
+    const intent = Object.hasOwn(row, 'intentFingerprintKdf');
+    return (
+      (!fingerprint && !intent) ||
+      (row.action === 'mcp.install' &&
+        fingerprint &&
+        intent &&
+        row.fingerprintKdf !== undefined &&
+        row.intentFingerprintKdf !== undefined)
+    );
+  })
   .refine((row) =>
     row.phase === 'claimed'
       ? row.resourceHeld && row.finishedAtMs === undefined

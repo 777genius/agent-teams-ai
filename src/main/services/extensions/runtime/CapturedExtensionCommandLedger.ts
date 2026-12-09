@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
-import { nativeExtensionReceiptSchema } from '@agent-teams/legacy-agent-host/extension-management';
+import {
+  nativeExtensionCommandSchema,
+  nativeExtensionReceiptSchema,
+  nativeExtensionTargetSchema,
+} from '@agent-teams/legacy-agent-host/extension-management';
+import {
+  canonicalManagementValue,
+  deriveSecretFingerprint,
+  secretFingerprintKdfSchema,
+} from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import { BackendRoutingError } from '@features/agent-backend/main';
 import {
   ApplicationCommandFailureKind,
@@ -8,6 +17,7 @@ import {
 } from '@features/application-command-ledger';
 import { NodeApplicationCommandHasher } from '@features/application-command-ledger/main';
 import { KeyedMutex } from '@features/internal-storage/main';
+import { z } from 'zod';
 
 import type {
   NativeExtensionCommand,
@@ -18,6 +28,19 @@ import type { ApplicationCommandRunner } from '@features/application-command-led
 
 const NAMESPACE = 'captured-native-extensions';
 const commands = new KeyedMutex();
+const intentMetadataSchema = z
+  .object({
+    ownerTargetId: z.string().min(1),
+    target: nativeExtensionTargetSchema,
+    intentDigest: z.string(),
+    intentFingerprintKdf: secretFingerprintKdfSchema.optional(),
+  })
+  .strict()
+  .refine((row) =>
+    Object.hasOwn(row, 'intentFingerprintKdf')
+      ? row.intentFingerprintKdf !== undefined && /^[a-f0-9]{64}$/u.test(row.intentDigest)
+      : /^sha256:[a-f0-9]{64}$/u.test(row.intentDigest)
+  );
 const unconfirmed = () =>
   new Error(
     'The original extension change is unconfirmed. Its original request has been retained.'
@@ -48,19 +71,21 @@ export function runCapturedExtensionCommand(
 async function runOriginalCommand(
   runner: ApplicationCommandRunner,
   owner: CapturedProviderManagement,
-  target: NativeExtensionTarget,
-  command: NativeExtensionCommand
+  rawTarget: NativeExtensionTarget,
+  rawCommand: NativeExtensionCommand
 ) {
+  const target = nativeExtensionTargetSchema.parse(rawTarget);
+  const command = nativeExtensionCommandSchema.parse(rawCommand);
   const current = () => {
-    if (!owner.isCurrent()) throw unconfirmed();
+    if (
+      !owner.isCurrent() ||
+      canonicalManagementValue(rawTarget) !== canonicalManagementValue(target) ||
+      canonicalManagementValue(rawCommand) !== canonicalManagementValue(command)
+    )
+      throw unconfirmed();
   };
   current();
   const hasher = new NodeApplicationCommandHasher();
-  const payload = {
-    ownerTargetId: owner.targetId,
-    target: { ...target },
-    intentDigest: hasher.hashJson(command),
-  };
   const rows = await runner.readScope(NAMESPACE, owner.targetId);
   current();
   const unresolved = rows.filter(
@@ -70,11 +95,20 @@ async function runOriginalCommand(
   );
   if (unresolved.length > 1) throw unconfirmed();
   const original = unresolved[0];
-  if (
-    original &&
-    (original.operation !== command.action || original.payloadHash !== hasher.hashJson(payload))
-  )
-    throw unconfirmed();
+  let retained: z.infer<typeof intentMetadataSchema> | undefined;
+  if (original) {
+    if (original.operation !== command.action) throw unconfirmed();
+    try {
+      retained = intentMetadataSchema.parse(JSON.parse(original.metadataJson ?? 'null'));
+    } catch {
+      throw unconfirmed();
+    }
+    if (
+      original.payloadHash !== hasher.hashJson(retained) ||
+      (Object.hasOwn(retained, 'intentFingerprintKdf') && command.action !== 'mcp.install')
+    )
+      throw unconfirmed();
+  }
 
   const selection = {
     targetId: target.targetId,
@@ -113,6 +147,29 @@ async function runOriginalCommand(
       return pending;
     }
   }
+  // Reuse the original descriptor on reconciliation. Only truly markerless retained rows use SHA-256.
+  const proof =
+    command.action === 'mcp.install' &&
+    (!retained || Object.hasOwn(retained, 'intentFingerprintKdf'))
+      ? await deriveSecretFingerprint(command, retained?.intentFingerprintKdf)
+      : undefined;
+  current();
+  const payload = {
+    ownerTargetId: owner.targetId,
+    target,
+    intentDigest: proof ? proof.fingerprint : hasher.hashJson(command),
+    ...(proof ? { intentFingerprintKdf: proof.fingerprintKdf } : {}),
+  };
+  if (original && original.payloadHash !== hasher.hashJson(payload)) throw unconfirmed();
+  const after = await runner.readScope(NAMESPACE, owner.targetId);
+  current();
+  const stillUnresolved = after.filter(
+    (row) =>
+      row.status === ApplicationCommandLedgerStatus.Started ||
+      row.status === ApplicationCommandLedgerStatus.UnknownAfterTimeout
+  );
+  if (canonicalManagementValue(stillUnresolved) !== canonicalManagementValue(unresolved))
+    throw unconfirmed();
   const commandId = original?.commandId ?? randomUUID();
   // A terminal observation ends an intent. A later identical UI action gets a fresh identity.
   const idempotencyKey = original?.idempotencyKey ?? commandId;

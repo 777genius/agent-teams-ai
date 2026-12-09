@@ -255,13 +255,15 @@ export class NativeExtensionCoordinator {
 
   seal(): void {
     this.sealed = true;
+    this.mutations.sealPreparations();
     for (const process of this.active) void this.closeProcess(process);
   }
   async close(): Promise<void> {
     this.seal();
-    const results = await Promise.allSettled(
-      [...this.active].map((process) => this.closeProcess(process))
-    );
+    const results = await Promise.allSettled([
+      ...[...this.active].map((process) => this.closeProcess(process)),
+      this.mutations.close().then(() => true),
+    ]);
     if (results.some((result) => result.status !== 'fulfilled' || !result.value) || this.held.size)
       throw new ManagementCommandError('held');
   }
