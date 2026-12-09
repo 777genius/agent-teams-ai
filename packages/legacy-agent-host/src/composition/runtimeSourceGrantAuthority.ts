@@ -5,6 +5,9 @@ import {
 } from './runtimeSourceContracts.js';
 import type { RuntimeSourceFamilyAuthority } from './runtimeSourceContracts.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
+import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { runtimeDigest } from '../runtime/identity.js';
 import {
@@ -78,6 +81,35 @@ interface RuntimeSourceRecipeCapturePorts {
 const held = (): never => {
   throw new ManagementCommandError('held');
 };
+
+/** Recover the exact pre-snapshot owner only while its original profile file still verifies. */
+function historicalDesktopOwnerPreimage(
+  owner: DesktopBackendDescriptor['owners'][number]
+): DesktopBackendDescriptor['owners'][number] | undefined {
+  const snapshotPath = owner.profile.env.LEGACY_AGENT_HOST_PROFILE_PATH;
+  const profileSha = owner.profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256;
+  if (
+    !snapshotPath || !profileSha ||
+    basename(dirname(snapshotPath)) !== 'snapshots' ||
+    basename(snapshotPath) !== `profile-${profileSha}.json`
+  ) return undefined;
+  const legacyPath = join(dirname(dirname(snapshotPath)), 'host-profile.json');
+  try {
+    const stat = lstatSync(legacyPath);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) return undefined;
+    const bytes = readFileSync(legacyPath);
+    if (createHash('sha256').update(bytes).digest('hex') !== profileSha) return undefined;
+    return {
+      ...owner,
+      profile: {
+        ...owner.profile,
+        env: { ...owner.profile.env, LEGACY_AGENT_HOST_PROFILE_PATH: legacyPath },
+      },
+    };
+  } catch {
+    return undefined;
+  }
+}
 
 /** Data shared with Main; only the Host retains the actual installed issuer. */
 export type RuntimeSourceInstallationView =
@@ -700,8 +732,11 @@ export function captureRuntimeSourceFamily(
           ) ?? [];
       if (rows.length !== 1) held();
       if (!('sourceAuthority' in original)) {
+        const historicalOwner = historicalDesktopOwnerPreimage(view.owner);
         if (
-          legacyDesktopRuntimeSourceTargetId(rows[0]!, view.owner) !== original.targetId
+          legacyDesktopRuntimeSourceTargetId(rows[0]!, view.owner) !== original.targetId &&
+          (!historicalOwner ||
+            legacyDesktopRuntimeSourceTargetId(rows[0]!, historicalOwner) !== original.targetId)
         )
           held();
       }
