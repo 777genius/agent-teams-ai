@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -229,26 +229,38 @@ function pin(path: string): PinnedFile {
 
 function withHostSelectionLock<T>(root: string, work: () => T): T {
   const lock = join(root, '.selection.lock');
+  const ownerPath = join(lock, 'owner');
+  const owner = `${process.pid}:${randomUUID()}`;
   const deadline = Date.now() + 30_000;
+  const removeEmptyLock = () => {
+    try {
+      rmdirSync(lock);
+    } catch (error) {
+      if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? ''))
+        throw error;
+    }
+  };
   for (;;) {
     try {
       mkdirSync(lock, { mode: 0o700 });
       try {
-        writeFileSync(join(lock, 'owner'), String(process.pid), { flag: 'wx', mode: 0o600 });
+        writeFileSync(ownerPath, owner, { flag: 'wx', mode: 0o600 });
       } catch (error) {
-        rmSync(lock, { recursive: true, force: true });
+        // Never recursively remove the lock path: another process may already own it.
+        removeEmptyLock();
         throw error;
       }
       break;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       let stale = false;
+      let observedOwner: string | undefined;
       try {
-        const ownerPath = join(lock, 'owner');
-        const owner = Number(readFileSync(ownerPath, 'utf8'));
-        if (Number.isSafeInteger(owner) && owner > 0) {
+        observedOwner = readFileSync(ownerPath, 'utf8');
+        const pid = Number(observedOwner.split(':', 1)[0]);
+        if (Number.isSafeInteger(pid) && pid > 0) {
           try {
-            process.kill(owner, 0);
+            process.kill(pid, 0);
           } catch (probeError) {
             stale = (probeError as NodeJS.ErrnoException).code === 'ESRCH';
           }
@@ -265,7 +277,16 @@ function withHostSelectionLock<T>(root: string, work: () => T): T {
         }
       }
       if (stale) {
-        rmSync(lock, { recursive: true, force: true });
+        if (observedOwner !== undefined) {
+          // unlink is the single-winner reclamation step. A losing contender must not
+          // remove a replacement lock created after the winner releases this directory.
+          try {
+            unlinkSync(ownerPath);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          }
+        }
+        removeEmptyLock();
         continue;
       }
       if (Date.now() >= deadline) throw new Error('Another Host startup is updating the saved selection');
@@ -275,7 +296,14 @@ function withHostSelectionLock<T>(root: string, work: () => T): T {
   try {
     return work();
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    try {
+      if (readFileSync(ownerPath, 'utf8') === owner) {
+        unlinkSync(ownerPath);
+        removeEmptyLock();
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
   }
 }
 
