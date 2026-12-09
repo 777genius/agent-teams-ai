@@ -6,6 +6,7 @@ import { TEST_CONTEXT_ID } from './context-fixture.ts';
 import { qualifyPendingRevocation } from './revocation-scenario.ts';
 import { boardRoot, hostButton, projectSection } from './scenario.ts';
 import { isRecord, VisualBoard } from './visual-driver.ts';
+import { desktopJsLiteral } from '../../legacy-agent-host/desktop-ui-controls.ts';
 
 import type { LocalEvidenceFixture } from './local-evidence-fixture.ts';
 import type { NativeScenario } from './scenario.ts';
@@ -22,21 +23,21 @@ export async function qualifyProjectScope(
   const { primary, secondary, firstTab } = input;
   const projectId = async (directory: string) => {
     const value = await cdp.evaluate(
-      `(async()=>{const groups=await window.electronAPI.getRepositoryGroups();return groups.flatMap(g=>g.worktrees).find(w=>w.path===${JSON.stringify(directory)})?.id;})()`
+      `(async()=>{const groups=await window.electronAPI.getRepositoryGroups();return groups.flatMap(g=>g.worktrees).find(w=>w.path===${desktopJsLiteral(directory)})?.id;})()`
     );
     assert(typeof value === 'string', 'Registered owned project missing');
     return value;
   };
   const openTeam = async (team: string, directory: string) => {
     await cdp.evaluate(
-      `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(directory)})`
+      `window.__agentTeamsDevStore.getState().openTeamTab(${desktopJsLiteral(team)},${desktopJsLiteral(directory)})`
     );
-    const action = `document.querySelector('[data-team-name="${team}"] [aria-label="Open project pull requests"]')`;
+    const action = `Array.from(document.querySelectorAll('[data-team-name]')).find((element) => element.getAttribute('data-team-name') === ${desktopJsLiteral(team)})?.querySelector('[aria-label="Open project pull requests"]')`;
     await cdp.waitFor(action, 'registered team project entry');
     await s.click(action);
   };
   const tabFor = (id: string) =>
-    `window.__agentTeamsDevStore.getState().getAllPaneTabs().find(t=>t.type==='pr-monitor'&&t.contextId==='local'&&t.projectId===${JSON.stringify(id)})`;
+    `window.__agentTeamsDevStore.getState().getAllPaneTabs().find(t=>t.type==='pr-monitor'&&t.contextId==='local'&&t.projectId===${desktopJsLiteral(id)})`;
   const worktreeId = await projectId(primary.otherWorktree);
   assert.notEqual(worktreeId, s.request.projectId);
   await openTeam(primary.worktreeTeamName, primary.otherWorktree);
@@ -83,7 +84,7 @@ export async function qualifyProjectScope(
     'Separate worktree retargeted the primary project tab'
   );
   const deniedWorktree = await cdp.evaluate(
-    `window.electronAPI.prMonitor.list(${JSON.stringify({ contextId: 'local', projectId: worktreeId })})`
+    `window.electronAPI.prMonitor.list(${desktopJsLiteral({ contextId: 'local', projectId: worktreeId })})`
   );
   assert(
     isRecord(deniedWorktree) &&
@@ -92,7 +93,7 @@ export async function qualifyProjectScope(
     'Same remote worktree inherited another project consent'
   );
   await cdp.evaluate(
-    `window.__agentTeamsDevStore.getState().closeTab(${JSON.stringify(worktreeTab)})`
+    `window.__agentTeamsDevStore.getState().closeTab(${desktopJsLiteral(worktreeTab)})`
   );
 
   const secondaryId = await projectId(secondary.project);
@@ -104,7 +105,7 @@ export async function qualifyProjectScope(
     'Project A board leaked into unconsented project B'
   );
   const denied = await cdp.evaluate(
-    `window.electronAPI.prMonitor.list(${JSON.stringify({ contextId: 'local', projectId: secondaryId })})`
+    `window.electronAPI.prMonitor.list(${desktopJsLiteral({ contextId: 'local', projectId: secondaryId })})`
   );
   assert(isRecord(denied) && isRecord(denied.error) && denied.error.kind === 'consent_required');
   await s.click(hostButton('Connect GitHub', 'other-fixture'));
@@ -123,7 +124,7 @@ export async function qualifyProjectScope(
     2
   );
   await cdp.evaluate(
-    `(()=>{const s=window.__agentTeamsDevStore.getState();s.setActiveTab(${JSON.stringify(firstTab)});s.selectProject(${JSON.stringify(secondaryId)});})()`
+    `(()=>{const s=window.__agentTeamsDevStore.getState();s.setActiveTab(${desktopJsLiteral(firstTab)});s.selectProject(${desktopJsLiteral(secondaryId)});})()`
   );
   await cdp.waitFor(
     `${boardRoot()}?.innerText.includes('TEST deterministic pull request')`,
@@ -136,7 +137,7 @@ export async function qualifyProjectScope(
   assert.equal(await cdp.evaluate(`${tabFor(s.request.projectId)}?.id`), firstTab);
 
   await cdp.evaluate(
-    `(()=>{const s=window.__agentTeamsDevStore.getState();const pane=s.getPaneForTab(${JSON.stringify(secondTab)});if(typeof pane!=='string')throw new Error('Project B pane is missing');s.splitPane(pane,${JSON.stringify(secondTab)},'right');s.setActiveTab(${JSON.stringify(firstTab)});})()`
+    `(()=>{const s=window.__agentTeamsDevStore.getState();const pane=s.getPaneForTab(${desktopJsLiteral(secondTab)});if(typeof pane!=='string')throw new Error('Project B pane is missing');s.splitPane(pane,${desktopJsLiteral(secondTab)},'right');s.setActiveTab(${desktopJsLiteral(firstTab)});})()`
   );
   await cdp.waitFor(
     `Boolean(${boardRoot()})&&Boolean(${boardRoot('other-fixture')})`,
@@ -190,7 +191,7 @@ export async function qualifyProjectScope(
     'Prior context private board survived switch'
   );
   const oldScope = await cdp.evaluate(
-    `window.electronAPI.prMonitor.board(${JSON.stringify({ ...s.request, windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString() })})`
+    `window.electronAPI.prMonitor.board(${desktopJsLiteral({ ...s.request, windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString() })})`
   );
   assert(
     isRecord(oldScope) && oldScope.ok === false,
@@ -221,14 +222,14 @@ export async function qualifyProjectScope(
     'Restored context auto-published private cache'
   );
   const restored = await cdp.evaluate(
-    `window.electronAPI.prMonitor.list(${JSON.stringify(s.request)})`
+    `window.electronAPI.prMonitor.list(${desktopJsLiteral(s.request)})`
   );
   assert(
     isRecord(restored) && isRecord(restored.error) && restored.error.kind === 'consent_required',
     'Restored context inherited retired consent'
   );
   await cdp.evaluate(
-    `(()=>{const s=window.__agentTeamsDevStore.getState();const pane=s.getPaneForTab(${JSON.stringify(secondTab)});if(typeof pane!=='string')throw new Error('Restored project B pane is missing');s.closePane(pane);s.setActiveTab(${JSON.stringify(firstTab)});})()`
+    `(()=>{const s=window.__agentTeamsDevStore.getState();const pane=s.getPaneForTab(${desktopJsLiteral(secondTab)});if(typeof pane!=='string')throw new Error('Restored project B pane is missing');s.closePane(pane);s.setActiveTab(${desktopJsLiteral(firstTab)});})()`
   );
   await cdp.waitFor(hostButton('Connect GitHub'), 'explicit reconnect after context restoration');
   await s.click(hostButton('Connect GitHub'));
