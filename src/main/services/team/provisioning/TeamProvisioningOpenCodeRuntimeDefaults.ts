@@ -1,6 +1,7 @@
 import {
   buildEffectiveTeamMemberSpecs,
   getExplicitLaunchModelSelection,
+  getInheritableGatewayModel,
   normalizeTeamMemberProviderId,
 } from './TeamProvisioningMemberSpecs';
 import { buildMissingCliError } from './TeamProvisioningRuntimeFailureLabels';
@@ -58,6 +59,7 @@ export async function materializeOpenCodeRuntimeAdapterDefaults<
       effectiveOpenCodeMembers
         .map((member) => member.model?.trim())
         .filter((model): model is string => Boolean(model))
+        .map(getInheritableGatewayModel)
     ),
   ];
   const inheritedRootModel = explicitRootModel || !syncModelsWithLead ? undefined : memberModels[0];

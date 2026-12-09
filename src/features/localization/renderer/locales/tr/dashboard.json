@@ -290,6 +290,12 @@
     "viewDetails": "Ayrıntıları görüntüle"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Kullanım kaynağı",
+      "all": "Tümü",
+      "other": "Diğer",
+      "getTokHistory": "GetTok geçmişi gecikmeli hesaplaşma sonrasında değişebilir. Kullanılabilir abonelik kotası GetTok kartında gösterilir."
+    },
     "title": "Kullanım",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

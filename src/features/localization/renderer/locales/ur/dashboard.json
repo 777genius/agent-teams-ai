@@ -290,6 +290,12 @@
     "viewDetails": "تفصیلات دیکھیں"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "استعمال کا ذریعہ",
+      "all": "سب",
+      "other": "دیگر",
+      "getTokHistory": "تاخیر سے حساب طے ہونے کے بعد GetTok کی تاریخ بدل سکتی ہے۔ سبسکرپشن کا دستیاب کوٹا GetTok کارڈ میں دکھایا جاتا ہے۔"
+    },
     "title": "استعمال",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

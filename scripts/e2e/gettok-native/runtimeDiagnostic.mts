@@ -1,0 +1,1048 @@
+/** Failure-only diagnostics; never changes the joined outcome or native readiness. */
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { constants, createReadStream } from 'node:fs';
+import { mkdir, mkdtemp, open, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { startMockUpstream } from '../gateway-provider/mockUpstream.ts';
+import { stopOwnedGroup } from '../task-folders/shutdown.ts';
+import { nativeLifecycleSummary } from './nativeLifecycle.mts';
+import { nativeDesktopInheritedEnvironment, repo } from './support.mts';
+
+const selectedModel = 'gateway-native-diagnostic/gpt-5.1';
+const endpoints = ['/global/health', '/config', '/session/status'] as const;
+const phases = ['preparing', 'published', 'stopping', 'dead', 'unknown'] as const;
+type Phase = (typeof phases)[number];
+type Json = Record<string, unknown>;
+type DiagnosticCode =
+  | 'owner_unverified'
+  | 'receipt_invalid'
+  | 'receipt_limit'
+  | 'observation_deadline'
+  | 'original_receipt_missing'
+  | 'original_receipt_ambiguous'
+  | 'binary_mismatch'
+  | 'source_mismatch'
+  | 'operation_failed';
+class DiagnosticFault extends Error {
+  readonly code: DiagnosticCode;
+  constructor(code: DiagnosticCode) {
+    super(code);
+    this.code = code;
+  }
+}
+const record = (value: unknown): Json =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
+const pause = (milliseconds: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+const safeNumber = (value: unknown) =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 300_000
+    ? value
+    : null;
+
+async function readJson(filename: string, maximum = 262_144, privateOwner = false): Promise<Json> {
+  const file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const metadata = await file.stat();
+    if (!metadata.isFile() || metadata.nlink !== 1 || metadata.size > maximum)
+      throw new DiagnosticFault('receipt_invalid');
+    if (privateOwner && ((metadata.mode & 0o077) !== 0 || metadata.uid !== process.getuid?.()))
+      throw new DiagnosticFault('receipt_invalid');
+    return record(JSON.parse(await file.readFile('utf8')));
+  } finally {
+    await file.close();
+  }
+}
+async function verifyFixtureDataRoot(dataRoot: string): Promise<void> {
+  const canonical = await realpath(dataRoot),
+    root = path.dirname(canonical);
+  if (canonical !== dataRoot || path.basename(canonical) !== 'data')
+    throw new DiagnosticFault('owner_unverified');
+  for (const marker of ['.gettok-native-e2e-owner', '.gettok-native-runtime-diagnostic-owner']) {
+    try {
+      const file = await open(
+        path.join(root, marker),
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+      );
+      try {
+        const metadata = await file.stat();
+        if (
+          metadata.isFile() &&
+          metadata.nlink === 1 &&
+          metadata.size < 4096 &&
+          (metadata.mode & 0o077) === 0 &&
+          metadata.uid === process.getuid?.() &&
+          (await file.readFile('utf8')) === root
+        )
+          return;
+      } finally {
+        await file.close();
+      }
+    } catch {
+      /* Only an exact private fixture marker grants diagnostic scope. */
+    }
+  }
+  throw new DiagnosticFault('owner_unverified');
+}
+interface NativeReference {
+  baseUrl: string;
+  nativePid: number;
+  nativeBirth: string;
+  custodianPid: number;
+  custodianBirth: string;
+}
+interface NativeReceipt {
+  phase: Phase;
+  reference: NativeReference | null;
+}
+async function childDirectories(parent: string): Promise<string[]> {
+  const entries = await readdir(parent, { withFileTypes: true }).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  });
+  if (entries.length > 64) throw new DiagnosticFault('receipt_limit');
+  return entries
+    .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink())
+    .map((entry) => path.join(parent, entry.name));
+}
+
+/** Read only fixed native log paths beneath the exact private fixture marker. */
+export async function observeNativeLifecycle(dataRoot: string) {
+  const profiles: {
+    profile: number;
+    bytesRead: number;
+    sourceTruncated: boolean;
+    summary: ReturnType<typeof nativeLifecycleSummary>;
+  }[] = [];
+  let truncated = false;
+  let expired = false;
+  const deadline = Date.now() + 2000;
+  const checkDeadline = () => {
+    if (expired || Date.now() >= deadline) {
+      expired = true;
+      throw new DiagnosticFault('observation_deadline');
+    }
+  };
+  const snapshot = (code: 'observed' | DiagnosticCode) => ({
+    code,
+    profiles: [...profiles],
+    truncated: truncated || code === 'observation_deadline',
+  });
+  const capture = (async () => {
+    try {
+      await verifyFixtureDataRoot(dataRoot);
+      checkDeadline();
+      const roots = await childDirectories(path.join(dataRoot, 'opencode', 'profiles'));
+      checkDeadline();
+      truncated = roots.length > 8;
+      const filenames = [
+        path.join(dataRoot, 'opencode', 'log', 'opencode.log'),
+        ...roots
+          .sort()
+          .slice(0, 8)
+          .map((root) => path.join(root, 'data', 'opencode', 'log', 'opencode.log')),
+      ];
+      let budget = 2 * 1024 * 1024;
+      for (const [profile, filename] of filenames.entries()) {
+        checkDeadline();
+        if (budget <= 0) {
+          truncated = true;
+          break;
+        }
+        try {
+          if ((await realpath(filename)) !== filename) throw new DiagnosticFault('receipt_invalid');
+          checkDeadline();
+          const file = await open(
+            filename,
+            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+          );
+          try {
+            checkDeadline();
+            const metadata = await file.stat();
+            checkDeadline();
+            if (
+              !metadata.isFile() ||
+              metadata.nlink !== 1 ||
+              metadata.uid !== process.getuid?.() ||
+              !Number.isSafeInteger(metadata.size) ||
+              metadata.size < 0
+            )
+              throw new DiagnosticFault('receipt_invalid');
+            const length = Math.min(metadata.size, 524_288, budget);
+            const offset = metadata.size - length;
+            const buffer = Buffer.alloc(length);
+            const { bytesRead } = await file.read(buffer, 0, length, offset);
+            checkDeadline();
+            budget -= bytesRead;
+            let source = buffer.subarray(0, bytesRead).toString('utf8');
+            const incompleteLastLine = source.length > 0 && !source.endsWith('\n');
+            if (offset > 0) source = source.slice(source.indexOf('\n') + 1);
+            if (incompleteLastLine)
+              source = source.slice(0, Math.max(0, source.lastIndexOf('\n') + 1));
+            profiles.push({
+              profile,
+              bytesRead,
+              sourceTruncated: offset > 0 || bytesRead < length || incompleteLastLine,
+              summary: nativeLifecycleSummary(source),
+            });
+          } finally {
+            await file.close();
+          }
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+      }
+      checkDeadline();
+      return snapshot('observed');
+    } catch (error) {
+      return snapshot(error instanceof DiagnosticFault ? error.code : 'operation_failed');
+    }
+  })();
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      capture,
+      new Promise<ReturnType<typeof snapshot>>((resolve) => {
+        timer = setTimeout(
+          () => {
+            expired = true;
+            resolve(snapshot('observation_deadline'));
+          },
+          Math.max(1, deadline - Date.now())
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+async function nativeReceipts(dataRoot: string, deadline: number): Promise<NativeReceipt[]> {
+  await verifyFixtureDataRoot(dataRoot);
+  const profiles = path.join(dataRoot, 'opencode', 'profiles'),
+    receipts: NativeReceipt[] = [];
+  for (const profile of await childDirectories(profiles)) {
+    for (const host of await childDirectories(path.join(profile, 'host-authority'))) {
+      if (Date.now() >= deadline) throw new DiagnosticFault('observation_deadline');
+      if (receipts.length >= 64) throw new DiagnosticFault('receipt_limit');
+      const filename = path.join(host, 'current-custody.json');
+      try {
+        if ((await realpath(filename)) !== filename) throw new DiagnosticFault('receipt_invalid');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        receipts.push({ phase: 'preparing', reference: null });
+        continue;
+      }
+      const value = await readJson(filename, 262_144, true),
+        raw = record(value.reference);
+      if (!phases.includes(value.phase as Phase) || value.profileRoot !== profile)
+        throw new DiagnosticFault('receipt_invalid');
+      let reference: NativeReference | null = null;
+      if (value.reference !== null && value.reference !== undefined) {
+        const url = typeof raw.baseUrl === 'string' ? new URL(raw.baseUrl) : null;
+        if (
+          !url ||
+          url.protocol !== 'http:' ||
+          url.hostname !== '127.0.0.1' ||
+          !/^[1-9][0-9]{3,4}$/.test(url.port) ||
+          Number(url.port) > 65535 ||
+          url.pathname !== '/' ||
+          url.search ||
+          url.hash ||
+          url.username ||
+          url.password ||
+          raw.profileRoot !== profile ||
+          raw.platform !== 'linux' ||
+          !Number.isSafeInteger(raw.nativePid) ||
+          Number(raw.nativePid) <= 1 ||
+          !Number.isSafeInteger(raw.custodianPid) ||
+          Number(raw.custodianPid) <= 1 ||
+          typeof raw.nativeBirth !== 'string' ||
+          !/^[0-9]{1,20}$/.test(raw.nativeBirth) ||
+          typeof raw.custodianBirth !== 'string' ||
+          !/^[0-9]{1,20}$/.test(raw.custodianBirth)
+        )
+          throw new DiagnosticFault('receipt_invalid');
+        // Deliberately do not copy or use the private authorization field.
+        reference = {
+          baseUrl: url.origin,
+          nativePid: Number(raw.nativePid),
+          nativeBirth: raw.nativeBirth,
+          custodianPid: Number(raw.custodianPid),
+          custodianBirth: raw.custodianBirth,
+        };
+      }
+      receipts.push({ phase: value.phase as Phase, reference });
+      if (receipts.length > 64) throw new DiagnosticFault('receipt_limit');
+    }
+  }
+  return receipts;
+}
+async function sameLiveProcess(pid: number, birth: string): Promise<boolean> {
+  try {
+    const source = await readFile('/proc/' + pid + '/stat', 'utf8');
+    const fields = source.slice(source.lastIndexOf(')') + 2).split(' ');
+    if (!/^[0-9]+$/.test(fields[19] ?? '')) throw new DiagnosticFault('receipt_invalid');
+    return fields[19] === birth && fields[0] !== 'Z' && fields[0] !== 'X';
+  } catch (error) {
+    if (['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
+    throw new DiagnosticFault('receipt_invalid');
+  }
+}
+
+const processStates = ['R', 'S', 'D', 'T', 't', 'Z', 'X', 'x', 'K', 'W', 'P', 'I'] as const;
+const waitChannels = [
+  '0',
+  'ep_poll',
+  'do_epoll_wait',
+  'futex_wait_queue',
+  'futex_wait_queue_me',
+  'unix_stream_sendmsg',
+  'pipe_write',
+  'wait_woken',
+  'hrtimer_nanosleep',
+  'do_wait',
+  'do_sys_poll',
+] as const;
+interface NativeProcessObservation {
+  state: (typeof processStates)[number] | 'other';
+  userTicks: number | null;
+  systemTicks: number | null;
+  threads: number | null;
+  wait: (typeof waitChannels)[number] | 'other';
+}
+/** Project only fixed process facts; command names and arbitrary wait strings stay private. */
+export function nativeProcessDiagnostic(
+  stat: string,
+  birth: string,
+  wait: string
+): NativeProcessObservation | null {
+  if (stat.length > 4096 || !/^[0-9]+ \(/.test(stat) || !stat.includes(') ')) return null;
+  const fields = stat
+    .slice(stat.lastIndexOf(') ') + 2)
+    .trim()
+    .split(/\s+/);
+  if (!/^[0-9]{1,20}$/.test(birth) || fields[19] !== birth) return null;
+  const counter = (field: string | undefined) => {
+    const value = typeof field === 'string' && /^[0-9]{1,20}$/.test(field) ? Number(field) : NaN;
+    return Number.isSafeInteger(value) ? value : null;
+  };
+  const state = fields[0],
+    channel = wait.trim();
+  return {
+    state: processStates.includes(state as (typeof processStates)[number])
+      ? (state as (typeof processStates)[number])
+      : 'other',
+    userTicks: counter(fields[11]),
+    systemTicks: counter(fields[12]),
+    threads: counter(fields[17]),
+    wait: waitChannels.includes(channel as (typeof waitChannels)[number])
+      ? (channel as (typeof waitChannels)[number])
+      : 'other',
+  };
+}
+/** Retain this /proc directory across reads so PID reuse cannot redirect diagnostics. */
+async function observeNativeProcess(
+  pid: number,
+  birth: string,
+  deadline: number
+): Promise<NativeProcessObservation | null> {
+  if (Date.now() >= deadline) return null;
+  let directory: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    directory = await open(
+      '/proc/' + pid,
+      constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
+    );
+    if ((await directory.stat()).uid !== process.getuid?.()) return null;
+    const proc = '/proc/self/fd/' + directory.fd;
+    const read = async (name: 'stat' | 'wchan', maximum: number) => {
+      if (Date.now() >= deadline) throw new DiagnosticFault('observation_deadline');
+      const file = await open(proc + '/' + name, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        const bytes = Buffer.alloc(maximum + 1);
+        const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+        if (bytesRead > maximum) throw new DiagnosticFault('receipt_invalid');
+        return bytes.subarray(0, bytesRead).toString('utf8');
+      } finally {
+        await file.close();
+      }
+    };
+    if (!nativeProcessDiagnostic(await read('stat', 4096), birth, '')) return null;
+    const wait = await read('wchan', 128);
+    const stat = await read('stat', 4096);
+    return Date.now() < deadline ? nativeProcessDiagnostic(stat, birth, wait) : null;
+  } catch {
+    // Unavailable process facts cannot change liveness, readiness or cleanup authority.
+    return null;
+  } finally {
+    await directory?.close();
+  }
+}
+
+interface EndpointObservation {
+  endpoint: (typeof endpoints)[number];
+  status: number | null;
+  elapsedMs: number;
+  code: 'unauthenticated_response' | 'timeout' | 'transport';
+}
+export interface NativeControlPlaneObservation {
+  diagnosticOnly: true;
+  authentication: 'none';
+  phase: 'native-control-plane';
+  code: 'observed' | DiagnosticCode;
+  elapsedMs: number;
+  omittedEndpointHosts: number;
+  hosts: {
+    phase: Phase;
+    nativeAlive: boolean;
+    custodianAlive: boolean;
+    nativeAliveAfter: boolean;
+    custodianAliveAfter: boolean;
+    nativeProcess: NativeProcessObservation | null;
+    custodianProcess: NativeProcessObservation | null;
+    endpoints: EndpointObservation[];
+  }[];
+}
+async function observeEndpoint(
+  reference: NativeReference,
+  endpoint: (typeof endpoints)[number],
+  deadline: number
+): Promise<EndpointObservation> {
+  const start = Date.now();
+  if (start >= deadline) return { endpoint, status: null, elapsedMs: 0, code: 'timeout' };
+  try {
+    const response = await fetch(reference.baseUrl + endpoint, {
+      redirect: 'error',
+      credentials: 'omit',
+      signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+    });
+    // 401 proves only listener/auth-middleware responsiveness. No private body
+    // is parsed, and this request cannot substitute for a custody-checked read.
+    void response.body?.cancel().catch(() => undefined);
+    return {
+      endpoint,
+      status: response.status,
+      elapsedMs: Date.now() - start,
+      code: 'unauthenticated_response',
+    };
+  } catch {
+    return {
+      endpoint,
+      status: null,
+      elapsedMs: Date.now() - start,
+      code: Date.now() >= deadline ? 'timeout' : 'transport',
+    };
+  }
+}
+/** Only after actual failure; at most three hosts and five seconds, no private headers. */
+export async function observeNativeControlPlane(
+  dataRoot: string
+): Promise<NativeControlPlaneObservation> {
+  const start = Date.now(),
+    deadline = start + 4500;
+  let timer: NodeJS.Timeout | undefined;
+  const base = {
+    diagnosticOnly: true as const,
+    authentication: 'none' as const,
+    phase: 'native-control-plane' as const,
+  };
+  const observation = async (): Promise<NativeControlPlaneObservation> => {
+    try {
+      const receipts = await nativeReceipts(dataRoot, deadline);
+      const candidates = await Promise.all(
+        receipts.map(async (receipt) => {
+          const ref = receipt.reference;
+          const nativeAlive = !!ref && (await sameLiveProcess(ref.nativePid, ref.nativeBirth));
+          const custodianAlive =
+            !!ref && (await sameLiveProcess(ref.custodianPid, ref.custodianBirth));
+          return { receipt, nativeAlive, custodianAlive };
+        })
+      );
+      const active = candidates.filter(
+        (candidate) =>
+          candidate.receipt.phase === 'published' &&
+          candidate.nativeAlive &&
+          candidate.custodianAlive
+      );
+      const selected = new Set(active.slice(0, 3));
+      const hosts = await Promise.all(
+        candidates.map(async (candidate) => {
+          const { receipt, nativeAlive, custodianAlive } = candidate,
+            ref = receipt.reference;
+          const [nativeProcess, custodianProcess] =
+            selected.has(candidate) && ref
+              ? await Promise.all([
+                  observeNativeProcess(ref.nativePid, ref.nativeBirth, deadline),
+                  observeNativeProcess(ref.custodianPid, ref.custodianBirth, deadline),
+                ])
+              : [null, null];
+          const observed =
+            selected.has(candidate) && ref
+              ? await Promise.all(
+                  endpoints.map((endpoint) => observeEndpoint(ref, endpoint, deadline))
+                )
+              : [];
+          return {
+            phase: receipt.phase,
+            nativeAlive,
+            custodianAlive,
+            nativeAliveAfter: !!ref && (await sameLiveProcess(ref.nativePid, ref.nativeBirth)),
+            custodianAliveAfter:
+              !!ref && (await sameLiveProcess(ref.custodianPid, ref.custodianBirth)),
+            nativeProcess,
+            custodianProcess,
+            endpoints: observed,
+          };
+        })
+      );
+      return {
+        ...base,
+        code: 'observed',
+        elapsedMs: Date.now() - start,
+        omittedEndpointHosts: Math.max(0, active.length - 3),
+        hosts,
+      };
+    } catch (error) {
+      return {
+        ...base,
+        code: error instanceof DiagnosticFault ? error.code : 'receipt_invalid',
+        elapsedMs: Date.now() - start,
+        omittedEndpointHosts: 0,
+        hosts: [],
+      };
+    }
+  };
+  try {
+    return await Promise.race([
+      observation(),
+      new Promise<NativeControlPlaneObservation>((resolve) => {
+        timer = setTimeout(
+          () =>
+            resolve({
+              ...base,
+              code: 'observation_deadline',
+              elapsedMs: Date.now() - start,
+              omittedEndpointHosts: 0,
+              hosts: [],
+            }),
+          5000
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+const runtimeStates = [
+  'ready',
+  'not_installed',
+  'not_authenticated',
+  'model_unavailable',
+  'mcp_unavailable',
+  'unknown_error',
+] as const;
+const authorityErrorPrefixes = [
+  'OpenCode selected readiness authority changed during execution proof',
+  'OpenCode selected readiness host/config/auth/project/MCP authority is unavailable',
+] as const;
+const authorityPhases = [
+  'initial',
+  'live_config',
+  'app_mcp',
+  'project_behavior',
+  'profile_scope',
+  'effective_agents',
+  'authority_checks',
+  'behavior_evidence',
+] as const;
+const authorityErrorClasses = [
+  'TypeError',
+  'RangeError',
+  'SyntaxError',
+  'Error',
+  'non_error',
+] as const;
+
+/** Match the complete producer message; only fixed enum values leave this boundary. */
+function authorityExceptionFields(value: unknown) {
+  if (typeof value === 'string') {
+    for (const prefix of authorityErrorPrefixes)
+      for (const phase of authorityPhases)
+        for (const errorClass of authorityErrorClasses)
+          if (value === `${prefix} (exception:${phase}:${errorClass})`)
+            return { authorityPhase: phase, authorityErrorClass: errorClass };
+  }
+  return { authorityPhase: null, authorityErrorClass: null };
+}
+
+function classifyRuntimeFailure(value: unknown): string {
+  if (typeof value !== 'string') return 'unknown';
+  if (
+    /^OpenCode request timed out after [0-9]+ms for \/(?:session\/status|config|global\/health)$/.test(
+      value
+    )
+  )
+    return 'native_request_timeout';
+  if (value.startsWith(authorityErrorPrefixes[0])) return 'post_probe_authority_unavailable';
+  if (value.startsWith(authorityErrorPrefixes[1])) return 'pre_probe_authority_unavailable';
+  if (
+    [
+      'native_custody_protocol',
+      'native_custody_timeout',
+      'native_custody_unavailable',
+      'native_custody_helper_cleanup_unconfirmed',
+    ].includes(value)
+  )
+    return value;
+  return 'unknown';
+}
+/** Fixed projection; CLI snapshots, config, arbitrary strings and exceptions stay private. */
+export function nativeRuntimeDiagnosticSummary(value: unknown) {
+  const envelope = record(value),
+    data = record(envelope.data),
+    error = record(envelope.error);
+  return {
+    ok: envelope.ok === true,
+    durationMs: safeNumber(envelope.durationMs),
+    state: runtimeStates.includes(data.state as (typeof runtimeStates)[number])
+      ? data.state
+      : 'unknown',
+    launchAllowed: data.launchAllowed === true,
+    hostHealthy: data.hostHealthy === true,
+    appMcpConnected: data.appMcpConnected === true,
+    requiredToolsPresent: data.requiredToolsPresent === true,
+    selectedModelMatched: data.modelId === selectedModel,
+    errorCode: envelope.ok === false ? classifyRuntimeFailure(error.message) : null,
+    ...authorityExceptionFields(envelope.ok === false ? error.message : null),
+    missing: Array.isArray(data.missing)
+      ? data.missing.slice(0, 8).map(classifyRuntimeFailure)
+      : [],
+  };
+}
+
+async function digestFile(filename: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(filename)) hash.update(chunk);
+  return hash.digest('hex');
+}
+async function failedJourneyPins(temporaryRoot: string) {
+  const candidates: string[] = [];
+  const entries = await readdir(temporaryRoot, { withFileTypes: true });
+  if (entries.length > 4096) throw new DiagnosticFault('receipt_limit');
+  const fixtureEntries = entries.filter(
+    (entry) =>
+      entry.isDirectory() &&
+      !entry.isSymbolicLink() &&
+      entry.name.startsWith('gettok-native-desktop-')
+  );
+  if (fixtureEntries.length > 16) throw new DiagnosticFault('receipt_limit');
+  for (const item of fixtureEntries) {
+    const entry = path.join(temporaryRoot, item.name);
+    try {
+      if ((await readJson(path.join(entry, 'evidence', 'failed.json'))).passed === false)
+        candidates.push(entry);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  if (!candidates.length) throw new DiagnosticFault('original_receipt_missing');
+  if (candidates.length !== 1) throw new DiagnosticFault('original_receipt_ambiguous');
+  const original = candidates[0];
+  await verifyFixtureDataRoot(path.join(original, 'data'));
+  const pins = await readJson(path.join(original, 'evidence', 'source-pins.json'));
+  const engine = await readJson(path.join(original, 'evidence', 'opencode-runtime.json'));
+  const revision = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: repo,
+    encoding: 'utf8',
+    timeout: 5000,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+  const lock = await readJson(path.join(repo, 'runtime.lock.json'));
+  if (
+    pins.sourceCommit !== revision ||
+    record(pins.runtimeLock).version !== '0.0.161' ||
+    JSON.stringify(pins.runtimeLock) !== JSON.stringify(lock) ||
+    engine.version !== '1.19.5' ||
+    engine.installed !== true ||
+    typeof pins.runtimeCli !== 'string' ||
+    typeof engine.binaryPath !== 'string'
+  )
+    throw new DiagnosticFault('source_mismatch');
+  const runtimeCli = await realpath(pins.runtimeCli),
+    engineBinary = await realpath(engine.binaryPath);
+  if (
+    !engineBinary.startsWith(original + path.sep) ||
+    (await digestFile(runtimeCli)) !== pins.runtimeBinarySha256 ||
+    (await digestFile(engineBinary)) !== engine.binarySha256
+  )
+    throw new DiagnosticFault('binary_mismatch');
+  return {
+    runtimeCli,
+    engineBinary,
+    revision,
+    runtimeSha256: pins.runtimeBinarySha256,
+    engineSha256: engine.binarySha256,
+  };
+}
+
+interface CliExit {
+  exitCode: number | null;
+  signal: 'SIGTERM' | 'SIGKILL' | 'other' | null;
+  timedOut: boolean;
+  groupExited: boolean;
+  elapsedMs: number;
+}
+async function runOwnedCli(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  input: string,
+  output: string,
+  milliseconds: number,
+  signal?: AbortSignal
+): Promise<CliExit> {
+  const started = Date.now();
+  const child = spawn(
+    binary,
+    ['runtime', 'opencode-command', '--json', '--input', input, '--output', output],
+    { env, cwd, detached: true, stdio: 'ignore' }
+  );
+  let timedOut = false,
+    groupExited = false;
+  let watchdog: NodeJS.Timeout | undefined;
+  const stop = () => {
+    timedOut = true;
+    if (child.pid) void stopOwnedGroup(child.pid).catch(() => undefined);
+  };
+  const terminal = new Promise<{ exitCode: number | null; signal: CliExit['signal'] }>(
+    (resolve) => {
+      child.once('error', () => resolve({ exitCode: null, signal: 'other' }));
+      child.once('exit', (code, reason) =>
+        resolve({
+          exitCode: code,
+          signal:
+            reason === null || reason === 'SIGTERM' || reason === 'SIGKILL' ? reason : 'other',
+        })
+      );
+    }
+  );
+  const timer = setTimeout(stop, milliseconds);
+  signal?.addEventListener('abort', stop, { once: true });
+  if (signal?.aborted) stop();
+  try {
+    const result = await Promise.race([
+      terminal,
+      new Promise<{ exitCode: null; signal: 'other' }>((resolve) => {
+        watchdog = setTimeout(
+          () => resolve({ exitCode: null, signal: 'other' }),
+          milliseconds + 6000
+        );
+      }),
+    ]);
+    if (child.pid) {
+      try {
+        await stopOwnedGroup(child.pid);
+        groupExited = true;
+      } catch {
+        groupExited = false;
+      }
+    }
+    return { ...result, timedOut, groupExited, elapsedMs: Date.now() - started };
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (watchdog) clearTimeout(watchdog);
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+async function runRuntimeDiagnostic(temporaryRoot: string): Promise<void> {
+  assert.equal(process.platform, 'linux');
+  assert(path.isAbsolute(temporaryRoot));
+  const root = await realpath(temporaryRoot);
+  if (process.env.RUNNER_TEMP) assert.equal(root, await realpath(process.env.RUNNER_TEMP));
+  const outputRoot = path.join(root, 'native-gettok-runtime-diagnostic');
+  await mkdir(outputRoot, { mode: 0o700 });
+  const evidence = path.join(outputRoot, 'evidence');
+  await mkdir(evidence, { mode: 0o700 });
+  const profile = await mkdtemp(path.join(outputRoot, 'profile-'));
+  const names = ['home', 'data', 'cache', 'config', 'state', 'tmp', 'claude', 'project'] as const;
+  const dirs = Object.fromEntries(names.map((name) => [name, path.join(profile, name)])) as Record<
+    (typeof names)[number],
+    string
+  >;
+  await Promise.all(Object.values(dirs).map((directory) => mkdir(directory, { mode: 0o700 })));
+  await writeFile(path.join(profile, '.gettok-native-runtime-diagnostic-owner'), profile, {
+    mode: 0o600,
+  });
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  process.once('SIGTERM', abort);
+  const overall = setTimeout(abort, 150_000);
+  let phase: 'setup' | 'readiness' = 'setup';
+  let code: DiagnosticCode | null = null;
+  let pins: Awaited<ReturnType<typeof failedJourneyPins>> | undefined;
+  let upstream: Awaited<ReturnType<typeof startMockUpstream>> | undefined;
+  let env: NodeJS.ProcessEnv | undefined;
+  let result: ReturnType<typeof nativeRuntimeDiagnosticSummary> | null = null;
+  let exit: CliExit | null = null,
+    cleanupExit: CliExit | null = null;
+  let monitorStopped = false,
+    monitoring: Promise<void> | undefined;
+  let ownershipReadFailed = false,
+    cleanupOwnerAcknowledged = false;
+  const retainedProcesses = new Map<string, { pid: number; birth: string }>();
+  const captureOwnership = async () => {
+    try {
+      for (const receipt of await nativeReceipts(dirs.data, Date.now() + 1000)) {
+        const ref = receipt.reference;
+        if (ref)
+          for (const [pid, birth] of [
+            [ref.nativePid, ref.nativeBirth],
+            [ref.custodianPid, ref.custodianBirth],
+          ] as const)
+            retainedProcesses.set(pid + ':' + birth, { pid, birth });
+      }
+    } catch {
+      ownershipReadFailed = true;
+    }
+  };
+  const observations: {
+    elapsedFromCliStartMs: number;
+    observation: NativeControlPlaneObservation;
+  }[] = [];
+  const started = Date.now();
+  try {
+    pins = await failedJourneyPins(root);
+    upstream = await startMockUpstream({
+      host: '127.0.0.1',
+      usage: () => ({ input: 0, output: 0 }),
+    });
+    const credential = randomBytes(32).toString('hex');
+    await mkdir(path.join(dirs.config, 'opencode'), { mode: 0o700 });
+    await writeFile(path.join(dirs.project, 'README.md'), '# Disposable runtime diagnosis\n', {
+      mode: 0o600,
+    });
+    await writeFile(
+      path.join(dirs.config, 'opencode', 'opencode.json'),
+      JSON.stringify({
+        model: selectedModel,
+        small_model: selectedModel,
+        autoupdate: false,
+        share: 'disabled',
+        snapshot: true,
+        provider: {
+          'gateway-native-diagnostic': {
+            npm: '@ai-sdk/openai-compatible',
+            name: 'Synthetic diagnostic',
+            options: { baseURL: upstream.baseUrl + '/v1', apiKey: credential },
+            models: {
+              'gpt-5.1': {
+                name: 'Synthetic diagnostic',
+                limit: { context: 131072, output: 8192 },
+                tool_call: true,
+              },
+            },
+          },
+        },
+      }),
+      { mode: 0o600 }
+    );
+    const require = createRequire(import.meta.url);
+    env = {
+      ...nativeDesktopInheritedEnvironment(process.env),
+      HOME: dirs.home,
+      USERPROFILE: dirs.home,
+      TMPDIR: dirs.tmp,
+      TMP: dirs.tmp,
+      TEMP: dirs.tmp,
+      XDG_CONFIG_HOME: dirs.config,
+      XDG_DATA_HOME: dirs.data,
+      XDG_CACHE_HOME: dirs.cache,
+      XDG_STATE_HOME: dirs.state,
+      CLAUDE_CONFIG_DIR: dirs.claude,
+      AGENT_TEAMS_MCP_CLAUDE_DIR: dirs.claude,
+      CLAUDE_MULTIMODEL_DATA_HOME: dirs.data,
+      CLAUDE_MULTIMODEL_CACHE_HOME: dirs.cache,
+      NPM_CONFIG_CACHE: path.join(dirs.cache, 'npm'),
+      NODE_BINARY: process.execPath,
+      OPENCODE_BIN_PATH: pins.engineBinary,
+      OPENCODE_DISABLE_CLAUDE_CODE: '1',
+      CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_COMMAND: process.execPath,
+      CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ARGS_JSON: JSON.stringify([
+        '--import',
+        require.resolve('tsx'),
+        path.join(repo, 'mcp-server/src/index.ts'),
+        '--transport',
+        'stdio',
+        '--tool-profile',
+        'full',
+      ]),
+    };
+    const request = path.join(profile, 'readiness-input.json'),
+      response = path.join(profile, 'readiness-output.json');
+    await writeFile(
+      request,
+      JSON.stringify({
+        schemaVersion: 1,
+        requestId: randomUUID(),
+        command: 'opencode.readiness',
+        cwd: dirs.project,
+        startedAt: new Date().toISOString(),
+        timeoutMs: 120_000,
+        body: { selectedModel, projectPath: dirs.project, requireExecutionProbe: true },
+      }),
+      { mode: 0o600 }
+    );
+    phase = 'readiness';
+    const cliStarted = Date.now();
+    monitoring = (async () => {
+      while (!monitorStopped && !controller.signal.aborted && observations.length < 30) {
+        await captureOwnership();
+        // Never prewarm this profile: first require the real readiness owner
+        // to dispatch its probe. HTTP observations remain unauthenticated.
+        if (upstream!.calls.length)
+          observations.push({
+            elapsedFromCliStartMs: Date.now() - cliStarted,
+            observation: await observeNativeControlPlane(dirs.data),
+          });
+        if (!monitorStopped) await pause(1000);
+      }
+    })();
+    exit = await runOwnedCli(
+      pins.runtimeCli,
+      env,
+      dirs.project,
+      request,
+      response,
+      125_000,
+      controller.signal
+    );
+    await captureOwnership();
+    result = nativeRuntimeDiagnosticSummary(await readJson(response, 4 * 1024 * 1024));
+  } catch (error) {
+    code = error instanceof DiagnosticFault ? error.code : 'operation_failed';
+  } finally {
+    monitorStopped = true;
+    await monitoring;
+    const lifecycle = await observeNativeLifecycle(dirs.data);
+    if (pins && env) {
+      try {
+        const request = path.join(profile, 'cleanup-input.json'),
+          response = path.join(profile, 'cleanup-output.json');
+        await writeFile(
+          request,
+          JSON.stringify({
+            schemaVersion: 1,
+            requestId: randomUUID(),
+            command: 'opencode.cleanupHosts',
+            cwd: dirs.project,
+            startedAt: new Date().toISOString(),
+            timeoutMs: 15_000,
+            body: {
+              mode: 'force',
+              projectPath: dirs.project,
+              reason: 'synthetic_native_diagnostic',
+            },
+          }),
+          { mode: 0o600 }
+        );
+        cleanupExit = await runOwnedCli(
+          pins.runtimeCli,
+          env,
+          dirs.project,
+          request,
+          response,
+          20_000
+        );
+        cleanupOwnerAcknowledged = (await readJson(response, 4 * 1024 * 1024)).ok === true;
+      } catch {
+        code ??= 'operation_failed';
+      }
+    }
+    const cleanupObservation = await observeNativeControlPlane(dirs.data);
+    let retainedAlive: number | null = null;
+    try {
+      retainedAlive = (
+        await Promise.all(
+          [...retainedProcesses.values()].map((item) => sameLiveProcess(item.pid, item.birth))
+        )
+      ).filter(Boolean).length;
+    } catch {
+      ownershipReadFailed = true;
+    }
+    await upstream?.close();
+    clearTimeout(overall);
+    process.off('SIGTERM', abort);
+    const cleanupComplete =
+      (!exit || exit.groupExited) &&
+      (!env || (cleanupExit?.groupExited === true && cleanupOwnerAcknowledged)) &&
+      !ownershipReadFailed &&
+      retainedAlive === 0 &&
+      (!env || retainedProcesses.size > 0) &&
+      cleanupObservation.code === 'observed' &&
+      cleanupObservation.hosts.every(
+        (host) =>
+          !host.nativeAlive &&
+          !host.custodianAlive &&
+          !host.nativeAliveAfter &&
+          !host.custodianAliveAfter &&
+          !['unknown', 'preparing', 'stopping'].includes(host.phase)
+      );
+    await writeFile(
+      path.join(evidence, 'runtime-diagnostic.json'),
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          diagnosticOnly: true,
+          joinedOutcomeUnchanged: true,
+          phase,
+          code,
+          elapsedMs: Date.now() - started,
+          interrupted: controller.signal.aborted,
+          sourceCommit: pins?.revision ?? null,
+          runtimeVersion: '0.0.161',
+          nativeVersion: '1.19.5',
+          runtimeSha256: pins?.runtimeSha256 ?? null,
+          nativeSha256: pins?.engineSha256 ?? null,
+          originalProfileReused: false,
+          requireExecutionProbe: true,
+          profile: {
+            funding: 'synthetic-direct',
+            selectedModel,
+            providerPackage: '@ai-sdk/openai-compatible',
+            maximumOutputTokens: 8192,
+          },
+          exit,
+          result,
+          observations,
+          lifecycle,
+          upstreamRequestCount: upstream?.calls.length ?? 0,
+          cleanup: {
+            exit: cleanupExit,
+            ownerAcknowledged: cleanupOwnerAcknowledged,
+            complete: cleanupComplete,
+            processesRetained: retainedProcesses.size,
+            retainedAlive,
+            ownershipReadFailed,
+            observation: cleanupObservation,
+          },
+        },
+        null,
+        2
+      ) + '\n',
+      { mode: 0o600 }
+    );
+    if (code || !result?.launchAllowed || !cleanupComplete) process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  await runRuntimeDiagnostic(process.argv[2] ?? '').catch(() => {
+    console.error('NATIVE_RUNTIME_DIAGNOSTIC_SETUP_OR_CLEANUP_FAILED');
+    process.exitCode = 1;
+  });
+}

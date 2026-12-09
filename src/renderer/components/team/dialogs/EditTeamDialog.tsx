@@ -277,7 +277,10 @@ export const EditTeamDialog = ({
 
   const leadPromptChanged =
     currentLeadPrompt !== undefined && leadPrompt.trim() !== currentLeadPrompt.trim();
-  const builtMembers = useMemo(() => buildMembersFromDrafts(members), [members]);
+  const builtMembers = useMemo(
+    () => buildMembersFromDrafts(members, { gatewayBindings }),
+    [members, gatewayBindings]
+  );
   const invalidMemberNamesError = useMemo(
     () =>
       getInvalidMemberNamesError(members, {
@@ -480,16 +483,11 @@ export const EditTeamDialog = ({
               committedMembersForSnapshot,
               [removedMemberName]
             );
-            gatewayBindings.markSaved(
-              committedMembersForSnapshot
-                .filter((member) => !member.removedAt)
-                .map((member) => member.name)
-            );
           }
           await api.teams.replaceMembers(teamName, { members: builtMembers });
           membersSaved = true;
         }
-        gatewayBindings.markSaved(builtMembers.map((member) => member.name));
+        await gatewayBindings.markSaved(builtMembers.map((member) => member.name));
         pendingCommittedSourceSnapshotRef.current = buildEditTeamSourceSnapshot({
           name: name.trim(),
           description: description.trim(),
@@ -644,6 +642,7 @@ export const EditTeamDialog = ({
                 leadDraft ? (
                   <div className="space-y-2">
                     <MemberDraftRow
+                      gatewayBindings={gatewayBindings}
                       member={leadDraft}
                       index={0}
                       avatarSrc={agentAvatarUrl('team-lead', 32)}

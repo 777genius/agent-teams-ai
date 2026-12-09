@@ -7,12 +7,21 @@ const MODELS = ['claude-sonnet-4-5', 'gpt-5-codex', 'gpt-5.1'];
 const BOOTSTRAP_MARKER = '<agent_teams_native_app_managed_bootstrap_check>';
 
 export interface MockUpstreamCall {
+  readonly requestId: string;
   readonly at: string;
   readonly path: string;
   readonly model: string;
   readonly authFingerprint: string;
   readonly inputTokens: number;
   readonly outputTokens: number;
+  readonly requestBytes: number;
+  readonly requestedMaxOutputTokens: number | null;
+  readonly outputTokenControls: readonly (
+    | 'max_tokens'
+    | 'max_completion_tokens'
+    | 'max_output_tokens'
+  )[];
+  readonly expectedResponse?: string;
   readonly bootstrapProof: boolean;
 }
 
@@ -21,6 +30,13 @@ export interface MockUpstream {
   baseUrl: string;
   dockerBaseUrl: string;
   readonly calls: readonly MockUpstreamCall[];
+  readonly events: readonly {
+    kind: 'tool_call' | 'tool_result' | 'hold_started' | 'cancelled';
+    at: string;
+    requestId: string;
+    toolCallId?: string;
+  }[];
+  readonly heldRequestIds: readonly string[];
   close(): Promise<void>;
 }
 
@@ -233,9 +249,18 @@ function chat(
 
 /** In-memory protocol upstream for sandbox E2E; it never forwards any requests. */
 export async function startMockUpstream(
-  options: { sharedStandNetwork?: boolean } = {}
+  options: {
+    sharedStandNetwork?: boolean;
+    port?: number;
+    host?: '127.0.0.1' | '0.0.0.0';
+    usage?: (input: { prompt: string; model: string; bootstrapProof: boolean }) => Usage;
+    nativeReadOnlyToolPath?: string;
+  } = {}
 ): Promise<MockUpstream> {
   const calls: MockUpstreamCall[] = [];
+  const events: MockUpstream['events'][number][] = [];
+  const heldRequestIds = new Set<string>();
+  const issuedReadCalls = new Set<string>();
   const server = createServer((request, response) => {
     void (async () => {
       const path = new URL(request.url ?? '/', 'http://mock.invalid').pathname;
@@ -268,7 +293,8 @@ export async function startMockUpstream(
       }
       const model = typeof body.model === 'string' ? body.model : MODELS[0];
       const proof = currentUserPrompt(body).includes(BOOTSTRAP_MARKER);
-      const usage = {
+      const prompt = currentUserPrompt(body);
+      const usage = options.usage?.({ prompt, model, bootstrapProof: proof }) ?? {
         input: 20 + (bytes.length % 80),
         output: path.endsWith('/count_tokens') ? 0 : 7 + (bytes.length % 23),
       };
@@ -277,8 +303,13 @@ export async function startMockUpstream(
         request.headers['x-api-key'] ??
         request.headers['api-key'] ??
         '';
+      const strictToken = /Output only this exact token: (STRICT_LAUNCH_[A-Za-z0-9_-]+)/.exec(
+        prompt
+      )?.[1];
+      const requestId = randomUUID();
       calls.push(
         Object.freeze({
+          requestId,
           at: new Date().toISOString(),
           path,
           model,
@@ -288,13 +319,148 @@ export async function startMockUpstream(
             .slice(0, 12),
           inputTokens: usage.input,
           outputTokens: usage.output,
+          requestBytes: bytes.length,
+          requestedMaxOutputTokens:
+            typeof (body.max_tokens ?? body.max_completion_tokens ?? body.max_output_tokens) ===
+            'number'
+              ? ((body.max_tokens ??
+                  body.max_completion_tokens ??
+                  body.max_output_tokens) as number)
+              : null,
+          // Retain control names separately: equal numeric values do not prove
+          // that a reasoning model received a total-completion token limit.
+          outputTokenControls: (
+            ['max_tokens', 'max_completion_tokens', 'max_output_tokens'] as const
+          ).filter((field) => Object.hasOwn(body, field)),
+          ...(strictToken ? { expectedResponse: strictToken } : {}),
           bootstrapProof: proof,
         })
       );
-      const prompt = currentUserPrompt(body);
-      const strictToken = /Output only this exact token: (STRICT_LAUNCH_[A-Za-z0-9_-]+)/.exec(
-        prompt
-      )?.[1];
+      if (
+        options.nativeReadOnlyToolPath &&
+        path === '/v1/chat/completions' &&
+        prompt.includes('NATIVE_GETTOK_HOLD')
+      ) {
+        heldRequestIds.add(requestId);
+        events.push({ kind: 'hold_started', at: new Date().toISOString(), requestId });
+        const timer = setTimeout(
+          () => chat(response, model, 'NATIVE_HOLD_FINISHED', usage, body.stream === true),
+          60_000
+        );
+        response.once('close', () => {
+          clearTimeout(timer);
+          heldRequestIds.delete(requestId);
+          if (!response.writableEnded)
+            events.push({ kind: 'cancelled', at: new Date().toISOString(), requestId });
+        });
+        return;
+      }
+      if (
+        options.nativeReadOnlyToolPath &&
+        path === '/v1/chat/completions' &&
+        prompt.includes('NATIVE_GETTOK_TOOL_READ')
+      ) {
+        const messages = Array.isArray(body.messages) ? body.messages.map(record) : [];
+        const lastUser = messages.findLastIndex((item) => item.role === 'user');
+        const results = messages.slice(lastUser + 1).filter((item) => item.role === 'tool');
+        const result = results.find(
+          (item) => typeof item.tool_call_id === 'string' && issuedReadCalls.has(item.tool_call_id)
+        );
+        if (results.length) {
+          if (!result)
+            return json(response, 400, {
+              error: { message: 'Expected the issued fixture read tool call identity' },
+            });
+          if (!contentText(result.content).includes('Disposable native GetTok Desktop fixture'))
+            return json(response, 400, {
+              error: { message: 'Expected the actual fixture read tool result' },
+            });
+          events.push({
+            kind: 'tool_result',
+            at: new Date().toISOString(),
+            requestId,
+            toolCallId: result.tool_call_id as string,
+          });
+          return chat(response, model, 'NATIVE_TOOL_RESULT_OK', usage, body.stream === true);
+        }
+        const functions = Array.isArray(body.tools)
+          ? body.tools.map(record).map((item) => record(item.function))
+          : [];
+        const read = functions.find(
+          (item) => typeof item.name === 'string' && /(?:^|_)read$/.test(item.name)
+        );
+        if (!read)
+          return json(response, 400, {
+            error: { message: 'Actual OpenCode read tool is required' },
+          });
+        const toolCall = {
+          id: `call_${randomUUID()}`,
+          type: 'function',
+          function: {
+            name: read.name,
+            arguments: JSON.stringify({ filePath: options.nativeReadOnlyToolPath }),
+          },
+        };
+        // A matching heading from an unrelated tool cannot qualify the read.
+        // Retain the identity actually sent to the runtime for its continuation.
+        issuedReadCalls.add(toolCall.id);
+        events.push({
+          kind: 'tool_call',
+          at: new Date().toISOString(),
+          requestId,
+          toolCallId: toolCall.id,
+        });
+        const shell = {
+          id: `chatcmpl-${randomUUID()}`,
+          created: Math.floor(Date.now() / 1000),
+          model,
+        };
+        if (body.stream !== true)
+          return json(response, 200, {
+            ...shell,
+            object: 'chat.completion',
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: null, tool_calls: [toolCall] },
+                finish_reason: 'tool_calls',
+              },
+            ],
+            usage: {
+              prompt_tokens: usage.input,
+              completion_tokens: usage.output,
+              total_tokens: usage.input + usage.output,
+            },
+          });
+        beginStream(response);
+        response.write(
+          `data: ${JSON.stringify({
+            ...shell,
+            object: 'chat.completion.chunk',
+            choices: [
+              {
+                index: 0,
+                delta: { role: 'assistant', tool_calls: [{ index: 0, ...toolCall }] },
+                finish_reason: null,
+              },
+            ],
+          })}\n\n`
+        );
+        response.write(
+          `data: ${JSON.stringify({
+            ...shell,
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+            usage: {
+              prompt_tokens: usage.input,
+              completion_tokens: usage.output,
+              total_tokens: usage.input + usage.output,
+            },
+          })}\n\n`
+        );
+        response.end('data: [DONE]\n\n');
+        return;
+      }
       const text = proof
         ? 'Startup context loaded.'
         : (strictToken ??
@@ -314,7 +480,7 @@ export async function startMockUpstream(
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '0.0.0.0', () => {
+    server.listen(options.port ?? 0, options.host ?? '0.0.0.0', () => {
       server.off('error', reject);
       resolve();
     });
@@ -327,6 +493,12 @@ export async function startMockUpstream(
     dockerBaseUrl: `http://${options.sharedStandNetwork ? '127.0.0.1' : 'host.docker.internal'}:${address.port}`,
     get calls() {
       return Object.freeze([...calls]);
+    },
+    get events() {
+      return Object.freeze(events.map((event) => Object.freeze({ ...event })));
+    },
+    get heldRequestIds() {
+      return Object.freeze([...heldRequestIds]);
     },
     async close() {
       server.closeAllConnections();

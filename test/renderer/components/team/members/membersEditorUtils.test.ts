@@ -10,7 +10,45 @@ import { getTeammateParticipantIdentityColor } from '@shared/constants/memberCol
 import { buildTeamMemberColorMap } from '@shared/utils/teamMemberColors';
 import { describe, expect, it } from 'vitest';
 
-import type { ResolvedTeamMember } from '@shared/types';
+import type { GatewayMemberBindingDto } from '@features/gateway-provider/contracts';
+import type { GatewayMemberBindingsState } from '@features/gateway-provider/renderer';
+import type { ResolvedTeamMember, TeamProviderId } from '@shared/types';
+
+type MemberDraftInputs = Parameters<typeof createMemberDraftsFromInputs>[0];
+
+function nativeMemberBinding(): GatewayMemberBindingDto {
+  return {
+    teamName: 'alpha',
+    memberName: 'alice',
+    profileId: 'native-gettok',
+    profileDisplayName: 'GetTok',
+    gatewayUsageRef: 'alice-source',
+    boundAt: '2026-12-06T00:00:00.000Z',
+    credentialStatus: 'ready',
+    managedModelRoute: 'gateway-native-alice/gpt-5.1',
+    managed: {
+      kind: 'gettok',
+      accountId: 'account',
+      grantId: 'grant',
+      bindingId: 'alice-binding',
+      keyId: 'alice-key',
+      revision: 1,
+      runtimeId: 'opencode',
+      modelId: 'gpt-5.1',
+    },
+  };
+}
+
+function nativeMemberBindings(): GatewayMemberBindingsState {
+  return {
+    teamName: 'alpha',
+    bindings: [nativeMemberBinding()],
+    boundMemberNames: new Set(['alice']),
+    pending: false,
+    error: null,
+    refresh: async () => {},
+  };
+}
 
 describe('members editor editable input filtering', () => {
   it('keeps OpenCode available for the team lead only when multimodel is enabled', () => {
@@ -85,7 +123,7 @@ describe('members editor editable input filtering', () => {
           effort: 'medium',
           fastMode: 'on',
         },
-      ] as any)
+      ] satisfies MemberDraftInputs)
     );
 
     expect(drafts[0]).toMatchObject({
@@ -113,7 +151,7 @@ describe('members editor editable input filtering', () => {
           providerBackendId: 'codex-native',
           model: 'haiku',
         },
-      ] as any)
+      ] satisfies MemberDraftInputs)
     );
 
     const exported = buildMembersFromDrafts(drafts, {
@@ -139,7 +177,7 @@ describe('members editor editable input filtering', () => {
           providerBackendId: 'codex-native',
           model: 'gpt-5.4-mini',
         },
-      ] as any)
+      ] satisfies MemberDraftInputs)
     );
 
     const exported = buildMembersFromDrafts(drafts, {
@@ -164,7 +202,7 @@ describe('members editor editable input filtering', () => {
           agentType: 'reviewer',
           model: 'gpt-5.4-mini',
         },
-      ] as any)
+      ] satisfies MemberDraftInputs)
     );
 
     const exported = buildMembersFromDrafts(drafts, {
@@ -190,7 +228,7 @@ describe('members editor editable input filtering', () => {
           model: 'gpt-5.4-mini',
           effort: 'max',
         },
-      ] as any)
+      ] satisfies MemberDraftInputs)
     );
 
     const exported = buildMembersFromDrafts(drafts, {
@@ -215,7 +253,7 @@ describe('members editor editable input filtering', () => {
           model: 'gpt-5.4-mini',
           effort: 'none',
         },
-      ] as any)
+      ] satisfies MemberDraftInputs)
     );
 
     const exported = buildMembersFromDrafts(drafts, {
@@ -244,7 +282,7 @@ describe('members editor editable input filtering', () => {
             model: 'gpt-5.6-sol',
             effort,
           },
-        ] as any)
+        ] satisfies MemberDraftInputs)
       );
 
       expect(buildMembersFromDrafts(drafts)).toEqual([
@@ -266,7 +304,7 @@ describe('members editor editable input filtering', () => {
           agentType: 'reviewer',
           effort: 'max',
         },
-      ] as any)
+      ] satisfies MemberDraftInputs)
     );
 
     expect(buildMembersFromDrafts(drafts)).toEqual([
@@ -288,7 +326,7 @@ describe('members editor editable input filtering', () => {
           model: 'gpt-5.4-mini',
           effort: 'none',
         },
-      ] as any)
+      ] satisfies MemberDraftInputs)
     );
 
     const exported = buildMembersFromDrafts(drafts, {
@@ -317,7 +355,7 @@ describe('members editor editable input filtering', () => {
           model: 'qwen3-coder',
           effort: 'medium',
         },
-      ] as any)
+      ] satisfies MemberDraftInputs)
     );
 
     const exported = buildMembersFromDrafts(drafts, {
@@ -333,6 +371,73 @@ describe('members editor editable input filtering', () => {
         effort: 'medium',
       }),
     ]);
+  });
+
+  it.each(['anthropic', 'opencode'] as const)(
+    'preserves an exact GetTok teammate model with a %s lead without funding another member',
+    (inheritedProviderId) => {
+      const drafts = createMemberDraftsFromInputs([
+        { name: 'alice', providerId: 'opencode', model: 'gpt-5.1' },
+        { name: 'bob', providerId: 'opencode', model: 'gpt-5.1' },
+      ]);
+      const options = { inheritedProviderId, gatewayBindings: nativeMemberBindings() };
+
+      expect(buildMembersFromDrafts(drafts, options)).toEqual([
+        { name: 'alice', role: undefined, providerId: 'opencode', model: 'gpt-5.1' },
+        { name: 'bob', role: undefined, providerId: 'opencode' },
+      ]);
+      expect(drafts[0].model).toBe('gpt-5.1');
+    }
+  );
+
+  it.each([
+    'missing',
+    'foreign-team',
+    'foreign-member',
+    'different-model',
+    'ordinary-binding',
+    'pending',
+    'failed',
+    'inherited-runtime',
+    'different-runtime',
+  ] as const)('does not preserve a raw managed model from %s scope', (scope) => {
+    const binding = nativeMemberBinding();
+    const gatewayBindings = nativeMemberBindings();
+    gatewayBindings.bindings = [binding];
+    let providerId: TeamProviderId | undefined = 'opencode';
+    switch (scope) {
+      case 'missing':
+        gatewayBindings.bindings = [];
+        break;
+      case 'foreign-team':
+        binding.teamName = 'another-team';
+        break;
+      case 'foreign-member':
+        binding.memberName = 'team-lead';
+        break;
+      case 'different-model':
+        binding.managed = { ...binding.managed!, modelId: 'gpt-5.2' };
+        break;
+      case 'ordinary-binding':
+        delete binding.managed;
+        break;
+      case 'pending':
+        gatewayBindings.pending = true;
+        break;
+      case 'failed':
+        gatewayBindings.error = 'Bindings could not be refreshed';
+        break;
+      case 'inherited-runtime':
+        providerId = undefined;
+        break;
+      case 'different-runtime':
+        providerId = 'anthropic';
+        break;
+    }
+    const drafts = createMemberDraftsFromInputs([{ name: 'alice', providerId, model: 'gpt-5.1' }]);
+    const options = { inheritedProviderId: 'opencode' as const, gatewayBindings };
+
+    expect(buildMembersFromDrafts(drafts, options)[0]).not.toHaveProperty('model');
   });
 
   it('preserves explicit codex models when exporting member inputs', () => {

@@ -999,7 +999,7 @@ export const TeamListView = memo(function TeamListView({
       request: TeamLaunchRequest,
       members: TeamCreateRequest['members'],
       _intent?: unknown,
-      onMembersSaved?: () => void
+      onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>
     ) => {
       setLaunchingTeamName(request.teamName);
       try {

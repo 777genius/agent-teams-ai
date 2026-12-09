@@ -1,0 +1,12 @@
+[WARN] Your node_modules are out of sync with your lockfile. The value of the patchedDependencies setting has changed
+
+ RUN  v3.2.6 /native-gettok-work/desktop
+
+ ✓ src/features/gateway-provider/renderer/hooks/__tests__/useGetTokConnection.test.tsx (3 tests) 29ms
+ ✓ src/features/gateway-provider/renderer/hooks/__tests__/useGetTokModelPicker.test.tsx (5 tests) 36ms
+
+ Test Files  2 passed (2)
+      Tests  8 passed (8)
+   Start at  05:32:29
+   Duration  2.98s (transform 297ms, setup 203ms, collect 241ms, tests 65ms, environment 903ms, prepare 251ms)
+

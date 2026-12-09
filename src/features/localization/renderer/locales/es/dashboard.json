@@ -290,6 +290,12 @@
     "viewDetails": "Ver detalles"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Origen del uso",
+      "all": "Todos",
+      "other": "Otros",
+      "getTokHistory": "El historial de GetTok puede cambiar tras una liquidación tardía. La cuota disponible de la suscripción se muestra en la tarjeta de GetTok."
+    },
     "title": "Uso",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

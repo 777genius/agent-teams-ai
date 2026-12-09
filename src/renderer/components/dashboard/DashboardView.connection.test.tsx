@@ -14,13 +14,15 @@ const state = vi.hoisted(() => ({
 vi.mock('@features/localization/renderer', () => ({
   useAppTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock('@renderer/api', () => ({ isElectronMode: () => true }));
+vi.mock('@renderer/api', () => ({ isElectronMode: () => true, api: {} }));
 vi.mock('@renderer/store', () => ({
   useStore: (selector: (value: typeof state) => unknown) => selector(state),
 }));
 vi.mock('@features/recent-projects/renderer', () => ({ RecentProjectsSection: () => null }));
 vi.mock('@features/running-teams/renderer', () => ({ RunningTeamsSection: () => null }));
-vi.mock('@features/user-attention/renderer', () => ({ AttentionInboxView: () => <div data-testid="attention-inbox" /> }));
+vi.mock('@features/user-attention/renderer', () => ({
+  AttentionInboxView: () => <div data-testid="attention-inbox" />,
+}));
 vi.mock('./DashboardProviderSummary', () => ({
   DashboardProviderSummary: () => <div data-testid="providers" />,
 }));
@@ -54,7 +56,9 @@ describe('dashboard agent connection', () => {
     expect(button).not.toBeNull();
     expect(providers).not.toBeNull();
     expect(attention).not.toBeNull();
-    expect(attention!.compareDocumentPosition(providers!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      attention!.compareDocumentPosition(providers!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(
       button!.compareDocumentPosition(providers!) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();

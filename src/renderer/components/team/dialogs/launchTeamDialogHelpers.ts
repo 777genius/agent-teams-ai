@@ -4,8 +4,16 @@ import { normalizeExplicitTeamModelForUi } from '@renderer/utils/teamModelAvaila
 import { getTeamProviderLabel as getCatalogTeamProviderLabel } from '@renderer/utils/teamModelCatalog';
 import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
+import { formatTeamModelSummary } from './teamModelSummary';
+
 import type { MemberDraft } from '@renderer/components/team/members/membersEditorTypes';
-import type { EffortLevel, ResolvedTeamMember, TeamFastMode, TeamProviderId } from '@shared/types';
+import type {
+  EffortLevel,
+  ResolvedTeamMember,
+  TeamFastMode,
+  TeamLaunchRequest,
+  TeamProviderId,
+} from '@shared/types';
 
 export function getLocalTimezone(): string {
   try {
@@ -126,4 +134,156 @@ export function getLaunchDialogLabelKeys(
         ? 'launch.actions.saving'
         : 'launch.actions.creating',
   } as const;
+}
+
+interface LaunchRuntimeWarningsInput {
+  isLaunchMode: boolean;
+  previousLaunchParams?: Pick<TeamLaunchRequest, 'model' | 'effort'>;
+  previousProviderId: TeamProviderId | null;
+  selectedProviderId: TeamProviderId;
+  selectedModel: string;
+  effectiveLeadRuntimeModel: string;
+  selectedEffortForCurrentSelection: string;
+  members: readonly ResolvedTeamMember[];
+  effectiveMemberDrafts: readonly MemberDraft[];
+  providerChangeForcesFreshLeadContext: boolean;
+  compatibilityWarnings: Readonly<Record<string, string>>;
+}
+
+export function getLaunchRuntimeWarnings(input: LaunchRuntimeWarningsInput) {
+  const { previousProviderId, selectedProviderId, effectiveMemberDrafts } = input;
+  const runtimeChangeNoteByKey = new Map(
+    getLaunchRuntimeChangeNotes(input).map((note) => [note.key, note.message] as const)
+  );
+  const leadParts: string[] = [];
+  if (input.providerChangeForcesFreshLeadContext && previousProviderId) {
+    leadParts.push(
+      `Provider changed from ${getProviderLabel(previousProviderId)} to ${getProviderLabel(selectedProviderId)}. The previous lead session will not be resumed and lead will start with a fresh context.`
+    );
+  }
+  const leadChange = runtimeChangeNoteByKey.get('lead');
+  if (leadChange) leadParts.push(`Next launch will use ${leadChange}.`);
+  const warnings: Record<string, string> = {};
+  for (const member of effectiveMemberDrafts) {
+    const name = member.name.trim();
+    if (!name || member.removedAt) continue;
+    const note = runtimeChangeNoteByKey.get(`member:${name.toLowerCase()}`);
+    if (note) warnings[member.id] = `Next launch will use ${note}.`;
+  }
+  for (const [memberId, warning] of Object.entries(input.compatibilityWarnings)) {
+    warnings[memberId] = warnings[memberId] ? `${warnings[memberId]} ${warning}` : warning;
+  }
+  return {
+    leadRuntimeWarningText: leadParts.length > 0 ? leadParts.join(' ') : null,
+    combinedMemberRuntimeWarningById: warnings,
+  };
+}
+
+function getLaunchRuntimeChangeNotes({
+  isLaunchMode,
+  previousLaunchParams,
+  previousProviderId,
+  selectedProviderId,
+  selectedModel,
+  effectiveLeadRuntimeModel,
+  selectedEffortForCurrentSelection,
+  members,
+  effectiveMemberDrafts,
+}: LaunchRuntimeWarningsInput) {
+  if (!isLaunchMode) {
+    return [] as { key: string; memberName: string; message: string }[];
+  }
+  const notes: { key: string; memberName: string; message: string }[] = [];
+  const previousLeadModel = previousLaunchParams?.model?.trim() || '';
+  const previousLeadEffort = previousLaunchParams?.effort;
+  const currentLeadDisplayModel = selectedModel.trim() || effectiveLeadRuntimeModel;
+  if (
+    previousProviderId &&
+    (previousProviderId !== selectedProviderId ||
+      previousLeadModel !== currentLeadDisplayModel ||
+      (previousLeadEffort ?? '') !==
+        ((selectedEffortForCurrentSelection as EffortLevel | '') || ''))
+  ) {
+    notes.push({
+      key: 'lead',
+      memberName: 'lead',
+      message: `${formatTeamModelSummary(
+        selectedProviderId,
+        currentLeadDisplayModel,
+        (selectedEffortForCurrentSelection as EffortLevel) || undefined
+      )} instead of ${formatTeamModelSummary(
+        previousProviderId,
+        previousLeadModel,
+        previousLeadEffort
+      )}`,
+    });
+  }
+  const previousMembersByName = new Map(
+    members.map((member) => [member.name.trim().toLowerCase(), member] as const)
+  );
+  for (const member of effectiveMemberDrafts) {
+    if (member.removedAt) {
+      continue;
+    }
+    const name = member.name.trim();
+    if (!name) {
+      continue;
+    }
+    const previousMember = previousMembersByName.get(name.toLowerCase());
+    if (!previousMember) {
+      continue;
+    }
+    const {
+      providerId: currentProviderId,
+      model: currentModel,
+      effort: currentEffort,
+    } = resolveMemberDraftRuntime(
+      member,
+      selectedProviderId,
+      currentLeadDisplayModel,
+      (selectedEffortForCurrentSelection as EffortLevel) || undefined
+    );
+    const {
+      providerId: previousProvider,
+      model: previousModel,
+      effort: previousEffort,
+    } = resolveResolvedMemberRuntime(
+      previousMember,
+      previousProviderId ?? 'anthropic',
+      previousLeadModel,
+      previousLeadEffort
+    );
+    if (
+      previousProvider === currentProviderId &&
+      previousModel === currentModel &&
+      (previousEffort ?? '') === (currentEffort ?? '') &&
+      (previousMember.isolation ?? '') === (member.isolation ?? '')
+    ) {
+      continue;
+    }
+    const runtimeMessage =
+      previousProvider !== currentProviderId ||
+      previousModel !== currentModel ||
+      (previousEffort ?? '') !== (currentEffort ?? '')
+        ? `${formatTeamModelSummary(
+            currentProviderId,
+            currentModel,
+            currentEffort
+          )} instead of ${formatTeamModelSummary(previousProvider, previousModel, previousEffort)}`
+        : null;
+    const isolationMessage =
+      previousMember.isolation !== member.isolation
+        ? `${member.isolation === 'worktree' ? 'separate worktree' : 'shared workspace'} instead of ${
+            previousMember.isolation === 'worktree' ? 'separate worktree' : 'shared workspace'
+          }`
+        : null;
+    notes.push({
+      key: `member:${name.toLowerCase()}`,
+      memberName: name,
+      message: [runtimeMessage, isolationMessage]
+        .filter((part): part is string => Boolean(part))
+        .join('; '),
+    });
+  }
+  return notes;
 }

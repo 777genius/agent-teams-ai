@@ -290,6 +290,12 @@
     "viewDetails": "Lihat butiran"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Sumber penggunaan",
+      "all": "Semua",
+      "other": "Lain-lain",
+      "getTokHistory": "Sejarah GetTok boleh berubah selepas penyelesaian tertunda. Kuota langganan yang tersedia dipaparkan pada kad GetTok."
+    },
     "title": "Penggunaan",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",
