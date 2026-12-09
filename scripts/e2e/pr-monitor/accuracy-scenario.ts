@@ -469,12 +469,8 @@ export async function qualifyObservedAccuracy(
     'same project mounts its restored nonzero timeline viewport'
   );
   const restoredLeftBeforeNowMs = restoredViewPrefs.leftBeforeNowMs as number;
-  // Board mount precedes its persisted viewport effect; wait for the exact saved
-  // geometry rather than sampling the first nonzero layout frame.
-  await s.client().waitFor(
-    `(()=>{const root=document.querySelector('.inflight-board');const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');return Boolean(e&&now&&e.scrollLeft>0&&Number.isFinite(parseFloat(now.style.left)));})()`,
-    'same project mounts its restored nonzero timeline viewport'
-  );
+  // Board mount precedes its persisted viewport effect; the bounded Node-side
+  // geometry loop below waits for the exact saved clock-relative anchor.
   let restoredGeometry: unknown;
   const anchorDeadline = Date.now() + 30_000;
   while (Date.now() < anchorDeadline) {
