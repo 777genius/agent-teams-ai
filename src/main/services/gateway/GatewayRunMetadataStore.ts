@@ -5,6 +5,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { withFileLock } from '@main/services/team/fileLock';
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
 
+import { recordHostCaptureMetadata } from './HostGatewayCaptureMetadata';
+
 import type { HostTeamOperation } from '@features/agent-backend/main';
 import type { TokenUsageRunDto } from '@features/token-usage/contracts';
 import type { TeamProviderId } from '@shared/types';
@@ -119,16 +121,7 @@ export class GatewayRunMetadataStore {
     if (!handleId || Object.values(captured).some((value) => typeof value !== 'string' || !value))
       return Promise.reject(new Error('Invalid Host capture identity.'));
     return this.update(async (snapshots) => {
-      const snapshot = snapshots.find((entry) => entry.id === id);
-      if (!snapshot?.host || snapshot.host.operation !== 'launch')
-        throw new Error('The original Host gateway launch was not found.');
-      if (
-        (snapshot.hostHandleId && snapshot.hostHandleId !== handleId) ||
-        (snapshot.hostCapturedBinding && !isDeepStrictEqual(snapshot.hostCapturedBinding, captured))
-      )
-        throw new Error('The original Host capture changed.');
-      snapshot.hostHandleId = handleId;
-      snapshot.hostCapturedBinding = captured;
+      recordHostCaptureMetadata(snapshots, id, captured, handleId);
     });
   }
 
@@ -218,8 +211,12 @@ export class GatewayRunMetadataStore {
   }
 
   /** The artifact and original source are durable before the existing Host dispatch. */
-  markHostDispatched(ids: readonly string[]): Promise<void> {
+  markHostDispatched(
+    ids: readonly string[],
+    dispatchId?: string
+  ): Promise<{ id: string; dispatchId: string }[]> {
     return this.update(async (snapshots) => {
+      const receipts: { id: string; dispatchId: string }[] = [];
       for (const id of ids) {
         const snapshot = snapshots.find((entry) => entry.id === id);
         if (!snapshot?.host) throw new Error('The original Host gateway launch was not found.');
@@ -230,8 +227,10 @@ export class GatewayRunMetadataStore {
         }
         // Replays keep the same identity; a validated no-allocation retry has
         // cleared it and receives a fresh one before dispatch.
-        snapshot.hostDispatchId ??= randomUUID();
+        snapshot.hostDispatchId ??= dispatchId ?? randomUUID();
+        receipts.push({ id, dispatchId: snapshot.hostDispatchId });
       }
+      return receipts;
     });
   }
 
@@ -468,18 +467,31 @@ export class GatewayRunMetadataStore {
 
   abortUnspawnedLaunch(
     id: string,
-    outcome?: 'not-dispatched' | 'undispatched-only' | 'no-allocation',
-    expectedDispatchId?: string
+    outcome?: 'not-dispatched' | 'undispatched-only' | 'no-allocation' | 'uncontinued',
+    expectedDispatchId?: string,
+    expectedCapture?: { binding: GatewayHostRunBinding; handleId?: string } | null
   ): Promise<void> {
     return this.update(async (snapshots) => {
       const snapshot = snapshots.find((entry) => entry.id === id);
       if (snapshot?.runs.length !== 0) return;
       if (outcome === 'undispatched-only' && snapshot.hostDispatched) return;
       if (
-        outcome === 'no-allocation' &&
+        (outcome === 'no-allocation' ||
+          outcome === 'not-dispatched' ||
+          outcome === 'uncontinued') &&
         (!snapshot.hostDispatched ||
           !expectedDispatchId ||
           snapshot.hostDispatchId !== expectedDispatchId)
+      )
+        return;
+      if (
+        outcome === 'uncontinued' &&
+        (expectedCapture === undefined ||
+          snapshot.hostBindings?.length ||
+          (expectedCapture === null
+            ? Boolean(snapshot.hostCapturedBinding)
+            : snapshot.hostHandleId !== expectedCapture.handleId ||
+              !isDeepStrictEqual(snapshot.hostCapturedBinding, expectedCapture.binding)))
       )
         return;
       if (outcome === 'not-dispatched') {

@@ -63,7 +63,7 @@ describe('gateway ownership through the existing captured Host readers', () => {
     expect(legacy).not.toHaveBeenCalled();
   });
 
-  it('recovers a stopped Host draft by its unique logical owner and exact saved model', async () => {
+  it('recovers a stopped Host draft only with its original logical owner and exact saved model', async () => {
     const f = fixture();
     const route = 'gateway-sandbox-team-lead-0123456789ab/gpt-5.1';
     const team = f.addTeam({
@@ -72,13 +72,32 @@ describe('gateway ownership through the existing captured Host readers', () => {
     });
     const legacy = vi.fn(async () => false);
     const read = createGatewayManagedModelMembershipReader(f.gateway, legacy);
-    await expect(read('sandbox', 'team-lead', route)).resolves.toBe(true);
+    await expect(read('sandbox', 'team-lead', route)).rejects.toThrow('ownership is ambiguous');
+    await expect(read('sandbox', 'team-lead', route, team.key)).resolves.toBe(true);
     expect(legacy).not.toHaveBeenCalled();
-    await expect(read('sandbox', 'team-lead', 'other/model')).resolves.toBe(false);
+    await expect(read('sandbox', 'team-lead', 'other/model', team.key)).resolves.toBe(false);
     await expect(read('sandbox', 'team-lead', route, 'legacy-name')).resolves.toBe(false);
     await expect(read('sandbox', 'team-lead', route, team.key)).resolves.toBe(true);
     f.revokeContext();
     await expect(read('sandbox', 'team-lead', route)).rejects.toThrow('context changed');
+  });
+
+  it('retains old selectionless drafts when legacy and Host authored names collide', async () => {
+    const f = fixture();
+    const team = f.addTeam({
+      name: 'sandbox',
+      members: [{ memberId: 'lead', name: 'team-lead', role: 'lead' }],
+    });
+    f.legacyMemberSaved.mockResolvedValue(true);
+    await expect(f.gateway.isMemberSaved('sandbox', 'alice')).rejects.toThrow(
+      'ownership is ambiguous'
+    );
+    await expect(f.gateway.getMemberModel('sandbox', 'alice')).rejects.toThrow(
+      'ownership is ambiguous'
+    );
+    expect(f.legacyMemberSaved).not.toHaveBeenCalled();
+    await expect(f.gateway.isMemberSaved('sandbox', 'alice', 'sandbox')).resolves.toBe(true);
+    await expect(f.gateway.isMemberSaved('sandbox', 'alice', team.key)).resolves.toBe(false);
   });
 
   it('keeps a new draft name and its original context without inventing a handle or runtime', async () => {
@@ -174,8 +193,8 @@ describe('gateway ownership through the existing captured Host readers', () => {
     expect(await f.gateway.resolveTeamName(team.key)).toMatchObject({
       teamName: 'sandbox-authored',
     });
-    expect(await f.gateway.isMemberSaved('sandbox-authored', 'team-lead')).toBe(true);
-    expect(await f.gateway.isMemberSaved('sandbox-authored', 'alice')).toBe(true);
+    expect(await f.gateway.isMemberSaved('sandbox-authored', 'team-lead', team.key)).toBe(true);
+    expect(await f.gateway.isMemberSaved('sandbox-authored', 'alice', team.key)).toBe(true);
   });
 
   it('uses the current saved roster after add/remove instead of immutable catalog members', async () => {
@@ -187,8 +206,8 @@ describe('gateway ownership through the existing captured Host readers', () => {
       members: [{ name: 'bob' }],
     });
     expect(team.connection.members.some((row) => row.label === 'alice')).toBe(true);
-    expect(await f.gateway.isMemberSaved('sandbox', 'alice')).toBe(false);
-    expect(await f.gateway.isMemberSaved('sandbox', 'bob')).toBe(true);
+    expect(await f.gateway.isMemberSaved('sandbox', 'alice', team.key)).toBe(false);
+    expect(await f.gateway.isMemberSaved('sandbox', 'bob', team.key)).toBe(true);
     expect(await f.gateway.isMemberSaved('not-saved', 'bob')).toBe(false);
   });
 
@@ -274,7 +293,7 @@ describe('gateway ownership through the existing captured Host readers', () => {
 
   it('does not turn a partial catalog or revoked context into missing saved membership', async () => {
     const f = fixture();
-    f.addTeam({ name: 'sandbox' });
+    const team = f.addTeam({ name: 'sandbox' });
     const complete = f.snapshot();
     f.setSnapshot({
       ...complete,
@@ -299,7 +318,9 @@ describe('gateway ownership through the existing captured Host readers', () => {
     f.afterRead((method) => {
       if (method === 'team.roster.read') f.revokeContext();
     });
-    await expect(f.gateway.isMemberSaved('sandbox', 'alice')).rejects.toThrow('context changed');
+    await expect(f.gateway.isMemberSaved('sandbox', 'alice', team.key)).rejects.toThrow(
+      'context changed'
+    );
     expect(f.legacyMemberSaved).not.toHaveBeenCalled();
   });
 });

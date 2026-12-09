@@ -1,3 +1,7 @@
+import {
+  cancelCreateTeamPreparation,
+  readCancelledCreateTeamPreparation,
+} from './createTeamPreparationCancellation.js';
 import { prepareCreateTeamModels } from './createTeamCreationMethods.js';
 import { CreateTeamCaptureCache } from './createTeamCaptureCache.js';
 import type { CapturedCreateTeamDraft } from './captureCreateTeamDraft.js';
@@ -13,7 +17,6 @@ import type {
   StoredModelProbe,
 } from '../management/commandRecords.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
-import type { ProviderModelProbeSnapshot } from '../management/contracts.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { captureLegacyCreateTeamProbeIdentity } from './savedTeamModelProbe.js';
 import type {
@@ -156,6 +159,8 @@ export class CreateTeamLaunchCoordinator {
   }
 
   private observedPreparation(raw: unknown): CreateTeamLaunchPreparationSnapshot | undefined {
+    const cancelled = readCancelledCreateTeamPreparation(this.cancellationPorts(), raw);
+    if (cancelled) return cancelled;
     const input = this.input(raw),
       owner = this.options.management.probes;
     const actor = structuredClone({
@@ -338,89 +343,29 @@ export class CreateTeamLaunchCoordinator {
       principalId: this.options.profile.principalId,
       preparationId: input.preparationId,
       draft: input.draft,
-      ...(input.managementProfileId === undefined ? {} : { managementProfileId: input.managementProfileId }),
+      ...(input.managementProfileId === undefined
+        ? {}
+        : { managementProfileId: input.managementProfileId }),
       memberName,
     });
+  }
+
+  private cancellationPorts() {
+    return {
+      profile: this.options.profile,
+      owner: this.options.management.probes,
+      input: this.input.bind(this),
+      assertCurrent: this.options.assertCurrent,
+      probeCommand: this.probeCommand.bind(this),
+      probeContext: this.probeContext.bind(this),
+      observationIdentity: this.observationIdentity.bind(this),
+    };
   }
 
   private async cancelPreparation(raw: unknown): Promise<CreateTeamLaunchPreparationSnapshot> {
     const input = this.input(raw);
     this.captures.delete(input.preparationId);
-    const actor = structuredClone({
-      owner: this.options.profile.owner,
-      principalId: this.options.profile.principalId,
-    });
-    const current = () => {
-      this.options.assertCurrent();
-      if (
-        !this.options.profile.creation?.contextIds.includes(input.draft.contextId) ||
-        !managementValuesEqual(input, createTeamLaunchPreparationInputSchema.parse(raw)) ||
-        !managementValuesEqual(actor, {
-          owner: this.options.profile.owner,
-          principalId: this.options.profile.principalId,
-        })
-      )
-        throw new TeamLaunchError('conflict', 'creation-source-changed');
-    };
-    const probes: CreateTeamLaunchPreparationSnapshot['probes'] = [];
-    const members = [
-      { name: 'team-lead', model: input.draft.savedSettings.model },
-      ...input.draft.members.map((member) => ({
-        name: member.name,
-        model: member.memberSettings.model,
-      })),
-    ];
-    let retainedDigest: string | undefined;
-    for (const member of members) {
-      current();
-      const commandId = this.probeCommand(input.preparationId, member.name);
-      const context = this.probeContext(input, member.name);
-      // With no durable row this read still refuses a foreign pending context.
-      const original = this.options.management.probes.readPreparationContextual(
-        commandId,
-        context,
-        (savedOriginal, readOriginal) =>
-          this.observationIdentity(input, member.name, savedOriginal, readOriginal, current)
-      );
-      retainedDigest ??= original?.readinessScope?.sourceRevision;
-      let saved: ProviderModelProbeSnapshot | null;
-      try {
-        saved = await this.options.management.probes.cancelContextual(
-          commandId,
-          context,
-          (savedOriginal, readOriginal) =>
-            this.observationIdentity(input, member.name, savedOriginal, readOriginal, current)
-        );
-      } catch (error) {
-        current();
-        if (
-          original ||
-          !(error instanceof ManagementCommandError) ||
-          error.code !== 'conflict' ||
-          this.original(input, member.name) !== null
-        )
-          throw error;
-        saved = null; // Same-context pending was retired; absence is still the existing not-started state.
-      }
-      current();
-      probes.push({
-        memberName: member.name,
-        commandId,
-        model: saved?.modelId ?? member.model ?? '__provider_default__',
-        ...(saved?.effort === undefined ? {} : { effort: saved.effort }),
-        ...(saved?.modelContext === undefined ? {} : { context: saved.modelContext }),
-        phase: saved?.phase ?? 'not-started',
-        ok: false,
-        expiresAt: saved?.expiresAt ?? 0,
-      });
-    }
-    current();
-    return {
-      preparationId: input.preparationId,
-      draftDigest: retainedDigest ?? this.probeContext(input, 'team-lead'),
-      ready: false,
-      probes,
-    };
+    return cancelCreateTeamPreparation(this.cancellationPorts(), raw);
   }
 
   /** Read-only original admission, before considering renewal or a finite proof's expiry. */

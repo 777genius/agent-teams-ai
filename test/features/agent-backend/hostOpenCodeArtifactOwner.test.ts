@@ -9,6 +9,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { ownerKey } from '../../../src/features/agent-backend/main/application/backendBinding';
 import { BackendOwnerRouter } from '../../../src/features/agent-backend/main/application/BackendOwnerRouter';
+import { createOriginalHostTeamOperations } from '../../../src/features/agent-backend/main/composition/createOriginalHostTeamOperations';
 import { assertHostOpenCodeArtifactOwner } from '../../../src/features/agent-backend/main/infrastructure/assertHostOpenCodeArtifactOwner';
 import { CapturedHostClient } from '../../../src/features/agent-backend/main/infrastructure/CapturedHostClient';
 import { FileHandleBindingStore } from '../../../src/features/agent-backend/main/infrastructure/FileHandleBindingStore';
@@ -18,10 +19,10 @@ import {
   buildHostProfile,
 } from '../../../src/main/composition/buildHostProfile';
 
-import type { TeamHostProfile } from '@agent-teams/legacy-agent-host/team-host';
 import type { HostTeamOperation } from '../../../src/features/agent-backend/main/application/HostTeamOperations';
 import type { DesktopBackendCompositionContext } from '../../../src/features/agent-backend/main/composition/DesktopBackendCompositionContext';
 import type { HostProfileFacts } from '../../../src/main/composition/buildHostProfile';
+import type { TeamHostProfile } from '@agent-teams/legacy-agent-host/team-host';
 
 const roots: string[] = [];
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -153,6 +154,31 @@ it('qualifies the original creation and saved-team owner without starting a Host
   const f = await fixture();
   f.assert();
   f.assert({ ...f.operation, handle: { handleId: f.definition.handleId } });
+  expect(f.start).not.toHaveBeenCalled();
+});
+
+it('retains actual inline environments and the original profile guard for later artifact publication', async () => {
+  const inline = JSON.stringify({
+    provider: { 'gateway-test': { options: { baseURL: 'https://captured.example' } } },
+  });
+  const f = await fixture((profile) => {
+    profile.runtime!.providerTemplates!.find(
+      (entry) => entry.provider === 'opencode'
+    )!.environment.OPENCODE_CONFIG_CONTENT = inline;
+  });
+  const operations = createOriginalHostTeamOperations(f.context, async () => {
+    throw new Error('No registry capture is needed');
+  });
+  const authority = await operations.assertOpenCodeArtifacts(f.operation, f.configHome, {
+    isCurrent: () => true,
+  });
+  expect(
+    authority.environments.some((environment) => environment.OPENCODE_CONFIG_CONTENT === inline)
+  ).toBe(true);
+  expect(Object.isFrozen(authority.environments)).toBe(true);
+  expect(() => authority.assertCurrent()).not.toThrow();
+  await writeFile(f.profilePath, `${await readFile(f.profilePath, 'utf8')}\n`);
+  expect(() => authority.assertCurrent()).toThrow('Backend routing: hold');
   expect(f.start).not.toHaveBeenCalled();
 });
 

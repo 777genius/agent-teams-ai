@@ -1,8 +1,10 @@
+import type { PreparedOpenCodeReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import type { ProviderManagementOperationPorts } from './createHostProviderManagementComposition.js';
 export type { ProviderManagementOperationPorts } from './createHostProviderManagementComposition.js';
 import { z } from 'zod';
 import { OpenCodeManagementError } from '../adapters/providers/OpenCodeManagementHost.js';
 import { OpenCodeConfigurationError } from '../adapters/providers/OpenCodeConfigurationSource.js';
+import type { PreparedOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import { ManagementCommandError, assertManagementTarget } from '../management/commandRecords.js';
 import { managementValuesEqual } from '../management/identity.js';
 import {
@@ -718,6 +720,8 @@ export async function prepareProviderProbeFileKey(
     isCurrent(): boolean;
     withAccountRead?: <T>(read: () => T) => T;
     preparedAuth?: PreparedOpenCodeV2Credential;
+    preparedConfiguration?: PreparedOpenCodeConfigurationSource;
+    preparedOrigin?: PreparedOpenCodeReadinessOrigin;
     retained?: RetainedOpenCodeProbeOriginal;
     provenance?: RetainedOpenCodeProbeOriginal;
     assertOperationOriginal?(): void;
@@ -747,7 +751,9 @@ export async function prepareProviderProbeFileKey(
       },
       options.preparedAuth,
       'model',
-      options.retained
+      options.retained,
+      options.preparedConfiguration,
+      options.preparedOrigin
     );
   };
   if (options.withAccountRead) options.withAccountRead(capture);

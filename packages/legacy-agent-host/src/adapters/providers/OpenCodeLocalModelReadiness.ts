@@ -4,7 +4,7 @@ import { captureOpenCodeConfigurationSource } from './OpenCodeConfigurationSourc
 import { OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
 import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
 import { PreparedManagementTarget } from '../../management/PreparedManagementTarget.js';
-import { deriveSecretFingerprint } from '../../management/secretFingerprint.js';
+import { deriveProtectedMaterialFingerprint } from '../../management/deriveProtectedMaterialFingerprint.js';
 import { AcceptedOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
 import { closeCoordinationByDeadline } from './OpenCodeCoordinationEndpoint.js';
 import { ManagementCommandError, nativeLocalReadinessEvidenceSchema } from '../../management/commandRecords.js';
@@ -99,8 +99,9 @@ export function createOpenCodeLocalModelReadiness(
   target.assertMatches(profile);
   account.assertTarget(target);
   const source = captureOpenCodeConfigurationSource(profile,
-    profile.nativeGeneration === 'v2' ? profile.embedded?.configurationSource : undefined, ownerCurrent);
-  const policyOrigin = origin ? captureOpenCodeReadinessOrigin(origin, profile, input.providerId, ownerCurrent) : undefined;
+    profile.nativeGeneration === 'v2' ? profile.embedded?.configurationSource : undefined, ownerCurrent,
+    undefined, undefined, account.configurationSource?.prepared);
+  const policyOrigin = origin ? captureOpenCodeReadinessOrigin(origin, profile, input.providerId, ownerCurrent, account.readinessOrigin) : undefined;
   const raw = source.read(), providers = object(raw.provider) ? raw.provider : {};
   const candidate = providers[input.providerId];
   const configured = object(candidate) ? candidate : undefined;
@@ -344,14 +345,15 @@ export function createOpenCodeLocalModelReadiness(
     // No native work follows this point. Only the actual crypto callback owns its queue resources.
     evidenceFinalizing = true;
     const assertFinalizing = () => { check(signal); if (!nativeClean()) held(); };
-    let effectiveDigest: string | undefined;
-    if (effective !== undefined) {
-      try {
-        effectiveDigest = (await deriveSecretFingerprint({
-          domain: 'agent-teams/opencode-effective-provider/v2', provider: effective,
-        }, { ...target.fingerprintKdf })).fingerprint;
-      } finally { assertFinalizing(); }
-    }
+    let configurationDigest: string;
+    try {
+      assertFinalizing();
+      configurationDigest = (await deriveProtectedMaterialFingerprint({
+        domain: 'agent-teams/opencode-readiness-configuration/v2',
+        configuration: source.readMaterial(), effective: effective ?? null,
+        origin: policyOrigin?.digest ?? null,
+      }, { ...target.fingerprintKdf }, assertFinalizing)).fingerprint;
+    } finally { assertFinalizing(); }
     let completedAccount = account;
     if (fileProof) {
       try { completedAccount = await account.withFileKey(profile, fileProof, assertFinalizing); }
@@ -376,8 +378,7 @@ export function createOpenCodeLocalModelReadiness(
       decision: block ? 'block' : 'allow', reasons: [...reasons],
       routeDigest: managementDigest({ providerId: input.providerId, modelId: selectedModel,
         baseUrl: selectedUrl?.toString() ?? null, effort: input.effort ?? null, limits: input.limits ?? null }),
-      configurationDigest: managementDigest({ source: source.digest, effective: effectiveDigest ?? null,
-        ...(policyOrigin ? { origin: policyOrigin.digest } : {}) }),
+      configurationDigest,
       accountDigest: completedAccount.digest, metadata,
     });
     return !block;

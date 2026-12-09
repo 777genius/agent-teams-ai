@@ -532,16 +532,28 @@ test('warm source history reuses only publication decoding while every original 
   reads.length = 0;
   assert.deepEqual(await f.index.current({ grant: f.grant }), first);
   assert.deepEqual(reads, originalReads, 'the exact original index/receipt read order remains');
+  // Each current() also performs its independent public configuration projection.
+  // Its copied result is separate from the history validator's private decode.
+  const configurationCopies = copies(),
+    totalDecodes = decodes();
   assert.equal(
-    decodes(),
-    1,
-    'identical publication bytes are parsed once across both full inspections'
+    configurationCopies,
+    2,
+    'both configuration observations retain independent public copies'
   );
-  assert.equal(copies(), 0, 'history validation never allocates a discarded publication result');
+  assert.equal(
+    totalDecodes - configurationCopies,
+    1,
+    'history parses identical publication bytes once across both full inspections'
+  );
   sourceAuthority.readStoredRuntimeSourcePublication(f.saved);
   sourceAuthority.readStoredRuntimeSourcePublication(f.saved);
-  assert.equal(decodes(), 3, 'independent callers retain their uncached decoder');
-  assert.equal(copies(), 2, 'each independent public read still returns its own publication copy');
+  assert.equal(decodes(), totalDecodes + 2, 'independent callers retain their uncached decoder');
+  assert.equal(
+    copies(),
+    configurationCopies + 2,
+    'each independent public read still returns its own publication copy'
+  );
 });
 
 test('publication decode never lends its first or later nested result to the caller', async (t) => {
@@ -1763,6 +1775,7 @@ for (const kind of ['desktop', 'host-profile'] as const) {
       input
     );
     const first = sourceAuthority.readStoredProtectedRuntimeSourcePublication(receipt, record);
+    assert.ok(first.candidate.openCodeConfiguration && !('version' in first.candidate.openCodeConfiguration));
     first.candidate.openCodeConfiguration!.files[0]!.digest = '6'.repeat(64);
     first.sourceIdentity.fingerprintKdf.salt = '7'.repeat(32);
     assert.deepEqual(
@@ -1937,6 +1950,7 @@ test('protected source N F and R match independent fixed canonical vectors and p
     );
   }
   const candidate = structuredClone(input.candidate);
+  assert.ok(candidate.openCodeConfiguration && !('version' in candidate.openCodeConfiguration));
   candidate.openCodeConfiguration!.inlineDigest = '0'.repeat(64);
   assert.equal(
     sourceAuthority.protectedRuntimeSourceFingerprint({ ...input, candidate }),
@@ -1971,9 +1985,11 @@ test('protected source original relation checks every raw candidate branch indep
       value.openCodeConfiguration!.scope = 'global';
     },
     (value) => {
+      assert.ok(value.openCodeConfiguration && !('version' in value.openCodeConfiguration));
       value.openCodeConfiguration!.files[0]!.digest = '0'.repeat(64);
     },
     (value) => {
+      assert.ok(value.openCodeConfiguration && !('version' in value.openCodeConfiguration));
       value.openCodeConfiguration!.inlineDigest = null;
     },
     (value) => {

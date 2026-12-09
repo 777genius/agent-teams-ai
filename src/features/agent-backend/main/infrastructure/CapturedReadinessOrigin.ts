@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse as parsePath, resolve, sep } from 'node:path';
 
 import { READINESS_EPOCH_MAX_MS } from '@agent-teams/legacy-agent-host/management/readiness-epoch';
+import { deriveSecretFingerprint } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import {
   createOpenCodeGlobalConfigEnvironmentResolver,
   isPrivateNetworkRuntimeLocalProviderUrl,
@@ -144,13 +145,13 @@ export function currentReadiness(
   return { owner, current };
 }
 
-/** Finite original-path read. The reference contains no configuration or credential bytes. */
-export async function captureReadinessSource(
+/** Finite original-path read; original bytes remain private until their guarded KDF completes. */
+async function observeReadinessSource(
   filePath: string,
   root: string,
   maximum: number,
   current: () => void
-): Promise<{ source: ReadinessSourceReference; raw: string | null }> {
+): Promise<{ identity: Record<string, unknown>; bytes: Buffer | null; raw: string | null }> {
   if (
     !isAbsolute(filePath) ||
     resolve(filePath) !== filePath ||
@@ -225,15 +226,7 @@ export async function captureReadinessSource(
         readinessOriginDigest((await locate()).identity) !== readinessOriginDigest(before.identity)
       )
         return held();
-      return {
-        source: {
-          root,
-          path: filePath,
-          present: false,
-          digest: readinessOriginDigest({ path: filePath, root, ...before.identity }),
-        },
-        raw: null,
-      };
+      return { identity: before.identity, bytes: null, raw: null };
     }
     descriptor = await wait(() =>
       fs.open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
@@ -273,26 +266,74 @@ export async function captureReadinessSource(
     const body = bytes.subarray(0, length);
     const raw = new TextDecoder('utf-8', { fatal: true }).decode(body);
     current();
-    return {
-      source: {
-        root,
-        path: filePath,
-        present: true,
-        digest: readinessOriginDigest({
-          path: filePath,
-          root,
-          ...before.identity,
-          bytes: sha(body),
-        }),
-      },
-      raw,
-    };
+    return { identity: before.identity, bytes: body, raw };
   } finally {
     if (descriptor) {
       await descriptor.close();
       current();
     }
   }
+}
+
+/** One invocation-owned source. Duplicate and closing reads compare bytes without new crypto. */
+export async function captureReadinessSource(
+  filePath: string,
+  root: string,
+  maximum: number,
+  current: () => void
+): Promise<{
+  source: ReadinessSourceReference;
+  raw: string | null;
+  assertCurrent(): Promise<void>;
+}> {
+  const original = await observeReadinessSource(filePath, root, maximum, current);
+  let lost = false;
+  const assertCurrent = async () => {
+    if (lost) return held();
+    try {
+      current();
+      const next = await observeReadinessSource(filePath, root, maximum, current);
+      if (
+        readinessOriginDigest(next.identity) !== readinessOriginDigest(original.identity) ||
+        (original.bytes === null
+          ? next.bytes !== null
+          : next.bytes === null || !original.bytes.equals(next.bytes))
+      )
+        return held();
+      current();
+    } catch (error) {
+      lost = true;
+      throw error;
+    }
+  };
+  current();
+  let source: ReadinessSourceReference;
+  if (original.bytes === null) {
+    source = {
+      path: filePath,
+      root,
+      present: false,
+      digest: readinessOriginDigest({ path: filePath, root, ...original.identity }),
+    };
+  } else {
+    const proof = await deriveSecretFingerprint({
+      domain: 'agent-teams/readiness-source/v2',
+      path: filePath,
+      root,
+      ...original.identity,
+      bytes: original.bytes.toString('base64'),
+    });
+    current();
+    source = {
+      path: filePath,
+      root,
+      present: true,
+      digest: proof.fingerprint,
+      fingerprintKdf: Object.freeze({ ...proof.fingerprintKdf }),
+    };
+  }
+  await assertCurrent();
+  return Object.freeze({ source: Object.freeze(source), raw: original.raw, assertCurrent });
 }
 
 function providers(raw: string | null): { invalid: boolean; providers: Scope['providers'] } {
@@ -409,8 +450,22 @@ export async function captureLocalModelReadinessOrigin(options: {
       throw error;
     }
   };
-  const read = (path: string, root: string, maximum = 1024 * 1024) =>
-    captureReadinessSource(path, root, maximum, current);
+  const sourceCaptures = new Map<
+    string,
+    { root: string; maximum: number; captured: ReturnType<typeof captureReadinessSource> }
+  >();
+  const read = async (path: string, root: string, maximum = 1024 * 1024) => {
+    current();
+    const previous = sourceCaptures.get(path);
+    if (previous && (previous.root !== root || previous.maximum !== maximum)) return held();
+    const captured = previous?.captured ?? captureReadinessSource(path, root, maximum, current);
+    if (!previous) sourceCaptures.set(path, { root, maximum, captured });
+    const value = await captured;
+    current();
+    if (previous) await value.assertCurrent();
+    current();
+    return value;
+  };
   current();
   let globalHome: string | undefined;
   const scope = async (kind: 'global' | 'project', workspace: string): Promise<Scope> => {

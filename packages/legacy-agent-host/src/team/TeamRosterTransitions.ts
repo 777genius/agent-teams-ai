@@ -132,10 +132,11 @@ export class TeamRosterTransitions {
           settings: settings ?? {},
         })),
         removedMembers: (state.removedMembers ?? []).map(
-          ({ memberId, name, removedAt, settings }) => ({
+          ({ memberId, name, removedAt, settings, removalCommandId, removalRevision }) => ({
             memberId,
             name,
             removedAt,
+            ...(removalCommandId === undefined ? {} : { removalCommandId, removalRevision }),
             settings: settings ?? {},
           })
         ),
@@ -260,7 +261,9 @@ export class TeamRosterTransitions {
           ...(state.removedMembers ?? []).filter(
             (member) => !members.some((item) => item.memberId === member.memberId)
           ),
-          ...removed.map((member) => ({ ...member, removedAt: new Date().toISOString() })),
+          ...removed.map((member) => ({
+            ...member, removedAt: new Date().toISOString(), removalCommandId: input.commandId,
+          })),
         ];
         for (const grant of next.grants) {
           if (
@@ -290,6 +293,8 @@ export class TeamRosterTransitions {
         commandId: input.commandId,
         revision: teamRosterRevision(next.members, next.rosterVersion, next.savedSettings),
       };
+      for (const removed of next.removedMembers ?? [])
+        if (removed.removalCommandId === input.commandId) removed.removalRevision = receipt.revision;
       next.rosterCommands = [
         ...(state.rosterCommands ?? []),
         { ...receipt, principalId, fingerprint, expectedRevision: input.expectedRevision,

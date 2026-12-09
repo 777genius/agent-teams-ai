@@ -144,6 +144,7 @@ export async function writeProviderApiKeyReference(input: {
   readonly homePath: string;
   readonly apiKeyReference: string;
   readonly apiKey: string;
+  readonly assertCurrent?: () => void;
 }): Promise<{ credentialDirectory: string; credentialPath: string }> {
   let realHomePath: string;
   try {
@@ -199,11 +200,13 @@ export async function writeProviderApiKeyReference(input: {
     );
   }
   const credentialPath = path.join(realCredentialDirectory, filename);
+  input.assertCurrent?.();
   await atomicCreateAsync(credentialPath, input.apiKey, { mode: 0o600 });
   return { credentialDirectory: realCredentialDirectory, credentialPath };
 }
 
 export async function commitProviderConfigWithCredential(input: {
+  readonly assertCurrent?: () => void;
   readonly homePath: string;
   readonly configPath: string;
   readonly providerId: string;
@@ -215,7 +218,10 @@ export async function commitProviderConfigWithCredential(input: {
   readonly beforeConfigCommit?: (contents: string, credentialReference: string) => Promise<void>;
 }): Promise<void> {
   const commitConfig = (contents = input.contents): Promise<void> =>
-    atomicWriteAsync(input.configPath, contents, { mode: input.mode });
+    atomicWriteAsync(input.configPath, contents, {
+      mode: input.mode,
+      beforeCommitSync: input.assertCurrent,
+    });
   if (!input.apiKey || !input.apiKeyReference) {
     await commitConfig();
     return;
@@ -224,6 +230,7 @@ export async function commitProviderConfigWithCredential(input: {
     homePath: input.homePath,
     apiKeyReference: input.apiKeyReference,
     apiKey: input.apiKey,
+    assertCurrent: input.assertCurrent,
   });
   let committedTree: JsoncNode | undefined;
   const absoluteReference = `{file:${staged.credentialPath}}`;

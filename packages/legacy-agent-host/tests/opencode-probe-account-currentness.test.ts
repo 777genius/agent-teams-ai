@@ -5,16 +5,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource, PreparedOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
 import { captureOpenCodeProbeAccount } from '../dist/composition/prepareTeamModelReadiness.js';
 import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 import type { TestContext } from 'node:test';
-import { prepareOpenCodeTestAccount } from './fixtures/prepared-opencode-account.ts';
+import { prepareOpenCodeTestAccount, testOpenCodeFingerprintKdf } from './fixtures/prepared-opencode-account.ts';
 
 const providerId = 'TEST-provider', modelId = 'TEST-model';
 
-async function fixture(t: TestContext, configured: boolean, sourcesPresent = true) {
+async function fixture(t: TestContext, configured: boolean, sourcesPresent = true,
+  protectedConfiguration = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-probe-account-currentness-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, 'home'), data = join(root, 'data'), cwd = join(root, 'workspace'), xdg = join(root, 'config');
@@ -42,16 +43,40 @@ async function fixture(t: TestContext, configured: boolean, sourcesPresent = tru
         settings: { baseURL: 'http://127.0.0.1:12345/v1', apiKey: 'TEST-baseline-key' },
         models: { [modelId]: { name: modelId } } } } : {}) },
   };
-  profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
   let current = true, ownerReads = 0;
+  profile.embedded!.configurationSource = protectedConfiguration
+    ? (await PreparedOpenCodeConfigurationSource.fresh(profile, testOpenCodeFingerprintKdf,
+        () => current, () => {})).reference
+    : captureOpenCodeConfigurationSource(profile).reference;
   // Lifetime proof guards and the measured canonical source bracket are separate callbacks.
   const prepared = await prepareOpenCodeTestAccount(profile, { providerId, modelId }, () => current);
   const account = captureOpenCodeProbeAccount(profile, { providerId, modelId }, () => { ownerReads++; return current; },
     undefined, undefined, undefined, prepared.account);
   assert.ok(account);
-  return { root, config, configPath, authPath, profile, account, revoke: () => { current = false; },
+  return { root, config, configPath, authPath, profile, account, preparedAccount: prepared.account,
+    revoke: () => { current = false; },
     ownerReads: () => ownerReads, resetOwnerReads: () => { ownerReads = 0; } };
 }
+
+for (const configured of [true, false])
+  test(`protected V2 account preserves its actual configuration carrier for ${configured ? 'configured key' : 'auth fallback'}`, async t => {
+    const f = await fixture(t, configured, true, true);
+    const source = f.preparedAccount?.configurationSource;
+    assert.ok(source?.prepared);
+    assert.ok(f.profile.embedded?.configurationSource && 'version' in f.profile.embedded.configurationSource);
+    const configBytes = fs.readFileSync(f.configPath), authBytes = fs.readFileSync(f.authPath);
+    const native = captureOpenCodeV2Configuration(f.profile, { providerId, modelId }, () => true,
+      'model', { source, config: source.read() });
+    assert.equal(native.isCurrent(), true);
+    assert.equal(f.account.isCurrent(), true);
+    assert.deepEqual(fs.readFileSync(f.configPath), configBytes);
+    assert.deepEqual(fs.readFileSync(f.authPath), authBytes);
+    writeFileSync(f.configPath, JSON.stringify({ model: 'TEST-other/TEST-changed' }), { mode: 0o600 });
+    assert.equal(native.isCurrent(), false);
+    assert.equal(f.account.isCurrent(), false);
+    writeFileSync(f.configPath, configBytes, { mode: 0o600 });
+    assert.equal(f.account.isCurrent(), false, 'restoring bytes does not revive the same account original');
+  });
 
 function observeReads(t: TestContext, configPath: string, authPath: string) {
   const original = fs.openSync;
@@ -97,6 +122,7 @@ test('V2 account currentness separately observes the fallback auth key and its s
 test('V2 baseline configuration with absent source files and auth keeps both fresh source-owner fences', async t => {
   const f = await fixture(t, false, false);
   const reference = f.profile.embedded!.configurationSource!;
+  assert.ok(!('version' in reference), 'this fixture retains the exact markerless original');
   assert.equal(reference.files.length, 6);
   assert.ok(reference.files.every(file => !fs.existsSync(file.path)));
   assert.equal(reference.inlineDigest, null);

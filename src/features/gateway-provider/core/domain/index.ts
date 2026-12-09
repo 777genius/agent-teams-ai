@@ -23,6 +23,8 @@ export interface GatewayProfile {
 }
 
 export interface GatewayBindingSnapshot {
+  /** Original saved-roster selection; never inferred from a colliding team name. */
+  ownershipSelection?: string;
   profileId: string;
   apiKeyRef: string;
   gatewayUsageRef: string;
@@ -65,6 +67,8 @@ export function readGatewayLegacyDraftObservation(
 }
 
 export interface MemberGatewayBinding {
+  /** Original saved-roster selection; never inferred from a colliding team name. */
+  ownershipSelection?: string;
   teamName: string;
   memberName: string;
   profileId: string;
@@ -85,6 +89,8 @@ export interface SecretFingerprintKdf {
 }
 
 export interface GatewayUsageSource {
+  /** Original saved-roster selection; never inferred from a colliding team name. */
+  ownershipSelection?: string;
   fundingSource?: 'gettok' | 'other';
   managed?: GetTokManagedBinding;
   gatewayUsageRef: string;
@@ -123,7 +129,7 @@ export interface GatewayPurgeRetirementIntent {
 }
 
 export interface GatewayProviderState {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   profiles: GatewayProfile[];
   bindings: MemberGatewayBinding[];
   sources: GatewayUsageSource[];

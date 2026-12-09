@@ -5,21 +5,25 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 
 import { expect, it } from 'vitest';
 
 import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
+import { readinessOriginSources } from '../../../packages/legacy-agent-host/dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { createFilesystemTeamOwner } from '../../../packages/legacy-agent-host/dist/adapters/team/createFilesystemTeamOwner.js';
 import { TeamOwnerStore } from '../../../packages/legacy-agent-host/dist/adapters/team/TeamOwnerStore.js';
-import { runtimeDigest } from '../../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { ProviderManagementCoordinator } from '../../../packages/legacy-agent-host/dist/composition/ProviderManagementCoordinator.js';
 import { runtimeMemberProfileSchema } from '../../../packages/legacy-agent-host/dist/composition/runtimeProfile.js';
 import { RuntimeTeamCoordinator } from '../../../packages/legacy-agent-host/dist/composition/RuntimeTeamCoordinator.js';
 import { modelConfigurationFromLaunch } from '../../../packages/legacy-agent-host/dist/composition/savedTeamModelProbe.js';
 import { teamHostProfileSchema } from '../../../packages/legacy-agent-host/dist/composition/TeamHost.js';
 import { executeTeamModelProbe, teamModelProbeProfile } from '../../../packages/legacy-agent-host/dist/composition/teamLaunchModelProbe.js';
+import { runtimeDigest } from '../../../packages/legacy-agent-host/dist/runtime/identity.js';
+import { prepareRuntimeTemplateFixture } from '../../../packages/legacy-agent-host/tests/fixtures/prepared-runtime-templates.ts';
+import { legacyReadinessReference } from '../../../packages/legacy-agent-host/tests/fixtures/readiness-origin.ts';
 import { projectBackendResult } from '../../../src/features/agent-backend/main/adapters/output/projectBackendResult';
 import { projectLaunchConfiguration, projectLaunchModelConfiguration } from '../../../src/features/agent-backend/main/adapters/output/projectLaunchConfiguration';
 import { prepareCapturedTeamModels } from '../../../src/features/agent-backend/main/application/prepareCapturedTeamModels';
@@ -28,7 +32,6 @@ import { FileTeamModelProbeIntents } from '../../../src/features/agent-backend/m
 import { JsonLocalProviderPrivateNetworkApprovalStore } from '../../../src/features/runtime-provider-management/main/readiness';
 import { parseOpenCodeQualifiedModelRef } from '../../../src/shared/utils/opencodeModelRef';
 import { readEmulatedSourceActionProbe } from '../../../tools/owned-process-broker/nativeEmulatedSourceReadiness';
-import { prepareRuntimeTemplateFixture } from '../../../packages/legacy-agent-host/tests/fixtures/prepared-runtime-templates.ts';
 
 import type { TeamLaunchRecord } from '../../../packages/legacy-agent-host/dist/team-launch/contracts.js';
 import type { BackendLaunchModelSelection } from '../../../src/features/agent-backend/contracts/launch';
@@ -204,6 +207,17 @@ it('unchanged OpenCode readiness binds the original product roster before captur
         expect(f.management.probes.readRetainedProbe(probeCommand, selected.context)).toMatchObject({
           phase: 'completed', ok: true, resourceHeld: false });
       }
+      const durable = new FileManagementCommandStore(f.profile.owner.storageRoot).read(probeCommand);
+      assert.ok(durable?.kind === 'model.probe' && durable.localModelReadinessOrigin);
+      const sources = readinessOriginSources(durable.localModelReadinessOrigin);
+      expect(sources.some(source => source.present)).toBe(true);
+      for (const source of sources) {
+        if (source.present) {
+          expect(source).toMatchObject({ fingerprintKdf: { version: 1 } });
+          expect(source.digest).not.toBe(legacyReadinessReference(source.path, source.root).digest);
+        } else expect(Object.hasOwn(source, 'fingerprintKdf')).toBe(false);
+      }
+      expect(JSON.stringify(durable.localModelReadinessOrigin)).not.toContain('TEST-LOCALHOST-ONLY');
       const expected = { expectedRevision: roster.revision, savedSettings: { ...roster.savedSettings!, prompt: 'TEST_UI_BOOT' }, members: [] };
       f.team.connection.replaceRoster({ commandId: 'TEST-roster-CAS', ...expected });
       const capture = () => f.runtime.executeLaunch(teamId, 'capture', 'TEST-capture', { rosterCommandId: 'TEST-roster-CAS' }, {

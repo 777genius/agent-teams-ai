@@ -154,7 +154,7 @@ export function createOpenCodeV2ModelProbe(
   };
   const coordination = options.coordination ? new OpenCodeCoordinationEndpoint() : undefined;
   const coordinationSource = coordination && !options.readiness
-    ? captureCoordinationConfiguration(profile, input, contextCurrent) : undefined;
+    ? captureCoordinationConfiguration(profile, input, contextCurrent, options.account.configurationSource?.prepared) : undefined;
   const configuration = options.account.configuration ?? unavailable();
   const noTool = openCodeV2NoToolConfig(profile, configuration.configuration);
   const configured = configuration.configuration;

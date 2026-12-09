@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { createOpenCodeV2OwnedSessionClient } from '@agent-teams/provider-implementations/opencode';
+import { assertWindowsTestFileAcl, protectWindowsTestDirectory,
+  qualifyWindowsTestFileAclRefusal } from './fixtures/windows-test-acl.ts';
 
 import { captureOpenCodeV2SessionCredential } from '../dist/adapters/providers/OpenCodeV2SessionCredential.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
@@ -39,6 +41,36 @@ function fixture() {
     cleanup: () => rmSync(root, { force: true, recursive: true }),
   };
 }
+
+test('Windows credential leaves preserve private inherited access through publication and fresh scope reads',
+  { skip: process.platform !== 'win32', timeout: 60_000 }, async t => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-credential-leaf-acl-')));
+    t.after(() => rmSync(root, { force: true, recursive: true }));
+    await protectWindowsTestDirectory(root);
+    const home = join(root, 'home'), data = join(root, 'data');
+    for (const path of [home, data]) mkdirSync(path, { mode: 0o700 });
+    const selected = { environment: { HOME: home, XDG_DATA_HOME: data }, accountBinding: 'TEST-acl-account' };
+    const scope = () => new OpenCodeV2CredentialScope(selected, 'TEST-provider', () => true);
+    const file = join(data, 'opencode', 'auth.json');
+    const initial = scope().prepare('TEST-initial-acl-key').publish();
+    assert.equal(initial.readKey(), 'TEST-initial-acl-key');
+    const reopened = scope(), beforeRotation = reopened.capture();
+    assert.equal(beforeRotation.readKey(), 'TEST-initial-acl-key');
+    t.diagnostic(JSON.stringify({ stage: 'initial-fresh-scope', ...await assertWindowsTestFileAcl(file) }));
+    const rotated = reopened.prepare('TEST-rotated-acl-key', beforeRotation).publish();
+    assert.equal(rotated.readKey(), 'TEST-rotated-acl-key');
+    assert.equal(beforeRotation.isCurrent(), false);
+    assert.equal(scope().capture().readKey(), 'TEST-rotated-acl-key');
+    t.diagnostic(JSON.stringify({ stage: 'rotated-fresh-scope', ...await assertWindowsTestFileAcl(file) }));
+  });
+
+test('Windows credential leaf ACL oracle refuses additional access on a synthetic noncredential file',
+  { skip: process.platform !== 'win32', timeout: 75_000 }, async t => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-credential-acl-refusal-')));
+    t.after(() => rmSync(root, { force: true, recursive: true }));
+    await protectWindowsTestDirectory(root);
+    await qualifyWindowsTestFileAclRefusal(root);
+  });
 
 test('historical auth witnesses remain stable when account-source metadata is added', async t => {
   const f = fixture(); t.after(f.cleanup);

@@ -82,12 +82,14 @@ describe('JsonGatewayProviderStore retained credential ownership', () => {
   );
 
   it('retains both ordinary and managed markerless sources on a cold read', async () => {
+    const ownershipSelection = `host-team:${encodeURIComponent('я'.repeat(256))}`;
+    expect(ownershipSelection.length).toBeGreaterThan(1024);
     const retained = `${JSON.stringify({
       schemaVersion: 1,
       profiles: [],
       bindings: [],
       sources: [
-        source(),
+        source({ ownershipSelection }),
         source({
           gatewayUsageRef: 'TEST-ordinary-usage-ref',
           secretStorageRef: 'TEST-ordinary-record',
@@ -100,6 +102,7 @@ describe('JsonGatewayProviderStore retained credential ownership', () => {
     const state = await new JsonGatewayProviderStore(storePath).read();
     expect(state.sources).toHaveLength(2);
     expect(state.sources[0]).toMatchObject({
+      ownershipSelection,
       managed,
       secretStorageRef: 'gettok:TEST-record',
       gatewayUsageRef: 'TEST-retained-usage-ref',
@@ -107,5 +110,51 @@ describe('JsonGatewayProviderStore retained credential ownership', () => {
     expect(state.sources[1].managed).toBeUndefined();
     expect(state.sources.every((entry) => entry.keyFingerprintKdf === undefined)).toBe(true);
     expect(await readFile(storePath, 'utf8')).toBe(retained);
+  });
+
+  it('reads v1 without rewriting and publishes a v2 barrier before retaining purge intent', async () => {
+    const old = JSON.stringify({ schemaVersion: 1, profiles: [], bindings: [], sources: [] });
+    await writeFile(storePath, old);
+    const store = new JsonGatewayProviderStore(storePath);
+    expect((await store.read()).schemaVersion).toBe(2);
+    expect(await readFile(storePath, 'utf8')).toBe(old);
+    const intent = {
+      commandId: 'TEST-purge',
+      teamName: 'TEST-team',
+      expectedRevision: 'TEST-revision',
+      ownerResourceRef: 'TEST-owner',
+      contextId: 'TEST-context',
+      handleId: 'TEST-handle',
+      receipts: [],
+    };
+    await store.mutate((state) => {
+      state.pendingTeamRetirements = [intent];
+    });
+    const durable = await readFile(storePath, 'utf8');
+    // The original schema-1 writer refuses before its lossy normalization/mutation.
+    const legacyWrite = vi.fn();
+    const oldWriter = () => {
+      const value = JSON.parse(durable) as { schemaVersion: unknown };
+      if (value.schemaVersion !== 1) throw new Error('Invalid gateway provider store schema');
+      legacyWrite();
+    };
+    expect(oldWriter).toThrow('Invalid gateway provider store schema');
+    expect(legacyWrite).not.toHaveBeenCalled();
+    expect(await readFile(storePath, 'utf8')).toBe(durable);
+    const restarted = new JsonGatewayProviderStore(storePath);
+    expect((await restarted.read()).pendingTeamRetirements).toEqual([intent]);
+    await restarted.mutate((state) => {
+      delete state.pendingTeamRetirements;
+    });
+    expect((await restarted.read()).pendingTeamRetirements).toBeUndefined();
+  });
+
+  it.each([0, 3])('rejects unsupported schema %s without changing bytes', async (schemaVersion) => {
+    const raw = JSON.stringify({ schemaVersion, profiles: [], bindings: [], sources: [] });
+    await writeFile(storePath, raw);
+    const store = new JsonGatewayProviderStore(storePath);
+    await expect(store.read()).rejects.toThrow('schema');
+    await expect(store.mutate(() => undefined)).rejects.toThrow('schema');
+    expect(await readFile(storePath, 'utf8')).toBe(raw);
   });
 });

@@ -2056,8 +2056,13 @@ describe(
 
       secondaryStopGate.release();
       await detachPromise;
-      await primaryGate.entered;
-      primaryGate.release();
+      await runWithLaunchDrain(
+        () => waitForLaunchMilestone(primaryGate.entered, restartPromise, 'the primary restart'),
+        async () => {
+          primaryGate.release();
+          await settleLaunchOperationsWithin([restartPromise], 5_000, 'the primary restart');
+        }
+      );
       await restartPromise;
 
       const restartedPrimaryRunId = adapter.launchInputs[launchCountBeforeRestart].runId;
@@ -2756,7 +2761,7 @@ describe(
 
       const launchCountBeforeRestart = adapter.launchInputs.length;
       await svc.restartMember(teamName, 'bob');
-      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
+      await expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs).toHaveLength(launchCountBeforeRestart + 1);
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
@@ -19812,7 +19817,7 @@ describe(
       await svc.restartMember(teamName, 'bob');
 
       await waitForCondition(() => adapter.launchInputs.length === 3);
-      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
+      await expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
         expectedMembers: [expect.objectContaining({ name: 'bob', providerId: 'opencode' })],
@@ -19860,7 +19865,7 @@ describe(
       await svc.restartMember(teamName, 'bob');
 
       await waitForCondition(() => adapter.launchInputs.length === 3);
-      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
+      await expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
         expectedMembers: [expect.objectContaining({ name: 'bob', providerId: 'opencode' })],
@@ -19936,7 +19941,11 @@ describe(
       await svc.restartMember(secondTeamName, 'bob');
 
       await waitForCondition(() => adapter.launchInputs.length === 5);
-      expectOnlyControlledOpenCodeLaneStops(adapter, secondTeamName, 'secondary:opencode:bob');
+      await expectOnlyControlledOpenCodeLaneStops(
+        adapter,
+        secondTeamName,
+        'secondary:opencode:bob'
+      );
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         teamName: secondTeamName,
         laneId: 'secondary:opencode:bob',
@@ -20301,7 +20310,7 @@ describe(
       await svc.reattachOpenCodeOwnedMemberLane(teamName, 'bob', { reason: 'member_updated' });
 
       await waitForCondition(() => adapter.launchInputs.length === 3);
-      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
+      await expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
         expectedMembers: [expect.objectContaining({ name: 'bob', providerId: 'opencode' })],
@@ -22867,27 +22876,35 @@ function createStaleWatermarkStopAdapterFixture(input: {
   };
 }
 
-function expectOnlyControlledOpenCodeLaneStops(
+async function expectOnlyControlledOpenCodeLaneStops(
   adapter: FakeOpenCodeRuntimeAdapter,
   teamName: string,
   laneId: string
-): void {
-  const previousLaunch = adapter.launchInputs.find(
+): Promise<void> {
+  const launches = adapter.launchInputs.filter(
     (input) => input.teamName === teamName && input.laneId === laneId
   );
+  expect(launches).toHaveLength(2);
+  const [previousLaunch, replacementLaunch] = launches;
   expect(previousLaunch).toBeDefined();
-  // Relaunch also checks the old persisted host; both stops must retain its exact identity.
-  expect(adapter.stopInputs).toEqual(
-    ['relaunch', 'cleanup'].map((reason) =>
-      expect.objectContaining({
-        teamName,
-        laneId,
-        runId: previousLaunch?.runId,
-        cwd: previousLaunch?.cwd,
-        reason,
-      })
+  // Controlled relaunch clears its original once, then publishes a fresh owned lane.
+  expect(adapter.stopInputs).toEqual([
+    expect.objectContaining({
+      teamName,
+      laneId,
+      runId: previousLaunch?.runId,
+      cwd: previousLaunch?.cwd,
+      reason: 'relaunch',
+    }),
+  ]);
+  expect(replacementLaunch?.runId).toBeTruthy();
+  expect(replacementLaunch?.runId).not.toBe(previousLaunch?.runId);
+  await expect(
+    new OpenCodeRuntimeManifestEvidenceReader({ teamsBasePath: getTeamsBasePath() }).read(
+      teamName,
+      laneId
     )
-  );
+  ).resolves.toMatchObject({ activeRunId: replacementLaunch?.runId });
 }
 
 class FakeOpenCodeRuntimeAdapter implements TeamLaunchRuntimeAdapter {

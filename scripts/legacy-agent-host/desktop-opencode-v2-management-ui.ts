@@ -282,7 +282,12 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
   assert.equal(intents.length, 5); assert.ok(finalCommands.every(row => !row.resourceHeld));
   assert.deepEqual(intents.map(row => row.commandId).sort(), effects.map(row => row.commandId).sort());
   const sourceIndexPath = join(root, 'hoststore/runtime-sources/index.json');
-  const sourceProofs = await prepareDesktopV2ManagementSourceProofs(authority, finalCommands, options.assertOwnedRenderer);
+  const sourceProofs = await prepareDesktopV2ManagementSourceProofs(
+    authority,
+    finalCommands,
+    options.assertOwnedRenderer,
+    true
+  );
   proof.sourcePublications = assertDesktopV2ManagementSourceHistory(authority, finalCommands,
     await readDesktopV2ManagementJson(sourceIndexPath, 8 * 1024 * 1024), true, sourceProofs);
   proof.sourceIndexSha256 = await fileDigest(sourceIndexPath);

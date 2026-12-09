@@ -1,4 +1,6 @@
-import { captureOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
+import { PreparedOpenCodeReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
+import { captureOpenCodeConfigurationSource, prepareOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
+import type { PreparedOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import { prepareProviderProbeFileKey } from './createProviderManagementMethods.js';
 import { captureOpenCodeReadinessOrigin } from '../adapters/providers/OpenCodeReadinessOrigin.js';
 import { captureOpenCodeV2Configuration } from '../adapters/providers/OpenCodeV2CapturedConfiguration.js';
@@ -161,7 +163,9 @@ export function captureOpenCodeProbeAccountInspection(
     prepareFile,
     preparedAccount.authCredential,
     'model',
-    retained
+    retained,
+    preparedAccount.configurationSource?.prepared,
+    preparedAccount.readinessOrigin
   );
   if (!captured) return undefined;
   preparedAccount.assertCapturedIdentity(profile, captured.source);
@@ -264,8 +268,12 @@ export async function prepareOpenCodeProbeAccount(options: {
   if (captureProfile.nativeGeneration === 'v2' && options.configurationPurpose !== 'catalog')
     assertOpenCodeV2NativeModel(captureProfile, nativeInput);
   // Original policy refusal precedes auth capture; this extra bracket is preparation-only.
+  const preparedOrigin = origin
+    ? await PreparedOpenCodeReadinessOrigin.prepare(origin, captureProfile, nativeInput.providerId, isCurrent, check)
+    : undefined;
+  check();
   preparationOrigin = origin
-    ? captureOpenCodeReadinessOrigin(origin, captureProfile, nativeInput.providerId, isCurrent)
+    ? captureOpenCodeReadinessOrigin(origin, captureProfile, nativeInput.providerId, isCurrent, preparedOrigin)
     : undefined;
   check();
   let auth = options.preparedAuth;
@@ -288,6 +296,10 @@ export async function prepareOpenCodeProbeAccount(options: {
       }
     }
   } else if (auth) held();
+  const configurationSource = captureProfile.embedded?.configurationSource
+    ? await prepareOpenCodeConfigurationSource(captureProfile, captureProfile.embedded.configurationSource, isCurrent, check)
+    : undefined;
+  check();
   const captured = captureOpenCodeProbeAccountMaterial(
     captureProfile,
     nativeInput,
@@ -298,7 +310,10 @@ export async function prepareOpenCodeProbeAccount(options: {
     preparedFileKey,
     undefined,
     auth,
-    options.configurationPurpose ?? 'model'
+    options.configurationPurpose ?? 'model',
+    undefined,
+    configurationSource?.prepared,
+    preparedOrigin
   );
   if (!captured) held();
   let selected: PreparedOpenCodeV2Credential | undefined;
@@ -349,7 +364,9 @@ function captureOpenCodeProbeAccountMaterial(
   prepareFile?: (source: DeferredOpenCodeV2FileKey, assertOriginal: () => void) => void,
   preparedAuth?: PreparedOpenCodeV2Credential,
   purpose: 'model' | 'catalog' = 'model',
-  retained?: RetainedOpenCodeProbeOriginal
+  retained?: RetainedOpenCodeProbeOriginal,
+  preparedConfiguration?: PreparedOpenCodeConfigurationSource,
+  preparedOrigin?: PreparedOpenCodeReadinessOrigin
 ):
   | {
       source: CapturedOpenCodeAccount;
@@ -391,7 +408,7 @@ function captureOpenCodeProbeAccountMaterial(
     declared.hasConfiguredApiKey === true;
   const before =
     bracket && capturedOrigin
-      ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent)
+      ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent, preparedOrigin)
       : undefined;
   if (bracket && before?.policy?.hasConfiguredApiKey !== true) held();
   const resolve = (value: unknown): unknown =>
@@ -411,12 +428,13 @@ function captureOpenCodeProbeAccountMaterial(
           capturedConfiguredKey =
             typeof apiKey === 'string' && apiKey.includes('{file:') ? apiKey : resolve(apiKey);
         }
-      : undefined
+      : undefined,
+    preparedConfiguration
   );
   const policy =
     before ??
     (capturedOrigin
-      ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent)
+      ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent, preparedOrigin)
       : undefined);
   const raw = bracket ? (capturedConfig ?? held()) : source.read();
   const provider = object(raw.provider) ? raw.provider[input.providerId] : undefined;
@@ -501,6 +519,7 @@ function captureOpenCodeProbeAccountMaterial(
   if (!bracket && !current()) held();
   const captured = (): CapturedOpenCodeAccount => ({
     selection: { providerId: input.providerId, modelId },
+    ...(preparedOrigin ? { readinessOrigin: preparedOrigin } : {}),
     configuredKey,
     isCurrent: current,
     ...(configuration ? { configuration } : {}),
@@ -572,18 +591,34 @@ function captureOpenCodeProbeAccountMaterial(
 }
 
 /** One original released receipt; crypto never runs while holding an account authority token. */
-export function prepareOpenCodeProbeFileKey(options: {
+export async function prepareOpenCodeProbeFileKey(options: {
   profile: OpenCodeManagementProfile;
   original: Readonly<StoredModelProbe>;
   readOriginal(): Readonly<StoredModelProbe>;
   isCurrent(): boolean;
   withAccountRead?: <T>(read: () => T) => T;
   preparedAuth?: PreparedOpenCodeV2Credential;
+  preparedConfiguration?: PreparedOpenCodeConfigurationSource;
   retained?: RetainedOpenCodeProbeOriginal;
   provenance?: RetainedOpenCodeProbeOriginal;
   assertOperationOriginal?(): void;
 }): Promise<PreparedModelFileKey | undefined> {
-  return prepareProviderProbeFileKey(captureOpenCodeProbeAccountMaterial, options);
+  if (options.original.nativeFileKeyWitness === undefined || options.preparedConfiguration ||
+      !options.profile.embedded?.configurationSource)
+    return prepareProviderProbeFileKey(captureOpenCodeProbeAccountMaterial, options);
+  const profile = structuredClone(options.profile), original = structuredClone(options.original);
+  const stable = () => {
+    if (!options.isCurrent() || !managementValuesEqual(options.profile, profile) ||
+        !managementValuesEqual(options.original, original) ||
+        !managementValuesEqual(options.readOriginal(), original)) held();
+  };
+  const source = await prepareOpenCodeConfigurationSource(options.profile,
+    options.profile.embedded.configurationSource,
+    () => { try { stable(); return true; } catch { return false; } },
+    () => { options.assertOperationOriginal?.(); stable(); });
+  stable();
+  return prepareProviderProbeFileKey(captureOpenCodeProbeAccountMaterial,
+    { ...options, ...(source.prepared ? { preparedConfiguration: source.prepared } : {}) });
 }
 
 /** Prepare only the exact released original; no descriptor is minted or copied into its journal. */
@@ -689,6 +724,8 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
       ...(provenance ? { provenance } : {}),
       ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
       ...(prepared.authCredential ? { preparedAuth: prepared.authCredential } : {}),
+      ...(prepared.configurationSource?.prepared ? { preparedConfiguration: prepared.configurationSource.prepared } : {}),
+      ...(prepared.readinessOrigin ? { preparedOrigin: prepared.readinessOrigin } : {}),
       assertOperationOriginal: check,
     });
     check();
@@ -716,6 +753,10 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
       assertOperationOriginal: check,
     });
     check();
+    const configurationSource = profile.embedded?.configurationSource
+      ? await prepareOpenCodeConfigurationSource(profile, profile.embedded.configurationSource, current, check)
+      : undefined;
+    check();
     const captured = withinAccount(() =>
       captureOpenCodeProbeAccountMaterial(
         profile,
@@ -728,7 +769,8 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
         undefined,
         undefined,
         'model',
-        retained
+        retained,
+        configurationSource?.prepared
       )
     );
     if (!captured) held();

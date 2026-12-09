@@ -97,6 +97,8 @@ export interface TokenUsageTaskAttributionSourcePort {
 
 export interface TokenUsageBudgetTeamAliasResolution {
   aliases: ReadonlyMap<string, string>;
+  /** Additional verified selection edges expand Usage reads, never budget identities. */
+  selectionAliases?: ReadonlyMap<string, string>;
   /** Unresolved project ownership makes the unaccounted spend unknown. */
   unresolvedNames: readonly string[];
 }

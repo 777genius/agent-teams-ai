@@ -1,4 +1,5 @@
-import { managementDigest } from '../../management/identity.js';
+import { z } from 'zod';
+import { managementDigest, managementValuesEqual } from '../../management/identity.js';
 import { randomUUID } from 'node:crypto';
 import {
   closeSync,
@@ -21,24 +22,36 @@ import type { BigIntStats } from 'node:fs';
 import {
   ManagementCommandError,
   storedManagementCommandSchema,
+  storedModelProbeCancellationSchema,
 } from '../../management/commandRecords.js';
 
 import type {
   ManagementCommandStore,
   StoredManagementCommand,
+  StoredModelProbeCancellation,
 } from '../../management/commandRecords.js';
 
 function sameRecordFile(before: BigIntStats, after: BigIntStats): boolean {
-  return after.isFile() && !after.isSymbolicLink() &&
-    after.dev === before.dev && after.ino === before.ino &&
-    after.size === before.size && after.mtimeNs === before.mtimeNs &&
-    (process.platform === 'win32' || (after.mode & 0o077n) === 0n);
+  return (
+    after.isFile() &&
+    !after.isSymbolicLink() &&
+    after.dev === before.dev &&
+    after.ino === before.ino &&
+    after.size === before.size &&
+    after.mtimeNs === before.mtimeNs &&
+    (process.platform === 'win32' || (after.mode & 0o077n) === 0n)
+  );
 }
 
 const ordinaryReceiptBytes = 64 * 1024;
 // The source snapshot retains up to 256 original descriptor scopes; JSON string escaping can double it.
 const sourceReceiptBytes = 4 * 1024 * 1024 + ordinaryReceiptBytes;
-type DecodedCommand = { path: string; bytes: Buffer; value: StoredManagementCommand };
+const storedCommandSchema = z.union([
+  storedManagementCommandSchema,
+  storedModelProbeCancellationSchema,
+]);
+type StoredCommand = z.infer<typeof storedCommandSchema>;
+type DecodedCommand = { path: string; bytes: Buffer; value: StoredCommand };
 
 /**
  * Decoded receipts that were fully read, digest-checked and schema-parsed moments ago. Callers re-run
@@ -54,7 +67,7 @@ interface VerifiedCommand {
   mtimeNs: bigint;
   ctimeNs: bigint;
   verifiedAt: number;
-  value: StoredManagementCommand;
+  value: StoredCommand;
   expectedPath: string;
 }
 const snapshotWindowMs = 3000;
@@ -71,15 +84,19 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   private readonly verified = new Map<string, VerifiedCommand>();
   private verifiedBytes = 0;
 
-  constructor(root: string, private readonly readOnly = false) {
+  constructor(
+    root: string,
+    private readonly readOnly = false
+  ) {
     if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root)
       throw new ManagementCommandError('invalid');
     this.directory = join(root, 'management-commands');
-    if (!readOnly) try {
-      mkdirSync(this.directory, { mode: 0o700 });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    }
+    if (!readOnly)
+      try {
+        mkdirSync(this.directory, { mode: 0o700 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
     const stat = lstatSync(this.directory);
     if (
       !stat.isDirectory() ||
@@ -91,6 +108,53 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   }
 
   read(commandId: string): StoredManagementCommand | undefined {
+    const original = this.readRecord(commandId);
+    if (original?.kind === 'model.probe.cancelled') throw new ManagementCommandError('conflict');
+    return original;
+  }
+
+  readCancellation(commandId: string): StoredModelProbeCancellation | undefined {
+    const original = this.readRecord(commandId);
+    if (original?.kind !== 'model.probe.cancelled') return undefined;
+    const path = this.path(commandId);
+    let fd: number | undefined;
+    try {
+      const before = lstatSync(path, { bigint: true });
+      fd = openSync(
+        path,
+        (process.platform === 'win32' ? constants.O_RDWR : constants.O_RDONLY) |
+          (constants.O_NOFOLLOW ?? 0)
+      );
+      if (!sameRecordFile(before, fstatSync(fd, { bigint: true })))
+        throw new ManagementCommandError('held');
+      fsyncSync(fd);
+      this.syncDirectory();
+      if (
+        !sameRecordFile(before, lstatSync(path, { bigint: true })) ||
+        !sameRecordFile(before, fstatSync(fd, { bigint: true })) ||
+        !managementValuesEqual(original, this.readRecord(commandId))
+      )
+        throw new ManagementCommandError('held');
+      return original;
+    } catch {
+      throw new ManagementCommandError('held');
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  }
+
+  writeCancellation(record: StoredModelProbeCancellation): void {
+    const body = storedModelProbeCancellationSchema.parse(record);
+    const previous = this.readRecord(body.commandId);
+    if (previous) {
+      if (!managementValuesEqual(previous, body)) throw new ManagementCommandError('conflict');
+      this.readCancellation(body.commandId);
+      return;
+    }
+    this.persist(body);
+  }
+
+  private readRecord(commandId: string): StoredCommand | undefined {
     let path: string;
     try {
       this.checkDirectory();
@@ -114,13 +178,18 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   }
 
   write(record: StoredManagementCommand): void {
+    const body = storedManagementCommandSchema.parse(record);
+    this.read(body.commandId);
+    this.persist(body);
+  }
+
+  private persist(body: StoredCommand): void {
     if (this.readOnly) throw new ManagementCommandError('held');
     this.checkDirectory();
     this.dropVerified();
-    const body = storedManagementCommandSchema.parse(record);
     const path = this.path(body.commandId);
     // A retained path must remain a valid receipt; never overwrite a symlink/corrupt record.
-    this.read(body.commandId);
+    this.readRecord(body.commandId);
     const bytes = JSON.stringify({ ...body, digest: managementDigest(body) }, null, 2);
     if (
       Buffer.byteLength(bytes) >
@@ -142,27 +211,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       }
       this.checkDirectory();
       renameSync(temporary, path);
-      // Match the source index's platform policy: Windows cannot use a POSIX directory fsync.
-      // The file itself was flushed above, and the original directory is still rechecked.
-      if (process.platform !== 'win32') {
-        const directoryFd = openSync(
-          this.directory,
-          constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)
-        );
-        try {
-          const directoryStat = fstatSync(directoryFd);
-          if (
-            !directoryStat.isDirectory() ||
-            directoryStat.dev !== this.identity.dev ||
-            directoryStat.ino !== this.identity.ino
-          )
-            throw new ManagementCommandError('held');
-          fsyncSync(directoryFd);
-        } finally {
-          closeSync(directoryFd);
-        }
-      }
-      this.checkDirectory();
+      this.syncDirectory();
     } finally {
       try {
         unlinkSync(temporary);
@@ -171,6 +220,30 @@ export class FileManagementCommandStore implements ManagementCommandStore {
         // recovery ignores regular temp files and retains the original claim on failure.
       }
     }
+  }
+
+  private syncDirectory(): void {
+    // Match the source index's platform policy: Windows cannot use a POSIX directory fsync.
+    // The file itself was flushed above, and the original directory is still rechecked.
+    if (process.platform !== 'win32') {
+      const directoryFd = openSync(
+        this.directory,
+        constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)
+      );
+      try {
+        const directoryStat = fstatSync(directoryFd);
+        if (
+          !directoryStat.isDirectory() ||
+          directoryStat.dev !== this.identity.dev ||
+          directoryStat.ino !== this.identity.ino
+        )
+          throw new ManagementCommandError('held');
+        fsyncSync(directoryFd);
+      } finally {
+        closeSync(directoryFd);
+      }
+    }
+    this.checkDirectory();
   }
 
   *list(): Iterable<StoredManagementCommand> {
@@ -190,7 +263,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
         const saved = this.parse(path);
         const expected = this.verified.get(path)?.expectedPath ?? this.path(saved.commandId);
         if (expected !== path) throw new ManagementCommandError('held');
-        yield saved;
+        if (saved.kind !== 'model.probe.cancelled') yield saved;
       }
     } catch (error) {
       this.decoded = [];
@@ -202,7 +275,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
   private path(commandId: string): string {
     return join(this.directory, managementDigest(commandId) + '.json');
   }
-  private parse(path: string): StoredManagementCommand {
+  private parse(path: string): StoredCommand {
     const previous = this.decoded;
     this.decoded = [];
     let completed: DecodedCommand[] = [];
@@ -211,8 +284,12 @@ export class FileManagementCommandStore implements ManagementCommandStore {
     try {
       const before = lstatSync(path, { bigint: true });
       observed = true;
-      if (!before.isFile() || before.isSymbolicLink() || before.size > BigInt(sourceReceiptBytes) ||
-          (process.platform !== 'win32' && (before.mode & 0o077n) !== 0n))
+      if (
+        !before.isFile() ||
+        before.isSymbolicLink() ||
+        before.size > BigInt(sourceReceiptBytes) ||
+        (process.platform !== 'win32' && (before.mode & 0o077n) !== 0n)
+      )
         throw new ManagementCommandError('held');
       const reusable = this.verified.get(path);
       if (reusable && this.matchesVerified(reusable, before)) {
@@ -236,27 +313,30 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       const after = fstatSync(fd, { bigint: true });
       const named = lstatSync(path, { bigint: true });
       if (
-        length > sourceReceiptBytes || BigInt(length) !== before.size ||
-        !sameRecordFile(before, after) || !sameRecordFile(before, named)
+        length > sourceReceiptBytes ||
+        BigInt(length) !== before.size ||
+        !sameRecordFile(before, after) ||
+        !sameRecordFile(before, named)
       )
         throw new ManagementCommandError('held');
       this.checkDirectory();
       const bytes = buffer.subarray(0, length);
-      let decoded = previous.find(entry => entry.path === path && entry.bytes.equals(bytes));
+      let decoded = previous.find((entry) => entry.path === path && entry.bytes.equals(bytes));
       if (!decoded) {
-        const raw = JSON.parse(
-          new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-        ) as Record<string, unknown>;
+        const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as Record<
+          string,
+          unknown
+        >;
         const { digest, ...body } = raw;
         if (body.kind !== 'runtime.source' && length > ordinaryReceiptBytes)
           throw new ManagementCommandError('held');
         if (digest !== managementDigest(body)) throw new ManagementCommandError('held');
-        decoded = { path, bytes, value: storedManagementCommandSchema.parse(body) };
+        decoded = { path, bytes, value: storedCommandSchema.parse(body) };
       }
       const result = structuredClone(decoded.value);
       this.rememberVerified(path, before, decoded.value);
       completed = [decoded];
-      const retained = previous.find(entry => entry.path !== path);
+      const retained = previous.find((entry) => entry.path !== path);
       if (retained && retained.bytes.length + decoded.bytes.length <= sourceReceiptBytes)
         completed.push(retained);
       return result;
@@ -279,7 +359,7 @@ export class FileManagementCommandStore implements ManagementCommandStore {
       entry.ctimeNs === stat.ctimeNs
     );
   }
-  private rememberVerified(path: string, stat: BigIntStats, value: StoredManagementCommand): void {
+  private rememberVerified(path: string, stat: BigIntStats, value: StoredCommand): void {
     // A file touched within the racy window could still change inside one timestamp tick: never trust it.
     if (Date.now() - Number(stat.ctimeNs / 1_000_000n) < racyWindowMs) return;
     const previous = this.verified.get(path);

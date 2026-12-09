@@ -125,6 +125,8 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   const store = new FileManagementCommandStore(root);
   const write = store.write.bind(store);
   t.mock.method(store, 'write', (row: Parameters<typeof store.write>[0]) => { writes++; return write(row); });
+  const writeCancellation = store.writeCancellation.bind(store);
+  t.mock.method(store, 'writeCancellation', row => { writes++; return writeCancellation(row); });
   const pending = new Map<string, (ok: boolean) => void>();
   let legacyTarget: ManagementTarget | undefined;
   const select = (id: string, revision: string, original?: ManagementTarget) => {
@@ -399,7 +401,7 @@ test('pending Create cancellation refuses a changed draft and settles the same o
   writeFileSync(join(f.root, '.host-fingerprint-identity.json'), '{TEST broken header', { mode: 0o600 });
   const cancelled = await f.coordinator.prepare('cancel', f.input);
   assert.equal(cancelled.ready, false);
-  assert.equal(cancelled.probes[0]!.phase, 'not-started');
+  assert.equal(cancelled.probes[0]!.phase, 'cancelled');
   assert.equal(f.counts().headerReads, reads);
   assert.equal(boundary.count(), 1);
   assert.deepEqual(f.rows(), []);
@@ -407,7 +409,7 @@ test('pending Create cancellation refuses a changed draft and settles the same o
   boundary.finish();
   await assert.rejects(pending);
   assert.equal(f.counts().nativeRuns, 0);
-  assert.equal(f.counts().writes, 0);
+  assert.equal(f.counts().writes, 2);
   for (const buffer of boundary.buffers) assert.ok(buffer.every(byte => byte === 0));
 });
 
@@ -504,7 +506,7 @@ test('a Create READ of a changed draft is refused and never served from the STAR
   await f.settle();
 });
 
-test('Create cancellation drops the reusable capture so the next READ prepares from the original again', options, async t => {
+test('Create cancellation drops the runnable capture and the next READ observes only original terminal receipts', options, async t => {
   const f = await fixture(t);
   await f.coordinator.prepare('start', f.input);
   await f.coordinator.prepare('cancel', f.input);
@@ -512,7 +514,62 @@ test('Create cancellation drops the reusable capture so the next READ prepares f
   const read = await f.coordinator.prepare('read', f.input);
   assert.equal(read.ready, false);
   assert.equal(read.probes[0]!.phase, 'cancelled');
-  assert.ok(f.counts().headerReads > reads, 'a cancelled preparation is prepared again, not reused');
+  assert.equal(f.counts().headerReads, reads, 'terminal observation must not prepare a new target');
+});
+
+function coldCancellation(f: Awaited<ReturnType<typeof fixture>>) {
+  const store = new FileManagementCommandStore(f.root);
+  const probes = new ModelProbeOwner({ store, fence: new ManagementResourceFence(store.list()),
+    assertWriter: f.assertCurrent, select: () => assert.fail('TEST cold read must not select a target'),
+    prepare: () => assert.fail('TEST cold read must not prepare native work') });
+  const coordinator = new CreateTeamLaunchCoordinator({
+    profile: f.profile, assertCurrent: f.assertCurrent,
+    management: { ...f.management, probes },
+    captureTemplates: () => assert.fail('TEST cold cancellation must not capture templates'),
+    initializeSources: async () => assert.fail('TEST cold cancellation must not initialize sources'),
+    registry: { lookup: () => null, create: () => assert.fail('TEST no Team allocation') },
+    runtime: { executeLaunch: () => assert.fail('TEST no Runtime allocation'),
+      readLaunchAdmission: () => assert.fail('TEST no Runtime admission') },
+    team: () => undefined,
+  });
+  return { store, probes, coordinator };
+}
+
+test('lost unstarted cancellation acknowledgement remains terminal after a cold restart without Header access', options, async t => {
+  const f = await fixture(t), before = f.counts();
+  const cancelled = await f.coordinator.prepare('cancel', f.input);
+  assert.deepEqual(cancelled.probes.map(row => row.phase), ['cancelled', 'cancelled']);
+  writeFileSync(join(f.root, '.host-fingerprint-identity.json'), '{TEST unavailable header', { mode: 0o600 });
+  const cold = coldCancellation(f); t.after(() => cold.probes.close());
+  const observed = await cold.coordinator.prepare('read', f.input);
+  assert.deepEqual(observed, cancelled);
+  const changed = structuredClone(f.input); changed.draft.savedSettings.prompt = 'TEST foreign draft';
+  await assert.rejects(cold.coordinator.prepare('read', changed), refused);
+  await assert.rejects(cold.coordinator.prepare('cancel', changed), refused);
+  await assert.rejects(cold.coordinator.prepare('start', f.input));
+  assert.equal(f.counts().headerReads, before.headerReads);
+  assert.equal(f.counts().nativeRuns, 0);
+  assert.equal(f.counts().registryEffects, 0);
+  assert.deepEqual(f.rows(), []);
+});
+
+test('partial cancellation publication retains absence as unknown until the original cancellation is retried', options, async t => {
+  const f = await fixture(t), write = f.store.writeCancellation.bind(f.store);
+  let writes = 0;
+  t.mock.method(f.store, 'writeCancellation', row => {
+    if (++writes === 2) throw new Error('TEST second cancellation publication failed');
+    return write(row);
+  });
+  await assert.rejects(f.coordinator.prepare('cancel', f.input), /second cancellation publication failed/);
+  writeFileSync(join(f.root, '.host-fingerprint-identity.json'), '{TEST unavailable header', { mode: 0o600 });
+  const cold = coldCancellation(f); t.after(() => cold.probes.close());
+  const observed = await cold.coordinator.prepare('read', f.input);
+  assert.deepEqual(observed.probes.map(row => row.phase), ['cancelled', 'not-started']);
+  const resumed = await cold.coordinator.prepare('cancel', f.input);
+  assert.deepEqual(resumed.probes.map(row => row.phase), ['cancelled', 'cancelled']);
+  assert.deepEqual(await cold.coordinator.prepare('read', f.input), resumed);
+  assert.equal(f.counts().nativeRuns, 0);
+  assert.equal(f.counts().registryEffects, 0);
 });
 
 test('a changed full original during readonly target preparation cannot be overwritten or submitted', options, async t => {
@@ -673,7 +730,7 @@ test('historical source-associated Create exposes only original read and cleanup
   assert.equal(cancelled.probes[0]!.commandId, original.commandId);
   assert.equal(JSON.stringify(f.rows()), before);
   assert.equal(f.counts().headerReads, counts.headerReads);
-  assert.equal(f.counts().writes, counts.writes);
+  assert.equal(f.counts().writes, counts.writes + 1);
   assert.equal(f.counts().nativeRuns, counts.nativeRuns);
   assert.equal(f.counts().registryEffects, 0);
 });
@@ -746,14 +803,14 @@ test('Create cancellation owns pending template initialization before any new He
     changed.draft.savedSettings.prompt = 'TEST another initialization owner';
     await assert.rejects(f.coordinator.prepare('cancel', changed), { code: 'conflict' });
     const cancelled = await f.coordinator.prepare('cancel', f.input);
-    assert.equal(cancelled.probes[0]!.phase, 'not-started');
+    assert.equal(cancelled.probes[0]!.phase, 'cancelled');
     assert.equal(f.counts().headerReads, before.headerReads);
     assert.equal(boundary.count(), 0);
     release.resolve();
     await assert.rejects(pending, refused);
     assert.equal(boundary.count(), 0);
     assert.deepEqual(f.rows(), []);
-    assert.equal(f.counts().writes, before.writes);
+    assert.equal(f.counts().writes, before.writes + 2);
     assert.equal(f.counts().nativeRuns, before.nativeRuns);
   } finally {
     release.resolve();

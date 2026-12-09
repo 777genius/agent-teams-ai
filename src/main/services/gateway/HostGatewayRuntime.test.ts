@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { promises as fs } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -407,6 +408,90 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     }
   );
 
+  it('checks the captured managed provider when V1 launch overrides only the bare model', async () => {
+    const f = await fixture();
+    f.expire();
+    const resolve = vi.spyOn(f.feature, 'resolveMemberConnection');
+    const request: HostTeamOperation = {
+      ...f.operation(),
+      handle: f.team.connection.handle,
+      method: 'team.launch.start',
+      payload: {
+        launchId: 'TEST-launch',
+        rosterRevision: f.team.human.readRoster().revision,
+        configuration: { members: [{ memberId: 'lead', model: 'gpt-5' }] },
+      },
+    };
+    const dispatch = vi.fn(async () => ({ ok: true, value: f.launch() }));
+    await expect(f.runtime.operations(request, dispatch)).rejects.toThrow(
+      'subscription unavailable'
+    );
+    expect(resolve).toHaveBeenCalledWith(
+      'sandbox',
+      'team-lead',
+      'gpt-5',
+      expect.objectContaining({ submittedManagedRoute: f.models['team-lead'] })
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('funds a saved project probe through its execution participant and logical binding owner', async () => {
+    const f = await fixture();
+    f.team.connection.projectContextMode = 'per_project';
+    const child = f.host.addTeam({
+      name: 'sandbox-project-probe',
+      projectContext: {
+        logicalHandleId: f.team.connection.handle.handleId,
+        projectPath: f.host.root,
+        workContextId: 'TEST-probe-project',
+      },
+      savedSettings: f.team.human.readRoster().savedSettings,
+      members: f.team.human
+        .readRoster()
+        .members.map((member) => ({ ...member, memberId: `child-${member.memberId}` })),
+    });
+    const resolve = vi.spyOn(f.feature, 'resolveMemberConnection');
+    const payload = {
+      memberId: 'child-alice',
+      model: f.models.alice,
+      launchId: 'TEST-child-launch',
+      rosterRevision: child.human.readRoster().revision,
+    };
+    const request: HostTeamOperation = {
+      ...f.operation('team.launch.probe.start'),
+      handle: child.connection.handle,
+      payload,
+    };
+    await f.runtime.operations(request, async () => ({
+      ok: true,
+      value: { ...payload, commandId: request.commandId, phase: 'completed' },
+    }));
+    expect(resolve).toHaveBeenCalledExactlyOnceWith(
+      'sandbox',
+      'alice',
+      'gpt-5',
+      expect.objectContaining({ ownershipSelection: f.team.key })
+    );
+    expect(f.connector.configureGatewayProvider).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ apiKey: 'TEST-secret-alice' }),
+      expect.anything(),
+      expect.any(Function)
+    );
+    const [row] = await f.metadata.readHostOperation(
+      request.ownerResourceRef,
+      request.contextId,
+      'member-probe',
+      request.commandId
+    );
+    expect(row).toMatchObject({
+      teamName: 'sandbox',
+      memberName: 'alice',
+      gatewayUsageRef: f.alice.gatewayUsageRef,
+      host: { memberId: 'child-alice' },
+      endedAt: expect.any(String),
+    });
+  });
+
   it('leaves same-provider Default probes to the Host V1 private default', async () => {
     const f = await fixture();
     const checks = f.validate.mock.calls.length;
@@ -424,6 +509,49 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(f.validate).toHaveBeenCalledTimes(checks);
     expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
   });
+
+  it.each([undefined, '__provider_default__'])(
+    'keeps Default probe independent but refuses captured lead funding for a sync-on teammate (%s)',
+    async (model) => {
+      const f = await fixture();
+      const saved = f.team.human.readRoster();
+      f.team.human.replaceRoster({
+        commandId: 'TEST-sync-default',
+        expectedRevision: saved.revision,
+        savedSettings: { ...saved.savedSettings!, syncModelsWithLead: true },
+        members: [{ name: 'alice', providerId: 'opencode', ...(model ? { model } : {}) }],
+      });
+      f.expire();
+      const probe: HostTeamOperation = {
+        ...f.operation('team.launch.probe.start'),
+        handle: f.team.connection.handle,
+        payload: {
+          memberId: 'alice',
+          model: '__provider_default__',
+          launchId: 'TEST-launch',
+          rosterRevision: f.team.human.readRoster().revision,
+        },
+      };
+      const checks = f.validate.mock.calls.length;
+      await f.runtime.operations(probe, async () => ({ ok: true, value: {} }));
+      expect(f.validate).toHaveBeenCalledTimes(checks);
+      expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+      f.activate();
+      const dispatch = vi.fn(async () => ({ ok: true, value: {} }));
+      await expect(
+        f.runtime.operations(
+          {
+            ...probe,
+            method: 'team.launch.capture',
+            commandId: 'TEST-sync-capture',
+            payload: { initial: true },
+          },
+          dispatch
+        )
+      ).rejects.toThrow('no longer owns its saved gateway route');
+      expect(dispatch).not.toHaveBeenCalled();
+    }
+  );
 
   it.each(['ordinary', 'another-managed'] as const)(
     'classifies an explicit Host probe by its selected source, not the existing member binding (%s)',
@@ -1182,12 +1310,60 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       { ...preparation, method: 'team.creation.probe.cancel' },
       async () => ({
         ...snapshot('cancelled'),
-        probes: [snapshot('cancelled').probes[0], snapshot('not-started').probes[1]],
+        probes: snapshot('cancelled').probes,
       })
     );
     const rows = await f.metadata.readPendingHostLaunches();
     expect(rows).toHaveLength(3);
     expect(rows.every((row) => row.host.operation === 'launch')).toBe(true);
+    expect(f.validate).toHaveBeenCalledTimes(checks);
+    expect(f.connector.configureGatewayProvider).toHaveBeenCalledTimes(writes);
+  });
+
+  it('retains plain absence after a lost cancellation reply and releases only original durable terminal probes on cold recovery', async () => {
+    const f = await fixture(),
+      preparation = f.operation('team.creation.prepare');
+    const snapshot = (phase: 'not-started' | 'cancelled') => ({
+      preparationId: 'TEST-preparation',
+      draftDigest: 'a'.repeat(64),
+      ready: false,
+      probes: ['team-lead', 'alice'].map((memberName) => ({
+        memberName,
+        commandId: `TEST-${memberName}-probe`,
+        model: f.models[memberName as 'team-lead' | 'alice'],
+        phase,
+        ok: false,
+        expiresAt: 0,
+      })),
+    });
+    await f.runtime.operations(preparation, async () => snapshot('not-started'));
+    const checks = f.validate.mock.calls.length,
+      writes = f.connector.configureGatewayProvider.mock.calls.length;
+    f.expire();
+    const cancel = { ...preparation, method: 'team.creation.probe.cancel' };
+    await expect(
+      f.runtime.operations(cancel, async () => {
+        throw new Error('TEST lost reply');
+      })
+    ).rejects.toThrow('TEST lost reply');
+    await f.runtime.operations(cancel, async () => snapshot('not-started'));
+    expect(
+      (await f.metadata.readPendingHostLaunches()).filter(
+        (row) => row.host.operation === 'creation-probe'
+      )
+    ).toHaveLength(2);
+    const read = f.readOperation.getMockImplementation()!;
+    f.readOperation.mockImplementation((operation) =>
+      operation.method === 'team.creation.prepare'
+        ? Promise.resolve(snapshot('cancelled'))
+        : read(operation)
+    );
+    await f.create().reconcile();
+    expect(
+      (await f.metadata.readPendingHostLaunches()).filter(
+        (row) => row.host.operation === 'creation-probe'
+      )
+    ).toHaveLength(0);
     expect(f.validate).toHaveBeenCalledTimes(checks);
     expect(f.connector.configureGatewayProvider).toHaveBeenCalledTimes(writes);
   });
@@ -1263,6 +1439,78 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       ).toBe(bob.gatewayUsageRef);
     }
   );
+
+  it('does not retire a rebound member on an older remove lookup after remove, restore and remove', async () => {
+    const f = await fixture();
+    const initial = f.team.human.readRoster();
+    const withoutAlice = [
+      { name: 'ordinary', providerId: 'anthropic' as const, model: f.models.ordinary },
+    ];
+    const firstPayload = { expectedRevision: initial.revision, members: withoutAlice };
+    const first = f.team.human.replaceRoster({ commandId: 'TEST-remove-one', ...firstPayload });
+    const restored = f.team.human.replaceRoster({
+      commandId: 'TEST-restore-alice',
+      expectedRevision: first.revision,
+      members: initial.members
+        .filter((member) => member.role !== 'lead')
+        .map(({ name, settings }) => ({ name, ...settings })),
+    });
+    const aliceId = f.team.human
+      .readRoster()
+      .members.find((member) => member.name === 'alice')!.memberId;
+    expect(aliceId).toBe(initial.members.find((member) => member.name === 'alice')!.memberId);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2030-01-01T00:00:00.000Z'));
+      const rebound = await f.feature.bindManagedGetTokMember(
+        {
+          teamName: 'sandbox',
+          memberName: 'alice',
+          profileId: f.alice.profileId,
+          apiKey: 'TEST-rebound-secret',
+        },
+        { ...f.alice.managed!, bindingId: 'TEST-rebound-alice', keyId: '3', revision: 2 },
+        undefined,
+        { gatewayUsageRef: f.alice.gatewayUsageRef, boundAt: f.alice.boundAt },
+        undefined,
+        'https://gateway.test'
+      );
+      vi.setSystemTime(new Date('2030-01-01T00:00:01.000Z'));
+      const saved = f.team.human.replaceRoster({
+        commandId: 'TEST-save-rebound-model',
+        expectedRevision: restored.revision,
+        members: [
+          ...withoutAlice,
+          { name: 'alice', providerId: 'opencode', model: rebound.managedModelRoute! },
+        ],
+      });
+      const secondPayload = { expectedRevision: saved.revision, members: withoutAlice };
+      const second = f.team.human.replaceRoster({ commandId: 'TEST-remove-two', ...secondPayload });
+      const lookup = (commandId: string, expected: typeof firstPayload) => ({
+        ...f.operation(),
+        handle: f.team.connection.handle,
+        method: 'team.roster.lookup',
+        commandId,
+        payload: { expected },
+      });
+      await f.runtime.operations(lookup('TEST-remove-one', firstPayload), async () => ({
+        ok: true,
+        value: first,
+      }));
+      expect(await f.feature.listGatewayBindings('sandbox')).toContainEqual(
+        expect.objectContaining({ memberName: 'alice', gatewayUsageRef: rebound.gatewayUsageRef })
+      );
+      await f.runtime.operations(lookup('TEST-remove-two', secondPayload), async () => ({
+        ok: true,
+        value: second,
+      }));
+      expect((await f.feature.listGatewayBindings('sandbox')).map((row) => row.memberName)).toEqual(
+        ['team-lead']
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it.each(['ack', 'lost-ack', 'lost-ack-rebound', 'lost-ack-later-edit'] as const)(
     'retires only a confirmed removed member without ending unproven runtime custody (%s)',
@@ -1503,7 +1751,8 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         if (inactive) return { ok: true, value: originalReceipt };
         expect(f.connector.configureGatewayProvider).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({ apiKey: 'TEST-secret-bob' }),
-          expect.anything()
+          expect.anything(),
+          expect.any(Function)
         );
         const memberId = child.human
           .readRoster()
@@ -1767,6 +2016,81 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       true
     );
     expect(await f.metadata.hasUnfinishedRuns(f.alice.gatewayUsageRef)).toBe(true);
+  });
+
+  it('releases a newly published dispatch marker after directory-sync failure before any Host call', async () => {
+    const f = await fixture();
+    const mark = f.metadata.markHostDispatched.bind(f.metadata);
+    vi.spyOn(f.metadata, 'markHostDispatched').mockImplementationOnce(async (ids, dispatchId) => {
+      const originalOpen = fs.open.bind(fs);
+      const open = vi.spyOn(fs, 'open').mockImplementation(async (file, flags, mode) => {
+        if (String(file) === f.host.root)
+          throw Object.assign(new Error('TEST marker directory EIO'), { code: 'EIO' });
+        return originalOpen(file, flags, mode);
+      });
+      try {
+        return await mark(ids, dispatchId);
+      } finally {
+        open.mockRestore();
+      }
+    });
+    const dispatch = vi.fn(async () => f.creation());
+    await expect(f.runtime.operations(f.operation(), dispatch)).rejects.toThrow(
+      'marker directory EIO'
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(await f.metadata.readPendingHostLaunches()).toEqual([]);
+    await f.create().reconcile();
+    expect(await f.metadata.hasUnfinishedRuns(f.alice.gatewayUsageRef)).toBe(false);
+    f.expire();
+    await expect(f.runtime.operations(f.operation(), dispatch)).rejects.toThrow(
+      'subscription unavailable'
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each(['throw', 'result'] as const)(
+    'retries exact cleanup after a no-dispatch storage failure (%s)',
+    async (mode) => {
+      const f = await fixture();
+      const cleanup = vi
+        .spyOn(f.metadata, 'abortUnspawnedLaunch')
+        .mockRejectedValueOnce(new Error('TEST cleanup write unavailable'));
+      const dispatch = async () => {
+        if (mode === 'throw') throw new BackendRoutingError('forbidden', 'not-dispatched');
+        return { ok: false, code: 'forbidden', outcome: 'not-dispatched' };
+      };
+      const result = f.runtime.operations(f.operation(), dispatch);
+      if (mode === 'throw') await expect(result).rejects.toThrow();
+      else await expect(result).resolves.toMatchObject({ outcome: 'not-dispatched' });
+      expect(cleanup).toHaveBeenCalledTimes(4);
+      expect(
+        cleanup.mock.calls.every(
+          ([, outcome, dispatchId]) =>
+            outcome === 'not-dispatched' && typeof dispatchId === 'string'
+        )
+      ).toBe(true);
+      expect(await f.metadata.readPendingHostLaunches()).toEqual([]);
+      f.expire();
+      const retry = vi.fn(async () => f.creation());
+      await expect(f.runtime.operations(f.operation(), retry)).rejects.toThrow(
+        'subscription unavailable'
+      );
+      expect(retry).not.toHaveBeenCalled();
+    }
+  );
+
+  it('reports persistent no-dispatch cleanup failure and retains unknown prior attempts', async () => {
+    const f = await fixture();
+    const cleanup = vi
+      .spyOn(f.metadata, 'abortUnspawnedLaunch')
+      .mockRejectedValue(new Error('TEST persistent write failure'));
+    await expect(
+      f.runtime.operations(f.operation(), async () => ({ ok: false, outcome: 'not-dispatched' }))
+    ).rejects.toThrow('preparation cleanup failed');
+    expect(cleanup).toHaveBeenCalledTimes(6);
+    expect(f.recoveryFailure).toHaveBeenCalled();
+    expect(await f.metadata.readPendingHostLaunches()).toHaveLength(3);
   });
 
   it('releases a definitive first no-dispatch but retains earlier unknown work through a failed retry', async () => {
@@ -2309,13 +2633,15 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           1,
           request.commandId,
           original,
-          guard
+          guard,
+          expect.objectContaining({ remainingMs: expect.any(Function) })
         );
         expect(client.lookupCreation).toHaveBeenNthCalledWith(
           2,
           request.commandId,
           original,
-          guard
+          guard,
+          expect.objectContaining({ remainingMs: expect.any(Function) })
         );
         expect(client.submitCreation).not.toHaveBeenCalled();
         expect(register).toHaveBeenCalledExactlyOnceWith(recovered.creation.record);

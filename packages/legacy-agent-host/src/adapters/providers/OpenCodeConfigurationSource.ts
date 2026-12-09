@@ -12,12 +12,23 @@ import { dirname, isAbsolute, join, parse as parsePath, resolve, sep } from 'nod
 
 import { getNodeValue, parseTree } from 'jsonc-parser';
 
-import { openCodeConfigurationReferenceSchema } from '../../composition/openCodeConfigurationReference.js';
+import {
+  legacyOpenCodeConfigurationReferenceSchema,
+  openCodeConfigurationReferenceSchema,
+  protectedOpenCodeConfigurationReferenceSchema,
+} from '../../composition/openCodeConfigurationReference.js';
 import { ManagementCommandError } from '../../management/commandRecords.js';
+import { deriveProtectedMaterialFingerprint } from '../../management/deriveProtectedMaterialFingerprint.js';
 import { managementDigest, managementValuesEqual } from '../../management/identity.js';
+import { secretFingerprintKdfSchema, secretFingerprintsEqual } from '../../management/secretFingerprint.js';
 
 import type { Node as JsoncNode, ParseError } from 'jsonc-parser';
-import type { OpenCodeConfigurationReference } from '../../composition/openCodeConfigurationReference.js';
+import type {
+  LegacyOpenCodeConfigurationReference,
+  OpenCodeConfigurationReference,
+  ProtectedOpenCodeConfigurationReference,
+} from '../../composition/openCodeConfigurationReference.js';
+import type { SecretFingerprintKdf } from '../../management/secretFingerprint.js';
 
 interface Input {
   readonly cwd: string;
@@ -46,10 +57,11 @@ function changed(): never {
 /** Donor precedence: canonical HOME, XDG, explicit file, inline, then project JSON/JSONC. */
 function sources(input: Input, scope: 'global' | 'project') {
   const environment = { ...input.environment };
-  const value = (name: string) => {
+  const value = (name: string, trim = true) => {
     const matches = Object.keys(environment).filter((key) => key.toUpperCase() === name);
     if (matches.length > 1) invalid();
-    return (matches[0] ? environment[matches[0]] : undefined)?.trim();
+    const raw = matches[0] ? environment[matches[0]] : undefined;
+    return trim ? raw?.trim() : raw;
   };
   const home = value('HOME') || value('USERPROFILE');
   const xdg = value('XDG_CONFIG_HOME') || (home ? join(home, '.config') : undefined);
@@ -70,7 +82,8 @@ function sources(input: Input, scope: 'global' | 'project') {
   // Keep project at the end even if an explicit global path named the same file.
   const files = [...global.filter((path) => !project.includes(path)), ...project];
   const inline = value('OPENCODE_CONFIG_CONTENT');
-  return { files, projectStart: files.length - project.length, inline };
+  return { files, projectStart: files.length - project.length, inline,
+    rawInline: value('OPENCODE_CONFIG_CONTENT', false) };
 }
 
 /** Read-only donor paths may contain links; their original mapping belongs to the capture. */
@@ -129,8 +142,10 @@ function readSource(path: string) {
     const original = locate();
     // An absent document contributes no configuration. OpenCode creates its own config
     // directory on startup, so absence must not depend on which ancestors exist yet.
-    if (!original.target || !original.file)
-      return { digest: managementDigest({ path, missing: path }), bytes: undefined };
+    if (!original.target || !original.file) {
+      const identity = { path, missing: path };
+      return { identity, digest: managementDigest(identity), bytes: undefined };
+    }
     const identity = managementDigest(original.identity);
     // Follow the captured config reference once, then open only its canonical file.
     fd = openSync(original.target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -160,6 +175,7 @@ function readSource(path: string) {
     )
       changed();
     return {
+      identity: original.identity,
       digest: managementDigest({
         ...original.identity,
         bytes: hash(bytes),
@@ -218,10 +234,10 @@ function merge(base: Config, override: Config): Config {
   );
 }
 
-/** A private, read-only capture. Publication owns the reference; callers own allocation and journals. */
-export function captureOpenCodeConfigurationSource(
+/** The historical witness is private transient comparison material unless an actual old original owns it. */
+function captureOriginalConfiguration(
   raw: Input,
-  expected?: OpenCodeConfigurationReference,
+  expected?: LegacyOpenCodeConfigurationReference,
   ownerCurrent: () => boolean = () => true,
   scope: 'global' | 'project' = expected?.scope ?? 'project',
   inspectCaptured?: (config: Config) => undefined
@@ -231,7 +247,7 @@ export function captureOpenCodeConfigurationSource(
   const read = () => {
     if (!ownerCurrent()) changed();
     const files = selected.files.map((path) => ({ path, ...readSource(path) }));
-    const reference = openCodeConfigurationReferenceSchema.parse({
+    const reference = legacyOpenCodeConfigurationReferenceSchema.parse({
       scope,
       files: files.map(({ path, digest }) => ({ path, digest })),
       inlineDigest: selected.inline === undefined ? null : hash(selected.inline),
@@ -243,7 +259,7 @@ export function captureOpenCodeConfigurationSource(
     fingerprint = managementDigest(original.reference);
   if (
     expected &&
-    fingerprint !== managementDigest(openCodeConfigurationReferenceSchema.parse(expected))
+    fingerprint !== managementDigest(legacyOpenCodeConfigurationReferenceSchema.parse(expected))
   )
     changed();
   const isCurrent = () => {
@@ -269,7 +285,14 @@ export function captureOpenCodeConfigurationSource(
   // The synchronous consumer receives its own clone inside the original closing freshness check.
   inspectCaptured?.(structuredClone(config));
   if (!isCurrent()) changed();
-  return Object.freeze({
+  const material = {
+    domain: 'agent-teams/opencode-configuration-source/v2', scope,
+    files: original.files.map(({ path, identity, bytes }) => ({
+      path, identity, bytes: bytes === undefined ? null : bytes.toString('base64'),
+    })),
+    inline: selected.rawInline ?? null,
+  };
+  const captured = Object.freeze({
     reference: structuredClone(original.reference),
     digest: fingerprint,
     isCurrent,
@@ -301,5 +324,172 @@ export function captureOpenCodeConfigurationSource(
       if (!isCurrent()) changed();
       return structuredClone(config);
     },
+    readMaterial: () => {
+      if (!isCurrent()) changed();
+      const value = structuredClone(material);
+      if (!isCurrent()) changed();
+      return value;
+    },
   });
+  return { captured, material };
+}
+
+type LegacyCapture = ReturnType<typeof captureOriginalConfiguration>['captured'];
+export type CapturedOpenCodeConfigurationSource = Omit<LegacyCapture, 'reference'> & {
+  readonly reference: OpenCodeConfigurationReference;
+  readonly prepared?: PreparedOpenCodeConfigurationSource;
+};
+const preparedToken = Symbol('prepared-opencode-configuration-source');
+const inputValue = (value: Input): Input => ({ cwd: value.cwd, environment: { ...value.environment } });
+function checkVoid(check: () => void): void {
+  const result: unknown = check();
+  if (result !== undefined) {
+    void Promise.resolve(result).catch(() => {});
+    changed();
+  }
+}
+
+/** One original capture. A stored fingerprint never substitutes for this nominal during a sync read. */
+export class PreparedOpenCodeConfigurationSource {
+  readonly #input: Input;
+  readonly #source: LegacyCapture;
+  readonly #reference: ProtectedOpenCodeConfigurationReference;
+  readonly #original: () => void;
+  #lost = false;
+
+  private constructor(token: symbol, input: Input, source: LegacyCapture,
+    reference: ProtectedOpenCodeConfigurationReference, original: () => void) {
+    if (token !== preparedToken) changed();
+    this.#input = input;
+    this.#source = source;
+    this.#reference = reference;
+    this.#original = original;
+    Object.freeze(this);
+  }
+
+  static fresh(raw: Input, descriptor: SecretFingerprintKdf, ownerCurrent: () => boolean,
+    assertPreparing: () => void, scope: 'global' | 'project' = 'project') {
+    return this.prepare(raw, descriptor, ownerCurrent, assertPreparing, scope);
+  }
+
+  static retained(raw: Input, expected: ProtectedOpenCodeConfigurationReference,
+    ownerCurrent: () => boolean, assertPreparing: () => void) {
+    const reference = protectedOpenCodeConfigurationReferenceSchema.parse(expected);
+    return this.prepare(raw, expected.fingerprintKdf, ownerCurrent, assertPreparing,
+      reference.scope, expected);
+  }
+
+  private static async prepare(raw: Input, descriptor: SecretFingerprintKdf,
+    ownerCurrent: () => boolean, assertPreparing: () => void, scope: 'global' | 'project',
+    expected?: ProtectedOpenCodeConfigurationReference): Promise<PreparedOpenCodeConfigurationSource> {
+    const input = structuredClone(inputValue(raw));
+    const originalDescriptor = secretFingerprintKdfSchema.parse(descriptor);
+    const originalReference = expected && protectedOpenCodeConfigurationReferenceSchema.parse(expected);
+    const { captured, material } = captureOriginalConfiguration(input, undefined, ownerCurrent, scope);
+    const unchanged = () => managementValuesEqual(inputValue(raw), input) &&
+      managementValuesEqual(descriptor, originalDescriptor) &&
+      managementValuesEqual(expected ?? null, originalReference ?? null);
+    const stable = () => {
+      if (!ownerCurrent() || !unchanged() || !captured.isCurrent()) changed();
+      if (!ownerCurrent() || !unchanged()) changed();
+    };
+    const current = () => {
+      stable();
+      try { checkVoid(assertPreparing); } finally { stable(); }
+    };
+    current();
+    const proof = await deriveProtectedMaterialFingerprint(material, originalDescriptor, current);
+    current();
+    if (!managementValuesEqual(proof.fingerprintKdf, originalDescriptor) ||
+        originalReference && !secretFingerprintsEqual(proof.fingerprint, originalReference.fingerprint)) changed();
+    const reference = protectedOpenCodeConfigurationReferenceSchema.parse({ version: 2, scope, ...proof });
+    return new PreparedOpenCodeConfigurationSource(preparedToken, input, captured, reference, stable);
+  }
+
+  get reference(): ProtectedOpenCodeConfigurationReference {
+    this.#assertCurrent();
+    return structuredClone(this.#reference);
+  }
+
+  assertCurrent(): void {
+    this.#assertCurrent();
+  }
+
+  #assertCurrent(): void {
+    if (!(#source in this) || this.#lost) changed();
+    try { this.#original(); if (this.#lost) changed(); }
+    catch (error) { this.#lost = true; throw error; }
+  }
+
+  capture(raw: Input, expected: ProtectedOpenCodeConfigurationReference,
+    ownerCurrent: () => boolean, scope: 'global' | 'project', inspectCaptured?: (config: Config) => undefined
+  ): CapturedOpenCodeConfigurationSource {
+    if (typeof this !== 'object' || this === null || !(#source in this) ||
+        !managementValuesEqual(inputValue(raw), this.#input) ||
+        !managementValuesEqual(expected, this.#reference) || scope !== this.#reference.scope) changed();
+    const current = () => {
+      this.#assertCurrent();
+      if (!ownerCurrent() || !managementValuesEqual(inputValue(raw), this.#input) ||
+          !managementValuesEqual(expected, this.#reference)) changed();
+      this.#assertCurrent();
+      if (!managementValuesEqual(inputValue(raw), this.#input) ||
+          !managementValuesEqual(expected, this.#reference)) changed();
+    };
+    const isCurrent = () => { try { current(); return true; } catch { return false; } };
+    current();
+    inspectCaptured?.(this.#source.read());
+    current();
+    return Object.freeze({
+      reference: structuredClone(this.#reference),
+      digest: managementDigest(this.#reference),
+      prepared: this,
+      isCurrent,
+      matchesConfiguration: this.#source.matchesConfiguration,
+      selectedKeyOrigin: (providerId: string) => {
+        current();
+        const value = this.#source.selectedKeyOrigin(providerId);
+        current();
+        return value;
+      },
+      read: () => { current(); const value = this.#source.read(); current(); return value; },
+      readMaterial: () => { current(); const value = this.#source.readMaterial(); current(); return value; },
+    });
+  }
+}
+const readPreparedConfiguration = PreparedOpenCodeConfigurationSource.prototype.capture;
+
+/** Legacy captures remain synchronous. A protected original requires its actual completed capture. */
+export function captureOpenCodeConfigurationSource(raw: Input, expected?: LegacyOpenCodeConfigurationReference,
+  ownerCurrent?: () => boolean, scope?: 'global' | 'project', inspectCaptured?: (config: Config) => undefined,
+  prepared?: PreparedOpenCodeConfigurationSource): LegacyCapture;
+export function captureOpenCodeConfigurationSource(raw: Input, expected: OpenCodeConfigurationReference | undefined,
+  ownerCurrent?: () => boolean, scope?: 'global' | 'project', inspectCaptured?: (config: Config) => undefined,
+  prepared?: PreparedOpenCodeConfigurationSource): CapturedOpenCodeConfigurationSource;
+export function captureOpenCodeConfigurationSource(raw: Input, expected?: OpenCodeConfigurationReference,
+  ownerCurrent: () => boolean = () => true, scope: 'global' | 'project' = expected?.scope ?? 'project',
+  inspectCaptured?: (config: Config) => undefined, prepared?: PreparedOpenCodeConfigurationSource
+): CapturedOpenCodeConfigurationSource {
+  const reference = expected === undefined ? undefined : openCodeConfigurationReferenceSchema.parse(expected);
+  if (reference && 'version' in reference) {
+    if (!(prepared instanceof PreparedOpenCodeConfigurationSource)) changed();
+    if (!expected || !('version' in expected)) changed();
+    return readPreparedConfiguration.call(prepared, raw, expected, ownerCurrent, scope, inspectCaptured);
+  }
+  return captureOriginalConfiguration(raw, reference, ownerCurrent, scope, inspectCaptured).captured;
+}
+
+/** Selected read-only preparation; the caller's existing operation retains all actual settlement. */
+export async function prepareOpenCodeConfigurationSource(raw: Input,
+  expected: OpenCodeConfigurationReference | undefined, ownerCurrent: () => boolean,
+  assertPreparing: () => void, scope: 'global' | 'project' = expected?.scope ?? 'project'
+): Promise<CapturedOpenCodeConfigurationSource> {
+  const reference = expected === undefined ? undefined : openCodeConfigurationReferenceSchema.parse(expected);
+  checkVoid(assertPreparing);
+  let prepared: PreparedOpenCodeConfigurationSource | undefined;
+  if (reference && 'version' in reference) {
+    if (!expected || !('version' in expected)) changed();
+    prepared = await PreparedOpenCodeConfigurationSource.retained(raw, expected, ownerCurrent, assertPreparing);
+  }
+  checkVoid(assertPreparing);
+  return captureOpenCodeConfigurationSource(raw, expected, ownerCurrent, scope, undefined, prepared);
 }

@@ -1,4 +1,5 @@
 import { retainedRuntimeAccountTemplateProfileId } from './runtimeAccountTemplateView.js';
+import { readRuntimeSourceCurrentConfiguration } from './runtimeSourceConfiguration.js';
 import {
   bindLegacyRuntimeSourceGrant,
   legacyRuntimeSourceProcessOrigin,
@@ -24,11 +25,16 @@ import type {
   RuntimeSourceIndexOptions,
   RuntimeSourcePublicationPorts,
 } from './createRuntimeSourceMethods.js';
-import { FileRuntimeSourceIndex } from '../adapters/profile/FileRuntimeSourceIndex.js';
+import {
+  FileRuntimeSourceIndex,
+  createRuntimeSourceHistoryValidator,
+} from '../adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
 import {
   closeRuntimeSourceCheck,
   assertRuntimeSourceOriginal,
+  canRetireRuntimeSourceCustody,
+  runRuntimeSourceCustodyOperation,
 } from '../adapters/providers/RuntimeSourceNativeVersion.js';
 import type { RuntimeSourceCustody } from '../adapters/providers/RuntimeSourceNativeVersion.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
@@ -57,8 +63,6 @@ import {
 } from './verifyRuntimeSourceCandidate.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 import {
-  createStoredRuntimeSourcePublicationValidator,
-  validateRuntimeSourceHistory,
   selectRuntimeSourceSeed,
   sameRuntimeSourceGrantAuthority,
 } from './runtimeSourceGrantAuthority.js';
@@ -94,7 +98,8 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   private readonly store: FileRuntimeSourceIndex;
   private readonly commands: ManagementCommandStore;
   private readonly preparation: RuntimeSourcePreparation;
-  private readonly validatePublication = createStoredRuntimeSourcePublicationValidator();
+  private readonly publication = createRuntimeSourceHistoryValidator();
+  private readonly validatePublication = this.publication.validatePublication;
   private readonly pending = new Map<
     string,
     {
@@ -303,44 +308,19 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   }
 
   private operation<T>(entry: RuntimeSourceCustody, run: () => Promise<T>): Promise<T> {
-    const settlement = Promise.withResolvers<void>();
-    entry.operations.add(settlement.promise);
-    const finish = () => {
-      try {
-        this.assertOriginal(entry, true);
-      } finally {
-        entry.operations.delete(settlement.promise);
-        if (
-          !entry.originalLost &&
-          entry.operations.size === 0 &&
-          (!entry.check || entry.clean === true) &&
-          entry.receipt === undefined &&
-          this.checks.get(entry.commandId) === entry
-        )
-          this.checks.delete(entry.commandId);
-        settlement.resolve();
-      }
-    };
-    let result: Promise<T>;
-    try {
-      result = run();
-    } catch (error) {
-      result = Promise.reject(error);
-    }
-    return result.then(
-      (value) => {
-        finish();
-        return value;
-      },
-      (error) => {
-        try {
-          finish();
-        } catch {
-          /* Keep the original rejection and its retained negative custody. */
-        }
-        throw error;
-      }
+    return runRuntimeSourceCustodyOperation(
+      entry, run, () => this.assertOriginal(entry, true), () => this.retire(entry)
     );
+  }
+
+  private retire(entry: RuntimeSourceCustody): void {
+    const eligible = () =>
+      this.checks.get(entry.commandId) === entry &&
+      this.pending.get(entry.commandId)?.custody !== entry &&
+      canRetireRuntimeSourceCustody(entry);
+    if (!eligible()) return;
+    this.assertOriginal(entry, true);
+    if (eligible()) this.checks.delete(entry.commandId);
   }
 
   private writeReceipt(
@@ -394,12 +374,8 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     }
   }
 
-  async current(raw: unknown): Promise<RuntimeSourceSummary> {
-    const { grant: requested } = runtimeSourceInputReadSchema.parse(raw),
-      grant = this.bindGrant(requested);
-    if ('sourceAuthority' in grant) return this.currentPrepared({ grant });
-    await this.preparation.prepare(grant);
-    return this.currentPrepared({ grant });
+  current(raw: unknown): Promise<RuntimeSourceSummary> {
+    return readRuntimeSourceCurrentConfiguration(this.publicationPorts(), raw);
   }
 
   private currentPrepared(raw: unknown, commandId?: string): RuntimeSourceSummary {
@@ -512,16 +488,26 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
         this.publishCandidate(input ?? intent, admit, entry)
       );
       const finish = () => {
-        if (this.pending.get(requested.commandId)?.result === result)
+        if (this.pending.get(requested.commandId)?.result === result) {
           this.pending.delete(requested.commandId);
+          this.retire(entry);
+        }
       };
       void work.then(
         (value) => {
-          finish();
-          completion.resolve(value);
+          try {
+            finish();
+            completion.resolve(value);
+          } catch (error) {
+            completion.reject(error);
+          }
         },
         (error) => {
-          finish();
+          try {
+            finish();
+          } catch {
+            /* Keep the original failure and its retained negative custody. */
+          }
           completion.reject(error);
         }
       );
@@ -793,7 +779,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   private read(cleanup = false): ReturnType<FileRuntimeSourceIndex['read']> {
     if (!cleanup) this.assertAdmission();
     const index = this.store.read();
-    validateRuntimeSourceHistory(index, this.commands, this.validatePublication);
+    this.publication.validateHistory(index, this.commands);
     return index;
   }
 }

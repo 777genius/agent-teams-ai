@@ -1,3 +1,4 @@
+import type { PreparedOpenCodeReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { channel } from 'node:diagnostics_channel';
 import type { ModelProbeOwnerOptions, PendingProbePreparation } from './ModelProbeOwner.js';
 import { z } from 'zod';
@@ -91,10 +92,64 @@ export const storedManagementCommandSchema = z.union([
   storedRuntimeSourceCommandSchema,
 ]);
 export type StoredManagementCommand = z.infer<typeof storedManagementCommandSchema>;
+/** A targetless cancellation fences only one original private preparation. */
+export const storedModelProbeCancellationSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    kind: z.literal('model.probe.cancelled'),
+    commandId: modelProbeIdentitySchema.shape.commandId,
+    preparationContext: modelProbeCoordinationIdentitySchema.shape.context,
+    resourceHeld: z.literal(false),
+  })
+  .strict();
+export type StoredModelProbeCancellation = z.infer<typeof storedModelProbeCancellationSchema>;
 export interface ManagementCommandStore {
   read(commandId: string): StoredManagementCommand | undefined;
   write(record: StoredManagementCommand): void;
   list(): Iterable<StoredManagementCommand>;
+  readCancellation?(commandId: string): StoredModelProbeCancellation | undefined;
+  writeCancellation?(record: StoredModelProbeCancellation): void;
+}
+
+export function readModelProbeCancellation(
+  store: ManagementCommandStore,
+  commandId: string,
+  context: string
+): boolean {
+  modelProbeIdentitySchema.shape.commandId.parse(commandId);
+  modelProbeCoordinationIdentitySchema.shape.context.parse(context);
+  const original = store.readCancellation?.(commandId);
+  if (!original) return false;
+  const saved = storedModelProbeCancellationSchema.parse(original);
+  if (saved.commandId !== commandId || saved.preparationContext !== context)
+    throw new ManagementCommandError('conflict');
+  return true;
+}
+
+export function retainModelProbeCancellation(
+  store: ManagementCommandStore,
+  commandId: string,
+  context: string,
+  pending?: PendingProbePreparation
+): void {
+  if (readModelProbeCancellation(store, commandId, context)) return;
+  if (store.read(commandId)) throw new ManagementCommandError('conflict');
+  if (pending) {
+    if (pending.context !== context && pending.resolvedContext !== context)
+      throw new ManagementCommandError('conflict');
+    if (pending.claimed) throw new ManagementCommandError('held');
+    pending.retired = true;
+  }
+  if (!store.writeCancellation || !store.readCancellation) throw new ManagementCommandError('held');
+  store.writeCancellation({
+    schemaVersion: 1,
+    kind: 'model.probe.cancelled',
+    commandId,
+    preparationContext: context,
+    resourceHeld: false,
+  });
+  if (!readModelProbeCancellation(store, commandId, context))
+    throw new ManagementCommandError('held');
 }
 /** Private cold preparation carries the actual snapshot; it is not an observed readiness refusal. */
 export class ModelReadinessPreparationRequired extends ManagementCommandError {
@@ -194,6 +249,7 @@ export function createModelProbeReads(ports: {
   snapshot(saved: StoredModelProbe): ProviderModelProbeSnapshot;
   probeUncertain(saved: Readonly<StoredModelProbe>): boolean;
   preparing(commandId: string): PendingProbePreparation | undefined;
+  preparedOrigin?(saved: StoredModelProbe): PreparedOpenCodeReadinessOrigin | undefined;
 }) {
   const id = modelProbeIdentitySchema.shape.commandId;
 
@@ -211,7 +267,7 @@ export function createModelProbeReads(ports: {
     return { present: true, ...(anchor ? { anchor: structuredClone(anchor) } : {}) };
   }
 
-  function readNativeReadiness(raw: unknown) {
+  function readNativeReadiness(raw: unknown, prepared?: PreparedOpenCodeReadinessOrigin) {
     ports.assertAdmission();
     const input = modelProbeCoordinationIdentitySchema.parse(raw),
       saved = ports.original(input);
@@ -228,7 +284,7 @@ export function createModelProbeReads(ports: {
       !saved.readiness ||
       saved.readiness.evidence.decision !== 'allow' ||
       saved.readiness.evidence.ordinary !== 'confirmed' ||
-      !originCurrent(saved) ||
+      !originCurrent(saved, prepared) ||
       Date.now() >= saved.expiresAt ||
       saved.readiness.context !== input.context ||
       saved.readiness.selectionDigest !== saved.selectionDigest
@@ -484,13 +540,13 @@ export function createModelProbeReads(ports: {
     return saved ? ports.snapshot(saved) : null;
   }
 
-  function readCurrent(raw: unknown): ProviderModelProbeSnapshot | null {
+  function readCurrent(raw: unknown, prepared?: PreparedOpenCodeReadinessOrigin): ProviderModelProbeSnapshot | null {
     ports.assertAdmission();
     const input = modelProbeIdentitySchema.parse(raw),
       saved = ports.original(input);
     if (!saved) return null;
     assertManagementTarget(saved, ports.options.select(input.profileId, input.configRevision));
-    if (!originCurrent(saved)) throw new ManagementCommandError('held');
+    if (!originCurrent(saved, prepared)) throw new ManagementCommandError('held');
     return ports.snapshot(saved);
   }
 
@@ -537,11 +593,12 @@ export function createModelProbeReads(ports: {
     return Object.freeze(structuredClone(saved));
   }
 
-  function originCurrent(saved: StoredModelProbe): boolean {
+  function originCurrent(saved: StoredModelProbe, prepared?: PreparedOpenCodeReadinessOrigin): boolean {
     if (!saved.localModelReadinessOrigin) return true;
     try {
       return (
-        ports.options.readinessOriginCurrent?.(saved.localModelReadinessOrigin, saved) === true
+        ports.options.readinessOriginCurrent?.(saved.localModelReadinessOrigin, saved, undefined,
+          prepared ?? ports.preparedOrigin?.(saved)) === true
       );
     } catch {
       return false;

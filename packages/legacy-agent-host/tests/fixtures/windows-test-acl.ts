@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { lstat, realpath, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+export class WindowsTestAclError extends Error {}
+
+/** Fresh Windows TEST directories need an explicit private DACL before auth is
+ * written. POSIX mode bits alone do not enforce this boundary on Windows. */
+export async function protectWindowsTestDirectory(directory: string): Promise<void> {
+  assert.equal(process.platform, 'win32');
+  assert(path.isAbsolute(directory) && /(?:^|[\\/])TEST-[^\\/]+(?:[\\/]|$)/.test(directory));
+  const stat = await lstat(directory);
+  assert(stat.isDirectory() && !stat.isSymbolicLink());
+  assert.equal(await realpath(directory), directory);
+  const script = `
+$ErrorActionPreference = 'Stop'
+[Console]::Out.WriteLine('phase:owner')
+$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$system = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$acl = [System.Security.AccessControl.DirectorySecurity]::new()
+$acl.SetOwner($sid)
+$acl.SetAccessRuleProtection($true, $false)
+$inherit = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+foreach ($principal in @($sid, $system)) {
+  $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($principal, 'FullControl', $inherit, 'None', 'Allow'))
+}
+[Console]::Out.WriteLine('phase:set_acl')
+Set-Acl -LiteralPath $env:OPENCODE_TEST_AUTH_DIRECTORY -AclObject $acl
+[Console]::Out.WriteLine('phase:read_acl')
+$observed = Get-Acl -LiteralPath $env:OPENCODE_TEST_AUTH_DIRECTORY
+[Console]::Out.WriteLine('phase:verify_acl')
+if (!$observed.AreAccessRulesProtected -or $observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'Private TEST ACL missing' }
+$rules = @($observed.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+if ($rules.Count -ne 2) { throw 'Unexpected TEST access rule' }
+foreach ($rule in $rules) {
+  if ($rule.IdentityReference.Value -notin @($sid.Value, $system.Value) -or $rule.AccessControlType -ne 'Allow' -or $rule.FileSystemRights -ne 'FullControl' -or $rule.InheritanceFlags -ne $inherit -or $rule.PropagationFlags -ne 'None' -or $rule.IsInherited) { throw 'Unexpected TEST access rule' }
+}
+`;
+  await runWindowsTestAcl(directory, script);
+}
+
+async function runWindowsTestAcl(directory: string, script: string): Promise<string> {
+  const programFiles = process.env.ProgramFiles;
+  assert(programFiles && path.win32.isAbsolute(programFiles));
+  const powershellRoot = path.win32.join(programFiles, 'PowerShell', '7');
+  const env: NodeJS.ProcessEnv = { OPENCODE_TEST_AUTH_DIRECTORY: directory };
+  for (const key of ['SystemRoot', 'WINDIR', 'PATH', 'Path', 'PATHEXT', 'COMSPEC', 'TMP', 'TEMP']) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  env.PSModulePath = path.win32.join(powershellRoot, 'Modules');
+  try {
+    const result = await promisify(execFile)(
+      path.win32.join(powershellRoot, 'pwsh.exe'),
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      {
+        env,
+        timeout: 15_000,
+        maxBuffer: 4096,
+      }
+    );
+    return result.stdout;
+  } catch (error: unknown) {
+    let phase = 'startup';
+    let reason = 'process_failure';
+    let errno = 'none';
+    let exit = 'none';
+    if (typeof error === 'object' && error !== null) {
+      if ('stdout' in error && typeof error.stdout === 'string') {
+        for (const line of error.stdout.split(/\r?\n/)) {
+          if (/^phase:(owner|set_acl|read_acl|verify_acl)$/.test(line)) phase = line.slice(6);
+        }
+      }
+      if ('code' in error) {
+        if (typeof error.code === 'string' && /^E[A-Z0-9_]{1,48}$/.test(error.code)) {
+          errno = error.code;
+          reason =
+            error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'output_limit' : 'spawn_failure';
+        } else if (
+          typeof error.code === 'number' &&
+          Number.isInteger(error.code) &&
+          error.code >= -2147483648 &&
+          error.code <= 2147483647
+        ) {
+          reason = 'process_exit';
+          exit = String(error.code);
+        }
+      }
+      if (
+        reason === 'process_failure' &&
+        'killed' in error &&
+        error.killed === true &&
+        'signal' in error &&
+        error.signal === 'SIGTERM'
+      )
+        reason = 'timeout';
+    }
+    throw new WindowsTestAclError(
+      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}`
+    );
+  }
+}
+
+/** Observe an actual product-created TEST leaf. This never changes its DACL. */
+export async function assertWindowsTestFileAcl(file: string): Promise<{
+  ownerSid: string;
+  rules: { sid: string; rights: string; propagation: string; inherited: boolean }[];
+}> {
+  assert.equal(process.platform, 'win32');
+  assert(path.isAbsolute(file) && /(?:^|[\\/])TEST-[^\\/]+(?:[\\/]|$)/.test(file));
+  const before = await lstat(file, { bigint: true });
+  assert(before.isFile() && !before.isSymbolicLink() && before.nlink === 1n);
+  assert.equal(await realpath(file), file);
+  const output = await runWindowsTestAcl(
+    file,
+    `
+$ErrorActionPreference = 'Stop'
+[Console]::Out.WriteLine('phase:owner')
+$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$system = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+[Console]::Out.WriteLine('phase:read_acl')
+$observed = Get-Acl -LiteralPath $env:OPENCODE_TEST_AUTH_DIRECTORY
+$raw = [System.Security.AccessControl.RawSecurityDescriptor]::new($observed.GetSecurityDescriptorBinaryForm(), 0)
+$rules = @($observed.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+[Console]::Out.WriteLine('phase:verify_acl')
+if ($null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -ne 2 -or $rules.Count -ne 2 -or $observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'Private TEST file ACL missing' }
+foreach ($principal in @($sid, $system)) {
+  $selected = @($rules | Where-Object { $_.IdentityReference.Value -eq $principal.Value })
+  if ($selected.Count -ne 1 -or $selected[0].AccessControlType -ne 'Allow' -or $selected[0].FileSystemRights -ne 'FullControl' -or $selected[0].PropagationFlags -ne 'None') { throw 'Unexpected TEST file access rule' }
+}
+$receipt = @{ ownerSid = $sid.Value; rules = @($rules | ForEach-Object { @{ sid = $_.IdentityReference.Value; rights = $_.FileSystemRights.ToString(); propagation = $_.PropagationFlags.ToString(); inherited = $_.IsInherited } }) }
+[Console]::Out.WriteLine('receipt:' + ($receipt | ConvertTo-Json -Depth 4 -Compress))
+`
+  );
+  const after = await lstat(file, { bigint: true });
+  assert(after.isFile() && !after.isSymbolicLink());
+  for (const key of ['dev', 'ino', 'size', 'nlink', 'mtimeNs', 'ctimeNs'] as const) {
+    assert.equal(after[key], before[key], 'TEST leaf changed during DACL observation');
+  }
+  const lines = output.split(/\r?\n/).filter((line) => line.startsWith('receipt:'));
+  assert.equal(lines.length, 1, 'One native TEST leaf ACL observation required');
+  const line = lines[0];
+  assert(line !== undefined);
+  const value: unknown = JSON.parse(line.slice('receipt:'.length));
+  assert(value && typeof value === 'object' && !Array.isArray(value));
+  assert.deepEqual(Object.keys(value).sort(), ['ownerSid', 'rules']);
+  assert(
+    'ownerSid' in value &&
+      typeof value.ownerSid === 'string' &&
+      /^S-1-(?:\d+-)*\d+$/.test(value.ownerSid)
+  );
+  assert('rules' in value && Array.isArray(value.rules) && value.rules.length === 2);
+  const rules = value.rules.map((rule: unknown) => {
+    assert(rule && typeof rule === 'object' && !Array.isArray(rule));
+    assert.deepEqual(Object.keys(rule).sort(), ['inherited', 'propagation', 'rights', 'sid']);
+    assert('sid' in rule && typeof rule.sid === 'string');
+    assert('rights' in rule && rule.rights === 'FullControl');
+    assert('propagation' in rule && rule.propagation === 'None');
+    assert('inherited' in rule && typeof rule.inherited === 'boolean');
+    return {
+      sid: rule.sid,
+      rights: rule.rights,
+      propagation: rule.propagation,
+      inherited: rule.inherited,
+    };
+  });
+  assert.deepEqual(rules.map((rule) => rule.sid).sort(), [value.ownerSid, 'S-1-5-18'].sort());
+  return { ownerSid: value.ownerSid, rules };
+}
+
+/** A synthetic noncredential leaf proves the native oracle rejects extra access. */
+export async function qualifyWindowsTestFileAclRefusal(directory: string): Promise<void> {
+  assert.equal(process.platform, 'win32');
+  assert(path.isAbsolute(directory) && /(?:^|[\\/])TEST-[^\\/]+(?:[\\/]|$)/.test(directory));
+  const stat = await lstat(directory);
+  assert(stat.isDirectory() && !stat.isSymbolicLink());
+  assert.equal(await realpath(directory), directory);
+  const file = path.join(directory, `TEST-acl-negative-${randomUUID()}.txt`);
+  await writeFile(file, 'TEST noncredential ACL control', { flag: 'wx', mode: 0o600 });
+  try {
+    await assertWindowsTestFileAcl(file);
+    await runWindowsTestAcl(
+      file,
+      `
+$ErrorActionPreference = 'Stop'
+$acl = Get-Acl -LiteralPath $env:OPENCODE_TEST_AUTH_DIRECTORY
+$everyone = [System.Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($everyone, 'Read', 'Allow'))
+Set-Acl -LiteralPath $env:OPENCODE_TEST_AUTH_DIRECTORY -AclObject $acl
+`
+    );
+    await assert.rejects(
+      () => assertWindowsTestFileAcl(file),
+      (error: unknown) =>
+        error instanceof WindowsTestAclError &&
+        error.message ===
+          'Private Windows TEST ACL qualification failed: reason=process_exit; phase=verify_acl; errno=none; exit=1'
+    );
+  } finally {
+    await rm(file);
+  }
+}

@@ -5,6 +5,10 @@ import * as path from 'node:path';
 import { parse } from 'jsonc-parser';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import {
+  assertWindowsTestFileAcl,
+  protectWindowsTestDirectory,
+} from '../../../../../scripts/e2e/opencode-native-test-auth';
 import { RUNTIME_LOCAL_PROVIDER_PRESETS } from '../../core/domain';
 
 import {
@@ -51,7 +55,8 @@ describe('OpenCodeLocalProviderSupport', () => {
       resolveConfiguredProviderPreset('opendesign-go', 'https://amr-link.open-design.ai/v1/')?.id
     ).toBe('opendesign-go');
     expect(
-      resolveConfiguredProviderPreset('opendesign-go', 'https://amr-link.open-design.ai:8443/v1')?.id
+      resolveConfiguredProviderPreset('opendesign-go', 'https://amr-link.open-design.ai:8443/v1')
+        ?.id
     ).toBe('custom');
     expect(
       resolveConfiguredProviderPreset('opendesign-go', 'https://amr-link.open-design.ai/custom')?.id
@@ -172,6 +177,63 @@ describe('OpenCodeLocalProviderSupport', () => {
     expect(contents).toContain('// Preserve JSONC');
     expect(contents).not.toContain('TEST-only-secret');
   });
+
+  it.skipIf(process.platform !== 'win32')(
+    'preserves private Windows leaf access through actual credential commit, rotation and fresh file reads',
+    async () => {
+      const home = await fs.realpath(
+        await fs.mkdtemp(path.join(tempDir, 'TEST-provider-credential-leaf-acl-'))
+      );
+      await protectWindowsTestDirectory(home);
+      const project = path.join(home, 'project');
+      await fs.mkdir(project);
+      const ownedConfig = path.join(project, 'opencode.jsonc');
+      let previousReference: string | null = null;
+      let previousFile: string | undefined;
+      for (const [stage, apiKey] of [
+        ['initial', 'TEST-initial-main-acl-key'],
+        ['rotated', 'TEST-rotated-main-acl-key'],
+      ] as const) {
+        const reference = createProviderApiKeyReference({
+          configPath: ownedConfig,
+          providerId: 'TEST-provider',
+        });
+        await commitProviderConfigWithCredential({
+          homePath: home,
+          configPath: ownedConfig,
+          providerId: 'TEST-provider',
+          apiKey,
+          apiKeyReference: reference,
+          previousApiKeyReference: previousReference,
+          contents: JSON.stringify({
+            provider: { 'TEST-provider': { options: { apiKey: reference } } },
+          }),
+          mode: 0o600,
+        });
+        const contents = await fs.readFile(ownedConfig, 'utf8');
+        const committed = (parse(contents) as ProviderConfig).provider['TEST-provider'].options
+          .apiKey;
+        const file = committed.slice('{file:'.length, -1);
+        expect(path.isAbsolute(file)).toBe(true);
+        expect(contents).not.toContain(apiKey);
+        const reader = await fs.open(file, 'r');
+        try {
+          expect(await reader.readFile('utf8')).toBe(apiKey);
+        } finally {
+          await reader.close();
+        }
+        console.info(
+          'TEST Windows credential leaf',
+          JSON.stringify({ stage, ...(await assertWindowsTestFileAcl(file)) })
+        );
+        if (previousFile)
+          await expect(fs.stat(previousFile)).rejects.toMatchObject({ code: 'ENOENT' });
+        previousReference = committed;
+        previousFile = file;
+      }
+    },
+    60_000
+  );
 
   it('removes an owned absolute credential during rotation', async () => {
     const reference = createProviderApiKeyReference({

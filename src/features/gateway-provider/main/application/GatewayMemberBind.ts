@@ -129,6 +129,7 @@ export async function bindGatewayMember(
           boundAt: previous.boundAt,
           ...(previousModel ? { model: previousModel } : {}),
           ...(previous.draftOwner ? { draftOwner: previous.draftOwner } : {}),
+          ownershipSelection: previous.ownershipSelection,
         })
       : undefined;
     assertCurrent?.();
@@ -192,11 +193,13 @@ export async function bindGatewayMember(
         lastBoundAt: nowIso,
         draftOnly: !saved ? true : undefined,
         draftOwner: !saved ? draftOwner : undefined,
+        ownershipSelection,
         hasActiveBinding: true,
         hasRuntimeArtifact: false,
       };
       state.sources.push(source);
     } else {
+      if (ownershipSelection !== undefined) source.ownershipSelection = ownershipSelection;
       source.agentId ??= `${teamName}:${memberName}`;
       source.keyFingerprint = fingerprint.fingerprint;
       source.keyFingerprintKdf = fingerprint.fingerprintKdf;
@@ -223,6 +226,8 @@ export async function bindGatewayMember(
       previousSourceBoundAt
     );
     const binding = {
+      ownershipSelection:
+        ownershipSelection ?? previous?.ownershipSelection ?? source.ownershipSelection,
       ...(provisional ? { draftOwner } : {}),
       ...(managedDraft
         ? {

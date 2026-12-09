@@ -42,6 +42,8 @@ import { managementDigest, managementValuesEqual } from '../dist/management/iden
 import { actualCaptureReadinessCommandId } from '../dist/team-launch/launchReadiness.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
+import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
+import { TeamOwnerError } from '../dist/team/contracts.js';
 import { createTeamHost } from '../dist/composition/TeamHost.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
@@ -880,6 +882,54 @@ test('an interrupted published Create preserves B and permits an explicit proved
     assert.equal(f.registry.list('TEST-context').teams.length, 1);
   } finally {
     try { restoreRuntimeStoreObservation?.(); }
+    finally { await f.close(); }
+  }
+});
+
+test('partial Create recovery classifies Runtime custody holds and preserves other failures', async (t) => {
+  const f = await fixture(true);
+  let restoreRelease: (() => void) | undefined;
+  try {
+    await f.coordinator.prepare('start', f.input);
+    await f.green();
+    const read = f.runtime.readLaunchSourceSelections.bind(f.runtime);
+    f.runtime.readLaunchSourceSelections = () => {
+      throw new TeamLaunchError('hold', 'TEST-interrupted-before-start');
+    };
+    try {
+      await assert.rejects(f.coordinator.submit('TEST-create-error-contract', f.input),
+        { code: 'hold', reason: 'TEST-interrupted-before-start' });
+    } finally { f.runtime.readLaunchSourceSelections = read; }
+    const partial = f.coordinator.lookup('TEST-create-error-contract', f.input);
+    assert.equal(partial?.partialCreated, true);
+    let fault: unknown;
+    const release = RuntimeOwner.prototype.assertMemberReleased;
+    const observation = t.mock.method(RuntimeOwner.prototype, 'assertMemberReleased', function (
+      this: RuntimeOwner, ...args: Parameters<typeof release>
+    ) {
+      release.apply(this, args);
+      if (fault !== undefined) throw fault;
+    });
+    restoreRelease = () => observation.mock.restore();
+    fault = new RuntimeOwnerError('hold');
+    assert.throws(() => f.coordinator.lookup('TEST-create-error-contract', f.input),
+      (error: unknown) => error instanceof TeamLaunchError && error.code === 'hold' &&
+        error.reason === 'creation-launch-unresolved');
+    for (fault of [
+      ...(['forbidden', 'conflict', 'invalid', 'busy'] as const).map(code => new RuntimeOwnerError(code)),
+      new TeamOwnerError('hold'), new Error('TEST unrelated failure'), { code: 'hold' },
+    ]) {
+      assert.throws(() => f.coordinator.lookup('TEST-create-error-contract', f.input),
+        (error: unknown) => error === fault);
+    }
+    fault = undefined;
+    const recovered = f.coordinator.lookup('TEST-create-error-contract', f.input);
+    assert.equal(recovered?.partialCreated, true);
+    assert.equal(recovered?.launch.launchId, partial?.launch.launchId);
+    assert.equal(f.opens(), 0);
+    assert.equal(f.registry.list('TEST-context').teams.length, 1);
+  } finally {
+    try { restoreRelease?.(); }
     finally { await f.close(); }
   }
 });

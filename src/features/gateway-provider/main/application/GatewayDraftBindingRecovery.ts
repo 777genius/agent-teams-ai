@@ -14,7 +14,11 @@ import type { GatewayLegacyDraftObservation } from '../../core/domain';
 import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
 
 interface GatewayDraftRecoveryPort {
-  isMemberSaved(teamName: string, memberName: string): Promise<boolean>;
+  isMemberSaved(
+    teamName: string,
+    memberName: string,
+    ownershipSelection?: string
+  ): Promise<boolean>;
   getMemberModel?(
     teamName: string,
     memberName: string,
@@ -194,6 +198,7 @@ export async function recoverGatewayDraftBindings(input: {
           },
           receipt,
           owner,
+          ownershipSelection: receipt.ownershipSelection,
           credentials: input.credentials,
           shouldRecover: (binding) =>
             eligible(
@@ -205,7 +210,11 @@ export async function recoverGatewayDraftBindings(input: {
         });
         return;
       }
-      const saved = await drafts.isMemberSaved(receipt.teamName, receipt.memberName);
+      const saved = await drafts.isMemberSaved(
+        receipt.teamName,
+        receipt.memberName,
+        receipt.ownershipSelection
+      );
       const used = await drafts.hasSourceHistory(receipt.gatewayUsageRef);
       const removedStorageRef = await store.mutate((state) => {
         const index = state.bindings.findIndex(
@@ -214,7 +223,8 @@ export async function recoverGatewayDraftBindings(input: {
             binding.memberName === receipt.memberName &&
             binding.gatewayUsageRef === receipt.gatewayUsageRef &&
             binding.boundAt === receipt.boundAt &&
-            binding.draftOwner === receipt.draftOwner
+            binding.draftOwner === receipt.draftOwner &&
+            binding.ownershipSelection === receipt.ownershipSelection
         );
         if (
           index === -1 ||
@@ -262,14 +272,19 @@ export async function recoverGatewayDraftBindings(input: {
       )
   )) {
     await attempt(receipt.teamName, async () => {
-      const saved = await drafts.isMemberSaved(receipt.teamName, receipt.memberName);
+      const saved = await drafts.isMemberSaved(
+        receipt.teamName,
+        receipt.memberName,
+        receipt.ownershipSelection
+      );
       const used = await drafts.hasSourceHistory(receipt.gatewayUsageRef);
       const removedStorageRef = await store.mutate((state) => {
         const source = state.sources.find(
           (entry) =>
             entry.gatewayUsageRef === receipt.gatewayUsageRef &&
             entry.draftOwner === receipt.draftOwner &&
-            entry.lastBoundAt === receipt.lastBoundAt
+            entry.lastBoundAt === receipt.lastBoundAt &&
+            entry.ownershipSelection === receipt.ownershipSelection
         );
         if (
           !source ||

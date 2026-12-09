@@ -48,8 +48,9 @@ export function assertHostOpenCodeArtifactOwner(
   operation: HostTeamOperation,
   expectedConfigHome: string,
   guard?: BackendRequestGuard
-): void {
+): readonly Readonly<Record<string, string>>[] {
   assertBackendRequestGuard(guard);
+  const environments: Readonly<Record<string, string>>[] = [];
   try {
     const { descriptor, retainedDescriptor: retained, router } = context;
     if (
@@ -100,8 +101,10 @@ export function assertHostOpenCodeArtifactOwner(
       ...templates,
       ...management,
       ...(profile.runtime?.members.filter((row) => row.provider === 'opencode') ?? []),
-    ])
+    ]) {
       assertNativeArtifactDirectory(native, expectedConfigHome);
+      environments.push(Object.freeze({ ...native.environment }));
+    }
     original.profile.assertCurrent();
     assertRetainedDesktopBackendDescriptor(retained);
     if (
@@ -119,4 +122,5 @@ export function assertHostOpenCodeArtifactOwner(
     throw new BackendRoutingError('hold');
   }
   assertBackendRequestGuard(guard);
+  return Object.freeze(environments);
 }

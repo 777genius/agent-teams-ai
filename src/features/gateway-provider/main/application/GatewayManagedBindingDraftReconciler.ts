@@ -49,6 +49,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       binding.gatewayUsageRef === receipt.gatewayUsageRef &&
       binding.boundAt === receipt.boundAt &&
       binding.draftOwner === receipt.draftOwner &&
+      binding.ownershipSelection === receipt.ownershipSelection &&
       (owner === undefined || binding.draftOwner === owner)
   );
   if (!current) return;
@@ -73,13 +74,12 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       !entry.draftOnly &&
       entry.hasActiveBinding
   );
+  const ownershipSelection = input.ownershipSelection ?? current.ownershipSelection;
   const saved = await getMemberModel(current.teamName, current.memberName, {
     requireModel:
       current.draftChange?.kind !== 'detach' &&
       (hasCommittedPreviousManagedSource || hasOtherActiveManagedSource),
-    ...(input.ownershipSelection === undefined
-      ? {}
-      : { ownershipSelection: input.ownershipSelection }),
+    ...(ownershipSelection === undefined ? {} : { ownershipSelection }),
   });
   input.assertCurrent?.();
   // New-team preparation resolves the selected lead before its roster exists on disk.
@@ -107,6 +107,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       : undefined;
     if (fallback && profile) {
       previous = {
+        ownershipSelection: fallback.ownershipSelection,
         profileId: profile.id,
         apiKeyRef: fallback.secretStorageRef,
         gatewayUsageRef: fallback.gatewayUsageRef,
@@ -149,6 +150,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
         binding.gatewayUsageRef === current.gatewayUsageRef &&
         binding.boundAt === current.boundAt &&
         binding.draftOwner === current.draftOwner &&
+        binding.ownershipSelection === current.ownershipSelection &&
         JSON.stringify(binding.draftChange) === JSON.stringify(current.draftChange)
     );
     if (index === -1 || (input.shouldRecover && !input.shouldRecover(state.bindings[index])))
@@ -197,6 +199,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
         state.bindings[index] = {
           teamName: current.teamName,
           memberName: current.memberName,
+          ownershipSelection: previous.ownershipSelection ?? previousSource?.ownershipSelection,
           profileId: previous.profileId,
           apiKeyRef: previous.apiKeyRef,
           gatewayUsageRef: previous.gatewayUsageRef,

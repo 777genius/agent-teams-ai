@@ -318,7 +318,7 @@ export class ProviderManagementCoordinator {
       select: (profileId, configRevision, original) =>
         this.target(profileId, configRevision, original),
       prepare: (input, isCurrent, purpose) => this.prepareProbe(input, isCurrent, purpose),
-      readinessOriginCurrent: (origin, input, current = () => true) => {
+      readinessOriginCurrent: (origin, input, current = () => true, prepared) => {
         try {
           captureOpenCodeReadinessOrigin(
             origin,
@@ -327,7 +327,8 @@ export class ProviderManagementCoordinator {
             () => {
               this.assertCurrent();
               return current();
-            }
+            },
+            prepared
           );
           return true;
         } catch {
@@ -379,7 +380,7 @@ export class ProviderManagementCoordinator {
   }
 
   private operationPorts(): ProviderManagementOperationPorts & ProviderProcessPreparationPorts {
-    const owner = this;
+    const isSealed = () => this.sealed;
     return {
       profiles: this.profiles,
       hosts: this.hosts,
@@ -397,7 +398,7 @@ export class ProviderManagementCoordinator {
       initializeProfiles: this.initializeProfiles?.bind(this),
       captureRuntimeSourceSelection: this.captureRuntimeSourceSelection,
       get sealed() {
-        return owner.sealed;
+        return isSealed();
       },
       claude: this.claude,
       codex: this.codex,

@@ -12,6 +12,10 @@ import { assertBackendRequestGuard, BackendRoutingError } from '../application/b
 import { capturedTeamModelProbeRootId } from '../application/prepareCapturedTeamModels';
 
 import {
+  continueCapturedLiveRoster,
+  settleCapturedLiveRoster,
+} from './CapturedLiveRosterConversation';
+import {
   capturedCreateReadiness,
   captureLocalModelReadinessOrigin,
   captureReadinessInputs,
@@ -297,7 +301,7 @@ export async function requestWithLocalModelReadiness(
     assertBackendRequestGuard(command.guard);
     readinessRemaining(budget);
     if (!definition) return held();
-    const { current } = currentReadiness(router, definition, command.guard, budget);
+    const { owner, current } = currentReadiness(router, definition, command.guard, budget);
     const raw = await router.request(handle, {
       ...command,
       requestBudget: budget,
@@ -307,8 +311,21 @@ export async function requestWithLocalModelReadiness(
     if (!object(raw) || !('liveRosterCapture' in raw || 'liveRosterPending' in raw)) return raw;
     const response = parseLiveRosterResponse(raw);
     if (response.ok && 'liveRosterPending' in response) return raw;
-    // A read cannot turn a retained capture into authority to continue the original write.
-    throw new BackendRoutingError('hold', 'unknown');
+    if (!response.ok || !('liveRosterCapture' in response))
+      throw new BackendRoutingError('hold', 'unknown');
+    return settleCapturedLiveRoster(
+      {
+        router,
+        handle,
+        command,
+        definition,
+        payload: payload!.expected as Record<string, unknown>,
+        budget,
+        owner,
+        current,
+      },
+      response
+    );
   }
   const draft = object(payload?.draft) ? payload.draft : undefined;
   const knownProvider = probe
@@ -388,92 +405,20 @@ export async function requestWithLocalModelReadiness(
       requestBudget: budget,
       liveRoster: { phase: 'capture', remainingMs: readinessRemaining(budget) },
     });
-    current();
-    if (!object(raw) || !('liveRosterCapture' in raw || 'liveRosterPending' in raw)) return raw;
-    const response = parseLiveRosterResponse(raw);
-    if (!response.ok || !('liveRosterCapture' in response))
-      throw new BackendRoutingError('hold', 'unknown');
-    const capture = response.liveRosterCapture;
-    const project = response.projectDefinition;
-    // Host has persisted the capture before the observer runs. Expiry after
-    // that point is an unknown dispatched outcome, never proof of no dispatch.
-    const capturedCurrent = () => {
-      try {
-        current();
-      } catch (error) {
-        if (error instanceof BackendRoutingError && error.outcome === 'not-dispatched')
-          throw new BackendRoutingError('hold', 'unknown');
-        throw error;
-      }
-    };
-    const capturedRemaining = () => {
-      try {
-        return readinessRemaining(budget);
-      } catch (error) {
-        if (error instanceof BackendRoutingError && error.outcome === 'not-dispatched')
-          throw new BackendRoutingError('hold', 'unknown');
-        throw error;
-      }
-    };
-    if (
-      project
-        ? project.logicalCommandId !== command.commandId ||
-          project.logicalHandleId !== handle.handleId ||
-          project.logicalTeamId !== definition.scope.teamId ||
-          project.logicalExpectedRevision !== payload.expectedRevision ||
-          project.logicalRequestDigest !==
-            readinessOriginDigest({ commandId: command.commandId, payload })
-        : capture.commandId !== command.commandId ||
-          capture.teamId !== definition.scope.teamId ||
-          capture.requestDigest !==
-            readinessOriginDigest({ commandId: command.commandId, payload }) ||
-          capture.expectedRevision !== payload.expectedRevision
-    )
-      return held();
-    await routing.observeLiveRosterCapture?.(response);
-    capturedCurrent();
-    let origin: CapturedReadinessOrigin | undefined;
-    if (capture.target.provider === 'opencode') {
-      const inputs = captureReadinessInputs();
-      origin = createReadinessPreparation(
-        await captureLocalModelReadinessOrigin({
-          ...inputs,
-          kind: 'team',
-          owner,
-          contextId: definition.contextId,
-          commandId: project ? capture.commandId : command.commandId,
-          ...(project ? { projectDefinitionSelectionDigest: project.selectionDigest } : {}),
-          selection: {
-            handleId: handle.handleId,
-            scope: definition.scope,
-            payload,
-            liveRosterCapture: capture,
-          },
-          workspaces: [capture.target.workspace],
-          targets: [
-            { workspace: capture.target.workspace, providerId: capture.target.modelProviderId },
-          ],
-          current: capturedCurrent,
-          budget,
-        }),
-        budget
-      );
-      capturedCurrent();
-    }
-    const result = await router.request(handle, {
-      ...command,
-      requestBudget: budget,
-      liveRoster: {
-        phase: 'continue',
-        captureDigest: capture.captureDigest,
-        remainingMs: capturedRemaining(),
+    return continueCapturedLiveRoster(
+      {
+        router,
+        handle,
+        command,
+        definition,
+        payload,
+        budget,
+        owner,
+        current,
+        ...(routing.observeLiveRosterCapture ? { observe: routing.observeLiveRosterCapture } : {}),
       },
-      ...(origin ? { localModelReadinessOrigin: origin } : {}),
-    });
-    capturedCurrent();
-    if (object(result) && ('liveRosterCapture' in result || 'liveRosterPending' in result))
-      throw new BackendRoutingError('hold', 'unknown');
-    return result;
+      raw
+    );
   }
   let view = preparation?.view;
   let capture: LocalModelReadinessCaptureView | null | undefined;
@@ -720,7 +665,13 @@ export function captureCreatedTeamConversation(options: {
       const budget = captureRequestReadinessBudget(options.requestTimeoutMs);
       // A prior capture may have committed at Host while its Main observer lost
       // the acknowledgement. Read the original receipt first; never capture it again.
-      const existing = await options.client.lookupCreation(commandId, captured, options.guard);
+      const existing = await options.client.lookupCreation(
+        commandId,
+        captured,
+        options.guard,
+        budget
+      );
+      readinessRemaining(budget, existing ? 'unknown' : 'not-dispatched');
       if (existing) {
         if (existing.partialCreated === true)
           await options.creationCapture?.(commandId, captured, {
@@ -733,7 +684,18 @@ export function captureCreatedTeamConversation(options: {
       try {
         result = await options.client.captureCreation(commandId, captured, options.guard, budget);
       } catch (error) {
-        const retained = await options.client.lookupCreation(commandId, captured, options.guard);
+        const retained = await options.client
+          .lookupCreation(
+            commandId,
+            captured,
+            options.guard,
+            preserveCapturedDispatchBudget(budget)
+          )
+          .catch(() => {
+            // A recovery read cannot downgrade the original capture's uncertain dispatch.
+            throw error;
+          });
+        readinessRemaining(budget, 'unknown');
         if (!retained) throw error;
         if (retained.partialCreated === true)
           await options.creationCapture?.(commandId, captured, {

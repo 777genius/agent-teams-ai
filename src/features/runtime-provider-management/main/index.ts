@@ -21,6 +21,7 @@ export type {
   OpenCodeGatewayProviderRetireTarget,
   OpenCodeGatewayProviderTarget,
 } from './infrastructure/OpenCodeGatewayArtifactOwnership';
+export { assertOpenCodeInlineConfigOverrideSafe } from './infrastructure/openCodeGlobalConfigOverrides';
 export {
   inspectOpenCodeLocalModelRuntimeReadiness,
   MIN_AGENT_TEAMS_LOCAL_CONTEXT_TOKENS,

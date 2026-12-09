@@ -1,5 +1,77 @@
 # Host + GetTok integration qualification
 
+## Durable recovery and original-owner follow-up — 2026-12-09
+
+This checkpoint starts from `ec309b8e293154a9b68a02dcb2221a6a45165c7c` and retains
+the already integrated Host parent `f8f1a867b39c6034ac94cd2dbadca31c4189a0a2`.
+It repairs the reviewed recovery defects without adding another billing,
+credential, permission or launch owner:
+
+- An unstarted creation probe now has a private, durable cancellation receipt.
+  A lost reply can be reconciled after restart. Plain absence is not terminal
+  proof, and file/directory sync uncertainty retains the original custody hold.
+- A captured roster that never continued can be settled through its original
+  Team/Launch owners. Project fan-out retains every exact child association,
+  owner, generation and deadline; a failed observer cannot start allocation.
+- Gateway writes confirm the exact published bytes and durability under the
+  original lock. Uncertain publication retains both credentials and the result
+  receipt. Schema 2 protects retirement intent from an older writer.
+- Background recovery retains the original backend read capability. The same
+  artifact guard reaches the final synchronous publication boundary. Logical
+  budget aliases and the broader project Usage selection are kept distinct.
+- Roster retirement uses the original command/revision. Dispatch cleanup uses
+  the newly issued dispatch ID, including an error after rename, and cannot
+  erase an older uncertain dispatch. Legacy recovery retains its original
+  selection instead of guessing an owner from a colliding name.
+- V1 provider selection and saved overlays retain the captured qualifier and
+  explicit effort. Installer builds can embed the approved GetTok origin via
+  the existing repository variable; the actual production value is still an
+  owner input. The runtime override remains available to the native fixture.
+
+The following are fresh completed local runs on this reconstructed source,
+not results copied from an earlier temporary checkout. Each row identifies a
+disjoint suite set; repeated store qualification is counted once.
+
+| Check | Completed result | Boundary |
+| --- | --- | --- |
+| Command journal, probe cancellation/preparation and protected creation | **67/67 PASS**, four Node suites | Includes lost ACK, cold recovery and post-rename sync faults. |
+| Main creation lookup, roster observer and project readiness | **25/25 PASS**, four suites | Original owner and remaining deadline, including two project children. |
+| Actual Host uncontinued roster settlement | **8/8 PASS** | Real Team/Launch storage, partial-write retry and allocation refusal. |
+| Source-observation/extraction budget | **37/37 PASS** | Existing acceptance assertions retained. |
+| V1 saved overlay and V2 factory diagnostic | **7/7 + 1/1 PASS** | Selected regressions, not a complete genuine-provider journey. |
+| Gateway durability, connection recovery, original read/publication authority and Usage aliases | **226 unique PASS**, 12 suites | The final 16 store cases were rerun after matching the existing 4096-character ownership-selection contract and counted once. |
+| Gateway metadata, selection, ownership, roster settlement, Runtime and build origin | **150/150 PASS**, seven suites | Includes 80 Runtime cases and two actual Vite-transform origin tests. |
+| Host/task-change-ledger canonical build | **PASS** | Current reconstructed Host source. |
+| Focused Main TS7 and canonical Desktop E2E script TS7 | **PASS** | Inherited strict settings; two test-only JSON transport typing errors were corrected. |
+| Source-size and Team Provisioning architecture guards | **PASS** | All 5817 tracked/new production paths were evaluated; sparse-checkout omissions were read from their unchanged Git blobs. No cap exceptions added. |
+
+The eight local suite groups above contain **521 distinct passing cases**.
+Internal independent source review approved the cancellation, publication,
+original-owner and roster-settlement changes. This is not a registered GitHub
+review or a native E2E result. Changed Main source passes fast lint and formatting;
+fast lint does not replace the repository's complete type-aware lint gate.
+
+All root test sources were materialized before retrying complete root TS7 with
+one checker and a bounded Go heap. That process exited **137** without compiler
+diagnostics, so complete root/workspace typechecking remains unqualified.
+The focused strict scopes above completed normally.
+
+The denial witness no longer reads a pending request body before flushing or
+after the original handler returns. Its patch applies to the exact pinned
+GetTok source, and independent review confirmed the consumed-body positive
+case and the pending-body regression. Go tests were not executed locally.
+An early pre-body refusal deliberately cannot manufacture correlation: the
+financial evidence check still fails if the owner has not read the request.
+
+The prior published `ec309b8e` [native run](https://github.com/777genius/agent-teams-ai/actions/runs/48401296882)
+built Desktop and its Host successfully, then failed at
+`saved-team-detach-ordinary-teammate` before inference. That evidence does not
+qualify this checkpoint. The fixture's owner-scoped detached-binding assertion
+and the name-only native allocation hold still require their follow-up fixes.
+The current native/financial E1–E12 journey, production-origin value and required
+checks remain open. Host #982 is still open; #1362 is merged into main. The
+stacked base must not be merged into another owner's active development branch.
+
 ## Follow-up: native failure localization and unused enrollment — 2026-12-09
 
 - [Native run 48401296882](https://github.com/777genius/agent-teams-ai/actions/runs/48401296882) failed on exact Desktop `ec309b8e293154a9b68a02dcb2221a6a45165c7c`, server `c1bead001e314169544e94de979b36b9536d0e2f`. Downloaded and inspected [artifact 16337040298](https://github.com/777genius/agent-teams-ai/actions/runs/48401296882/artifacts/16337040298): real PKCE/shared status completed, Host owner readiness was ready, and `saved-team-detach-ordinary-teammate` failed before any upstream arrival or actual runtime event. The stage includes both managed enrollment and ordinary selection, so it does not establish which operation failed. The follow-up wires the existing finite stage callback through this path, without changing any timeout or assertion.

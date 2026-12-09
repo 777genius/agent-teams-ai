@@ -1,3 +1,4 @@
+import type { PreparedOpenCodeReadinessOrigin } from './PreparedOpenCodeReadinessOrigin.js';
 import { z } from 'zod';
 
 import { ManagementCommandError } from '../../management/commandRecords.js';
@@ -15,6 +16,7 @@ import type { OpenCodeManagementProfile } from '../../management/profile.js';
 import type { SecretFingerprint, SecretFingerprintKdf } from '../../management/secretFingerprint.js';
 
 export interface CapturedOpenCodeAccount {
+  readonly readinessOrigin?: PreparedOpenCodeReadinessOrigin;
   readonly selection: Readonly<{ providerId: string; modelId: string }>;
   readonly configuration?: ReturnType<typeof captureOpenCodeV2Configuration>;
   readonly configuredKey: unknown;
@@ -35,9 +37,11 @@ function held(): never { throw new ManagementCommandError('held'); }
 
 /** A private prepared account value; the command owner still authorizes every native allocation. */
 export class PreparedOpenCodeAccount {
+  readonly readinessOrigin: PreparedOpenCodeReadinessOrigin | undefined;
   readonly digest: string | undefined;
   readonly selection: Readonly<{ providerId: string; modelId: string }>;
   readonly configuration: ReturnType<typeof captureOpenCodeV2Configuration> | undefined;
+  readonly configurationSource: ReturnType<typeof captureOpenCodeV2Configuration>['source'];
   readonly fingerprintKdf: Readonly<SecretFingerprintKdf>;
   readonly credential: PreparedOpenCodeV2Credential | undefined;
   readonly authCredential: PreparedOpenCodeV2Credential | undefined;
@@ -58,9 +62,11 @@ export class PreparedOpenCodeAccount {
     target.assertMatches(profile);
     this.#target = target;
     this.#source = { ...source };
+    this.readinessOrigin = source.readinessOrigin;
     this.selection = Object.freeze({ ...snapshot.selection });
     this.#configuredKey = typeof source.configuredKey === 'string' ? source.configuredKey : null;
     this.configuration = source.configuration;
+    this.configurationSource = source.configuration?.source;
     this.#configurationSnapshot = snapshot.configuration;
     this.#retainedCurrent = retainedCurrent;
     this.#fileCheckpoint = fileCheckpoint;

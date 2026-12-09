@@ -83,6 +83,7 @@ export function createHostGatewaySavedModelReader(deps: {
   capture(): Promise<HostReads | undefined>;
   requireReads(reads: HostReads | undefined): HostReads;
   find(reads: HostReads, name: string): Promise<{ selection: string; name: string } | undefined>;
+  requiresExplicitSelection?: boolean;
 }) {
   const { capture, requireReads, find } = deps;
   return async (
@@ -99,6 +100,8 @@ export function createHostGatewaySavedModelReader(deps: {
     const reads = requireReads(captured);
     const team = await find(reads, teamName.trim());
     if (!team) return ownershipSelection === undefined ? undefined : { saved: false };
+    if (ownershipSelection === undefined && deps.requiresExplicitSelection)
+      throw new Error('The original Gateway team ownership is ambiguous. Refresh and retry.');
     if (ownershipSelection && team.selection !== ownershipSelection) return { saved: false };
     const saved = await reads.savedConfiguration(team.selection);
     saved.assertCurrent();

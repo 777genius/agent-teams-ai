@@ -837,6 +837,45 @@ describe('GetTok native connection custody', () => {
     expect(receipt.refreshAttemptId).toBeUndefined();
   });
 
+  it.each([true, false])(
+    'keeps rotated refresh custody after vault rename reports EIO (confirmed=%s)',
+    async (confirmed) => {
+      const f = await setup();
+      await f.connect();
+      const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+      f.secrets.set('grant-1', expired);
+      const rotated = {
+        ...f.token(),
+        accessToken: 'fixture-rotated-access',
+        refreshToken: 'fixture-rotated-refresh',
+        connection: { ...f.token().connection, revision: 2 },
+      };
+      f.client.refresh.mockResolvedValueOnce(rotated);
+      vi.mocked(f.credentials.save).mockImplementationOnce(async (value) => {
+        f.secrets.set(value.connection.grantId, structuredClone(value));
+        if (!confirmed)
+          vi.mocked(f.credentials.read).mockRejectedValue(new Error('vault confirmation EIO'));
+        throw Object.assign(new Error('vault directory fsync after rename'), { code: 'EIO' });
+      });
+      if (confirmed) {
+        await expect(f.controller.token('grant-1')).resolves.toEqual(rotated);
+        await expect(f.controller.token('grant-1')).resolves.toEqual(rotated);
+        expect((await f.store.read()).connections['grant-1']).toMatchObject({ revision: 2 });
+        expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+      } else {
+        await expect(f.controller.token('grant-1')).rejects.toThrow();
+        await expect(f.controller.token('grant-1')).rejects.toThrow();
+        expect((await f.store.read()).connections['grant-1']).toMatchObject({
+          revision: 1,
+          refreshUnknown: true,
+        });
+      }
+      expect(f.secrets.get('grant-1')).toEqual(rotated);
+      expect(f.client.refresh).toHaveBeenCalledExactlyOnceWith(expired.refreshToken);
+      expect(f.credentials.save).toHaveBeenCalledExactlyOnceWith(rotated);
+    }
+  );
+
   it('lets a status read join a refresh still owned by this process', async () => {
     const f = await setup();
     await f.connect();

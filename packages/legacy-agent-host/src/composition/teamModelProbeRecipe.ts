@@ -68,6 +68,7 @@ export function resolveTeamModelProbeRecipe(options: {
   const sameProvider = saved && runtimeProviderId(saved) === draft.providerId;
   const recipe = sameProvider ? structuredClone(saved) : privateRecipe();
   if (sameProvider) savedOrigin(saved);
+  const savedV1 = sameProvider && saved.provider === 'opencode' && saved.nativeGeneration !== 'v2';
   const savedV1Preferences =
     sameProvider &&
     saved.provider === 'opencode' &&
@@ -75,7 +76,7 @@ export function resolveTeamModelProbeRecipe(options: {
     saved.managedPreferences;
   if (
     sameProvider &&
-    (input.model === '__provider_default__' || input.effort === undefined || savedV1Preferences)
+    (input.model === '__provider_default__' || input.effort === undefined || savedV1)
   ) {
     const defaults = privateRecipe();
     const identity = (profile: RuntimeMemberProfile) =>
@@ -153,9 +154,9 @@ export function resolveTeamModelProbeRecipe(options: {
         : saved;
     if (identity(expected) !== identity(comparableSaved))
       throw new TeamLaunchError('conflict', 'probe-default-recipe');
-    // Rebase only a proven derived V1 limit overlay, so changing the selected
-    // model never carries the previous model's application override forward.
-    if (savedV1Preferences) recipe.environment = structuredClone(defaults.environment);
+    // Rebase the proven V1 discovery and limit overlays before applying this
+    // selection, so a previous provider never enters the next mechanism identity.
+    if (savedV1) recipe.environment = structuredClone(defaults.environment);
     // An externally owned old V2 session cannot change its pair. A fresh embedded
     // probe uses the original private default without rebinding the account/engine.
     if (

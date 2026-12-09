@@ -15,7 +15,7 @@ const launch = read('tools/owned-process-broker/nativeEmulatedProfile.ts');
 const profile = read('tools/owned-process-broker/nativeEmulatedSourceProfile.ts');
 const readiness = read('tools/owned-process-broker/nativeEmulatedSourceReadiness.ts');
 const clientSource = read('src/features/agent-backend/main/infrastructure/CapturedHostClient.ts');
-const mainReadiness = read('src/features/agent-backend/main/infrastructure/CapturedLocalModelReadiness.ts');
+const mainReadiness = read('src/features/agent-backend/main/infrastructure/CapturedReadinessOrigin.ts');
 const selectedProfile = read('src/features/agent-backend/main/infrastructure/selectedHostProfile.ts');
 const custody = read('packages/legacy-agent-host/src/owned-process/retainedServiceContracts.ts');
 const between = (source: string, start: string, end: string) => {
@@ -30,7 +30,7 @@ const hostInitializer = javascript(between(profile, '  const host: SelectedHostP
 const hostError = javascript(between(selectedProfile, 'export class HostClientError', '\nexport type { SelectedHostProfile }'));
 const originalRequest = javascript('class OriginalClient {' + between(clientSource, '  request(\n', '  private send(') + '}');
 const custodyMethod = javascript(between(custody, 'export const HOST_CUSTODY_METHOD =', '\nexport const HOST_CUSTODY_SHUTDOWN_METHOD'));
-const mainBudget = javascript(between(mainReadiness, 'export function captureRequestReadinessBudget(', '\nfunction currentReadiness('));
+const mainBudget = javascript(between(mainReadiness, 'export function captureRequestReadinessBudget(', '\nexport interface ReadinessDefinition'));
 const pollSource = readiness.includes('export async function pollEmulatedSource(')
   ? javascript(between(readiness, 'export async function pollEmulatedSource(', '// Match the existing desktop'))
     .replace('function pollEmulatedSource(', 'function poll(')

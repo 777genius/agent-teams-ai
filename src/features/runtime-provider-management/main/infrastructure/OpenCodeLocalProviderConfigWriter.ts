@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 
-import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { withFileLock } from '@agent-teams/legacy-agent-host/cross-team';
+import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { findNodeAtLocation, type ParseError, parseTree } from 'jsonc-parser';
 
 import { buildRuntimeLocalProviderModelRoute } from '../../core/domain';
@@ -60,6 +60,7 @@ export class OpenCodeLocalProviderConfigWriter {
 
   async writeConfig(input: LocalProviderConfigWriteInput): Promise<LocalProviderConfigWriteResult> {
     return this.serialize(async () => {
+      input.assertCurrent?.();
       const selected = await readOpenCodeConfigTarget({
         scope: input.scope,
         projectPath: input.projectPath,
@@ -162,6 +163,7 @@ export class OpenCodeLocalProviderConfigWriter {
     input: LocalProviderConfigWriteInput,
     expectedConfigPath: string
   ): Promise<LocalProviderConfigWriteResult> {
+    input.assertCurrent?.();
     const configTarget = await readOpenCodeConfigTarget({
       scope: input.scope,
       projectPath: input.projectPath,
@@ -236,13 +238,18 @@ export class OpenCodeLocalProviderConfigWriter {
           false
         );
         if (nextRaw !== raw) {
-          await writeGatewayOwnership(location!.markerPath, {
-            ...ownership,
-            previousProviderDigest: gatewayProviderDigest(configTree, input.providerId),
-            providerDigest: gatewayProviderDigest(parseTree(nextRaw)!, input.providerId),
-          });
+          await writeGatewayOwnership(
+            location!.markerPath,
+            {
+              ...ownership,
+              previousProviderDigest: gatewayProviderDigest(configTree, input.providerId),
+              providerDigest: gatewayProviderDigest(parseTree(nextRaw)!, input.providerId),
+            },
+            input.assertCurrent
+          );
           await atomicWriteAsync(configPath, `${nextRaw.trimEnd()}\n`, {
             mode: configTarget.mode ?? 0o600,
+            beforeCommitSync: input.assertCurrent,
           });
         }
         return { configPath, modelIds: input.modelIds };
@@ -347,6 +354,7 @@ export class OpenCodeLocalProviderConfigWriter {
       );
     }
     await commitProviderConfigWithCredential({
+      assertCurrent: input.assertCurrent,
       homePath: this.homePath,
       configPath,
       providerId: input.providerId,
@@ -360,17 +368,21 @@ export class OpenCodeLocalProviderConfigWriter {
             beforeConfigCommit: async (contents: string, credentialReference: string) => {
               const tree = parseTree(contents)!;
               const inputFingerprint = await gatewayProviderInputDigest(input);
-              await writeGatewayOwnership(location!.markerPath, {
-                schemaVersion: 1,
-                owner: 'agent-teams-gateway',
-                ...input.gatewayOwner!,
-                providerId: input.providerId,
-                configPath,
-                credentialReference,
-                providerDigest: gatewayProviderDigest(tree, input.providerId),
-                inputDigest: inputFingerprint.fingerprint,
-                inputFingerprintKdf: inputFingerprint.fingerprintKdf,
-              });
+              await writeGatewayOwnership(
+                location!.markerPath,
+                {
+                  schemaVersion: 1,
+                  owner: 'agent-teams-gateway',
+                  ...input.gatewayOwner!,
+                  providerId: input.providerId,
+                  configPath,
+                  credentialReference,
+                  providerDigest: gatewayProviderDigest(tree, input.providerId),
+                  inputDigest: inputFingerprint.fingerprint,
+                  inputFingerprintKdf: inputFingerprint.fingerprintKdf,
+                },
+                input.assertCurrent
+              );
             },
           }
         : {}),

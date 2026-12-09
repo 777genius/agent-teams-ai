@@ -20,7 +20,11 @@ export interface OwnerState {
   savedSettings?: TeamSavedSettings;
   runtimeCaptures?: StoredTeamRuntimeCapture[];
   rosterVersion?: number;
-  removedMembers?: (TeamMember & { removedAt: string })[];
+  removedMembers?: (TeamMember & {
+    removedAt: string;
+    removalCommandId?: string;
+    removalRevision?: string;
+  })[];
   rosterCommands?: StoredRosterReceipt[];
   rosterProjection?: { before: JsonValue; after: JsonValue };
 }

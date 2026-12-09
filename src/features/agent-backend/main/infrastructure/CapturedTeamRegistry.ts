@@ -322,10 +322,18 @@ export class CapturedTeamRegistry {
   async lookupCreation(
     commandId: string,
     input: CreateTeamLaunchPreparationInput,
-    guard?: BackendRequestGuard
+    guard?: BackendRequestGuard,
+    budget?: LocalModelReadinessContext
   ) {
     const captured = createTeamLaunchPreparationInputSchema.parse(structuredClone(input));
-    const value = await this.request('team.creation.lookup', commandId, captured, guard);
+    const value = await this.request(
+      'team.creation.lookup',
+      commandId,
+      captured,
+      guard,
+      undefined,
+      { budget }
+    );
     return value === null ? null : createTeamLaunchSubmitResultSchema.parse(value);
   }
 }

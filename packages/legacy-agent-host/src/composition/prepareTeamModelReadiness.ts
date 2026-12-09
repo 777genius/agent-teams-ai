@@ -464,7 +464,8 @@ function readPreparedModelReference(
                 saved.localModelReadinessOrigin,
                 candidate,
                 saved.providerId,
-                options.isCurrent
+                options.isCurrent,
+                source.account?.readinessOrigin
               )
             : undefined);
         if (

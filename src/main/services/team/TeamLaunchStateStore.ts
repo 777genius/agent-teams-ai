@@ -577,14 +577,17 @@ export class TeamLaunchStateStore {
       if (persistedRunId !== undefined) {
         const current = await this.read(teamName);
         const freshness = await readTeamLaunchFreshness(teamName);
-        // The exact Stop may already have removed both files. Confirm that
-        // outcome without deleting anything or treating an unreadable path as absent.
+        // Stop or successful launch reconciliation may already have removed both files.
+        // Confirm that outcome against the original freshness and current authority;
+        // unreadable paths and another run never authorize an acknowledgement.
         if (
           onCleared &&
           current === null &&
-          freshness?.kind === 'stop' &&
-          freshness.stoppedRunId === persistedRunId &&
-          isAuthorized?.() !== false
+          freshness !== null &&
+          (freshness.kind === 'launch'
+            ? freshness.runId === persistedRunId
+            : freshness.stoppedRunId === persistedRunId) &&
+          isAuthorized?.() === true
         ) {
           const absent = await Promise.all(
             [getTeamLaunchStatePath(teamName), getTeamLaunchSummaryPath(teamName)].map(
@@ -599,13 +602,13 @@ export class TeamLaunchStateStore {
             )
           );
           const confirmed = await readTeamLaunchFreshness(teamName);
-          if (
-            absent.every(Boolean) &&
-            confirmed?.kind === 'stop' &&
-            confirmed.stopId === freshness.stopId &&
-            confirmed.stoppedRunId === persistedRunId &&
-            isAuthorized?.() !== false
-          ) {
+          const originalFreshnessIsCurrent =
+            freshness.kind === 'launch'
+              ? confirmed?.kind === 'launch' && confirmed.runId === freshness.runId
+              : confirmed?.kind === 'stop' &&
+                confirmed.stopId === freshness.stopId &&
+                confirmed.stoppedRunId === freshness.stoppedRunId;
+          if (absent.every(Boolean) && originalFreshnessIsCurrent && isAuthorized?.() === true) {
             onCleared();
           }
           return;

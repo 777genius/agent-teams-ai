@@ -181,7 +181,11 @@ describe('Host saved roster and Gateway funding transaction', () => {
       const candidate = await f.bind(f.service, 'b', f.savedA, owner);
       expect(candidate.managedSaved).toBeUndefined();
       expect((await f.store.read()).sources.every((source) => source.hasActiveBinding)).toBe(true);
-      expect(await f.getMemberModel('sandbox', memberName)).toMatchObject({
+      expect(
+        await f.getMemberModel('sandbox', memberName, {
+          ownershipSelection: f.selected.ownershipSelection,
+        })
+      ).toMatchObject({
         saved: true,
         model: f.savedA.managedModelRoute,
         providerId: 'opencode',
@@ -220,7 +224,11 @@ describe('Host saved roster and Gateway funding transaction', () => {
       });
       expect(Date.parse(restored.boundAt)).toBeGreaterThan(Date.parse(candidate.boundAt));
       expect(restored.managedDraftChange).toBeUndefined();
-      expect(await f.getMemberModel('sandbox', memberName)).toMatchObject({
+      expect(
+        await f.getMemberModel('sandbox', memberName, {
+          ownershipSelection: f.selected.ownershipSelection,
+        })
+      ).toMatchObject({
         model: f.savedA.managedModelRoute,
       });
       expect(f.secrets.size).toBe(1);
@@ -285,7 +293,11 @@ describe('Host saved roster and Gateway funding transaction', () => {
         managedSaved: true,
       });
       expect(binding.managedDraftChange).toBeUndefined();
-      expect(await f.getMemberModel('sandbox', memberName)).toMatchObject({
+      expect(
+        await f.getMemberModel('sandbox', memberName, {
+          ownershipSelection: f.selected.ownershipSelection,
+        })
+      ).toMatchObject({
         model: expected.managedModelRoute,
       });
       const sources = (await restarted.store.read()).sources;
@@ -317,7 +329,11 @@ describe('Host saved roster and Gateway funding transaction', () => {
     );
     expect(await f.service.listBindings('sandbox')).toEqual([]);
     expect((await f.store.read()).sources.every((source) => !source.hasActiveBinding)).toBe(true);
-    expect(await f.getMemberModel('sandbox', 'alice')).toEqual({ saved: false });
+    expect(
+      await f.getMemberModel('sandbox', 'alice', {
+        ownershipSelection: f.selected.ownershipSelection,
+      })
+    ).toEqual({ saved: false });
   });
 
   it('keeps both funding owners when the captured Host context expires during cancellation', async () => {

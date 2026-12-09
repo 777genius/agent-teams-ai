@@ -21,6 +21,7 @@ import {
   isGatewayManagedModelSaved,
   isGatewayMemberSaved,
 } from './GatewayDraftRoster';
+import { resolveGetTokOrigin } from './GetTokBuildOrigin';
 import {
   createGatewayDraftMembershipReader,
   createGatewayManagedModelMembershipReader,
@@ -42,7 +43,11 @@ export function composeGatewayProviderRuntime(deps: {
   configuration: Pick<TeamDataService, 'runConfigurationOperation'>;
   captureHost?: CaptureHostTeamReads;
   readHostOperation?(operation: HostTeamOperation): Promise<unknown>;
-  assertHostArtifactOwner?(operation: HostTeamOperation, configHome: string): Promise<void> | void;
+  assertHostArtifactOwner?(
+    operation: HostTeamOperation,
+    configHome: string,
+    providerId: string
+  ): Promise<(() => void) | void> | (() => void) | void;
   onShutdown?(stop: () => void): void;
 }) {
   const logger = createLogger('GatewayBindings');
@@ -107,10 +112,10 @@ export function composeGatewayProviderRuntime(deps: {
             readOperation: deps.readHostOperation,
             configurationOperation: (team, operation) =>
               deps.configuration.runConfigurationOperation(team, operation),
-            assertArtifactOwner: (operation) => {
+            assertArtifactOwner: (operation, providerId) => {
               if (!deps.assertHostArtifactOwner)
                 throw new Error('The selected Host gateway artifact owner is unavailable.');
-              return deps.assertHostArtifactOwner(operation, hostArtifacts.configHome);
+              return deps.assertHostArtifactOwner(operation, hostArtifacts.configHome, providerId);
             },
             connector: hostArtifacts.connector,
           },
@@ -134,7 +139,7 @@ export function composeGatewayProviderRuntime(deps: {
     secureVault,
     gateway: gatewayProviderRuntime,
     resolveTeamName: hostOwnership?.resolveTeamName,
-    origin: process.env.AGENT_TEAMS_GETTOK_ORIGIN,
+    origin: resolveGetTokOrigin(),
     canRetireSource: (ref) => gatewayLaunchRuntime.canRetireSource(ref),
     openExternal: (url) => shell.openExternal(url),
     publishSnapshot: (snapshot) => {

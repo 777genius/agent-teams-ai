@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
-import { dirname, isAbsolute, join, parse as parsePath, resolve, sep } from 'node:path';
+import { PreparedOpenCodeReadinessOrigin, readOpenCodeReadinessSource } from './PreparedOpenCodeReadinessOrigin.js';
+export { readOpenCodeReadinessSource } from './PreparedOpenCodeReadinessOrigin.js';
+import { dirname, join, resolve } from 'node:path';
 
 import { getNodeValue, parseTree } from 'jsonc-parser';
 
@@ -15,87 +15,7 @@ type Scope = LocalModelReadinessOrigin['workspaces'][number]['project'];
 const object = (value: unknown): value is Row =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const held = (): never => { throw new ManagementCommandError('held'); };
-const hash = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
 
-/** Reopens the named original source only. It never resolves an API-key file token. */
-export function readOpenCodeReadinessSource(
-  source: ReadinessSourceReference, maximum: number, current: () => void
-): string | null {
-  current();
-  try { return observeOpenCodeReadinessSource(source, maximum); }
-  finally { current(); }
-}
-
-/** Callers keep the complete synchronous observation inside their original owner bracket. */
-function observeOpenCodeReadinessSource(source: ReadinessSourceReference, maximum: number): string | null {
-  const { path, root } = source;
-  if (!isAbsolute(path) || resolve(path) !== path || !isAbsolute(root) || resolve(root) !== root ||
-      path !== root && !path.startsWith(root.endsWith(sep) ? root : root + sep) || /[\0\r\n]/u.test(path + root) ||
-      maximum < 1 || maximum > 1024 * 1024) return held();
-  const locate = () => {
-    const directories: unknown[] = [];
-    let directory = parsePath(path).root;
-    for (const part of ['', ...dirname(path).slice(directory.length).split(sep).filter(Boolean)]) {
-      if (part) directory = join(directory, part);
-      let stat;
-      try { stat = lstatSync(directory); }
-      catch (error) {
-        if (object(error) && error.code === 'ENOENT')
-          return { identity: { directories, missing: directory }, file: undefined };
-        throw error;
-      }
-      if (stat.isSymbolicLink() || !stat.isDirectory()) return held();
-      directories.push([directory, stat.dev, stat.ino, stat.mode, stat.uid]);
-    }
-    let file;
-    try { file = lstatSync(path); }
-    catch (error) {
-      if (object(error) && error.code === 'ENOENT')
-        return { identity: { directories, missing: path }, file: undefined };
-      throw error;
-    }
-    if (!file.isFile() || file.isSymbolicLink() || file.nlink < 1 || file.size > maximum) return held();
-    return { identity: { directories, file: [
-      file.dev, file.ino, file.mode, file.uid, file.size, file.mtimeMs, file.ctimeMs, file.nlink,
-    ] }, file };
-  };
-  let fd: number | undefined;
-  try {
-    const before = locate();
-    if (!before.file) {
-      if (source.present || managementDigest(locate().identity) !== managementDigest(before.identity) ||
-          source.digest !== managementDigest({ path, root, ...before.identity })) return held();
-      return null;
-    }
-    if (!source.present) return held();
-    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    const first = fstatSync(fd);
-    if (!first.isFile() || first.dev !== before.file.dev || first.ino !== before.file.ino ||
-        first.size > maximum || first.nlink < 1) return held();
-    // One extra byte still detects concurrent growth; avoid allocating the full
-    // 1 MiB source limit for each small, freshly inspected configuration.
-    const bytes = Buffer.alloc(first.size + 1);
-    let length = 0;
-    while (length < bytes.length) {
-      const count = readSync(fd, bytes, length, bytes.length - length, length);
-      if (!count) break;
-      length += count;
-    }
-    if (length > maximum || length !== first.size) return held();
-    const after = fstatSync(fd);
-    const named = locate();
-    if (after.dev !== first.dev || after.ino !== first.ino || after.size !== first.size ||
-        after.mtimeMs !== first.mtimeMs || after.ctimeMs !== first.ctimeMs || after.nlink !== first.nlink ||
-        managementDigest(named.identity) !== managementDigest(before.identity)) return held();
-    const body = bytes.subarray(0, length);
-    if (source.digest !== managementDigest({ path, root, ...before.identity, bytes: hash(body) })) return held();
-    const raw = new TextDecoder('utf-8', { fatal: true }).decode(body);
-    return raw;
-  } catch { return held(); }
-  finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
 
 function parsedConfiguration(raw: string | null): { invalid: boolean; value: Row } {
   if (raw === null || !raw.trim()) return { invalid: false, value: {} };
@@ -165,11 +85,13 @@ function readScope(scope: Scope, workspace: string, kind: 'project' | 'global',
 /** Original Main policy and native route remain independent facts joined by the adapter. */
 export function captureOpenCodeReadinessOrigin(
   raw: LocalModelReadinessOrigin,
-  profile: Pick<OpenCodeManagementProfile, 'cwd'>,
+  profile: Pick<OpenCodeManagementProfile, 'cwd'> & Partial<Pick<OpenCodeManagementProfile, 'profileId' | 'configRevision'>>,
   providerId: string,
-  ownerCurrent: () => boolean
+  ownerCurrent: () => boolean,
+  prepared?: PreparedOpenCodeReadinessOrigin
 ) {
   const origin = localModelReadinessOriginSchema.parse(raw);
+  if (prepared) PreparedOpenCodeReadinessOrigin.assert(prepared, origin, profile, providerId);
   const workspace = origin.workspaces.find(row => row.path === profile.cwd);
   if (!workspace || origin.workspaces.length !== 1) return held();
   const current = () => { if (!ownerCurrent()) held(); };
@@ -182,7 +104,7 @@ export function captureOpenCodeReadinessOrigin(
         if (previous.digest !== digest) return held();
         return previous.raw;
       }
-      const raw = observeOpenCodeReadinessSource(source, maximum);
+      const raw = readOpenCodeReadinessSource(source, maximum, () => {}, prepared);
       sources.set(source.path, { digest, raw });
       return raw;
     };

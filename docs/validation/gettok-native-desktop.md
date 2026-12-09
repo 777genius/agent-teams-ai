@@ -57,8 +57,16 @@ The final combined local regression batch passed **655/655 tests in 37 files, wi
 - Existing PR 982 was open and unmerged at N0, `ca5d5a7177eaec8e1ea8bff79a1b618e1260142d`; this branch does not assume it was released.
 - Native owner artifact: `@get-tok/native-client@0.1.0`, vendored archive SHA-256 `bcd9ed64dcf793b66433d257726b5d07b1bc3f54f343cee477d167ea9efcff8b`. Desktop imports its public package exports, not GetTok source or the Foundation runtime.
 - Candidate profile: actual OpenCode runtime, `openai-chat`, separately owned lead and teammate credentials. No new `TeamProviderId`, no claim for Claude/Codex or another wire protocol.
-- Main owns `AGENT_TEAMS_GETTOK_ORIGIN`. It accepts the native client's canonical HTTPS origin rules and the isolated `127.0.0.1` HTTP fixture. The release must supply its actual service origin; none is guessed here.
+- Main owns `AGENT_TEAMS_GETTOK_ORIGIN`. The release origin is compiled into Main; a nonempty runtime value overrides it for development and isolated native fixtures. The native client's existing canonical HTTPS origin rules and isolated `127.0.0.1` HTTP fixture rules still apply.
 - GetTok owns login, grants, inference admission, paid periods, eligible models, managed keys, revocation and authoritative usage. Desktop owns system-browser PKCE initiation, credential custody, participant binding, existing runtime dispatch and read-only presentation. Purchases and renewal stay in the existing `/subscriptions` portal.
+
+## Release origin input
+
+Set the repository Actions variable `AGENT_TEAMS_GETTOK_ORIGIN` to the operator-approved canonical HTTPS service origin before producing a GetTok-enabled installer. Both `release.yml` and `build-linux-windows-draft.yml` pass this variable to the packaging build. `electron.vite.config.ts` embeds it as the Main-only `__GETTOK_ORIGIN__` value, so a normal installed application does not depend on the end user's shell environment.
+
+For a local build, provide the same build environment variable or its existing Vite `.env` input. At runtime, a nonempty `AGENT_TEAMS_GETTOK_ORIGIN` takes precedence, preserving the isolated native E2E fixture. The resolver does not add a provider URL, bypass native origin validation, or choose another origin for existing secure credentials. An unset value leaves GetTok unconfigured and does not introduce a new release-build failure gate. Promoting an already-built draft retains the origin compiled into those assets; it does not rebuild them from a later variable value.
+
+**Remaining release input:** the actual production origin has not been supplied or qualified here. The repository variable must be populated with that approved value; no production hostname is inferred from a test fixture or third-party package.
 
 ## Original candidate requirements and proof matrix
 

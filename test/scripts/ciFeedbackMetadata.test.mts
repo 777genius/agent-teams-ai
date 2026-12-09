@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import type { SpawnSyncReturns } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +19,8 @@ import type { ChangeScope } from '../../scripts/ci/ci-change-scope.mts';
 import { REPOSITORY, WORKFLOW } from '../../scripts/ci/ci-feedback-reuse.mts';
 import type { GitHubRead, JsonObject } from '../../scripts/ci/ci-feedback-reuse.mts';
 import { nativeProofFixture } from './ciNativeProofFixture.mts';
+import { evaluateWorkflowValue } from '../workflows/runSupersession.mts';
+import type { ExpressionContext, ExpressionObject } from '../workflows/runSupersession.mts';
 
 const repository = { id: 1163183284, full_name: REPOSITORY };
 const headSha = 'a'.repeat(40);
@@ -242,6 +245,220 @@ test('native producer jobs and receipt steps refuse incomplete, substituted or s
     const decision = await plan(input, { CI_ROOT_TEST_SHARDS: '4' }, data, 'full');
     assert.equal(decision.metadata, false, label);
     assert.equal(decision.full, true, label);
+  }
+});
+
+test('initial Stage1 result gates retain native selection and reject every incomplete outcome', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const body = (key: string) => {
+    const value = workflow.split(`\n  ${key}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0];
+    assert.ok(value, `Missing original job ${key}`);
+    return value;
+  };
+  const gate = body('full-qualification');
+  const needs = /\n {4}needs:\n {6}\[([\s\S]*?)\n {6}\]/
+    .exec(gate)?.[1]
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  assert.ok(needs);
+  const controls = [
+    [
+      'stage1-desktop',
+      'Require selected Stage 1 source Desktop qualification',
+      'STAGE1_DESKTOP_RESULT',
+    ],
+    [
+      'stage1-process-qualification',
+      'Require selected Stage 1 process and packed qualification',
+      'STAGE1_PROCESS_RESULT',
+    ],
+  ] as const;
+  const conditions = controls.map(([key, name, variable]) => {
+    assert.equal(
+      needs.filter((value) => value === key).length,
+      1,
+      'gate must wait for the original aggregate'
+    );
+    const original = /\n {4}if: >-\n([\s\S]*?)\n {4}runs-on:/.exec(body(key))?.[1];
+    const matching = gate.split(/^ {6}- /m).filter((step) => step.startsWith(`name: ${name}\n`));
+    assert.equal(matching.length, 1);
+    const step = matching[0]!;
+    const condition = /\n {8}if: >-\n([\s\S]*?)\n {8}env:/.exec(step)?.[1];
+    assert.ok(original && condition);
+    assert.equal(
+      condition.replace(/\s+/g, ' ').trim(),
+      original.replace(/\s+/g, ' ').trim(),
+      'gate selection must match the original job without broadening or dropping a branch'
+    );
+    assert.ok(step.includes(`          ${variable}: \${{ needs.${key}.result }}`));
+    const command = /^ {8}run: node -e "([^"\n]+)"$/m.exec(step)?.[1];
+    assert.ok(command, 'exercise the actual portable workflow assertion');
+    for (const outcome of [
+      'success',
+      'failure',
+      'cancelled',
+      'skipped',
+      'queued',
+      'in_progress',
+      'pending',
+      '',
+      undefined,
+    ]) {
+      const child: SpawnSyncReturns<string> = spawnSync(process.execPath, ['-e', command], {
+        encoding: 'utf8',
+        timeout: 5000,
+        env: { [variable]: outcome },
+      });
+      assert.equal(child.error, undefined, `${key}: ${String(outcome)}`);
+      assert.equal(child.signal, null);
+      assert.equal(
+        child.status,
+        outcome === 'success' ? 0 : 1,
+        `${key}: ${String(outcome)}\n${child.stderr}`
+      );
+    }
+    return condition;
+  });
+  const scenarios: {
+    name: string;
+    eventName?: string;
+    head?: string;
+    base?: string;
+    repository?: string;
+    draft?: boolean;
+    full?: boolean;
+    metadata?: boolean;
+    inputs?: { stage1_desktop?: boolean; stage1_process_qualification?: boolean };
+    selected: [boolean, boolean];
+  }[] = [
+    {
+      name: 'same-repository Stage1 to main',
+      head: 'feat/provider-migration-stage-1',
+      selected: [true, true],
+    },
+    {
+      name: 'same-repository child to integration',
+      base: 'feat/provider-migration-stage-1',
+      selected: [true, true],
+    },
+    {
+      name: 'fork to integration retains its original policy',
+      base: 'feat/provider-migration-stage-1',
+      repository: 'TEST/fork',
+      selected: [true, true],
+    },
+    {
+      name: 'fork Stage1 to main is not selected',
+      head: 'feat/provider-migration-stage-1',
+      repository: 'TEST/fork',
+      selected: [false, false],
+    },
+    { name: 'ordinary ready PR', selected: [false, false] },
+    {
+      name: 'draft feedback',
+      head: 'feat/provider-migration-stage-1',
+      draft: true,
+      full: false,
+      selected: [false, false],
+    },
+    {
+      name: 'metadata-only continuation',
+      head: 'feat/provider-migration-stage-1',
+      full: false,
+      metadata: true,
+      selected: [false, false],
+    },
+    {
+      name: 'dispatch Desktop only',
+      eventName: 'workflow_dispatch',
+      inputs: { stage1_desktop: true },
+      selected: [true, false],
+    },
+    {
+      name: 'dispatch P7 only',
+      eventName: 'workflow_dispatch',
+      inputs: { stage1_process_qualification: true },
+      selected: [false, true],
+    },
+    {
+      name: 'dispatch both',
+      eventName: 'workflow_dispatch',
+      inputs: { stage1_desktop: true, stage1_process_qualification: true },
+      selected: [true, true],
+    },
+    { name: 'dispatch neither', eventName: 'workflow_dispatch', selected: [false, false] },
+  ];
+  for (const scenario of scenarios) {
+    const pr = structuredClone(event().pull_request) as JsonObject;
+    pr.draft = scenario.draft ?? false;
+    (pr.head as JsonObject).ref = scenario.head ?? 'TEST-feature';
+    (pr.base as JsonObject).ref = scenario.base ?? 'main';
+    ((pr.head as JsonObject).repo as JsonObject).full_name = scenario.repository ?? REPOSITORY;
+    const context: ExpressionContext = {
+      github: {
+        repository: REPOSITORY,
+        event_name: scenario.eventName ?? 'pull_request',
+        event: { pull_request: pr as ExpressionObject },
+      },
+      inputs: { ...scenario.inputs },
+      needs: {
+        plan: {
+          result: 'success',
+          outputs: {
+            full: String(scenario.full ?? true),
+            metadata: String(scenario.metadata ?? false),
+            reuse: 'false',
+          },
+        },
+      },
+    };
+    assert.deepEqual(
+      conditions.map((condition) => evaluateWorkflowValue(`\${{ ${condition} }}`, context)),
+      scenario.selected,
+      scenario.name
+    );
+  }
+});
+
+test('metadata producer requires both new Stage1 result steps and rejects older incomplete proof', async () => {
+  const names = [
+    'Require selected Stage 1 source Desktop qualification',
+    'Require selected Stage 1 process and packed qualification',
+  ];
+  for (const name of names) {
+    for (const mutation of ['missing', 'duplicate', 'skipped', 'failure', 'cancelled', 'pending']) {
+      const input = event();
+      ((input.pull_request as JsonObject).base as JsonObject).ref =
+        'feat/provider-migration-stage-1';
+      const data = fixture(input, 'completed', 4);
+      const steps = job(data, 'Full qualification').steps as JsonObject[];
+      const index = steps.findIndex((step) => step.name === name);
+      assert.notEqual(index, -1);
+      if (mutation === 'missing') steps.splice(index, 1);
+      else if (mutation === 'duplicate') steps.push({ ...steps[index]! });
+      else if (mutation === 'pending') steps[index]!.status = 'in_progress';
+      else steps[index]!.conclusion = mutation;
+      const decision = await plan(input, { CI_ROOT_TEST_SHARDS: '4' }, data, 'full');
+      assert.equal(decision.metadata, false, `${name}: ${mutation}`);
+      assert.equal(decision.full, true);
+    }
+  }
+  for (const selected of [false, true]) {
+    const input = event();
+    if (selected)
+      ((input.pull_request as JsonObject).base as JsonObject).ref =
+        'feat/provider-migration-stage-1';
+    const data = fixture(input, 'completed', 4);
+    const gate = job(data, 'Full qualification');
+    gate.steps = (gate.steps as JsonObject[]).filter((step) => !names.includes(String(step.name)));
+    const decision = await plan(input, { CI_ROOT_TEST_SHARDS: '4' }, data, 'full');
+    assert.equal(
+      decision.metadata,
+      false,
+      'older producer without both new result steps is not authenticated'
+    );
+    assert.equal(decision.full, true);
   }
 });
 

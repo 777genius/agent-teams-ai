@@ -24,8 +24,12 @@ import {
 import {
   FileRuntimeSourceIndex,
   validateMixedRuntimeSourceHistory,
+  createRuntimeSourceHistoryValidator,
+  createStoredRuntimeSourcePublicationReader,
+  createStoredRuntimeSourcePublicationValidator,
 } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
+import { createStoredRuntimeSourcePublicationChecks } from '../dist/adapters/profile/runtimeSourcePublicationReads.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import {
   PreparedRuntimeSourceSeed,
@@ -34,6 +38,7 @@ import {
   captureOriginalRuntimeSourceMaterial,
 } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { captureManagementRuntimeSourceLauncherSelection } from '../dist/composition/captureRuntimeProcessOrigin.js';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
@@ -2350,9 +2355,11 @@ test('each nested candidate field participates in C without replacing the seed o
       row.nativeCli!.version = '2.1.5';
     },
     (row) => {
+      assert.ok(row.openCodeConfiguration && !('version' in row.openCodeConfiguration));
       row.openCodeConfiguration!.files[0]!.digest = '7'.repeat(64);
     },
     (row) => {
+      assert.ok(row.openCodeConfiguration && !('version' in row.openCodeConfiguration));
       row.openCodeConfiguration!.inlineDigest = null;
     },
     (row) => {
@@ -2479,6 +2486,8 @@ test('observed candidate raw-body loss remains sticky after identical restoratio
   const f = await candidateMaterialFixture(t),
     raw = structuredClone(f.candidate);
   const proof = await f.prepared.prepareCandidate(f.grant, f.candidate, f.current, () => {});
+  assert.ok(f.candidate.openCodeConfiguration && !('version' in f.candidate.openCodeConfiguration));
+  assert.ok(raw.openCodeConfiguration && !('version' in raw.openCodeConfiguration));
   f.candidate.openCodeConfiguration!.files[0]!.digest = '9'.repeat(64);
   assert.throws(() => f.prepared.candidateIdentity(proof, f.grant, raw), { code: 'held' });
   f.candidate.openCodeConfiguration!.files[0]!.digest = raw.openCodeConfiguration!.files[0]!.digest;
@@ -3290,3 +3299,652 @@ for (const alias of ['getter', 'proxy'] as const)
     rawSeed.environment = environment; armed = false; a.hook();
     assert.throws(() => a.material.assertCurrent(), { code: 'held' }, 'unsafe original data loss is sticky');
   });
+
+async function managementObservationFixture(t: TestContext) {
+  const f = await mixedSourceMetadataFixture(t);
+  f.profile.management = [f.seed];
+  assert.ok(f.seed.provider === 'opencode' && f.seed.embedded);
+  const candidate = { ...f.candidate, embedded: { ...f.candidate.embedded!,
+    manifestSha256: f.seed.embedded.manifestSha256 } };
+  const proof = await f.prepared.prepareCandidate(f.grant, candidate, f.current, () => {});
+  const sourceIdentity = f.prepared.candidateIdentity(proof, f.grant, candidate);
+  const { record, receipt } = f.append({ grant: f.grant, commandId: 'TEST-management-observation',
+    expectedRevision: emptyRuntimeSourceRevision(f.grant.targetId), candidate,
+    sourceIdentity, predecessor: { kind: 'seed' } });
+  const commands = f.commands();
+  commands.write(receipt);
+  let historyLost = false, historyReads = 0, headerReads = 0;
+  let historyHook: ((count: number) => void) | undefined;
+  let headerHook: ((count: number) => void) | undefined;
+  const history = captureRuntimeSourceStructuralHistory({
+    commands, read: () => f.index.read(),
+    validatePublication: saved => { readStoredRuntimeSourcePublication(saved); },
+    assertOriginal: () => { if (historyLost) throw Error('TEST original history lost'); f.assertWriter(); },
+    loseOriginal: () => { historyLost = true; },
+  });
+  const coordinates = { profileId: `runtime-source:${record.revision}`,
+    configRevision: `runtime-source:${record.revision}` };
+  const ports: Parameters<typeof captureManagementRuntimeSourceLauncherSelection>[0] = {
+    profile: f.profile, proofs: new PreparedRuntimeSourceSeeds(), assertCurrent: f.assertWriter,
+    captureHistory: () => ({ ...history, assertCurrent() {
+      historyReads++; historyHook?.(historyReads);
+      return history.assertCurrent();
+    } }),
+    captureOriginalFingerprintIdentity: () => ({ value: f.identity.value, assertCurrent() {
+      headerReads++; headerHook?.(headerReads);
+      f.identity.assertCurrent();
+    } }),
+    track: (run, guard) => {
+      const settlement = Promise.withResolvers<Readonly<{ confirmed: true }>>();
+      const result = run(guard);
+      void result.then(() => settlement.resolve({ confirmed: true }),
+        () => settlement.resolve({ confirmed: true }));
+      return { result, settlement: settlement.promise };
+    },
+  };
+  const original = captureManagementRuntimeSourceLauncherSelection(ports, coordinates);
+  const flight = original.prepare(() => {}), prepared = await flight.result;
+  await flight.settlement;
+  return { ...f, ports, history, original, prepared, coordinates, commands, receipt,
+    counts: () => ({ history: historyReads, header: headerReads }),
+    reset() { historyReads = 0; headerReads = 0; },
+    onHistory(hook?: (count: number) => void) { historyHook = hook; },
+    onHeader(hook?: (count: number) => void) { headerHook = hook; },
+  };
+}
+
+test('management material observation keeps four fresh physical history reads around its fixed protected tuple', async t => {
+  const f = await managementObservationFixture(t);
+  const derive = t.mock.method(crypto, 'scrypt', () => assert.fail('completed management read cannot derive'));
+  syncBuiltinESMExports();
+  try {
+    for (let read = 0; read < 2; read++) {
+      f.reset();
+      f.prepared.assertCurrent();
+      assert.deepEqual(f.counts(), { history: 4, header: 2 });
+      await Promise.resolve();
+    }
+  } finally { derive.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(f.nativeChecks(), 0);
+});
+
+for (const boundary of ['pre', 'post'] as const) {
+  test(`management material ${boundary} physical Header replacement refuses after identical restoration`, async t => {
+    const f = await managementObservationFixture(t), parked = join(f.root, 'TEST-management-Header');
+    f.reset();
+    let changed = false;
+    f.onHeader(count => {
+      if (count !== (boundary === 'pre' ? 1 : 2)) return;
+      changed = true;
+      const bytes = readFileSync(f.headerPath);
+      renameSync(f.headerPath, parked);
+      writeFileSync(f.headerPath, bytes, { mode: 0o600 });
+    });
+    try { assert.throws(() => f.prepared.assertCurrent()); }
+    finally {
+      f.onHeader();
+      if (existsSync(parked)) { rmSync(f.headerPath); renameSync(parked, f.headerPath); }
+    }
+    assert.equal(changed, true);
+    assert.throws(() => f.prepared.assertCurrent(), { code: 'held' });
+  });
+
+  test(`management material ${boundary} physical receipt drift remains lost after original restoration`, async t => {
+    const f = await managementObservationFixture(t);
+    f.reset();
+    let changed = false;
+    f.onHistory(count => {
+      if (count !== (boundary === 'pre' ? 1 : 3)) return;
+      changed = true;
+      f.commands.write({ ...f.receipt, phase: 'held', reason: 'source-changed' });
+    });
+    assert.throws(() => f.prepared.assertCurrent());
+    f.onHistory(); f.commands.write(f.receipt);
+    assert.equal(changed, true);
+    assert.throws(() => f.prepared.assertCurrent(), { code: 'held' });
+  });
+
+  test(`management material ${boundary} physical guard exception stays lost`, async t => {
+    const f = await managementObservationFixture(t), failure = Error('TEST management guard failed');
+    f.reset();
+    f.onHistory(count => { if (count === (boundary === 'pre' ? 1 : 3)) throw failure; });
+    assert.throws(() => f.prepared.assertCurrent(), error => error === failure);
+    f.onHistory();
+    assert.throws(() => f.prepared.assertCurrent(), { code: 'held' });
+  });
+}
+
+test('management material preserves the closing history check after a Header callback changes its receipt', async t => {
+  const f = await managementObservationFixture(t);
+  f.reset();
+  let changed = false, restoredInside = false;
+  f.onHeader(count => {
+    if (count === 1) { changed = true; f.commands.write({ ...f.receipt, phase: 'held', reason: 'source-changed' }); }
+    if (count === 2) { restoredInside = true; f.commands.write(f.receipt); }
+  });
+  assert.throws(() => f.prepared.assertCurrent());
+  f.onHeader(); f.commands.write(f.receipt);
+  assert.equal(changed, true);
+  assert.equal(restoredInside, false, 'closing history refuses before a later callback could conceal its change');
+  assert.throws(() => f.prepared.assertCurrent(), { code: 'held' });
+});
+
+test('management material observes Header drift caused by its opening physical history callback', async t => {
+  const f = await managementObservationFixture(t), parked = join(f.root, 'TEST-history-Header');
+  f.reset();
+  f.onHistory(count => {
+    if (count !== 1) return;
+    const bytes = readFileSync(f.headerPath);
+    renameSync(f.headerPath, parked);
+    writeFileSync(f.headerPath, bytes, { mode: 0o600 });
+  });
+  try { assert.throws(() => f.prepared.assertCurrent()); }
+  finally { f.onHistory(); rmSync(f.headerPath); renameSync(parked, f.headerPath); }
+  assert.throws(() => f.prepared.assertCurrent(), { code: 'held' });
+});
+
+for (const alias of ['coordinates-getter', 'profile-proxy', 'profile-slot-getter'] as const)
+  test(`management material final physical guard refuses ${alias} with zero accessor effects`, async t => {
+    const f = await managementObservationFixture(t), header = readFileSync(f.headerPath);
+    const environment = f.seed.environment;
+    let effects = 0, installed = false;
+    const effect = () => { effects++; writeFileSync(f.headerPath, 'TEST forbidden getter effect'); };
+    f.reset();
+    f.onHistory(count => {
+      if (count !== 4) return;
+      installed = true;
+      if (alias === 'coordinates-getter') Object.defineProperty(f.coordinates, 'configRevision', {
+        configurable: true, enumerable: true, get() { effect(); return f.coordinates.profileId; },
+      });
+      else if (alias === 'profile-slot-getter') Object.defineProperty(f.ports, 'profile', {
+        configurable: true, enumerable: true, get() { effect(); return f.profile; },
+      });
+      else f.seed.environment = new Proxy(environment, {
+        get(target, key, receiver) { effect(); return Reflect.get(target, key, receiver); },
+        ownKeys(target) { effect(); return Reflect.ownKeys(target); },
+        getOwnPropertyDescriptor(target, key) { effect(); return Reflect.getOwnPropertyDescriptor(target, key); },
+      });
+    });
+    assert.throws(() => f.prepared.assertCurrent(), { code: 'held' });
+    assert.equal(installed, true);
+    assert.equal(effects, 0);
+    assert.deepEqual(readFileSync(f.headerPath), header);
+    f.onHistory(); f.seed.environment = environment;
+    Object.defineProperty(f.coordinates, 'configRevision', { value: f.coordinates.profileId,
+      configurable: true, enumerable: true, writable: true });
+    Object.defineProperty(f.ports, 'profile', { value: f.profile,
+      configurable: true, enumerable: true, writable: true });
+    assert.throws(() => f.prepared.assertCurrent(), { code: 'held' });
+  });
+
+for (const boundary of ['original', 'prepared'] as const)
+  test(`management material reentrant public ${boundary} read checks physical originals inside the private tuple`, async t => {
+    const f = await managementObservationFixture(t), create = crypto.createHash;
+    let reentered = false;
+    const interception = t.mock.method(crypto, 'createHash', (...args: Parameters<typeof create>) => {
+      const hash = create(...args), update = hash.update.bind(hash);
+      hash.update = (data: crypto.BinaryLike, inputEncoding?: crypto.Encoding) => {
+        if (!reentered && typeof data === 'string' && data.includes('agent-teams/runtime-source-selection/v2')) {
+          reentered = true;
+          const before = f.counts().history, saved = f.coordinates.configRevision;
+          f.coordinates.configRevision = 'TEST-observed-reentrant-loss';
+          assert.throws(() => (boundary === 'original' ? f.original : f.prepared).assertCurrent(), { code: 'held' });
+          assert.ok(f.counts().history > before, 'the public reentry performs a fresh physical history read');
+          f.coordinates.configRevision = saved;
+        }
+        return typeof data === 'string' && inputEncoding !== undefined
+          ? update(data, inputEncoding) : update(data);
+      };
+      return hash;
+    });
+    syncBuiltinESMExports();
+    try { assert.throws(() => f.prepared.assertCurrent(), { code: 'held' }); }
+    finally { interception.mock.restore(); syncBuiltinESMExports(); }
+    assert.equal(reentered, true);
+    assert.throws(() => f.prepared.assertCurrent(), { code: 'held' });
+  });
+
+test('management material caller DTO mismatch leaves its shared original and another prepared DTO current', async t => {
+  const f = await managementObservationFixture(t), flight = f.original.prepare(() => {});
+  const other = await flight.result;
+  await flight.settlement;
+  const originalEnvironment = structuredClone(f.prepared.profile.environment);
+  f.prepared.profile.environment.TEST_SECRET = 'TEST-caller-only-mismatch';
+  assert.throws(() => f.prepared.assertCurrent(), { code: 'held' });
+  assert.doesNotThrow(() => f.original.assertCurrent());
+  assert.doesNotThrow(() => other.assertCurrent());
+  f.prepared.profile.environment = originalEnvironment;
+  assert.doesNotThrow(() => f.prepared.assertCurrent());
+});
+
+test('management material legacy receipt keeps its original full guard path and zero new material', async t => {
+  const f = fixture(t), { record } = f.legacy();
+  const commands = f.commands(), index = new FileRuntimeSourceIndex(f.root, f.assertWriter);
+  let reads = 0;
+  const history = captureRuntimeSourceStructuralHistory({ commands, read: () => index.read(),
+    validatePublication: saved => { readStoredRuntimeSourcePublication(saved); },
+    assertOriginal: f.assertWriter, loseOriginal: () => assert.fail('legacy fixture remains current') });
+  const original = captureManagementRuntimeSourceLauncherSelection({
+    profile: f.profile, proofs: new PreparedRuntimeSourceSeeds(), assertCurrent: f.assertWriter,
+    captureHistory: () => ({ ...history, assertCurrent() { reads++; return history.assertCurrent(); } }),
+    captureOriginalFingerprintIdentity: () => assert.fail('legacy read cannot create or capture a Header'),
+    track: (run, guard) => {
+      const result = run(guard);
+      return { result, settlement: result.then(() => ({ confirmed: true as const })) };
+    },
+  }, { profileId: `runtime-source:${record.revision}`, configRevision: `runtime-source:${record.revision}` });
+  const flight = original.prepare(() => {}), prepared = await flight.result;
+  await flight.settlement;
+  reads = 0; prepared.assertCurrent();
+  assert.equal(reads, 8, 'the original markerless algorithm keeps every full nested guard');
+  assert.equal(existsSync(f.headerPath), false);
+  assert.equal(f.nativeChecks(), 0);
+});
+
+function appendProtectedPublication(
+  f: Awaited<ReturnType<typeof mixedSourceMetadataFixture>>,
+  commandId: string,
+  previous?: ProtectedRuntimeSourceRecord
+) {
+  return f.append({
+    grant: f.grant,
+    commandId,
+    expectedRevision: previous?.revision ?? emptyRuntimeSourceRevision(f.grant.targetId),
+    candidate: f.candidate,
+    sourceIdentity: f.sourceIdentity,
+    predecessor: previous
+      ? {
+          kind: 'protected',
+          sourceId: previous.grant.targetId,
+          revision: previous.revision,
+          commandId: previous.commandId,
+        }
+      : { kind: 'seed' },
+  });
+}
+
+function observeExactPublicationParses(t: TestContext, texts: readonly string[]) {
+  const selected = new Set(texts),
+    counts = new Map<string, number>();
+  const parse = JSON.parse;
+  t.mock.method(JSON, 'parse', (text: string, reviver?: Parameters<typeof JSON.parse>[1]) => {
+    if (selected.has(text)) counts.set(text, (counts.get(text) ?? 0) + 1);
+    return parse(text, reviver);
+  });
+  return (text?: string) =>
+    text === undefined
+      ? [...counts.values()].reduce((total, value) => total + value, 0)
+      : (counts.get(text) ?? 0);
+}
+
+function legacyPublicationForDecode(
+  f: Awaited<ReturnType<typeof mixedSourceMetadataFixture>>,
+  commandId: string
+): StoredRuntimeSourceCommand {
+  const { sourceAuthority: _marker, ...grant } = {
+    ...f.grant,
+    ownerId: 'TEST-owner-π',
+    targetId: 'e'.repeat(64),
+  };
+  const input = {
+    grant,
+    commandId,
+    expectedRevision: 'a'.repeat(64),
+    candidate: { sourceKind: 'captured' as const, executable: f.candidate.executable },
+  };
+  return {
+    schemaVersion: 1,
+    kind: 'runtime.source',
+    commandId,
+    profileId: grant.profileId,
+    configRevision: grant.configRevision,
+    providerId: grant.runtimeId,
+    fingerprint: runtimeDigest(input),
+    selectionDigest: input.expectedRevision,
+    resourceId: grant.targetId,
+    resourceHeld: false,
+    sourceId: grant.targetId,
+    revision: runtimeDigest({
+      previousRevision: input.expectedRevision,
+      commandId,
+      grant,
+      candidate: input.candidate,
+    }),
+    expectedRevision: input.expectedRevision,
+    publicationJson: JSON.stringify(input),
+    phase: 'published',
+  };
+}
+
+test('protected publication decoding preserves the warm physical mixed-history trace and every Header read', async (t) => {
+  const f = await mixedSourceMetadataFixture(t);
+  const a = appendProtectedPublication(f, 'TEST-decode-A');
+  const b = appendProtectedPublication(f, 'TEST-decode-B', a.record);
+  const commands = f.commands();
+  commands.write(a.receipt);
+  commands.write(b.receipt);
+  const trace: string[] = [];
+  const read = commands.read.bind(commands),
+    list = commands.list.bind(commands),
+    indexRead = f.index.read.bind(f.index);
+  t.mock.method(commands, 'read', (id: string) => {
+    trace.push(id);
+    return read(id);
+  });
+  t.mock.method(commands, 'list', function* () {
+    trace.push('list');
+    yield* list();
+  });
+  t.mock.method(f.index, 'read', () => {
+    trace.push('index');
+    return indexRead();
+  });
+  const original = () => {
+    trace.push('Header');
+    f.current();
+  };
+  const capture = (checks: ReturnType<typeof createRuntimeSourceHistoryValidator>) =>
+    captureRuntimeSourceStructuralHistory({
+      commands,
+      read: () => {
+        const value = f.index.read();
+        checks.validateHistory(value, commands);
+        return value;
+      },
+      validatePublication: checks.validatePublication,
+      assertOriginal: original,
+      loseOriginal: () => assert.fail('TEST intact history cannot lose its original'),
+    });
+  const baseline = capture({
+    validatePublication: (saved) => {
+      readStoredRuntimeSourcePublication(saved);
+    },
+    validateHistory: (index, store) => validateRuntimeSourceHistory(index, store),
+  });
+  trace.length = 0;
+  baseline.assertCurrent();
+  const expectedTrace = [...trace];
+  assert.ok(
+    expectedTrace.includes('index') &&
+      expectedTrace.includes('list') &&
+      expectedTrace.includes('Header')
+  );
+  const decodes = observeExactPublicationParses(t, [
+    a.receipt.publicationJson!,
+    b.receipt.publicationJson!,
+  ]);
+  let cryptoCalls = 0;
+  t.mock.method(crypto, 'scrypt', () => {
+    cryptoCalls++;
+    throw new Error('TEST metadata must not derive material');
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const checks = createRuntimeSourceHistoryValidator(),
+    warm = capture(checks);
+  assert.equal(decodes(), 2);
+  for (let repeat = 0; repeat < 2; repeat++) {
+    await Promise.resolve();
+    trace.length = 0;
+    warm.assertCurrent();
+    assert.deepEqual(
+      trace,
+      expectedTrace,
+      'memoization leaves the exact physical/callback order intact'
+    );
+    assert.equal(
+      decodes(),
+      2,
+      'history and publication validation share only the two exact decodes'
+    );
+  }
+  capture(createRuntimeSourceHistoryValidator()).assertCurrent();
+  assert.equal(decodes(), 4, 'another owner has no access to the first owner decode');
+  commands.write({ ...a.receipt, fingerprint: '0'.repeat(64) });
+  assert.throws(() => checks.validateHistory(f.index.read(), commands), { code: 'held' });
+  commands.write(a.receipt);
+  checks.validateHistory(f.index.read(), commands);
+  assert.ok(decodes() > 4, 'a relation failure clears the private decode');
+  assert.equal(cryptoCalls, 0);
+  assert.equal(f.nativeChecks(), 0);
+});
+
+test('protected publication decoding returns independent nested DTOs across warm reads and owners', async (t) => {
+  const f = await mixedSourceMetadataFixture(t),
+    { receipt } = appendProtectedPublication(f, 'TEST-decode-copies');
+  const expected = readStoredRuntimeSourcePublication(receipt);
+  const decodes = observeExactPublicationParses(t, [receipt.publicationJson!]);
+  const read = createStoredRuntimeSourcePublicationReader();
+  const first = read(receipt);
+  first.candidate.openCodeDefault!.modelId = 'TEST-mutated-first';
+  first.grant.teamScopes.push({
+    teamId: 'TEST-extra',
+    projectId: 'TEST-extra',
+    workspaceId: 'TEST-extra',
+  });
+  await Promise.resolve();
+  const second = read(receipt);
+  assert.deepEqual(second, expected);
+  second.candidate.executable.sha256 = '0'.repeat(64);
+  assert.deepEqual(read(receipt), expected);
+  assert.equal(decodes(), 1);
+  assert.deepEqual(createStoredRuntimeSourcePublicationReader()(receipt), expected);
+  assert.equal(decodes(), 2);
+  assert.deepEqual(readStoredRuntimeSourcePublication(receipt), expected);
+  assert.equal(
+    decodes(),
+    3,
+    'independent default public reads keep their original uncached behavior'
+  );
+});
+
+test('protected publication decoding revalidates strict fresh receipt fields and clears every refusal', async (t) => {
+  const f = await mixedSourceMetadataFixture(t),
+    { receipt } = appendProtectedPublication(f, 'TEST-decode-receipt');
+  const validate = createStoredRuntimeSourcePublicationValidator();
+  const decodes = observeExactPublicationParses(t, [receipt.publicationJson!]);
+  const changes = [
+    { commandId: 'TEST-other-command' },
+    { expectedRevision: '0'.repeat(64) },
+    { fingerprint: '0'.repeat(64) },
+    { revision: '0'.repeat(64) },
+    { sourceId: '0'.repeat(64) },
+    { resourceId: '0'.repeat(64) },
+    { profileId: 'TEST-other-profile' },
+    { configRevision: 'TEST-other-config' },
+    { providerId: 'codex' },
+    { selectionDigest: '0'.repeat(64) },
+    { selectionFingerprintKdf: { version: 1, salt: '0'.repeat(32) } },
+    { sourceIdentity: undefined },
+    { sourceIdentity: { ...receipt.sourceIdentity, TEST_unknown: true } },
+    { phase: 'published', resourceHeld: true },
+    { phase: 'verifying', resourceHeld: false },
+    { phase: 'verified', nativeVersion: undefined },
+    { reason: 'TEST-unknown-reason' },
+    { TEST_unknown: true },
+  ];
+  for (const change of changes) {
+    validate(receipt);
+    const before = decodes();
+    assert.throws(() => validate({ ...receipt, ...change } as StoredRuntimeSourceCommand), {
+      code: 'held',
+    });
+    assert.equal(
+      decodes(),
+      before,
+      'a warm text never suppresses fresh receipt/pair/schema rejection'
+    );
+    validate(receipt);
+    assert.equal(decodes(), before + 1, 'receipt failure retires the pure decode');
+  }
+  const valid = JSON.parse(receipt.publicationJson!) as ProtectedRuntimeSourceInput;
+  const unicodeText = JSON.stringify({
+    ...valid,
+    candidate: {
+      ...valid.candidate,
+      openCodeDefault: { ...valid.candidate.openCodeDefault!, variant: 'TEST-π' },
+    },
+  }).padEnd(2 * 1024 * 1024);
+  assert.equal(unicodeText.length, 2 * 1024 * 1024);
+  assert.ok(Buffer.byteLength(unicodeText) > 2 * 1024 * 1024);
+  validate(receipt);
+  assert.throws(() => validate({ ...receipt, publicationJson: unicodeText }), { code: 'held' });
+  const afterFailure = decodes();
+  validate(receipt);
+  assert.equal(
+    decodes(),
+    afterFailure + 1,
+    'the original UTF-8 byte limit is checked before memo reuse'
+  );
+});
+
+test('protected publication decoding compares fresh raw records and predecessors at identical protected F/R', async (t) => {
+  const f = await mixedSourceMetadataFixture(t),
+    a = appendProtectedPublication(f, 'TEST-decode-chain-A');
+  const b = appendProtectedPublication(f, 'TEST-decode-chain-B', a.record),
+    index = f.index.read();
+  const checks = createRuntimeSourceHistoryValidator();
+  const commands = { read: (id: string) => f.receipts.get(id) };
+  const relation = createStoredRuntimeSourcePublicationChecks();
+  const originalPredecessor = { record: a.record, receipt: a.receipt };
+  relation.validateProtectedRelation(b.receipt, b.record, originalPredecessor);
+  assert.throws(
+    () => relation.validateProtectedRelation(b.receipt, b.record, {
+      record: a.record, receipt: { ...a.receipt, fingerprint: '0'.repeat(64) },
+    }),
+    { code: 'held' },
+    'the successor independently validates its warmed predecessor receipt'
+  );
+  relation.validateProtectedRelation(b.receipt, b.record, originalPredecessor);
+  const replacedPredecessor = structuredClone(a.record);
+  replacedPredecessor.candidate.openCodeDefault!.modelId = 'TEST-replaced-predecessor-body';
+  assert.throws(
+    () => relation.validateProtectedRelation(b.receipt, b.record, {
+      record: replacedPredecessor, receipt: a.receipt,
+    }),
+    { code: 'held' },
+    'copied predecessor F/R cannot hide a different raw record'
+  );
+  checks.validateHistory(index, commands);
+  const changed = structuredClone(index);
+  changed.records[1]!.candidate.openCodeDefault!.modelId = 'TEST-substituted';
+  assert.equal(changed.records[1]!.revision, b.record.revision);
+  assert.throws(() => checks.validateHistory(changed, commands), { code: 'held' });
+  checks.validateHistory(index, commands);
+  f.receipts.set(a.receipt.commandId, { ...a.receipt, fingerprint: '0'.repeat(64) });
+  assert.throws(() => checks.validateHistory(index, commands), { code: 'held' });
+  f.receipts.set(a.receipt.commandId, a.receipt);
+  checks.validateHistory(index, commands);
+  const predecessor = structuredClone(index);
+  const successor = predecessor.records[1]!;
+  assert.ok('predecessor' in successor);
+  successor.predecessor = {
+    kind: 'protected',
+    sourceId: a.record.grant.targetId,
+    commandId: 'TEST-replaced-original',
+    revision: a.record.revision,
+  };
+  assert.throws(() => checks.validateHistory(predecessor, commands), { code: 'held' });
+  checks.validateHistory(index, commands);
+  const decodes = observeExactPublicationParses(t, [
+    a.receipt.publicationJson!,
+    b.receipt.publicationJson!,
+  ]);
+  assert.throws(
+    () =>
+      checks.validateHistory(index, {
+        read: () => {
+          throw new Error('TEST read failed');
+        },
+      }),
+    /TEST read failed/u
+  );
+  checks.validateHistory(index, commands);
+  assert.equal(decodes(), 2, 'an original command-read exception clears shared decoding');
+});
+
+test('protected publication decoding keeps valid held phases structural and never invents a runnable ACK', async (t) => {
+  const f = await mixedSourceMetadataFixture(t),
+    { receipt } = appendProtectedPublication(f, 'TEST-decode-phases');
+  const checks = createRuntimeSourceHistoryValidator(),
+    index = f.index.read();
+  const decodes = observeExactPublicationParses(t, [receipt.publicationJson!]);
+  for (const row of [
+    receipt,
+    { ...receipt, phase: 'held' as const, resourceHeld: false },
+    { ...receipt, phase: 'verifying' as const, resourceHeld: true },
+    { ...receipt, phase: 'verified' as const, resourceHeld: false },
+  ]) {
+    const original = structuredClone(row);
+    checks.validateHistory(index, { read: () => row });
+    checks.validatePublication(row);
+    assert.deepEqual(
+      row,
+      original,
+      'metadata validation cannot change phase, cleanup or native facts'
+    );
+  }
+  assert.equal(decodes(), 1);
+});
+
+test('protected publication decoding shares the two-entry UTF-8 budget across legacy and protected formats', async (t) => {
+  const f = await mixedSourceMetadataFixture(t),
+    { receipt: protectedRow } = appendProtectedPublication(f, 'TEST-decode-protected-budget');
+  const legacyA = legacyPublicationForDecode(f, 'TEST-decode-legacy-A'),
+    legacyB = legacyPublicationForDecode(f, 'TEST-decode-legacy-B');
+  const largeProtected = {
+    ...protectedRow,
+    publicationJson: protectedRow.publicationJson!.padEnd(1024 * 1024),
+  };
+  const largeLegacy = { ...legacyA, publicationJson: legacyA.publicationJson!.padEnd(1024 * 1024) };
+  const decodes = observeExactPublicationParses(t, [
+    protectedRow.publicationJson!,
+    legacyA.publicationJson!,
+    legacyB.publicationJson!,
+    largeProtected.publicationJson,
+    largeLegacy.publicationJson,
+  ]);
+  const checks = createRuntimeSourceHistoryValidator();
+  checks.validatePublication(protectedRow);
+  checks.validatePublication(legacyA);
+  checks.validateHistory(f.index.read(), { read: () => protectedRow });
+  assert.equal(decodes(), 2, 'history and publication validators share the same small memo');
+  checks.validatePublication(legacyB);
+  checks.validatePublication(protectedRow);
+  assert.equal(decodes(), 3);
+  checks.validatePublication(legacyA);
+  assert.equal(decodes(), 4, 'a third format/text entry evicts the least recently used value');
+  assert.equal(
+    largeProtected.publicationJson.length + largeLegacy.publicationJson.length,
+    2 * 1024 * 1024
+  );
+  assert.ok(
+    Buffer.byteLength(largeProtected.publicationJson) +
+      Buffer.byteLength(largeLegacy.publicationJson) >
+      2 * 1024 * 1024
+  );
+  checks.validatePublication(largeProtected);
+  checks.validatePublication(largeLegacy);
+  checks.validatePublication(largeProtected);
+  assert.equal(
+    decodes(largeProtected.publicationJson),
+    2,
+    'the aggregate UTF-8 bound also spans formats'
+  );
+  const { sourceIdentity: _identity, ...legacyDiscriminator } = protectedRow;
+  assert.throws(
+    () => checks.validatePublication(legacyDiscriminator),
+    { code: 'held' },
+    'identical protected JSON cannot become a legacy memo hit'
+  );
+  checks.validatePublication(protectedRow);
+  const before = decodes(protectedRow.publicationJson!);
+  assert.throws(() => checks.validatePublication({ ...protectedRow, publicationJson: '{' }), {
+    code: 'held',
+  });
+  checks.validatePublication(protectedRow);
+  assert.equal(decodes(protectedRow.publicationJson!), before + 1);
+});

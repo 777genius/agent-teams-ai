@@ -32,8 +32,11 @@ export function createOriginalHostTeamOperations(
       configHome: string,
       guard?: BackendRequestGuard
     ) {
+      const original = structuredClone(operation);
       await context.initialize();
-      return assertHostOpenCodeArtifactOwner(context, operation, configHome, guard);
+      const assertCurrent = () =>
+        assertHostOpenCodeArtifactOwner(context, original, configHome, guard);
+      return Object.freeze({ environments: assertCurrent(), assertCurrent });
     },
   };
 }

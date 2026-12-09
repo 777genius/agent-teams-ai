@@ -12,6 +12,7 @@ import {
   runtimeSourcePublicationRecord,
 } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
+import { PreparedOpenCodeConfigurationSource } from '../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeManagementCoordinates } from '../../packages/legacy-agent-host/dist/composition/captureOpenCodeManagementCoordinates.js';
 import { deriveProtectedMaterialFingerprint } from '../../packages/legacy-agent-host/dist/management/deriveProtectedMaterialFingerprint.js';
 import { teamHostProfileSchema } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
@@ -635,12 +636,32 @@ test('sourceIdentity Settings observations retain real candidates and the comple
       (row: { envelope: { kind: string } }) => row.envelope.kind === 'runtime.source'
     )!.envelope;
     const originalInput: PublishRuntimeSource = rebase(JSON.parse(archivedCommand.publicationJson));
-    const candidate = { ...originalInput.candidate, executable: { ...executable } };
+    const configurationDirectory = join(seed.environment.HOME!, '.config', 'opencode');
+    await mkdir(configurationDirectory, { recursive: true, mode: 0o700 });
+    const configurationPath = join(configurationDirectory, 'opencode.json');
+    const configurationBytes = JSON.stringify({ instructions: ['TEST original configuration'] });
+    await writeFile(configurationPath, configurationBytes, { mode: 0o600 });
+    const configuration = await PreparedOpenCodeConfigurationSource.fresh(
+      seed,
+      { ...identity.value.fingerprintKdf },
+      () => {
+        identity.assertCurrent();
+        return true;
+      },
+      identity.assertCurrent,
+      'global'
+    );
+    const candidate = {
+      ...originalInput.candidate,
+      executable: { ...executable },
+      openCodeConfiguration: configuration.reference,
+    };
     const publish = async (
       commandId: string,
       material: typeof candidate,
       expectedRevision: string,
-      predecessor: ProtectedRuntimeSourceInput['predecessor']
+      predecessor: ProtectedRuntimeSourceInput['predecessor'],
+      sourceIndex = index
     ) => {
       const proof = await issuerSeed.prepareCandidate(
         grant,
@@ -680,7 +701,7 @@ test('sourceIdentity Settings observations retain real candidates and the comple
       if (command.kind !== 'runtime.source')
         throw new Error('Expected source identity publication');
       store.write(command);
-      index.publish(runtimeSourcePublicationRecord(input), sourceIdentity.selectionDigest);
+      sourceIndex.publish(runtimeSourcePublicationRecord(input), sourceIdentity.selectionDigest);
       return { command, input };
     };
     const first = await publish(
@@ -733,7 +754,7 @@ test('sourceIdentity Settings observations retain real candidates and the comple
     assert.throws(
       () =>
         readDesktopV2ManagementPublication(authority, first.command, false, {
-          seeds: captured.seeds,
+          ...captured,
           candidate: () => undefined,
         }),
       'Seeds alone cannot supply a sourceIdentity candidate'
@@ -741,7 +762,7 @@ test('sourceIdentity Settings observations retain real candidates and the comple
     assert.throws(
       () =>
         readDesktopV2ManagementPublication(authority, first.command, false, {
-          seeds: captured.seeds,
+          ...captured,
           candidate: () => captured.candidate(second.command),
         }),
       'another real candidate cannot authorize the first row'
@@ -754,7 +775,7 @@ test('sourceIdentity Settings observations retain real candidates and the comple
     assert.throws(
       () =>
         readDesktopV2ManagementPublication(authority, first.command, false, {
-          seeds: captured.seeds,
+          ...captured,
           candidate: () => copiedCandidate,
         }),
       'copied nominal fields confer no candidate authority'
@@ -806,11 +827,141 @@ test('sourceIdentity Settings observations retain real candidates and the comple
     );
     assert.deepEqual(await Promise.all(paths.map((path) => readFile(path))), originals);
 
+    await t.test(
+      'live protected configuration uses its real nominal and archived reads survive changed files',
+      async () => {
+        assert.equal(captured.configuration(first.command), undefined);
+        assert.throws(() =>
+          readDesktopV2ManagementPublication(authority, first.command, true, captured)
+        );
+        const live = await prepareDesktopV2ManagementSourceProofs(
+          authority,
+          commands,
+          () => {},
+          true
+        );
+        assert.equal(
+          assertDesktopV2ManagementSourceHistory(authority, commands, rawIndex, true, live).length,
+          2
+        );
+        const nominal = live.configuration(first.command)!;
+        assert.ok(nominal instanceof PreparedOpenCodeConfigurationSource);
+        const copied = Object.create(
+          Object.getPrototypeOf(nominal),
+          Object.getOwnPropertyDescriptors(nominal)
+        );
+        assert.throws(() =>
+          readDesktopV2ManagementPublication(authority, first.command, true, {
+            ...live,
+            configuration: () => copied,
+          })
+        );
+        assert.deepEqual(await Promise.all(paths.map((path) => readFile(path))), originals);
+        assert.equal(await readFile(configurationPath, 'utf8'), configurationBytes);
+        try {
+          await writeFile(
+            configurationPath,
+            JSON.stringify({ instructions: ['TEST changed configuration'] })
+          );
+          assert.equal(
+            readDesktopV2ManagementPublication(authority, first.command, false, live).evidence
+              .revision,
+            first.command.revision
+          );
+          assert.throws(() =>
+            readDesktopV2ManagementPublication(authority, first.command, true, live)
+          );
+          await assert.rejects(
+            prepareDesktopV2ManagementSourceProofs(authority, commands, () => {}, true)
+          );
+          const archivedOnly = await prepareDesktopV2ManagementSourceProofs(authority, commands);
+          assert.equal(
+            assertDesktopV2ManagementSourceHistory(
+              authority,
+              commands,
+              rawIndex,
+              false,
+              archivedOnly
+            ).length,
+            2
+          );
+        } finally {
+          await writeFile(configurationPath, configurationBytes, { mode: 0o600 });
+        }
+        assert.throws(
+          () => readDesktopV2ManagementPublication(authority, first.command, true, live),
+          'restored bytes cannot revive an observed-lost configuration nominal'
+        );
+        const fresh = await prepareDesktopV2ManagementSourceProofs(
+          authority,
+          commands,
+          () => {},
+          true
+        );
+        assert.equal(
+          assertDesktopV2ManagementSourceHistory(authority, commands, rawIndex, true, fresh).length,
+          2
+        );
+        assert.deepEqual(await Promise.all(paths.map((path) => readFile(path))), originals);
+      }
+    );
+
+    await t.test(
+      'a protected publication cannot substitute a different configuration descriptor or fingerprint',
+      async () => {
+        for (const field of ['fingerprintKdf', 'fingerprint'] as const) {
+          const material = structuredClone(candidate);
+          if (field === 'fingerprintKdf')
+            material.openCodeConfiguration.fingerprintKdf.salt = 'f'.repeat(32);
+          else material.openCodeConfiguration.fingerprint = 'f'.repeat(64);
+          const changed = await publish(
+            'TEST-configuration-mismatch-' + field,
+            material,
+            second.command.revision,
+            {
+              kind: 'protected',
+              sourceId: second.command.sourceId,
+              revision: second.command.revision,
+              commandId: second.command.commandId,
+            },
+            new FileRuntimeSourceIndex(storageRoot, () => {})
+          );
+          try {
+            const observation = await prepareDesktopV2ManagementSourceProofs(authority, [
+              changed.command,
+            ]);
+            if (field === 'fingerprintKdf')
+              assert.throws(() =>
+                readDesktopV2ManagementPublication(authority, changed.command, false, observation)
+              );
+            await assert.rejects(
+              prepareDesktopV2ManagementSourceProofs(authority, [changed.command], () => {}, true)
+            );
+          } finally {
+            await rm(
+              join(
+                storageRoot,
+                'management-commands',
+                managementDigest(changed.command.commandId) + '.json'
+              )
+            );
+            await writeFile(paths[3]!, originals[3]!, { mode: 0o600 });
+          }
+        }
+        assert.deepEqual(await Promise.all(paths.map((path) => readFile(path))), originals);
+      }
+    );
+
     for (const loss of ['deleted', 'replaced', 'foreign-header'] as const) {
       await t.test(
         loss + ' original retires the entire protected observation without rewriting records',
         async () => {
-          const observation = await prepareDesktopV2ManagementSourceProofs(authority, commands);
+          const observation = await prepareDesktopV2ManagementSourceProofs(
+            authority,
+            commands,
+            () => {},
+            true
+          );
           const changedPath = loss === 'foreign-header' ? paths[0]! : paths[2]!;
           const originalBytes = loss === 'foreign-header' ? originals[0]! : originals[2]!;
           if (loss === 'deleted') await rm(changedPath);
@@ -836,10 +987,10 @@ test('sourceIdentity Settings observations retain real candidates and the comple
                   authority,
                   commands,
                   rawIndex,
-                  false,
+                  true,
                   observation
                 )
-              : readDesktopV2ManagementPublication(authority, first.command, false, observation);
+              : readDesktopV2ManagementPublication(authority, first.command, true, observation);
           try {
             assert.throws(observe);
           } finally {

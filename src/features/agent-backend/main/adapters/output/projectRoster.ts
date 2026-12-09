@@ -41,6 +41,12 @@ export function projectRosterConfiguration(value: unknown): BackendRosterConfigu
       memberId: rosterName(member.memberId),
       name: rosterName(member.name),
       removedAt,
+      ...(member.removalCommandId === undefined && member.removalRevision === undefined
+        ? {}
+        : {
+            removalCommandId: rosterText(member.removalCommandId, 256),
+            removalRevision: rosterRevision(member.removalRevision),
+          }),
       settings: rosterSettings(member.settings, false),
     };
   });
