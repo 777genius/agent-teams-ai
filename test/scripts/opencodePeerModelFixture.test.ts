@@ -497,6 +497,34 @@ test('early peer ACK remains pending until the exact ACK send receipt is committ
   assert.equal(f.actions.get('ack:' + nonce)?.messageId, ackId);
 });
 
+test('seed retry without a result does not wake an already waiting peer challenge', async () => {
+  const f = fixture(true);
+  const seed = prompt(seedText);
+  const challenge = f.turn(seed)!;
+  let settled = false;
+  const inboundChallenge = prompt('CHALLENGE:' + nonce, {
+    teamName, from: 'alice', to: 'bob', source: 'runtime_delivery', relayOfMessageId: challengeId,
+  });
+  const pending = f.turnAsync(inboundChallenge).then((decision) => {
+    settled = true;
+    return decision;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+
+  const retry = prompt(artifactRetry(challengeId, seedText), {
+    teamName, from: 'alice', to: 'user', source: 'runtime_delivery', relayOfMessageId: challengeId,
+  });
+  assert.equal(f.turn(retry)?.id, 'rejected_' + nonce);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, 'an absent retry result must not wake the pending peer delivery');
+
+  f.turn(seed, result(challenge, challengeId));
+  const decision = await pending;
+  assert.equal(decision?.name, 'agent-teams_message_send');
+  assert.equal(decision?.input?.text, 'ACK:' + nonce);
+});
+
 test('early peer challenge remains pending until its exact challenge send receipt is committed', async () => {
   const f = fixture(true);
   const seed = prompt(seedText);
