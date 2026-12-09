@@ -139,9 +139,12 @@ export class DesktopBackendManagementTargets {
   }
 
   private accountIsBlocked(selected: { profileId: string } | undefined): boolean {
-    return !!selected && this.context.options?.accountSettingsChanged?.some(
-      (change) => change.profileId === selected.profileId && change.blocked
-    ) === true;
+    return (
+      !!selected &&
+      this.context.options?.accountSettingsChanged?.some(
+        (change) => change.profileId === selected.profileId && change.blocked
+      ) === true
+    );
   }
 
   async captureSelectedManagement(
@@ -621,7 +624,10 @@ export class DesktopBackendManagementTargets {
           row.contextId === contextId &&
           row.runtimeId === 'opencode' &&
           this.context.options.accountSettingsChanged?.some(
-            (change) => change.profileId === row.profileId && change.reason === 'runtime-support' && change.blocked
+            (change) =>
+              change.profileId === row.profileId &&
+              change.reason === 'runtime-support' &&
+              change.blocked
           )
       )
     )
@@ -688,16 +694,16 @@ export class DesktopBackendManagementTargets {
         (entry) => entry.contextId === contextId && entry.projectPath === projectPath
       ) ?? [];
     const byRuntime = (runtime: 'claude' | 'codex') => {
-      const matches = selected.filter((entry) =>
-        entry.runtimeId === runtime && !this.accountIsBlocked(entry)
+      const matches = selected.filter(
+        (entry) => entry.runtimeId === runtime && !this.accountIsBlocked(entry)
       );
       if (matches.length > 1) throw new BackendRoutingError('invalid-binding');
       return matches[0];
     };
     const claude = byRuntime('claude');
     const codex = byRuntime('codex');
-    const openCodeRows = selected.filter((entry) =>
-      entry.runtimeId === 'opencode' && !this.accountIsBlocked(entry)
+    const openCodeRows = selected.filter(
+      (entry) => entry.runtimeId === 'opencode' && !this.accountIsBlocked(entry)
     );
     const defaultOpenCode = (): (typeof openCodeRows)[number] | undefined => {
       if (openCodeRows.length === 1) return openCodeRows[0];
@@ -711,7 +717,9 @@ export class DesktopBackendManagementTargets {
       const original = readRetainedDesktopOwnerOriginal(retained, owner);
       if (!original) return undefined;
       const profile = teamHostProfileSchema.parse(original.profile.value);
-      const template = profile.runtime?.providerTemplates?.find((row) => row.provider === 'opencode');
+      const template = profile.runtime?.providerTemplates?.find(
+        (row) => row.provider === 'opencode'
+      );
       if (!template) return undefined;
       const seed = profile.management?.find(
         (row) => row.provider === 'opencode' && row.accountBinding === template.accountBinding

@@ -46,7 +46,9 @@ export class PackageOnlyCodexRuntimeInstaller {
     const overrides = [
       process.env.CODEX_CLI_PATH?.trim(),
       getCachedShellEnv()?.CODEX_CLI_PATH?.trim(),
-    ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index);
+    ].filter(
+      (value, index, values): value is string => Boolean(value) && values.indexOf(value) === index
+    );
     for (const override of overrides) {
       try {
         const result = await execCli(override, ['--version'], {
@@ -82,7 +84,8 @@ export class PackageOnlyCodexRuntimeInstaller {
       state: 'failed',
       needsRestart: false,
       updateAvailable: false,
-      error: 'The selected CODEX_CLI_PATH points to an unsupported Codex version. Remove or correct the override before using Codex in teams.',
+      error:
+        'The selected CODEX_CLI_PATH points to an unsupported Codex version. Remove or correct the override before using Codex in teams.',
     };
   }
 

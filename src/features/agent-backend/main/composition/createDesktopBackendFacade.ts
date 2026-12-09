@@ -2,6 +2,7 @@ import { BackendOperationsFacade } from '../adapters/input/BackendOperationsFaca
 import {
   assertBackendRequestGuard,
   BackendRoutingError,
+  captureBackendPayload,
   ownerKey,
 } from '../application/backendBinding';
 import { runHostTeamOperation } from '../application/HostTeamOperations';
@@ -126,6 +127,31 @@ export function createDesktopBackendFacade(
         clients: context.clients,
         isCurrent: () => !context.sealed && context.state === 'ready',
         clientOptions: context.hostClientOptions,
-      })
+      }),
+    async (request, guard, work) => {
+      const router = await target(request.handle, guard);
+      const definition = context
+        .definitions()
+        .find((row) => row.handleId === request.handle.handleId);
+      if (!definition) throw new BackendRoutingError('unavailable');
+      const integrate = context.options.teamOperations?.();
+      if (!integrate?.withRosterConfiguration) return work();
+      return integrate.withRosterConfiguration(
+        {
+          ownerResourceRef: router.ownerDisplayRef(definition.owner),
+          contextId: definition.contextId,
+          handle: { ...request.handle },
+          commandId: request.commandId,
+          method: request.operation,
+          payload: captureBackendPayload(request.payload),
+        },
+        () => {
+          assertBackendRequestGuard(guard);
+          if (context.sealed || context.router !== router)
+            throw new BackendRoutingError('unavailable');
+          return work();
+        }
+      );
+    }
   );
 }

@@ -20,10 +20,10 @@ import {
   useOpenCodeProviderModelCatalog,
   useRuntimeProviderDirectoryCacheWithGlobalFallback,
 } from '@features/runtime-provider-management/renderer';
+import { api } from '@renderer/api';
 import { ProviderActivityStatusStrip } from '@renderer/components/common/ProviderActivityStatusStrip';
 import { ProviderBrandLogo } from '@renderer/components/common/ProviderBrandLogo';
 import { isOpenCodeCatalogHydrating } from '@renderer/components/runtime/providerConnectionUi';
-import { api } from '@renderer/api';
 import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Input } from '@renderer/components/ui/input';
@@ -105,6 +105,7 @@ import {
   OpenCodeLocalModelsTabStatus,
 } from './OpenCodeLocalModelsFeedback';
 import { OpenCodeLocalModelStatus } from './OpenCodeLocalModelStatus';
+import { getOpenCodeModelPricingInfo } from './openCodeModelPricing';
 import {
   getOpenCodeDisabledPanelPresentation,
   getOpenCodePassiveCatalogState,
@@ -136,9 +137,9 @@ import { compareModelFreshness, isRecentlyReleasedModel } from './teamModelFresh
 import { TeamModelProviderActions } from './TeamModelProviderActions';
 import { CURATED_OPENCODE_PROVIDER_TABS, PROVIDERS } from './teamModelSelectorStatic';
 import {
-  OpenCodeModelCatalogLoadingSkeleton,
   OpenCodeCatalogRefreshErrorCard,
   OpenCodeFilterLoadingSkeleton,
+  OpenCodeModelCatalogLoadingSkeleton,
   OpenCodeProviderTabsLoadingSkeleton,
   ProviderStatusPanel,
 } from './TeamModelSelectorStatusNotices';
@@ -171,6 +172,7 @@ export {
   getTeamProviderLabel,
 } from './teamModelSummary';
 
+import type { OpenCodeModelPricingInfo } from './openCodeModelPricing';
 import type { TeamModelSelectorProps } from './TeamModelSelector.types';
 import type { CliProviderStatus, TeamProviderId } from '@shared/types';
 
@@ -235,17 +237,6 @@ interface OpenCodeModelOptionMetadata {
   isNew: boolean;
 }
 type ProviderModelCatalogItem = NonNullable<CliProviderStatus['modelCatalog']>['models'][number];
-interface OpenCodeModelCostRates {
-  input: number | null;
-  output: number | null;
-  cacheRead: number | null;
-  cacheWrite: number | null;
-}
-interface OpenCodeModelPricingInfo {
-  free: boolean;
-  summary: string | null;
-  title: string | undefined;
-}
 type TeamTranslator = ReturnType<typeof useAppTranslation>['t'];
 const MODEL_GRID_RESPONSIVE_HEIGHT_CLASS = 'h-[clamp(320px,calc(100vh-300px),520px)]';
 const OPENCODE_MODEL_VIRTUALIZATION_THRESHOLD = 80;
@@ -295,10 +286,18 @@ function getOpenCodeRouteGroup(
 ): OpenCodeRouteGroupInfo {
   const routeKind = catalogModel?.metadata?.opencode?.routeKind;
   if (routeKind === 'configured_local') {
-    return { id: 'opencode-config', label: t('modelSelector.routeGroups.openCodeConfig'), rank: 0 };
+    return {
+      id: 'opencode-config',
+      label: t('modelSelector.routeGroups.openCodeConfig'),
+      rank: 0,
+    };
   }
   if (routeKind === 'builtin_free') {
-    return { id: 'builtin-free', label: t('modelSelector.routeGroups.builtinFree'), rank: 1 };
+    return {
+      id: 'builtin-free',
+      label: t('modelSelector.routeGroups.builtinFree'),
+      rank: 1,
+    };
   }
   if (routeKind === 'connected_provider') {
     return {
@@ -307,7 +306,11 @@ function getOpenCodeRouteGroup(
       rank: 2,
     };
   }
-  return { id: 'catalog-provider', label: t('modelSelector.routeGroups.otherCatalog'), rank: 3 };
+  return {
+    id: 'catalog-provider',
+    label: t('modelSelector.routeGroups.otherCatalog'),
+    rank: 3,
+  };
 }
 
 function isRecommendedTeamModelRecommendation(
@@ -442,135 +445,6 @@ function mergeOpenCodeModelGroupStatus(
   return priority[current] >= priority[next] ? current : next;
 }
 
-function getRecordValue(record: Record<string, unknown>, keys: string[]): unknown {
-  for (const key of keys) {
-    if (key in record) {
-      return record[key];
-    }
-  }
-  return undefined;
-}
-
-function getFiniteCostNumber(record: Record<string, unknown>, keys: string[]): number | null {
-  const value = getRecordValue(record, keys);
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function extractOpenCodeCostRates(cost: unknown): OpenCodeModelCostRates | null {
-  if (!cost || typeof cost !== 'object' || Array.isArray(cost)) {
-    return null;
-  }
-
-  const record = cost as Record<string, unknown>;
-  const rates: OpenCodeModelCostRates = {
-    input: getFiniteCostNumber(record, ['input']),
-    output: getFiniteCostNumber(record, ['output']),
-    cacheRead: getFiniteCostNumber(record, ['cache_read', 'cacheRead', 'cached_read']),
-    cacheWrite: getFiniteCostNumber(record, ['cache_write', 'cacheWrite', 'cached_write']),
-  };
-
-  return Object.values(rates).some((rate) => rate !== null) ? rates : null;
-}
-
-function formatOpenCodeCostRate(rate: number, t: TeamTranslator): string {
-  if (rate === 0) {
-    return t('modelSelector.pricing.free');
-  }
-
-  const formatted = rate.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: rate >= 1 ? 2 : 4,
-  });
-  return `$${formatted}`;
-}
-
-function formatOpenCodeCostSummary(
-  rates: OpenCodeModelCostRates,
-  t: TeamTranslator
-): string | null {
-  const summaryParts: string[] = [];
-  if (rates.input !== null) {
-    summaryParts.push(
-      t('modelSelector.pricing.inputShort', { rate: formatOpenCodeCostRate(rates.input, t) })
-    );
-  }
-  if (rates.output !== null) {
-    summaryParts.push(
-      t('modelSelector.pricing.outputShort', { rate: formatOpenCodeCostRate(rates.output, t) })
-    );
-  }
-
-  if (summaryParts.length === 0) {
-    return null;
-  }
-
-  return t('modelSelector.pricing.perMillionSummary', { summary: summaryParts.join(' · ') });
-}
-
-function formatOpenCodeCostTitle(rates: OpenCodeModelCostRates, t: TeamTranslator): string {
-  const titleParts: string[] = [];
-  if (rates.input !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.inputTitle', { rate: formatOpenCodeCostRate(rates.input, t) })
-    );
-  }
-  if (rates.output !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.outputTitle', { rate: formatOpenCodeCostRate(rates.output, t) })
-    );
-  }
-  if (rates.cacheRead !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.cacheReadTitle', {
-        rate: formatOpenCodeCostRate(rates.cacheRead, t),
-      })
-    );
-  }
-  if (rates.cacheWrite !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.cacheWriteTitle', {
-        rate: formatOpenCodeCostRate(rates.cacheWrite, t),
-      })
-    );
-  }
-  return titleParts.join('\n');
-}
-
-function getOpenCodeModelPricingInfo(
-  catalogModel: ProviderModelCatalogItem | null | undefined,
-  t: TeamTranslator
-): OpenCodeModelPricingInfo | null {
-  const metadata = catalogModel?.metadata;
-  if (!metadata) {
-    return null;
-  }
-
-  const rates = extractOpenCodeCostRates(metadata.cost);
-  const explicitlyFree = isOpenCodeModelExplicitlyFree({
-    modelId: catalogModel?.launchModel,
-    catalogId: catalogModel?.id,
-    providerId: metadata.opencode?.providerId,
-    routeKind: metadata.opencode?.routeKind,
-    accessKind: metadata.opencode?.accessKind,
-    free: metadata.free,
-    badgeLabel: catalogModel?.badgeLabel,
-  });
-  const displayRates =
-    rates && !explicitlyFree
-      ? {
-          input: rates.input === 0 ? null : rates.input,
-          output: rates.output === 0 ? null : rates.output,
-          cacheRead: rates.cacheRead === 0 ? null : rates.cacheRead,
-          cacheWrite: rates.cacheWrite === 0 ? null : rates.cacheWrite,
-        }
-      : rates;
-  return {
-    free: explicitlyFree,
-    summary: displayRates ? formatOpenCodeCostSummary(displayRates, t) : null,
-    title: displayRates ? formatOpenCodeCostTitle(displayRates, t) : undefined,
-  };
-}
-
 function shouldHydrateProviderModelCatalog(
   providerId: TeamProviderId,
   providerStatus: CliProviderStatus | null | undefined
@@ -609,7 +483,10 @@ export const OPENCODE_ONE_SHOT_DISABLED_BADGE_LABEL = 'team only';
 const OpenCodeModelGroupHeader = ({
   group,
   sticky = false,
-}: Readonly<{ group: OpenCodeModelGroup; sticky?: boolean }>): React.JSX.Element => {
+}: Readonly<{
+  group: OpenCodeModelGroup;
+  sticky?: boolean;
+}>): React.JSX.Element => {
   const { t } = useAppTranslation('team');
   const status =
     group.status === 'connected'
@@ -863,7 +740,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   } = useTeamModelProviderStatus(effectiveProviderId, openCodeCatalogScopeKey, true);
   const { providerStatus: openCodePassiveProviderStatus } = useEffectiveCliProviderStatus(
     'opencode',
-    { projectPath: openCodeCatalogScopeKey || null }
+    {
+      projectPath: openCodeCatalogScopeKey || null,
+    }
   );
   const {
     cliStatusLoading,
@@ -1087,7 +966,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
         Number(right.connected) - Number(left.connected) ||
         (curatedOrderBySourceId.get(left.sourceId) ?? Number.MAX_SAFE_INTEGER) -
           (curatedOrderBySourceId.get(right.sourceId) ?? Number.MAX_SAFE_INTEGER) ||
-        left.label.localeCompare(right.label, undefined, { sensitivity: 'base' })
+        left.label.localeCompare(right.label, undefined, {
+          sensitivity: 'base',
+        })
     );
   }, [
     effectiveProviderId,
@@ -1126,7 +1007,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
       (left, right) =>
         (curatedOrderBySourceId.get(left.sourceId) ?? Number.MAX_SAFE_INTEGER) -
           (curatedOrderBySourceId.get(right.sourceId) ?? Number.MAX_SAFE_INTEGER) ||
-        left.label.localeCompare(right.label, undefined, { sensitivity: 'base' })
+        left.label.localeCompare(right.label, undefined, {
+          sensitivity: 'base',
+        })
     );
   }, [openCodeProviderDirectoryCache?.entries, openCodeProviderTabs]);
   useEffect(() => {
@@ -1632,7 +1515,11 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
           pricingInfo,
         }),
         isRecommended: isRecommendedTeamModelRecommendation(recommendation),
-        isFree: isFreeOpenCodeModelOption({ option, routeMetadata, pricingInfo }),
+        isFree: isFreeOpenCodeModelOption({
+          option,
+          routeMetadata,
+          pricingInfo,
+        }),
         isNew: isRecentlyReleasedModel(catalogModel),
       };
     });
@@ -2109,7 +1996,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
       .sort(
         (left, right) =>
           left.rank - right.rank ||
-          left.sortLabel.localeCompare(right.sortLabel, undefined, { sensitivity: 'base' }) ||
+          left.sortLabel.localeCompare(right.sortLabel, undefined, {
+            sensitivity: 'base',
+          }) ||
           left.firstIndex - right.firstIndex
       );
   }, [effectiveProviderId, visibleOpenCodeModelMetadata]);
@@ -2591,7 +2480,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
               isPrivateNetworkRuntimeLocalProviderUrl(target.baseUrl) &&
               !target.privateNetworkApproved
             ) {
-              setPendingPrivateNetworkSetup({ target, projectPath: openCodeCatalogScopeKey });
+              setPendingPrivateNetworkSetup({
+                target,
+                projectPath: openCodeCatalogScopeKey,
+              });
               return;
             }
             void addAndTestLocalModel(target);
@@ -3036,7 +2928,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       className="flex h-10 w-full shrink-0 items-center gap-2 rounded-md px-2.5 text-left text-xs text-[var(--color-text-secondary)]"
                     >
                       <ProviderBrandIcon
-                        provider={{ providerId: provider.sourceId, displayName: provider.label }}
+                        provider={{
+                          providerId: provider.sourceId,
+                          displayName: provider.label,
+                        }}
                       />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
                         {provider.label}
@@ -3573,7 +3468,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
             const approvedProjectPath = pendingPrivateNetworkSetup?.projectPath;
             setPendingPrivateNetworkSetup(null);
             if (!approvedProjectPath || approvedProjectPath !== openCodeCatalogScopeKey) return;
-            void addAndTestLocalModel({ ...target, privateNetworkApproved: true });
+            void addAndTestLocalModel({
+              ...target,
+              privateNetworkApproved: true,
+            });
           }}
         />
       </div>

@@ -13,6 +13,7 @@ import {
   gatewayOwnershipMatches,
   gatewayProviderDigest,
   gatewayProviderInputDigest,
+  gatewayProviderInputMatches,
   gatewayProviderUnchanged,
   type OpenCodeGatewayProviderRetireTarget,
   ownershipConflict,
@@ -214,7 +215,7 @@ export class OpenCodeLocalProviderConfigWriter {
         if (
           !ownership ||
           !gatewayProviderUnchanged(configTree, ownership) ||
-          ownership.inputDigest !== gatewayProviderInputDigest(input)
+          !(await gatewayProviderInputMatches(input, ownership))
         )
           throw ownershipConflict();
         await assertManagedProviderCredential(
@@ -358,6 +359,7 @@ export class OpenCodeLocalProviderConfigWriter {
         ? {
             beforeConfigCommit: async (contents: string, credentialReference: string) => {
               const tree = parseTree(contents)!;
+              const inputFingerprint = await gatewayProviderInputDigest(input);
               await writeGatewayOwnership(location!.markerPath, {
                 schemaVersion: 1,
                 owner: 'agent-teams-gateway',
@@ -366,7 +368,8 @@ export class OpenCodeLocalProviderConfigWriter {
                 configPath,
                 credentialReference,
                 providerDigest: gatewayProviderDigest(tree, input.providerId),
-                inputDigest: gatewayProviderInputDigest(input),
+                inputDigest: inputFingerprint.fingerprint,
+                inputFingerprintKdf: inputFingerprint.fingerprintKdf,
               });
             },
           }

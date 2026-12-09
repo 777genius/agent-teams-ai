@@ -19,6 +19,7 @@ function createRoot(container: Element | DocumentFragment): Root {
 }
 
 const openDashboard = vi.fn();
+
 const openTeamTab = vi.fn();
 const fetchCliStatus = vi.fn();
 const fetchCliProviderStatus = vi.fn<
@@ -154,17 +155,74 @@ vi.mock('@renderer/api', () => ({
       invoke: vi.fn(async () => ({ ok: false, code: 'unavailable', outcome: 'not-dispatched' })),
     },
     workspaceTrust: { getLaunchStatus: vi.fn(), getProjectStatus: vi.fn() },
-    gatewayProvider: {
-      listGatewayBindings: vi.fn(async () => []),
-      unbindGatewayMember: vi.fn(async () => {}),
-      reconcileGatewayDraftBindings: vi.fn(async () => undefined),
-    },
     runtimeProviderManagement: {
       loadView: vi.fn(async () => ({
         schemaVersion: 1,
         runtimeId: 'opencode',
-        view: { accountChoices: [] },
+        view: {
+          runtimeId: 'opencode',
+          title: 'TEST OpenCode account',
+          runtime: {
+            state: 'ready',
+            cliPath: '/TEST/opencode',
+            version: null,
+            managedProfile: 'active',
+            localAuth: 'synced',
+          },
+          providers: [],
+          defaultModel: null,
+          fallbackModel: null,
+          diagnostics: [],
+          accountChoices: [
+            {
+              profileId: 'TEST-profile',
+              label: 'TEST account',
+              connectionContextToken: 'TEST-account-context',
+              connected: true,
+            },
+          ],
+        },
       })),
+      cancelModelLoad: vi.fn(async () => undefined),
+      loadModels: vi.fn(async (input: { providerId: string; projectPath?: string | null }) => {
+        const scoped = input.projectPath
+          ? storeState.cliProviderStatusByScope[
+              getCliProviderStatusScopeKey('opencode', input.projectPath)
+            ]
+          : undefined;
+        const provider =
+          scoped ?? storeState.cliStatus.providers.find((item) => item.providerId === 'opencode');
+        const models: string[] = (provider?.models ?? []).filter((model: string) =>
+          model.startsWith(`${input.providerId}/`)
+        );
+        return {
+          schemaVersion: 1,
+          runtimeId: 'opencode',
+          models: {
+            runtimeId: 'opencode',
+            providerId: input.providerId,
+            models: models.map((modelId) => ({
+              modelId,
+              providerId: input.providerId,
+              displayName: modelId,
+              sourceLabel: input.providerId,
+              availability: 'available',
+              accessKind: input.providerId === 'opencode' ? 'builtin_free' : 'credentialed',
+              routeKind: input.providerId === 'opencode' ? 'builtin_free' : 'connected_provider',
+            })),
+            defaultModelId: null,
+            diagnostics: [],
+            catalogState: 'fresh',
+            freshUntil: new Date(Date.now() + 120_000).toISOString(),
+            nextCursor: null,
+          },
+        };
+      }),
+    },
+    gatewayProvider: {
+      listGatewayBindings: vi.fn(async () => []),
+      unbindGatewayMember: vi.fn(async () => {}),
+      reconcileGatewayDraftBindings: vi.fn(async () => undefined),
     },
     getCodexAccountSnapshot: vi.fn(async () => null),
     refreshCodexAccountSnapshot: vi.fn(async () => null),
@@ -848,6 +906,7 @@ import { createDefaultCliExtensionCapabilities } from '@shared/utils/providerExt
 import { ForegroundModelChecks } from '../../../../../src/features/agent-backend/main/application/ForegroundModelChecks';
 import { validateRetainedLegacyLaunchRequest } from '../../../../../src/features/agent-backend/main/application/validateRetainedLegacyLaunchRequest';
 
+import type { RetainedLegacyLaunchRequest } from '@features/agent-backend/contracts';
 import type {
   CliInstallationStatus,
   CliProviderId,
@@ -857,7 +916,6 @@ import type {
   TeamProviderId,
 } from '@shared/types';
 import type { TeamsAPI } from '@shared/types/api';
-import type { RetainedLegacyLaunchRequest } from '@features/agent-backend/contracts';
 
 async function flush(): Promise<void> {
   await Promise.resolve();
@@ -3786,6 +3844,12 @@ describe('LaunchTeamDialog', () => {
       );
       createTeamDraftMock.state.soloTeam = mode !== 'create';
       if (mode === 'create') createTeamDraftMock.state.members[1].providerId = selectedProvider;
+      if (mode === 'create' && selectedProvider === 'opencode') {
+        // This case starts with exact-project authority; account-scoped dialogs do not probe it globally.
+        storeState.cliProviderStatusByScope[
+          getCliProviderStatusScopeKey('opencode', '/tmp/project')
+        ] = storeState.cliStatus.providers.find((provider) => provider.providerId === 'opencode');
+      }
       const pending: ((value: any) => void)[] = [];
       vi.mocked(runProviderPrepareDiagnostics).mockImplementation(({ providerId }) =>
         providerId === selectedProvider
@@ -9813,6 +9877,8 @@ describe('LaunchTeamDialog', () => {
 
   it('clears completed create preflight while selection is unresolved but permits create without launch', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    storeState.cliProviderStatusByScope[getCliProviderStatusScopeKey('opencode', '/tmp/project')] =
+      storeState.cliStatus.providers.find((provider) => provider.providerId === 'opencode');
     vi.useFakeTimers();
     const onCreate = vi.fn(async () => {});
     const host = document.createElement('div');
@@ -10038,6 +10104,8 @@ describe('LaunchTeamDialog', () => {
 
   it('does not report the submitted team name as a duplicate while creation is in flight', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    storeState.cliProviderStatusByScope[getCliProviderStatusScopeKey('opencode', '/tmp/project')] =
+      storeState.cliStatus.providers.find((provider) => provider.providerId === 'opencode');
 
     let resolveCreate!: () => void;
     const createPromise = new Promise<void>((resolve) => {

@@ -104,6 +104,108 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
     ).toBe('test-gateway-secret');
   });
 
+  const createLegacyArtifact = async () => {
+    await connector.configureGatewayProvider(input(), target);
+    const reference = (await readConfig()).provider[providerId()].options.apiKey;
+    const directory = path.dirname(credentialPath(reference));
+    const markerPath = path.join(
+      directory,
+      (await fs.readdir(directory)).find((name) => name.endsWith('.owner.json'))!
+    );
+    const marker = JSON.parse(await fs.readFile(markerPath, 'utf8'));
+    const legacyDigest = createHash('sha256')
+      .update(JSON.stringify([input().baseUrl, input().apiKey]))
+      .digest('hex');
+    expect(marker.inputFingerprintKdf).toMatchObject({ version: 1 });
+    expect(marker.inputDigest).not.toBe(legacyDigest);
+    marker.inputDigest = legacyDigest;
+    delete marker.inputFingerprintKdf;
+    await fs.writeFile(markerPath, `${JSON.stringify(marker)}\n`);
+    return { markerPath, reference, marker };
+  };
+
+  it('reuses an unchanged legacy artifact after restart without migrating its original proof', async () => {
+    const { markerPath, reference, marker } = await createLegacyArtifact();
+    const retainedConfig = await fs.readFile(configPath, 'utf8');
+    const retainedMarker = await fs.readFile(markerPath, 'utf8');
+    const retainedCredential = await fs.readFile(credentialPath(reference), 'utf8');
+    const restarted = new OpenCodeLocalProviderConnector({
+      homePath: home,
+      environment: {},
+      fetchImpl,
+    });
+    await expect(restarted.configureGatewayProvider(input(), target)).resolves.toEqual({
+      providerId: providerId(),
+      modelRoute: `${providerId()}/test-model`,
+    });
+    expect(await fs.readFile(configPath, 'utf8')).toBe(retainedConfig);
+    expect(await fs.readFile(markerPath, 'utf8')).toBe(retainedMarker);
+    expect(await fs.readFile(credentialPath(reference), 'utf8')).toBe(retainedCredential);
+
+    fetchImpl.mockImplementation(
+      async () => new Response(JSON.stringify({ data: [{ id: 'next-model' }] }))
+    );
+    await restarted.configureGatewayProvider(
+      { ...input(), defaultModelId: 'next-model', modelIds: ['next-model'] },
+      target
+    );
+    const updated = JSON.parse(await fs.readFile(markerPath, 'utf8'));
+    expect(updated.inputDigest).toBe(marker.inputDigest);
+    expect(updated.inputFingerprintKdf).toBeUndefined();
+    expect((await readConfig()).provider[providerId()].models).toEqual({
+      'test-model': {},
+      'next-model': {},
+    });
+    expect(await fs.readFile(credentialPath(reference), 'utf8')).toBe(retainedCredential);
+  });
+
+  it.each(['key', 'endpoint', 'proof', 'owner', 'config'] as const)(
+    'refuses legacy artifact reuse after its %s changes without rewriting files',
+    async (changed) => {
+      const { markerPath, reference, marker } = await createLegacyArtifact();
+      const request = input();
+      if (changed === 'key') request.apiKey = 'TEST-synthetic-changed-key';
+      if (changed === 'endpoint') request.baseUrl = 'https://changed.example/v1';
+      if (changed === 'proof' || changed === 'owner') {
+        if (changed === 'proof') marker.inputDigest = '0'.repeat(64);
+        else marker.gatewayUsageRef = 'TEST-different-owner';
+        await fs.writeFile(markerPath, `${JSON.stringify(marker)}\n`);
+      }
+      if (changed === 'config') {
+        const config = await readConfig();
+        config.provider[providerId()].options.baseURL = 'https://changed.example/v1';
+        await fs.writeFile(configPath, `${JSON.stringify(config)}\n`);
+      }
+      const retainedConfig = await fs.readFile(configPath, 'utf8');
+      const retainedMarker = await fs.readFile(markerPath, 'utf8');
+      const retainedCredential = await fs.readFile(credentialPath(reference), 'utf8');
+      await expect(connector.configureGatewayProvider(request, target)).rejects.toMatchObject({
+        code: 'config-conflict',
+      });
+      expect(await fs.readFile(configPath, 'utf8')).toBe(retainedConfig);
+      expect(await fs.readFile(markerPath, 'utf8')).toBe(retainedMarker);
+      expect(await fs.readFile(credentialPath(reference), 'utf8')).toBe(retainedCredential);
+    }
+  );
+
+  it.each([null, false, { version: 2, salt: '0'.repeat(32) }])(
+    'refuses a present invalid KDF descriptor %j instead of downgrading to legacy',
+    async (descriptor) => {
+      const { markerPath, reference, marker } = await createLegacyArtifact();
+      marker.inputFingerprintKdf = descriptor;
+      await fs.writeFile(markerPath, `${JSON.stringify(marker)}\n`);
+      const retainedConfig = await fs.readFile(configPath, 'utf8');
+      const retainedMarker = await fs.readFile(markerPath, 'utf8');
+      const retainedCredential = await fs.readFile(credentialPath(reference), 'utf8');
+      await expect(connector.configureGatewayProvider(input(), target)).rejects.toMatchObject({
+        code: 'write-failed',
+      });
+      expect(await fs.readFile(configPath, 'utf8')).toBe(retainedConfig);
+      expect(await fs.readFile(markerPath, 'utf8')).toBe(retainedMarker);
+      expect(await fs.readFile(credentialPath(reference), 'utf8')).toBe(retainedCredential);
+    }
+  );
+
   it('keeps immutable source artifacts, private credentials and user defaults across concurrent writes', async () => {
     const [first, second] = await Promise.all([
       connector.configureGatewayProvider(input(), target),

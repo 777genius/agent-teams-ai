@@ -55,12 +55,27 @@ export async function executeTeamRelaunch({
   onMembersSaved,
 }: ExecuteTeamRelaunchOptions): Promise<void> {
   const { relaunch, ...persistedMetadata } = rosterMetadata ?? {};
-  const replacement = { members, ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}) };
+  const replacement = {
+    members,
+    ...persistedMetadata,
+    ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
+  };
   const fingerprint = JSON.stringify(replacement);
   if (committedReplacement !== undefined && committedReplacement !== fingerprint)
     throw new Error(
       'Member settings changed after they were saved. Reopen the editor before retrying.'
     );
+  const acknowledgeSavedMembers = async (): Promise<void> => {
+    if (rosterReadOnly || bindingsCommitted || relaunch?.bindingsCommitted) return;
+    await onMembersSaved?.({
+      // A Host configuration write persists the lead settings together with the roster.
+      includeTeamLead:
+        persistedMetadata.configuration !== undefined ||
+        memberSettingsRelaunch?.targetKind === 'lead',
+    });
+    if (relaunch) relaunch.bindingsCommitted = true;
+    onBindingsCommitted?.();
+  };
   if (relaunch && rosterReadOnly) {
     await validateBeforeReplace?.();
     if (!relaunch.stopConfirmed) {
@@ -76,7 +91,7 @@ export async function executeTeamRelaunch({
     return;
   }
   if (relaunch) {
-    if (!relaunch.replaceConfirmed) {
+    if (!relaunch.replaceConfirmed && committedReplacement === undefined) {
       if (!relaunch.replaceAttempted) {
         await validateBeforeReplace?.();
         if (!relaunch.stopConfirmed) {
@@ -90,28 +105,25 @@ export async function executeTeamRelaunch({
         await validateBeforeReplace?.();
       }
       relaunch.replaceAttempted = true;
-      await replaceMembers(teamName, { ...replacement, ...persistedMetadata });
+      await replaceMembers(teamName, replacement);
       relaunch.replaceConfirmed = true;
       onMembersReplaced?.(fingerprint);
     }
-  } else if (committedReplacement === undefined) {
+    await acknowledgeSavedMembers();
+    await launchTeam(request);
+    return;
+  }
+  if (committedReplacement === undefined) {
     if (!rosterReadOnly) await validateBeforeReplace?.();
     if (isTeamAlive) {
       await stopTeam(teamName);
       if (!rosterReadOnly) await validateBeforeReplace?.();
     }
     if (!rosterReadOnly) {
-      await replaceMembers(teamName, { ...replacement, ...persistedMetadata });
+      await replaceMembers(teamName, replacement);
       onMembersReplaced?.(fingerprint);
     }
   }
-  if (!rosterReadOnly && !bindingsCommitted && !relaunch?.bindingsCommitted) {
-    await onMembersSaved?.({
-      includeTeamLead:
-        !!persistedMetadata.configuration || memberSettingsRelaunch?.targetKind === 'lead',
-    });
-    if (relaunch) relaunch.bindingsCommitted = true;
-    onBindingsCommitted?.();
-  }
+  await acknowledgeSavedMembers();
   await launchTeam(request);
 }

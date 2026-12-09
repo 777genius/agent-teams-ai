@@ -86,7 +86,7 @@ jobs:
       # package-manager bootstrap and native-engine self-switch on macOS Intel.
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24.21.0
+          node-version-file: .node-version
           package-manager-cache: false
       - name: Select the pinned package manager with bundled Corepack
         run: |
@@ -97,8 +97,20 @@ jobs:
           test "$(pnpm --version)" = 11.22.0
       - uses: actions/setup-node@v7.0.0
         with:
-          node-version: 24.21.0
+          node-version-file: .node-version
           cache: pnpm
+      - name: Bind exact source before dependency installation
+        run: test "$(git rev-parse HEAD)" = "$HOST_PROCESS_SOURCE_HEAD"
+      - name: Install frozen workspace without Desktop postinstall
+        # Windows x64 native TypeScript resolves hard links into the store without its lib.d.ts.
+        env:
+          PNPM_CONFIG_PACKAGE_IMPORT_METHOD: ${{ matrix.platform == 'win32-x64' && 'copy' || 'auto' }}
+        run: node scripts/ci/install-dependencies-with-retry.mjs
+      # Install on the compatible repository Node, but preserve the exact
+      # original Host runtime and its process-tuple evidence below.
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24.21.0
       - name: Bind exact source and actual process tuple
         run: |
           set -euo pipefail
@@ -106,11 +118,6 @@ jobs:
           node --input-type=module -e "import assert from 'node:assert/strict'; assert.equal(process.version,'v24.21.0'); assert.equal(process.platform+'-'+process.arch,process.env.HOST_PROCESS_PLATFORM)"
           mkdir process-acceptance-evidence
           git rev-parse HEAD > process-acceptance-evidence/source-head.txt
-      - name: Install frozen workspace without Desktop postinstall
-        # Windows x64 native TypeScript resolves hard links into the store without its lib.d.ts.
-        env:
-          PNPM_CONFIG_PACKAGE_IMPORT_METHOD: ${{ matrix.platform == 'win32-x64' && 'copy' || 'auto' }}
-        run: node scripts/ci/install-dependencies-with-retry.mjs
       - name: Build existing controller and Host
         run: |
           set -euo pipefail
@@ -123,7 +130,7 @@ jobs:
       - name: Verify process contracts and retained Main Host transport
         run: |
           set -euo pipefail
-          node --test packages/legacy-agent-host/tests/claude-management-host.test.ts packages/legacy-agent-host/tests/scheduled-run-host.test.ts packages/legacy-agent-host/tests/management-command-store.test.ts packages/legacy-agent-host/tests/owned-process-facade.test.ts packages/legacy-agent-host/tests/windows-job-custody.test.ts packages/legacy-agent-host/tests/registered-process-owner.test.ts packages/legacy-agent-host/tests/registered-process-capture-records.test.ts packages/legacy-agent-host/tests/registered-process-commands.test.ts packages/legacy-agent-host/tests/registered-process-linux-warm-lifetime.test.ts packages/legacy-agent-host/tests/registered-process-build-selection.test.ts packages/legacy-agent-host/tests/lifecycle-process-release.test.ts packages/legacy-agent-host/tests/windows-provider-routing.test.ts packages/legacy-agent-host/tests/windows-launcher-recipe.test.ts packages/legacy-agent-host/tests/windows-finite-process-routing.test.ts packages/legacy-agent-host/tests/runtime-source-process-selections.test.ts packages/legacy-agent-host/tests/runtime-source-probe-origins.test.ts packages/legacy-agent-host/tests/management-model-probe.test.ts packages/legacy-agent-host/tests/saved-team-model-probe.test.ts 2>&1 | tee process-acceptance-evidence/host-contracts.log
+          node --test packages/legacy-agent-host/tests/claude-management-host.test.ts packages/legacy-agent-host/tests/scheduled-run-host.test.ts packages/legacy-agent-host/tests/host-fingerprint-identity.test.ts packages/legacy-agent-host/tests/management-command-store.test.ts packages/legacy-agent-host/tests/owned-process-facade.test.ts packages/legacy-agent-host/tests/windows-job-custody.test.ts packages/legacy-agent-host/tests/registered-process-owner.test.ts packages/legacy-agent-host/tests/registered-process-capture-records.test.ts packages/legacy-agent-host/tests/registered-process-commands.test.ts packages/legacy-agent-host/tests/registered-process-linux-warm-lifetime.test.ts packages/legacy-agent-host/tests/registered-process-build-selection.test.ts packages/legacy-agent-host/tests/lifecycle-process-release.test.ts packages/legacy-agent-host/tests/windows-provider-routing.test.ts packages/legacy-agent-host/tests/windows-launcher-recipe.test.ts packages/legacy-agent-host/tests/windows-finite-process-routing.test.ts packages/legacy-agent-host/tests/runtime-source-process-selections.test.ts packages/legacy-agent-host/tests/runtime-source-probe-origins.test.ts packages/legacy-agent-host/tests/management-model-probe.test.ts packages/legacy-agent-host/tests/saved-team-model-probe.test.ts 2>&1 | tee process-acceptance-evidence/host-contracts.log
           node node_modules/vitest/vitest.mjs run --maxWorkers=1 --config tools/owned-process-broker/vitest.config.ts 2>&1 | tee process-acceptance-evidence/protocol.log
           node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/features/agent-backend/capturedHostClient.test.ts test/features/agent-backend/capturedWindowsSelection.test.ts test/features/agent-backend/desktopBackendFeature.test.ts test/features/agent-backend/fileTeamModelProbeIntents.test.ts test/features/agent-backend/capturedRuntimeSourceNativeAdmission.test.ts test/features/agent-backend/capturedWindowsSourceHistory.test.ts test/features/agent-backend/capturedWindowsSourcePending.test.ts test/features/agent-backend/hostOpenCodeV2ModelProbeLifecycle.test.ts test/features/agent-backend/claudeCloseDiagnostics.test.ts 2>&1 | tee process-acceptance-evidence/retained-main.log
       - name: Verify original POSIX Node and shell lifecycle fixtures

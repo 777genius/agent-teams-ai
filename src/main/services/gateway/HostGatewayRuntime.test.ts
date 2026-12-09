@@ -19,8 +19,8 @@ import { BackendOwnerRouter } from '../../../features/agent-backend/main/applica
 import { withTeamCreationOperations } from '../../../features/agent-backend/main/application/HostTeamOperations';
 import { captureCreatedTeamConversation } from '../../../features/agent-backend/main/infrastructure/CapturedLocalModelReadiness';
 
-import { GatewayRunMetadataStore } from './GatewayRunMetadataStore';
 import { createGatewaySavedModelReader } from './GatewayDraftOwnershipReaders';
+import { GatewayRunMetadataStore } from './GatewayRunMetadataStore';
 import { createHostGatewayRuntime } from './HostGatewayRuntime';
 import {
   createGatewayDraftMembershipReader,
@@ -2346,6 +2346,92 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       ]);
     }
   );
+  it('keeps the captured workspace deadline through Create submission', async () => {
+    const f = await fixture();
+    const request = f.operation();
+    const original = createTeamLaunchPreparationInputSchema.parse(request.payload);
+    const full = createTeamLaunchSubmitResultSchema.parse(f.creation());
+    const { admission: _admission, ...unadmittedLaunch } = full.launch;
+    const captured = createTeamLaunchCaptureResultSchema.parse({
+      ...full,
+      partialCreated: true,
+      launch: {
+        ...unadmittedLaunch,
+        startedAtMs: null,
+        ready: 0,
+        status: 'pending',
+        members: full.launch.members.map((member) => ({
+          ...member,
+          attempt: { ...member.attempt, claimed: false },
+        })),
+      },
+    });
+    const owner = {
+      ownerId: 'TEST-owner',
+      revision: 'TEST-revision',
+      profileId: 'TEST-profile',
+      protocolVersion: 1 as const,
+      buildId: 'TEST-build',
+      storageRoot: f.host.root,
+      nodeSha256: 'a'.repeat(64),
+      hostEntrySha256: 'b'.repeat(64),
+    };
+    const router = new BackendOwnerRouter({ read: async () => null, create: async () => false });
+    vi.spyOn(router, 'ownerBinding').mockReturnValue(owner);
+    vi.spyOn(router, 'request').mockImplementation(async () => {
+      const value = await f.readOperation({ ...request, method: 'team.launch.configuration.read' });
+      return JSON.parse(
+        JSON.stringify({
+          ...(value as object),
+          localModelReadinessCapture: {
+            preparationId: original.preparationId,
+            captureCommandId: request.commandId,
+            launchId: captured.launch.launchId,
+            rosterRevision: captured.launch.rosterRevision,
+            captureDigest: 'c'.repeat(64),
+            remainingMs: 5_000,
+            targets: [],
+          },
+        })
+      );
+    });
+    let now = 100;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    try {
+      const submitCreation = vi.fn<
+        Parameters<typeof captureCreatedTeamConversation>[0]['client']['submitCreation']
+      >(async (_id, _input, _guard, _capture, budget) => {
+        expect(budget?.remainingMs()).toBe(5_000);
+        now += 4_000;
+        expect(budget?.remainingMs()).toBe(1_000);
+        now += 1_000;
+        expect(() => budget?.remainingMs()).toThrowError(
+          expect.objectContaining({ outcome: 'unknown' })
+        );
+        return full;
+      });
+      const port = captureCreatedTeamConversation({
+        client: {
+          prepareCreation: vi.fn(),
+          captureCreation: vi.fn().mockResolvedValue(captured),
+          lookupCreation: vi.fn().mockResolvedValue(null),
+          submitCreation,
+        },
+        router,
+        owner,
+        contextId: request.contextId,
+        guard: { isCurrent: () => true },
+        requestTimeoutMs: 50_000,
+        refreshSources: async () => undefined,
+        register: async () => undefined,
+      });
+      await expect(port.submit(request.commandId, original)).resolves.toEqual(full);
+      expect(submitCreation).toHaveBeenCalledOnce();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('retries a failed original creation-capture observer from the retained receipt without recapturing', async () => {
     const f = await fixture();
     const request = f.operation();

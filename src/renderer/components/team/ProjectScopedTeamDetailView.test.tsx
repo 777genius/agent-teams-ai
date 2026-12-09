@@ -504,7 +504,7 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     expect(host.textContent).toContain('projectContextView.pending');
   });
 
-  it('keeps the full team screen while this project owns the launching run', async () => {
+  it('keeps the logical draft hidden until this project launch has a verified execution identity', async () => {
     getView.mockResolvedValue({
       mode: 'per_project',
       state: 'pending',
@@ -518,10 +518,10 @@ describe('ProjectScopedTeamDetailView project switching', () => {
       root.render(React.createElement(ProjectScopedTeamDetailView, { teamName: 'builders' }))
     );
     await settle();
-    expect(host.querySelector('[data-testid="team-detail"]')?.getAttribute('data-team')).toBe(
-      'builders'
-    );
-    expect(host.textContent).not.toContain('projectContextView.pending');
+    expect(host.querySelector('[data-testid="team-detail"]')).toBeNull();
+    expect(host.textContent).toContain('projectContextView.pending');
+    expect(host.textContent).not.toContain('detail.actions.launch');
+    expect(host.textContent).not.toContain('detail.actions.delete');
   });
 
   it('does not enable launch when process ownership is unknown', async () => {

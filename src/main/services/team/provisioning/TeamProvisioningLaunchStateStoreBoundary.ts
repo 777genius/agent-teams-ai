@@ -11,6 +11,8 @@ export interface LaunchStateWriteResult {
 
 export interface LaunchStateClearOptions {
   expectedRunId?: string;
+  /** Called only after the physical clear and original authority are both confirmed. */
+  onCleared?(): void;
   /** The original cancellation may retire its publication after every owned Stop settles. */
   retiredRun?: {
     runId: string;
@@ -83,7 +85,12 @@ export interface TeamProvisioningLaunchStateStoreBoundaryPorts {
       snapshot: PersistedTeamLaunchSnapshot,
       options?: LaunchStatePublicationOptions
     ): Promise<boolean | void>;
-    clear(teamName: string, isAuthorized?: () => boolean, persistedRunId?: string): Promise<void>;
+    clear(
+      teamName: string,
+      isAuthorized?: () => boolean,
+      persistedRunId?: string,
+      onCleared?: () => void
+    ): Promise<void>;
   };
   membersMetaStore: {
     getMembers(teamName: string): Promise<TeamMember[]>;
@@ -118,7 +125,12 @@ export interface TeamProvisioningLaunchStateStoreBoundaryServiceHost {
       snapshot: PersistedTeamLaunchSnapshot,
       options?: LaunchStatePublicationOptions
     ): Promise<boolean | void>;
-    clear?(teamName: string, isAuthorized?: () => boolean, persistedRunId?: string): Promise<void>;
+    clear?(
+      teamName: string,
+      isAuthorized?: () => boolean,
+      persistedRunId?: string,
+      onCleared?: () => void
+    ): Promise<void>;
   };
   defaultLaunchStateStore: {
     write(
@@ -126,7 +138,12 @@ export interface TeamProvisioningLaunchStateStoreBoundaryServiceHost {
       snapshot: PersistedTeamLaunchSnapshot,
       options?: LaunchStatePublicationOptions
     ): Promise<boolean | void>;
-    clear(teamName: string, isAuthorized?: () => boolean, persistedRunId?: string): Promise<void>;
+    clear(
+      teamName: string,
+      isAuthorized?: () => boolean,
+      persistedRunId?: string,
+      onCleared?: () => void
+    ): Promise<void>;
   };
   membersMetaStore: TeamProvisioningLaunchStateStoreBoundaryPorts['membersMetaStore'];
   getTrackedRunId(teamName: string): string | null | undefined;
@@ -176,15 +193,7 @@ export class TeamProvisioningLaunchStateStoreBoundary {
       return retiredRun === undefined;
     }
     const trackedRunId = this.ports.getTrackedRunId(teamName);
-    if (
-      trackedRunId !== expectedRunId &&
-      !(
-        allowUntracked &&
-        trackedRunId == null &&
-        (this.observedTrackedRunIdByTeam.get(teamName) !== expectedRunId ||
-          retiredRun !== undefined)
-      )
-    ) {
+    if (trackedRunId !== expectedRunId && !(allowUntracked && trackedRunId == null)) {
       return false;
     }
     const lastWrittenRunId = this.writtenRunIdByTeam.get(teamName);
@@ -198,10 +207,12 @@ export class TeamProvisioningLaunchStateStoreBoundary {
     teamName: string,
     options?: LaunchStateClearOptions
   ): Promise<void> {
-    // Reopened and confirmed retired runs need a physical identity check inside
-    // publication serialization, even if their memory owner disappears during Stop.
+    // Reopened and just-stopped teams may have no tracked run. Their identity is checked
+    // by the store inside publication serialization, never by an unscoped clear.
     const persistedRunId =
-      options?.retiredRun !== undefined || this.ports.getTrackedRunId(teamName) == null
+      options?.retiredRun !== undefined ||
+      options?.onCleared !== undefined ||
+      this.ports.getTrackedRunId(teamName) == null
         ? options?.expectedRunId
         : undefined;
     const canClear = (): boolean =>
@@ -218,7 +229,17 @@ export class TeamProvisioningLaunchStateStoreBoundary {
       return;
     }
     const writtenRunIdBeforeClear = this.writtenRunIdByTeam.get(teamName);
-    await this.ports.launchStateStore.clear(teamName, canClear, persistedRunId);
+    if (persistedRunId !== undefined || options?.onCleared) {
+      let cleared = false;
+      await this.ports.launchStateStore.clear(teamName, canClear, persistedRunId, () => {
+        cleared = true;
+      });
+      // A resolved clear can be a refusal. Retain the original writer unless
+      // physical cleanup is confirmed and the original authority is still current.
+      if (!cleared || !canClear()) return;
+    } else {
+      await this.ports.launchStateStore.clear(teamName, canClear, persistedRunId);
+    }
     if (this.writtenRunIdByTeam.get(teamName) === writtenRunIdBeforeClear) {
       this.writtenRunIdByTeam.delete(teamName);
     }
@@ -228,6 +249,7 @@ export class TeamProvisioningLaunchStateStoreBoundary {
       await this.ports.clearBootstrapState(teamName);
     }
     this.ports.invalidateRuntimeSnapshotCaches(teamName);
+    options?.onCleared?.();
   }
 
   async writeLaunchStateSnapshot(
@@ -467,21 +489,35 @@ export function createTeamProvisioningLaunchStateStoreBoundaryFromService(
         }
         return persisted;
       },
-      clear: async (teamName, isAuthorized, persistedRunId) => {
+      clear: async (teamName, isAuthorized, persistedRunId, onCleared) => {
         const errors: unknown[] = [];
-        if (typeof service.launchStateStore.clear === 'function') {
+        let attempted = false;
+        let allCleared = true;
+        const clearStore = async (
+          store: Pick<
+            TeamProvisioningLaunchStateStoreBoundaryServiceHost['launchStateStore'],
+            'clear'
+          >
+        ): Promise<void> => {
+          if (typeof store.clear !== 'function') return;
+          attempted = true;
           try {
-            await service.launchStateStore.clear(teamName, isAuthorized, persistedRunId);
+            if (onCleared) {
+              let cleared = false;
+              await store.clear(teamName, isAuthorized, persistedRunId, () => {
+                cleared = true;
+              });
+              allCleared &&= cleared;
+            } else {
+              await store.clear(teamName, isAuthorized, persistedRunId);
+            }
           } catch (error) {
             errors.push(error);
           }
-        }
+        };
+        await clearStore(service.launchStateStore);
         if (service.launchStateStore !== service.defaultLaunchStateStore) {
-          try {
-            await service.defaultLaunchStateStore.clear(teamName, isAuthorized, persistedRunId);
-          } catch (error) {
-            errors.push(error);
-          }
+          await clearStore(service.defaultLaunchStateStore);
         }
         if (errors.length === 1) {
           throw errors[0];
@@ -489,6 +525,7 @@ export function createTeamProvisioningLaunchStateStoreBoundaryFromService(
         if (errors.length > 1) {
           throw new AggregateError(errors, `[${teamName}] Failed to clear launch-state stores`);
         }
+        if (attempted && allCleared) onCleared?.();
       },
     },
     membersMetaStore: service.membersMetaStore,

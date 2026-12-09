@@ -56,7 +56,7 @@ export function useGatewayMemberBindings(
   run<T>(
     operation: () => T | Promise<T>,
     confirmedNames?: readonly string[],
-    options?: { includeTeamLead?: boolean }
+    options?: { includeTeamLead?: boolean; acknowledgeSaved?: boolean }
   ): Promise<T>;
   markSaved(
     names: readonly string[],
@@ -102,23 +102,30 @@ export function useGatewayMemberBindings(
     async <T>(
       operation: () => T | Promise<T>,
       confirmedNames?: readonly string[],
-      options?: { includeTeamLead?: boolean }
+      options?: { includeTeamLead?: boolean; acknowledgeSaved?: boolean }
     ): Promise<T> => {
       onBindingPendingChange(true);
       try {
         return await session.run(
           operation,
-          confirmedNames?.length && draft?.mode === 'roster' && options?.includeTeamLead !== false
-            ? [...confirmedNames, 'team-lead']
-            : confirmedNames,
-          async (team, names) => {
-            // An explicit empty confirmation only retains cleanup while the
-            // caller acknowledges its separate roster/launch commit phases.
-            if (names.length === 0) return;
-            await reconcileGatewayDraftBindings(team, names);
-            const bindings = await listGatewayBindings(team);
-            session.reconcile(team, names, bindings);
-          }
+          // A multi-stage save can acknowledge each accepted write explicitly
+          // while this run retains cleanup ownership until all stages settle.
+          options?.acknowledgeSaved === false
+            ? []
+            : confirmedNames?.length &&
+                draft?.mode === 'roster' &&
+                options?.includeTeamLead !== false
+              ? [...confirmedNames, 'team-lead']
+              : confirmedNames,
+          options?.acknowledgeSaved === false
+            ? undefined
+            : async (team, names) => {
+                // Empty confirmation retains cleanup until the separate commit phases settle.
+                if (names.length === 0) return;
+                await reconcileGatewayDraftBindings(team, names);
+                const bindings = await listGatewayBindings(team);
+                session.reconcile(team, names, bindings);
+              }
         );
       } finally {
         onBindingPendingChange(false);

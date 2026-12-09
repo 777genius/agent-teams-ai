@@ -149,8 +149,9 @@ export async function loadSavedOpenCodeProviderDefinitions(
   const ids = Object.keys(auth ?? {}).filter((id) => providerId.test(id));
   if (!ids.length) return {};
   const cachedCatalog =
-    readObject(join(process.env.XDG_CACHE_HOME || join(home, '.cache'), 'opencode', 'models.json')) ??
-    {};
+    readObject(
+      join(process.env.XDG_CACHE_HOME || join(home, '.cache'), 'opencode', 'models.json')
+    ) ?? {};
   let catalog = cachedCatalog;
   if (options.allowNetwork !== false && ids.some((id) => !catalog[id])) {
     try {
@@ -188,8 +189,8 @@ export async function loadSavedOpenCodeProviderDefinitions(
   const defaultSlash = defaultModelId?.indexOf('/') ?? -1;
   const defaultProvider = defaultSlash > 0 ? defaultModelId!.slice(0, defaultSlash) : undefined;
   const defaultModel = defaultSlash > 0 ? defaultModelId!.slice(defaultSlash + 1) : undefined;
-  const orderedIds = [...ids].sort((left, right) =>
-    Number(right === defaultProvider) - Number(left === defaultProvider)
+  const orderedIds = [...ids].sort(
+    (left, right) => Number(right === defaultProvider) - Number(left === defaultProvider)
   );
   const result: Record<string, unknown> = {};
   // The Host profile has a 64 KiB environment-value limit; leave headroom for its other fields.

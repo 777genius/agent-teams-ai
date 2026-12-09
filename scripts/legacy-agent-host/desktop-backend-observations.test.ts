@@ -403,9 +403,9 @@ test('ordinary dev normalization stays exact and a future finite floor regressio
     /must retain its fixed Node option/);
 });
 
-const finite4096UiModes = ['emulated-management-ui', 'emulated-codex-login-ui', 'emulated-selection-ui'];
+const finite4096UiModes = ['team-ui', 'emulated-management-ui', 'emulated-codex-login-ui', 'emulated-selection-ui'];
 
-test('4096 MiB finite TEST heap admits only the three original Linux x64 emulated UI modes', () => {
+test('4096 MiB finite TEST heap admits only the four original Linux x64 emulated UI modes', () => {
   const admitted = { LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
     LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: '1', LEGACY_DESKTOP_PROOF_MODE: finite4096UiModes[0] };
   for (const mode of finite4096UiModes)
@@ -427,7 +427,7 @@ test('4096 MiB finite TEST heap admits only the three original Linux x64 emulate
     assert.throws(() => desktopFiniteHeapNodeOptions({ ...admitted, LEGACY_DESKTOP_EMULATED_ONLY: value },
       'linux', 'x64'), /provider emulation/);
   }
-  for (const mode of [undefined, '', 'team-ui', 'task-board-cross-team-ui', 'emulated-installer-ui',
+  for (const mode of [undefined, '', 'team-ui ', 'team-ui\n', 'task-board-cross-team-ui', 'emulated-installer-ui',
     'emulated-retained-original-ui', 'emulated-claude-runtime-ui', 'emulated-codex-runtime-ui',
     'opencode-v2-management-ui', 'native-mixed-create-launch-ui', 'emulated-management-ui ', 'emulated-selection-ui\n'])
     assert.throws(() => desktopFiniteHeapNodeOptions({ ...admitted, LEGACY_DESKTOP_PROOF_MODE: mode },

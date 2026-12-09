@@ -80,10 +80,7 @@ function existingSnapshotMatches(path: string, bytes: string): boolean {
       if (count === 0) break;
       offset += count;
     }
-    if (
-      offset !== expected.length ||
-      !buffer.subarray(0, offset).equals(expected)
-    )
+    if (offset !== expected.length || !buffer.subarray(0, offset).equals(expected))
       throw new Error('The original Host snapshot is unavailable');
     return true;
   } finally {

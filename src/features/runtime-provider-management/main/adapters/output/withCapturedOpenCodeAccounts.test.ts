@@ -6,7 +6,6 @@ import type { RuntimeProviderAccountChoiceDto } from '../../../contracts';
 import type { RuntimeProviderManagementPort } from '../../../core/application';
 
 const managed: RuntimeProviderAccountChoiceDto = {
-  profileId: 'TEST-managed',
   label: 'Saved in Agent Teams',
   connected: true,
   connectionContextToken: 'TEST-managed-token',
@@ -14,7 +13,6 @@ const managed: RuntimeProviderAccountChoiceDto = {
   notice: 'Restore the saved source, then try again.',
 };
 const native: RuntimeProviderAccountChoiceDto = {
-  profileId: 'TEST-native',
   label: 'OpenCode on this computer',
   connected: true,
   connectionContextToken: 'TEST-native-token',
@@ -109,5 +107,4 @@ describe('captured OpenCode account availability notices', () => {
       'provider directory failed'
     );
   });
-
 });

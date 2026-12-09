@@ -1,3 +1,5 @@
+import { deriveSecretFingerprint } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+
 import {
   gatewayBindingKey,
   GatewayValidationError,
@@ -5,7 +7,10 @@ import {
   requireGatewayName as requireName,
   utcDayAt,
 } from '../../core/domain';
-import { hashGatewayLiteral, hashGatewayUsageRef } from '../adapters/output/GatewayCredentialStore';
+import {
+  hashGatewayUsageRef,
+  matchesSourceCredential,
+} from '../adapters/output/GatewayCredentialStore';
 
 import {
   getManagedModelRoute,
@@ -19,7 +24,11 @@ import type {
   GatewayMemberBindingDto,
   GetTokManagedBinding,
 } from '../../contracts';
-import type { GatewayBindingSnapshot, GatewayProviderState } from '../../core/domain';
+import type {
+  GatewayBindingSnapshot,
+  GatewayProviderState,
+  GatewayUsageSource,
+} from '../../core/domain';
 import type { GatewayProviderServiceDeps } from './GatewayProviderService';
 
 export async function bindGatewayMember(
@@ -47,7 +56,6 @@ export async function bindGatewayMember(
       ? await deps.drafts.isMemberSaved(teamName, memberName)
       : await deps.drafts.isMemberSaved(teamName, memberName, ownershipSelection));
   assertCurrent?.();
-  const fingerprint = hashGatewayLiteral(apiKey);
   const now = deps.clock.now();
   const nowIso = now.toISOString();
   let createdStorageRef: string | undefined;
@@ -78,13 +86,20 @@ export async function bindGatewayMember(
     if (managed && baseUrl !== expectedManagedEndpoint)
       throw new GatewayValidationError('GetTok gateway endpoint changed during setup.');
 
-    let source = state.sources.find((candidate) => candidate.keyFingerprint === fingerprint);
+    let source: GatewayUsageSource | undefined;
+    for (const candidate of state.sources) {
+      const matches = await matchesSourceCredential(apiKey, candidate);
+      assertCurrent?.();
+      if (matches) {
+        source = candidate;
+        break;
+      }
+    }
     const bindingId = gatewayBindingKey(teamName, memberName);
     const bindingIndex = state.bindings.findIndex(
       (binding) => gatewayBindingKey(binding.teamName, binding.memberName) === bindingId
     );
     const previous = bindingIndex === -1 ? undefined : state.bindings[bindingIndex];
-    const gatewayUsageRef = source?.gatewayUsageRef ?? hashGatewayUsageRef(baseUrl, fingerprint);
     const previousSource = previous
       ? state.sources.find((entry) => entry.gatewayUsageRef === previous.gatewayUsageRef)
       : undefined;
@@ -135,13 +150,21 @@ export async function bindGatewayMember(
     )
       throw new GatewayValidationError('The credential already has a different managed owner.');
 
+    const fingerprint = source?.keyFingerprintKdf
+      ? await deriveSecretFingerprint(apiKey, source.keyFingerprintKdf)
+      : await deriveSecretFingerprint(apiKey);
+    assertCurrent?.();
+    const gatewayUsageRef =
+      source?.gatewayUsageRef ?? hashGatewayUsageRef(baseUrl, fingerprint.fingerprint);
     const storageRef = await deps.credentials.ensure({
       apiKey,
-      keyFingerprint: fingerprint,
+      keyFingerprint: fingerprint.fingerprint,
+      keyFingerprintKdf: fingerprint.fingerprintKdf,
       teamName,
       memberName,
       existingStorageRef: source?.secretStorageRef,
       managed: managed !== undefined,
+      assertCurrent,
     });
     if (storageRef !== source?.secretStorageRef) createdStorageRef = storageRef;
     assertCurrent?.();
@@ -158,7 +181,8 @@ export async function bindGatewayMember(
         managed,
         canonicalEndpoint: baseUrl,
         allowPrivateNetwork: profile.allowPrivateNetwork,
-        keyFingerprint: fingerprint,
+        keyFingerprint: fingerprint.fingerprint,
+        keyFingerprintKdf: fingerprint.fingerprintKdf,
         secretStorageRef: storageRef,
         teamName,
         memberName,
@@ -174,6 +198,8 @@ export async function bindGatewayMember(
       state.sources.push(source);
     } else {
       source.agentId ??= `${teamName}:${memberName}`;
+      source.keyFingerprint = fingerprint.fingerprint;
+      source.keyFingerprintKdf = fingerprint.fingerprintKdf;
       source.secretStorageRef = storageRef;
       source.hasActiveBinding = true;
       delete source.lastUnboundAt;

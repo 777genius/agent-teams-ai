@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
+import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import {
   RetainedLegacyLaunchScope,
   useRetainedLegacyLaunch,
@@ -2207,10 +2207,11 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                 (options) =>
                   gatewayBindings.markSaved(
                     launchSubmission.members.map((member) => member.name),
-                    options
+                    { ...options, teamName: launchSubmission.request.teamName }
                   )
               ),
-            []
+            [],
+            { acknowledgeSaved: props.mode === 'relaunch' || props.rosterReadOnly === true }
           );
           openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
           closeDialog();

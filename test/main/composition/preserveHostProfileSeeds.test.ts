@@ -14,7 +14,6 @@ import type { HostProfileFacts } from '../../../src/main/composition/buildHostPr
 const nativePath = (value: string): string =>
   process.platform === 'win32' ? `C:${value.replace(/\//gu, String.fromCharCode(92))}` : value;
 
-
 function config(name = 'old', auto = false) {
   return {
     enabled_providers: ['opencode', 'kimi'],
@@ -38,7 +37,11 @@ function facts(): HostProfileFacts {
     buildId: 'TEST-build',
     cwd: nativePath('/tmp/TEST-preserve/project'),
     contextIds: ['local'],
-    node: { path: nativePath('/tmp/TEST-preserve/node'), sha256: 'a'.repeat(64), version: 'v24.21.0' },
+    node: {
+      path: nativePath('/tmp/TEST-preserve/node'),
+      sha256: 'a'.repeat(64),
+      version: 'v24.21.0',
+    },
     hostEntry: { path: nativePath('/tmp/TEST-preserve/host.js'), sha256: 'b'.repeat(64) },
     opencode: {
       executable: { path: nativePath('/tmp/TEST-preserve/opencode'), sha256: 'c'.repeat(64) },
@@ -65,7 +68,10 @@ function managed(f: HostProfileFacts) {
     profileId: 'TEST-managed',
     accountBinding: 'TEST-managed',
     credentialSource: 'app-managed' as const,
-    environment: { ...f.opencode!.environment, XDG_DATA_HOME: nativePath('/tmp/TEST-managed-data') },
+    environment: {
+      ...f.opencode!.environment,
+      XDG_DATA_HOME: nativePath('/tmp/TEST-managed-data'),
+    },
     memberEndpoint: 'http://127.0.0.1:12003',
     managementEndpoint: 'http://127.0.0.1:12004',
   };
@@ -97,15 +103,24 @@ describe('preserveHostProfileSeeds V2 support repair', () => {
       ...originalFacts.opencode!.v2,
       directory: nativePath('/tmp/TEST-preserve/v2-repaired'),
     };
-    const repaired = preserveHostProfileSeedsWithAccountSettings(
-      original,
-      profile(repairedFacts)
-    );
+    const repaired = preserveHostProfileSeedsWithAccountSettings(original, profile(repairedFacts));
     expect(repaired.accountSettingsChanged).toEqual([]);
-    expect(repaired.profile.runtime!.providerTemplates.find((row) => row.provider === 'opencode'))
-      .toMatchObject({ nativeGeneration: 'v2', embedded: { directory: nativePath('/tmp/TEST-preserve/v2-repaired'), manifestSha256: 'f'.repeat(64) } });
-    expect(repaired.profile.management!.find((row) => row.provider === 'opencode'))
-      .toMatchObject({ nativeGeneration: 'v2', embedded: { directory: nativePath('/tmp/TEST-preserve/v2-repaired'), manifestSha256: 'f'.repeat(64) } });
+    expect(
+      repaired.profile.runtime!.providerTemplates?.find((row) => row.provider === 'opencode')
+    ).toMatchObject({
+      nativeGeneration: 'v2',
+      embedded: {
+        directory: nativePath('/tmp/TEST-preserve/v2-repaired'),
+        manifestSha256: 'f'.repeat(64),
+      },
+    });
+    expect(repaired.profile.management!.find((row) => row.provider === 'opencode')).toMatchObject({
+      nativeGeneration: 'v2',
+      embedded: {
+        directory: nativePath('/tmp/TEST-preserve/v2-repaired'),
+        manifestSha256: 'f'.repeat(64),
+      },
+    });
   });
 
   it('does not authorize support repair when account roots change in the same restart', () => {
@@ -129,8 +144,18 @@ describe('preserveHostProfileSeeds V2 support repair', () => {
       ...changedFacts.opencode!.environment,
       XDG_DATA_HOME: nativePath('/tmp/TEST-preserve/foreign-data'),
     };
-    expect(() => preserveHostProfileSeedsWithAccountSettings(original, profile(changedFacts)))
-      .toThrow(HostProfileSettingsChanged);
+    const desired = profile(changedFacts);
+    expect(() => preserveHostProfileSeeds(original, desired)).toThrow(HostProfileSettingsChanged);
+
+    const retained = preserveHostProfileSeedsWithAccountSettings(original, desired);
+    const originalAccount = original.management!.find((row) => row.provider === 'opencode');
+    expect(originalAccount).toBeDefined();
+    expect(retained.accountSettingsChanged).toEqual([
+      { profileId: originalAccount!.profileId, reason: 'account-roots', blocked: true },
+    ]);
+    expect(retained.profile.management).toEqual(original.management);
+    expect(retained.profile.runtime).toEqual(original.runtime);
+    expect(teamHostProfileSchema.safeParse(retained.profile).success).toBe(true);
   });
 });
 
@@ -142,15 +167,20 @@ describe('preserveHostProfileSeeds', () => {
   ])('keeps native custom model $field changes visible as a scoped refusal', ({ field, value }) => {
     const original = profile(facts());
     const policy = config();
-    const desired = profile(changedPolicy(facts(), {
-      ...policy,
-      provider: {
-        ...policy.provider,
-        kimi: { ...policy.provider.kimi, models: {
-          model: { ...policy.provider.kimi.models.model, [field]: value },
-        } },
-      },
-    }));
+    const desired = profile(
+      changedPolicy(facts(), {
+        ...policy,
+        provider: {
+          ...policy.provider,
+          kimi: {
+            ...policy.provider.kimi,
+            models: {
+              model: { ...policy.provider.kimi.models.model, [field]: value },
+            },
+          },
+        },
+      })
+    );
     expect(() => preserveHostProfileSeeds(original, desired)).toThrow(HostProfileSettingsChanged);
     const result = preserveHostProfileSeedsWithAccountSettings(original, desired);
     expect(result.profile).toEqual(original);
@@ -173,7 +203,10 @@ describe('preserveHostProfileSeeds', () => {
       executable: { path: nativePath('/tmp/TEST-codex'), sha256: 'e'.repeat(64) },
       protocolRevision: '0.162.0',
       model: 'codex',
-      environment: { HOME: nativePath('/tmp/TEST-home'), CODEX_HOME: nativePath('/tmp/TEST-codex-home') },
+      environment: {
+        HOME: nativePath('/tmp/TEST-home'),
+        CODEX_HOME: nativePath('/tmp/TEST-codex-home'),
+      },
       accountBinding: 'TEST-codex',
     };
     next.node.sha256 = 'f'.repeat(64);
@@ -251,7 +284,10 @@ describe('preserveHostProfileSeeds', () => {
     'holds changed root %s',
     (key) => {
       const next = facts();
-      next.opencode!.environment = { ...next.opencode!.environment, [key]: nativePath('/tmp/TEST-other') };
+      next.opencode!.environment = {
+        ...next.opencode!.environment,
+        [key]: nativePath('/tmp/TEST-other'),
+      };
       expect(() => preserveHostProfileSeeds(profile(facts()), profile(next))).toThrow(
         HostProfileSettingsChanged
       );
@@ -364,7 +400,10 @@ describe('preserveHostProfileSeeds', () => {
         executable: { path: nativePath('/tmp/TEST-codex'), sha256: 'e'.repeat(64) },
         protocolRevision: '0.162.0',
         model: 'codex',
-        environment: { HOME: nativePath('/tmp/TEST-home'), CODEX_HOME: nativePath('/tmp/TEST-codex-home') },
+        environment: {
+          HOME: nativePath('/tmp/TEST-home'),
+          CODEX_HOME: nativePath('/tmp/TEST-codex-home'),
+        },
         accountBinding: 'TEST-codex',
       };
       const original = profile(originalFacts);
@@ -409,7 +448,10 @@ describe('preserveHostProfileSeeds', () => {
       executable: { path: nativePath('/tmp/TEST-codex'), sha256: 'e'.repeat(64) },
       protocolRevision: '0.162.0',
       model: 'codex',
-      environment: { HOME: nativePath('/tmp/TEST-home'), CODEX_HOME: nativePath('/tmp/TEST-codex-home') },
+      environment: {
+        HOME: nativePath('/tmp/TEST-home'),
+        CODEX_HOME: nativePath('/tmp/TEST-codex-home'),
+      },
       accountBinding: 'TEST-codex',
     };
     const desired = profile(next),
@@ -453,7 +495,10 @@ describe('preserveHostProfileSeeds', () => {
         executable: { path: nativePath('/tmp/TEST-codex'), sha256: 'e'.repeat(64) },
         protocolRevision: '0.162.0',
         model: 'codex',
-        environment: { HOME: nativePath('/tmp/TEST-home'), CODEX_HOME: nativePath('/tmp/TEST-codex-home') },
+        environment: {
+          HOME: nativePath('/tmp/TEST-home'),
+          CODEX_HOME: nativePath('/tmp/TEST-codex-home'),
+        },
         accountBinding: 'TEST-codex',
       };
       const result = preserveHostProfileSeedsWithAccountSettings(old, profile(next));

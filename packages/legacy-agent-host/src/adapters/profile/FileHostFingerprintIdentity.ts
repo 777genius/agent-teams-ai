@@ -32,6 +32,24 @@ export const hostFingerprintIdentitySchema = identitySchema
 const maximumBytes = 4 * 1024;
 const filename = '.host-fingerprint-identity.json';
 
+// Windows realpath may return an extended-length or differently-cased spelling
+// of the same absolute path. Compare canonical path identities without
+// accepting a symlink/junction alias (realpath must still resolve to this root).
+function pathIdentity(value: string): string {
+  // Do not resolve here: the caller must still be able to detect dot segments
+  // and other noncanonical spellings before comparing realpath identities.
+  let normalized = value;
+  if (process.platform === 'win32') {
+    if (normalized.startsWith('\\\\?\\UNC\\')) normalized = '\\\\' + normalized.slice(8);
+    else if (normalized.startsWith('\\\\?\\')) normalized = normalized.slice(4);
+    normalized = normalized.toLowerCase();
+  }
+  return normalized;
+}
+function samePathIdentity(left: string, right: string): boolean {
+  return pathIdentity(left) === pathIdentity(right);
+}
+
 export interface HostFingerprintIdentity {
   readonly schemaVersion: 1;
   readonly ownerId: string;
@@ -104,7 +122,11 @@ export class FileHostFingerprintIdentity {
     try {
       this.expected = Object.freeze(identitySchema.parse(expected));
       assertWriter();
-      if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root)
+      if (
+        !isAbsolute(root) ||
+        !samePathIdentity(resolve(root), root) ||
+        !samePathIdentity(realpathSync(root), root)
+      )
         throw new HostFingerprintIdentityUnavailable();
       this.directoryIdentity = lstatSync(root, { bigint: true });
       if (!this.directoryIdentity.isDirectory() || this.directoryIdentity.isSymbolicLink())
@@ -296,7 +318,7 @@ export class FileHostFingerprintIdentity {
         current.isSymbolicLink() ||
         current.dev !== this.directoryIdentity.dev ||
         current.ino !== this.directoryIdentity.ino ||
-        realpathSync(this.root) !== this.root
+        !samePathIdentity(realpathSync(this.root), this.root)
       )
         this.fail();
     } catch {

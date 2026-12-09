@@ -1,4 +1,12 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,6 +17,8 @@ import {
   retainedManagedOpenCodeProviderDefinitions,
 } from '@main/composition/resolveDefaultHostSelection';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import lock from '../../../legacy-host.lock.json';
 
 import type { HostSelectionInputs } from '@main/composition/prepareHostSelection';
 import type { DefaultHostSelectionInput } from '@main/composition/resolveDefaultHostSelection';
@@ -112,6 +122,7 @@ describe('resolveDefaultHostSelection', () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   });
 
@@ -160,8 +171,27 @@ describe('resolveDefaultHostSelection', () => {
       `${platform}-${arch}`,
       platform === 'win32' ? 'node.exe' : 'node'
     );
+    const selectedNode =
+      process.env.AGENT_BACKEND_TEST_NODE ??
+      (process.versions.node.startsWith('24.')
+        ? process.execPath
+        : join(
+            process.cwd(),
+            'resources',
+            'legacy-agent-host',
+            'node',
+            `v${lock.nodeVersion}`,
+            `${platform}-${arch}`,
+            platform === 'win32' ? 'node.exe' : 'node'
+          ));
     unlinkSync(nodePath);
-    copyFileSync(process.env.AGENT_BACKEND_TEST_NODE ?? process.execPath, nodePath);
+    copyFileSync(selectedNode, nodePath);
+    const homeDir = join(root, 'TEST-home');
+    mkdirSync(homeDir);
+    vi.stubEnv('XDG_CONFIG_HOME', join(homeDir, '.config'));
+    vi.stubEnv('XDG_DATA_HOME', join(homeDir, '.local', 'share'));
+    vi.stubEnv('XDG_STATE_HOME', join(homeDir, '.local', 'state'));
+    vi.stubEnv('XDG_CACHE_HOME', join(homeDir, '.cache'));
     const retainedBinary = join(root, 'native', 'opencode');
     mkdirSync(join(root, 'native'), { recursive: true });
     writeFileSync(retainedBinary, 'TEST-retained-opencode');
@@ -173,10 +203,11 @@ describe('resolveDefaultHostSelection', () => {
         resolveClaude: async () => null,
         resolveCodex: async () => null,
         resolveOpenCode: async () => ({ path: retainedBinary, version: '1.19.4' }),
-        prepare: (selection) => prepareHostSelection({ ...selection, homeDir: root }),
+        prepare: (selection) =>
+          prepareHostSelection({ ...selection, homeDir, openCodePublicProviders: {} }),
       })
     );
-    expect(first.selected).not.toBeNull();
+    expect(first.selected, JSON.stringify(first)).not.toBeNull();
 
     const prepare = vi.fn((_selection: HostSelectionInputs) => ({
       path: '/selected/retained-opencode.json',
@@ -197,7 +228,7 @@ describe('resolveDefaultHostSelection', () => {
     });
     expect(prepare).toHaveBeenCalledWith(
       expect.objectContaining({
-        opencodePath: retainedBinary,
+        opencodePath: realpathSync(retainedBinary),
         opencodeProtocolRevision: '1.19.4',
       })
     );

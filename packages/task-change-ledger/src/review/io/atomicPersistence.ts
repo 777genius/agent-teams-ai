@@ -34,15 +34,17 @@ export async function renameWithRetry(
   dest: string,
   beforeAttempt?: () => Promise<void>,
   assertCurrent?: () => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  beforeAttemptSync?: () => void
 ): Promise<void> {
   for (let attempt = 1; attempt <= RENAME_PUBLISH_RETRY.maxAttempts; attempt++) {
     await beforeAttempt?.();
     assertCurrent?.();
-    // A captured owner or cancellation guard must not yield before publication.
+    // No event-loop turn can invalidate ownership between this check and publication.
+    beforeAttemptSync?.();
     signal?.throwIfAborted();
     try {
-      if (signal || assertCurrent) {
+      if (signal || assertCurrent || beforeAttemptSync) {
         fs.renameSync(src, dest);
       } else {
         await fs.promises.rename(src, dest);
@@ -108,17 +110,17 @@ export async function atomicWriteAsync(
       tmpPath,
       targetPath,
       options.beforeCommit,
-      options.assertCurrent || options.beforeCommitSync
+      options.assertCurrent
         ? () => {
             if (options.assertCurrent) {
               options.assertCurrent();
               if (!owned || !sameArtifact(fs.lstatSync(tmpPath), owned))
                 throw new Error('Atomic staging identity changed');
             }
-            options.beforeCommitSync?.();
           }
         : undefined,
-      options.signal
+      options.signal,
+      options.beforeCommitSync
     );
     if (options.syncDirectory) {
       await syncDirectory(dir, options.durability === 'strict');

@@ -90,7 +90,11 @@ export function resolveMemberDraftRuntime(
   inheritedProviderId: TeamProviderId,
   inheritedModel: string,
   inheritedEffort: EffortLevel | undefined
-): { providerId: TeamProviderId; model: string; effort: EffortLevel | undefined } {
+): {
+  providerId: TeamProviderId;
+  model: string;
+  effort: EffortLevel | undefined;
+} {
   return {
     providerId: member.providerId ?? inheritedProviderId,
     model: member.model?.trim() || inheritedModel,
@@ -103,7 +107,11 @@ export function resolveResolvedMemberRuntime(
   inheritedProviderId: TeamProviderId,
   inheritedModel: string,
   inheritedEffort: EffortLevel | undefined
-): { providerId: TeamProviderId; model: string; effort: EffortLevel | undefined } {
+): {
+  providerId: TeamProviderId;
+  model: string;
+  effort: EffortLevel | undefined;
+} {
   return {
     providerId: normalizeOptionalTeamProviderId(member.providerId) ?? inheritedProviderId,
     model: member.model?.trim() || inheritedModel,
@@ -112,7 +120,11 @@ export function resolveResolvedMemberRuntime(
 }
 
 export function deriveTeammateWorktreeDefault(
-  members: readonly { name: string; isolation?: 'worktree'; removedAt?: number | string | null }[]
+  members: readonly {
+    name: string;
+    isolation?: 'worktree';
+    removedAt?: number | string | null;
+  }[]
 ): boolean {
   const activeTeammates = members.filter(
     (member) => !member.removedAt && member.name.trim().toLowerCase() !== 'team-lead'

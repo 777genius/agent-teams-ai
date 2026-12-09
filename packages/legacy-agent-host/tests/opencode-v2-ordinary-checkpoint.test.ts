@@ -13,6 +13,7 @@ import {
   PreparedOpenCodeV2EmbeddedCheckpoint, readOpenCodeV2EmbeddedCheckpoint,
 } from '../dist/adapters/providers/OpenCodeV2EmbeddedCheckpoint.js';
 import { PreparedOpenCodeV2Credential } from '../dist/adapters/providers/PreparedOpenCodeV2Credential.js';
+import { PreparedOpenCodeV2MemberBinding, openCodeV2MemberBindingSelection } from '../dist/adapters/providers/PreparedOpenCodeV2MemberBinding.js';
 import {
   AcceptedOpenCodeV2FileKey, createOpenCodeV2FileMaterialization, DeferredOpenCodeV2FileKey,
   openCodeV2SelectedSourceReference, originalOpenCodeV2FilePolicy, selectedFilePaths,
@@ -20,10 +21,13 @@ import {
 import { ManagementCommandError } from '../dist/management/commandRecords.js';
 import { managementDigest } from '../dist/management/identity.js';
 import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
-import { prepareOpenCodeTestAccount } from './fixtures/prepared-opencode-account.ts';
+import { captureOpenCodeTestFingerprintIdentity, prepareOpenCodeTestAccount } from './fixtures/prepared-opencode-account.ts';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
+import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
+import { runtimeDigest } from '../dist/runtime/identity.js';
+import { opencodeV2ModelProbeProfile } from './fixtures/opencode-v2-model-probe-profile.ts';
 import type { MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
 
 const testOptions = { concurrency: false, timeout: 15_000 };
@@ -76,26 +80,34 @@ async function fixture(t: TestContext, present = true) {
     generation: 2, configRevision: 'TEST-revision', requiredCapabilities: ['text'],
     checkpointRef: 'cp1-' + 'd'.repeat(64),
   };
-  const captured = captureOpenCodeV2EmbeddedCheckpoint({
-    result: { ok: true, value: nativeCheckpoint }, credential,
-    nativeSessionId: nativeCheckpoint.nativeSessionId,
-    ...(present ? { scopeDigest: credential.digest } : {}),
-  });
-  assert.ok(captured.ok);
+  // Explicit pre-selection-binding historical bytes; fresh product capture cannot mint this format.
+  const captured = { kind: 'opencode-v2-credential-checkpoint', version: 1, checkpoint: nativeCheckpoint,
+    credential: { digest: credential.digest, fingerprintKdf: { ...credential.fingerprintKdf } } };
   const path = join(root, 'TEST-opaque-checkpoint.json');
   const write = (value: unknown) => writeFileSync(path, JSON.stringify(value), { mode: 0o600 });
-  write(captured.value);
+  write(captured);
   let reads = 0;
   // This is an actual opaque-file reader, not a substitute for Runtime's preclaim authorization.
-  const read: MemberProviderContext['readCheckpoint'] = async (reference, next) => {
+  const reader = (input = request): MemberProviderContext['readCheckpoint'] => async (reference, next) => {
     check();
-    assert.equal(reference, request.checkpointRef);
-    assert.deepEqual(next, request);
+    assert.equal(reference, input.checkpointRef);
+    assert.deepEqual(next, input);
     reads++;
     return JSON.parse(readFileSync(path, 'utf8')) as unknown;
   };
-  return { root, profile, account, credential, request, path, write, check, read, reads: () => reads,
+  const read = reader();
+  return { root, profile, account, credential, request, path, write, check, read, reader, reads: () => reads,
     bytes: () => readFileSync(path, 'utf8'), revoke: () => { current = false; } };
+}
+
+function bindingOptions(f: Awaited<ReturnType<typeof fixture>>, request = f.request) {
+  return {
+    profile: runtimeMemberProfileSchema.parse({ ...opencodeV2ModelProbeProfile(f.root),
+      generation: request.generation, cwd: f.profile.cwd, environment: f.profile.environment,
+      executable: f.profile.executable, endpoint: f.profile.endpoint, embedded: f.profile.embedded }),
+    binding: { backendId: 'TEST-backend', teamId: 'TEST-team', memberId: 'TEST-member' },
+    request, fingerprintKdf: f.account.fingerprintKdf, assertCurrent: f.check,
+  };
 }
 
 function forbidCrypto(t: TestContext) {
@@ -104,6 +116,159 @@ function forbidCrypto(t: TestContext) {
   syncBuiltinESMExports();
   t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
 }
+
+test('protected member binding retains the full private selection across a new generation and endpoint', testOptions, async t => {
+  const f = await fixture(t);
+  const { checkpointRef: _reference, ...request } = f.request;
+  const options = bindingOptions(f, request);
+  assert.equal(options.profile.provider, 'opencode');
+  if (options.profile.provider !== 'opencode' || !options.profile.embedded) assert.fail();
+  options.profile.embedded.providerConfiguration = { token: 'TEST-provider-token' };
+  options.profile.capturedMcpServers = {
+    local: { type: 'stdio', command: process.execPath, env: { TOKEN: 'TEST-local-token' } },
+    remote: { type: 'http', url: 'https://example.test/mcp', headers: { Authorization: 'TEST-header-token' } },
+  };
+  const binding = await PreparedOpenCodeV2MemberBinding.prepare(options);
+  const value = binding.read(options.profile, options.binding, request);
+  assert.notEqual(value, runtimeDigest(openCodeV2MemberBindingSelection(options.profile, options.binding)));
+  const captured = captureOpenCodeV2EmbeddedCheckpoint({
+    result: { ok: true, value: nativeCheckpoint }, credential: f.credential, binding,
+    nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: f.credential.digest,
+  });
+  assert.equal(captured.ok, true); if (!captured.ok) assert.fail();
+  f.write(captured.value);
+  const before = f.bytes(), marker = readOpenCodeV2EmbeddedCheckpoint(captured.value).selectionBinding;
+  assert.deepEqual(marker, { version: 1, fingerprint: value, fingerprintKdf: descriptor });
+  for (const secret of ['TEST-provider-token', 'TEST-local-token', 'TEST-header-token'])
+    assert.equal(before.includes(secret), false);
+  const restoreRequest = { ...f.request, generation: f.request.generation + 1 };
+  const checkpoint = await prepareOpenCodeV2EmbeddedCheckpoint({
+    request: restoreRequest, readCheckpoint: f.reader(restoreRequest), credential: f.credential, assertCurrent: f.check,
+  });
+  const restoredOptions = { ...bindingOptions(f, restoreRequest), profile: { ...structuredClone(options.profile),
+    generation: restoreRequest.generation, endpoint: 'http://127.0.0.1:12346' }, checkpoint };
+  const reads = f.reads();
+  const restored = await PreparedOpenCodeV2MemberBinding.prepare(restoredOptions);
+  assert.equal(f.reads(), reads + 2, 'the same complete original is read around the selection KDF');
+  assert.equal(restored.read(restoredOptions.profile, restoredOptions.binding, restoreRequest), value);
+  assert.deepEqual(restored.checkpointMarker(), marker);
+  for (const change of ['provider', 'env', 'header'] as const) {
+    const profile = structuredClone(restoredOptions.profile);
+    if (change === 'provider') profile.embedded!.providerConfiguration = { token: 'TEST-other-token' };
+    else if (change === 'env') profile.capturedMcpServers!.local = {
+      type: 'stdio', command: process.execPath, env: { TOKEN: 'TEST-other-token' },
+    };
+    else profile.capturedMcpServers!.remote = {
+      type: 'http', url: 'https://example.test/mcp', headers: { Authorization: 'TEST-other-token' },
+    };
+    await assert.rejects(PreparedOpenCodeV2MemberBinding.prepare({ ...restoredOptions, profile }), unavailable);
+  }
+  assert.equal(f.bytes(), before);
+  forbidCrypto(t);
+  await assert.rejects(PreparedOpenCodeV2MemberBinding.prepare({ ...restoredOptions,
+    fingerprintKdf: { version: 1, salt: '22'.repeat(16) } }), unavailable);
+  f.revoke();
+  assert.deepEqual(captureOpenCodeV2EmbeddedCheckpoint({
+    result: { ok: true, value: nativeCheckpoint }, credential: f.credential, binding: restored,
+    nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: f.credential.digest,
+  }), captured, 'sealed closing projects the same protected marker without another KDF or grant');
+});
+
+test('a retained markerless selection uses its exact historical digest but cannot grant a fresh request', testOptions, async t => {
+  const f = await fixture(t), before = f.bytes();
+  const checkpoint = await prepareOpenCodeV2EmbeddedCheckpoint({
+    request: f.request, readCheckpoint: f.read, credential: f.credential, assertCurrent: f.check,
+  });
+  const options = { ...bindingOptions(f), checkpoint };
+  forbidCrypto(t);
+  const binding = await PreparedOpenCodeV2MemberBinding.prepare(options);
+  assert.equal(binding.read(options.profile, options.binding, f.request),
+    runtimeDigest(openCodeV2MemberBindingSelection(options.profile, options.binding)));
+  assert.equal(binding.checkpointMarker(), undefined);
+  const { checkpointRef: _reference, ...fresh } = f.request;
+  assert.throws(() => binding.read(options.profile, options.binding, fresh), unavailable);
+  await assert.rejects(PreparedOpenCodeV2MemberBinding.prepare({ ...options, request: fresh }), unavailable);
+  const { checkpoint: _checkpoint, ...withoutCheckpoint } = options;
+  await assert.rejects(PreparedOpenCodeV2MemberBinding.prepare(withoutCheckpoint), unavailable);
+  assert.equal(PreparedOpenCodeV2MemberBinding.is({ ...binding }), false);
+  assert.equal(f.bytes(), before);
+});
+
+test('selection markers reject absent-looking, malformed and accessor fields without observing their values', testOptions, async t => {
+  const f = await fixture(t), original = JSON.parse(f.bytes());
+  const marker = { version: 1, fingerprint: 'a'.repeat(64), fingerprintKdf: descriptor };
+  let getters = 0;
+  const accessor = Object.defineProperty({ ...original }, 'selectionBinding', {
+    enumerable: true, get() { getters++; return marker; },
+  });
+  const nested = Object.defineProperty({ ...marker }, 'fingerprintKdf', {
+    enumerable: true, get() { getters++; return descriptor; },
+  });
+  for (const selectionBinding of [undefined, null, {}, { ...marker, version: 2 },
+    { ...marker, fingerprintKdf: undefined }, { ...marker, extra: true }, nested])
+    assert.throws(() => readOpenCodeV2EmbeddedCheckpoint({ ...original, selectionBinding }), unavailable);
+  assert.throws(() => readOpenCodeV2EmbeddedCheckpoint(accessor), unavailable);
+  assert.throws(() => readOpenCodeV2EmbeddedCheckpoint({ ...nativeCheckpoint, selectionBinding: marker }));
+  assert.equal(getters, 0);
+});
+
+for (const loss of ['checkpoint', 'owner', 'profile', 'header', 'cancel'] as const)
+  test('member binding cannot issue after original ' + loss + ' loss during its actual KDF callback', testOptions, async t => {
+    const f = await fixture(t), headerPath = join(f.root, '.host-fingerprint-identity.json');
+    writeFileSync(headerPath, JSON.stringify({ schemaVersion: 1, ownerId: 'TEST-owner',
+      profileId: 'TEST-host', fingerprintKdf: descriptor }), { mode: 0o600 });
+    const header = captureOpenCodeTestFingerprintIdentity(f.root);
+    const current = () => { f.check(); header.assertCurrent(); };
+    const { checkpointRef: _reference, ...fresh } = f.request;
+    const originalBinding = await PreparedOpenCodeV2MemberBinding.prepare({
+      ...bindingOptions(f, fresh), assertCurrent: current,
+    });
+    const marker = originalBinding.checkpointMarker(); assert.ok(marker);
+    const captured = captureOpenCodeV2EmbeddedCheckpoint({
+      result: { ok: true, value: nativeCheckpoint }, credential: f.credential, binding: originalBinding,
+      nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: f.credential.digest,
+    });
+    assert.equal(captured.ok, true); if (!captured.ok) assert.fail();
+    f.write(captured.value);
+    const checkpoint = await prepareOpenCodeV2EmbeddedCheckpoint({
+      request: f.request, readCheckpoint: f.read, credential: f.credential, assertCurrent: current,
+    });
+    let entered!: () => void, callback: Parameters<typeof crypto.scrypt>[4] | undefined;
+    let preparing = true, settled = false, issued = false;
+    const buffers: Buffer[] = [], ready = new Promise<void>(resolve => { entered = resolve; });
+    const mock = t.mock.method(crypto, 'scrypt', (...[input, salt, length, parameters, next]: Parameters<typeof crypto.scrypt>) => {
+      assert.ok(Buffer.isBuffer(input)); assert.ok(Buffer.isBuffer(salt)); assert.equal(length, 32);
+      assert.deepEqual(parameters, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
+      buffers.push(input, salt); callback = next; entered();
+    });
+    syncBuiltinESMExports();
+    const finish = () => {
+      const next = callback; callback = undefined;
+      if (next) { const output = Buffer.from(marker.fingerprint, 'hex'); buffers.push(output); next(null, output); }
+    };
+    const options = { ...bindingOptions(f), checkpoint, assertCurrent: current,
+      assertPreparationCurrent() { if (!preparing) throw new Error('TEST member preparation cancelled'); } };
+    const pending = PreparedOpenCodeV2MemberBinding.prepare(options);
+    const observed = pending.then(() => { issued = true; settled = true; }, () => { settled = true; });
+    try {
+      await Promise.race([ready, observed.then(() => assert.fail('the original KDF must await its callback'))]);
+      if (loss === 'checkpoint') f.write({ ...JSON.parse(f.bytes()),
+        checkpoint: { ...nativeCheckpoint, nativeSessionId: 'ses_TESTreplacement' } });
+      else if (loss === 'owner') f.revoke();
+      else if (loss === 'profile') options.profile.model = 'TEST-changed-model';
+      else if (loss === 'header') rmSync(headerPath);
+      else preparing = false;
+      const before = f.bytes();
+      await Promise.resolve();
+      assert.equal(settled, false); assert.equal(issued, false);
+      assert.ok(buffers[0]!.some(byte => byte !== 0));
+      finish();
+      await assert.rejects(pending, loss === 'cancel' ? /TEST member preparation cancelled/ : unavailable);
+      assert.equal(issued, false);
+      for (const buffer of buffers) assert.ok(buffer.every(byte => byte === 0));
+      assert.equal(f.bytes(), before, 'failed preparation never rewrites the retained checkpoint');
+    } finally { finish(); await observed; mock.mock.restore(); syncBuiltinESMExports(); }
+  });
 
 for (const present of [true, false]) {
   test('ordinary checkpoint preserves its original ' + (present ? 'present' : 'absent') + ' credential proof', testOptions, async t => {
@@ -133,6 +298,9 @@ for (const present of [true, false]) {
 
 test('sealed closing capture retains already-issued nominal evidence without renewing owner authority', testOptions, async t => {
   const f = await fixture(t), expected = JSON.parse(f.bytes()) as unknown;
+  const checkpoint = await prepareOpenCodeV2EmbeddedCheckpoint({ request: f.request,
+    readCheckpoint: f.read, credential: f.credential, assertCurrent: f.check });
+  const binding = await PreparedOpenCodeV2MemberBinding.prepare({ ...bindingOptions(f), checkpoint });
   f.revoke();
   const current = t.mock.method(PreparedOpenCodeV2Credential.prototype, 'isCurrent', () =>
     assert.fail('closing capture cannot renew a sealed owner'));
@@ -140,14 +308,17 @@ test('sealed closing capture retains already-issued nominal evidence without ren
   forbidCrypto(t);
   const originalCapture: Parameters<typeof captureOpenCodeV2EmbeddedCheckpoint>[0] = {
     result: { ok: true, value: nativeCheckpoint }, credential: f.credential,
+    binding,
     nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: f.credential.digest,
   };
   const result = captureOpenCodeV2EmbeddedCheckpoint(originalCapture);
   assert.deepEqual(result, { ok: true, value: expected });
   const { credential: _credential, ...withoutCredential } = originalCapture;
+  const { binding: _binding, ...withoutBinding } = originalCapture;
   for (const options of [
     withoutCredential,
     Object.assign({ ...originalCapture }, { credential: undefined }),
+    withoutBinding,
     { ...originalCapture, scopeDigest: 'f'.repeat(64) },
     { ...originalCapture, nativeSessionId: 'ses_TESTforeign' },
   ]) {
@@ -360,6 +531,7 @@ test('the exact plain legacy selected-file checkpoint retains its GET-only sourc
   assert.throws(() => originalOpenCodeV2FilePolicy(source, 'catalog'));
   assert.deepEqual(originalOpenCodeV2FilePolicy(source, 'restore', prepared.fileKeyOriginal), { kind: 'legacy' });
   const observed = await issueFile(source, f.check, true);
+  const binding = await PreparedOpenCodeV2MemberBinding.prepare({ ...bindingOptions(f), checkpoint: prepared });
   assert.throws(() => AcceptedOpenCodeV2FileKey.accept(source, observed.wire, observed.issuer, f.current, {
     policy: observed.policy, password: observed.password,
     request: { ...observed.request, originalScopeDigest: 'f'.repeat(64) },
@@ -370,6 +542,7 @@ test('the exact plain legacy selected-file checkpoint retains its GET-only sourc
   }));
   const result = captureOpenCodeV2EmbeddedCheckpoint({
     result: { ok: true, value: nativeCheckpoint }, source, proof: observed.proof,
+    binding,
     nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: observed.scopeDigest,
   });
   assert.deepEqual(result, { ok: true, value: nativeCheckpoint });
@@ -394,8 +567,10 @@ for (const version of [1, 2] as const) {
     assert.ok(prepared.fileKeyOriginal instanceof AcceptedOpenCodeV2FileKey);
     assert.deepEqual(prepared.selectedFile.descriptor, originalSource.descriptor);
     assert.equal(DeferredOpenCodeV2FileKey.isLegacyRestore(prepared.selectedFile), version === 1);
+    const binding = await PreparedOpenCodeV2MemberBinding.prepare({ ...bindingOptions(f), checkpoint: prepared });
     assert.deepEqual(captureOpenCodeV2EmbeddedCheckpoint({
       result: { ok: true, value: nativeCheckpoint }, source: prepared.selectedFile,
+      binding,
       proof: prepared.fileKeyOriginal, nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: proof.scopeDigest,
     }), { ok: true, value: original });
     assert.equal(f.bytes(), before);

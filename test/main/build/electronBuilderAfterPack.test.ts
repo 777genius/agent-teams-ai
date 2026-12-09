@@ -174,6 +174,119 @@ describe('electron-builder afterPack', () => {
     }
   });
 
+  it.each([...managedRuntimeTargets, ['linux', 'arm64'] as const])(
+    'selects only installed Claude SDK executables for %s-%s',
+    async (platform, arch) => {
+      const root = createTempDir();
+      tempDirs.push(root);
+      const sdkRoot = path.join(
+        root,
+        platform === 'darwin' ? 'Agent Teams AI.app/Contents/Resources' : 'resources',
+        'app.asar.unpacked/node_modules/@anthropic-ai'
+      );
+      const retained: { path: string; bytes: Buffer }[] = [];
+      let foreignCount = 0;
+      for (const [os, cpu] of [...managedRuntimeTargets, ['linux', 'arm64'] as const]) {
+        for (const suffix of os === 'linux' ? ['', '-musl'] : ['']) {
+          const file = path.join(
+            sdkRoot,
+            `claude-agent-sdk-${os}-${cpu}${suffix}`,
+            os === 'win32' ? 'claude.exe' : 'claude'
+          );
+          const bytes = createTargetBinaryBuffer(os, cpu);
+          writeFile(file, bytes);
+          if (os === platform && cpu === arch) retained.push({ path: file, bytes });
+          else foreignCount += 1;
+        }
+      }
+      const removed = await pruneKnownIncompatibleNativeArtifacts(root, platform, arch);
+      expect(removed).toHaveLength(foreignCount);
+      for (const file of retained) expect(fs.readFileSync(file.path)).toEqual(file.bytes);
+      for (const file of removed) expect(fs.existsSync(file)).toBe(false);
+      expect(await validateNativeBinaries(root, platform, arch)).toEqual([]);
+    }
+  );
+
+  it.each(['missing', 'wrong-architecture', 'wrong-format'] as const)(
+    'preserves foreign Claude executables when the target executable is %s',
+    async (condition) => {
+      const root = createTempDir();
+      tempDirs.push(root);
+      const sdkRoot = path.join(root, 'resources/app.asar.unpacked/node_modules/@anthropic-ai');
+      const foreign = path.join(sdkRoot, 'claude-agent-sdk-darwin-x64/claude');
+      writeFile(foreign, createMachOBuffer('x64'));
+      if (condition !== 'missing') {
+        writeFile(
+          path.join(sdkRoot, 'claude-agent-sdk-win32-x64/claude.exe'),
+          condition === 'wrong-architecture'
+            ? createPortableExecutableBuffer('arm64')
+            : createElfBuffer('x64')
+        );
+      }
+      expect(await pruneKnownIncompatibleNativeArtifacts(root, 'win32', 'x64')).toEqual([]);
+      expect(fs.existsSync(foreign)).toBe(true);
+      expect(await validateNativeBinaries(root, 'win32', 'x64')).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ path: path.relative(root, foreign), format: 'mach-o' }),
+        ])
+      );
+      await expect(
+        afterPackModule({ appOutDir: root, electronPlatformName: 'win32', arch: 1 })
+      ).rejects.toThrow('Found incompatible native binaries');
+    }
+  );
+
+  it('keeps both macOS Claude SDK architectures for a universal bundle', async () => {
+    const root = createTempDir();
+    tempDirs.push(root);
+    const sdkRoot = path.join(
+      root,
+      'Contents/Resources/app.asar.unpacked/node_modules/@anthropic-ai'
+    );
+    for (const arch of ['x64', 'arm64'] as const) {
+      writeFile(
+        path.join(sdkRoot, `claude-agent-sdk-darwin-${arch}/claude`),
+        createMachOBuffer(arch)
+      );
+    }
+    const foreign = path.join(sdkRoot, 'claude-agent-sdk-win32-x64/claude.exe');
+    writeFile(foreign, createPortableExecutableBuffer('x64'));
+    expect(await pruneKnownIncompatibleNativeArtifacts(root, 'darwin', 'universal')).toEqual([
+      foreign,
+    ]);
+    expect(await validateNativeBinaries(root, 'darwin', 'universal')).toEqual([]);
+    for (const arch of ['x64', 'arm64'] as const) {
+      expect(fs.readFileSync(path.join(sdkRoot, `claude-agent-sdk-darwin-${arch}/claude`))).toEqual(
+        createMachOBuffer(arch)
+      );
+    }
+    fs.rmSync(path.join(sdkRoot, 'claude-agent-sdk-darwin-arm64/claude'));
+    writeFile(foreign, createPortableExecutableBuffer('x64'));
+    expect(await pruneKnownIncompatibleNativeArtifacts(root, 'darwin', 'universal')).toEqual([]);
+  });
+
+  it('does not prune mislabeled Claude binaries or mutate the captured Host closure', async () => {
+    const root = createTempDir();
+    tempDirs.push(root);
+    const sdkRoot = path.join(root, 'resources/app.asar.unpacked/node_modules/@anthropic-ai');
+    writeFile(
+      path.join(sdkRoot, 'claude-agent-sdk-win32-x64/claude.exe'),
+      createPortableExecutableBuffer('x64')
+    );
+    const mislabeled = path.join(sdkRoot, 'claude-agent-sdk-darwin-arm64/claude');
+    const wrongFilename = path.join(sdkRoot, 'claude-agent-sdk-darwin-x64/claude.exe');
+    const unknownPackage = path.join(sdkRoot, 'claude-agent-sdk-other/claude');
+    const captured = path.join(root, 'resources/legacy-agent-host/host/packages/0030/claude');
+    for (const file of [mislabeled, wrongFilename, unknownPackage, captured]) {
+      writeFile(file, createMachOBuffer('x64'));
+    }
+    expect(await pruneKnownIncompatibleNativeArtifacts(root, 'win32', 'x64')).toEqual([]);
+    expect(await validateNativeBinaries(root, 'win32', 'x64')).toHaveLength(4);
+    for (const file of [mislabeled, wrongFilename, unknownPackage, captured]) {
+      expect(fs.readFileSync(file)).toEqual(createMachOBuffer('x64'));
+    }
+  });
+
   it('parses native binary headers for all supported bundle formats', async () => {
     const tempDir = createTempDir();
     tempDirs.push(tempDir);

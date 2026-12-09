@@ -162,5 +162,4 @@ describe('HostRuntimeSetupNotice', () => {
     await act(async () => pending.resolve({ state: 'ready', bindings: [] }));
     expect(host.textContent).toBe('');
   });
-
 });

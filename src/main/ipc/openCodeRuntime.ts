@@ -266,7 +266,10 @@ async function handleInstall(
   options?: unknown
 ): Promise<IpcResult<OpenCodeRuntimeStatus>> {
   try {
-    if (options !== undefined && (!options || typeof options !== 'object' || Array.isArray(options)))
+    if (
+      options !== undefined &&
+      (!options || typeof options !== 'object' || Array.isArray(options))
+    )
       throw new Error('Invalid OpenCode installation options');
     const { projectPath, connectionContextToken, ...nativeOptions } = (options ?? {}) as Record<
       string,

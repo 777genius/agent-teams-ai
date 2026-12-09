@@ -6,6 +6,7 @@ import { matchesOpenCodeV2ModelVariant } from './OpenCodeV2ModelVariant.js';
 import { snapshotOpenCodeV2CustodyReadback } from './OpenCodeV2CustodyReadback.js';
 import { matchesOpenCodeV2InitialContextReadback } from './OpenCodeV2InitialContextReadback.js';
 import { runtimeDigest } from '../../runtime/identity.js';
+import { openCodeV2MemberBindingSelection, PreparedOpenCodeV2MemberBinding } from './PreparedOpenCodeV2MemberBinding.js';
 import { openCodeV2CapturedMcp } from './OpenCodeV2CapturedMcp.js';
 import { capturedMcpSourceCurrent } from '../../mcp-catalog/capturedSource.js';
 import { finalizeOpenCodeV2ObserverAfterClose, guardOpenCodeV2ObserverCleanup, observeOpenCodeV2Stop } from './OpenCodeV2ObserverCleanup.js';
@@ -75,6 +76,7 @@ export function createOpenCodeV2MemberProvider(
   const capturedInstructions = context.instructions;
   const capturedEvidence = context.opencodeEvidence;
   const capturedAttachments = context.attachments;
+  const capturedMemberBinding = context.preparedOpenCodeBinding;
   // Retain original Host authority before a native owner getter can swap
   // these callbacks. Binding via Function.prototype.bind itself invokes
   // attacker-controlled .name/.length getters during capture.
@@ -117,6 +119,8 @@ export function createOpenCodeV2MemberProvider(
   // Retain TS's discriminated V2 narrowing from the validated selection.
   const profile = selected;
   openCodeV2CapturedMcp(profile.capturedMcpServers);
+  if (embedded && !PreparedOpenCodeV2MemberBinding.is(capturedMemberBinding))
+    throw new Error('OpenCode V2 requires its prepared member binding');
 
   // Bind original native owner methods BEFORE accessing its policy getter.
   // A policy getter must not be able to replace the effective permission,
@@ -142,6 +146,7 @@ export function createOpenCodeV2MemberProvider(
   if (runtimeDigest(context.profile) !== originalProfile ||
       runtimeDigest(context.request) !== originalRequest ||
       runtimeDigest(context.endpoint.binding) !== originalEndpointBinding ||
+      embedded && context.preparedOpenCodeBinding !== capturedMemberBinding ||
       context.instructions !== capturedInstructions || inheritedBinaryOverride())
     throw new Error('OpenCode V2 requires an immutable Host capture');
   const capturedGeneration = context.endpoint.binding.generation;
@@ -149,23 +154,9 @@ export function createOpenCodeV2MemberProvider(
   // Checkpoint compatibility binds the stable member/session, NOT its
   // ephemeral Host generation or Team runId. The complete endpoint/request
   // snapshots and native PID still fence every live operation to this lease.
-  const trustedBinding = runtimeDigest({
-    binding: {
-      backendId: context.endpoint.binding.backendId,
-      teamId: context.endpoint.binding.teamId,
-      memberId: context.endpoint.binding.memberId,
-    },
-    memberId: profile.memberId,
-    sessionId: profile.sessionId,
-    ...(embedded ? { engine: { manifestSha256: embedded.manifestSha256,
-      executableSha256: profile.executable.sha256, platform: embedded.platform, arch: embedded.arch },
-      selection: { nativeOptions: profile.nativeOptions, model: profile.model,
-        externalDirectory: embedded.externalDirectory,
-        providerConfiguration: embedded.providerConfiguration ?? null,
-        ...(profile.capturedMcpServers !== undefined ? { capturedMcpServers: profile.capturedMcpServers } : {}),
-        ...(profile.capturedMcpSource !== undefined ? { capturedMcpSource: profile.capturedMcpSource } : {}),
-        ...(embedded.configurationSource ? { configurationSource: embedded.configurationSource } : {}) } } : {}),
-  });
+  const trustedBinding = embedded
+    ? capturedMemberBinding!.read(profile, context.endpoint.binding, context.request)
+    : runtimeDigest(openCodeV2MemberBindingSelection(profile, context.endpoint.binding));
   let sealed = false;
   let allocated = false;
   let ready = false;
@@ -194,6 +185,7 @@ export function createOpenCodeV2MemberProvider(
   let checkpointSource: Session | undefined;
   let closingCheckpointRead = false;
   const captureUnchanged = () => !inheritedBinaryOverride() && capturedMcpSourceCurrent(profile) &&
+    (!embedded || context.preparedOpenCodeBinding === capturedMemberBinding) &&
     runtimeDigest(context.request) === originalRequest &&
     runtimeDigest(context.endpoint.binding) === originalEndpointBinding &&
     runtimeDigest(context.profile) === originalProfile &&

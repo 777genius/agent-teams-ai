@@ -33,7 +33,15 @@ export class BackendOperationsFacade {
     private readonly recoverHost?: (
       request: BackendHostRecoveryRequest,
       guard?: BackendRequestGuard
-    ) => Promise<BackendHostRecoveryResult>
+    ) => Promise<BackendHostRecoveryResult>,
+    private readonly withRosterConfiguration?: (
+      request: Extract<
+        BackendOperationRequest,
+        { operation: 'team.roster.replace' | 'team.roster.read' }
+      >,
+      guard: BackendRequestGuard | undefined,
+      work: () => Promise<BackendOperationResult>
+    ) => Promise<BackendOperationResult>
   ) {}
 
   validate(value: unknown): BackendOperationRequest {
@@ -57,10 +65,15 @@ export class BackendOperationsFacade {
       if (
         this.rosterCommands &&
         (request.operation === 'team.roster.replace' || request.operation === 'team.roster.read')
-      )
-        return await this.rosterCommands.invoke(request, guard, (original) =>
-          this.dispatch(original, guard)
-        );
+      ) {
+        const original = request;
+        const commands = this.rosterCommands;
+        const work = () =>
+          commands.invoke(original, guard, (retained) => this.dispatch(retained, guard));
+        return await (this.withRosterConfiguration
+          ? this.withRosterConfiguration(original, guard, work)
+          : work());
+      }
       return await this.dispatch(request, guard, readiness, target);
     } catch (error) {
       return this.failure(error);

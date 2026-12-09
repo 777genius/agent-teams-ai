@@ -58,12 +58,12 @@ export function projectHostProvisioningProgress(
       : partialStop
         ? 'assembling'
         : failed.length && !pending
-        ? 'failed'
-        : ready
-          ? 'ready'
-          : human
-            ? 'verifying'
-            : 'assembling';
+          ? 'failed'
+          : ready
+            ? 'ready'
+            : human
+              ? 'verifying'
+              : 'assembling';
   const message = unknown
     ? 'Some team members have unavailable runtime observations.'
     : stopped

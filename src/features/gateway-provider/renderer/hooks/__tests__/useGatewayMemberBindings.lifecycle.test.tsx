@@ -183,6 +183,45 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
     ]);
   });
 
+  it.each([true, false])(
+    'retains cleanup ownership during explicit acknowledgement after unmount (accepted=%s)',
+    async (accepted) => {
+      await mount(mode);
+      await allocate();
+      const gate = deferred<void>();
+      const owner = latest;
+      let submission!: Promise<void>;
+      await act(async () => {
+        submission = owner.run(
+          async () => {
+            await gate.promise;
+            await owner.markSaved(memberNames, { teamName: allocated.teamName });
+          },
+          [],
+          { acknowledgeSaved: false }
+        );
+      });
+      const result = submission.then(
+        () => 'accepted',
+        () => 'rejected'
+      );
+      await close();
+      expect(unbind).not.toHaveBeenCalled();
+      list.mockResolvedValue([existing, allocated]);
+      if (!accepted) reconcile.mockRejectedValueOnce(new Error('funding read failed'));
+      await act(async () => {
+        gate.resolve();
+        expect(await result).toBe(accepted ? 'accepted' : 'rejected');
+      });
+      expect(reconcile).toHaveBeenCalledExactlyOnceWith(
+        allocated.teamName,
+        mode === 'roster' ? [...memberNames, 'team-lead'] : memberNames
+      );
+      if (accepted) expect(unbind).not.toHaveBeenCalled();
+      else expect(unbind).toHaveBeenCalledExactlyOnceWith(expectedRemoval);
+    }
+  );
+
   it('does not remove a pre-existing binding when the dialog closes', async () => {
     await mount(mode);
 

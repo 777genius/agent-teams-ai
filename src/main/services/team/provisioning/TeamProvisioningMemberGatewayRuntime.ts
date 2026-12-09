@@ -133,6 +133,14 @@ export async function resolveMemberGatewayRuntimeArgs(
       : true)
       ? model
       : undefined;
+  if (input.providerId === 'opencode' && model?.includes('/') && !savedGatewayRoute) {
+    // A raw catalog model can contain slashes. Only the selected member's exact
+    // managed model may reuse its retained funding; an explicit ordinary route
+    // must not read credentials or publish a managed runtime artifact.
+    const bindings = await input.seams.listMemberBindings(teamName);
+    const retained = bindings.find((binding) => binding.memberName === input.memberName);
+    if (retained?.managed?.kind === 'gettok' && retained.managed.modelId !== model) return null;
+  }
   let submittedManagedRoute = input.connectionOptions?.managedOnly ? savedGatewayRoute : undefined;
   if (savedGatewayRoute && input.seams.hasOpenCodeGatewayProvider) {
     const bindings = await input.seams.listMemberBindings(teamName);

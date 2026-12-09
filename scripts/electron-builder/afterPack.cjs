@@ -268,6 +268,31 @@ async function getKnownPrunableNativeArtifactRoot(appOutDir, filePath, targetPla
   const relativePath = path.relative(appOutDir, filePath);
   const segments = relativePath.split(path.sep);
   const normalizedPath = segments.join('/');
+  const claudeSdk = normalizedPath.match(
+    /^((?:resources|(?:[^/]+\.app\/)?Contents\/Resources)\/app\.asar\.unpacked\/node_modules\/@anthropic-ai)\/claude-agent-sdk-(darwin|linux|win32)-(x64|arm64)(-musl)?\/(claude(?:\.exe)?)$/
+  );
+  if (claudeSdk) {
+    const [, sdkRoot, platform, arch, musl, filename] = claudeSdk;
+    if (filename !== (platform === 'win32' ? 'claude.exe' : 'claude') || (musl && platform !== 'linux'))
+      return null;
+    const targetArchs = targetPlatform === 'darwin' && targetArch === 'universal'
+      ? ['x64', 'arm64'] : [targetArch];
+    if (platform === targetPlatform && targetArchs.includes(arch)) return null;
+    // Only remove exact optional-package executables; the captured Host graph is selected upstream.
+    const metadata = await detectBinaryMetadata(filePath);
+    if (!metadata || metadata.format !== TARGET_BINARY_FORMAT[platform] ||
+        metadata.archs.size !== 1 || !metadata.archs.has(arch)) return null;
+    for (const selectedArch of targetArchs) {
+      const sibling = path.join(appOutDir, ...sdkRoot.split('/'),
+        `claude-agent-sdk-${targetPlatform}-${selectedArch}`,
+        targetPlatform === 'win32' ? 'claude.exe' : 'claude');
+      if (!(await fileExists(sibling))) return null;
+      const selected = await detectBinaryMetadata(sibling);
+      if (!selected || !isBinaryCompatible(selected.format, selected.archs, targetPlatform, selectedArch))
+        return null;
+    }
+    return filePath;
+  }
   const portableRuntimeGraph = normalizedPath.match(
     /^(?:resources|(?:[^/]+\.app\/)?Contents\/Resources)\/runtime\/local-cli\/node_modules\/(.+)$/
   );

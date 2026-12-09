@@ -29,6 +29,7 @@ import {
   record,
   valueOf,
 } from './HostGatewayOperationReceipt';
+import { createHostGatewayRosterConfiguration } from './HostGatewayRosterConfiguration';
 import {
   createHostGatewayTeamOwnership,
   createRosterCaptureObserver,
@@ -774,5 +775,10 @@ export function createHostGatewayRuntime(deps: {
       else preparing.delete(key);
     }
   };
-  return { operations: withHostRosterBindingRetirement(operations, deps), reconcile };
+  return {
+    operations: Object.assign(withHostRosterBindingRetirement(operations, deps), {
+      withRosterConfiguration: createHostGatewayRosterConfiguration(deps),
+    }),
+    reconcile,
+  };
 }

@@ -91,7 +91,7 @@ import { getAnthropicRuntimeDefaultLaunchModel } from '@shared/utils/providerDef
 import { resolveTeamLeadColorName } from '@shared/utils/teamMemberColors';
 import { isTeamProviderId } from '@shared/utils/teamProvider';
 import { bindTeamProvisioningContext } from '@shared/utils/teamProvisioningContext';
-import { AlertTriangle, Info, Loader2 } from 'lucide-react';
+import { Info, Loader2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { AdvancedCliSection } from './AdvancedCliSection';
@@ -352,10 +352,14 @@ export const CreateTeamDialog = ({
     clearDraft,
   } = createTeamDraft;
   const runtimeSelectionUnresolved = runtimeSelectionVersion === 1 && !runtimeProviderId;
-  const descriptionDraft = useDraftPersistence({ key: 'createTeam:description' });
+  const descriptionDraft = useDraftPersistence({
+    key: 'createTeam:description',
+  });
   const promptDraft = useDraftPersistence({ key: 'createTeam:prompt' });
   const promptChipDraft = useChipDraftPersistence('createTeam:prompt:chips');
-  const templateSelection = useCreateTeamTemplateSelection({ initialData: Boolean(initialData) });
+  const templateSelection = useCreateTeamTemplateSelection({
+    initialData: Boolean(initialData),
+  });
   const templateSelectionReady = templateSelection.templateSelectionDraft.isLoaded;
   const [projects, setProjects] = useState<ProjectPathProject[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
@@ -640,7 +644,9 @@ export const CreateTeamDialog = ({
         : collectDialogMemberProviderIds(
             multimodelEnabled,
             selectedProviderId,
-            soloTeam || syncModelsWithLead || gatewayBindings.pending ? [] : members,
+            soloTeam || syncModelsWithLead || (gatewayBindings.pending && !isSubmitting)
+              ? []
+              : members,
             gatewayBindings.boundMemberNames
           ),
     [
@@ -651,6 +657,7 @@ export const CreateTeamDialog = ({
       soloTeam,
       syncModelsWithLead,
       gatewayBindings,
+      isSubmitting,
     ]
   );
   const openCodeAccounts = useRuntimeProviderAccounts({
@@ -1044,7 +1051,9 @@ export const CreateTeamDialog = ({
     let cancelled = false;
     void (async () => {
       try {
-        const nextProjects = await loadProjectPathProjects({ defaultProjectPath });
+        const nextProjects = await loadProjectPathProjects({
+          defaultProjectPath,
+        });
         if (cancelled) {
           return;
         }
@@ -1139,14 +1148,18 @@ export const CreateTeamDialog = ({
         initialData.members.length > 0 &&
           initialData.members.every((member) => member.isolation === 'worktree')
       );
-      setSyncModelsWithLead(nextSyncModelsWithLead, { persistStoredPreference: false });
+      setSyncModelsWithLead(nextSyncModelsWithLead, {
+        persistStoredPreference: false,
+      });
       setCopySeedReady(true);
       return;
     }
     if (members.length > 0) {
       return;
     }
-    const initialRosterDrafts = buildInitialRosterMemberDrafts({ multimodelEnabled });
+    const initialRosterDrafts = buildInitialRosterMemberDrafts({
+      multimodelEnabled,
+    });
     if (initialRosterDrafts.length === 0) {
       return;
     }
@@ -1693,7 +1706,9 @@ export const CreateTeamDialog = ({
         status: 'checking',
         backendSummary: runtimeBackendSummaryByProviderRef.current.get(providerId) ?? null,
         details: [
-          t('create.prepare.providerStatusLoading', { provider: getProviderLabel(providerId) }),
+          t('create.prepare.providerStatusLoading', {
+            provider: getProviderLabel(providerId),
+          }),
         ],
         supportDiagnostics: undefined,
       });
@@ -2119,7 +2134,7 @@ export const CreateTeamDialog = ({
 
   const handleSubmit = (): void => {
     if (finishConfig) {
-      if (isSubmitting) return;
+      if (isSubmitting || submissionFence.busy) return;
       setIsSubmitting(true);
       setLocalError(null);
       void finishConfig()
@@ -2451,7 +2466,7 @@ export const CreateTeamDialog = ({
           ? 'blocked'
           : 'pending';
   const queuedCreate = useQueuedSubmit({
-    enabled: open && launchTeam,
+    enabled: open && launchTeam && !finishConfig,
     draftKey: scopedQueuedSubmitKey(
       createdTeamSelectionSignature(request),
       openCodeAccounts.connectionContextToken
@@ -2650,7 +2665,9 @@ export const CreateTeamDialog = ({
           <ScopedCatalogLoaders configuration={openCodeCatalogLoaderConfiguration} />
           {conflictingTeam && !conflictDismissed ? (
             <TeamLaunchConflictNotice
-              title={t('create.conflict.title', { team: conflictingTeam.displayName })}
+              title={t('create.conflict.title', {
+                team: conflictingTeam.displayName,
+              })}
               description={t('create.conflict.description')}
               workingDirectoryLabel={t('create.conflict.workingDirectory')}
               workingDirectory={effectiveCwd}

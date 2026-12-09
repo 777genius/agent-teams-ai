@@ -554,3 +554,121 @@ it('rejects edited retries after the roster was saved but acknowledgement failed
   expect(acknowledge).toHaveBeenCalledOnce();
   expect(launchTeam).not.toHaveBeenCalled();
 });
+
+it('retains Host persistence through asynchronous funding and launch retries', async () => {
+  const relaunch = {
+    originalRunId: 'TEST-original-run',
+    stopConfirmed: false,
+    replaceAttempted: false,
+    replaceConfirmed: false,
+    bindingsCommitted: false,
+  };
+  const state = { replacement: undefined as string | undefined, bindings: false };
+  const stopRun = vi.fn().mockResolvedValue(undefined);
+  const replaceMembers = vi.fn().mockResolvedValue(undefined);
+  const acknowledge = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('funding read unavailable'))
+    .mockResolvedValue(undefined);
+  const launchTeam = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('launch response unavailable'))
+    .mockResolvedValue(undefined);
+  const metadata = {
+    command: { commandId: 'TEST-roster', idempotencyKey: 'TEST-roster' },
+    configuration: {
+      expectedRevision: 'a'.repeat(64),
+      savedSettings: { cwd: '/TEST/project', skipPermissions: false },
+    },
+    relaunch,
+  };
+  const options = {
+    rosterReadOnly: false,
+    teamName: 'host-team:TEST-owner',
+    isTeamAlive: true,
+    request: { teamName: 'host-team:TEST-owner', cwd: '/TEST/project' },
+    members: [{ name: 'TEST-worker', model: 'saved-model' }],
+    rosterMetadata: metadata,
+    validateBeforeReplace: vi.fn().mockResolvedValue(undefined),
+    stopTeam: vi.fn(),
+    stopRun,
+    replaceMembers,
+    launchTeam,
+    onMembersSaved: acknowledge,
+    onMembersReplaced: (fingerprint: string) => {
+      state.replacement = fingerprint;
+    },
+    onBindingsCommitted: () => {
+      state.bindings = true;
+    },
+  };
+
+  await expect(executeTeamRelaunch(options)).rejects.toThrow('funding read unavailable');
+  expect(relaunch).toMatchObject({
+    stopConfirmed: true,
+    replaceConfirmed: true,
+    bindingsCommitted: false,
+  });
+  expect(state).toEqual({ replacement: expect.any(String), bindings: false });
+  expect(launchTeam).not.toHaveBeenCalled();
+  expect(acknowledge).toHaveBeenCalledExactlyOnceWith({ includeTeamLead: true });
+
+  const retry = () =>
+    executeTeamRelaunch({
+      ...options,
+      committedReplacement: state.replacement,
+      bindingsCommitted: state.bindings,
+    });
+  await expect(retry()).rejects.toThrow('launch response unavailable');
+  expect(relaunch.bindingsCommitted).toBe(true);
+  expect(state.bindings).toBe(true);
+  await retry();
+
+  expect(stopRun).toHaveBeenCalledExactlyOnceWith('TEST-original-run');
+  expect(options.stopTeam).not.toHaveBeenCalled();
+  expect(replaceMembers).toHaveBeenCalledExactlyOnceWith(options.teamName, {
+    members: options.members,
+    command: metadata.command,
+    configuration: metadata.configuration,
+  });
+  expect(options.validateBeforeReplace).toHaveBeenCalledTimes(2);
+  expect(acknowledge).toHaveBeenCalledTimes(2);
+  expect(launchTeam.mock.calls).toEqual([[options.request], [options.request]]);
+});
+
+it('keeps a read-only Host retry on the original run without funding acknowledgement', async () => {
+  const stopRun = vi.fn().mockResolvedValue(undefined);
+  const replaceMembers = vi.fn();
+  const onMembersSaved = vi.fn();
+  const launchTeam = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('launch response unavailable'))
+    .mockResolvedValue(undefined);
+  const options = {
+    teamName: 'host-team:TEST-read-only',
+    isTeamAlive: true,
+    rosterReadOnly: true,
+    request: { teamName: 'host-team:TEST-read-only', cwd: '/TEST/project' },
+    members: [{ name: 'TEST-draft-only' }],
+    rosterMetadata: {
+      relaunch: {
+        originalRunId: 'TEST-original-run',
+        stopConfirmed: false,
+        replaceAttempted: false,
+        replaceConfirmed: false,
+      },
+    },
+    stopTeam: vi.fn(),
+    stopRun,
+    replaceMembers,
+    launchTeam,
+    onMembersSaved,
+  };
+  await expect(executeTeamRelaunch(options)).rejects.toThrow('launch response unavailable');
+  await executeTeamRelaunch(options);
+  expect(stopRun).toHaveBeenCalledExactlyOnceWith('TEST-original-run');
+  expect(options.stopTeam).not.toHaveBeenCalled();
+  expect(replaceMembers).not.toHaveBeenCalled();
+  expect(onMembersSaved).not.toHaveBeenCalled();
+  expect(launchTeam.mock.calls).toEqual([[options.request], [options.request]]);
+});

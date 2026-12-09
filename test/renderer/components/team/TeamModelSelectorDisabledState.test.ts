@@ -23,6 +23,23 @@ import type { ElectronAPI } from '@shared/types/api';
 const mountedRoots = new Set<Root>();
 let nativeSnapshot: GetTokSnapshot | undefined;
 
+// Keep the Host notice's background read on its own fixture port; model and
+// provider operations below still exercise the actual Electron API adapter.
+vi.mock('@renderer/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@renderer/api')>();
+  const agentBackend = {
+    getConnections: vi.fn(async () => ({ state: 'unconfigured', bindings: [] })),
+  };
+  return {
+    ...actual,
+    api: new Proxy(actual.api, {
+      get(target, property, receiver) {
+        return property === 'agentBackend' ? agentBackend : Reflect.get(target, property, receiver);
+      },
+    }),
+  };
+});
+
 // These mounted tests own picker eligibility, not the separately tested main connection subscription.
 vi.mock('@features/gateway-provider/renderer/hooks/useGetTokConnection', () => ({
   useGetTokConnection: () => ({

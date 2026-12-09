@@ -4,6 +4,7 @@ import {
 } from '../adapters/output/GatewayRuntimeMappings';
 
 import type { GatewayProviderStorePort } from '../../core/application/ports';
+import type { GatewayUsageSourceInfo } from '../../core/application/usage';
 import type { GatewayProviderState, GatewayUsageSource } from '../../core/domain';
 import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
 
@@ -68,16 +69,17 @@ export function issueGatewayBindingReceipt(
   previousBoundAt?: string,
   previousSourceBoundAt: string | null = source.lastBoundAt
 ): string {
+  // Recreated sources use fresh KDF salts, so old receipts must survive a new fingerprint.
   const priorTimes = [
     previousBoundAt,
     previousSourceBoundAt,
     source.lastIssuedBoundAt,
-    state.bindingWatermarks?.[source.keyFingerprint],
+    ...Object.values(state.bindingWatermarks ?? {}),
   ]
     .map((value) => Date.parse(value ?? ''))
     .filter((time) => Number.isFinite(new Date(time + 1).getTime()));
   const boundAt = new Date(
-    Math.max(now.getTime(), ...priorTimes.map((time) => time + 1))
+    priorTimes.reduce((latest, time) => Math.max(latest, time + 1), now.getTime())
   ).toISOString();
   source.lastIssuedBoundAt = boundAt;
   state.bindingWatermarks ??= {};
@@ -113,4 +115,23 @@ export async function removeUnreferencedGatewayCredentials(
     )
       await credentials.remove(ref);
   }
+}
+
+export function sourceToUsageInfo(source: GatewayUsageSource): GatewayUsageSourceInfo {
+  return {
+    managed: source.managed,
+    fundingSource: source.fundingSource,
+    gatewayUsageRef: source.gatewayUsageRef,
+    canonicalEndpoint: source.canonicalEndpoint,
+    allowPrivateNetwork: source.allowPrivateNetwork,
+    teamName: source.teamName,
+    memberName: source.memberName,
+    agentId: source.agentId ?? `${source.teamName}:${source.memberName}`,
+    firstUsageDay: source.firstUsageDay,
+    hasActiveBinding: source.hasActiveBinding,
+    lastBoundAt: source.lastBoundAt,
+    lastUnboundAt: source.lastUnboundAt,
+    hasRuntimeArtifact: source.hasRuntimeArtifact,
+    runtimeArtifactRetiredAt: source.runtimeArtifactRetiredAt,
+  };
 }

@@ -4,6 +4,82 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 9 December 2026
 
+### Current checkpoint: fresh strict output, remaining failures
+
+Latest continuation after the `fabf4257` publication:
+
+- Fresh strict ledger → Host build on clean `fabf4257`: PASS, 216 ledger and
+  1454 Host JS/declaration outputs, no missing/extra outputs, full source hashes
+  unchanged. Evidence: `fresh-host-strict-fabf4257-result.json` and full manifests.
+- One plain original C10 run on that same complete closure: **0 PASS / 2 CANCELLED**,
+  zero failures/skips. `revoke=false` took 32182.135 ms and `revoke=true` 31010.164 ms
+  under the unchanged 30000 ms watchdog. No profiler, observer, timeout change or
+  automatic retry. Evidence: `c10-plain-fabf4257-n7u6kngm/result.json` and raw log.
+- One Create case62 run with the reviewed test-only durable-write observer:
+  **FAIL**, 325.433 s wall, zero skips/cancellations. At the original helper timeout,
+  both provider events and successful matching Runtime opening-write observations
+  were empty. No timely/late claim conclusion follows from absent timestamps.
+  Original deadlines, all assertions and source/dist hashes were unchanged. Child
+  CPU accounting was 284.106 s user + 39.387 s system; this does not identify the
+  source of the delay. Session collection resumed after a user interruption;
+  the original process was not restarted. Evidence:
+  `host-create62-claim-observer-fabf4257-{result,observations,interruption-note}.json`.
+- The Create run reached current C probe, fresh roster/capture and returned original
+  start/deadline assertions. Exact `[C,C]`, Start replay, old partial-Create refusal,
+  final two opens, unchanged B bytes and final registry checks were not reached.
+  Cleanup removed the TEST fixture; final attempt/rejection details were not saved.
+  No production correction or weaker helper assertion is justified by this run.
+- Scoped strict typechecking of the whole changed Create test and its imports
+  passed under a temporary config extending the unchanged original test config,
+  with no compiler-option overrides. Scoped fast lint had zero errors and one
+  pre-existing warning. The temporary config was removed. This does not replace
+  the still-unqualified complete Host test/root type gates.
+- Incoming `d74b5baa` / `4e1fc561` / `10865648` were independently reviewed:
+  zero blocking findings in physical Stop cleanup acknowledgement, protected MCP
+  intent replay/lifetime, and disposable opaque V1 coordination bindings. These
+  source changes require a new strict build and original focused/actual E2E gates;
+  earlier `fabf4257` execution is not relabelled as qualification of the new head.
+
+These results qualify only their recorded source and fixture snapshots. The
+measured `6d090fe3` runs retain an explicit working-diff hash and match the fresh
+strict `8207233` Host/ledger output. They do not qualify a later combined head.
+
+After the incoming `d8081e0c` merge of `44b75f59` main, the two corrected root
+fixtures were rerun: 48/48 PASS on Node 26.12.1 with real Host Node 24.21.0.
+Scoped fast lint returned zero errors and one unchanged `no-unsafe-finally`
+warning. Frozen dependency installation passed the original supply-chain checks;
+offline installation had first refused missing registry policy metadata. Evidence:
+`test-patch-gates-d808-result.json` and `dependencies-d808-frozen-online.log`.
+The merge changes ledger atomic publication; its previous compiled output must
+be rebuilt before qualifying runtime/atomic behavior on this combined source.
+
+| Gate | Current observed result |
+| --- | --- |
+| Fresh strict Host build on `8207233` | PASS, including ledger prebuild. Full source/output manifests cover 108 ledger and 727 Host source modules, with matching JS and declaration outputs and no missing/extra closure files. |
+| Complete root types on `8207233` | UNQUALIFIED: SIGKILL (shell exit 137; runner signal -9), with no TypeScript diagnostics. A successful Host build does not replace this gate. |
+| Corrected fallback/profile-seed fixtures on `6d090fe3` plus recorded fixture diff | 48/48 PASS in two root Vitest files, root Node 26.12.1 with actual supported Host Node 24.21.0. The preceding 47 PASS / 1 FAIL is preserved; this is the corrected focused run, not a full Host or Desktop result. |
+| Measured interrupted Create B → fresh Launch C | FAIL, 332.765 s test body, zero skips/cancellations. First member: `createProvider` +7132 ms, fixture factory open +7518 ms, readiness +7899 ms relative to its original deadline. Second member: -742 / -368 / -362 ms respectively. The strict original deadline assertion remains intact. |
+| Original C10 | Still unqualified under its unchanged 30000 ms watchdog. On fresh strict `8207233` output, the complete CPU-profiled case was CANCELLED; the separate profiled producer reached its intended crash boundary with exit 86 in 29.664 s. Neither is a plain complete-case PASS. |
+| Actual Desktop | INCOMPLETE after the `8eda56c6` resource correction. A fresh combined build and the original Desktop/native receipts remain required; focused harness checks do not close this gate. |
+
+The measured Create fixture does not observe the durable Runtime claim timestamp;
+its factory does not invoke `context.canAllocate`, and no native process allocation
+was observed. Business assertions after the strict allocation helper were not
+reached. The callback timestamps do not establish the claim/native-allocation
+boundary or prove its cause. C10 profiles likewise contain multi-second sampling
+gaps; they do not establish a removable pure-computation bottleneck. No deadline,
+physical-authority check or KDF was weakened, and no performance fix is claimed.
+
+Local evidence: `fresh-host-strict-8207233-result.json` and its full before/after
+manifests; `full-root-types-8207233-result.json`;
+`host-selection-fixture-gates-6d090fe3-result.json` and its Vitest log;
+`host-create62-measured-6d090fe3-{result,timings}.json`
+and its TAP log; `c10-cpu-82072331-G2VtXt` and
+`c10-producer-cpu-82072331-83a4p51n`. Earlier cohorts below retain their own original
+scope and are not summed or relabelled as current combined-source qualification.
+
+### Earlier scoped continuation
+
 The recovered branch was `e840727ea811419e0f64fe86b10f11089b45c764`.
 Stop correction `4449cfd74d3f0fbae1d851f1f2297899b081e8ce` is published to the
 same PR branch. The Git Data publication was verified against the locally tested
@@ -12,8 +88,9 @@ not the tested files. No force update or main merge was performed.
 
 The retained-source/conversation continuation is published as
 `114fc3f94434f3efab3c12147ddd32cebaf0ebd7`, exact tree
-`affcfca7009ebc13063bdb3fa8abdb5a634c2871`. The next reviewed batch retains that
-source and contains the narrow readiness/staging corrections described below.
+`affcfca7009ebc13063bdb3fa8abdb5a634c2871`. Readiness/staging and the causal
+Create waits are published as `6f03b83f66caaa2383e05741333ca1693dc0010f`, exact
+tree `938f5dc4628b9fac845d8a164954d64a31899115`.
 
 ### Confirmed defects and preserved contracts
 
@@ -61,6 +138,15 @@ source and contains the narrow readiness/staging corrections described below.
   readiness timestamp against its own unchanged 30-second deadline. Start's
   direct JSON summary is checked before projecting those member IDs/deadlines;
   exact executable, replay, registry and prior-publication assertions remain.
+- The original Linux `team-ui` startup on clean `6f03b83f` failed in Vite with a
+  V8 heap-limit error around 2037 MB, before Electron or the captured Host opened.
+  The closed fixture intentionally does not inherit ambient `NODE_OPTIONS`.
+  The reviewed resource correction admits only `team-ui` into the existing
+  explicit 4096 MiB emulated TEST profile. Linux x64, both admission flags,
+  exactly one selector and the exact Node option remain mandatory. Source maps,
+  the ordinary dev path and the original 180-second startup deadline stay intact.
+  Similar mode strings, extra Node flags and native modes remain refused. This
+  resource correction does not by itself qualify the original Desktop journey.
 
 ### Executed evidence and remaining qualification
 
@@ -76,17 +162,21 @@ failures are being repaired by cause and requalified; that baseline is not PASS.
 | Conversation and authority cohort | 22/22 PASS across Host conversation, activity and cursor/authority cases. Metadata reads no derived body; revision survives Stop and cold read. |
 | Retained source and legacy readers | Final scoped source cohort 11/11 PASS; five additional legacy/cold-original cases PASS, including the two later lookup/snapshot corrections. |
 | Protected Create and initial saved reads | Protected Create 19/19 PASS. The five corrected initial-capture/saved-read cases pass 5/5 with the original retained-read refusal assertions. |
+| Long causal Create waits on `6f03b83f` | Published-source/preflight/launch case PASS in 174.32 s. Interrupted B to explicit fresh C FAIL in 271.25 s: an observed allocation readiness timestamp exceeded its original 30-second deadline. Two cases, one PASS/one FAIL, zero skips or cancellations. |
 | Runtime remainder | Five PASS: authority census, unselected templates, cold probe replay/expiry, Codex accounting and the paired exact 1000 ms Host cutoff. C10 was cancelled by its unchanged 30000 ms watchdog. |
 | Readiness and staging correction | 42/42 PASS: one new actual-source preset case, 16 currentness cases, three staging cases and 22 Desktop preset/domain cases. The previous schema refusal was reproduced first. |
 | Types after readiness/staging correction | Strict Host build, complete Host test types and both formerly failing Desktop-E2E/Host-script configurations PASS. The other seven auxiliary configurations and MCP source/test types also completed successfully in their recorded earlier pass. |
 | Desktop harness prerequisites | 804 PASS, one skipped, zero failed. This is not an actual Desktop journey. |
+| Explicit Team UI 4096 MiB profile | Five original admission/fixture/normalizer/ordinary-dev cases PASS, zero skips. Original strict Host-script types, scoped lint and source-size guard PASS. Independent diff review found no blocking issue. Actual Desktop retry is still required. |
 | Whole Desktop typecheck | The full unchanged root project remains unqualified. One-checker/single-thread runs also received SIGKILL: 45.311 s with a 3 GiB Go soft budget; 341.964 s with 1 GiB and GC diagnostics. The latter retained about 2926 MB of live objects and reached 3.081 GiB RSS. Neither run produced TypeScript diagnostics. The external kill cause is not established. |
 
 These are separate runs, not a summed count of unique tests or one clean full
 Host run. The later broad three-file run reported 65 PASS / 7 FAIL / zero
 cancellations out of 72 cases. Five initial-setup failures were then closed by
 their focused 5/5 run. The two causal Create waits have types and independent
-review but still require their long execution. The isolated original-receipt
+review; their dedicated execution now exposes the remaining fresh-C deadline
+failure above. The earlier one-tick race is corrected, but this does not close
+the actual readiness/deadline requirement. No deadline was extended. The isolated original-receipt
 case subsequently passed all three Claude/OpenCode/OpenCode-worktree variants
 within their original allocation deadlines (146.20 s total). Its earlier
 deadline failure remains recorded, not reclassified as a product defect.
@@ -113,9 +203,18 @@ download failure. Its receipt explicitly keeps productQualified false. Desktop
 pins were also captured on that head. The later source/build changes require new
 captures; old READY inputs are not relabelled as proof of a newer commit.
 
-At the last observation, `114fc3f9` has two successful workflows (native tar
-compatibility and a Windows backfill diagnostic), 29 pending and six queued.
-The pending/queued workflows and the Windows diagnostic are not evidence of full
+The first actual `team-ui` receipt on clean `6f03b83f` remains INCOMPLETE: all
+2641 captured source hashes match before/after, the separately pinned Host CLI
+also matches, and captured process-group cleanup reports no remaining members.
+The source list does not pin the complete compiled Host/ledger trees. Its local
+driver also omitted the workflow's original `TMPDIR=$RUNNER_TEMP`; correcting
+that environment is required before the next run, independently of the V8 heap
+failure. The failed receipt is not moved or relabelled as valid acceptance.
+
+At the last observation, `6f03b83f` has 24 pending and 13 queued workflows.
+The preceding `114fc3f9` had two successful workflows (native tar compatibility
+and a Windows backfill diagnostic). Pending/queued workflows and that diagnostic
+are not evidence of full
 Windows/native/Desktop acceptance. CodeQL #628 remains
 open: the available diagnostic artifact is partial, and child #1340 has diverged
 code and unresolved review work. Do not infer complete security qualification or
@@ -144,6 +243,7 @@ remain outside the task, as recorded in the controlling migration README.
 | ------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------- |
 | Repair initial launch, Skip and sequential member preparation | 50–200 production lines, focused regression additions    | 7 / 8 / 8                                    |
 | Repair confirmed Desktop and PR Monitor regressions           | 20–150 production/harness lines                          | 5 / 8 / 7                                    |
+| Admit the measured Team UI heap need in the existing TEST profile | Four changed lines across the helper and its original tests; no new profile or timeout | 2 / 9 / 9 |
 | Review current source and preserve negative cases             | No speculative production changes                        | 7 / 8 / 7                                    |
 | Qualify the combined source locally and in existing CI        | Existing builds, types, guards and original E2E journeys | 8 / 8 / 7                                    |
 | Publish reviewed fixes to the existing PR branch              | One PR, normal non-force update                          | 3 / 9 / 9                                    |

@@ -1,33 +1,37 @@
 // @vitest-environment node
-import { lstatSync, mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import crypto from 'node:crypto';
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
 
-import Database from 'better-sqlite3-node';
 import {
-  ApplicationCommandRunner,
+  ApplicationCommandFailureKind,
   ApplicationCommandLedgerStatus,
+  ApplicationCommandRunner,
 } from '@features/application-command-ledger';
 import {
   InternalStorageApplicationCommandLedgerStore,
   NodeApplicationCommandHasher,
 } from '@features/application-command-ledger/main';
 import { InternalStorageWorkerCore } from '@features/internal-storage/main/infrastructure/worker/InternalStorageWorkerCore';
-import { InProcessGateway } from '../internal-storage/helpers/InProcessGateway';
+import Database from 'better-sqlite3-node';
+import { afterEach, expect, it, vi } from 'vitest';
 
-import { configureDesktopBackendPersistence } from '../../../src/main/ipc/agentBackend';
-import { configureCapturedExtensionCommandRunner } from '../../../src/main/services/extensions/runtime/CapturedExtensionCommandLedger';
-import { CapturedNativeExtensions } from '../../../src/main/services/extensions/runtime/CapturedNativeExtensions';
-import { PluginInstallService } from '../../../src/main/services/extensions/install/PluginInstallService';
-import { NativeExtensionCoordinator } from '../../../packages/legacy-agent-host/src/extensions/NativeExtensionCoordinator';
 import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/src/adapters/profile/FileHostFingerprintIdentity';
 import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/src/adapters/providers/FileManagementCommandStore';
+import { NativeExtensionCoordinator } from '../../../packages/legacy-agent-host/src/extensions/NativeExtensionCoordinator';
 import { managementDigest } from '../../../packages/legacy-agent-host/src/management/identity';
 import { ManagementResourceFence } from '../../../packages/legacy-agent-host/src/management/ManagementResourceFence';
 import { PreparedManagementTarget } from '../../../packages/legacy-agent-host/src/management/PreparedManagementTarget';
-import type { CapturedProviderManagement } from '../../../src/features/agent-backend/main/infrastructure/CapturedProviderManagement';
+import { configureDesktopBackendPersistence } from '../../../src/main/ipc/agentBackend';
+import { PluginInstallService } from '../../../src/main/services/extensions/install/PluginInstallService';
+import { configureCapturedExtensionCommandRunner } from '../../../src/main/services/extensions/runtime/CapturedExtensionCommandLedger';
+import { CapturedNativeExtensions } from '../../../src/main/services/extensions/runtime/CapturedNativeExtensions';
+import { InProcessGateway } from '../internal-storage/helpers/InProcessGateway';
+
 import type { ClaudeManagementProfile } from '../../../packages/legacy-agent-host/src/management/profile';
+import type { CapturedProviderManagement } from '../../../src/features/agent-backend/main/infrastructure/CapturedProviderManagement';
 import type { PluginCatalogService } from '../../../src/main/services/extensions/catalog/PluginCatalogService';
 
 const roots: string[] = [];
@@ -159,7 +163,7 @@ async function fixture() {
           : operation === 'extension.read'
             ? coordinator.read(input)
             : operation === 'extension.pending'
-              ? coordinator.mutations.pending(input)
+              ? await coordinator.mutations.pending(input)
               : operation === 'extension.mutate'
                 ? await coordinator.mutations.execute(input)
                 : operation === 'extension.lookup'
@@ -322,12 +326,18 @@ it.each([
     });
     const original = [...f.store.list()][0]!;
     expect(original.phase).toBe(phase);
+    const before = (await f.runner().readScope('captured-native-extensions', f.owner.targetId))[0]!;
     const reopenedRunner = f.reopenRunner();
     const reconstructed = await CapturedNativeExtensions.capture(
       f.owner,
       selection,
       reopenedRunner
     );
+    expect(
+      await reconstructed.execute({ ...command, envValues: { TEST_TOKEN: 'TEST-changed-env' } })
+    ).toMatchObject({
+      state: 'error',
+    });
     expect(await reconstructed.execute(command)).toMatchObject({
       state: expected,
     });
@@ -344,7 +354,8 @@ it.each([
     });
     expect(JSON.parse(rows[0]!.metadataJson!)).toMatchObject({
       ownerTargetId: f.owner.targetId,
-      intentDigest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
+      intentDigest: expect.stringMatching(/^[a-f0-9]{64}$/u),
+      intentFingerprintKdf: { version: 1, salt: expect.stringMatching(/^[a-f0-9]{32}$/u) },
       target: {
         profileId: f.owner.profileId,
         configRevision: f.owner.configRevision,
@@ -352,6 +363,8 @@ it.each([
         scope: 'global',
       },
     });
+    expect(rows[0]!.metadataJson).toBe(before.metadataJson);
+    expect(rows[0]!.payloadHash).toBe(before.payloadHash);
     for (const privateValue of [
       'TEST-server',
       'TEST-private-url',
@@ -517,4 +530,123 @@ it('concurrent different UI intents cannot outrun a lost ACK and create another 
   expect(await second.execute(command)).toEqual({ state: 'success' });
   expect(f.run).toHaveBeenCalledOnce();
   await f.coordinator.close();
+});
+
+it.each(['legacy', 'stripped', 'null', 'future'])(
+  'retains an unresolved %s MCP ledger record without dispatching or replacing its metadata',
+  async (mode) => {
+    const f = await fixture();
+    const target = f.coordinator.capture({
+      profileId: f.owner.profileId,
+      configRevision: f.owner.configRevision,
+      panel: 'mcp',
+      scope: 'global',
+    });
+    const command = {
+      action: 'mcp.install' as const,
+      serverName: 'TEST-legacy-server',
+      installSpec: { type: 'http' as const, url: 'https://TEST.invalid/legacy' },
+      envValues: { TEST_TOKEN: 'TEST-retained-secret' },
+      headers: [],
+      scope: 'global' as const,
+    };
+    const payload = {
+      ownerTargetId: f.owner.targetId,
+      target,
+      intentDigest:
+        mode === 'legacy' ? new NodeApplicationCommandHasher().hashJson(command) : 'a'.repeat(64),
+      ...(mode === 'null' ? { intentFingerprintKdf: null } : {}),
+      ...(mode === 'future' ? { intentFingerprintKdf: { version: 2, salt: 'b'.repeat(32) } } : {}),
+    };
+    const runner = f.runner();
+    await expect(
+      runner.run(
+        {
+          namespace: 'captured-native-extensions',
+          scopeKey: f.owner.targetId,
+          commandId: 'TEST-retained-command',
+          idempotencyKey: 'TEST-retained-command',
+          operation: command.action,
+          payload,
+          metadata: payload,
+          classifyError: () => ({ failureKind: ApplicationCommandFailureKind.UnknownAfterTimeout }),
+        },
+        async () => {
+          throw new Error('TEST original outcome unknown');
+        }
+      )
+    ).rejects.toThrow('TEST original outcome unknown');
+    const before = (await runner.readScope('captured-native-extensions', f.owner.targetId))[0]!;
+    const reopened = f.reopenRunner();
+    const native = await CapturedNativeExtensions.capture(
+      f.owner,
+      { panel: 'mcp', scope: 'global' },
+      reopened
+    );
+    expect(await native.execute(command)).toMatchObject({ state: 'error' });
+    expect(
+      await native.execute({ ...command, envValues: { TEST_TOKEN: 'TEST-changed' } })
+    ).toMatchObject({ state: 'error' });
+    const after = await reopened.readScope('captured-native-extensions', f.owner.targetId);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({
+      commandId: before.commandId,
+      payloadHash: before.payloadHash,
+      metadataJson: before.metadataJson,
+      attemptCount: 1,
+      status: ApplicationCommandLedgerStatus.UnknownAfterTimeout,
+    });
+    expect(f.calls.filter((call) => call === 'extension.lookup')).toHaveLength(
+      mode === 'legacy' ? 1 : 0
+    );
+    expect(f.calls).not.toContain('extension.pending');
+    expect(f.calls).not.toContain('extension.mutate');
+    expect(f.run).not.toHaveBeenCalled();
+    expect([...f.store.list()]).toHaveLength(0);
+    await f.coordinator.close();
+  }
+);
+
+it('refuses a fresh Main MCP intent revoked during KDF before writing the ledger or dispatching to Host', async () => {
+  const f = await fixture();
+  const runner = f.runner();
+  const native = await CapturedNativeExtensions.capture(
+    f.owner,
+    { panel: 'mcp', scope: 'global' },
+    runner
+  );
+  const entered = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>();
+  const originalScrypt = crypto.scrypt;
+  const derive = vi
+    .spyOn(crypto, 'scrypt')
+    .mockImplementationOnce((...args: Parameters<typeof crypto.scrypt>) => {
+      entered.resolve();
+      void release.promise.then(() => originalScrypt(...args));
+    });
+  syncBuiltinESMExports();
+  const operation = native.execute({
+    action: 'mcp.install',
+    serverName: 'TEST-revoked-server',
+    installSpec: { type: 'http', url: 'https://TEST.invalid/revoked' },
+    envValues: { TEST_TOKEN: 'TEST-revoked-secret' },
+    headers: [],
+    scope: 'global',
+  });
+  try {
+    await entered.promise;
+    f.revoke();
+    release.resolve();
+    expect(await operation).toMatchObject({ state: 'error' });
+    expect(await runner.readScope('captured-native-extensions', f.owner.targetId)).toEqual([]);
+    expect([...f.store.list()]).toHaveLength(0);
+    expect(f.calls).not.toContain('extension.mutate');
+    expect(f.run).not.toHaveBeenCalled();
+    await f.coordinator.close();
+  } finally {
+    release.resolve();
+    await operation;
+    derive.mockRestore();
+    syncBuiltinESMExports();
+  }
 });

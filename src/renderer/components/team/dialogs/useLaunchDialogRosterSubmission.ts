@@ -100,7 +100,11 @@ export function useLaunchDialogRosterSubmission(
           savedSettingsFingerprint: captured.savedSettingsFingerprint,
           command: { commandId, idempotencyKey: commandId },
         };
-        const signature = JSON.stringify({ request: launchRequest, members, intent });
+        const signature = JSON.stringify({
+          request: launchRequest,
+          members,
+          intent,
+        });
         if (submitted.current && submitted.current.signature !== signature)
           throw new Error(
             'The previous launch intent changed. Close and reopen launch before submitting changes.'

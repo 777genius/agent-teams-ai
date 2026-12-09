@@ -26,29 +26,91 @@ Consequences for the open items in this file:
 
 ## How to reproduce quickly
 
-- Node must be exactly 24.21.0 (the native tests assert it). Rebuild better-sqlite3 for Node first:
-  `node scripts/ci/rebuild-better-sqlite3-node.cjs`. On Node 26 or with an Electron-ABI sqlite many
-  vitest files fail for environment reasons only.
+- Host native tests in this handoff must use exactly Node 24.21.0 (the fixtures assert it). Root `.nvmrc`/`.node-version` use Node 26.12.1 for frozen dependency installation, packaged and Landing gates, matching the current main toolchain and workspace dependency engines. Host process, emulated Desktop and Stage1 V2 lanes install with the root Node, then select the exact original 24.21.0 runtime for their proof. Sentry's Linux registered matrix separately qualifies Node 26.12.1 and Node 24.21.0. Rebuild better-sqlite3 for the selected Node first:
+  `node scripts/ci/rebuild-better-sqlite3-node.cjs`. A SQLite binary built for another Node or Electron ABI
+  cannot qualify the selected runtime.
 - Build first: `pnpm --filter agent-teams-mcp build && pnpm --filter @agent-teams/legacy-agent-host build`.
-- Frontend shard as CI runs it:
-  `pnpm exec vitest run --maxWorkers=2 --shard=2/4 --exclude '**/*.live.test.*' --exclude '**/*.live-e2e.test.*' --exclude '**/*.native.test.*'`
-- Offline Host Desktop lane (Linux, about 1 minute after install/build):
-  prepare inputs with the steps of `.github/actions/prepare-host-emulated-inputs`, then run
-  `xvfb-run ... node scripts/legacy-agent-host/desktop-backend-smoke.ts` with
-  `LEGACY_DESKTOP_BACKEND_GO=1 LEGACY_DESKTOP_EMULATED_ONLY=1 LEGACY_DESKTOP_PROOF_MODE=emulated-claude-runtime-ui`.
-  The smoke exposes `window.__agentTeamsDevStore.getState()` over CDP, which is enough to read
-  `selectedTeamData.isAlive` while it waits.
+- Build the Linux process launcher before preparing Host inputs: `node scripts/build/buildLinuxNodeExec.mjs`.
+- Frontend shard as CI runs it: capture the exact Host Node 24.21.0 executable first, then
+  run the shard with the workspace Node 26.12.1 from `.nvmrc`. For example, with both versions
+  installed via nvm, from the repository root:
+
+  ```bash
+  nvm use 24.21.0
+  export AGENT_BACKEND_TEST_NODE="$(node -p 'process.execPath')"
+  test "$("$AGENT_BACKEND_TEST_NODE" -p 'process.version')" = v24.21.0
+  nvm use
+  test "$(node -p 'process.version')" = v26.12.1
+  export AGENT_TEAMS_INSTALL_PROFILE=node-ci ELECTRON_SKIP_BINARY_DOWNLOAD=1
+  node scripts/ci/install-dependencies-with-retry.mjs --child-concurrency=1
+  node scripts/ci/rebuild-better-sqlite3-node.cjs
+  pnpm --filter agent-teams-mcp build
+  pnpm --filter @agent-teams/legacy-agent-host build
+  pnpm exec vitest run --maxWorkers=2 --shard=2/4 \
+    --exclude '**/*.live.test.*' --exclude '**/*.live-e2e.test.*' --exclude '**/*.native.test.*'
+  ```
+
+  Keep `AGENT_BACKEND_TEST_NODE` pointing at the original executable until the shard ends.
+  With a different Node version manager, use the equivalent two-version selection.
+- Offline Host Desktop lane (Linux): build the launcher, then set up local equivalents of the runner variables from the repository root. Use a fresh private temporary directory for each run:
+
+  ```bash
+  nvm use 24.21.0
+  test "$(node -p 'process.version')" = v24.21.0
+  export RUNNER_TEMP="$(mktemp -d)"
+  export GITHUB_ENV="$RUNNER_TEMP/github-env"
+  : > "$GITHUB_ENV"
+  export RUNNER_OS=Linux
+  export HOST_EMULATED_SOURCE_HEAD="$(git rev-parse HEAD)"
+  export HOST_EMULATED_LANE=claude
+  ```
+
+  Execute the Bash `run: |` body of `.github/actions/prepare-host-emulated-inputs/action.yml` with these variables (the action's two inputs are represented by the two `HOST_EMULATED_*` variables above). The action writes `host-emulated-inputs.json` under `$RUNNER_TEMP` and appends variables to `$GITHUB_ENV`; a local shell does not inherit that file, so export the generated values from the JSON before starting the smoke:
+
+  ```bash
+  while IFS='=' read -r key encoded; do
+    export "$key=$(printf '%s' "$encoded" | base64 --decode)"
+  done < <(node --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    const input = JSON.parse(readFileSync(process.argv[1], "utf8"));
+    for (const [key, value] of Object.entries(input.values))
+      process.stdout.write(`${key}=${Buffer.from(String(value)).toString("base64")}\n`);
+  ' "$RUNNER_TEMP/host-emulated-inputs.json")
+  ```
+
+  The dependency install uses the `node-ci` profile and intentionally does not download Electron. Before the Desktop smoke reads `electron/path.txt` or launches Electron, install the pinned Electron binary and rebuild the SQLite native addon exactly as the CI lane does:
+  ```bash
+  node scripts/ensure-electron-install.cjs --strict
+  pnpm exec electron-rebuild --module-dir . --force --only better-sqlite3 --version 44.10.1
+  ```
+
+  Ensure `/usr/bin/lsof`, `xvfb-run` (Xvfb) and `xauth` are installed; CI installs the `lsof`, `xvfb` and `xauth` packages before this lane.
+
+  Run the complete CI display wrapper (not bare `xvfb-run`):
+
+  ```bash
+  LEGACY_DESKTOP_BACKEND_GO=1 LEGACY_DESKTOP_EMULATED_ONLY=1 LEGACY_DESKTOP_PROOF_MODE=emulated-claude-runtime-ui \
+    xvfb-run --auto-servernum --server-args='-screen 0 1600x1000x24 -nolisten tcp' \
+    bash -euo pipefail -c 'export LEGACY_DESKTOP_TEST_DISPLAY="$DISPLAY" LEGACY_DESKTOP_TEST_XAUTHORITY="$XAUTHORITY"; exec node scripts/legacy-agent-host/desktop-backend-smoke.ts'
+  ```
+
+  The smoke exposes `window.__agentTeamsDevStore.getState()` over CDP, which is enough to read `selectedTeamData.isAlive` while it waits.
 
 ## FIXED in this branch
 
-- Launch screen regression: while this project owns the launching run, ProjectScopedTeamDetailView
-  renders the full team screen again (members, tasks, chat, banner) instead of only a progress bar.
+- Project launch visibility: while a per-project launch is pending, the logical draft remains
+  hidden behind the explicit pending presentation and provisioning banner. The full TeamDetailView
+  mounts only after the ready IPC result supplies a verified physical executionTeamName; this avoids
+  showing logical-draft members, tasks or destructive actions as though they belonged to the physical
+  execution. Unresolved/incomplete pending states continue to use their explicit status presentation.
+  The separate Launch/liveness issue below is not claimed fixed by this reconciliation.
 - Strict broker tsconfig: src/features/agent-backend was pulled into tools/owned-process-broker
   through nativeGateContext -> nativeGateDiagnostics -> nativeCapturedScenario (197 TS errors on
   Host process fixtures and owned native, all platforms). Heavy diagnostics split into
   nativeEmulatedSourceDiagnostics.ts, tsconfig excludes/includes adjusted.
-  NOTE: nativeEmulatedOwnerLossScenario.ts compared `binding.profileDigest`, which no longer exists;
-  I replaced it with `binding.mainEpoch`. That is a guess at the intent, please confirm.
+  The reconciled owner-loss scenario asserts the binding's stable `mainEpoch` and changed
+  `hostIncarnation` across restart against the current custody-binding contract; it does not use the
+  removed `profileDigest` field.
 - Landing audit: vue-i18n and the pinned @intlify overrides 11.4.16 -> 11.4.25 (new advisories,
   same pin is on main, so `build` and `Exact-SHA production-domain static artifacts` fail there too).
 - native-prompt-suggestions-host.native.ts now calls `team.launch.capture {initial:true}` before

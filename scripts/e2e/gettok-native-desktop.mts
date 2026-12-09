@@ -64,6 +64,7 @@ import {
   prepareTeamThroughUi,
   removeManagedMemberThroughUi,
 } from './gettok-native/teamFlow.mts';
+import { stopTeamWithEvidence } from './gettok-native/teamStop.mts';
 import {
   assertRetainedSourcePartitions,
   assertSourcePartitions,
@@ -467,7 +468,7 @@ async function run(): Promise<void> {
     await assertSourcePartitions(desktop, owner, second, ordinaryMember);
     stage = 'stop-team-before-detach';
     await withDeadline('native team stop command settlement', () =>
-      invoke(desktop.page, 'teams', 'stop', team)
+      stopTeamWithEvidence(desktop, team, 'native-stop-before-detach.json')
     );
     teamNeedsCleanup = false;
     stage = 'main-managed-stopped-remove';
@@ -640,14 +641,11 @@ async function run(): Promise<void> {
     const cancellationEventStart = upstream.events.length;
     const stopRequestedAt = new Date().toISOString();
     stage = 'stop-team-after-cancellation';
-    await poll('native team stop command settlement', async () => {
-      await invoke(desktop.page, 'teams', 'stop', team);
-      return true;
-    });
-    await poll('held native turn settles after team stop', async () => {
-      await held;
-      return true;
-    });
+    await withDeadline('native team stop command settlement', () =>
+      stopTeamWithEvidence(desktop, team, 'native-stop-after-cancellation.json')
+    );
+    teamNeedsCleanup = false;
+    await withDeadline('held native turn settles after team stop', () => held);
     const cancelled = await poll('actual runtime stop propagates upstream cancellation', async () =>
       nativeCancellationWitness(
         upstream!,
@@ -704,7 +702,7 @@ async function run(): Promise<void> {
     await assertSourcePartitions(desktop, owner, second, ordinaryMember, '-after-refusal');
     stage = 'stop-team-after-exhaustion';
     await withDeadline('native team stop command settlement', () =>
-      invoke(desktop.page, 'teams', 'stop', team)
+      stopTeamWithEvidence(desktop, team, 'native-stop-after-exhaustion.json')
     );
     teamNeedsCleanup = false;
     assert.equal(upstream.arrivalCount, refusal.callsBefore);

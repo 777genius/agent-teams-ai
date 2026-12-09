@@ -1,5 +1,26 @@
 # Host + GetTok integration qualification
 
+## Conflict reconciliation checkpoint — 2026-12-09
+
+This checkpoint merges Desktop/GetTok head `ec2a62b610ef4aaf8c27d560f2e423f3feb5a94b` with Host parent `59cc68efaccba7aa70942ba560e567dded2680ea`. All 24 textual conflicts were resolved using both parents' ownership and recovery contracts. The earlier receipts below remain historical evidence for their named trees, not qualification of this merged candidate.
+
+Semantic reconciliation also repairs cancellation during recipient rollback, withdrawals arriving during an existing disconnect pass, monotonic bind receipts across a fresh credential salt, configuration/roster lock ordering, and propagation of the remaining captured readiness budget. An ordinary OpenCode route can retain its existing teammate identity without reading that teammate's unrelated managed credential. Renderer reconciliation retains accepted-create context ownership and acknowledges each completed roster/funding phase once.
+
+The following checks completed locally on the merged source using supported Node 24.22.3. Counts describe separate cohorts, can overlap, and must not be summed into a unique-test total. Large aggregate runs that were resource-terminated are not marked PASS; completed split runs establish the individual suite results.
+
+| Check | Completed result | Boundary |
+| --- | --- | --- |
+| Key store, atomic writes, runtime environment, paired OpenCode artifacts, inbox delivery and default Host selection | 185 PASS in six suites | Default selection was rerun after restoring the tracked pricing resource to the isolated checkout. |
+| Native connection controller and trusted Desktop IPC setup | 105 PASS | Deterministic controller/IPC tests, not real OS custody. |
+| Gateway provider, durable draft recovery and Host draft transaction | 85 PASS in three suites | Includes receipt ordering after a fresh credential salt and repeated cancellation. |
+| Host gateway, captured reads/readiness, roster commands and lock ordering | 94 unique PASS in five suites, executed in split runs | Includes the configuration-holder/roster-recovery regression and a real Node-compatible SQLite binding. |
+| Launch/create dialogs, model selector, gateway hook and handoff/roster/relaunch flows | 470 unique PASS in ten completed suites | Includes accepted-create context/reset/unmount cases; interrupted aggregate runs are not passes. |
+| Member route provisioning | 29 PASS | Includes explicit ordinary routes with retained managed bindings and preserves real managed routes. |
+| Native harness/evidence contract tests | 102 PASS | Tests the harness and its failure oracles; this does not execute the joined native journey. |
+| Host and task-change-ledger build; source-size and provisioning architecture guards | PASS | Existing repository owners and limits are retained. |
+
+Canonical `pnpm typecheck` reached the root compiler after the Host prebuild but was killed with exit 137 and no compiler diagnostics. It is **not PASS**. The joined Electron → Host → OpenCode → GetTok journey also remains unqualified for this candidate: this executor denies AF_UNIX socket creation and cannot provide the real desktop keychain/display prerequisites. A required native workflow must qualify the published candidate; neither older native evidence nor these local contract checks replace it.
+
 ## Current candidate — 2026-12-09
 
 Status: updated implementation candidate; **not fully native-E2E-qualified or merge-qualified**. The deterministic checks below were executed locally. No queued, skipped, killed or unexecuted CI job is counted as PASS, and no CI completion was awaited as a substitute for source review and local execution.

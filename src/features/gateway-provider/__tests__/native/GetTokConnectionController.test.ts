@@ -219,35 +219,96 @@ describe('GetTok native connection custody', () => {
     }
   );
 
-  it('does not exchange a callback when cancellation wins after the durable enrollment intent', async () => {
+  it.each([1, 2, 3])(
+    'does not exchange a callback after %s cancellations of the durable enrollment intent',
+    async (cancellations) => {
+      const f = await setup();
+      await f.connect();
+      const completed = observeCallbackCompletion(f);
+      const persisted = deferred<void>();
+      const release = deferred<void>();
+      const mutate = f.store.mutate.bind(f.store);
+      let paused = false;
+      vi.spyOn(f.store, 'mutate').mockImplementation(async (change, options) => {
+        const result = await mutate(change, options);
+        if (!paused && (await f.store.read()).enrollment?.phase === 'exchanging') {
+          paused = true;
+          persisted.resolve();
+          await release.promise;
+        }
+        return result;
+      });
+      await f.controller.signIn();
+      f.callbacks[0].resolve('synthetic-cancel-after-enrollment');
+      await persisted.promise;
+      try {
+        for (let index = 0; index < cancellations; index += 1) await f.controller.cancelSignIn();
+        expect(f.controller.snapshot().phase).toBe('reauth_required');
+      } finally {
+        release.resolve();
+        await Promise.all(completed);
+      }
+      expect(f.client.exchange).not.toHaveBeenCalled();
+      expect((await f.store.read()).enrollment).toBeUndefined();
+      await vi.waitFor(() =>
+        expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' })
+      );
+    }
+  );
+
+  it('does not let another cancellation revive an enrollment rollback superseded by disconnect', async () => {
     const f = await setup();
     await f.connect();
     const completed = observeCallbackCompletion(f);
     const persisted = deferred<void>();
-    const release = deferred<void>();
+    const releaseIntent = deferred<void>();
+    const readingRollback = deferred<void>();
+    const releaseRollback = deferred<void>();
     const mutate = f.store.mutate.bind(f.store);
-    let paused = false;
+    const read = f.store.read.bind(f.store);
+    let pausedIntent = false;
+    let captureRollback = false;
+    let pausedRollback = false;
     vi.spyOn(f.store, 'mutate').mockImplementation(async (change, options) => {
       const result = await mutate(change, options);
-      if (!paused && (await f.store.read()).enrollment?.phase === 'exchanging') {
-        paused = true;
+      if (!pausedIntent && (await read()).enrollment?.phase === 'exchanging') {
+        pausedIntent = true;
         persisted.resolve();
-        await release.promise;
+        await releaseIntent.promise;
       }
       return result;
     });
+    vi.spyOn(f.store, 'read').mockImplementation(async () => {
+      const local = await read();
+      if (captureRollback && !pausedRollback && !local.enrollment) {
+        pausedRollback = true;
+        readingRollback.resolve();
+        await releaseRollback.promise;
+      }
+      return local;
+    });
     await f.controller.signIn();
-    f.callbacks[0].resolve('synthetic-cancel-after-enrollment');
-    await persisted.promise;
-    await f.controller.cancelSignIn();
-    release.resolve();
-    await vi.waitFor(() => expect(completed).toHaveLength(1));
-    await Promise.all(completed);
+    f.callbacks[0].resolve('synthetic-canceled-enrollment');
+    try {
+      await persisted.promise;
+      await f.controller.cancelSignIn();
+      captureRollback = true;
+      releaseIntent.resolve();
+      await readingRollback.promise;
+      await f.controller.disconnect('1');
+      await f.controller.cancelSignIn();
+      expect(f.controller.snapshot().phase).toBe('disconnected');
+      f.publish.mockClear();
+    } finally {
+      releaseIntent.resolve();
+      releaseRollback.resolve();
+      await Promise.all(completed);
+    }
+    await f.controller.refresh();
     expect(f.client.exchange).not.toHaveBeenCalled();
-    expect((await f.store.read()).enrollment).toBeUndefined();
-    await vi.waitFor(() =>
-      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' })
-    );
+    expect((await f.store.read()).currentGrantId).toBeUndefined();
+    expect(f.controller.snapshot().phase).toBe('disconnected');
+    expect(f.publish.mock.calls.some(([snapshot]) => snapshot.phase === 'connected')).toBe(false);
   });
 
   it('holds managed access after restart with an unknown enrollment and former grant cleanup', async () => {
@@ -282,6 +343,7 @@ describe('GetTok native connection custody', () => {
   it('restores the prior connection when repeated cancellation overlaps its pending read', async () => {
     const f = await setup();
     await f.connect();
+    const completed = observeCallbackCompletion(f);
     await f.controller.signIn();
     const entered = deferred<void>();
     const release = deferred<void>();
@@ -295,9 +357,14 @@ describe('GetTok native connection custody', () => {
     const first = f.controller.cancelSignIn();
     await entered.promise;
     const second = f.controller.cancelSignIn();
-    release.resolve();
-    await Promise.all([first, second]);
-    f.callbacks[0].reject(new Error('synthetic canceled browser'));
+    try {
+      // The aborted worker can settle before Cancel's original restoration read.
+      f.callbacks[0].resolve('synthetic-late-approval');
+      await Promise.all(completed);
+    } finally {
+      release.resolve();
+      await Promise.all([first, second]);
+    }
     expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
     expect((await f.store.read()).currentGrantId).toBe('grant-1');
     expect(f.client.exchange).not.toHaveBeenCalled();
@@ -775,6 +842,78 @@ describe('GetTok native connection custody', () => {
     expect(local.connections['grant-1'].revocationPending).not.toBe(true);
     expect(local.connections['grant-2'].revoked).not.toBe(true);
     expect(f.client.revoke).not.toHaveBeenCalled();
+  });
+
+  it('attempts a newly withdrawn account after joining an older revocation snapshot', async () => {
+    const f = await setup();
+    f.client.status.mockResolvedValue(status('2', 'grant-2'));
+    await f.connect(f.token('2', 'grant-2'));
+    f.secrets.set('grant-1', f.token());
+    await f.store.mutate((local) => {
+      local.connections['grant-1'] = { accountId: '1', revision: 1, revocationPending: true };
+    });
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    f.client.revoke.mockImplementation(async (accessToken) => {
+      if (accessToken === 'fixture-access-grant-1') {
+        entered.resolve();
+        await release.promise;
+      }
+      return { revoked: true, cleanupPending: false };
+    });
+    const refreshing = f.controller.refresh();
+    await entered.promise;
+    const withdrawing = f.controller.disconnect('2');
+    try {
+      await vi.waitFor(async () => {
+        const local = await f.store.read();
+        expect(local.currentGrantId).toBeUndefined();
+        expect(local.connections['grant-2'].revocationPending).toBe(true);
+      });
+    } finally {
+      release.resolve();
+      await Promise.all([refreshing, withdrawing]);
+    }
+    expect(f.client.revoke.mock.calls.map(([token]) => token)).toEqual([
+      'fixture-access-grant-1',
+      'fixture-access-grant-2',
+    ]);
+    expect((await f.store.read()).connections['grant-2']).toMatchObject({
+      revoked: true,
+      revocationPending: false,
+    });
+    expect(f.controller.snapshot().phase).toBe('disconnected');
+  });
+
+  it('joins an in-flight withdrawal without an extra scan when disconnect adds no receipt', async () => {
+    const f = await setup();
+    f.secrets.set('grant-1', f.token());
+    await f.store.mutate((local) => {
+      local.connections['grant-1'] = { accountId: '1', revision: 1, revocationPending: true };
+    });
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    f.client.revoke.mockImplementation(async () => {
+      entered.resolve();
+      await release.promise;
+      throw new Error('synthetic lost revocation acknowledgement');
+    });
+    await f.controller.start();
+    await entered.promise;
+    f.publish.mockClear();
+    const withdrawing = f.controller.disconnect('1');
+    try {
+      await vi.waitFor(() =>
+        expect(f.publish).toHaveBeenCalledWith(
+          expect.objectContaining({ phase: 'revocation_pending' })
+        )
+      );
+    } finally {
+      release.resolve();
+      await withdrawing;
+    }
+    expect(f.client.revoke).toHaveBeenCalledTimes(1);
+    expect((await f.store.read()).connections['grant-1'].revocationPending).toBe(true);
   });
 
   it('persists disconnect before remote work and retries a lost revoke acknowledgement', async () => {

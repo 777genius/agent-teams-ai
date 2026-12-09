@@ -82,10 +82,12 @@ async function fixture(published = false) {
     seed, originalHeader.value.fingerprintKdf, assertHeader, assertHeader
   );
   let expectedRevision = originalSeed.selectionDigest(grant);
-  if (published) {
+  const publish = async (commandId = 'TEST-published-source', configuration = false) => {
     const publication = publishRuntimeSourceSchema.parse({
-      grant, commandId: 'TEST-published-source', expectedRevision,
-      candidate: { sourceKind: 'captured', executable },
+      grant, commandId, expectedRevision,
+      candidate: { sourceKind: 'captured', executable,
+        ...(configuration ? { openCodePreferences: { defaultModelId: null, modelLimitOverrides: {} } } : {}) },
+      ...(configuration ? { intent: 'configuration' } : {}),
     });
     // Restore an actual historical prepared journal before resuming its original publication.
     const selection = {
@@ -93,6 +95,7 @@ async function fixture(published = false) {
       commandId: publication.commandId,
       grant: publication.grant,
       candidate: publication.candidate,
+      ...(publication.intent ? { intent: publication.intent } : {}),
     };
     new FileManagementCommandStore(root).write({
       schemaVersion: 1,
@@ -117,13 +120,14 @@ async function fixture(published = false) {
     expect(result.phase).toBe('published');
     if (!result.selection) throw new Error('TEST source publication missing');
     expectedRevision = result.selection.revision;
-  }
+  };
+  if (published) await publish();
   const main = new CapturedWindowsRuntimeSources(profile, [grant], [], assertOriginal);
   const input = { commandId: 'TEST-configuration', expectedRevision };
   const files = () => readdirSync(root, { recursive: true, encoding: 'utf8' }).sort()
     .filter(name => statSync(join(root, name)).isFile())
     .map(name => [name, readFileSync(join(root, name)).toString('hex')]);
-  return { root, main, grant, input, profile, profilePath, profileBytes, assertOriginal, native, files,
+  return { root, main, grant, input, profile, profilePath, profileBytes, assertOriginal, native, files, publish,
     headerPath: join(root, '.host-fingerprint-identity.json') };
 }
 
@@ -150,7 +154,43 @@ it('does not reuse a prepared seed proof across distinct original owners', async
   expect(() => proofA.assertCurrent()).not.toThrow();
 }, 15000);
 
+it('recovery remains available after the Host publishes a previously absent original', async () => {
+  const f = await fixture();
+  const release = await f.main.prepareRecovery(f.grant, () => true);
+  release();
+  await f.publish();
+  const before = f.files();
+  const releaseNext = await f.main.prepareRecovery(f.grant, () => true);
+  releaseNext();
+  expect(f.files()).toEqual(before);
+  expect(f.native).not.toHaveBeenCalled();
+}, 15000);
+
+it('configuration preparation accepts its original Host publication progressing to published', async () => {
+  const f = await fixture();
+  const release = await f.main.prepareConfiguration(f.grant, f.input, () => true);
+  release();
+  await f.publish(f.input.commandId, true);
+  const before = f.files();
+  const releaseNext = await f.main.prepareConfiguration(f.grant, f.input, () => true);
+  releaseNext();
+  expect(f.files()).toEqual(before);
+  expect(f.native).not.toHaveBeenCalled();
+}, 15000);
+
 for (const source of ['initial', 'published'] as const) {
+  it(source + ' refuses a warm proof admission when preparation is sealed before its continuation', async () => {
+    const f = await fixture(source === 'published'), before = f.files();
+    const release = await f.main.prepareConfiguration(f.grant, f.input, () => true);
+    release();
+    const pending = f.main.prepareConfiguration(f.grant, f.input, () => true);
+    f.main.sealPreparations();
+    await expect(pending).rejects.toThrow();
+    await expect(f.main.settlePreparations()).resolves.toEqual({ confirmed: true });
+    expect(f.files()).toEqual(before);
+    expect(f.native).not.toHaveBeenCalled();
+  }, 15000);
+
   it(source + ' Main source proof survives the end of request A and serves request B unchanged', async () => {
     const f = await fixture(source === 'published'), before = f.files();
     const derive = PreparedRuntimeSourceSeed.create;

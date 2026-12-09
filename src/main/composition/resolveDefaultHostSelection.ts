@@ -1,5 +1,5 @@
-import { createReadStream, existsSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,9 +9,9 @@ import {
   captureDefaultHostOpenCode,
   DefaultHostOpenCodeSupportUnavailable,
 } from './captureDefaultHostOpenCode';
+import { loadPreviousHostSelection } from './loadPreviousHostSelection';
 import { loadSavedOpenCodeProviderDefinitions } from './openCodeHostAccounts';
 import { prepareHostSelection } from './prepareHostSelection';
-import { loadPreviousHostSelection } from './loadPreviousHostSelection';
 import { HostProfileSettingsChanged } from './preserveHostProfileSeeds';
 
 import type { HostSelectionInputs, PreparedHostSelection } from './prepareHostSelection';
@@ -193,12 +193,15 @@ export async function resolveDefaultHostSelection(
     let opencode: Awaited<ReturnType<typeof captureDefaultHostOpenCode>> = {};
     for (const candidate of openCodeCandidates) {
       let candidateSupportMissing = false;
-      const selected: Awaited<ReturnType<typeof captureDefaultHostOpenCode>> =
-        await captureDefaultHostOpenCode(candidate, input.platform, input.arch).catch((error) => {
-          if (!(error instanceof DefaultHostOpenCodeSupportUnavailable)) throw error;
-          candidateSupportMissing = true;
-          return {};
-        });
+      const selected = await captureDefaultHostOpenCode(
+        candidate,
+        input.platform,
+        input.arch
+      ).catch((error): Awaited<ReturnType<typeof captureDefaultHostOpenCode>> => {
+        if (!(error instanceof DefaultHostOpenCodeSupportUnavailable)) throw error;
+        candidateSupportMissing = true;
+        return {};
+      });
       if (selected.opencodePath) {
         opencode = selected;
         supportMissing = false;

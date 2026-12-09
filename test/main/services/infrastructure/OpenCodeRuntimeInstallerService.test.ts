@@ -644,7 +644,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
   });
 
   it.each([undefined, 'NPM_CONFIG_AUDIT', 'npm_config_audit'])(
-    'refuses a timed-out explicit version probe without replacing either bridge environment (%s)',
+    'refuses a timed-out explicit version probe without replacing the selected binary in either environment (%s)',
     async (auditKey) => {
       const binaryPath = path.join(tempRoot!, 'selected-opencode');
       await writeFile(binaryPath, 'TEST selected native binary', { mode: 0o755 });
@@ -667,7 +667,8 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
 
       expect(targetEnv).toEqual({
         OPENCODE_BIN_PATH: binaryPath,
-        ...(auditKey ? auditEnv : { npm_config_audit: 'false' }),
+        ...(auditKey ? { [auditKey]: 'false' } : {}),
+        NPM_CONFIG_AUDIT: 'false',
         CLAUDE_MULTIMODEL_OPENCODE_V2_SUPPORT_ROOT: path.join(
           tempRoot!,
           'data',

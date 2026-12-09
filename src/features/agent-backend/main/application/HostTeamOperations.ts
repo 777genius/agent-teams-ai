@@ -29,10 +29,14 @@ export type HostRosterCaptureObserver = (
 ) => Promise<void>;
 
 /** The Host retains command admission, retries and runtime custody. */
-export type HostTeamOperationIntegration = <T>(
-  operation: HostTeamOperation,
-  dispatch: (observeRoster?: HostRosterCaptureObserver) => Promise<T>
-) => Promise<T>;
+export interface HostTeamOperationIntegration {
+  <T>(
+    operation: HostTeamOperation,
+    dispatch: (observeRoster?: HostRosterCaptureObserver) => Promise<T>
+  ): Promise<T>;
+  /** Acquire the existing configuration owner before entering the roster ledger fence. */
+  withRosterConfiguration?<T>(operation: HostTeamOperation, work: () => Promise<T>): Promise<T>;
+}
 
 export function runHostTeamOperation<T>(
   integrate: HostTeamOperationIntegration | undefined,

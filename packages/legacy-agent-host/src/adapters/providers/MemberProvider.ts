@@ -23,6 +23,7 @@ import type { RuntimeProcessOutput } from '../../runtime/providerActivityContrac
 import type { AcceptedOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
 import type { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
 import type { PreparedOpenCodeV2EmbeddedCheckpoint } from './OpenCodeV2EmbeddedCheckpoint.js';
+import type { PreparedOpenCodeV2MemberBinding } from './PreparedOpenCodeV2MemberBinding.js';
 
 /** Host-authenticated, optional native observation; never transports a product command. */
 export interface MemberPromptSuggestionBinding {
@@ -66,6 +67,7 @@ export interface MemberProviderContext {
   /** Original preclaim proofs; native open only consumes them. */
   preparedOpenCodeAccount?: PreparedOpenCodeAccount;
   preparedOpenCodeCheckpoint?: PreparedOpenCodeV2EmbeddedCheckpoint;
+  preparedOpenCodeBinding?: PreparedOpenCodeV2MemberBinding;
   /** One synchronous read-only observation of the prepared sources: their Team authority is
    * checked before and after `read`, not again for each nested source check inside it. */
   observePreparedOpenCode?<T>(read: () => T): T;

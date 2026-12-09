@@ -80,9 +80,17 @@ function createBoundary(overrides: Partial<TeamProvisioningLaunchStateStoreBound
       write: vi.fn(async (_teamName, nextSnapshot) => {
         currentSnapshot = nextSnapshot;
       }),
-      clear: vi.fn(async () => {
-        currentSnapshot = null;
-      }),
+      clear: vi.fn(
+        async (
+          _teamName: string,
+          _isAuthorized?: () => boolean,
+          _persistedRunId?: string,
+          onCleared?: () => void
+        ) => {
+          currentSnapshot = null;
+          onCleared?.();
+        }
+      ),
     },
     membersMetaStore: {
       getMembers: vi.fn(async () => [{ name: 'Builder', joinedAt: 1 }]),
@@ -181,12 +189,14 @@ describe('TeamProvisioningLaunchStateStoreBoundary', () => {
     expect(launchStateStore.clear).toHaveBeenLastCalledWith(
       'demo',
       expect.any(Function),
-      'persisted-run'
+      'persisted-run',
+      expect.any(Function)
     );
     expect(defaultLaunchStateStore.clear).toHaveBeenLastCalledWith(
       'demo',
       expect.any(Function),
-      'persisted-run'
+      'persisted-run',
+      expect.any(Function)
     );
     expect(clearBootstrapState).not.toHaveBeenCalled();
   });
@@ -312,16 +322,40 @@ describe('TeamProvisioningLaunchStateStoreBoundary', () => {
     );
   });
 
-  it('keeps an observed untracked run fenced without confirmed retirement', async () => {
+  it('clears an observed untracked run only through its physical publication identity', async () => {
     const { boundary, ports, setTrackedRunId } = createBoundary();
     await boundary.writeLaunchStateSnapshotNow('demo', snapshot(), { runId: 'run-1' });
     setTrackedRunId(null);
 
     await boundary.clearPersistedLaunchState('demo', { expectedRunId: 'run-1' });
 
-    expect(ports.launchStateStore.clear).not.toHaveBeenCalled();
-    expect(boundary.getWrittenRunIdByTeam().get('demo')).toBe('run-1');
+    expect(ports.launchStateStore.clear).toHaveBeenCalledExactlyOnceWith(
+      'demo',
+      expect.any(Function),
+      'run-1',
+      expect.any(Function)
+    );
+    expect(boundary.getWrittenRunIdByTeam().has('demo')).toBe(false);
   });
+
+  it.each([true, false])(
+    'acknowledges a scoped clear only after physical confirmation (%s)',
+    async (confirmed) => {
+      const { boundary, ports, setTrackedRunId } = createBoundary();
+      await boundary.writeLaunchStateSnapshotNow('demo', snapshot(), { runId: 'run-1' });
+      setTrackedRunId(null);
+      vi.mocked(ports.launchStateStore.clear).mockImplementationOnce(
+        async (_team, _current, _run, onCleared) => {
+          if (confirmed) onCleared?.();
+        }
+      );
+      const onCleared = vi.fn();
+      await boundary.clearPersistedLaunchState('demo', { expectedRunId: 'run-1', onCleared });
+      expect(onCleared).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+      expect(boundary.getWrittenRunIdByTeam().has('demo')).toBe(!confirmed);
+      expect(ports.invalidateRuntimeSnapshotCaches).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+    }
+  );
 
   it('retires the confirmed original run through its persisted identity after Stop untracks it', async () => {
     const { boundary, ports, setTrackedRunId } = createBoundary();
@@ -336,11 +370,38 @@ describe('TeamProvisioningLaunchStateStoreBoundary', () => {
     expect(ports.launchStateStore.clear).toHaveBeenCalledWith(
       'demo',
       expect.any(Function),
-      'run-1'
+      'run-1',
+      expect.any(Function)
     );
     expect(boundary.getWrittenRunIdByTeam().has('demo')).toBe(false);
     expect(ports.clearBootstrapState).not.toHaveBeenCalled();
   });
+
+  it.each(['physical refusal', 'retirement lost', 'successor tracked'] as const)(
+    'retains the original writer when a retired clear returns after %s',
+    async (reason) => {
+      const { boundary, ports, setTrackedRunId } = createBoundary();
+      await boundary.writeLaunchStateSnapshotNow('demo', snapshot(), { runId: 'run-1' });
+      setTrackedRunId(null);
+      let current = true;
+      vi.mocked(ports.launchStateStore.clear).mockImplementationOnce(
+        async (_teamName, _isAuthorized, _persistedRunId, onCleared) => {
+          if (reason !== 'physical refusal') onCleared?.();
+          if (reason === 'retirement lost') current = false;
+          if (reason === 'successor tracked') setTrackedRunId('run-2');
+        }
+      );
+
+      await boundary.clearPersistedLaunchState('demo', {
+        expectedRunId: 'run-1',
+        retiredRun: { runId: 'run-1', isCurrent: () => current },
+      });
+
+      expect(boundary.getWrittenRunIdByTeam().get('demo')).toBe('run-1');
+      expect(ports.clearBootstrapState).not.toHaveBeenCalled();
+      expect(ports.invalidateRuntimeSnapshotCaches).not.toHaveBeenCalled();
+    }
+  );
 
   it.each(['different retirement', 'tracked successor', 'written successor'] as const)(
     'refuses confirmed retirement when it sees a %s',

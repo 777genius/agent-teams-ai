@@ -1,6 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -115,9 +123,11 @@ function openCodeEndpoints(root: string, node: string): { member: string; manage
     };
     if (
       Number.isInteger(saved.member) &&
-      saved.member! >= 1024 && saved.member! <= 65535 &&
+      saved.member! >= 1024 &&
+      saved.member! <= 65535 &&
       Number.isInteger(saved.management) &&
-      saved.management! >= 1024 && saved.management! <= 65535 &&
+      saved.management! >= 1024 &&
+      saved.management! <= 65535 &&
       saved.member !== saved.management
     )
       // A transient port conflict must not replace the persisted account endpoint.
@@ -291,7 +301,8 @@ function withHostSelectionLock<T>(root: string, work: () => T): T {
         removeEmptyLock();
         continue;
       }
-      if (Date.now() >= deadline) throw new Error('Another Host startup is updating the saved selection');
+      if (Date.now() >= deadline)
+        throw new Error('Another Host startup is updating the saved selection');
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
     }
   }
@@ -358,8 +369,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
                 providerId: 'opencode',
                 model: 'big-pickle',
               };
-              const accountHome =
-                account.kind === 'native' ? home : join(accountRoot, 'home');
+              const accountHome = account.kind === 'native' ? home : join(accountRoot, 'home');
               mkdirSync(accountHome, { recursive: true, mode: 0o700 });
               const dirs = openCodeHostEnvironment({
                 home: accountHome,

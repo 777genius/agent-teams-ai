@@ -40,7 +40,7 @@ export async function stageCandidate(options: CandidateStageOptions) {
   await mkdir(temporary, { mode: 0o700 });
   try {
     const resourceRoot = join(temporary, 'legacy-agent-host');
-    const packages = await stageCandidateClosure(repo, join(resourceRoot, 'host'));
+    const packages = await stageCandidateClosure(repo, join(resourceRoot, 'host'), platform);
     const host = packages.find((value) => value.name === '@agent-teams/legacy-agent-host');
     if (!host?.files.some((value) => value.path === 'dist/cli.js'))
       throw new Error('Build Host before candidate staging');

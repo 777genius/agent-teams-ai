@@ -45,7 +45,12 @@ export class GetTokConnectionController {
   private attempt?: AbortController;
   private committingAttempt?: AbortController;
   private enrollmentAttempt?: AbortController;
-  private cancellation?: { generation: number; work: Promise<void> };
+  private cancellation?: {
+    attempt: AbortController;
+    generation: number;
+    settled: boolean;
+    work: Promise<void>;
+  };
   private attemptPriorReauthGrantId?: string;
   private signInWork?: Promise<void>;
   private finishWork?: Promise<void>;
@@ -453,11 +458,13 @@ export class GetTokConnectionController {
       if (!exchanged) {
         // Cancel may have observed our intent before the unused code was rolled back.
         // Restore only this cancellation's view, never a newer sign-in or disconnect.
-        if (enrollmentMayExist && attempt.signal.aborted && this.generation === generation + 1) {
-          await this.cancellation?.work;
+        const cancellation = this.cancellation;
+        if (enrollmentMayExist && attempt.signal.aborted && cancellation?.attempt === attempt) {
+          await cancellation.work;
           const current = await this.deps.store.read();
           if (
-            this.generation === generation + 1 &&
+            this.cancellation === cancellation &&
+            this.generation === cancellation.generation &&
             !this.attempt &&
             this.view.phase === 'reauth_required'
           ) {
@@ -517,6 +524,8 @@ export class GetTokConnectionController {
   }
   /** Release only this settled attempt; a successor keeps its own timer and ownership. */
   private settleAttempt(attempt: AbortController): void {
+    if (this.cancellation?.attempt === attempt && this.cancellation.settled)
+      this.cancellation = undefined;
     if (this.enrollmentAttempt === attempt) this.enrollmentAttempt = undefined;
     if (this.committingAttempt === attempt) this.committingAttempt = undefined;
     if (this.attempt !== attempt) return;
@@ -534,9 +543,10 @@ export class GetTokConnectionController {
     this.signInWork = undefined;
     if (!attempt) {
       if (this.cancellation) {
-        // Repeated cancellation still invalidates a pending preflight, but shares
-        // the original restoration instead of making that restoration obsolete.
-        this.cancellation.generation = generation;
+        // Repeated cancellation retains its original rollback, but cannot reclaim
+        // ownership after a newer sign-in or disconnect has superseded it.
+        if (this.cancellation.generation === generation - 1)
+          this.cancellation.generation = generation;
         return this.cancellation.work;
       }
       this.deps.onSignInSettled?.();
@@ -548,7 +558,7 @@ export class GetTokConnectionController {
     this.attemptPriorReauthGrantId = undefined;
     if (this.attemptTimer) clearTimeout(this.attemptTimer);
     this.deps.onSignInSettled?.();
-    const cancellation = { generation, work: Promise.resolve() };
+    const cancellation = { attempt, generation, settled: false, work: Promise.resolve() };
     this.cancellation = cancellation;
     cancellation.work = (async () => {
       const current = await this.deps.store.read();
@@ -575,7 +585,11 @@ export class GetTokConnectionController {
         throw error;
       })
       .finally(() => {
-        if (this.cancellation === cancellation) this.cancellation = undefined;
+        cancellation.settled = true;
+        // An enrollment worker may still need to restore the view after removing
+        // its unused intent; repeated Cancel must retain that exact owner.
+        if (this.cancellation === cancellation && this.enrollmentAttempt !== attempt)
+          this.cancellation = undefined;
       });
     return cancellation.work;
   }
@@ -681,6 +695,7 @@ export class GetTokConnectionController {
     await this.cancelSignIn();
     ++this.generation;
     this.observedRefresh = undefined;
+    let addedWithdrawal = false;
     await this.serialize(async () => {
       await this.deps.withCredentialLock(() =>
         this.deps.store.mutate(
@@ -695,6 +710,7 @@ export class GetTokConnectionController {
                 current.revision !== selectedConnection.revision)
             )
               throw new Error('GetTok account changed before disconnect could commit.');
+            addedWithdrawal = Boolean(current && !current.revoked && !current.revocationPending);
             if (current) {
               current.revocationPending = true;
               delete current.revocationQueuedForSwitch;
@@ -713,10 +729,16 @@ export class GetTokConnectionController {
         message: null,
       });
     });
-    await this.reconcileRevocation();
+    await this.reconcileRevocation(addedWithdrawal);
   }
-  private reconcileRevocation(): Promise<void> {
-    if (this.revocationWork) return this.revocationWork;
+  private reconcileRevocation(addedWithdrawal = false): Promise<void> {
+    if (this.revocationWork) {
+      if (!addedWithdrawal) return this.revocationWork;
+      // The existing scan may have captured its candidates before this receipt.
+      // Join it, then coalesce a fresh pass for the newly committed withdrawal.
+      const reconcile = () => this.reconcileRevocation();
+      return this.revocationWork.then(reconcile, reconcile);
+    }
     this.revocationWork = reconcileGetTokRevocations(
       this.deps,
       (action) => this.serialize(action),

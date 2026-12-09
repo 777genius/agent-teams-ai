@@ -70,9 +70,9 @@ export function createProviderManagementMethods(
       'extension.capture': (raw) => management!.extensions.capture(raw),
       'extension.read': (raw) => management!.extensions.read(raw),
       'extension.diagnose': (raw) => management!.extensions.diagnose(raw),
-      'extension.mutate': (raw) => management!.extensions.mutations.execute(raw),
+      'extension.mutate': (raw, _requestId, current) => management!.extensions.mutations.execute(raw, current),
       'extension.lookup': (raw) => management!.extensions.mutations.lookup(raw),
-      'extension.pending': (raw) => management!.extensions.mutations.pending(raw),
+      'extension.pending': (raw, _requestId, current) => management!.extensions.mutations.pending(raw, current),
       'codex.metadata': (raw, _requestId, current) =>
         management!.readNativeMetadata('codex.metadata', raw, current),
       catalog: (raw, requestId) => management!.catalog(raw, requestId),

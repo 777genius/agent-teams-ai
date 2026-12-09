@@ -57,7 +57,8 @@ export const CodexRuntimeUpdateDialog = ({
     status.updateAvailable === false &&
     status.progress?.phase === 'ready';
   const actionLabel = useMemo(() => {
-    if (restartRequired) return dashboardT('cliStatus.runtimeInstall.restartApp', { defaultValue: 'Restart app' });
+    if (restartRequired)
+      return dashboardT('cliStatus.runtimeInstall.restartApp', { defaultValue: 'Restart app' });
     if (status?.updateAvailable && status.latestVersion) {
       return status.version
         ? `${dashboardT('cliStatus.runtimeInstall.update')} ${formatRuntimeVersionTransition(status.version, status.latestVersion)}`
@@ -67,7 +68,14 @@ export const CodexRuntimeUpdateDialog = ({
       return dashboardT('cliStatus.runtimeInstall.retryInstall');
     }
     return dashboardT('cliStatus.runtimeInstall.install');
-  }, [dashboardT, restartRequired, status?.latestVersion, status?.state, status?.updateAvailable, status?.version]);
+  }, [
+    dashboardT,
+    restartRequired,
+    status?.latestVersion,
+    status?.state,
+    status?.updateAvailable,
+    status?.version,
+  ]);
   const versionSummary =
     completed && status?.version
       ? `v${normalizeVersion(status.version)}`
@@ -118,7 +126,12 @@ export const CodexRuntimeUpdateDialog = ({
           {restartRequired ? (
             <div className="flex items-start gap-2 rounded-md border border-amber-300/25 bg-amber-400/10 px-3 py-2 text-xs text-amber-100">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-              <span>{detail ?? dashboardT('cliStatus.runtimeInstall.restartRequired', { defaultValue: 'Restart the app to finish making Codex available for teams.' })}</span>
+              <span>
+                {detail ??
+                  dashboardT('cliStatus.runtimeInstall.restartRequired', {
+                    defaultValue: 'Restart the app to finish making Codex available for teams.',
+                  })}
+              </span>
             </div>
           ) : status?.state === 'failed' || error ? (
             <div className="flex items-start gap-2 rounded-md border border-red-300/25 bg-red-400/10 px-3 py-2 text-xs text-red-200">

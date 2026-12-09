@@ -767,7 +767,7 @@ export function captureCreatedTeamConversation(options: {
         capture: true,
       });
       if (!read.capture || read.capture.preparationId !== captured.preparationId) return held();
-      await prepareCapturedWorkspaces({
+      const remaining = await prepareCapturedWorkspaces({
         router: options.router,
         handle,
         definition,
@@ -783,7 +783,7 @@ export function captureCreatedTeamConversation(options: {
           captured,
           options.guard,
           { launchId: result.launch.launchId, rosterRevision: result.launch.rosterRevision },
-          capturedBudget
+          preserveCapturedDispatchBudget(remaining)
         )
       );
     },
