@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import {
@@ -264,10 +263,9 @@ export class CapturedProviderOAuth {
     };
     await check();
     const values = oauthIntentValues(saved.targetId, input, saved.targetIdentity);
-    const proof =
-      saved.fingerprintKdf === undefined
-        ? createHash('sha256').update(JSON.stringify(values)).digest('hex')
-        : (await deriveSecretFingerprint(values, saved.fingerprintKdf)).fingerprint;
+    if (!saved.fingerprintKdf)
+      throw new Error('Legacy OAuth intent requires a fresh authorization.');
+    const proof = (await deriveSecretFingerprint(values, saved.fingerprintKdf)).fingerprint;
     await check();
     if (!secretFingerprintsEqual(saved.fingerprint, proof))
       throw new Error('OAuth intent conflict');
@@ -375,10 +373,9 @@ export class CapturedProviderOAuth {
   ): Promise<CapturedProviderManagement> {
     if (!matchesRoute(saved, target.targetId, input)) throw new Error('OAuth intent conflict');
     const values = oauthIntentValues(saved.targetId, input, saved.targetIdentity);
-    const fingerprint =
-      saved.fingerprintKdf === undefined
-        ? createHash('sha256').update(JSON.stringify(values)).digest('hex')
-        : (await deriveSecretFingerprint(values, saved.fingerprintKdf)).fingerprint;
+    if (!saved.fingerprintKdf)
+      throw new Error('Legacy OAuth intent requires a fresh authorization.');
+    const fingerprint = (await deriveSecretFingerprint(values, saved.fingerprintKdf)).fingerprint;
     this.assertPending(pending);
     if (!secretFingerprintsEqual(saved.fingerprint, fingerprint))
       throw new Error('OAuth intent conflict');
