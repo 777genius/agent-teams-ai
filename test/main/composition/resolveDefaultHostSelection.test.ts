@@ -4,11 +4,38 @@ import { join } from 'node:path';
 
 import { OpenCodeV2SupportInstaller } from '@features/opencode-runtime-installer/main';
 import { prepareHostSelection } from '@main/composition/prepareHostSelection';
-import { resolveDefaultHostSelection } from '@main/composition/resolveDefaultHostSelection';
+import { resolveDefaultHostSelection, retainedManagedOpenCodeProviderDefinitions } from '@main/composition/resolveDefaultHostSelection';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { HostSelectionInputs } from '@main/composition/prepareHostSelection';
 import type { DefaultHostSelectionInput } from '@main/composition/resolveDefaultHostSelection';
+
+describe('retainedManagedOpenCodeProviderDefinitions', () => {
+  it('reuses only previously captured app-managed provider routes', () => {
+    const native = { npm: '@native/provider', options: { baseURL: 'https://native.test' } };
+    const managed = { npm: '@managed/provider', options: { baseURL: 'https://managed.test' } };
+    expect(retainedManagedOpenCodeProviderDefinitions({
+      management: [
+        { provider: 'opencode', credentialSource: 'native', environment: {
+          OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { native } }),
+        } },
+        { provider: 'opencode', credentialSource: 'app-managed', environment: {
+          OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { managed } }),
+        } },
+      ],
+    })).toEqual({ managed });
+  });
+
+  it('ignores malformed prior route data without inventing an empty route entry', () => {
+    expect(retainedManagedOpenCodeProviderDefinitions({
+      management: [
+        { provider: 'opencode', credentialSource: 'app-managed', environment: {
+          OPENCODE_CONFIG_CONTENT: '{not-json',
+        } },
+      ],
+    })).toEqual({});
+  });
+});
 
 describe('resolveDefaultHostSelection', () => {
   let root: string;
