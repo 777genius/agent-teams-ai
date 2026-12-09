@@ -110,7 +110,8 @@ export class GatewayCredentialStore {
       await this.readExact(storageRef, keyFingerprint, keyFingerprintKdf);
       return 'ready';
     } catch (error) {
-      return error instanceof GatewayCredentialError ? error.reason : 'credential_changed';
+      if (error instanceof GatewayCredentialError) return error.reason;
+      throw error;
     }
   }
 
@@ -139,7 +140,8 @@ export class GatewayCredentialStore {
           input.keyFingerprintKdf
         );
         verified = true;
-      } catch {
+      } catch (error) {
+        if (!(error instanceof GatewayCredentialError)) throw error;
         // Deleted or edited through the shared editor: restore a dedicated record for the
         // same fingerprint so accounting identity (usage ref) does not change.
       }

@@ -2,7 +2,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { deriveSecretFingerprint } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+import {
+  deriveSecretFingerprint,
+  SecretFingerprintError,
+} from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 import { safeStorage } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -186,6 +189,71 @@ describe('GatewayCredentialStore secure storage', () => {
       verification.resolve();
       await expect(pending).rejects.toThrow('TEST binding authority expired');
       expect(save).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['busy', 'failed'] as const)(
+    'preserves a transient fingerprint %s failure without replacing a retained record',
+    async (code) => {
+      const save = vi.fn(async () => {
+        throw new Error('TEST replacement write must not run');
+      });
+      const credentials = new GatewayCredentialStore({ save, readValueById: vi.fn() });
+      const failure = new SecretFingerprintError(code);
+      vi.spyOn(credentials, 'readExact').mockRejectedValue(failure);
+      const input = {
+        apiKey: 'TEST-synthetic-retained-key',
+        keyFingerprint: 'a'.repeat(64),
+        keyFingerprintKdf: { version: 1 as const, salt: 'b'.repeat(32) },
+        teamName: 'TEST-team',
+        memberName: 'TEST-member',
+        existingStorageRef: 'TEST-retained-record',
+      };
+
+      await expect(
+        credentials.status(input.existingStorageRef, input.keyFingerprint, input.keyFingerprintKdf)
+      ).rejects.toBe(failure);
+      await expect(credentials.ensure(input)).rejects.toBe(failure);
+      expect(save).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['missing', 'unreadable'] as const)(
+    'keeps explicit re-entry available when a retained record is %s',
+    async (outcome) => {
+      const save = vi.fn<ApiKeyService['save']>(async (request) => ({
+        id: 'TEST-replacement-record',
+        name: request.name,
+        envVarName: request.envVarName,
+        maskedValue: 'TEST-masked',
+        scope: request.scope,
+        createdAt: '2026-12-09T00:00:00.000Z',
+      }));
+      const credentials = new GatewayCredentialStore({
+        save,
+        async readValueById() {
+          if (outcome === 'unreadable') throw new Error('TEST original vault unavailable');
+          return null;
+        },
+      });
+      const input = {
+        apiKey: 'TEST-synthetic-reentered-key',
+        keyFingerprint: 'a'.repeat(64),
+        keyFingerprintKdf: { version: 1 as const, salt: 'b'.repeat(32) },
+        teamName: 'TEST-team',
+        memberName: 'TEST-member',
+        existingStorageRef: 'TEST-retained-record',
+      };
+
+      await expect(
+        credentials.status(input.existingStorageRef, input.keyFingerprint, input.keyFingerprintKdf)
+      ).resolves.toBe(outcome === 'missing' ? 'credential_missing' : 'credential_changed');
+      await expect(credentials.ensure(input)).resolves.toBe('TEST-replacement-record');
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ value: input.apiKey }),
+        { requireSecureBackend: true }
+      );
     }
   );
 });
