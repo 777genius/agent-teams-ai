@@ -1,3 +1,4 @@
+import { PreparedOpenCodeReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { z } from 'zod';
 import { modelSelectionSchema } from '../modelSelection.js';
 
@@ -532,8 +533,23 @@ export async function executeTeamModelProbe(options: {
     if (operation === 'read') {
       await options.management.prepareProfileTarget(captured.profile, assertOperation);
       assertOperation();
-      const value = owner.readCurrent(identity);
-      if (value === null) return null;
+      let value = owner.readActiveCurrent(identity);
+      if (value === undefined) {
+        const saved = owner.readPreparationContextual(options.commandId, captured.context);
+        const originalRead = () => {
+          assertOperation();
+          if (!managementValuesEqual(saved, owner.readPreparationContextual(options.commandId, captured.context)))
+            throw new TeamLaunchError('hold', 'probe-readiness-original');
+        };
+        const originProof = saved?.localModelReadinessOrigin
+          ? await PreparedOpenCodeReadinessOrigin.prepare(saved.localModelReadinessOrigin, captured.profile,
+              saved.providerId, () => { originalRead(); return true; }, originalRead)
+          : undefined;
+        originalRead();
+        const observed = owner.readCurrent(identity, originProof);
+        if (observed === null) return null;
+        value = observed;
+      }
       if (
         value.modelId !== captured.model ||
         value.effort !== captured.effort ||

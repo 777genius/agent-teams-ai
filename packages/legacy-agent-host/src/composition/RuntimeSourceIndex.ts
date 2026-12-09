@@ -25,7 +25,10 @@ import type {
   RuntimeSourceIndexOptions,
   RuntimeSourcePublicationPorts,
 } from './createRuntimeSourceMethods.js';
-import { FileRuntimeSourceIndex } from '../adapters/profile/FileRuntimeSourceIndex.js';
+import {
+  FileRuntimeSourceIndex,
+  createRuntimeSourceHistoryValidator,
+} from '../adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
 import {
   closeRuntimeSourceCheck,
@@ -60,8 +63,6 @@ import {
 } from './verifyRuntimeSourceCandidate.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 import {
-  createStoredRuntimeSourcePublicationValidator,
-  validateRuntimeSourceHistory,
   selectRuntimeSourceSeed,
   sameRuntimeSourceGrantAuthority,
 } from './runtimeSourceGrantAuthority.js';
@@ -97,7 +98,8 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   private readonly store: FileRuntimeSourceIndex;
   private readonly commands: ManagementCommandStore;
   private readonly preparation: RuntimeSourcePreparation;
-  private readonly validatePublication = createStoredRuntimeSourcePublicationValidator();
+  private readonly publication = createRuntimeSourceHistoryValidator();
+  private readonly validatePublication = this.publication.validatePublication;
   private readonly pending = new Map<
     string,
     {
@@ -777,7 +779,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   private read(cleanup = false): ReturnType<FileRuntimeSourceIndex['read']> {
     if (!cleanup) this.assertAdmission();
     const index = this.store.read();
-    validateRuntimeSourceHistory(index, this.commands, this.validatePublication);
+    this.publication.validateHistory(index, this.commands);
     return index;
   }
 }

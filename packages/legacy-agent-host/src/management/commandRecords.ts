@@ -1,3 +1,4 @@
+import type { PreparedOpenCodeReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { channel } from 'node:diagnostics_channel';
 import type { ModelProbeOwnerOptions, PendingProbePreparation } from './ModelProbeOwner.js';
 import { z } from 'zod';
@@ -194,6 +195,7 @@ export function createModelProbeReads(ports: {
   snapshot(saved: StoredModelProbe): ProviderModelProbeSnapshot;
   probeUncertain(saved: Readonly<StoredModelProbe>): boolean;
   preparing(commandId: string): PendingProbePreparation | undefined;
+  preparedOrigin?(saved: StoredModelProbe): PreparedOpenCodeReadinessOrigin | undefined;
 }) {
   const id = modelProbeIdentitySchema.shape.commandId;
 
@@ -211,7 +213,7 @@ export function createModelProbeReads(ports: {
     return { present: true, ...(anchor ? { anchor: structuredClone(anchor) } : {}) };
   }
 
-  function readNativeReadiness(raw: unknown) {
+  function readNativeReadiness(raw: unknown, prepared?: PreparedOpenCodeReadinessOrigin) {
     ports.assertAdmission();
     const input = modelProbeCoordinationIdentitySchema.parse(raw),
       saved = ports.original(input);
@@ -228,7 +230,7 @@ export function createModelProbeReads(ports: {
       !saved.readiness ||
       saved.readiness.evidence.decision !== 'allow' ||
       saved.readiness.evidence.ordinary !== 'confirmed' ||
-      !originCurrent(saved) ||
+      !originCurrent(saved, prepared) ||
       Date.now() >= saved.expiresAt ||
       saved.readiness.context !== input.context ||
       saved.readiness.selectionDigest !== saved.selectionDigest
@@ -484,13 +486,13 @@ export function createModelProbeReads(ports: {
     return saved ? ports.snapshot(saved) : null;
   }
 
-  function readCurrent(raw: unknown): ProviderModelProbeSnapshot | null {
+  function readCurrent(raw: unknown, prepared?: PreparedOpenCodeReadinessOrigin): ProviderModelProbeSnapshot | null {
     ports.assertAdmission();
     const input = modelProbeIdentitySchema.parse(raw),
       saved = ports.original(input);
     if (!saved) return null;
     assertManagementTarget(saved, ports.options.select(input.profileId, input.configRevision));
-    if (!originCurrent(saved)) throw new ManagementCommandError('held');
+    if (!originCurrent(saved, prepared)) throw new ManagementCommandError('held');
     return ports.snapshot(saved);
   }
 
@@ -537,11 +539,12 @@ export function createModelProbeReads(ports: {
     return Object.freeze(structuredClone(saved));
   }
 
-  function originCurrent(saved: StoredModelProbe): boolean {
+  function originCurrent(saved: StoredModelProbe, prepared?: PreparedOpenCodeReadinessOrigin): boolean {
     if (!saved.localModelReadinessOrigin) return true;
     try {
       return (
-        ports.options.readinessOriginCurrent?.(saved.localModelReadinessOrigin, saved) === true
+        ports.options.readinessOriginCurrent?.(saved.localModelReadinessOrigin, saved, undefined,
+          prepared ?? ports.preparedOrigin?.(saved)) === true
       );
     } catch {
       return false;

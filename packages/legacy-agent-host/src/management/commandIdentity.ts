@@ -375,14 +375,18 @@ const originPath = z
   .min(1)
   .max(8192)
   .refine((value) => !/[\0\r\n]/u.test(value));
-export const readinessSourceReferenceSchema = z
-  .object({
+const readinessSourceReferenceFields = {
     root: originPath,
     path: originPath,
     present: z.boolean(),
     digest: hash,
-  })
-  .strict();
+};
+// A present malformed marker cannot be interpreted as historical metadata.
+export const readinessSourceReferenceSchema = z.union([
+  z.object(readinessSourceReferenceFields).strict(),
+  z.object({ ...readinessSourceReferenceFields, present: z.literal(true),
+    fingerprintKdf: secretFingerprintKdfSchema }).strict(),
+]);
 const readinessProviderPolicySchema = z
   .object({
     providerId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),

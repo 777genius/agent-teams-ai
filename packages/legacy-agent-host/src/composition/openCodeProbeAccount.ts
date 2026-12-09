@@ -1,3 +1,4 @@
+import { PreparedOpenCodeReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { captureOpenCodeConfigurationSource, prepareOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import type { PreparedOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import { prepareProviderProbeFileKey } from './createProviderManagementMethods.js';
@@ -163,7 +164,8 @@ export function captureOpenCodeProbeAccountInspection(
     preparedAccount.authCredential,
     'model',
     retained,
-    preparedAccount.configurationSource?.prepared
+    preparedAccount.configurationSource?.prepared,
+    preparedAccount.readinessOrigin
   );
   if (!captured) return undefined;
   preparedAccount.assertCapturedIdentity(profile, captured.source);
@@ -266,8 +268,12 @@ export async function prepareOpenCodeProbeAccount(options: {
   if (captureProfile.nativeGeneration === 'v2' && options.configurationPurpose !== 'catalog')
     assertOpenCodeV2NativeModel(captureProfile, nativeInput);
   // Original policy refusal precedes auth capture; this extra bracket is preparation-only.
+  const preparedOrigin = origin
+    ? await PreparedOpenCodeReadinessOrigin.prepare(origin, captureProfile, nativeInput.providerId, isCurrent, check)
+    : undefined;
+  check();
   preparationOrigin = origin
-    ? captureOpenCodeReadinessOrigin(origin, captureProfile, nativeInput.providerId, isCurrent)
+    ? captureOpenCodeReadinessOrigin(origin, captureProfile, nativeInput.providerId, isCurrent, preparedOrigin)
     : undefined;
   check();
   let auth = options.preparedAuth;
@@ -306,7 +312,8 @@ export async function prepareOpenCodeProbeAccount(options: {
     auth,
     options.configurationPurpose ?? 'model',
     undefined,
-    configurationSource?.prepared
+    configurationSource?.prepared,
+    preparedOrigin
   );
   if (!captured) held();
   let selected: PreparedOpenCodeV2Credential | undefined;
@@ -358,7 +365,8 @@ function captureOpenCodeProbeAccountMaterial(
   preparedAuth?: PreparedOpenCodeV2Credential,
   purpose: 'model' | 'catalog' = 'model',
   retained?: RetainedOpenCodeProbeOriginal,
-  preparedConfiguration?: PreparedOpenCodeConfigurationSource
+  preparedConfiguration?: PreparedOpenCodeConfigurationSource,
+  preparedOrigin?: PreparedOpenCodeReadinessOrigin
 ):
   | {
       source: CapturedOpenCodeAccount;
@@ -400,7 +408,7 @@ function captureOpenCodeProbeAccountMaterial(
     declared.hasConfiguredApiKey === true;
   const before =
     bracket && capturedOrigin
-      ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent)
+      ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent, preparedOrigin)
       : undefined;
   if (bracket && before?.policy?.hasConfiguredApiKey !== true) held();
   const resolve = (value: unknown): unknown =>
@@ -426,7 +434,7 @@ function captureOpenCodeProbeAccountMaterial(
   const policy =
     before ??
     (capturedOrigin
-      ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent)
+      ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent, preparedOrigin)
       : undefined);
   const raw = bracket ? (capturedConfig ?? held()) : source.read();
   const provider = object(raw.provider) ? raw.provider[input.providerId] : undefined;
@@ -511,6 +519,7 @@ function captureOpenCodeProbeAccountMaterial(
   if (!bracket && !current()) held();
   const captured = (): CapturedOpenCodeAccount => ({
     selection: { providerId: input.providerId, modelId },
+    ...(preparedOrigin ? { readinessOrigin: preparedOrigin } : {}),
     configuredKey,
     isCurrent: current,
     ...(configuration ? { configuration } : {}),
@@ -716,6 +725,7 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
       ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
       ...(prepared.authCredential ? { preparedAuth: prepared.authCredential } : {}),
       ...(prepared.configurationSource?.prepared ? { preparedConfiguration: prepared.configurationSource.prepared } : {}),
+      ...(prepared.readinessOrigin ? { preparedOrigin: prepared.readinessOrigin } : {}),
       assertOperationOriginal: check,
     });
     check();

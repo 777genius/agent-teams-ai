@@ -1,15 +1,19 @@
-import { isDeepStrictEqual } from 'node:util';
-import { legacyStoredRuntimeSourceCommandSchema } from '../../management/commandRecords.js';
-import { secretFingerprintKdfSchema } from '../../management/secretFingerprint.js';
 import {
-  legacyPublishRuntimeSourceSchema,
-  legacyRuntimeSourceGrantSchema,
-  publishRuntimeSourceSchema,
-  protectedRuntimeSourceInputSchema,
-  runtimeSourceIdentitySchema,
-  validRuntimeSourceIdentityPair,
-} from '../../composition/runtimeSourceContracts.js';
-import type { PublishRuntimeSource } from '../../composition/runtimeSourceContracts.js';
+  readStoredRuntimeSourcePublication,
+  readStoredProtectedRuntimeSourcePublication,
+  assertProtectedRuntimeSourcePredecessorRelation,
+  createStoredRuntimeSourcePublicationChecks,
+} from './runtimeSourcePublicationReads.js';
+export {
+  readStoredRuntimeSourcePublication,
+  readStoredProtectedRuntimeSourcePublication,
+  createStoredRuntimeSourcePublicationReader,
+  createStoredRuntimeSourcePublicationValidator,
+  assertProtectedRuntimeSourcePredecessorRelation,
+  runtimeSourcePublicationRecord,
+} from './runtimeSourcePublicationReads.js';
+
+import { legacyRuntimeSourceGrantSchema } from '../../composition/runtimeSourceContracts.js';
 
 import { randomUUID } from 'node:crypto';
 import {
@@ -37,7 +41,6 @@ import {
 import {
   emptyRuntimeSourceRevision,
   protectedRuntimeSourceRevision,
-  protectedRuntimeSourceFingerprint,
 } from '../../composition/runtimeSourceContracts.js';
 import type {
   ProtectedRuntimeSourceInput,
@@ -172,6 +175,27 @@ export function validateMixedRuntimeSourceHistory(
   ) => void,
   validatePublication: (saved: StoredRuntimeSourceCommand) => void
 ): void {
+  validateMixedHistoryWith(
+    raw,
+    commands,
+    validateLegacy,
+    validatePublication,
+    (saved, record, previous) => {
+      const input = readStoredProtectedRuntimeSourcePublication(saved, record);
+      assertProtectedRuntimeSourcePredecessorRelation(input, previous);
+    }
+  );
+}
+
+function validateMixedHistoryWith(
+  raw: SourceIndex,
+  commands: Pick<ManagementCommandStore, 'read'>,
+  validateLegacy: Parameters<typeof validateMixedRuntimeSourceHistory>[2],
+  validatePublication: (saved: StoredRuntimeSourceCommand) => void,
+  validateRelation: ReturnType<
+    typeof createStoredRuntimeSourcePublicationChecks
+  >['validateProtectedRelation']
+): void {
   const index = mixedIndexSchema.parse(raw);
   const receipts = new Map(
     index.records.map((record) => [record.commandId, commands.read(record.commandId)])
@@ -197,12 +221,9 @@ export function validateMixedRuntimeSourceHistory(
     validatePublication
   );
   validateMixedGraph(index, (record, previous) => {
-    const input = readStoredProtectedRuntimeSourcePublication(
+    validateRelation(
       receipts.get(record.commandId),
-      record
-    );
-    assertProtectedRuntimeSourcePredecessorRelation(
-      input,
+      record,
       previous === undefined
         ? undefined
         : {
@@ -418,126 +439,6 @@ export class FileRuntimeSourceIndex {
   }
 }
 
-interface DecodedPublication {
-  text: string;
-  input: PublishRuntimeSource;
-  fingerprint: string;
-  revision: string;
-}
-
-function decodePublication(text: string): DecodedPublication {
-  const input = legacyPublishRuntimeSourceSchema.parse(JSON.parse(text));
-  return {
-    text,
-    input,
-    fingerprint: runtimeDigest(input),
-    revision: runtimeDigest({
-      previousRevision: input.expectedRevision,
-      commandId: input.commandId,
-      grant: input.grant,
-      candidate: input.candidate,
-      ...(input.intent ? { intent: input.intent } : {}),
-    }),
-  };
-}
-
-function readStoredPublication(
-  saved: StoredRuntimeSourceCommand,
-  decode: (text: string) => DecodedPublication
-): PublishRuntimeSource {
-  if (!saved.publicationJson) return held();
-  let decoded: DecodedPublication;
-  try {
-    decoded = decode(saved.publicationJson);
-  } catch {
-    return held();
-  }
-  const { input } = decoded;
-  if (
-    input.commandId !== saved.commandId ||
-    input.expectedRevision !== saved.expectedRevision ||
-    decoded.fingerprint !== saved.fingerprint ||
-    saved.sourceId !== input.grant.targetId ||
-    saved.resourceId !== input.grant.targetId ||
-    saved.profileId !== input.grant.profileId ||
-    saved.configRevision !== input.grant.configRevision ||
-    saved.providerId !== input.grant.runtimeId ||
-    saved.revision !== decoded.revision
-  )
-    return held();
-  // Private JSON/schema output; exported readers still clone before exposing it.
-  return input;
-}
-
-/** Structural history only. Its recorded selection digest never supplies a missing private seed. */
-export function readStoredRuntimeSourcePublication(
-  saved: StoredRuntimeSourceCommand,
-  record?: RuntimeSourceRecord
-): PublishRuntimeSource {
-  if (Object.hasOwn(saved, 'sourceIdentity'))
-    return readStoredProtectedRuntimeSourcePublication(saved, record);
-  const input = readStoredPublication(saved, decodePublication);
-  if (
-    record !== undefined &&
-    !isDeepStrictEqual(record, {
-      revision: saved.revision,
-      previousRevision: input.expectedRevision,
-      commandId: input.commandId,
-      grant: input.grant,
-      candidate: input.candidate,
-      ...(input.intent ? { intent: input.intent } : {}),
-    })
-  )
-    return held();
-  return structuredClone(input);
-}
-
-function createStoredRuntimeSourcePublicationProjection<T>(
-  project: (input: PublishRuntimeSource) => T
-): (saved: StoredRuntimeSourceCommand) => T {
-  // Share the existing single-publication UTF-8 budget across at most two decodes.
-  const maximumBytes = 2 * 1024 * 1024;
-  let retained: (DecodedPublication & { bytes: number })[] = [];
-  return (saved) => {
-    try {
-      if (Object.hasOwn(saved, 'sourceIdentity'))
-        return project(readStoredProtectedRuntimeSourcePublication(saved));
-      return project(
-        readStoredPublication(saved, (text) => {
-          const previous = retained.find((value) => value.text === text);
-          if (previous) {
-            retained = [previous, ...retained.filter((value) => value !== previous)];
-            return previous;
-          }
-          const decoded = decodePublication(text),
-            bytes = Buffer.byteLength(text);
-          if (bytes <= maximumBytes) {
-            retained = [{ ...decoded, bytes }, ...retained].slice(0, 2);
-            while (retained.reduce((total, value) => total + value.bytes, 0) > maximumBytes)
-              retained.pop();
-          }
-          return decoded;
-        })
-      );
-    } catch (error) {
-      retained = [];
-      throw error;
-    }
-  };
-}
-
-/** One index's pure JSON work only; every receipt comparison and physical read stays fresh. */
-export function createStoredRuntimeSourcePublicationReader(): typeof readStoredRuntimeSourcePublication {
-  return createStoredRuntimeSourcePublicationProjection((input) => structuredClone(input));
-}
-
-/** History consumes only validation; no private decoded object escapes this void projection. */
-export function createStoredRuntimeSourcePublicationValidator(): (
-  saved: StoredRuntimeSourceCommand
-) => void {
-  return createStoredRuntimeSourcePublicationProjection(() => undefined);
-}
-
 /** Validate every original record and pointer, including currently ineligible sources. */
 function validateLegacyRuntimeSourceHistory(
   index: ReturnType<FileRuntimeSourceIndex['read']>,
@@ -623,147 +524,26 @@ export function validateRuntimeSourceHistory(
   else validateLegacyRuntimeSourceHistory(index, commands, validatePublication);
 }
 
-// This private structural reader is deliberately absent from the active command union.
-// safeExtend retains every existing phase/native/reason and publication-byte refinement.
-const protectedStoredSourceSchema = legacyStoredRuntimeSourceCommandSchema.safeExtend({
-  selectionFingerprintKdf: secretFingerprintKdfSchema,
-  sourceIdentity: runtimeSourceIdentitySchema,
-  publicationJson: legacyStoredRuntimeSourceCommandSchema.shape.publicationJson.unwrap(),
-});
-
-export function runtimeSourcePublicationRecord(
-  input: ProtectedRuntimeSourceInput
-): ProtectedRuntimeSourceRecord {
-  const { expectedRevision, ...body } = input;
-  return {
-    revision: protectedRuntimeSourceRevision(input),
-    previousRevision: expectedRevision,
-    ...body,
-  };
-}
-
-/** Full original relation only: phase/cleanup/ACK and actual material authority stay separate. */
-export function readStoredProtectedRuntimeSourcePublication(
-  raw: unknown,
-  record?: unknown
-): ProtectedRuntimeSourceInput {
-  try {
-    if (!raw || typeof raw !== 'object' || !validRuntimeSourceIdentityPair(raw)) return held();
-    const saved = protectedStoredSourceSchema.parse(raw);
-    const input = protectedRuntimeSourceInputSchema.parse(JSON.parse(saved.publicationJson));
-    if (
-      input.commandId !== saved.commandId ||
-      input.expectedRevision !== saved.expectedRevision ||
-      protectedRuntimeSourceFingerprint(input) !== saved.fingerprint ||
-      protectedRuntimeSourceRevision(input) !== saved.revision ||
-      saved.sourceId !== input.grant.targetId ||
-      saved.resourceId !== input.grant.targetId ||
-      saved.profileId !== input.grant.profileId ||
-      saved.configRevision !== input.grant.configRevision ||
-      saved.providerId !== input.grant.runtimeId ||
-      !isDeepStrictEqual(saved.sourceIdentity, input.sourceIdentity)
-    )
-      return held();
-    if (
-      record !== undefined &&
-      !isDeepStrictEqual(
-        protectedRuntimeSourceRecordSchema.parse(record),
-        runtimeSourcePublicationRecord(input)
-      )
-    )
-      return held();
-    return structuredClone(input);
-  } catch {
-    return held();
-  }
-}
-
-function readLegacyPredecessor(raw: unknown, record: RuntimeSourceRecord) {
-  const saved = legacyStoredRuntimeSourceCommandSchema.parse(raw);
-  const grant = legacyRuntimeSourceGrantSchema.parse(record.grant);
-  const candidate = runtimeSourceCandidateSchema.parse(record.candidate);
-  const intent = Object.hasOwn(record, 'intent')
-    ? { intent: publishRuntimeSourceSchema.shape.intent.parse(record.intent) }
-    : {};
-  const expected = {
-    revision: saved.revision,
-    previousRevision: saved.expectedRevision,
-    commandId: saved.commandId,
-    grant,
-    candidate,
-    ...intent,
-  };
-  if (
-    !isDeepStrictEqual(record, expected) ||
-    saved.sourceId !== grant.targetId ||
-    saved.resourceId !== grant.targetId ||
-    saved.profileId !== grant.profileId ||
-    saved.configRevision !== grant.configRevision ||
-    saved.providerId !== grant.runtimeId
-  )
-    return held();
-  const input = {
-    grant,
-    commandId: saved.commandId,
-    expectedRevision: saved.expectedRevision,
-    candidate,
-    ...(record.intent ? { intent: record.intent } : {}),
-  };
-  if (
-    saved.fingerprint !== runtimeDigest(input) ||
-    saved.revision !==
-      runtimeDigest({
-        previousRevision: saved.expectedRevision,
-        commandId: saved.commandId,
-        grant,
-        candidate,
-        ...(record.intent ? { intent: record.intent } : {}),
-      })
-  )
-    return held();
-  if (saved.publicationJson) {
-    if (!isDeepStrictEqual(readStoredRuntimeSourcePublication(saved), input)) return held();
-  } else if (saved.selectionFingerprintKdf !== undefined) return held();
-  return saved;
-}
-
-/** One actual predecessor relation; this neither chooses a tail nor authorizes consuming it. */
-export function assertProtectedRuntimeSourcePredecessorRelation(
-  raw: unknown,
-  previous?: { record: RuntimeSourceRecord | ProtectedRuntimeSourceRecord; receipt: unknown }
-): void {
-  try {
-    const input = protectedRuntimeSourceInputSchema.parse(raw),
-      predecessor = input.predecessor;
-    if (predecessor.kind === 'seed') {
-      if (
-        previous !== undefined ||
-        input.expectedRevision !== emptyRuntimeSourceRevision(input.grant.targetId)
-      )
-        held();
-      return;
-    }
-    if (!previous) return held();
-    const record = previous.record;
-    if (predecessor.kind === 'protected') {
-      readStoredProtectedRuntimeSourcePublication(previous.receipt, record);
-      if (record.grant.targetId !== input.grant.targetId) held();
-    } else {
-      const saved = readLegacyPredecessor(previous.receipt, record);
-      const algorithm =
-        saved.selectionFingerprintKdf === undefined ? 'raw-seed-v1' : 'protected-seed-v2';
-      if (predecessor.algorithm !== algorithm) held();
-    }
-    if (
-      predecessor.sourceId !== record.grant.targetId ||
-      predecessor.revision !== record.revision ||
-      predecessor.commandId !== record.commandId ||
-      input.expectedRevision !== record.revision ||
-      input.commandId === record.commandId ||
-      protectedRuntimeSourceRevision(input) === record.revision
-    )
-      held();
-  } catch {
-    held();
-  }
+/** One source owner shares only bounded publication decoding across its two fixed validators. */
+export function createRuntimeSourceHistoryValidator() {
+  const checks = createStoredRuntimeSourcePublicationChecks();
+  return Object.freeze({
+    validatePublication: checks.validatePublication,
+    validateHistory(index: SourceIndex, commands: Pick<ManagementCommandStore, 'read'>): void {
+      try {
+        if (index.schemaVersion === 2)
+          validateMixedHistoryWith(
+            index,
+            commands,
+            validateLegacyRuntimeSourceHistory,
+            checks.validatePublication,
+            checks.validateProtectedRelation
+          );
+        else validateLegacyRuntimeSourceHistory(index, commands, checks.validatePublication);
+      } catch (error) {
+        checks.clear();
+        throw error;
+      }
+    },
+  });
 }

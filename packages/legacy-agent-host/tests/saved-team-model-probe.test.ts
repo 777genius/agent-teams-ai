@@ -35,13 +35,17 @@ import { ManagementCommandError, storedModelProbeSchema } from '../dist/manageme
 import { managementDigest, managementValuesEqual } from '../dist/management/identity.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
+import { PreparedOpenCodeReadinessOrigin, bindPreparedReadinessOrigin, protectRetainedReadinessOrigin,
+  readinessOriginSources } from '../dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
+import { PreparedTeamModelIdentity } from '../dist/composition/prepareTeamModelIdentity.js';
+import { observeReadinessCrypto, readinessOriginFixture, readinessEvidence } from './fixtures/readiness-origin.ts';
 import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
 import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import type { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
 import { captureOpenCodeReadinessOrigin, captureReadinessPreparation } from '../dist/adapters/providers/OpenCodeReadinessOrigin.js';
 import { AcceptedOpenCodeV2FileKey, DeferredOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
   openCodeV2SelectedSourceReference, selectedFilePaths } from '../dist/adapters/providers/OpenCodeV2SelectedFileKey.js';
-import { captureOpenCodeProbeAccount, capturePreparedModelReference, captureNativeRestartReadiness,
+import { captureOpenCodeProbeAccount, capturePreparedModelReference, captureNativeRestartReadiness, captureActionModelReadiness,
   attachMemberModelReadiness, prepareMemberModelReadiness, inspectMemberModelReadiness, consumeMemberModelReadiness, captureLaunchModelReadiness } from '../dist/composition/prepareTeamModelReadiness.js';
 import type { LocalModelReadinessTransfer } from '../dist/composition/prepareTeamModelReadiness.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
@@ -430,7 +434,8 @@ function controlledProbeManagement(
         account?.assertCurrent(); consumed = true;
         return native(next, ownerCurrent, nextPurpose, nextOrigin);
       };
-      return { prepare: prepared, account: account?.hasAccount() ? account : undefined };
+      return { prepare: bindPreparedReadinessOrigin(prepared, account?.readinessOrigin),
+        account: account?.hasAccount() ? account : undefined };
     },
   };
 }
@@ -1426,7 +1431,7 @@ test('Team probe read rejects completed evidence after physical config-directory
         directories: { root: own.root, dev: stat.dev, ino: stat.ino } };
     }, () => own.captureFingerprintIdentity().assertCurrent(), () => {});
     const target = preparedTarget.target;
-    const preparedAccount = await prepareOpenCodeProbeAccount({
+    let preparedAccount = await prepareOpenCodeProbeAccount({
       profile: management, input: request, target: preparedTarget,
       isCurrent: () => true, assertOperationOriginal: () => {},
     });
@@ -1446,8 +1451,9 @@ test('Team probe read rejects completed evidence after physical config-directory
         parameterCount: null, configuredContextTokens: null, trainedContextTokens: null, contextSource: 'unknown' } });
     const ownerOptions = { store: recordStore, fence: new ManagementResourceFence(recordStore.list()),
       assertWriter() {}, select: () => target,
-      readinessOriginCurrent: (origin: LocalModelReadinessOrigin) =>
-        captureOpenCodeReadinessOrigin(origin, management, providerId, () => true).isCurrent(),
+      readinessOriginCurrent: (origin: LocalModelReadinessOrigin, _input: Parameters<ModelProbePreparation>[0],
+        current?: () => boolean, proof?: PreparedOpenCodeReadinessOrigin) =>
+        captureOpenCodeReadinessOrigin(origin, management, providerId, current ?? (() => true), proof).isCurrent(),
       prepare: (_input: Parameters<ModelProbePreparation>[0], isCurrent: () => boolean) => ({ timeoutMs: 1000,
         run: async () => {
           try {
@@ -1517,13 +1523,19 @@ test('Team probe read rejects completed evidence after physical config-directory
           return { path, root: own.root, present: false, digest: managementDigest({ path, root: own.root, directories, missing: path }) }; }
       };
       const owner = { ownerId: 'TEST-file-owner' }, selection = { providerId, modelId };
-      const origin: LocalModelReadinessOrigin = { schemaVersion: 1, kind: 'team', ownerDigest: managementDigest(owner),
+      const legacyOrigin: LocalModelReadinessOrigin = { schemaVersion: 1, kind: 'team', ownerDigest: managementDigest(owner),
         contextId: 'TEST-file-context', commandId: 'TEST-file-action', selectionDigest: managementDigest(selection),
         workspaces: [{ path: own.root, project: { selectedPath: config, invalid: false,
           sources: ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']
             .map(name => reference(join(own.root, name))),
           providers: [{ providerId, baseUrl: 'http://127.0.0.1:9/v1', preset: 'custom', hasConfiguredApiKey: true }] },
           global: { notConsulted: 'project-precedence' } }], approval: { notConsulted: 'no-private-target' } };
+      const origin = mode === 'local' ? await protectRetainedReadinessOrigin(legacyOrigin, () => {}) : legacyOrigin;
+      if (mode === 'local') {
+        preparedAccount = await prepareOpenCodeProbeAccount({ profile: management, input: request,
+          target: preparedTarget, isCurrent: () => true, assertOperationOriginal() {}, capturedOrigin: origin });
+        bindPreparedReadinessOrigin(ownerOptions.prepare, preparedAccount.readinessOrigin);
+      }
       const preparation = mode === 'local' ? captureReadinessPreparation({ origin, remainingMs: 1000 }, {
         kind: 'team', owner, contextId: origin.contextId, commandId: origin.commandId, selection,
         workspaces: [own.root], targets: [{ workspace: own.root, providerId }], anchorCommandId: request.commandId,
@@ -2186,7 +2198,7 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
         digest: managementDigest({ path, root: own.root, directories, missing: path }) }; }
   };
   const handleId = 'TEST-retained-handle', scope = own.team.definition.scope;
-  const origin: LocalModelReadinessOrigin = {
+  const origin: LocalModelReadinessOrigin = await protectRetainedReadinessOrigin({
     schemaVersion: 1, kind: 'team', ownerDigest: managementDigest(own.profile.owner),
     contextId: 'TEST-retained-context', commandId,
     selectionDigest: managementDigest({ handleId, scope, payload }),
@@ -2195,14 +2207,14 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
         .map(name => reference(join(own.root, name))),
       providers: [{ providerId, baseUrl: 'http://127.0.0.1:9/v1', preset: 'custom', hasConfiguredApiKey: true }],
     }, global: { notConsulted: 'project-precedence' } }], approval: { notConsulted: 'no-private-target' },
-  };
+  }, () => {});
   const target = (selected: ProviderManagementProfile) => own.targets.current(selected).target;
   let runs = 0, closes = 0, complete!: (ok: boolean) => void;
   const probes = new ModelProbeOwner({
     store: records, fence: new ManagementResourceFence(records.list()), assertWriter() {},
     select: (id, revision) => own.targets.forSelection(id, revision).target,
-    readinessOriginCurrent: selected =>
-      captureOpenCodeReadinessOrigin(selected, profile, providerId, () => true).isCurrent(),
+    readinessOriginCurrent: (selected, input, current, proof) =>
+      captureOpenCodeReadinessOrigin(selected, profile, input.providerId, current ?? (() => true), proof).isCurrent(),
     prepare: () => assert.fail('TEST original prepared account is required before the native adapter'),
   });
   const management = controlledProbeManagement(own, probes, runtimeDigest(profile.accountBinding),
@@ -2559,3 +2571,128 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
     }
   }
 }
+
+for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift', 'child drift'] as const)
+  test(`readiness source child ${mode} retains the actual parent and exact replay commitment`, async t => {
+    const launchCleanup: { seal?: () => void } = {};
+    t.after(() => launchCleanup.seal?.());
+    const own = await fixture(t), material = readinessOriginFixture(); t.after(material.close);
+    const member = runtimeMemberProfileSchema.parse({ provider: 'opencode', protocolRevision: '1.19.4',
+      teamId: own.team.definition.binding.teamId, memberId: 'team-lead', principalId: 'TEST-agent',
+      sessionId: 'TEST-readiness-session', generation: 1, configRevision: 'TEST-runtime-revision',
+      cwd: material.cwd, model: material.modelId, accountBinding: material.profile.accountBinding,
+      executable: material.profile.executable, environment: { ...material.profile.environment, XDG_CACHE_HOME: material.data },
+      endpoint: material.profile.endpoint, nativeOptions: { providerId: material.providerId, agent: 'build' },
+      limits: { queuedInputs: 1, inputBytes: 4096, outputBytes: 8192, outputEvents: 128,
+        pendingInteractions: 1, timeoutMs: 30000 } });
+    assert.ok(member.provider === 'opencode');
+    const profile = await teamModelProbeProfile(member, own.captureFingerprintIdentity(), () => {});
+    assert.ok(profile.provider === 'opencode');
+    const store = new FileManagementCommandStore(own.root);
+    let nativeRuns = 0, factories = 0;
+    const probes = new ModelProbeOwner({ store, fence: new ManagementResourceFence(store.list()), assertWriter() {},
+      select: (id, revision) => own.targets.forSelection(id, revision).target,
+      prepare: () => assert.fail('TEST fresh source must reach its owned preparation'),
+      readinessOriginCurrent: (origin, input, current, proof) =>
+        captureOpenCodeReadinessOrigin(origin, profile, input.providerId, current ?? (() => true), proof).isCurrent(),
+    });
+    t.after(() => probes.close());
+    const management = controlledProbeManagement(own, probes, runtimeDigest('TEST-child-resource'),
+      (_profile, _source, account) => () => {
+        factories++; assert.ok(account?.hasAccount());
+        return { timeoutMs: 60000, run: async () => { nativeRuns++; return true; }, close: async () => true,
+          readiness: () => ({ ...readinessEvidence, accountDigest: account.digest }) };
+      });
+    const target = await management.prepareProfileTarget(profile, () => {});
+    const now = Date.now(), cutoff = now + 170000;
+    const parentId = 'TEST-retained-readiness-parent', parentContext = 'c'.repeat(64);
+    const parentInput = { commandId: parentId, profileId: profile.profileId, configRevision: profile.configRevision,
+      context: parentContext, providerId: material.providerId, modelId: member.model };
+    const parentOrigin = material.origin;
+    const parentAccount = await prepareOpenCodeProbeAccount({ profile, input: parentInput, target,
+      capturedOrigin: parentOrigin, isCurrent: () => true, assertOperationOriginal() {} });
+    const parentScope = { schemaVersion: 1 as const, kind: 'native' as const,
+      teamBindingDigest: runtimeDigest(own.team.definition.binding), actionDigest: runtimeDigest(parentId),
+      selectionDigest: parentContext, sourceRevision: 'TEST-parent-source', rosterRevision: 'TEST-parent-roster',
+      workspace: member.cwd, cutoff, destinationKeys: ['TEST-parent-destination'],
+      mechanismDigest: target.mechanismDigest, accountDigest: parentAccount.digest };
+    const parent = storedModelProbeSchema.parse({ schemaVersion: 1, kind: 'model.probe', ...target.target,
+      ...parentInput, purpose: 'native-local-readiness-v1', localModelReadinessOrigin: parentOrigin,
+      localModelReadinessPreparation: { ...material.anchor(parentOrigin, cutoff), anchorCommandId: parentId },
+      readinessScope: parentScope, fingerprint: 'd'.repeat(64), phase: 'completed', resourceHeld: false,
+      ok: true, expiresAt: cutoff, readiness: { context: parentContext,
+        selectionDigest: target.target.selectionDigest, evidence: { ...readinessEvidence, accountDigest: parentAccount.digest } } });
+    store.write(parent);
+    const binding = { backendId: own.team.definition.binding.backendId, teamId: member.teamId,
+      runId: 'TEST-readiness-original-run', memberId: member.memberId, generation: '1' };
+    const { entry, launch } = await readinessMemberOriginal({ fixture: own, profile: member, binding,
+      rosterRevision: 'TEST-readiness-roster', hostIncarnation: 'TEST-readiness-host',
+      open: async () => assert.fail('TEST no Runtime allocation') });
+    launchCleanup.seal = () => launch.seal();
+    const retained = await capturePreparedModelReference({ management, profile: member,
+      commandId: parentId, context: parentContext, kind: 'native', isCurrent: () => true });
+    attachMemberModelReadiness({ launch, entry, reference: retained.reference, commandId: 'TEST-parent-attachment',
+      actorDigest: runtimeDigest('TEST-actor'), inputDigest: runtimeDigest('TEST-parent-input'), cutoff });
+    const nativeSource = await captureNativeRestartReadiness({ management, launch, entry, cutoff, isCurrent: () => true });
+    const commandId = 'TEST-native-restart', payload = { memberId: member.memberId }, actorDigest = runtimeDigest('TEST-actor');
+    const childId = 'action-probe-' + runtimeDigest({ commandId, team: runtimeDigest(own.team.definition.binding), members: [member.memberId] });
+    let child: StoredModelProbe | undefined;
+    if (mode !== 'fresh') {
+      const identity = await PreparedTeamModelIdentity.prepare({ purpose: 'team-model-context-v2', profiles: [member],
+        context: { commandId: childId, selection: { payload, targets: [{ binding }] }, actor: actorDigest },
+        identity: own.captureFingerprintIdentity(), assertCurrent: nativeSource.assertCurrent });
+      const selectionDigest = identity.fingerprint;
+      const rawOrigin = { ...parentOrigin, commandId, selectionDigest };
+      const origin = mode === 'legacy replay' ? rawOrigin : await protectRetainedReadinessOrigin(rawOrigin, nativeSource.assertCurrent);
+      const input = { ...parentInput, commandId: childId, context: selectionDigest };
+      const account = await prepareOpenCodeProbeAccount({ profile, input, target, capturedOrigin: origin,
+        isCurrent: () => true, assertOperationOriginal: nativeSource.assertCurrent });
+      const anchor = { ...parent.localModelReadinessPreparation!, commandId, selectionDigest, anchorCommandId: childId,
+        expiresAt: now + 150000, originDigest: managementDigest({ originalAggregate: [origin, { workspace: 'TEST-other-original' }] }) };
+      child = storedModelProbeSchema.parse({ ...parent, ...input, localModelReadinessOrigin: origin,
+        localModelReadinessPreparation: anchor, fingerprint: 'e'.repeat(64), expiresAt: now + 120000,
+        readinessScope: { ...parentScope, actionDigest: runtimeDigest({ commandId, actor: actorDigest, inputDigest: runtimeDigest(payload) }),
+          selectionDigest, sourceRevision: runtimeDigest(entry.team.capture ?? entry.team.definition),
+          rosterRevision: runtimeDigest(binding), cutoff: now + 120000,
+          destinationKeys: [runtimeDigest({ launchId: binding.runId, memberId: member.memberId })], accountDigest: account.digest },
+        readiness: { context: selectionDigest, selectionDigest: target.target.selectionDigest,
+          evidence: { ...readinessEvidence, accountDigest: account.digest } } });
+      store.write(child);
+      assert.notEqual(anchor.originDigest, managementDigest(origin), 'historical aggregate commitment differs from its stored subset');
+    }
+    const action = captureActionModelReadiness({ management, launch,
+      targets: [{ entry, profile: member, binding, profileIdentity: entry.profileIdentity }], commandId, payload, actorDigest,
+      nativeSource, admittedAt: mode === 'fresh' ? now : now - 70000, assertCurrent() {} });
+    const originalBytes = files(join(own.root, 'management-commands'));
+    if (mode === 'parent drift' || mode === 'child drift') {
+      const crypto = observeReadinessCrypto(); t.after(crypto.restore);
+      const entered = crypto.holdNext(), pending = action.prepare();
+      const refused = assert.rejects(pending);
+      const resume = await Promise.race([entered, pending.then(
+        () => assert.fail('TEST child finished before the actual KDF barrier'),
+        () => assert.fail('TEST child refused before the actual KDF barrier'))]);
+      const original = mode === 'parent drift' ? parent : child!;
+      store.write({ ...original, expiresAt: original.expiresAt + 1 });
+      const changedBytes = files(join(own.root, 'management-commands'));
+      resume(); await refused;
+      assert.deepEqual(files(join(own.root, 'management-commands')), changedBytes,
+        'post-KDF refusal preserves the actual changed receipt without repair or another command');
+      assert.equal(factories, 0); assert.equal(nativeRuns, 0);
+    } else {
+      const result = await action.prepare(); assert.ok(result.get(member.memberId));
+      const actual = store.read(childId); assert.ok(actual?.kind === 'model.probe' && actual.localModelReadinessOrigin);
+      assert.deepEqual(store.read(parentId), parent, 'reading an old parent cannot rewrite its fast references or selection marker');
+      if (mode === 'fresh') {
+        assert.equal(factories, 1); assert.equal(nativeRuns, 1);
+        assert.equal(actual.localModelReadinessPreparation!.originDigest, managementDigest(actual.localModelReadinessOrigin));
+        for (const source of readinessOriginSources(actual.localModelReadinessOrigin).filter(row => row.present))
+          assert.ok('fingerprintKdf' in source);
+        assert.ok(readinessOriginSources(parentOrigin).filter(row => row.present).every(row => !('fingerprintKdf' in row)));
+      } else {
+        assert.equal(factories, 0); assert.equal(nativeRuns, 0);
+        assert.deepEqual(actual, child);
+        assert.deepEqual(files(join(own.root, 'management-commands')), originalBytes);
+        assert.ok(action.cutoff < child!.readinessScope!.cutoff, 'live cutoff is narrower without changing the committed replay tuple');
+      }
+    }
+  });

@@ -285,6 +285,13 @@ function captureOriginalConfiguration(
   // The synchronous consumer receives its own clone inside the original closing freshness check.
   inspectCaptured?.(structuredClone(config));
   if (!isCurrent()) changed();
+  const material = {
+    domain: 'agent-teams/opencode-configuration-source/v2', scope,
+    files: original.files.map(({ path, identity, bytes }) => ({
+      path, identity, bytes: bytes === undefined ? null : bytes.toString('base64'),
+    })),
+    inline: selected.rawInline ?? null,
+  };
   const captured = Object.freeze({
     reference: structuredClone(original.reference),
     digest: fingerprint,
@@ -317,18 +324,14 @@ function captureOriginalConfiguration(
       if (!isCurrent()) changed();
       return structuredClone(config);
     },
-  });
-  return {
-    captured,
-    material: {
-      domain: 'agent-teams/opencode-configuration-source/v2',
-      scope,
-      files: original.files.map(({ path, identity, bytes }) => ({
-        path, identity, bytes: bytes === undefined ? null : bytes.toString('base64'),
-      })),
-      inline: selected.rawInline ?? null,
+    readMaterial: () => {
+      if (!isCurrent()) changed();
+      const value = structuredClone(material);
+      if (!isCurrent()) changed();
+      return value;
     },
-  };
+  });
+  return { captured, material };
 }
 
 type LegacyCapture = ReturnType<typeof captureOriginalConfiguration>['captured'];
@@ -449,6 +452,7 @@ export class PreparedOpenCodeConfigurationSource {
         return value;
       },
       read: () => { current(); const value = this.#source.read(); current(); return value; },
+      readMaterial: () => { current(); const value = this.#source.readMaterial(); current(); return value; },
     });
   }
 }

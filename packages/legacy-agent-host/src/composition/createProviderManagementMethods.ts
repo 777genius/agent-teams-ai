@@ -1,3 +1,4 @@
+import type { PreparedOpenCodeReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import type { ProviderManagementOperationPorts } from './createHostProviderManagementComposition.js';
 export type { ProviderManagementOperationPorts } from './createHostProviderManagementComposition.js';
 import { z } from 'zod';
@@ -720,6 +721,7 @@ export async function prepareProviderProbeFileKey(
     withAccountRead?: <T>(read: () => T) => T;
     preparedAuth?: PreparedOpenCodeV2Credential;
     preparedConfiguration?: PreparedOpenCodeConfigurationSource;
+    preparedOrigin?: PreparedOpenCodeReadinessOrigin;
     retained?: RetainedOpenCodeProbeOriginal;
     provenance?: RetainedOpenCodeProbeOriginal;
     assertOperationOriginal?(): void;
@@ -750,7 +752,8 @@ export async function prepareProviderProbeFileKey(
       options.preparedAuth,
       'model',
       options.retained,
-      options.preparedConfiguration
+      options.preparedConfiguration,
+      options.preparedOrigin
     );
   };
   if (options.withAccountRead) options.withAccountRead(capture);

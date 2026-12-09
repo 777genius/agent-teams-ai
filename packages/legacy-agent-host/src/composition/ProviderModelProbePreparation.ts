@@ -1,3 +1,4 @@
+import { bindPreparedReadinessOrigin, preparedReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import type {
   ProviderProbeProcessSelection,
   PreparedProviderProcessSelection,
@@ -126,7 +127,7 @@ export async function prepareTeamModelProbeAdmission(
     process.assertCurrent();
     return admitted.prepare(selected, current, nextPurpose, nextOrigin);
   };
-  return { ...admitted, prepare };
+  return { ...admitted, prepare: bindPreparedReadinessOrigin(prepare, preparedReadinessOrigin(admitted.prepare)) };
 }
 
 export function createProviderModelProbePorts(
@@ -257,7 +258,8 @@ export async function prepareOpenCodeModelProbeAdmission(
     );
   };
   check();
-  return Object.freeze({ account: account.hasAccount() ? account : undefined, prepare });
+  return Object.freeze({ account: account.hasAccount() ? account : undefined,
+    prepare: bindPreparedReadinessOrigin(prepare, account.readinessOrigin) });
 }
 
 /** Preparation only. The Coordinator retains the admitted process selection, queue and cache. */

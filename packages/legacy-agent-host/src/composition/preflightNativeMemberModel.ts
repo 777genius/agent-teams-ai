@@ -1,3 +1,4 @@
+import { PreparedOpenCodeReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import {
   capturePreparedModelReference,
   assertPreparedMemberModelReadiness,
@@ -167,9 +168,14 @@ async function prepareNativeMemberModel(
       profileId: previous.profileId,
       configRevision: previous.configRevision,
     };
-    const value = owner.readCurrent(identity);
+    const originProof = previous.localModelReadinessOrigin
+      ? await PreparedOpenCodeReadinessOrigin.prepare(previous.localModelReadinessOrigin, selected,
+          providerId, () => { check(); return true; }, check)
+      : undefined;
+    check();
+    const value = owner.readCurrent(identity, originProof);
     if (!value) return held();
-    return finish(value, identity, previous.context, isCurrent);
+    return finish(value, identity, previous.context, isCurrent, originProof);
   }
   return owner.prepareContextual(
     commandId,
@@ -258,7 +264,8 @@ async function prepareNativeMemberModel(
     initial: ProviderModelProbeSnapshot,
     identity: { commandId: string; profileId: string; configRevision: string },
     context: string,
-    live: () => boolean
+    live: () => boolean,
+    originProof?: PreparedOpenCodeReadinessOrigin
   ): Promise<PreparedNativeMemberModel | undefined> {
     let value = initial;
     const check = () => {
@@ -274,7 +281,7 @@ async function prepareNativeMemberModel(
         }
         await new Promise<void>((resolve) => setTimeout(resolve, 25));
         check();
-        const next = owner.readCurrent(identity);
+        const next = owner.readCurrent(identity, originProof);
         if (
           !next ||
           next.context !== context ||

@@ -24,8 +24,12 @@ import {
 import {
   FileRuntimeSourceIndex,
   validateMixedRuntimeSourceHistory,
+  createRuntimeSourceHistoryValidator,
+  createStoredRuntimeSourcePublicationReader,
+  createStoredRuntimeSourcePublicationValidator,
 } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
+import { createStoredRuntimeSourcePublicationChecks } from '../dist/adapters/profile/runtimeSourcePublicationReads.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import {
   PreparedRuntimeSourceSeed,
@@ -3535,4 +3539,412 @@ test('management material legacy receipt keeps its original full guard path and 
   assert.equal(reads, 8, 'the original markerless algorithm keeps every full nested guard');
   assert.equal(existsSync(f.headerPath), false);
   assert.equal(f.nativeChecks(), 0);
+});
+
+function appendProtectedPublication(
+  f: Awaited<ReturnType<typeof mixedSourceMetadataFixture>>,
+  commandId: string,
+  previous?: ProtectedRuntimeSourceRecord
+) {
+  return f.append({
+    grant: f.grant,
+    commandId,
+    expectedRevision: previous?.revision ?? emptyRuntimeSourceRevision(f.grant.targetId),
+    candidate: f.candidate,
+    sourceIdentity: f.sourceIdentity,
+    predecessor: previous
+      ? {
+          kind: 'protected',
+          sourceId: previous.grant.targetId,
+          revision: previous.revision,
+          commandId: previous.commandId,
+        }
+      : { kind: 'seed' },
+  });
+}
+
+function observeExactPublicationParses(t: TestContext, texts: readonly string[]) {
+  const selected = new Set(texts),
+    counts = new Map<string, number>();
+  const parse = JSON.parse;
+  t.mock.method(JSON, 'parse', (text: string, reviver?: Parameters<typeof JSON.parse>[1]) => {
+    if (selected.has(text)) counts.set(text, (counts.get(text) ?? 0) + 1);
+    return parse(text, reviver);
+  });
+  return (text?: string) =>
+    text === undefined
+      ? [...counts.values()].reduce((total, value) => total + value, 0)
+      : (counts.get(text) ?? 0);
+}
+
+function legacyPublicationForDecode(
+  f: Awaited<ReturnType<typeof mixedSourceMetadataFixture>>,
+  commandId: string
+): StoredRuntimeSourceCommand {
+  const { sourceAuthority: _marker, ...grant } = {
+    ...f.grant,
+    ownerId: 'TEST-owner-π',
+    targetId: 'e'.repeat(64),
+  };
+  const input = {
+    grant,
+    commandId,
+    expectedRevision: 'a'.repeat(64),
+    candidate: { sourceKind: 'captured' as const, executable: f.candidate.executable },
+  };
+  return {
+    schemaVersion: 1,
+    kind: 'runtime.source',
+    commandId,
+    profileId: grant.profileId,
+    configRevision: grant.configRevision,
+    providerId: grant.runtimeId,
+    fingerprint: runtimeDigest(input),
+    selectionDigest: input.expectedRevision,
+    resourceId: grant.targetId,
+    resourceHeld: false,
+    sourceId: grant.targetId,
+    revision: runtimeDigest({
+      previousRevision: input.expectedRevision,
+      commandId,
+      grant,
+      candidate: input.candidate,
+    }),
+    expectedRevision: input.expectedRevision,
+    publicationJson: JSON.stringify(input),
+    phase: 'published',
+  };
+}
+
+test('protected publication decoding preserves the warm physical mixed-history trace and every Header read', async (t) => {
+  const f = await mixedSourceMetadataFixture(t);
+  const a = appendProtectedPublication(f, 'TEST-decode-A');
+  const b = appendProtectedPublication(f, 'TEST-decode-B', a.record);
+  const commands = f.commands();
+  commands.write(a.receipt);
+  commands.write(b.receipt);
+  const trace: string[] = [];
+  const read = commands.read.bind(commands),
+    list = commands.list.bind(commands),
+    indexRead = f.index.read.bind(f.index);
+  t.mock.method(commands, 'read', (id: string) => {
+    trace.push(id);
+    return read(id);
+  });
+  t.mock.method(commands, 'list', function* () {
+    trace.push('list');
+    yield* list();
+  });
+  t.mock.method(f.index, 'read', () => {
+    trace.push('index');
+    return indexRead();
+  });
+  const original = () => {
+    trace.push('Header');
+    f.current();
+  };
+  const capture = (checks: ReturnType<typeof createRuntimeSourceHistoryValidator>) =>
+    captureRuntimeSourceStructuralHistory({
+      commands,
+      read: () => {
+        const value = f.index.read();
+        checks.validateHistory(value, commands);
+        return value;
+      },
+      validatePublication: checks.validatePublication,
+      assertOriginal: original,
+      loseOriginal: () => assert.fail('TEST intact history cannot lose its original'),
+    });
+  const baseline = capture({
+    validatePublication: (saved) => {
+      readStoredRuntimeSourcePublication(saved);
+    },
+    validateHistory: (index, store) => validateRuntimeSourceHistory(index, store),
+  });
+  trace.length = 0;
+  baseline.assertCurrent();
+  const expectedTrace = [...trace];
+  assert.ok(
+    expectedTrace.includes('index') &&
+      expectedTrace.includes('list') &&
+      expectedTrace.includes('Header')
+  );
+  const decodes = observeExactPublicationParses(t, [
+    a.receipt.publicationJson!,
+    b.receipt.publicationJson!,
+  ]);
+  let cryptoCalls = 0;
+  t.mock.method(crypto, 'scrypt', () => {
+    cryptoCalls++;
+    throw new Error('TEST metadata must not derive material');
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const checks = createRuntimeSourceHistoryValidator(),
+    warm = capture(checks);
+  assert.equal(decodes(), 2);
+  for (let repeat = 0; repeat < 2; repeat++) {
+    await Promise.resolve();
+    trace.length = 0;
+    warm.assertCurrent();
+    assert.deepEqual(
+      trace,
+      expectedTrace,
+      'memoization leaves the exact physical/callback order intact'
+    );
+    assert.equal(
+      decodes(),
+      2,
+      'history and publication validation share only the two exact decodes'
+    );
+  }
+  capture(createRuntimeSourceHistoryValidator()).assertCurrent();
+  assert.equal(decodes(), 4, 'another owner has no access to the first owner decode');
+  commands.write({ ...a.receipt, fingerprint: '0'.repeat(64) });
+  assert.throws(() => checks.validateHistory(f.index.read(), commands), { code: 'held' });
+  commands.write(a.receipt);
+  checks.validateHistory(f.index.read(), commands);
+  assert.ok(decodes() > 4, 'a relation failure clears the private decode');
+  assert.equal(cryptoCalls, 0);
+  assert.equal(f.nativeChecks(), 0);
+});
+
+test('protected publication decoding returns independent nested DTOs across warm reads and owners', async (t) => {
+  const f = await mixedSourceMetadataFixture(t),
+    { receipt } = appendProtectedPublication(f, 'TEST-decode-copies');
+  const expected = readStoredRuntimeSourcePublication(receipt);
+  const decodes = observeExactPublicationParses(t, [receipt.publicationJson!]);
+  const read = createStoredRuntimeSourcePublicationReader();
+  const first = read(receipt);
+  first.candidate.openCodeDefault!.modelId = 'TEST-mutated-first';
+  first.grant.teamScopes.push({
+    teamId: 'TEST-extra',
+    projectId: 'TEST-extra',
+    workspaceId: 'TEST-extra',
+  });
+  await Promise.resolve();
+  const second = read(receipt);
+  assert.deepEqual(second, expected);
+  second.candidate.executable.sha256 = '0'.repeat(64);
+  assert.deepEqual(read(receipt), expected);
+  assert.equal(decodes(), 1);
+  assert.deepEqual(createStoredRuntimeSourcePublicationReader()(receipt), expected);
+  assert.equal(decodes(), 2);
+  assert.deepEqual(readStoredRuntimeSourcePublication(receipt), expected);
+  assert.equal(
+    decodes(),
+    3,
+    'independent default public reads keep their original uncached behavior'
+  );
+});
+
+test('protected publication decoding revalidates strict fresh receipt fields and clears every refusal', async (t) => {
+  const f = await mixedSourceMetadataFixture(t),
+    { receipt } = appendProtectedPublication(f, 'TEST-decode-receipt');
+  const validate = createStoredRuntimeSourcePublicationValidator();
+  const decodes = observeExactPublicationParses(t, [receipt.publicationJson!]);
+  const changes = [
+    { commandId: 'TEST-other-command' },
+    { expectedRevision: '0'.repeat(64) },
+    { fingerprint: '0'.repeat(64) },
+    { revision: '0'.repeat(64) },
+    { sourceId: '0'.repeat(64) },
+    { resourceId: '0'.repeat(64) },
+    { profileId: 'TEST-other-profile' },
+    { configRevision: 'TEST-other-config' },
+    { providerId: 'codex' },
+    { selectionDigest: '0'.repeat(64) },
+    { selectionFingerprintKdf: { version: 1, salt: '0'.repeat(32) } },
+    { sourceIdentity: undefined },
+    { sourceIdentity: { ...receipt.sourceIdentity, TEST_unknown: true } },
+    { phase: 'published', resourceHeld: true },
+    { phase: 'verifying', resourceHeld: false },
+    { phase: 'verified', nativeVersion: undefined },
+    { reason: 'TEST-unknown-reason' },
+    { TEST_unknown: true },
+  ];
+  for (const change of changes) {
+    validate(receipt);
+    const before = decodes();
+    assert.throws(() => validate({ ...receipt, ...change } as StoredRuntimeSourceCommand), {
+      code: 'held',
+    });
+    assert.equal(
+      decodes(),
+      before,
+      'a warm text never suppresses fresh receipt/pair/schema rejection'
+    );
+    validate(receipt);
+    assert.equal(decodes(), before + 1, 'receipt failure retires the pure decode');
+  }
+  const valid = JSON.parse(receipt.publicationJson!) as ProtectedRuntimeSourceInput;
+  const unicodeText = JSON.stringify({
+    ...valid,
+    candidate: {
+      ...valid.candidate,
+      openCodeDefault: { ...valid.candidate.openCodeDefault!, variant: 'TEST-π' },
+    },
+  }).padEnd(2 * 1024 * 1024);
+  assert.equal(unicodeText.length, 2 * 1024 * 1024);
+  assert.ok(Buffer.byteLength(unicodeText) > 2 * 1024 * 1024);
+  validate(receipt);
+  assert.throws(() => validate({ ...receipt, publicationJson: unicodeText }), { code: 'held' });
+  const afterFailure = decodes();
+  validate(receipt);
+  assert.equal(
+    decodes(),
+    afterFailure + 1,
+    'the original UTF-8 byte limit is checked before memo reuse'
+  );
+});
+
+test('protected publication decoding compares fresh raw records and predecessors at identical protected F/R', async (t) => {
+  const f = await mixedSourceMetadataFixture(t),
+    a = appendProtectedPublication(f, 'TEST-decode-chain-A');
+  const b = appendProtectedPublication(f, 'TEST-decode-chain-B', a.record),
+    index = f.index.read();
+  const checks = createRuntimeSourceHistoryValidator();
+  const commands = { read: (id: string) => f.receipts.get(id) };
+  const relation = createStoredRuntimeSourcePublicationChecks();
+  const originalPredecessor = { record: a.record, receipt: a.receipt };
+  relation.validateProtectedRelation(b.receipt, b.record, originalPredecessor);
+  assert.throws(
+    () => relation.validateProtectedRelation(b.receipt, b.record, {
+      record: a.record, receipt: { ...a.receipt, fingerprint: '0'.repeat(64) },
+    }),
+    { code: 'held' },
+    'the successor independently validates its warmed predecessor receipt'
+  );
+  relation.validateProtectedRelation(b.receipt, b.record, originalPredecessor);
+  const replacedPredecessor = structuredClone(a.record);
+  replacedPredecessor.candidate.openCodeDefault!.modelId = 'TEST-replaced-predecessor-body';
+  assert.throws(
+    () => relation.validateProtectedRelation(b.receipt, b.record, {
+      record: replacedPredecessor, receipt: a.receipt,
+    }),
+    { code: 'held' },
+    'copied predecessor F/R cannot hide a different raw record'
+  );
+  checks.validateHistory(index, commands);
+  const changed = structuredClone(index);
+  changed.records[1]!.candidate.openCodeDefault!.modelId = 'TEST-substituted';
+  assert.equal(changed.records[1]!.revision, b.record.revision);
+  assert.throws(() => checks.validateHistory(changed, commands), { code: 'held' });
+  checks.validateHistory(index, commands);
+  f.receipts.set(a.receipt.commandId, { ...a.receipt, fingerprint: '0'.repeat(64) });
+  assert.throws(() => checks.validateHistory(index, commands), { code: 'held' });
+  f.receipts.set(a.receipt.commandId, a.receipt);
+  checks.validateHistory(index, commands);
+  const predecessor = structuredClone(index);
+  const successor = predecessor.records[1]!;
+  assert.ok('predecessor' in successor);
+  successor.predecessor = {
+    kind: 'protected',
+    sourceId: a.record.grant.targetId,
+    commandId: 'TEST-replaced-original',
+    revision: a.record.revision,
+  };
+  assert.throws(() => checks.validateHistory(predecessor, commands), { code: 'held' });
+  checks.validateHistory(index, commands);
+  const decodes = observeExactPublicationParses(t, [
+    a.receipt.publicationJson!,
+    b.receipt.publicationJson!,
+  ]);
+  assert.throws(
+    () =>
+      checks.validateHistory(index, {
+        read: () => {
+          throw new Error('TEST read failed');
+        },
+      }),
+    /TEST read failed/u
+  );
+  checks.validateHistory(index, commands);
+  assert.equal(decodes(), 2, 'an original command-read exception clears shared decoding');
+});
+
+test('protected publication decoding keeps valid held phases structural and never invents a runnable ACK', async (t) => {
+  const f = await mixedSourceMetadataFixture(t),
+    { receipt } = appendProtectedPublication(f, 'TEST-decode-phases');
+  const checks = createRuntimeSourceHistoryValidator(),
+    index = f.index.read();
+  const decodes = observeExactPublicationParses(t, [receipt.publicationJson!]);
+  for (const row of [
+    receipt,
+    { ...receipt, phase: 'held' as const, resourceHeld: false },
+    { ...receipt, phase: 'verifying' as const, resourceHeld: true },
+    { ...receipt, phase: 'verified' as const, resourceHeld: false },
+  ]) {
+    const original = structuredClone(row);
+    checks.validateHistory(index, { read: () => row });
+    checks.validatePublication(row);
+    assert.deepEqual(
+      row,
+      original,
+      'metadata validation cannot change phase, cleanup or native facts'
+    );
+  }
+  assert.equal(decodes(), 1);
+});
+
+test('protected publication decoding shares the two-entry UTF-8 budget across legacy and protected formats', async (t) => {
+  const f = await mixedSourceMetadataFixture(t),
+    { receipt: protectedRow } = appendProtectedPublication(f, 'TEST-decode-protected-budget');
+  const legacyA = legacyPublicationForDecode(f, 'TEST-decode-legacy-A'),
+    legacyB = legacyPublicationForDecode(f, 'TEST-decode-legacy-B');
+  const largeProtected = {
+    ...protectedRow,
+    publicationJson: protectedRow.publicationJson!.padEnd(1024 * 1024),
+  };
+  const largeLegacy = { ...legacyA, publicationJson: legacyA.publicationJson!.padEnd(1024 * 1024) };
+  const decodes = observeExactPublicationParses(t, [
+    protectedRow.publicationJson!,
+    legacyA.publicationJson!,
+    legacyB.publicationJson!,
+    largeProtected.publicationJson,
+    largeLegacy.publicationJson,
+  ]);
+  const checks = createRuntimeSourceHistoryValidator();
+  checks.validatePublication(protectedRow);
+  checks.validatePublication(legacyA);
+  checks.validateHistory(f.index.read(), { read: () => protectedRow });
+  assert.equal(decodes(), 2, 'history and publication validators share the same small memo');
+  checks.validatePublication(legacyB);
+  checks.validatePublication(protectedRow);
+  assert.equal(decodes(), 3);
+  checks.validatePublication(legacyA);
+  assert.equal(decodes(), 4, 'a third format/text entry evicts the least recently used value');
+  assert.equal(
+    largeProtected.publicationJson.length + largeLegacy.publicationJson.length,
+    2 * 1024 * 1024
+  );
+  assert.ok(
+    Buffer.byteLength(largeProtected.publicationJson) +
+      Buffer.byteLength(largeLegacy.publicationJson) >
+      2 * 1024 * 1024
+  );
+  checks.validatePublication(largeProtected);
+  checks.validatePublication(largeLegacy);
+  checks.validatePublication(largeProtected);
+  assert.equal(
+    decodes(largeProtected.publicationJson),
+    2,
+    'the aggregate UTF-8 bound also spans formats'
+  );
+  const { sourceIdentity: _identity, ...legacyDiscriminator } = protectedRow;
+  assert.throws(
+    () => checks.validatePublication(legacyDiscriminator),
+    { code: 'held' },
+    'identical protected JSON cannot become a legacy memo hit'
+  );
+  checks.validatePublication(protectedRow);
+  const before = decodes(protectedRow.publicationJson!);
+  assert.throws(() => checks.validatePublication({ ...protectedRow, publicationJson: '{' }), {
+    code: 'held',
+  });
+  checks.validatePublication(protectedRow);
+  assert.equal(decodes(protectedRow.publicationJson!), before + 1);
 });

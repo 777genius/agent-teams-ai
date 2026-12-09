@@ -10,6 +10,7 @@ function held(): never { throw new ManagementCommandError('held'); }
 
 /** Readonly compatibility evidence. Fresh native owners accept PreparedOpenCodeAccount instead. */
 export class RetainedOpenCodeAccount {
+  readonly readinessOrigin = undefined;
   readonly digest: string;
   readonly nativeCredentialScopeDigest: string | undefined;
   readonly authCredential = undefined;

@@ -1,3 +1,4 @@
+import { assertReadinessOriginAdmission, preparedReadinessOrigin, type PreparedOpenCodeReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { z } from 'zod';
 import { createModelProbeReads } from './commandRecords.js';
 import { prepareModelProbeContextual } from './PreparedManagementTargets.js';
@@ -61,13 +62,14 @@ export interface NativeModelProbe {
   readiness?(): NativeLocalReadinessEvidence | undefined;
   nativeFileKeyWitness?(): unknown;
 }
-export type ModelProbePreparation = (
+export type ModelProbePreparation = ((
   input: ModelProbeInput,
   isCurrent: () => boolean,
   purpose?: NativeModelProbePurpose,
   origin?: LocalModelReadinessOrigin
-) => NativeModelProbe;
+) => NativeModelProbe) & { readonly readinessOrigin?: PreparedOpenCodeReadinessOrigin };
 interface ActiveProbe {
+  readinessOrigin?: PreparedOpenCodeReadinessOrigin;
   saved: StoredModelProbe;
   native: NativeModelProbe;
   abort: AbortController;
@@ -101,7 +103,8 @@ export interface ModelProbeOwnerOptions {
   readinessOriginCurrent?(
     origin: LocalModelReadinessOrigin,
     input: ModelProbeInput,
-    current?: () => boolean
+    current?: () => boolean,
+    prepared?: PreparedOpenCodeReadinessOrigin
   ): boolean;
 }
 
@@ -125,6 +128,7 @@ export class ModelProbeOwner {
       snapshot: (saved) => this.snapshot(saved),
       probeUncertain: (saved) => this.probeUncertain(saved),
       preparing: (id) => this.preparing.get(id),
+      preparedOrigin: (saved) => this.active.get(saved.commandId)?.readinessOrigin,
     });
   }
 
@@ -238,8 +242,8 @@ export class ModelProbeOwner {
   }
 
   /** B2 may consume only this original complete receipt, never a public ok boolean. */
-  readNativeReadiness(raw: unknown) {
-    return this.reads.readNativeReadiness(raw);
+  readNativeReadiness(raw: unknown, prepared?: PreparedOpenCodeReadinessOrigin) {
+    return this.reads.readNativeReadiness(raw, prepared);
   }
 
   /** Exact private inspection only. The caller still needs captureReadinessReference to qualify it. */
@@ -394,9 +398,11 @@ export class ModelProbeOwner {
     if (!isCurrent()) throw new ManagementCommandError('held');
     const previous = this.options.store.read(input.commandId);
     const target = this.options.select(input.profileId, input.configRevision, previous);
+    const originProof = preparedReadinessOrigin(prepare);
+    if (prepared?.origin) assertReadinessOriginAdmission(prepared.origin, input, originProof, !previous);
     if (
       prepared?.origin &&
-      this.options.readinessOriginCurrent?.(prepared.origin, input, isCurrent) !== true
+      this.options.readinessOriginCurrent?.(prepared.origin, input, isCurrent, originProof) !== true
     )
       throw new ManagementCommandError('held');
     const original = purpose ? { ...input, purpose, target } : input;
@@ -471,7 +477,8 @@ export class ModelProbeOwner {
       claimWriteAttempted = true;
       this.options.store.write(saved);
       if (pending) pending.claimed = true;
-      entry = { saved, native, abort: new AbortController(), retired: false, isCurrent };
+      entry = { saved, native, abort: new AbortController(), retired: false, isCurrent,
+        ...(originProof ? { readinessOrigin: originProof } : {}) };
       this.active.set(input.commandId, entry);
     } catch (error) {
       // A write exception can follow durable publication of the original claim.
@@ -497,8 +504,20 @@ export class ModelProbeOwner {
   }
 
   /** Team evidence is usable only for the same current physical account/config target. */
-  readCurrent(raw: unknown): ProviderModelProbeSnapshot | null {
-    return this.reads.readCurrent(raw);
+  readCurrent(raw: unknown, prepared?: PreparedOpenCodeReadinessOrigin): ProviderModelProbeSnapshot | null {
+    return this.reads.readCurrent(raw, prepared);
+  }
+
+  /** An active observation uses only its original owner's already verified source proof. */
+  readActiveCurrent(raw: unknown): ProviderModelProbeSnapshot | undefined {
+    this.assertAdmission();
+    const input = identity.parse(raw), entry = this.active.get(input.commandId);
+    if (!entry) return undefined;
+    this.assertOriginal(entry);
+    const value = this.reads.readCurrent(input);
+    this.assertOriginal(entry);
+    if (!value) throw new ManagementCommandError('held');
+    return value;
   }
 
   async cancel(raw: unknown): Promise<ProviderModelProbeSnapshot> {

@@ -1,5 +1,6 @@
 import { modelReadinessMechanismDigest } from '../team-launch/launchReadiness.js';
 import { RetainedOpenCodeProbeOriginal } from '../adapters/providers/OpenCodeV2CredentialScope.js';
+import { protectRetainedReadinessOrigin } from '../adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import {
   captureOpenCodeProbeAccount,
   prepareRetainedOpenCodeProbeAccount,
@@ -10,7 +11,7 @@ import {
   originalReadinessSubset,
 } from '../adapters/providers/OpenCodeReadinessOrigin.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
-import { canonicalManagementValue, managementValuesEqual } from '../management/identity.js';
+import { canonicalManagementValue, managementDigest, managementValuesEqual } from '../management/identity.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { teamModelProbeMechanism, teamModelProbeEffort } from './teamLaunchModelProbe.js';
@@ -166,8 +167,11 @@ export function captureActionModelReadiness(options: {
   if ((!prepared && !options.nativeSource) || (options.nativeSource && captured.length !== 1))
     held();
   options.nativeSource?.assertCurrent();
+  const nativePreparation = options.nativeSource
+    ? options.management.probes.readPreparation(firstCommand) : undefined;
   const cutoff = Math.min(
     prepared?.anchor.expiresAt ?? Infinity,
+    nativePreparation?.anchor?.expiresAt ?? Infinity,
     ...captured.map(
       (row) => admittedAt + (teamModelProbeMechanism(row.profile).modelProbeTimeoutMs ?? 90000)
     )
@@ -191,12 +195,13 @@ export function captureActionModelReadiness(options: {
       },
       options.authorized
     );
+  let retainedCutoff = Infinity;
   const current = () => {
     try {
       options.assertCurrent();
       options.nativeSource?.assertCurrent();
       return (
-        Date.now() < cutoff &&
+        Date.now() < Math.min(cutoff, retainedCutoff) &&
         captured.every((target) => {
           target.launcherSource?.assertCurrent();
           const row = options.launch.readModelReadinessAction(
@@ -268,10 +273,11 @@ export function captureActionModelReadiness(options: {
         const context = identity.fingerprint;
         const selectionDigest = identity.fingerprint;
         const original = options.nativeSource?.original;
-        const origin = prepared
+        let origin = prepared
           ? originalReadinessSubset(prepared.origin, profile.cwd, profile.nativeOptions.providerId)
           : original?.localModelReadinessOrigin;
-        const anchor =
+        let replayCutoff: number | undefined;
+        let anchor =
           prepared?.anchor ??
           (origin && original?.localModelReadinessPreparation
             ? {
@@ -283,16 +289,41 @@ export function captureActionModelReadiness(options: {
               }
             : undefined);
         if (origin && !anchor) held();
+        if (options.nativeSource && origin && anchor) {
+          const readChild = () => options.management.probes.readPreparationContextual(commandId, context);
+          const child = readChild();
+          const assertOriginal = () => {
+            if (!current() || !managementValuesEqual(child, readChild()) ||
+                !managementValuesEqual(nativePreparation, options.management.probes.readPreparation(firstCommand)))
+              held();
+          };
+          assertOriginal();
+          const childOrigin = child?.localModelReadinessOrigin;
+          if (child && (!childOrigin || !child.localModelReadinessPreparation)) held();
+          if (child) {
+            replayCutoff = child.readinessScope?.cutoff ?? held();
+            retainedCutoff = Math.min(retainedCutoff, replayCutoff, child.localModelReadinessPreparation!.expiresAt);
+            const { originDigest: _current, expiresAt: _cutoff, ...expected } = anchor;
+            const { originDigest: _saved, expiresAt: _savedCutoff, ...retained } = child.localModelReadinessPreparation!;
+            if (!managementValuesEqual(expected, retained)) held();
+          }
+          origin = await protectRetainedReadinessOrigin(
+            { ...origin, commandId: options.commandId, selectionDigest }, assertOriginal, childOrigin
+          );
+          assertOriginal();
+          anchor = child?.localModelReadinessPreparation ?? { ...anchor, originDigest: managementDigest(origin) };
+        }
+        const preparationCutoff = replayCutoff ?? cutoff;
         const reference = await prepareTeamModelReadiness({
           management: options.management,
           profile,
           commandId,
           context,
-          cutoff,
+          cutoff: preparationCutoff,
           isCurrent: current,
           ...(target.launcherSource ? { launcherSource: target.launcherSource } : {}),
           ...(anchor && origin
-            ? { prepared: { anchor: { ...anchor, expiresAt: cutoff }, origin } }
+            ? { prepared: { anchor: replayCutoff === undefined ? { ...anchor, expiresAt: cutoff } : anchor, origin } }
             : {}),
           scope: {
             schemaVersion: 1,
@@ -312,7 +343,7 @@ export function captureActionModelReadiness(options: {
                 ? payload.rosterRevision
                 : runtimeDigest(target.sourceBinding),
             workspace: profile.cwd,
-            cutoff,
+            cutoff: preparationCutoff,
             destinationKeys: rows.map((row) =>
               runtimeDigest({ launchId: row.binding.runId, memberId: row.entry.profile.memberId })
             ),
@@ -429,7 +460,8 @@ export async function captureNativeRestartReadiness(options: {
             saved.localModelReadinessOrigin,
             profile,
             providerId,
-            current
+            current,
+            prepared.account?.readinessOrigin
           )
         : undefined;
       const account =

@@ -531,16 +531,28 @@ test('warm source history reuses only publication decoding while every original 
   reads.length = 0;
   assert.deepEqual(await f.index.current({ grant: f.grant }), first);
   assert.deepEqual(reads, originalReads, 'the exact original index/receipt read order remains');
+  // Each current() also performs its independent public configuration projection.
+  // Its copied result is separate from the history validator's private decode.
+  const configurationCopies = copies(),
+    totalDecodes = decodes();
   assert.equal(
-    decodes(),
-    1,
-    'identical publication bytes are parsed once across both full inspections'
+    configurationCopies,
+    2,
+    'both configuration observations retain independent public copies'
   );
-  assert.equal(copies(), 0, 'history validation never allocates a discarded publication result');
+  assert.equal(
+    totalDecodes - configurationCopies,
+    1,
+    'history parses identical publication bytes once across both full inspections'
+  );
   sourceAuthority.readStoredRuntimeSourcePublication(f.saved);
   sourceAuthority.readStoredRuntimeSourcePublication(f.saved);
-  assert.equal(decodes(), 3, 'independent callers retain their uncached decoder');
-  assert.equal(copies(), 2, 'each independent public read still returns its own publication copy');
+  assert.equal(decodes(), totalDecodes + 2, 'independent callers retain their uncached decoder');
+  assert.equal(
+    copies(),
+    configurationCopies + 2,
+    'each independent public read still returns its own publication copy'
+  );
 });
 
 test('publication decode never lends its first or later nested result to the caller', async (t) => {
@@ -3003,7 +3015,7 @@ test('cold predecessor proof checks only its original and cannot become fresh so
         header: Parameters<typeof prepareOriginal>[1];
       }
     | undefined;
-  let proofs: PreparedRuntimeSourceSeeds | undefined,
+  let readProofs: (() => PreparedRuntimeSourceSeeds) | undefined,
     fresh: PreparedRuntimeSourceCandidate | undefined,
     seeds = 0,
     candidates = 0,
@@ -3022,7 +3034,7 @@ test('cold predecessor proof checks only its original and cannot become fresh so
     PreparedRuntimeSourceSeeds.prototype,
     'prepare',
     function (this: PreparedRuntimeSourceSeeds, ...args: Parameters<typeof prepareSeed>) {
-      proofs = this;
+      readProofs = () => this;
       return prepareSeed.apply(this, args);
     }
   );
@@ -3051,6 +3063,7 @@ test('cold predecessor proof checks only its original and cannot become fresh so
   );
   assert.equal(second.phase, 'published');
   assert.deepEqual([seeds, candidates, predecessors], [1, 1, 1]);
+  const proofs = readProofs?.();
   assert.ok(predecessor && proofs && fresh);
   const seed = f.profile.management![0]!;
   const current = proofs.current(seed, input.sourceIdentity.fingerprintKdf);
