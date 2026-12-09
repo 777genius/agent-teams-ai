@@ -35,7 +35,6 @@ import {
   RuntimeSourceUnavailable,
 } from './runtimeSourceGrantAuthority.js';
 import { assertRuntimeSourceQualification } from './verifyRuntimeSourceCandidate.js';
-
 import {
   runtimeSourceProcessOriginSchema,
   runtimeSourceRecipeIdentity,
@@ -57,7 +56,6 @@ import type {
 } from './runtimeSourceContracts.js';
 
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
-
 const held = (): never => {
   throw new ManagementCommandError('held');
 };
@@ -91,7 +89,6 @@ export class RuntimeSourceRecipeOriginal {
   readonly #baseWaiters = new Set<() => void>();
   #lost = false;
   #selectionLost = false;
-
   constructor(
     token: symbol,
     owner: RuntimeSourcePreparation,
@@ -124,7 +121,6 @@ export class RuntimeSourceRecipeOriginal {
   get reference(): RuntimeSourceReference | undefined {
     return this.#reference === undefined ? undefined : structuredClone(this.#reference);
   }
-
   assertCurrent(): void {
     if (this.#lost || this.#selectionLost) held();
     try {
@@ -134,7 +130,6 @@ export class RuntimeSourceRecipeOriginal {
       throw error;
     }
   }
-
   private static owned(
     owner: RuntimeSourcePreparation,
     value: RuntimeSourceRecipeOriginalValue
@@ -172,7 +167,6 @@ export class RuntimeSourceRecipeOriginal {
     // Before publication the caller also retains original.assertCurrent().
     return Object.freeze({ assertCurrent: () => value.assertPreparedOriginal() });
   }
-
   static resolve(
     owner: RuntimeSourcePreparation,
     original: RuntimeSourceRecipeOriginalValue,
@@ -205,7 +199,6 @@ export class RuntimeSourceRecipeOriginal {
     this.resolve(owner, original, recipe);
     return { selection: structuredClone(value.#selection), reference: value.reference };
   }
-
   static assertSelection(
     owner: RuntimeSourcePreparation,
     original: RuntimeSourceRecipeOriginalValue,
@@ -249,7 +242,6 @@ export class RuntimeSourceRecipeOriginal {
       throw error;
     }
   }
-
   static async prepareLauncher(
     owner: RuntimeSourcePreparation,
     original: RuntimeSourceRecipeOriginalValue,
@@ -348,7 +340,6 @@ export class RuntimeSourceRecipeOriginal {
     assertCurrent();
     return Object.freeze({ assertCurrent, readProcessOrigin });
   }
-
   static preparedOrigin(
     owner: RuntimeSourcePreparation,
     original: RuntimeSourceRecipeOriginalValue,
@@ -411,7 +402,6 @@ export class RuntimeSourceRecipeOriginal {
     if (result.provider !== recipe.provider) held();
     return result;
   }
-
   private assertPreparedOriginal(): void {
     if (this.#lost) held();
     const prepared = this.#prepared ?? held();
@@ -438,9 +428,7 @@ export class RuntimeSourcePreparation {
     fingerprintKdf: SecretFingerprintKdf;
     guard: () => void;
   }>();
-
   constructor(private readonly options: RuntimeSourcePreparationOptions) {}
-
   /** Whole history and checking-only Header reads; no material, Header creation or native work. */
   initializeMetadata(): SelectedSourceProof {
     this.assertSelectedCurrent();
@@ -466,7 +454,6 @@ export class RuntimeSourcePreparation {
       configRevision
     );
   }
-
   private assertLeaseOriginal(): void {
     if (this.originalsLost) held();
     try {
@@ -488,7 +475,6 @@ export class RuntimeSourcePreparation {
       throw error;
     }
   }
-
   private assertSelectedCurrent(): void {
     this.assertParentOriginal();
     try {
@@ -509,7 +495,6 @@ export class RuntimeSourcePreparation {
       },
     });
   }
-
   captureManagementLauncherSourceSelection(
     coordinates: Pick<ProviderManagementProfile, 'profileId' | 'configRevision'>,
     supplied?: ProviderManagementProfile
@@ -527,7 +512,6 @@ export class RuntimeSourcePreparation {
       supplied
     );
   }
-
   private trackSelectedPreparation<T>(
     run: (assertCurrent: () => void) => Promise<T>,
     assertOperation: () => void
@@ -575,7 +559,6 @@ export class RuntimeSourcePreparation {
     );
     return new RuntimeSourceRecipeOriginal(recipeOriginalToken, this, input);
   }
-
   prepareRecipeSelection(original: RuntimeSourceRecipeOriginalValue, assertOperation: () => void) {
     return this.trackSelectedPreparation(
       (current) => RuntimeSourceRecipeOriginal.prepare(this, original, current),
@@ -595,7 +578,6 @@ export class RuntimeSourcePreparation {
   ): void {
     RuntimeSourceRecipeOriginal.assertOriginalSelection(this, original, expected);
   }
-
   prepareLauncherRecipeSelection(
     original: RuntimeSourceRecipeOriginalValue,
     recipe: RuntimeMemberProfile,
@@ -623,14 +605,12 @@ export class RuntimeSourcePreparation {
   ): RuntimeMemberProfile {
     return RuntimeSourceRecipeOriginal.resolve(this, original, recipe);
   }
-
   projectRecipeConfiguration(
     original: RuntimeSourceRecipeOriginalValue,
     project: (recipe: RuntimeMemberProfile) => RuntimeRecipeConfiguration
   ): RuntimeRecipeConfiguration {
     return RuntimeSourceRecipeOriginal.projectConfiguration(this, original, project);
   }
-
   describePreparedRecipe(original: RuntimeSourceRecipeOriginalValue, recipe: RuntimeMemberProfile) {
     return RuntimeSourceRecipeOriginal.describePrepared(this, original, recipe);
   }
@@ -642,7 +622,6 @@ export class RuntimeSourcePreparation {
   ) {
     return RuntimeSourceRecipeOriginal.preparedOrigin(this, original, recipe, nativeOrigin);
   }
-
   sealPreparations(): void {
     this.sealed = true;
     this.proofs.sealPreparations();
@@ -653,7 +632,6 @@ export class RuntimeSourcePreparation {
     while (this.operations.size > 0) await Promise.all([...this.operations]);
     await this.proofs.settlePreparations();
   }
-
   private assertCurrent(): void {
     if (this.sealed || this.originalsLost) held();
     this.assertLeaseOriginal();
@@ -669,12 +647,10 @@ export class RuntimeSourcePreparation {
     this.assertCurrent();
     return this.initialized;
   }
-
   assertInitialized(): void {
     this.assertCurrent();
     if (!this.initialized) held();
   }
-
   /** A lost protected namespace may never be silently recreated, even for an ineligible seed. */
   assertFingerprintIdentityCreationEligible(): void {
     this.assertCurrent();
@@ -692,7 +668,6 @@ export class RuntimeSourcePreparation {
     });
     return this.initialization;
   }
-
   prepare(
     grant: RuntimeSourceGrant,
     commandId?: string,
@@ -721,7 +696,6 @@ export class RuntimeSourcePreparation {
     const assertOriginal = this.seedCurrent(grant, seed, identity);
     return this.proofs.current(seed, identity.value.fingerprintKdf, assertOriginal);
   }
-
   /** A retained chain keeps the first actual receipt anchor; a new chain uses a strong proof. */
   initialRevision(grant: RuntimeSourceGrant, seed: ProviderManagementProfile): string {
     const first = this.options.read().records.find((row) => row.grant.targetId === grant.targetId);
@@ -736,7 +710,6 @@ export class RuntimeSourcePreparation {
     }
     return this.current(seed, grant).selectionDigest(grant);
   }
-
   private prepareOriginal(
     grant: RuntimeSourceGrant,
     seed: ProviderManagementProfile,
@@ -785,7 +758,6 @@ export class RuntimeSourcePreparation {
     });
     return guard;
   }
-
   private materialContext(): RuntimeSourceMaterialPreparation {
     return {
       options: this.options,
@@ -808,7 +780,6 @@ export class RuntimeSourcePreparation {
     if (descriptor && !managementValuesEqual(identity.value.fingerprintKdf, descriptor)) held();
     return identity;
   }
-
   private receipt(commandId: string): StoredRuntimeSourceCommand {
     const receipt = this.options.commands.read(commandId);
     if (!receipt || receipt.kind !== 'runtime.source') return held();
