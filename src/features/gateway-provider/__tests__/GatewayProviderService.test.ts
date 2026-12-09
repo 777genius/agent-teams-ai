@@ -436,22 +436,35 @@ describe('GatewayProviderService', () => {
   });
 
   it('verifies large binding lists without exhausting the fingerprint KDF queue', async () => {
-    const { service } = await createService();
+    const { service, store } = await createService();
     const profile = await service.saveProfile({
       displayName: 'Local',
       baseUrl: 'http://127.0.0.1:8080',
     });
-    for (let index = 0; index < 9; index += 1) {
+    const seeded = await store.read();
+    // Create each valid row with the real binding/KDF path, without scanning earlier keys.
+    // Ten status checks exceed the KDF queue's one active plus eight pending requests.
+    for (let index = 0; index < 10; index += 1) {
       await service.bindMember({
         teamName: 'team',
         memberName: `member-${index}`,
         profileId: profile.id,
         apiKey: `gw-key-${index}`,
       });
+      await store.mutate((state) => {
+        seeded.sources.push(...state.sources);
+        seeded.bindings.push(...state.bindings);
+        state.sources = [];
+        state.bindings = [];
+      });
     }
+    await store.mutate((state) => {
+      state.sources = seeded.sources;
+      state.bindings = seeded.bindings;
+    });
 
     const bindings = await service.listBindings();
-    expect(bindings).toHaveLength(9);
+    expect(bindings).toHaveLength(10);
     expect(bindings.every((binding) => binding.credentialStatus === 'ready')).toBe(true);
   }, 30_000);
 
