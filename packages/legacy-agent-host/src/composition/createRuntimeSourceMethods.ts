@@ -207,7 +207,6 @@ export function createRuntimeSourceMethods(
     ])
   );
 }
-
 /** One completed OAuth original selects one published source; no material preparation occurs here. */
 export function readRuntimeSourceManagementOriginal(
   state: RuntimeSourcePublicationPorts,
@@ -721,7 +720,6 @@ export function readRuntimeSourcePublicationSnapshot(
 }
 
 /** Keep old fingerprints intact; only an equal authority set may reuse their original grant. */
-
 /** Historical current projection, after the original selected seed was prepared. */
 export function readLegacyRuntimeSourceCurrent(
   state: RuntimeSourcePublicationPorts,
