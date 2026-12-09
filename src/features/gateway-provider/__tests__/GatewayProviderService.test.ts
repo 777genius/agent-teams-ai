@@ -252,11 +252,12 @@ describe('GatewayProviderService', () => {
       apiKey: 'gw-key-original',
     };
     const original = await service.bindMember(owner);
-    const originalState = await store.read();
-    const originalFingerprint = originalState.sources[0]?.keyFingerprint;
-    if (!originalFingerprint) throw new Error('TEST original gateway fingerprint missing');
+    const originalFingerprint = createHash('sha256').update(owner.apiKey, 'utf8').digest('hex');
     await store.mutate(async (state) => {
-      delete state.sources[0]?.keyFingerprintKdf;
+      const source = state.sources[0];
+      if (!source) throw new Error('TEST original gateway source missing');
+      source.keyFingerprint = originalFingerprint;
+      delete source.keyFingerprintKdf;
     });
     // Simulate a user editing the shared API-key record outside the gateway binding.
     apiKeys.records.set('key-1', 'gw-key-replacement');
