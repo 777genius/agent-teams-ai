@@ -1114,7 +1114,29 @@ async function run() {
     `document.querySelector('.inflight-board [aria-label="Run graph"]')?.innerText.includes('TEST matrix')`,
     'original run graph with actual attempt jobs from the provider fixture'
   );
-  receipt.checks.push(...(await qualifyWorkflowDefinition(scenario)));
+  if (deviceFlow) {
+    const source = await readBoard(scenario, 'device-flow-workflow-file-boundary');
+    const run = source.pullRequests.find((pull) => pull.number === 3)?.ci?.runs.find(
+      (candidate) => candidate.id === 40 && candidate.attempt === 2
+    );
+    assert(run, 'Device Flow must retain the original Actions run metadata');
+    assert.equal(
+      run.definition,
+      undefined,
+      'Device Flow must not acquire private workflow definitions'
+    );
+    assert(
+      !(await audit()).some(
+        (event) => isRecord(event) && event.operation === 'RepositoryBoardWorkflowFiles'
+      ),
+      'Device Flow must not issue private workflow-file GraphQL requests'
+    );
+    receipt.checks.push(
+      'Device Flow preserves Actions run metadata while withholding private workflow definitions without issuing workflow-file GraphQL requests'
+    );
+  } else {
+    receipt.checks.push(...(await qualifyWorkflowDefinition(scenario)));
+  }
   await click(`document.querySelector('.inflight-board [aria-label="Close run graph"]')`);
   await click(`document.querySelector('.inflight-board [aria-label="PR 3"] [aria-label="Close"]')`);
 

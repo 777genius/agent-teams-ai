@@ -47,9 +47,29 @@ export async function qualifyProjectScope(
   } catch (error) {
     let diagnostics: unknown;
     try {
-      diagnostics = await cdp.evaluate(
-        `(async()=>{const s=window.__agentTeamsDevStore.getState();const groups=await window.electronAPI.getRepositoryGroups();return {firstTab:${JSON.stringify(firstTab)},worktreeId:${JSON.stringify(worktreeId)},activeTabId:s.activeTabId,selectedProjectId:s.selectedProjectId,tabs:s.getAllPaneTabs().filter(t=>t.type==='pr-monitor').map(t=>({id:t.id,contextId:t.contextId,projectId:t.projectId})),teamHeader:document.querySelector('[data-team-name="${primary.worktreeTeamName}"]')?.innerText??null,worktreeEntries:groups.flatMap(g=>g.worktrees).filter(w=>w.path===${JSON.stringify(primary.otherWorktree)}).map(w=>({id:w.id,path:w.path}))};})()`
+      const remote = await cdp.evaluate(
+        `(async()=>{const s=window.__agentTeamsDevStore.getState();const groups=await window.electronAPI.getRepositoryGroups();return {activeTabId:s.activeTabId,selectedProjectId:s.selectedProjectId,tabs:s.getAllPaneTabs().filter(t=>t.type==='pr-monitor').map(t=>({id:t.id,contextId:t.contextId,projectId:t.projectId})),teamHeaders:Array.from(document.querySelectorAll('[data-team-name]'),e=>({teamName:e.getAttribute('data-team-name'),text:e.innerText??null})),worktrees:groups.flatMap(g=>g.worktrees).map(w=>({id:w.id,path:w.path}))};})()`
       );
+      const snapshot = isRecord(remote) ? remote : {};
+      const tabs = Array.isArray(snapshot.tabs) ? snapshot.tabs.filter(isRecord) : [];
+      const teamHeaders = Array.isArray(snapshot.teamHeaders)
+        ? snapshot.teamHeaders.filter(isRecord)
+        : [];
+      const worktrees = Array.isArray(snapshot.worktrees)
+        ? snapshot.worktrees.filter(isRecord)
+        : [];
+      diagnostics = {
+        firstTab,
+        worktreeId,
+        activeTabId: snapshot.activeTabId ?? null,
+        selectedProjectId: snapshot.selectedProjectId ?? null,
+        tabs,
+        teamHeader:
+          teamHeaders.find((entry) => entry.teamName === primary.worktreeTeamName)?.text ?? null,
+        worktreeEntries: worktrees
+          .filter((entry) => entry.path === primary.otherWorktree)
+          .map((entry) => ({ id: entry.id, path: entry.path })),
+      };
     } catch {
       diagnostics = { unavailable: 'CDP diagnostics unavailable' };
     }
