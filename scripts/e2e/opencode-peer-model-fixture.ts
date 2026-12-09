@@ -248,8 +248,8 @@ export function createPeerModelFixture(options: {
       const isAck = peer?.[1] === 'ACK';
       // The runtime routes the reply to the original peer, not to the local user.
       // Keep both sides bound to the signed seed candidate and exact send receipt.
-      const expectedFrom = isAck ? candidate.from : candidate.to;
-      const expectedTo = isAck ? candidate.to : candidate.from;
+      const expectedFrom = candidate.to;
+      const expectedTo = candidate.from;
       if (origin.from !== expectedFrom || origin.to !== expectedTo) return reject();
       const challenge = options.actions.get('challenge:' + nonce);
       const ack = options.actions.get('ack:' + nonce);
