@@ -272,3 +272,61 @@ it.each([false, true])(
     expect(calls).toEqual(isTeamAlive ? ['stop', 'launch'] : ['launch']);
   }
 );
+
+it('retries binding acknowledgement after the roster write without replaying that write', async () => {
+  const state = { replaced: false, bindings: false };
+  const validateBeforeReplace = vi.fn();
+  const stopTeam = vi.fn();
+  const replaceMembers = vi.fn();
+  const launchTeam = vi.fn();
+  let acknowledgementAttempts = 0;
+  const onMembersSaved = vi.fn(async () => {
+    acknowledgementAttempts += 1;
+    if (acknowledgementAttempts === 1) throw new Error('binding refresh unavailable');
+  });
+  const input = {
+    rosterReadOnly: false,
+    teamName: 'test-team',
+    isTeamAlive: true,
+    request: { teamName: 'test-team', cwd: '/tmp/test-project' },
+    members: [{ name: 'alice', model: 'new-model' }],
+    memberSettingsRelaunch: {
+      memberName: 'alice',
+      targetKind: 'member' as const,
+      expectedFingerprint: 'before',
+      expectedTeamSettingsFingerprint: 'team-before',
+      baseline: [{ memberName: 'alice', expectedFingerprint: 'before' }],
+      model: 'new-model',
+      effort: null,
+    },
+    validateBeforeReplace,
+    stopTeam,
+    replaceMembers,
+    launchTeam,
+    onMembersSaved,
+    onMembersReplaced: () => {
+      state.replaced = true;
+    },
+    onBindingsCommitted: () => { state.bindings = true; },
+  };
+
+  await expect(executeTeamRelaunch(input)).rejects.toThrow('binding refresh unavailable');
+  expect(state).toEqual({ replaced: true, bindings: false });
+  expect(validateBeforeReplace).toHaveBeenCalledTimes(2);
+  expect(stopTeam).toHaveBeenCalledOnce();
+  expect(replaceMembers).toHaveBeenCalledOnce();
+  expect(launchTeam).not.toHaveBeenCalled();
+
+  await executeTeamRelaunch({
+    ...input,
+    alreadyReplaced: state.replaced,
+    bindingsCommitted: state.bindings,
+  });
+
+  expect(validateBeforeReplace).toHaveBeenCalledTimes(2);
+  expect(stopTeam).toHaveBeenCalledOnce();
+  expect(replaceMembers).toHaveBeenCalledOnce();
+  expect(onMembersSaved).toHaveBeenCalledTimes(2);
+  expect(state.bindings).toBe(true);
+  expect(launchTeam).toHaveBeenCalledOnce();
+});
