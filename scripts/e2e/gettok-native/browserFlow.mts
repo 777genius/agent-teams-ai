@@ -119,16 +119,11 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
   const indicator = page.locator('[data-testid="gettok-subscription-indicator"]');
   assert.equal(await indicator.count(), 1, 'Exactly one global subscription indicator');
   const card = page.locator('[data-testid="gettok-subscription-card"]:visible').first();
-  const observe = async () => {
-    const snapshot = await poll(
-      'bounded native snapshot for shared status evidence',
-      () => nativeSnapshot(page),
-      5_000
-    );
-    const [label, detail] = await Promise.all([
-      indicator.getAttribute('aria-label'),
-      card.locator('p').first().textContent(),
-    ]);
+  const evidenceFor = (
+    snapshot: Awaited<ReturnType<typeof nativeSnapshot>>,
+    label: string | null,
+    detail: string | null
+  ) => {
     const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
     return {
       sequence: snapshot.sequence,
@@ -158,6 +153,18 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
       indicatorLabel: label,
       cardDetail: detail?.trim() ?? null,
     };
+  };
+  const observe = async () => {
+    const snapshot = await poll(
+      'bounded native snapshot for shared status evidence',
+      () => nativeSnapshot(page),
+      5_000
+    );
+    const [label, detail] = await Promise.all([
+      indicator.getAttribute('aria-label'),
+      card.locator('p').first().textContent(),
+    ]);
+    return evidenceFor(snapshot, label, detail);
   };
   try {
     // Refresh through the real UI action so the card and header share the latest
@@ -214,7 +221,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
     );
     await indicator.focus();
     await page.getByRole('tooltip').waitFor();
-    const tooltipPaidLine = await poll(
+    const tooltipObservation = await poll(
       'keyboard tooltip and both surfaces match the current native paid-period snapshot',
       async () => {
         const snapshot = await nativeSnapshot(page);
@@ -244,20 +251,26 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
           page.getByRole('tooltip').textContent(),
         ]);
         const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
-        const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
-        return paidLine === expectedLine &&
-          detail?.trim() === `${period.remaining} ${period.unit} remaining · paid until ${paidUntil}` &&
-          tooltip?.split('\n').includes(expectedLine)
-          ? expectedLine
-          : false;
+        const paidLine = label?.split('\\n').find((line) => line.startsWith('Paid period: '));
+        if (
+          paidLine !== expectedLine ||
+          detail?.trim() !== `${period.remaining} ${period.unit} remaining · paid until ${paidUntil}` ||
+          !tooltip?.split('\\n').includes(expectedLine)
+        )
+          return false;
+        // Retain the exact main-process snapshot and surfaces that passed the
+        // success predicate. A later background refresh must not replace evidence.
+        return {
+          paidLine: expectedLine,
+          evidence: evidenceFor(snapshot, label, detail),
+        };
       }
     );
     assert(
-      tooltipPaidLine.startsWith('Paid period: '),
+      tooltipObservation.paidLine.startsWith('Paid period: '),
       'Keyboard focus exposes the current complete paid window and end date'
     );
-    const confirmedEvidence = await poll('shared status success evidence', observe, 5_000);
-    await desktop.evidence('shared-status-confirmed.json', confirmedEvidence);
+    await desktop.evidence('shared-status-confirmed.json', tooltipObservation.evidence);
     await page.screenshot({
       path: path.join(desktop.dirs.evidence, 'shared-status-keyboard-tooltip.png'),
       fullPage: true,
