@@ -99,7 +99,12 @@ export function retainedManagedOpenCodeProviderDefinitions(
     if (seed.provider !== 'opencode' || seed.credentialSource !== 'app-managed') continue;
     const raw = seed.environment.OPENCODE_CONFIG_CONTENT;
     if (typeof raw !== 'string') continue;
-    const config: unknown = JSON.parse(raw);
+    let config: unknown;
+    try {
+      config = JSON.parse(raw);
+    } catch {
+      continue;
+    }
     if (!config || typeof config !== 'object' || Array.isArray(config)) continue;
     const definitions = (config as Record<string, unknown>).provider;
     if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions)) continue;
