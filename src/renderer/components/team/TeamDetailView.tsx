@@ -1342,7 +1342,7 @@ export const TeamDetailView = memo(function TeamDetailView({
     window.addEventListener('toggle-team-graph', handler);
     return () => window.removeEventListener('toggle-team-graph', handler);
   }, [handleOpenGraphTab, teamName]);
-  const memberAdditionProgressRef = useRef<Map<string, MemberAdditionProgress>>(new Map());
+  const memberAdditionProgressRef = useRef<Map<string, Map<string, MemberAdditionProgress>>>(new Map());
   const [sendDialogOpen, setSendDialogOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -3513,9 +3513,14 @@ export const TeamDetailView = memo(function TeamDetailView({
                   onAdd={async (entries: AddMemberEntry[], onMemberAdded) => {
                     setAddingMemberLoading(true);
                     try {
+                      let progress = memberAdditionProgressRef.current.get(teamName);
+                      if (!progress) {
+                        progress = new Map<string, MemberAdditionProgress>();
+                        memberAdditionProgressRef.current.set(teamName, progress);
+                      }
                       await executeMemberAdditionBatch(
                         entries,
-                        memberAdditionProgressRef.current,
+                        progress,
                         async (entry) => {
                           await memberActions.add({
                             name: entry.name,
@@ -3532,7 +3537,8 @@ export const TeamDetailView = memo(function TeamDetailView({
                         },
                         onMemberAdded
                       );
-                      memberAdditionProgressRef.current.clear();
+                      progress.clear();
+                      memberAdditionProgressRef.current.delete(teamName);
                       setAddMemberDialogOpen(false);
                     } finally {
                       setAddingMemberLoading(false);
