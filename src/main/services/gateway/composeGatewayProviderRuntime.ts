@@ -15,9 +15,10 @@ import { createLogger } from '@shared/utils/logger';
 import { app, BrowserWindow, shell, webContents } from 'electron';
 
 import { createGatewayLaunchRuntime } from './createGatewayLaunchRuntime';
-import { isGatewayMemberSaved } from './GatewayDraftRoster';
+import { isGatewayManagedModelSaved, isGatewayMemberSaved } from './GatewayDraftRoster';
 import {
   createGatewayDraftMembershipReader,
+  createGatewayManagedModelMembershipReader,
   createHostGatewayTeamOwnership,
 } from './HostGatewayTeamOwnership';
 
@@ -61,6 +62,10 @@ export function composeGatewayProviderRuntime(deps: {
     readManagedUsageDay: (binding, day) => requireNativeRuntime().readUsage(binding, day),
     drafts: {
       isMemberSaved: createGatewayDraftMembershipReader(hostOwnership, isLegacyMemberSaved),
+      isManagedModelSaved: createGatewayManagedModelMembershipReader(
+        hostOwnership,
+        (team, member, route) => isGatewayManagedModelSaved(getTeamsBasePath(), team, member, route)
+      ),
       hasSourceHistory: (ref) => gatewayLaunchRuntime.hasSourceHistory(ref),
       onRecoveryFailure: () =>
         logger.warn('Gateway draft recovery deferred: saved team evidence is unavailable.'),
