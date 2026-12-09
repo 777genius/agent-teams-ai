@@ -13,6 +13,7 @@ it('uses the identical original account selection for management and runtime sou
   const rows = [false, true].map((connected, index) => ({
     runtimeId: 'opencode' as const, owner: { ownerId: 'TEST-owner', revision: 'TEST-revision' },
     contextId: 'local', projectPath: null, profileId: `TEST-${index}`,
+    accountLabel: `TEST-account-${index}`,
     configRevision: 'TEST-config', hasSavedConnections: connected,
   }));
   const context: DesktopBackendCompositionContext = {
@@ -34,11 +35,17 @@ it('uses the identical original account selection for management and runtime sou
   rows[0]!.hasSavedConnections = true;
   await expect(targets.captureRuntimeSources('local', null, 'opencode', guard))
     .rejects.toMatchObject({ code: 'binding-conflict' });
-  for (const choice of await targets.accounts.list('local', null, guard)) {
+  const choices = await targets.accounts.list('local', null, guard);
+  expect(choices).toHaveLength(rows.length);
+  expect(choices.map(choice => choice.label).sort())
+    .toEqual(rows.map(row => row.accountLabel).sort());
+  for (const choice of choices) {
+    const original = rows.find(row => row.accountLabel === choice.label);
+    expect(original).toBeDefined();
     await expect(targets.captureRuntimeSources('local', null, 'opencode', guard, choice.connectionContextToken))
-      .rejects.toThrow(`TEST-selected:${choice.profileId}`);
+      .rejects.toThrow(`TEST-selected:${original!.profileId}`);
     await expect(targets.captureSelectedManagement('local', null, guard, 'opencode', choice.connectionContextToken))
-      .rejects.toThrow(`TEST-selected:${choice.profileId}`);
+      .rejects.toThrow(`TEST-selected:${original!.profileId}`);
   }
 });
 

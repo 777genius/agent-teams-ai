@@ -504,7 +504,10 @@ describe('EditTeamDialog canonical settings', () => {
       expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
       expect(onSaved).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();
-      expect(readDrafts(host)[0].roleSelection).toBe('Reviewer');
+      expect(readDrafts(host)[0]).toMatchObject({
+        roleSelection: '__custom__',
+        customRole: 'Reviewer',
+      });
       expect(host.textContent).not.toContain('Save outcome is unavailable');
       const save = Array.from(host.querySelectorAll('button')).find(
         (button) => button.textContent === 'Save'
@@ -691,8 +694,10 @@ describe('EditTeamDialog canonical settings', () => {
   it('retains the original Host save command after response loss and refuses a replacement payload', async () => {
     const saved = hostSource();
     vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
-    vi.mocked(api.teams.replaceMembers).mockRejectedValueOnce(new Error('TEST outcome unknown'));
-    const { root, click, host } = await setup(saved.teamName);
+    vi.mocked(api.teams.replaceMembers)
+      .mockRejectedValueOnce(new Error('TEST outcome unknown'))
+      .mockRejectedValueOnce(new Error('TEST outcome still unknown'));
+    const { root, click, host, onSaved, onClose } = await setup(saved.teamName);
     try {
       await click('change-member-role');
       await click('Save');
@@ -700,10 +705,14 @@ describe('EditTeamDialog canonical settings', () => {
       await click('Save');
       expect(vi.mocked(api.teams.replaceMembers).mock.calls[1][1]).toEqual(first);
       expect(api.teams.getSavedRequest).toHaveBeenCalledOnce();
+      expect(host.textContent).toContain('TEST outcome still unknown');
       await click('change-member-runtime');
+      expect(readDrafts(host)[0].model).toBe('edited/model');
       await click('Save');
       expect(api.teams.replaceMembers).toHaveBeenCalledTimes(2);
       expect(host.textContent).toContain('Retry its original settings');
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
     } finally {
       await act(() => Promise.resolve(root.unmount()));
     }
