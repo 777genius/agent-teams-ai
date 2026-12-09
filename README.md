@@ -1,4 +1,4 @@
-# You're the boss - Lead your AI agent teams
+# You're the boss - give your teams a goal
 
 [Boss, watch video](https://agentteams.live/)
 
@@ -17,7 +17,6 @@
 </p>
 
 <p align="center">
-  <strong>You're the boss. Give your teams a goal.</strong><br />
   Choose the teams and roles, then tell your leads how to work together. They can delegate tasks and coordinate handoffs across teams. Ask them to bring you the result, flag blockers they can't resolve and call on you for the decisions you want to own.<br />
   <sub>Free, open-source desktop app for macOS, Windows and Linux. For coding and broader project work. <strong>300+ models · 200+ LLM providers · Free models with no auth</strong> — no signup, API key or credit card needed to get started. Connect Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Kiro, Z.AI, Xiaomi, MiniMax, Kimi and more.</sub>
 
