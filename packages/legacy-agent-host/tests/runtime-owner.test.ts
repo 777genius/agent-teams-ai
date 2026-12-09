@@ -236,6 +236,13 @@ for (const mode of ['cleanup', 'already-failed', 'not-ready', 'unconfirmed'] as 
       assert.equal(retry.custody, 'unknown');
       assert.deepEqual(retry.explicitStop, stopped.explicitStop);
       assert.equal(f.sessions.get('session-A')!.closeCalls, 1);
+    } else if (mode === 'not-ready') {
+      assert.deepEqual(stopped.explicitStop, {
+        commandId: 'TEST-explicit-stop',
+        bindingDigest: runtimeDigest(binding()),
+      }, 'an admitted, owned session can be explicitly stopped before native readiness');
+      const later = await runtime.stopSession(binding(), undefined, 'TEST-retry-after-stop');
+      assert.deepEqual(later.explicitStop, stopped.explicitStop);
     } else {
       assert.equal(stopped.explicitStop, undefined);
       const later = await runtime.stopSession(binding(), undefined, 'TEST-retry-after-cleanup');
