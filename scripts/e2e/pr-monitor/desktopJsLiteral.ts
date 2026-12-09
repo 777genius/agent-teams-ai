@@ -15,5 +15,5 @@ const literalEscapes: Readonly<Record<string, string>> = {
 export function desktopJsLiteral(value: unknown): string {
   const serialized = JSON.stringify(value);
   if (typeof serialized !== 'string') throw new TypeError('TEST CDP value is not JSON-serializable');
-  return serialized.replace(/[<>\\b\\f\\n\\r\\t\\0\\u2028\\u2029]/g, (char) => literalEscapes[char]!);
+  return serialized.replace(/[<>\b\f\n\r\t\0\u2028\u2029]/g, (char) => literalEscapes[char]!);
 }
