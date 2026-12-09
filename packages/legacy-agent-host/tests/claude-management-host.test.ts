@@ -150,6 +150,52 @@ test('model probe retains normalized pre-mask failure while its public result an
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('a boolean native refusal records the actual helper entry and outcome without exposing its stream', async (t) => {
+  const lines = captureManagementDiagnostics(t);
+  const { root, selected } = await profile();
+  try {
+    const stdin = new PassThrough(), stdout = new PassThrough(), stderr = new PassThrough();
+    const stdio: ChildProcessWithoutNullStreams['stdio'] = [stdin, stdout, stderr, null, null];
+    const child = Object.assign(new ChildProcess(), { stdin, stdout, stderr, stdio });
+    let exitCode: number | null = null, stops = 0, userInputs = 0, buffer = '';
+    Object.defineProperty(child, 'exitCode', { get: () => exitCode });
+    stdin.on('data', (bytes: Buffer) => {
+      buffer += bytes.toString();
+      for (;;) {
+        const end = buffer.indexOf('\n'); if (end < 0) break;
+        const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (!line) continue;
+        const message: { type?: string; session_id?: string; request_id?: string; request?: { subtype?: string } } = JSON.parse(line);
+        if (message.type === 'control_request' && message.request?.subtype === 'initialize')
+          stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id,
+            response: { commands: [], output_style: 'default', available_output_styles: ['default'], account: {},
+              models: [{ value: 'haiku', resolvedModel: 'TEST-haiku', supportedEffortLevels: [] }] } } }) + '\n');
+        if (message.type === 'user') {
+          userInputs++;
+          // The real pinned SDK delivers this controlled no-tool protocol violation to the helper.
+          stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: message.session_id,
+            permissionMode: 'dontAsk', tools: ['TEST-private-native-tool'] }) + '\n');
+        }
+      }
+    });
+    const host = new ClaudeManagementHost(selected, () => true, () => ({
+      launch: () => child, seal: () => {}, isRunning: () => false,
+      confirmStopped: async () => {
+        stops++; exitCode = 0; stdout.end(); stderr.end(); child.emit('exit', 0, null); child.emit('close', 0, null);
+        return true;
+      },
+    }));
+    assert.equal(await host.probe('haiku', new AbortController().signal), false);
+    assert.equal(await host.close(), true); assert.equal(stops, 1); assert.equal(userInputs, 1);
+    const observed = lines.map(line => JSON.parse(line.slice('legacy-agent-host: claude-management '.length)) as { stage: string; code: string });
+    assert.ok(observed.some(value => value.stage === 'host-probe-entry' && value.code === 'claude.probe.started'));
+    assert.ok(observed.some(value => value.stage === 'host-probe-result' && value.code === 'claude.probe.refused'));
+    assert.ok(observed.some(value => value.stage === 'host-probe-result' && value.code === 'claude.probe.refused.initialization-invalid'));
+    assert.equal(observed.some(value => value.stage === 'host-probe-current' || value.stage === 'host-probe'), false);
+    assert.doesNotMatch(lines.join(''), /TEST-private-native-tool|TEST-haiku|TEST-profile|TEST-config|session_id/);
+    assert.equal(lines.join('').includes(root), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('coordinator current guard is observed before Host creation without changing its error or cleanup', async (t) => {
   const lines = captureManagementDiagnostics(t);
   const { root, selected } = await profile();

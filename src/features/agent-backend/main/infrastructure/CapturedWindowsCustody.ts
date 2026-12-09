@@ -102,11 +102,13 @@ export function readMainWindowsCustodySource(
   for (const [kind, raw] of [
     ['member', runtime.members ?? []],
     ['template', runtime.providerTemplates ?? []],
+    ['account-template', runtime.accountTemplates ?? []],
     ['management', source.management ?? []],
   ] as const) {
     if (!Array.isArray(raw) || raw.length > 256) unavailable();
     for (const [index, candidate] of raw.entries()) {
-      const member = record(candidate);
+      const member =
+        kind === 'account-template' ? record(record(candidate).template) : record(candidate);
       if (
         (member.provider !== 'claude' &&
           member.provider !== 'codex' &&
@@ -116,7 +118,7 @@ export function readMainWindowsCustodySource(
           member.nativeGeneration !== 'v1')
       )
         continue;
-      const parsed = nativeProcessProfileSchema.parse(candidate);
+      const parsed = nativeProcessProfileSchema.parse(member);
       if (!parsed.windowsBroker || parsed.windowsBroker.arch !== process.arch) unavailable();
       const association = captureWindowsSourceAssociation(kind, member, index);
       const environmentRecipe = captureWindowsEnvironmentRecipe(kind, member);

@@ -1,6 +1,7 @@
-import React, { act } from 'react';
+import React, { act, useContext } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { RuntimeProviderAccountContext } from '@features/runtime-provider-management/renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -23,6 +24,9 @@ const storeState = vi.hoisted(() => ({
     cliStatusLoading: false,
   },
 }));
+
+const scopedGetStatus = vi.hoisted(() => vi.fn());
+vi.mock('@renderer/api', () => ({ api: { openCodeRuntime: { getStatus: scopedGetStatus } } }));
 
 const quickConnect = vi.hoisted(() =>
   vi.fn(() => ({
@@ -49,6 +53,7 @@ vi.mock(
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   quickConnect.mockClear();
+  scopedGetStatus.mockReset();
   storeState.current.openCodeRuntimeStatus = {
     installed: true,
     state: 'ready',
@@ -59,6 +64,78 @@ beforeEach(() => {
 });
 
 describe('OpenCodeSourceDirectoryProvider', () => {
+  it.each(['TEST-managed-connected', 'TEST-native-connected'])(
+    'opens the exact selected account directory despite an unavailable unscoped status: %s',
+    async (connectionContextToken) => {
+      storeState.current.openCodeRuntimeStatus = null;
+      scopedGetStatus.mockResolvedValue({
+        installed: true,
+        state: 'ready',
+        source: 'captured-host',
+        version: '1.17.18',
+        sourceRevision: connectionContextToken,
+      });
+      const root = createRoot(document.createElement('div'));
+      try {
+        await act(async () =>
+          root.render(
+            <OpenCodeSourceDirectoryProvider
+              enabled
+              projectPath="/TEST/both-accounts"
+              connectionContextToken={connectionContextToken}
+            >
+              <span />
+            </OpenCodeSourceDirectoryProvider>
+          )
+        );
+        expect(scopedGetStatus).toHaveBeenCalledExactlyOnceWith({
+          projectPath: '/TEST/both-accounts',
+          connectionContextToken,
+        });
+        expect(storeState.current.fetchOpenCodeRuntimeStatus).not.toHaveBeenCalled();
+        expect(quickConnect).toHaveBeenLastCalledWith({
+          enabled: true,
+          projectPath: '/TEST/both-accounts',
+          connectionContextToken,
+          runtimeRevision: JSON.stringify(['ready', '1.17.18', null, connectionContextToken]),
+        });
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  );
+
+  it('preserves an inherited account token for descendant model selectors', async () => {
+    storeState.current.openCodeRuntimeStatus = null;
+    scopedGetStatus.mockResolvedValue({
+      installed: true,
+      state: 'ready',
+      source: 'captured-host',
+      version: '1.17.18',
+    });
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const ReadToken = () => <span>{useContext(RuntimeProviderAccountContext)}</span>;
+    try {
+      await act(async () =>
+        root.render(
+          <RuntimeProviderAccountContext.Provider value="TEST-inherited">
+            <OpenCodeSourceDirectoryProvider enabled projectPath="/TEST/inherited">
+              <ReadToken />
+            </OpenCodeSourceDirectoryProvider>
+          </RuntimeProviderAccountContext.Provider>
+        )
+      );
+      expect(host.textContent).toBe('TEST-inherited');
+      expect(scopedGetStatus).toHaveBeenCalledExactlyOnceWith({
+        projectPath: '/TEST/inherited',
+        connectionContextToken: 'TEST-inherited',
+      });
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   it('retains deferred discovery only while current-scope selector consumers remain mounted', async () => {
     const Demand = ({ path }: { path: string }) => {
       useOpenCodeSourceDirectory(path, true);

@@ -46,6 +46,7 @@ import type {
   StoredOAuthCommand,
 } from '../management/commandRecords.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type {
   FileRuntimeSourceIndex,
   RuntimeSourceRecord,
@@ -94,6 +95,8 @@ export interface RuntimeSourcePublicationPorts {
   checks: Iterable<RuntimeSourceCustody>;
   retainedSeed(record: RuntimeSourceRecord): ProviderManagementProfile;
   preparation: RuntimeSourcePreparation;
+  identity(descriptor?: SecretFingerprintKdf): CapturedHostFingerprintIdentity;
+  seedCurrent(grant: RuntimeSourceGrant, seed: ProviderManagementProfile, identity: CapturedHostFingerprintIdentity): () => void;
   options: RuntimeSourceIndexOptions;
   readonly sealed: boolean;
   assertWriter(): void;
@@ -204,7 +207,6 @@ export function createRuntimeSourceMethods(
     ])
   );
 }
-
 /** One completed OAuth original selects one published source; no material preparation occurs here. */
 export function readRuntimeSourceManagementOriginal(
   state: RuntimeSourcePublicationPorts,
@@ -423,8 +425,8 @@ export async function publishRuntimeSourceCandidate(
       configRevision: seed.configRevision,
       providerId: seed.provider,
       fingerprint,
-      selectionDigest: state.preparation.current(seed).selectionDigest(input.grant),
-      selectionFingerprintKdf: state.preparation.current(seed).fingerprintKdf,
+      selectionDigest: state.preparation.current(seed, input.grant).selectionDigest(input.grant),
+      selectionFingerprintKdf: state.preparation.current(seed, input.grant).fingerprintKdf,
       ...('sourceIdentity' in input ? { sourceIdentity: input.sourceIdentity } : {}),
       resourceId: input.grant.targetId,
       resourceHeld: false,
@@ -718,7 +720,6 @@ export function readRuntimeSourcePublicationSnapshot(
 }
 
 /** Keep old fingerprints intact; only an equal authority set may reuse their original grant. */
-
 /** Historical current projection, after the original selected seed was prepared. */
 export function readLegacyRuntimeSourceCurrent(
   state: RuntimeSourcePublicationPorts,

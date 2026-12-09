@@ -7,7 +7,7 @@ export const runtimeMember = z
     expectedGeneration: z.string().min(1).max(256).optional(),
   })
   .strict();
-export const runtimeControlId = z.string().min(1).max(256);
+export const runtimeControlId = z.string().min(1).max(256).refine((value) => !value.includes('\0'));
 // Question keys are displayed text from the existing 16 KiB activity content budget.
 const runtimeQuestionKey = z
   .string()

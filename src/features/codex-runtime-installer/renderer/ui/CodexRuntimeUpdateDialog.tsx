@@ -24,6 +24,7 @@ export interface CodexRuntimeUpdateDialogProps {
   loading: boolean;
   error?: string | null;
   onInstall: () => void;
+  onRestart?: () => void;
 }
 
 function isRuntimeBusy(status: CodexRuntimeStatus | null | undefined, loading: boolean): boolean {
@@ -42,11 +43,13 @@ export const CodexRuntimeUpdateDialog = ({
   loading,
   error,
   onInstall,
+  onRestart,
 }: CodexRuntimeUpdateDialogProps): React.JSX.Element => {
   const { t: commonT } = useAppTranslation('common');
   const { t: dashboardT } = useAppTranslation('dashboard');
   const { t: settingsT } = useAppTranslation('settings');
   const busy = isRuntimeBusy(status, loading);
+  const restartRequired = status?.needsRestart === true;
   const progressPercent = getCodexRuntimeProgressPercent(status);
   const completed =
     status?.installed === true &&
@@ -54,6 +57,7 @@ export const CodexRuntimeUpdateDialog = ({
     status.updateAvailable === false &&
     status.progress?.phase === 'ready';
   const actionLabel = useMemo(() => {
+    if (restartRequired) return dashboardT('cliStatus.runtimeInstall.restartApp', { defaultValue: 'Restart app' });
     if (status?.updateAvailable && status.latestVersion) {
       return status.version
         ? `${dashboardT('cliStatus.runtimeInstall.update')} ${formatRuntimeVersionTransition(status.version, status.latestVersion)}`
@@ -63,7 +67,7 @@ export const CodexRuntimeUpdateDialog = ({
       return dashboardT('cliStatus.runtimeInstall.retryInstall');
     }
     return dashboardT('cliStatus.runtimeInstall.install');
-  }, [dashboardT, status?.latestVersion, status?.state, status?.updateAvailable, status?.version]);
+  }, [dashboardT, restartRequired, status?.latestVersion, status?.state, status?.updateAvailable, status?.version]);
   const versionSummary =
     completed && status?.version
       ? `v${normalizeVersion(status.version)}`
@@ -111,7 +115,12 @@ export const CodexRuntimeUpdateDialog = ({
             </div>
           ) : null}
 
-          {status?.state === 'failed' || error ? (
+          {restartRequired ? (
+            <div className="flex items-start gap-2 rounded-md border border-amber-300/25 bg-amber-400/10 px-3 py-2 text-xs text-amber-100">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+              <span>{detail ?? dashboardT('cliStatus.runtimeInstall.restartRequired', { defaultValue: 'Restart the app to finish making Codex available for teams.' })}</span>
+            </div>
+          ) : status?.state === 'failed' || error ? (
             <div className="flex items-start gap-2 rounded-md border border-red-300/25 bg-red-400/10 px-3 py-2 text-xs text-red-200">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
               <span>{error ?? status?.error ?? detail}</span>
@@ -131,7 +140,11 @@ export const CodexRuntimeUpdateDialog = ({
             {completed ? commonT('actions.close') : commonT('updateDialog.later')}
           </Button>
           {!completed ? (
-            <Button onClick={onInstall} disabled={busy} className="gap-2 bg-blue-600 text-white">
+            <Button
+              onClick={restartRequired ? onRestart : onInstall}
+              disabled={busy || (restartRequired && !onRestart)}
+              className="gap-2 bg-blue-600 text-white"
+            >
               {busy ? <Loader2 className="size-4 animate-spin" /> : null}
               {busy ? settingsT('providerRuntime.runtime.updating') : actionLabel}
             </Button>

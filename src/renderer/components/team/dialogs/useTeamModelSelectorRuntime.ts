@@ -5,6 +5,7 @@ import {
   useRetainedLegacyLaunch,
   useRetainedLegacyRuntimeStatus,
 } from '@features/agent-backend/renderer';
+import { useAccountOpenCodeRuntimeStatus } from '@features/runtime-provider-management/renderer';
 import { useStore } from '@renderer/store';
 
 import type { CliInstallerSlice } from '@renderer/store/slices/cliInstallerSlice';
@@ -14,6 +15,7 @@ export function useTeamModelSelectorRuntime(projectPath: string) {
   const retained = useRetainedLegacyLaunch();
   const original = useRetainedLegacyRuntimeStatus(projectPath);
   const installers = useRetainedLegacyInstallers();
+  const accountRuntime = useAccountOpenCodeRuntimeStatus({ projectPath, enabled: !retained });
   const [revision, setRevision] = useState(0);
   const [installError, setInstallError] = useState<string | null>(null);
   const cliStatusLoading = useStore((s) => s.cliStatusLoading);
@@ -78,10 +80,16 @@ export function useTeamModelSelectorRuntime(projectPath: string) {
         cliProviderStatusScopeRevision,
         invalidateCliProviderModelCatalog,
         fetchCliProviderStatus,
-        openCodeRuntimeStatus,
-        openCodeRuntimeStatusLoading,
-        openCodeRuntimeError,
-        fetchOpenCodeRuntimeStatus,
+        openCodeRuntimeStatus: accountRuntime.scoped
+          ? accountRuntime.status
+          : openCodeRuntimeStatus,
+        openCodeRuntimeStatusLoading: accountRuntime.scoped
+          ? accountRuntime.loading
+          : openCodeRuntimeStatusLoading,
+        openCodeRuntimeError: accountRuntime.scoped ? accountRuntime.error : openCodeRuntimeError,
+        fetchOpenCodeRuntimeStatus: accountRuntime.scoped
+          ? accountRuntime.refresh
+          : fetchOpenCodeRuntimeStatus,
         codexRuntimeStatus,
         codexRuntimeStatusLoading,
         codexRuntimeError,

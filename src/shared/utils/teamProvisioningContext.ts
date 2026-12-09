@@ -28,10 +28,18 @@ export function parseTeamProvisioningContext(
     if (
       input.kind === 'create' &&
       Object.hasOwn(input, 'kind') &&
-      Object.keys(input).every((key) => ['kind', 'preparationId', 'draft'].includes(key))
+      Object.keys(input).every((key) =>
+        ['kind', 'preparationId', 'draft', 'connectionContextToken'].includes(key)
+      )
     ) {
       if (Object.keys(input).length === 1) return { kind: 'create' };
       if (
+        ('connectionContextToken' in input &&
+          (!Object.hasOwn(input, 'connectionContextToken') ||
+            typeof input.connectionContextToken !== 'string' ||
+            !input.connectionContextToken ||
+            input.connectionContextToken.length > 8192 ||
+            /[\0\r\n]/u.test(input.connectionContextToken))) ||
         !Object.hasOwn(input, 'preparationId') ||
         !Object.hasOwn(input, 'draft') ||
         typeof input.preparationId !== 'string' ||
@@ -49,6 +57,9 @@ export function parseTeamProvisioningContext(
         kind: 'create',
         preparationId: input.preparationId,
         draft: captureCreatedTeamDraft(input.draft as TeamCreateRequest),
+        ...(input.connectionContextToken === undefined
+          ? {}
+          : { connectionContextToken: input.connectionContextToken as string }),
       };
     }
     if (

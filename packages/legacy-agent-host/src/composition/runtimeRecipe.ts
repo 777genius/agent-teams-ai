@@ -1,3 +1,4 @@
+import { runtimeAccountTemplateSlot, runtimeAccountTemplateProfileIdForRecipe } from './runtimeAccountTemplateView.js';
 import {
   selectCurrentRuntimeSourceRecord,
   runtimeSourceGrantMatchesScope,
@@ -261,7 +262,7 @@ export async function prepareRuntimeSourcePublicationIdentity(
             };
           })()
       : { kind: 'seed' });
-  const proof = state.preparation.current(seed);
+  const proof = state.preparation.current(seed, input.grant);
   if (!entry.sourceMaterial) {
     const captured = structuredClone(input);
     const stable = () => {
@@ -414,7 +415,7 @@ export function runtimeRecipeRawSelection(
   providerId?: TeamMemberSettings['providerId'],
   restoring = false
 ): {
-  slot: { kind: 'member' | 'template'; index: number };
+  slot: import('./runtimeSourceContracts.js').RuntimeSourceRecipeSelection['slot'];
   recipe: RuntimeMemberProfile;
   usesTemplate: boolean;
 } {
@@ -423,7 +424,7 @@ export function runtimeRecipeRawSelection(
   const index = rows?.indexOf(selected.recipe) ?? -1;
   if (index < 0) throw new TeamLaunchError('hold', 'runtime-recipe-original');
   return {
-    slot: { kind: selected.usesTemplate ? 'template' : 'member', index },
+    slot: selected.usesTemplate ? runtimeAccountTemplateSlot(runtime?.providerTemplates, index) : { kind: 'member', index },
     recipe: structuredClone(selected.recipe),
     usesTemplate: selected.usesTemplate,
   };
@@ -735,7 +736,8 @@ export function currentRuntimeSourceRecipeReference(
     state.read(),
     scope,
     projectPath,
-    recipe.provider
+    recipe.provider,
+    runtimeAccountTemplateProfileIdForRecipe(state.profile, recipe)
   );
   if (record)
     readLegacyRuntimeSourceRecipe(

@@ -2,7 +2,10 @@ import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/o
 import { describe, expect, it } from 'vitest';
 
 import { teamHostProfileSchema } from '../../../packages/legacy-agent-host/dist/composition/teamHostProfile.js';
-import { buildHostDescriptor, buildHostProfile } from '../../../src/main/composition/buildHostProfile';
+import {
+  buildHostDescriptor,
+  buildHostProfile,
+} from '../../../src/main/composition/buildHostProfile';
 
 import type { HostProfileFacts } from '../../../src/main/composition/buildHostProfile';
 
@@ -32,7 +35,12 @@ const withCodex: HostProfileFacts = {
   codex: {
     executable: { path: '/tmp/TEST-host/codex/codex', sha256: hash('f') },
     protocolRevision: '0.162.0',
-    environment: { HOME: '/tmp/TEST-home', CODEX_HOME: '/tmp/TEST-home/.codex', TMPDIR: '/tmp/TEST-tmp', PATH: '/usr/bin:/bin' },
+    environment: {
+      HOME: '/tmp/TEST-home',
+      CODEX_HOME: '/tmp/TEST-home/.codex',
+      TMPDIR: '/tmp/TEST-tmp',
+      PATH: '/usr/bin:/bin',
+    },
     model: 'gpt-5.5',
     accountBinding: 'codex-account-1',
   },
@@ -81,6 +89,45 @@ describe('buildHostProfile', () => {
     }
   });
 
+  it('builds V2 native management and member recipes for each original account', () => {
+    const embedded = {
+      version: '2.1.4' as const,
+      directory: '/tmp/TEST-support',
+      manifestSha256: hash('a'),
+      platform: process.platform as 'darwin' | 'linux' | 'win32',
+      arch: process.arch as 'arm64' | 'x64',
+      externalDirectory: 'deny' as const,
+    };
+    const native = {
+      ...withOpenCode.opencode!,
+      protocolRevision: '2.1.4' as const,
+      v2: embedded,
+      profileId: 'native-account',
+    };
+    const managed = {
+      ...native,
+      profileId: 'managed-account',
+      credentialSource: 'app-managed' as const,
+      accountBinding: 'managed-account',
+      model: 'other-model',
+      v2: { ...embedded, providerConfiguration: { name: 'TEST public route' } },
+    };
+    const profile = buildHostProfile({
+      ...withOpenCode,
+      opencode: native,
+      opencodeAccounts: [native, managed],
+    });
+    expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();
+    const members = profile.runtime.accountTemplates!.map((row) => row.template);
+    expect(members.map((row) => row.nativeGeneration)).toEqual(['v2', 'v2']);
+    expect(members.map((row) => row.embedded)).toEqual([embedded, managed.v2]);
+    const management = profile.management.filter((row) => row.provider === 'opencode');
+    expect(management.map((row) => row.nativeModel)).toEqual([
+      { providerId: native.providerId, modelId: native.model },
+      { providerId: managed.providerId, modelId: managed.model },
+    ]);
+  });
+
   it('adds an OpenCode template and management row the Host schemas accept', () => {
     const profile = buildHostProfile(withOpenCode);
     expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();
@@ -89,22 +136,79 @@ describe('buildHostProfile', () => {
       'codex',
       'opencode',
     ]);
-    const descriptor = buildHostDescriptor(withOpenCode, { path: '/tmp/TEST-host/profile.json', sha256: hash('d') });
+    const descriptor = buildHostDescriptor(withOpenCode, {
+      path: '/tmp/TEST-host/profile.json',
+      sha256: hash('d'),
+    });
     expect(() => decodeDesktopBackendDescriptor(descriptor)).not.toThrow();
-    expect(descriptor.management.map((row) => row.runtimeId)).toEqual(['claude', 'codex', 'opencode']);
+    expect(descriptor.management.map((row) => row.runtimeId)).toEqual([
+      'claude',
+      'codex',
+      'opencode',
+    ]);
   });
 
   it('adds Codex templates and management rows the Host schemas accept', () => {
     const profile = buildHostProfile(withCodex);
     expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();
-    expect(profile.runtime.providerTemplates.map((row) => row.provider)).toEqual(['claude', 'codex']);
-    const descriptor = buildHostDescriptor(withCodex, { path: '/tmp/TEST-host/profile.json', sha256: hash('d') });
+    expect(profile.runtime.providerTemplates.map((row) => row.provider)).toEqual([
+      'claude',
+      'codex',
+    ]);
+    const descriptor = buildHostDescriptor(withCodex, {
+      path: '/tmp/TEST-host/profile.json',
+      sha256: hash('d'),
+    });
     expect(() => decodeDesktopBackendDescriptor(descriptor)).not.toThrow();
     expect(descriptor.management.map((row) => row.runtimeId)).toEqual(['claude', 'codex']);
   });
 
+  it.each(['codex', 'opencode'] as const)(
+    'builds a schema-valid %s-only profile and matching descriptor',
+    (provider) => {
+      const { claude: _claude, codex: _codex, opencode: _opencode, ...base } = withOpenCode;
+      const environment = {
+        ...withOpenCode[provider]!.environment,
+        HOME: '/tmp/TEST-provider-home',
+        TMPDIR: '/tmp/TEST-provider-tmp',
+      };
+      const singleProvider: HostProfileFacts =
+        provider === 'codex'
+          ? { ...base, codex: { ...withCodex.codex!, environment } }
+          : { ...base, opencode: { ...withOpenCode.opencode!, environment } };
+      const profile = buildHostProfile(singleProvider);
+      expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();
+      expect(profile.runtime.providerTemplates.map((row) => row.provider)).toEqual([provider]);
+      expect(profile.management.map((row) => row.provider)).toEqual([provider]);
+      const descriptor = buildHostDescriptor(singleProvider, {
+        path: '/tmp/TEST-host/profile.json',
+        sha256: hash('d'),
+      });
+      expect(() => decodeDesktopBackendDescriptor(descriptor)).not.toThrow();
+      expect(descriptor.management.map((row) => row.runtimeId)).toEqual([provider]);
+      expect(descriptor.owners[0]!.profile.env).toMatchObject({
+        HOME: '/tmp/TEST-provider-home',
+        TMPDIR: '/tmp/TEST-provider-tmp',
+      });
+    }
+  );
+
+  it('rejects an empty provider selection before generating a profile or descriptor', () => {
+    const { claude: _claude, ...withoutProviders } = facts;
+    expect(() => buildHostProfile(withoutProviders)).toThrow('No supported Host provider');
+    expect(() =>
+      buildHostDescriptor(withoutProviders, {
+        path: '/tmp/TEST-host/profile.json',
+        sha256: hash('d'),
+      })
+    ).toThrow('No supported Host provider');
+  });
+
   it('grants the human principal import authority so stopped legacy teams can move to the Host', () => {
-    const descriptor = buildHostDescriptor(facts, { path: '/tmp/TEST-host/profile.json', sha256: hash('d') });
+    const descriptor = buildHostDescriptor(facts, {
+      path: '/tmp/TEST-host/profile.json',
+      sha256: hash('d'),
+    });
     expect(decodeDesktopBackendDescriptor(descriptor).creation?.importAuthority).toEqual({
       principalId: 'human',
     });
@@ -113,7 +217,10 @@ describe('buildHostProfile', () => {
   it('produces a profile and descriptor the Host schemas accept', () => {
     const profile = buildHostProfile(facts);
     expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();
-    const descriptor = buildHostDescriptor(facts, { path: '/tmp/TEST-host/profile.json', sha256: hash('d') });
+    const descriptor = buildHostDescriptor(facts, {
+      path: '/tmp/TEST-host/profile.json',
+      sha256: hash('d'),
+    });
     expect(() => decodeDesktopBackendDescriptor(descriptor)).not.toThrow();
   });
 

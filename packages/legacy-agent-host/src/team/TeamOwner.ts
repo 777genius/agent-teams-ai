@@ -210,6 +210,8 @@ export class TeamOwner {
       binding: this.binding,
       store: this.store,
       readInbox: (memberName) => this.policy.readInbox(memberName),
+      readInboxStrict: (memberName) =>
+        this.policy.readInboxStrict?.(memberName) ?? this.policy.readInbox(memberName),
       state: () => this.state(),
       authorize: (principal, permission) => this.authorize(principal, permission),
       runtimeBindings: this.runtimeBindings,
@@ -222,7 +224,8 @@ export class TeamOwner {
     this.deliveryRecovery = new DeliveryRecovery(
       this.store,
       (intent) =>
-        !this.taskRecovery.retracting(intent) && this.deliveryAuthority.deliveryAuthorized(intent)
+        !this.taskRecovery.retracting(intent) && this.deliveryAuthority.deliveryAuthorized(intent),
+      () => this.productChanges.invalidate()
     );
     this.goals = new TeamGoals({
       store: this.store,
@@ -571,6 +574,20 @@ export class TeamOwner {
 
   isOriginalHumanDirectDelivery(raw: ImmutableDelivery): boolean {
     return this.deliveryAuthority.isOriginalHumanDirect(raw);
+  }
+  /** Read-only conversation proof, including original retained Runtime generations. */
+  isRetainedHumanDirectDelivery(raw: ImmutableDelivery, operationRef: string): boolean {
+    return this.deliveryAuthority.isRetainedHumanDirect(raw, operationRef);
+  }
+  /** Batch historical display proofs under one fresh Team fence and recipient inbox snapshot. */
+  isRetainedHumanDirectDeliveries(
+    rows: readonly { raw: ImmutableDelivery; operationRef: string }[]
+  ): (boolean | null)[] {
+    return this.deliveryAuthority.isRetainedHumanDirectBatch(rows);
+  }
+  /** Changes when a Team ACK/recovery updates any retained delivery receipt. */
+  conversationRevision() {
+    return this.store.fenced(() => this.store.metadata?.('outbox'));
   }
   private finishBootstrap(state: OwnerState): void {
     const expected = {

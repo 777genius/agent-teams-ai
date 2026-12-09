@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 
 import { CapturedRuntimeSourceError } from '../../../src/features/agent-backend/main';
 import { captureProviderManagement } from '../../../src/features/agent-backend/main/infrastructure/CapturedProviderManagement';
-import { parseManagementCatalog } from '../../../src/features/runtime-provider-management/main/adapters/output/capturedManagementCatalog';
+import { managementValue, parseManagementCatalog } from '../../../src/features/runtime-provider-management/main/adapters/output/capturedManagementCatalog';
 import * as managementPreferences from '../../../src/features/runtime-provider-management/main/adapters/output/capturedManagementPreferences';
 import { createCapturedRuntimeProviderManagementClient } from '../../../src/features/runtime-provider-management/main/adapters/output/CapturedRuntimeProviderManagementClient';
 import { createRuntimeProviderManagementFeature } from '../../../src/features/runtime-provider-management/main/composition/createRuntimeProviderManagementFeature';
@@ -147,7 +147,7 @@ it('maps native catalogs/models without private metadata or invented model execu
   const text = JSON.stringify([view, result]);
   for (const secret of ['TEST-secret', 'TEST-original', 'TEST-v1', 'targetId'])
     expect(text).not.toContain(secret);
-  expect(f.capture).toHaveBeenCalledWith(null);
+  expect(f.capture).toHaveBeenCalledWith(null, undefined, undefined);
   expect(view.view?.providers[0]?.actions.some((action) => action.id === 'test')).toBe(false);
 
   const configured = fixture(undefined, 'v2', true);
@@ -783,7 +783,7 @@ it('preserves native model declarations through the captured catalog without inv
       projectPath: '/TEST/recipient-project',
     });
     expect(result.models?.models[0]?.declaredInputModalities).toEqual(expected);
-    expect(f.capture).toHaveBeenCalledWith('/TEST/recipient-project');
+    expect(f.capture).toHaveBeenCalledWith('/TEST/recipient-project', undefined, undefined);
   }
 });
 
@@ -861,7 +861,7 @@ it('observes the three original view awaits without another catalog or currentne
       preferencesBlock.release();
       expect((await pending).view).toBeDefined();
       expect(f.capture).toHaveBeenCalledTimes(1);
-      expect(f.capture).toHaveBeenCalledWith('/TEST/private-project');
+      expect(f.capture).toHaveBeenCalledWith('/TEST/private-project', undefined, undefined);
       expect(f.calls).toEqual([{ operation: 'catalog', payload: {} }]);
       expect(preferences).toHaveBeenCalledTimes(1);
       expect(preferences).toHaveBeenCalledWith(f.target, null);
@@ -1284,4 +1284,39 @@ it('captures the original OAuth caller context before a blocked Main journal rea
     released.resolve();
     await pending;
   }
+});
+
+
+it.each([
+  ['held', 'native-outcome-unknown', 'held', 'native-outcome-unknown'],
+  ['TEST-private-token', '/TEST/private-account', 'unavailable', 'unavailable'],
+])('management diagnostics keep finite outer outcomes without exposing private fields (%s)',
+  (code, reason, expectedCode, expectedReason) => {
+    const entries: logging.LogSinkEntry[] = [];
+    const remove = logging.addLogSink(entry => {
+      if (entry.namespace === 'RuntimeProvider:Management') entries.push(entry);
+    });
+    const secret = 'TEST-private-token /TEST/private-account';
+    try {
+      expect(() => parseManagementCatalog({ ok: false, code, reason,
+        message: secret, payload: { token: secret }, profileId: secret }, binding))
+        .toThrow('Provider management outcome unavailable');
+      expect(entries.map(entry => entry.args)).toEqual([
+        ['Management outcome', { operation: 'catalog', stage: 'outcome',
+          code: expectedCode, reason: expectedReason }],
+      ]);
+      expect(JSON.stringify(entries)).not.toContain(secret);
+      expect(JSON.stringify(entries)).not.toContain('TEST-private-token');
+      expect(JSON.stringify(entries)).not.toContain('/TEST/private-account');
+    } finally { remove(); }
+  });
+
+it('management observation ignores getters and preserves original configuration refusal and success', () => {
+  const getter = vi.fn(() => { throw new Error('TEST private getter'); });
+  const raw = { ok: false, reason: 'configuration-changed' };
+  Object.defineProperty(raw, 'code', { get: getter });
+  expect(() => managementValue(raw)).toThrow(CapturedRuntimeSourceError);
+  expect(getter).not.toHaveBeenCalled();
+  const selected = { profileId: 'TEST-original-value' };
+  expect(managementValue({ ok: true, value: selected })).toBe(selected);
 });

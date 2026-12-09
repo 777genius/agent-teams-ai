@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { runtimeSourceManagementTargetId } from '@agent-teams/legacy-agent-host/runtime-sources';
+import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 import { captureProviderOAuthIntent } from '@features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore';
 import { captureManagedProviderRuntimePreferences } from '@features/runtime-provider-management/main/readiness';
 
@@ -22,7 +24,13 @@ import {
   prepareMainWindowsRuntimeSource,
   prepareMainWindowsRuntimeSourceRecovery,
 } from '../infrastructure/CapturedWindowsRuntimeSources';
-import { assertRetainedDesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
+import {
+  assertRetainedDesktopBackendDescriptor,
+  readRetainedDesktopOwnerOriginal,
+} from '../infrastructure/loadDesktopBackendDescriptor';
+
+import { CapturedCreationAccounts } from './CapturedCreationAccounts';
+import { CapturedManagementAccounts } from './CapturedManagementAccounts';
 
 import type { BackendRequestGuard } from '../application/backendBinding';
 import type { CapturedProviderManagement } from '../infrastructure/CapturedProviderManagement';
@@ -40,7 +48,42 @@ import type {
 
 /** Original management captures keep consulting the feature's live owner fences. */
 export class DesktopBackendManagementTargets {
-  constructor(private readonly context: DesktopBackendCompositionContext) {}
+  readonly accounts: CapturedManagementAccounts;
+  readonly creationAccounts: CapturedCreationAccounts;
+  constructor(private readonly context: DesktopBackendCompositionContext) {
+    this.accounts = new CapturedManagementAccounts(context);
+    this.creationAccounts = new CapturedCreationAccounts(async (contextId, cwd, guard, token) => {
+      await context.initialize();
+      assertBackendRequestGuard(guard);
+      const rows =
+        context.descriptor?.management?.filter(
+          (row) => row.runtimeId === 'opencode' && row.contextId === contextId
+        ) ?? [];
+      if (rows.length < 2 && !token && !rows.some((row) => this.accounts.isBlocked(row)))
+        return undefined;
+      const selected = await this.accounts.select(contextId, cwd, guard, token);
+      if (rows.length < 2) return undefined;
+      const sources = await this.captureSourceTarget(selected.row, selected.guard);
+      if (!sources) throw new BackendRoutingError('unavailable');
+      await sources.recover();
+      assertBackendRequestGuard(selected.guard);
+      const current = await sources.current();
+      if (
+        current.profileId === selected.row.profileId &&
+        current.configRevision === selected.row.configRevision &&
+        sources.capturePreferences
+      ) {
+        const result = await sources.refreshConfiguration({
+          commandId: randomUUID(),
+          expectedRevision: current.revision,
+          openCodePreferences: await sources.capturePreferences(),
+        });
+        if (result.phase !== 'published') throw new BackendRoutingError('hold');
+      }
+      assertBackendRequestGuard(selected.guard);
+      return selected.row.profileId;
+    });
+  }
 
   createClient(options: {
     createClient: typeof createCapturedRuntimeProviderManagementClient;
@@ -53,21 +96,31 @@ export class DesktopBackendManagementTargets {
   }) {
     const capture =
       (runtimeId: 'opencode' | 'claude') =>
-      (projectPath: string | null, current?: () => boolean) => {
+      (projectPath: string | null, current?: () => boolean, connectionContextToken?: string) => {
         const frame = options.captureContext(current);
-        return this.captureSelectedManagement(frame.contextId, projectPath, frame.guard, runtimeId);
+        return this.captureSelectedManagement(
+          frame.contextId,
+          projectPath,
+          frame.guard,
+          runtimeId,
+          connectionContextToken
+        );
       };
     return options.createClient({
       capture: capture('opencode'),
       captureClaude: capture('claude'),
-      captureOAuthScope: (projectPath, current) => {
+      listAccounts: (projectPath, current) => {
+        const frame = options.captureContext(current);
+        return this.accounts.list(frame.contextId, projectPath, frame.guard);
+      },
+      captureOAuthScope: (projectPath, current, token) => {
         const frame = options.captureContext(current);
         const assertCurrent = () => assertBackendRequestGuard(frame.guard);
         assertCurrent();
         return {
           assertCurrent,
           identify: () =>
-            this.identifyOriginalManagement(frame.contextId, projectPath, frame.guard),
+            this.identifyOriginalManagement(frame.contextId, projectPath, frame.guard, token),
         };
       },
       ...(options.oauth
@@ -85,11 +138,18 @@ export class DesktopBackendManagementTargets {
     });
   }
 
+  private accountIsBlocked(selected: { profileId: string } | undefined): boolean {
+    return !!selected && this.context.options?.accountSettingsChanged?.some(
+      (change) => change.profileId === selected.profileId && change.blocked
+    ) === true;
+  }
+
   async captureSelectedManagement(
     contextId: string,
     projectPath: string | null,
     guard?: BackendRequestGuard,
-    runtimeId: 'opencode' | 'codex' | 'claude' = 'opencode'
+    runtimeId: 'opencode' | 'codex' | 'claude' = 'opencode',
+    connectionContextToken?: string
   ): Promise<CapturedProviderManagement> {
     if (
       projectPath !== null &&
@@ -101,6 +161,15 @@ export class DesktopBackendManagementTargets {
     await this.context.initialize();
     assertBackendRequestGuard(guard);
     if (this.context.sealed) throw new BackendRoutingError('shutting-down');
+    if (runtimeId === 'opencode') {
+      const original = await this.accounts.select(
+        contextId,
+        selectedPath,
+        guard ?? { isCurrent: () => true },
+        connectionContextToken
+      );
+      return this.captureCurrentManagementTarget(original.row, original.guard);
+    }
     const rows = this.context.descriptor?.management?.filter(
       (entry) => entry.runtimeId === runtimeId && entry.contextId === contextId
     );
@@ -111,13 +180,15 @@ export class DesktopBackendManagementTargets {
       (rows?.some((entry) => entry.projectPath !== null)
         ? undefined
         : rows?.find((entry) => entry.projectPath === null));
+    if (!selected) throw new BackendRoutingError('unavailable');
     return this.captureCurrentManagementTarget(selected, guard);
   }
 
   async identifyOriginalManagement(
     contextId: string,
     projectPath: string | null,
-    guard: BackendRequestGuard
+    guard: BackendRequestGuard,
+    token?: string
   ): Promise<CapturedOAuthSelectedRoute> {
     if (
       projectPath !== null &&
@@ -129,13 +200,16 @@ export class DesktopBackendManagementTargets {
     await this.context.initialize();
     assertBackendRequestGuard(guard);
     const descriptor = this.context.descriptor;
-    const rows = descriptor?.management?.filter(
-      (entry) => entry.contextId === contextId && entry.runtimeId === 'opencode'
+    const account = await this.accounts.select(contextId, path, guard, token);
+    const matches = descriptor?.management?.filter(
+      (entry) =>
+        entry.contextId === contextId &&
+        entry.projectPath === account.row.projectPath &&
+        entry.runtimeId === 'opencode' &&
+        entry.profileId === account.row.profileId
     );
-    // Match discovery's global-only fallback, without relaxing exact project routing.
-    const selectedPath = rows?.some((entry) => entry.projectPath !== null) ? path : null;
-    const matches = rows?.filter((entry) => entry.projectPath === selectedPath);
-    if (!descriptor || matches?.length !== 1) throw new BackendRoutingError('hold');
+    if (!descriptor || matches?.length !== 1 || matches[0] !== account.row)
+      throw new BackendRoutingError('hold');
     const selected = matches[0];
     const owner = this.context.clients.get(ownerKey(selected.owner));
     const original = structuredClone(descriptor),
@@ -144,7 +218,7 @@ export class DesktopBackendManagementTargets {
     const assertCurrent = () => {
       if (lost) throw new BackendRoutingError('hold');
       try {
-        assertBackendRequestGuard(guard);
+        assertBackendRequestGuard(account.guard);
         if (issuer) assertRetainedDesktopBackendDescriptor(issuer);
         if (
           !owner ||
@@ -377,6 +451,7 @@ export class DesktopBackendManagementTargets {
     selected: NonNullable<DesktopBackendDescriptor['management']>[number] | undefined,
     guard?: BackendRequestGuard
   ): Promise<CapturedProviderManagement> {
+    if (this.accountIsBlocked(selected)) throw new BackendRoutingError('hold');
     const sources = await this.captureSourceTarget(selected, guard);
     return this.captureManagementTarget(
       selected,
@@ -516,21 +591,82 @@ export class DesktopBackendManagementTargets {
   }
 
   /** Main-only installer/config publication; renderer input cannot supply a grant or owner. */
+  async runtimeInstallationMode(
+    contextId: string,
+    runtimeId: 'opencode' | 'codex',
+    guard: BackendRequestGuard
+  ): Promise<'captured' | 'package-only' | 'support-only'> {
+    await this.context.initialize();
+    assertBackendRequestGuard(guard);
+    if (this.context.sealed) throw new BackendRoutingError('shutting-down');
+    if (
+      this.context.state === 'hold' &&
+      this.context.options.unavailableReason === 'providers-unavailable' &&
+      !this.context.options.descriptor
+    )
+      return 'package-only';
+    if (
+      runtimeId === 'opencode' &&
+      this.context.state === 'hold' &&
+      this.context.options.unavailableReason === 'opencode-support-missing' &&
+      !this.context.options.descriptor
+    )
+      return 'support-only';
+    const descriptor = this.context.descriptor;
+    if (this.context.state !== 'ready' || !descriptor) throw new BackendRoutingError('unavailable');
+    if (
+      runtimeId === 'opencode' &&
+      descriptor.management?.some(
+        (row) =>
+          row.contextId === contextId &&
+          row.runtimeId === 'opencode' &&
+          this.context.options.accountSettingsChanged?.some(
+            (change) => change.profileId === row.profileId && change.reason === 'runtime-support' && change.blocked
+          )
+      )
+    )
+      return 'support-only';
+    if (
+      descriptor.management?.some(
+        (row) =>
+          row.contextId === contextId && row.runtimeId === runtimeId && row.projectPath === null
+      )
+    )
+      return 'captured';
+    if (!descriptor.creation?.contextIds.includes(contextId))
+      throw new BackendRoutingError('unavailable');
+    return 'package-only';
+  }
+
+  /** Main-only installer/config publication; renderer input cannot supply a grant or owner. */
   async captureRuntimeSources(
     contextId: string,
     projectPath: string | null,
     runtimeId: 'opencode' | 'codex' | 'claude',
-    guard?: BackendRequestGuard
+    guard?: BackendRequestGuard,
+    connectionContextToken?: string
   ) {
     if (projectPath !== null && (!isAbsolute(projectPath) || projectPath.includes('\0')))
       throw new BackendRoutingError('invalid-binding');
     await this.context.initialize();
+    if (runtimeId === 'opencode') {
+      const original = await this.accounts.select(
+        contextId,
+        projectPath,
+        guard ?? { isCurrent: () => true },
+        connectionContextToken
+      );
+      const target = await this.captureSourceTarget(original.row, original.guard);
+      if (!target) throw new BackendRoutingError('unavailable');
+      return target;
+    }
     const selected = this.context.descriptor?.management?.find(
       (entry) =>
         entry.runtimeId === runtimeId &&
         entry.contextId === contextId &&
         entry.projectPath === (projectPath === null ? null : resolve(projectPath))
     );
+    if (this.accountIsBlocked(selected)) throw new BackendRoutingError('hold');
     const target = await this.captureSourceTarget(selected, guard);
     if (!target) throw new BackendRoutingError('unavailable');
     return target;
@@ -551,15 +687,40 @@ export class DesktopBackendManagementTargets {
       this.context.descriptor?.management?.filter(
         (entry) => entry.contextId === contextId && entry.projectPath === projectPath
       ) ?? [];
-    const byRuntime = (runtime: 'claude' | 'codex' | 'opencode') => {
-      const matches = selected.filter((entry) => entry.runtimeId === runtime);
+    const byRuntime = (runtime: 'claude' | 'codex') => {
+      const matches = selected.filter((entry) =>
+        entry.runtimeId === runtime && !this.accountIsBlocked(entry)
+      );
       if (matches.length > 1) throw new BackendRoutingError('invalid-binding');
       return matches[0];
     };
-    const claude = byRuntime('claude'),
-      codex = byRuntime('codex');
-    const common = claude ?? codex ?? byRuntime('opencode');
-    if (!common) throw new BackendRoutingError('unavailable');
+    const claude = byRuntime('claude');
+    const codex = byRuntime('codex');
+    const openCodeRows = selected.filter((entry) =>
+      entry.runtimeId === 'opencode' && !this.accountIsBlocked(entry)
+    );
+    const defaultOpenCode = (): (typeof openCodeRows)[number] | undefined => {
+      if (openCodeRows.length === 1) return openCodeRows[0];
+      const descriptor = this.context.descriptor;
+      const retained = this.context.retainedDescriptor;
+      if (!descriptor || !retained) return undefined;
+      const owner = descriptor.owners.find(
+        (candidate) => ownerKey(candidate) === ownerKey(descriptor.defaultOwner)
+      );
+      if (!owner) return undefined;
+      const original = readRetainedDesktopOwnerOriginal(retained, owner);
+      if (!original) return undefined;
+      const profile = teamHostProfileSchema.parse(original.profile.value);
+      const template = profile.runtime?.providerTemplates?.find((row) => row.provider === 'opencode');
+      if (!template) return undefined;
+      const seed = profile.management?.find(
+        (row) => row.provider === 'opencode' && row.accountBinding === template.accountBinding
+      );
+      return openCodeRows.find((row) => row.profileId === seed?.profileId);
+    };
+    const common = claude ?? codex ?? defaultOpenCode();
+    if (!common)
+      throw new BackendRoutingError(openCodeRows.length > 1 ? 'invalid-binding' : 'unavailable');
     const choices = [
       ...(claude ? [{ rootKind: 'claude' as const, selected: claude }] : []),
       ...(codex ? [{ rootKind: 'codex' as const, selected: codex }] : []),

@@ -413,6 +413,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
         root: fixture.root, evidence, assertOwnedRenderer: () => assertOwnedCdpListener(group) });
       else if (mode === 'emulated-import-ui' || mode === 'emulated-import-lifecycle-ui') await (mode === 'emulated-import-lifecycle-ui' ? runDesktopFiniteStoppedImportUi : runDesktopEmulatedImportUi)(cdp, {
         fixture: emulatedRuntimeFixture, evidence, electron, assertOwnedRenderer: () => assertOwnedCdpListener(group),
+        ...(mode === 'emulated-import-lifecycle-ui' && process.env.LEGACY_DESKTOP_IMPORT_MIXED_SAVED_ONLY === '1' ? { restartSameProfile: restartEmulatedSameProfile } : {}),
         observeOwnedHost: () => {
           const hosts = groupMembers(group).filter(row => command(row.pid) === `${fixture.node} ${fixture.hostEntry}`);
           assert.equal(hosts.length, 1); hostPid = hosts[0]!.pid;

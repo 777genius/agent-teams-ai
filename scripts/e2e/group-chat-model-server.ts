@@ -182,7 +182,7 @@ export async function startGroupChatModelServer(receiptPath: string, override?: 
   const server = createServer(async (request, response) => {
     let failedRequest: Json | undefined;
     try {
-      if (request.url === '/v1/models') {
+      if (request.method === 'GET' && /^\/v1\/models(?:\?.*)?$/.test(request.url ?? '')) {
         response.writeHead(200, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ object: 'list', data: [{ id: 'group-e2e', object: 'model' }] })); return;
       }

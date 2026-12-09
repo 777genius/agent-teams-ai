@@ -68,6 +68,7 @@ export function projectLaunchSnapshot(value: unknown): BackendLaunchSnapshot {
         'observation-unavailable',
         'no-allocation',
         'stopped',
+        'explicit-stop',
         'binding-mismatch',
         'retained-interaction-unavailable',
         'custody-unresolved',

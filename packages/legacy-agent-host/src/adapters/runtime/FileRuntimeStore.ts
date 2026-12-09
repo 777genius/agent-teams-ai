@@ -132,6 +132,13 @@ function validate(record: RuntimeSessionRecord): void {
     invalid();
   validateConversationMarker(record);
   if (record.closeClaimed !== undefined && typeof record.closeClaimed !== 'boolean') invalid();
+  if (record.explicitStop !== undefined && (
+    !record.explicitStop || typeof record.explicitStop !== 'object' ||
+    Object.keys(record.explicitStop).some(key => !['commandId', 'bindingDigest'].includes(key)) ||
+    typeof record.explicitStop.commandId !== 'string' || !record.explicitStop.commandId ||
+    record.explicitStop.commandId.length > 256 || record.explicitStop.commandId.includes('\0') ||
+    record.explicitStop.bindingDigest !== runtimeDigest(record.binding)
+  )) invalid();
   if (
     record.nativeReady &&
     (record.phase !== 'allocated' || record.custody !== 'owned' || !record.sessionRef)
@@ -268,6 +275,17 @@ export class FileRuntimeStore implements RuntimeStore, CheckpointStorage, Runtim
     return locks.withFileLockSync(join(directory, 'member'), () =>
       action({
         get: () => read(path),
+        metadata: () => {
+          try {
+            const stat = lstatSync(path);
+            if (!stat.isFile() || stat.isSymbolicLink() || stat.size > this.maxStateBytes)
+              throw new RuntimeOwnerError('hold');
+            return { size: stat.size, modifiedAtMs: stat.mtimeMs, changedAtMs: stat.ctimeMs };
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+            throw new RuntimeOwnerError('hold');
+          }
+        },
         siblings: () =>
           readdirSync(directory)
             .filter((name) => name.endsWith('.json'))

@@ -266,6 +266,7 @@ async function waitForOwnedPowerShellDescendant(parentPid, label, timeoutMs = 60
 async function run() {
   model = await startGroupChatModelServer(modelPath, modelToolDecision);
   Object.assign(env, {
+    AGENT_TEAMS_BACKEND: 'legacy',
     CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: runtimePath,
     AGENT_TEAMS_REQUIRE_TEAMMATE_WRAPPER: '1',
     ANTHROPIC_BASE_URL: model.baseUrl,

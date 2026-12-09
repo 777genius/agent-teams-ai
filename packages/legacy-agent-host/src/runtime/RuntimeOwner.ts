@@ -25,6 +25,8 @@ import {
   createRuntimeSessionReads,
   emptySession,
   normalizeOpenConfig,
+  persistExplicitStop,
+  requireSessionRecord,
 } from './sessionState.js';
 import type {
   CheckpointAvailability,
@@ -40,7 +42,6 @@ import type {
   RuntimeOwnerOptions,
   RuntimePreparedOpen,
   RuntimeSessionRecord,
-  RuntimeTransaction,
 } from './contracts.js';
 import type {
   Event,
@@ -356,7 +357,7 @@ export class RuntimeOwner {
   async dispatchNext(binding: RuntimeBinding): Promise<RuntimeSessionRecord> {
     binding = normalizeBinding(binding);
     const claimed = this.activity.fenced(binding, (tx) => {
-      const record = this.record(tx);
+      const record = requireSessionRecord(tx);
       const next = record.inputs.find((item) => item.phase === 'admitted');
       if (
         !this.options.authorize(normalizeBinding(binding), 'dispatch', next?.intent, () =>
@@ -453,7 +454,7 @@ export class RuntimeOwner {
     const target = this.activity.fenced(binding, (tx) => {
       assertAuthority?.();
       this.authorize(binding, 'control');
-      const record = this.record(tx);
+      const record = requireSessionRecord(tx);
       const driver = this.ownedDriver(record);
       const input = record.inputs.find((item) => item.intent.inputId === inputId);
       if (!input || !active(input)) return { record, driver, operationRef: undefined };
@@ -470,7 +471,7 @@ export class RuntimeOwner {
         let requested = false;
         try {
           const permitted = this.activity.fenced(binding, (tx) => {
-            const record = this.record(tx);
+            const record = requireSessionRecord(tx);
             return (
               !record.sealed &&
               record.phase === 'allocated' &&
@@ -505,7 +506,7 @@ export class RuntimeOwner {
     const target = this.activity.fenced(binding, (tx) => {
       assertAuthority?.();
       this.authorize(binding, 'control');
-      const record = this.record(tx);
+      const record = requireSessionRecord(tx);
       const driver = this.ownedDriver(record);
       const interaction = record.interactions.find(
         (item) => item.interactionRef === interactionRef
@@ -532,7 +533,7 @@ export class RuntimeOwner {
       Promise.resolve().then(async () => {
         let accepted = false;
         const permitted = this.activity.fenced(binding, (tx) => {
-          const current = this.record(tx);
+          const current = requireSessionRecord(tx);
           const interaction = current.interactions.find(
             (item) => item.interactionRef === interactionRef
           );
@@ -570,9 +571,10 @@ export class RuntimeOwner {
 
   async stopSession(
     binding: RuntimeBinding,
-    assertAuthority?: () => void
+    assertAuthority?: () => void,
+    explicitCommandId?: string
   ): Promise<RuntimeSessionRecord> {
-    return this.stopOwned(normalizeBinding(binding), false, assertAuthority);
+    return this.stopOwned(normalizeBinding(binding), false, assertAuthority, explicitCommandId);
   }
 
   /** Trusted composition shutdown only; never register as a business RPC or MCP tool. */
@@ -583,7 +585,8 @@ export class RuntimeOwner {
   private async stopOwned(
     binding: RuntimeBinding,
     capturedCleanup = false,
-    assertAuthority?: () => void
+    assertAuthority?: () => void,
+    explicitCommandId?: string
   ): Promise<RuntimeSessionRecord> {
     const target = this.activity.fenced<{
       record: RuntimeSessionRecord;
@@ -595,12 +598,13 @@ export class RuntimeOwner {
       const preparing = this.opening.retire(binding);
       const saved = tx.get();
       const record =
-        saved ?? (capturedCleanup || preparing ? this.empty(binding) : this.record(tx));
+        saved ?? (capturedCleanup || preparing ? this.empty(binding) : requireSessionRecord(tx));
       const before = saved ? runtimeDigest(saved) : undefined;
       // Repeated cleanup preserves settled debt bytes without skipping any owned control/close work.
       const persistStop = () => {
         if (runtimeDigest(record) !== before) tx.put(record);
       };
+      persistExplicitStop(record, binding, explicitCommandId);
       if (
         record.phase === 'closed' &&
         record.sealed &&
@@ -692,7 +696,7 @@ export class RuntimeOwner {
     binding = normalizeBinding(binding);
     return this.activity.fenced(binding, (tx) => {
       this.authorize(binding, 'control');
-      const record = this.record(tx);
+      const record = requireSessionRecord(tx);
       if (
         record.phase === 'unopened' ||
         (record.phase === 'closed' && record.custody === 'released')
@@ -729,7 +733,7 @@ export class RuntimeOwner {
     }
     try {
       this.activity.fenced(binding, (tx) => {
-        const record = this.record(tx);
+        const record = requireSessionRecord(tx);
         if (record.hostIncarnation !== this.options.hostIncarnation || record.phase === 'closed')
           return;
         record.diagnostic = diagnostic;
@@ -764,7 +768,7 @@ export class RuntimeOwner {
     mutate: (record: RuntimeSessionRecord) => void
   ): RuntimeSessionRecord {
     return this.activity.fenced(binding, (tx) => {
-      const record = this.record(tx);
+      const record = requireSessionRecord(tx);
       mutate(record);
       tx.put(record);
       this.checkpoints.signal(binding);
@@ -785,11 +789,6 @@ export class RuntimeOwner {
     if (record.hostIncarnation !== this.options.hostIncarnation || !driver)
       throw new RuntimeOwnerError('hold');
     return driver;
-  }
-  private record(tx: RuntimeTransaction): RuntimeSessionRecord {
-    const record = tx.get();
-    if (!record) throw new RuntimeOwnerError('hold');
-    return record;
   }
   private empty(binding: RuntimeBinding): RuntimeSessionRecord {
     return emptySession(binding, this.options.profileId, this.options.hostIncarnation);

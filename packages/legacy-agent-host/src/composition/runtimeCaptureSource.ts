@@ -1,3 +1,4 @@
+import { runtimeAccountTemplateViewForReference } from './runtimeAccountTemplateView.js';
 import { capturedRuntimeMcpReferencesSchema } from './capturedRuntimeMcpReferences.js';
 import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -223,8 +224,13 @@ function recipes(
         runtimeCaptureCwd({ savedSettings: source.savedSettings }, member)
       );
     }
-  const resolvePrivate = (memberId: string, providerId?: TeamMemberSettings['providerId']) =>
-    resolveRuntimeRecipe(profile.runtime, teamId, memberId, providerId, restoring, templates);
+  const resolvePrivate = (memberId: string, providerId?: TeamMemberSettings['providerId']) => {
+    const configured = profile.runtime?.members.some(row => row.teamId === teamId && row.memberId === memberId);
+    const view = configured ? undefined : runtimeAccountTemplateViewForReference(profile,
+      source.recipeSources?.find(row => row.memberId === memberId), selection?.sources);
+    view?.assertCurrent();
+    return resolveRuntimeRecipe(view?.profile.runtime ?? profile.runtime, teamId, memberId, providerId, restoring, templates);
+  };
   const leadProvider = runtimeRecipeSelection(
     profile.runtime,
     teamId,

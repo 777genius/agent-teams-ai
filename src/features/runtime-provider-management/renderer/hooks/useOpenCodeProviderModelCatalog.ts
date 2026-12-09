@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import { api, isElectronMode } from '@renderer/api';
@@ -15,6 +15,10 @@ import {
   normalizePassiveProviderOverview,
   normalizeProviderIdentity,
 } from './openCodePassiveCatalogNormalization';
+import {
+  RuntimeProviderAccountContext,
+  useAccountScopedRuntimeProviderManagement,
+} from './runtimeProviderAccountContext';
 
 import type { RuntimeProviderModelDto } from '../../contracts';
 import type {
@@ -442,14 +446,15 @@ export function useOpenCodeProviderModelCatalog(input: {
   passiveProviderStatus: CliProviderStatus | null | undefined;
 }): OpenCodeProviderModelCatalogResult {
   const retained = useRetainedLegacyLaunch();
-  const management = retained?.management;
+  const management = useAccountScopedRuntimeProviderManagement(undefined, retained?.management);
   const sourceProviderId = normalizeSourceProviderId(input.sourceProviderId);
   const projectPath = input.projectPath?.trim() || null;
+  const accountScope = useContext(RuntimeProviderAccountContext);
   const scopeKey = sourceProviderId
     ? JSON.stringify([
         projectPath,
         sourceProviderId,
-        ...(retained ? [retained.choice.scopeId] : []),
+        ...(retained ? [retained.choice.scopeId] : accountScope ? [accountScope] : []),
       ])
     : null;
   const requestSequenceRef = useRef(0);

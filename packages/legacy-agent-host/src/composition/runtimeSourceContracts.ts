@@ -1,5 +1,10 @@
+import { createHash } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
+export {
+  getPreferredQualifiedCodexVersion,
+  isQualifiedCodexVersion,
+} from './qualifiedCodexVersion.js';
 import { openCodeV2EmbeddedProfileSchema } from './openCodeV2EmbeddedProfile.js';
 import {
   openCodeConfigurationReferenceSchema,
@@ -23,7 +28,19 @@ import type {
   RuntimeSourceProcessOrigin,
 } from './runtimeSourceProcessOrigin.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
+import type { DesktopBackendDescriptor } from '../owned-process/readCapturedProfile.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
+
+/** Preserve the exact historical hash preimage; presentation metadata never identifies a source. */
+export function legacyDesktopRuntimeSourceTargetId(
+  selected: NonNullable<DesktopBackendDescriptor['management']>[number],
+  owner: DesktopBackendDescriptor['owners'][number]
+): string {
+  const originalSelected = Object.fromEntries(Object.entries(selected).filter(
+    ([key]) => key !== 'accountLabel' && key !== 'hasSavedConnections'
+  ));
+  return createHash('sha256').update(JSON.stringify({ selected: originalSelected, owner })).digest('hex');
+}
 
 const id = z
   .string()
@@ -100,7 +117,7 @@ export const runtimeSourceFamilyAuthoritySchema = z.discriminatedUnion('kind', [
       kind: z.literal('desktop'),
       owner: familyOwner,
       slot: z
-        .object({ runtimeId: z.literal('opencode'), contextId: id, projectPath: path.nullable() })
+        .object({ runtimeId: z.literal('opencode'), contextId: id, projectPath: path.nullable(), profileId: id.optional() })
         .strict(),
     })
     .strict(),
@@ -219,9 +236,10 @@ export type RuntimeSourceReference = z.infer<typeof runtimeSourceReferenceSchema
 /** Trusted raw slot and explicit source choice, captured before selected preparation. */
 export const runtimeSourceRecipeSelectionSchema = z
   .object({
-    slot: z
-      .object({ kind: z.enum(['member', 'template']), index: z.number().int().nonnegative() })
-      .strict(),
+    slot: z.discriminatedUnion('kind', [
+      z.object({ kind: z.enum(['member', 'template']), index: z.number().int().nonnegative() }).strict(),
+      z.object({ kind: z.literal('account-template'), index: z.number().int().min(0).max(15), profileId: id }).strict(),
+    ]),
     scope: teamScope,
     projectPath: path,
     selection: z.discriminatedUnion('kind', [
@@ -489,6 +507,8 @@ export type RuntimeSourceManagementOriginalResponse = z.infer<
 
 /** Selection is captured before asynchronous launch preparation; replay resolves only this reference. */
 export interface RuntimeRecipeSources {
+  /** Exact retained grant metadata only; never consults the current source pointer. */
+  accountTemplateProfileId?(reference: RuntimeSourceReference): string | undefined;
   /** Closed selected-source preparation; implementations must retain the actual original. */
   captureRecipeSelection?(selection: RuntimeSourceRecipeSelection): RuntimeSourceRecipeOriginal;
   assertRecipeSelection?(

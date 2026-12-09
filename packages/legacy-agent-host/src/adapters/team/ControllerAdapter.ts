@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { startTaskNotifying } from './TaskStartNotifier.js';
+import { RuntimeOwnerError } from '../../runtime/contracts.js';
 
 import type { JsonValue } from '../../contracts.js';
 import type { TaskBoardPolicy, TeamBoardReadPolicy, TeamPolicyPort } from '../../team/ports.js';
@@ -182,6 +183,19 @@ export function createTeamPolicy(root: string, teamName: string, reviewFlowDefau
         return value as JsonValue[];
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        throw error;
+      }
+    },
+    readInboxStrict(member) {
+      try {
+        const value: unknown = JSON.parse(
+          readFileSync(join(root, 'teams', teamName, 'inboxes', `${member}.json`), 'utf8')
+        );
+        if (!Array.isArray(value)) throw new Error('Invalid inbox');
+        return value as JsonValue[];
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+          throw new RuntimeOwnerError('hold');
         throw error;
       }
     },

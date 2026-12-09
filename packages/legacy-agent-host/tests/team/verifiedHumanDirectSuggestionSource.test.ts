@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { verifiedHumanDirectSuggestionSource } from '../../dist/team/verifiedHumanDirectSuggestionSource.js';
+import { verifiedHumanDirectSuggestionSource, verifiedRetainedHumanDirectSource } from '../../dist/team/verifiedHumanDirectSuggestionSource.js';
 
 import type {
   CommandReceipt, DeliveryIntent, TeamGrant, TeamMember,
@@ -106,4 +106,40 @@ test('outbox/receipt/inbox mismatches fail closed without alternative message in
   assert.equal(matches({ inbox: [{ ...inbox[0]!, text: 'TEST-tampered' }] }), null);
   assert.equal(matches({ inbox: [inbox[0]!, inbox[0]!] }), null);
   assert.equal(matches({ inbox: [] }), null);
+});
+
+test('indexed retained inbox proof preserves exact-one-message semantics', () => {
+  const indexed = new Map([[messageId, inbox]]);
+  assert.deepEqual(verifiedRetainedHumanDirectSource({
+    intent, receipt, grant, members: [bob], inbox, inboxByMessageId: indexed,
+  }), { memberId: bob.memberId, messageId });
+  assert.equal(verifiedRetainedHumanDirectSource({
+    intent, receipt, grant, members: [bob], inbox: [],
+    inboxByMessageId: new Map([[messageId, [...inbox, ...inbox]]]),
+  }), null, 'duplicate indexed message IDs remain ambiguous');
+  assert.equal(verifiedRetainedHumanDirectSource({
+    intent, receipt, grant, members: [bob], inbox,
+    inboxByMessageId: new Map(),
+  }), null, 'an indexed miss must not fall back to scanning unrelated rows');
+});
+
+test('retained history keeps original human identity without restoring live suggestion authority', () => {
+  for (const retainedGrant of [
+    { ...grant, permissions: ['read'] as TeamGrant['permissions'] },
+    { ...grant, revoked: true },
+  ]) {
+    assert.deepEqual(verifiedRetainedHumanDirectSource({
+      intent, receipt, grant: retainedGrant, members: [bob], inbox,
+    }), { memberId: bob.memberId, messageId });
+    assert.equal(matches({ grant: retainedGrant }), null);
+  }
+  assert.equal(verifiedRetainedHumanDirectSource({
+    intent, receipt, grant: { ...grant, principalId: 'TEST-other-human' }, members: [bob], inbox,
+  }), null);
+  assert.equal(verifiedRetainedHumanDirectSource({
+    intent, receipt, grant: { ...grant, memberName: 'Bob' }, members: [bob], inbox,
+  }), null);
+  assert.equal(verifiedRetainedHumanDirectSource({
+    intent, receipt, grant, members: [bob], inbox: [{ ...inbox[0]!, from: 'Bob' }],
+  }), null);
 });

@@ -4,25 +4,37 @@ import { resumePreparationSchema } from '../team-launch/launchResume.js';
 import { readMemberCheckpoints } from './readMemberCheckpoints.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
-import type { MemberEntry } from './MemberEntry.js';
+import type { MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 
 /** Prepare all current selections before any dispatch. Checkpoint reads never invoke a provider. */
 export function prepareLaunchResume(
   launch: Pick<TeamLaunchOwner, 'prepareResume'>,
   entries: readonly MemberEntry[],
   runtime: Pick<RuntimeOwner, 'readCheckpoints' | 'readSession'>,
-  raw: unknown
+  raw: unknown,
+  readObservations?: () => readonly RuntimeMemberObservation[]
 ) {
   const input = resumePreparationSchema.parse(raw);
   const prepared = launch.prepareResume(input, (members) => {
+    let observations: readonly RuntimeMemberObservation[] | undefined;
     for (const member of members) {
-      const matches = entries.filter(
+      const qualified = entries.filter(
         (entry) =>
           entry.profile.memberId === member.memberId &&
           entry.binding.generation === member.sourceGeneration
       );
+      const matches = qualified.length
+        ? qualified
+        : (observations ??= readObservations?.() ?? []).filter(
+            (entry) =>
+              entry.profile.memberId === member.memberId &&
+              entry.binding.generation === member.sourceGeneration
+          );
       if (matches.length !== 1) throw new TeamLaunchError('conflict', 'resume-source');
-      const observed = readMemberCheckpoints(matches[0]!, runtime);
+      const original = matches[0]!;
+      if ('assertOriginal' in original) original.assertOriginal();
+      const observed = readMemberCheckpoints(original, runtime);
+      if ('assertOriginal' in original) original.assertOriginal();
       if (
         !observed.checkpoints.some(
           (row) => row.reference === member.reference && row.status === 'owner-eligible'

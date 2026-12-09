@@ -1,9 +1,6 @@
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import {
-  CodexRuntimeUpdateDialog,
-  CodexRuntimeUpdateNotice,
-} from '@features/codex-runtime-installer/renderer';
+import { CodexRuntimeUpdateDialog } from '@features/codex-runtime-installer/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import {
   isPrivateNetworkRuntimeLocalProviderUrl,
@@ -20,6 +17,7 @@ import {
 import { ProviderActivityStatusStrip } from '@renderer/components/common/ProviderActivityStatusStrip';
 import { ProviderBrandLogo } from '@renderer/components/common/ProviderBrandLogo';
 import { isOpenCodeCatalogHydrating } from '@renderer/components/runtime/providerConnectionUi';
+import { api } from '@renderer/api';
 import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Input } from '@renderer/components/ui/input';
@@ -80,7 +78,6 @@ import {
   X,
 } from 'lucide-react';
 
-import { CodexModelCatalogFallbackNotice } from './CodexModelCatalogFallbackNotice';
 import { CreateTeamPageActivityContext } from './createTeamPageActivityContext';
 import { OpenCodeAuthRequiredModelsNotice } from './OpenCodeAuthRequiredModelsNotice';
 import { useOpenCodeDefaultMaterialization } from './openCodeDefaultMaterialization';
@@ -145,6 +142,7 @@ import {
   shouldShowOpenCodeNeedsTestBadge,
   shouldShowOpenCodeOverviewStatus,
 } from './teamModelSelectorUi';
+import { TeamProviderRuntimeInstallNotice } from './TeamProviderRuntimeInstallNotice';
 import {
   useOpenCodeAuthModelOptions,
   usePassiveOpenCodeAuthCatalogFreshness,
@@ -3157,21 +3155,13 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                 </div>
               ) : null}
               <div className="flex min-h-0 flex-1 flex-col p-4">
-                {effectiveProviderId === 'codex' ? (
-                  <>
-                    <CodexModelCatalogFallbackNotice
-                      catalog={runtimeProviderStatus?.modelCatalog}
-                      runtimeStatus={codexRuntimeStatus}
-                      onUpdate={() => setCodexRuntimeDialogOpen(true)}
-                    />
-                    {!codexModelCatalogFallbackActive ? (
-                      <CodexRuntimeUpdateNotice
-                        status={codexRuntimeStatus}
-                        onUpdate={() => setCodexRuntimeDialogOpen(true)}
-                      />
-                    ) : null}
-                  </>
-                ) : null}
+                <TeamProviderRuntimeInstallNotice
+                  providerId={effectiveProviderId}
+                  fallbackActive={codexModelCatalogFallbackActive}
+                  catalog={runtimeProviderStatus?.modelCatalog}
+                  runtimeStatus={codexRuntimeStatus}
+                  onUpdate={() => setCodexRuntimeDialogOpen(true)}
+                />
                 {activeProviderNotice ? (
                   <div data-testid="team-model-selector-provider-notice" className="mb-3">
                     {activeProviderNotice}
@@ -3575,6 +3565,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
           loading={codexRuntimeStatusLoading}
           error={codexRuntimeError}
           onInstall={() => void installCodexRuntime?.()}
+          onRestart={() => void api.windowControls.relaunch()}
         />
         <OpenCodeLocalModelPrivateNetworkApprovalDialog
           target={creationPageActive ? (pendingPrivateNetworkSetup?.target ?? null) : null}

@@ -323,6 +323,23 @@ export class TeamOwnerStore implements TeamStore {
     } finally { timing?.finish(); }
   }
 
+  metadata(directory: string) {
+    safeSegment(directory);
+    const path = join(this.directory, directory);
+    try {
+      const stat = lstatSync(path, { bigint: true });
+      if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TeamOwnerError('hold');
+      return {
+        size: Number(stat.size),
+        modifiedAtMs: Number(stat.mtimeNs / 1_000_000n),
+        changedAtMs: Number(stat.ctimeNs / 1_000_000n),
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw error;
+    }
+  }
+
   read<T>(name: string, decode?: (text: string) => T): T | undefined {
     try {
       const text = readFileSync(join(this.directory, name), 'utf8');

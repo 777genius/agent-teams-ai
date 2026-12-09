@@ -1,5 +1,4 @@
 import { TeamOwnerError } from '../team/contracts.js';
-import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { digest } from '../team/identity.js';
 import { replaceRosterPayloadSchema, replaceRosterSchema } from '../team/rosterSchema.js';
@@ -347,14 +346,13 @@ async function continueFirst(
       captured,
       flight.receipt.revision
     );
-    const store = new TeamOwnerStore(
-      options.profile.owner.storageRoot,
-      targetTeam.definition.binding.teamName
-    );
-    const bindings = new FileTeamRuntimeBindings(store);
+    const owner = targetTeam.owner;
     const readOriginal = () => {
       captured.assertOriginal();
-      return store.fenced(() => bindings.profileOriginal(captured.selection.delivery));
+      if (targetTeam.owner !== owner) return held();
+      return owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, original) =>
+        new FileTeamRuntimeBindings(original).profileOriginal(captured.selection.delivery)
+      );
     };
     const observation = createMemberObservation({
       ownerId: options.profile.owner.ownerId,

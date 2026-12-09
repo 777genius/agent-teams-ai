@@ -288,7 +288,8 @@ export function useRuntimeProviderManagement(
   const { getProjectContextSnapshot, isProjectContextCurrent } = useRuntimeProviderProjectContext(
     currentProjectPath,
     options.runtimeId,
-    settledRuntimeRevision
+    settledRuntimeRevision,
+    options.connectionContextToken
   );
   const resetModelPickerFields = useCallback(() => {
     setModelQuery('');
@@ -328,7 +329,11 @@ export function useRuntimeProviderManagement(
     resetModelPickerFields();
   }, [cancelModelTestBestEffort, resetModelPickerFields]);
   useEffect(() => {
-    observeDirectoryRevision(options.runtimeId, settledRuntimeRevision);
+    observeDirectoryRevision(
+      options.runtimeId,
+      settledRuntimeRevision,
+      options.connectionContextToken
+    );
     setRenderedProjectPath(currentProjectPath);
     setRenderedRuntimeRevision(settledRuntimeRevision);
     cancelModelTestBestEffort();
@@ -494,7 +499,7 @@ export function useRuntimeProviderManagement(
           return false;
         }
         const commit = commitDirectoryPageLoad({
-          runtimeId: options.runtimeId,
+          ...options,
           append,
           summary,
           query,
@@ -625,7 +630,7 @@ export function useRuntimeProviderManagement(
       return;
     }
     const cached = getCachedDirectoryForInitialPaint({
-      runtimeId: options.runtimeId,
+      ...options,
       reuseCachedFullDirectory: options.reuseCachedFullDirectory,
       directoryQuery,
       projectPath: currentProjectPath,
@@ -710,9 +715,8 @@ export function useRuntimeProviderManagement(
       try {
         const response = await withUiTimeout(
           api.runtimeProviderManagement.loadModels({
-            runtimeId: options.runtimeId,
+            ...connectionForm.runtimeProviderRequestContext(options.runtimeId, projectContext),
             providerId,
-            projectPath: projectContext.path,
             query: debouncedModelQuery || null,
             limit: MODEL_PAGE_SIZE,
             cursor: input.cursor ?? null,
@@ -1508,10 +1512,9 @@ export function useRuntimeProviderManagement(
       try {
         const response = await withUiTimeout(
           api.runtimeProviderManagement.testModel({
-            runtimeId: options.runtimeId,
+            ...connectionForm.runtimeProviderRequestContext(options.runtimeId, projectContext),
             providerId,
             modelId,
-            projectPath: projectContext.path,
             requestGroupId: `${requestGroupId}:${requestToken}`,
           }),
           'Model test timed out',
@@ -1588,12 +1591,11 @@ export function useRuntimeProviderManagement(
       try {
         const response = await withUiTimeout(
           api.runtimeProviderManagement.setDefaultModel({
-            runtimeId: options.runtimeId,
+            ...connectionForm.runtimeProviderRequestContext(options.runtimeId, projectContext),
             providerId,
             modelId,
             probe: false,
             scope,
-            projectPath: projectContext.path,
           }),
           'Set default model timed out',
           250_000
@@ -1697,7 +1699,7 @@ export function useRuntimeProviderManagement(
       try {
         const response = await withUiTimeout(
           api.runtimeProviderManagement.clearProjectDefaultModel({
-            runtimeId: options.runtimeId,
+            ...connectionForm.runtimeProviderRequestContext(options.runtimeId, projectContext),
             projectPath: normalizedIntendedProjectPath,
           }),
           'Clear project default timed out',
@@ -2000,10 +2002,8 @@ export function useRuntimeProviderManagement(
 
 export type {
   RuntimeProviderChangeKind,
-  RuntimeProviderModelPickerMode,
-} from './runtimeProviderManagementTypes';
-export type {
   RuntimeProviderConnectOutcome,
   RuntimeProviderManagementActions,
   RuntimeProviderManagementState,
+  RuntimeProviderModelPickerMode,
 } from './runtimeProviderManagementTypes';
