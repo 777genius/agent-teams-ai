@@ -342,7 +342,7 @@ export function executeRuntimeLaunch(
     const activeLaunchId = activeTeam?.launchId ?? activeTeam?.definition.scope.runId;
     // runtime.restore has no launch-id selector and is routed to the active launch.
     // Never persist a resume intent on a retained inactive launch that cannot receive it.
-    if (requested !== undefined && requested !== activeLaunchId)
+    if (!activeLaunchId || (requested !== undefined && requested !== activeLaunchId))
       throw new TeamLaunchError('conflict', 'resume-source');
     return {
       ...prepareLaunchResume(launch, launchEntries, options.runtime, raw, () =>
