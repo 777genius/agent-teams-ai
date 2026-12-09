@@ -26,7 +26,7 @@ export function persistExplicitStop(
 ): void {
   // A later Stop cannot relabel an already failed or automatically cleaned-up Runtime.
   if (!commandId || record.explicitStop || record.phase !== 'allocated' ||
-    record.custody !== 'owned' || !record.nativeReady || record.sealed || record.diagnostic) return;
+    record.custody !== 'owned' || record.sealed || record.diagnostic) return;
   record.explicitStop = { commandId, bindingDigest: runtimeDigest(binding) };
 }
 
