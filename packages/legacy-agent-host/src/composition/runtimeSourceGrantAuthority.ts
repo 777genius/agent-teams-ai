@@ -247,10 +247,11 @@ export function originalRuntimeSourceSelectionDigest(
   saved: Pick<StoredRuntimeSourceCommand, 'selectionFingerprintKdf'>,
   grant: RuntimeSourceGrant,
   seed: ProviderManagementProfile,
-  prepared?: PreparedRuntimeSourceSeeds
+  prepared?: PreparedRuntimeSourceSeeds,
+  assertOriginal?: () => void
 ): string {
   if (saved.selectionFingerprintKdf === undefined) return runtimeDigest({ grant, seed });
-  return (prepared ?? held()).current(seed, saved.selectionFingerprintKdf).selectionDigest(grant);
+  return (prepared ?? held()).current(seed, saved.selectionFingerprintKdf, assertOriginal).selectionDigest(grant);
 }
 
 /** Original replay requires the same current private seed as well as intact recorded identity. */
