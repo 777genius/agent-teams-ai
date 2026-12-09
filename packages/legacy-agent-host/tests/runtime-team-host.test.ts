@@ -1051,6 +1051,100 @@ test('a synchronous OpenCode observation proves authority around its nested read
     assert.throws(() => observe(() => true), 'a lost member cannot start another observation');
   });
 
+test('a synchronous OpenCode observation keeps physical profile proof reads at its boundaries',
+  { timeout: 30000 }, async t => {
+    const f = await openCodeInitialFixture(t, { key: 'TEST-original-key' });
+    const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
+    assert.equal(opened.ok, true, JSON.stringify(opened));
+    const context = f.contexts[0]!, observe = context.observePreparedOpenCode, account = context.preparedOpenCodeAccount;
+    assert.ok(observe && account);
+    const reads = t.mock.method(PreparedRuntimeProfileIdentity.prototype, 'digest');
+    const inspect = (count: number) => {
+      const before = reads.mock.callCount();
+      assert.equal(observe(() => {
+        for (let index = 0; index < count; index++) {
+          if (!account.runtimeCurrent()) return false;
+        }
+        return true;
+      }), true);
+      return reads.mock.callCount() - before;
+    };
+    const single = inspect(1), repeated = inspect(3);
+    assert.ok(single > 0, 'the actual material proofs are still checked for every observation');
+    assert.equal(repeated, single, 'nested private source reads do not repeat the profile observation');
+    assert.equal(inspect(1), single, 'a later observation must perform its own full profile checks');
+    assert.equal(context.isCurrent(), true);
+    assert.equal(f.opens(), 1, 'observation never allocates a replacement provider');
+    const headerPath = join(f.root, '.host-fingerprint-identity.json'), header = readFileSync(headerPath);
+    fs.renameSync(headerPath, headerPath + '.TEST-retained');
+    try {
+      assert.throws(() => observe(() => true), 'a later observation must read physical state again');
+    } finally { fs.renameSync(headerPath + '.TEST-retained', headerPath); }
+    assert.deepEqual(readFileSync(headerPath), header);
+    assert.equal(context.isCurrent(), false, 'restored bytes cannot revive an observed lost Header');
+  });
+
+for (const fault of ['base proof', 'effective proof', 'base profile', 'pair reader', 'original reader',
+  'Header loss', 'journal loss', 'seal'] as const) {
+  test('a synchronous OpenCode observation refuses its captured original after ' + fault,
+    { timeout: 30000 }, async t => {
+      const executions = t.mock.method(RuntimeTeamCoordinator.prototype, 'execute');
+      const f = await openCodeInitialFixture(t, { key: 'TEST-original-key' });
+      const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
+      assert.equal(opened.ok, true, JSON.stringify(opened));
+      const context = f.contexts[0]!, observe = context.observePreparedOpenCode, account = context.preparedOpenCodeAccount;
+      assert.ok(observe && account);
+      const coordinator = executions.mock.calls.at(-1)?.this;
+      assert.ok(coordinator instanceof RuntimeTeamCoordinator);
+      // Inspect the actual entry owned by the NDJSON composition; no alternate preparation is issued.
+      const entries = (coordinator as unknown as { entries: ReadonlyMap<string, MemberEntry> }).entries;
+      const entry = [...entries.values()].find(value => value.profile === context.profile);
+      assert.ok(entry);
+      const original = { base: entry.baseProfileIdentity, effective: entry.profileIdentity,
+        pairs: entry.readProfilePairs, read: entry.readProfileOriginal, revision: entry.baseProfile.configRevision };
+      assert.notEqual(original.base, original.effective);
+      const launch = await f.rpc('team.launch.read', {}) as { ok: boolean; value: { launchId: string } };
+      assert.equal(launch.ok, true);
+      const displaced = fault === 'Header loss'
+        ? join(f.root, '.host-fingerprint-identity.json')
+        : fault === 'journal loss'
+          ? join(new TeamOwnerStore(f.root, f.selected.teams[0]!.binding.teamName).directory,
+            'launches', runtimeDigest(launch.value.launchId) + '.json')
+          : undefined;
+      const saved = displaced && readFileSync(displaced);
+      let renamed = false;
+      try {
+        assert.throws(() => observe(() => {
+          if (fault === 'base proof') entry.baseProfileIdentity = original.effective;
+          else if (fault === 'effective proof') entry.profileIdentity = original.base;
+          else if (fault === 'base profile') entry.baseProfile.configRevision = 'TEST-replaced-base';
+          else if (fault === 'pair reader') entry.readProfilePairs = () => original.pairs();
+          else if (fault === 'original reader') entry.readProfileOriginal = () => original.read();
+          else if (fault === 'seal') coordinator.seal();
+          else {
+            assert.ok(displaced);
+            fs.renameSync(displaced, displaced + '.TEST-retained');
+            renamed = true;
+          }
+          // A pure projection must also close its original journal observation before returning.
+          return fault === 'journal loss' ? true : account.runtimeCurrent();
+        }), 'neither a nested read nor its outer result may borrow a replaced original');
+      } finally {
+        entry.baseProfileIdentity = original.base;
+        entry.profileIdentity = original.effective;
+        entry.baseProfile.configRevision = original.revision;
+        entry.readProfilePairs = original.pairs;
+        entry.readProfileOriginal = original.read;
+        if (renamed && displaced) fs.renameSync(displaced + '.TEST-retained', displaced);
+      }
+      if (displaced) assert.deepEqual(readFileSync(displaced), saved, 'retain original fixture bytes');
+      assert.equal(context.isCurrent(), false, 'restoring old values cannot heal observed custody loss');
+      assert.equal(context.canAllocate(), false);
+      assert.throws(() => observe(() => true), 'a failed observation cannot publish a later result');
+      assert.equal(f.opens(), 1);
+    });
+}
+
 test('an OpenCode observation refuses a read that continues asynchronously', { timeout: 30000 }, async t => {
   const f = await openCodeInitialFixture(t, { key: 'TEST-original-key' });
   const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };

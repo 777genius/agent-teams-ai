@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { connectFixtureCdp, type FixtureCdp } from './pr-monitor/cdp.ts';
+import { connectFixtureCdp, requestFixtureAppQuit, type FixtureCdp } from './pr-monitor/cdp.ts';
 import { contextFixturePlugin } from './pr-monitor/context-fixture.ts';
 import { applicationFailureDiagnostics, redactDiagnosticLog } from './pr-monitor/diagnostic-log.ts';
 import { observeInitialBoardRead } from './pr-monitor/initial-read.ts';
@@ -626,10 +626,15 @@ async function launchApp() {
 }
 
 async function restartApp() {
-  const previousPid = app?.pid;
-  await client().close();
+  const previousApp = app;
+  assert(previousApp?.pid, 'Restart requires the original owned app process');
+  const previousPid = previousApp.pid;
+  const previousClient = client();
+  const shutdown = await appOwnership.quitNaturally(previousApp, () =>
+    requestFixtureAppQuit(previousClient)
+  );
+  await previousClient.close();
   cdp = undefined;
-  await appOwnership.stop();
   app = undefined;
   registeredApp = false;
   appOwnership = new DefaultProcessLedger();
@@ -639,7 +644,18 @@ async function restartApp() {
     previousPid && nextPid && nextPid !== previousPid,
     'Accuracy restart reused the previous app process'
   );
-  return { previousPid, nextPid, readsBeforeLaunch };
+  return {
+    previousPid,
+    nextPid,
+    readsBeforeLaunch,
+    normalQuit: {
+      request: shutdown.request,
+      exitCode: shutdown.exitCode,
+      signal: shutdown.signal,
+      observedProcesses: shutdown.observed.length,
+      remainingProcesses: shutdown.remaining.length,
+    },
+  };
 }
 
 async function run() {
@@ -820,6 +836,11 @@ async function run() {
     'original Inflight board rendered from repository-wide GraphQL evidence'
   );
   if (!deviceFlow) await qualifyCliConnection();
+  const connection = await evaluate(
+    `window.electronAPI.prMonitor.describe(${JSON.stringify(request)})`
+  );
+  assert(isRecord(connection) && connection.ok === true && isRecord(connection.value));
+  assert.equal(connection.value.accountKind, deviceFlow ? 'device' : 'cli');
   await client().waitFor(
     `(() => { const board = document.querySelector('.inflight-board'); if (!board) return false; const style = getComputedStyle(board); return style.display === 'flex' && style.getPropertyValue('--gutter').trim() !== '' && style.fontFamily.includes('Allo') && Array.from(document.fonts).some(font => font.family.replace(/["']/g, '') === 'Allo' && font.status === 'loaded'); })()`,
     'packed Inflight stylesheet and original Allo font are applied in real Electron'
@@ -1114,7 +1135,29 @@ async function run() {
     `document.querySelector('.inflight-board [aria-label="Run graph"]')?.innerText.includes('TEST matrix')`,
     'original run graph with actual attempt jobs from the provider fixture'
   );
-  receipt.checks.push(...(await qualifyWorkflowDefinition(scenario)));
+  if (deviceFlow) {
+    const source = await readBoard(scenario, 'device-flow-workflow-file-boundary');
+    const run = source.pullRequests
+      .find((pull) => pull.number === 3)
+      ?.ci?.runs.find((candidate) => candidate.id === 40 && candidate.attempt === 2);
+    assert(run, 'Device Flow must retain the original Actions run metadata');
+    assert.equal(
+      run.definition,
+      undefined,
+      'Device Flow must not acquire private workflow definitions'
+    );
+    assert(
+      !(await audit()).some(
+        (event) => isRecord(event) && event.operation === 'RepositoryBoardWorkflowFiles'
+      ),
+      'Device Flow must not issue private workflow-file GraphQL requests'
+    );
+    receipt.checks.push(
+      'Device Flow preserves Actions run metadata while withholding private workflow definitions without issuing workflow-file GraphQL requests'
+    );
+  } else {
+    receipt.checks.push(...(await qualifyWorkflowDefinition(scenario)));
+  }
   await click(`document.querySelector('.inflight-board [aria-label="Close run graph"]')`);
   await click(`document.querySelector('.inflight-board [aria-label="PR 3"] [aria-label="Close"]')`);
 
@@ -1126,7 +1169,9 @@ async function run() {
     }))
   );
   receipt.checks.push(...(await qualifyInventory(scenario)));
-  receipt.checks.push(...(await qualifyQueueAndHistory(scenario)));
+  receipt.checks.push(
+    ...(await qualifyQueueAndHistory(scenario, { workflowDefinitions: !deviceFlow }))
+  );
   const openProject = async () => {
     assert.equal(
       await selectRegisteredFixtureProject(client(), project),
@@ -1156,6 +1201,7 @@ async function run() {
     ...(await qualifyObservedAccuracy(scenario, {
       userData,
       headSha: localFixture.headSha,
+      workflowDefinitions: !deviceFlow,
       local: {
         fixture: localFixture,
         gitWitness,
@@ -1242,8 +1288,13 @@ async function run() {
   await click(`document.querySelector('.inflight-board [data-pr="4"] .gutter .title')`);
   const productionPanel = `document.querySelector('.inflight-board [aria-label="PR 4"]')`;
   await client().waitFor(
-    `${productionPanel}?.innerText.includes('observed live') && ${productionPanel}.innerText.includes('test/fixture') && ${productionPanel}.innerText.includes('Reported GitHub deployments')`,
+    `${productionPanel}?.innerText.includes('observed live') && ${productionPanel}.innerText.includes('test/fixture')`,
     'configured health and GHCR evidence in original PR panel'
+  );
+  assert.equal(
+    await evaluate(`${productionPanel}?.innerText.includes('Reported GitHub deployments')`),
+    !deviceFlow,
+    'GitHub deployment reports do not match the current account capability'
   );
   assert(
     (await productionEvents()).some(
@@ -1267,7 +1318,9 @@ async function run() {
   await client().screenshot(path.join(output, '03-production-observed.png'));
   receipt.checks.push(...(await qualifyMultipleImages(scenario, productionPanel)));
   receipt.checks.push(...(await qualifyHealthFailures(scenario, productionPanel)));
-  receipt.checks.push(...(await qualifySharedShipping(scenario)));
+  receipt.checks.push(
+    ...(await qualifySharedShipping(scenario, { observeDeployments: !deviceFlow }))
+  );
   await setPhase('rollback');
   await click(button('Refresh'));
   await client().waitFor(
@@ -1295,7 +1348,7 @@ async function run() {
     'No production reads after target revocation'
   );
   receipt.checks.push(
-    'Configured native production: pinned DNS, health commit, anonymous GHCR manifest, deployment status, rollback and revocation'
+    'Configured native production: pinned DNS, health commit, anonymous GHCR manifest, capability-scoped deployment evidence, rollback and revocation'
   );
   receipt.checks.push(...(await qualifyHeadTransition(scenario)));
   await ensureInspectorOpen(scenario);
@@ -1404,6 +1457,29 @@ async function run() {
   await client().screenshot(path.join(output, '05-host-after-board.png'));
   assert.equal(rendererErrors.length, 0, JSON.stringify(rendererErrors));
   receipt.checks.push('Disconnect revokes access, no runtime launch, no renderer exception');
+  if (deviceFlow) {
+    const events = (await audit()).filter(isRecord);
+    assert(
+      !events.some(
+        (event) =>
+          event.operation === 'RepositoryBoardWorkflowFiles' ||
+          (typeof event.path === 'string' &&
+            /\/contents\/\.github\/workflows(?:\/|$)/.test(event.path))
+      ),
+      'Device Flow issued a private workflow source request during the native journey'
+    );
+    const shipping = events.filter((event) => event.operation === 'RepositoryBoardShipping');
+    assert(shipping.length > 0 && shipping.every((event) => event.includeDeployments === false));
+    assert(
+      !events.some(
+        (event) => typeof event.path === 'string' && /\/deployments(?:\/|$)/.test(event.path)
+      ),
+      'Device Flow issued a GitHub deployment request during the native journey'
+    );
+    receipt.checks.push(
+      'Device capability boundary holds across the complete journey: no private workflow source requests and all shipping reads explicitly exclude GitHub deployments'
+    );
+  }
   receipt.passed = true;
 }
 
