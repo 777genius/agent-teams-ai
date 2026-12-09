@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { zipFixture } from '../lib/runtime-zip.test-fixture.mts';
 import { extractNodeArchiveMember } from './stage-node.ts';
+import { assertCrossArchitectureClaudeSdk } from './stage-host.ts';
 
 test('Node staging extracts only the selected member from a real local archive without a PATH ZIP fallback', async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "TEST Node archive [x] 'тест'-")));
@@ -132,4 +133,24 @@ test('a concurrent Node staging winner must match the binary from the pinned arc
       syncBuiltinESMExports();
     }
   }
+});
+
+test('cross-architecture macOS Host staging requires the target Claude SDK payload', () => {
+  const nativeName = '@anthropic-ai/claude-agent-sdk-darwin-x64';
+  const sdk = {
+    name: '@anthropic-ai/claude-agent-sdk', version: '0.3.305', path: 'packages/0001',
+    files: [], dependencies: {}, missingOptional: [nativeName],
+  };
+  assert.throws(
+    () => assertCrossArchitectureClaudeSdk([sdk], 'darwin-x64', 'darwin', 'arm64'),
+    /missing @anthropic-ai\\/claude-agent-sdk-darwin-x64/u
+  );
+  assert.doesNotThrow(() => assertCrossArchitectureClaudeSdk([
+    sdk,
+    { name: nativeName, version: '0.3.305', path: 'packages/0002',
+      files: [], dependencies: {}, missingOptional: [] },
+  ], 'darwin-x64', 'darwin', 'arm64'));
+  assert.doesNotThrow(() => assertCrossArchitectureClaudeSdk(
+    [sdk], 'darwin-arm64', 'darwin', 'arm64'
+  ));
 });
