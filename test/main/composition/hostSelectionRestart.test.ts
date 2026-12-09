@@ -45,6 +45,7 @@ function prepare(metadata: unknown, claude = false) {
   return prepareHostSelection({
     userDataPath: join(root, 'userdata'), homeDir: root, nodePath,
     hostEntryPath: join(root, 'inert-native'), opencodePath: join(root, 'inert-native'),
+    opencodeProtocolRevision: '1.19.4',
     ...(claude ? { claudePath: join(root, 'inert-native') } : {}),
     openCodePublicProviders: { 'kimi-code-plan': {
       npm: '@ai-sdk/openai-compatible', options: { baseURL: 'https://api.kimi.ai/coding/v1' },
