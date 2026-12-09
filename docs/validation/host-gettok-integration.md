@@ -2,7 +2,7 @@
 
 ## Integrated follow-up candidate — 2026-12-09
 
-This candidate retains the published conflict reconciliation `f93e09511af526fbd5aed894d41cf47f5320d2a6`, the concurrent ordinary-selection correction `e7a584f997c607681abe7b1fa677fdc06babc077`, and Host parent `6cebd50afb786efc3d03fbdfbffb9b290e54af9e`. Both later merges completed without textual conflicts. Older receipts below qualify only their named source, not this candidate's complete native journey.
+This candidate retains the published conflict reconciliation `f93e09511af526fbd5aed894d41cf47f5320d2a6`, the concurrent ordinary-selection correction `e7a584f997c607681abe7b1fa677fdc06babc077`, and Host parent `f8f1a867b39c6034ac94cd2dbadca31c4189a0a2`. The later merges completed without textual conflicts. Older receipts below qualify only their named source, not this candidate's complete native journey.
 
 The final source review repairs four remaining ownership/recovery defects through existing owners:
 
@@ -18,7 +18,8 @@ The shared Host file-lock owner also retains the exact token and file identity a
 | Controller, trusted IPC setup, cleanup, connection store and enrollment capacity | **137/137 PASS**, five suites | Executed together after rebuilding the integrated Host. |
 | File-lock release, existing locking, process publication and ownership | **124/124 PASS** | Includes eight new release regressions and actual child-process termination/recovery. The root's 119-test run overlaps this cohort. |
 | GetTok model picker and selected caller cases | **91/91 + 9/9 PASS** | The caller filter excludes 101 unrelated tests; those filtered cases are not new passes. |
-| Integrated Host observation/source-identity regressions | **13/13 PASS** | Includes physical proof checks, captured-reader replacement, Header/journal loss and rejected asynchronous observations. |
+| Integrated Host observation/source-identity regressions | **13/13 PASS**, plus **2/2 PASS** for the final parent delta | The 13-case run used the integrated `6cebd50a…` parent. After `f8f1a867…` removed duplicate original-guard traversals, the Host was rebuilt and its two changed source-proof/cutoff cases passed. |
+| Ordinary legacy gateway cold recovery | **1/1 PASS** on the final composition | The final parent regression exercises credential migration through the integrated vault/provider owners while retaining the exact OpenCode artifact across restart. |
 | Focused Main/native TS7, focused picker TS7, canonical Desktop E2E script TS7 | **PASS** | Root strict options are inherited; these scopes do not replace root/workspace typechecking. |
 | Host and task-change-ledger build; production Preload bundle | **PASS** | Preload completed in 733 ms. |
 | Source-size and Team Provisioning architecture guards; changed-source lint/format | **PASS** | Existing limits are retained. The inherited node-gyp patch keeps its literal unified-diff blank context line and exact committed patch hash. |
