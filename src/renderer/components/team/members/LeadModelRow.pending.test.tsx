@@ -97,7 +97,6 @@ it('keeps a later ordinary lead choice when the earlier GetTok enrollment return
     boundAt: '2026-12-09T00:00:00Z',
     credentialStatus: 'ready',
     managedModelRoute: 'gateway-team-lead-0123456789ab/fixture-model',
-    managedSaved: false,
     managed: {
       kind: 'gettok',
       accountId: '1',

@@ -718,7 +718,9 @@ describe('GetTok source selection within the existing picker', () => {
   ] as const)(
     'retires only provisional funding when eligibility changes during %s (saved: %s)',
     async (phase, saved) => {
-      const currentReceipt = { ...receipt, managedSaved: saved };
+      const currentReceipt: GatewayMemberBindingDto = saved
+        ? { ...receipt, managedSaved: true }
+        : receipt;
       target = createTarget(saved ? [currentReceipt] : []);
       mocks.ensureRecipient.mockResolvedValue(currentReceipt);
       let finish!: () => void;
