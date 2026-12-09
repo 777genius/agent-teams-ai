@@ -344,7 +344,7 @@ export function createTeamDeliveryAuthority(options: {
   /** One fresh Team fence and one inbox snapshot per recipient for a whole conversation projection. */
   function isRetainedHumanDirectBatch(
     rows: readonly { raw: ImmutableDelivery; operationRef: string }[]
-  ): boolean[] {
+  ): (boolean | null)[] {
     return options.store.fenced(() => {
       const inboxes = new Map<string, JsonValue[]>();
       const inboxIndexes = new Map<string, ReadonlyMap<string, readonly JsonValue[]>>();
