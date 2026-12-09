@@ -168,7 +168,9 @@ describe('GetTok receipt durability before remote mutations', () => {
     await f.store.mutate((state) => {
       let remaining =
         cap -
-        Buffer.byteLength(JSON.stringify({ ...state, recipients: { ...state.recipients, pending } }));
+        Buffer.byteLength(
+          JSON.stringify({ ...state, recipients: { ...state.recipients, pending } })
+        );
       for (let index = 0; ; index++) {
         const id = `binding-${index}`;
         const receipt: GetTokRecipientOperation = {
@@ -187,7 +189,9 @@ describe('GetTok receipt durability before remote mutations', () => {
     });
     const before = await f.store.read();
     expect(
-      Buffer.byteLength(JSON.stringify({ ...before, recipients: { ...before.recipients, pending } }))
+      Buffer.byteLength(
+        JSON.stringify({ ...before, recipients: { ...before.recipients, pending } })
+      )
     ).toBeLessThanOrEqual(cap);
     await expect(
       f.store.mutate((state) => {
