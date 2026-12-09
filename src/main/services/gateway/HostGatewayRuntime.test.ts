@@ -374,7 +374,9 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         });
         expect(dispatch).toHaveBeenCalledOnce();
       } else {
-        await expect(f.runtime.operations(request, dispatch)).rejects.toThrow('saved gateway route');
+        await expect(f.runtime.operations(request, dispatch)).rejects.toThrow(
+          'saved gateway route'
+        );
         expect(dispatch).not.toHaveBeenCalled();
       }
       expect(f.validate).not.toHaveBeenCalled();
@@ -1843,65 +1845,73 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     }
   );
 
-  it('reinstalls the original Host roster capture observer when replaying a lost dispatch acknowledgement', async () => {
-    const f = await fixture();
-    const bob = await f.bind('bob');
-    const replacement = {
-      expectedRevision: f.team.human.readRoster().revision,
-      members: [
-        { name: 'alice', providerId: 'opencode' as const, model: f.models.alice },
-        { name: 'ordinary', providerId: 'anthropic' as const, model: f.models.ordinary },
-        { name: 'bob', providerId: 'opencode' as const, model: bob.managedModelRoute! },
-      ],
-    };
-    const request: HostTeamOperation = {
-      ...f.operation(),
-      handle: f.team.connection.handle,
-      method: 'team.roster.replace',
-      commandId: 'TEST-roster-replay-capture',
-      payload: replacement,
-    };
-    let attempts = 0;
-    const dispatch = vi.fn(async (observer?: HostRosterCaptureObserver) => {
-      attempts++;
-      if (attempts === 1) throw new BackendRoutingError('unavailable', 'unknown');
-      expect(observer).toBeDefined();
-      const [modelProviderId, modelId] = bob.managedModelRoute!.split('/');
-      await observer!(
-        {
-          target: {
-            name: 'bob',
-            provider: 'opencode',
-            modelProviderId,
-            modelId,
-            memberId: 'bob',
-          },
-          teamId: f.team.binding.teamId,
-          launchId: 'TEST-launch',
-          runtimeBinding: f.binding('bob'),
-        } as Parameters<HostRosterCaptureObserver>[0],
-        { handleId: f.team.connection.handle.handleId } as Parameters<HostRosterCaptureObserver>[1]
-      );
-      return {
-        ok: true,
-        value: f.team.human.replaceRoster({ ...replacement, commandId: request.commandId }),
+  it.each(['managed', 'ordinary'] as const)(
+    'reinstalls the original Host roster capture observer when replaying a lost dispatch acknowledgement (%s)',
+    async (mode) => {
+      const f = await fixture();
+      const bob = mode === 'managed' ? await f.bind('bob') : undefined;
+      const route = bob?.managedModelRoute ?? 'gateway-acme-tools-0123456789ab/gpt-5';
+      const replacement = {
+        expectedRevision: f.team.human.readRoster().revision,
+        members: [
+          { name: 'alice', providerId: 'opencode' as const, model: f.models.alice },
+          { name: 'ordinary', providerId: 'anthropic' as const, model: f.models.ordinary },
+          { name: 'bob', providerId: 'opencode' as const, model: route },
+        ],
       };
-    });
-    await expect(f.runtime.operations(request, dispatch)).rejects.toThrow(
-      'Backend routing: unavailable'
-    );
-    await f.runtime.operations(request, dispatch);
-    const rows = await f.metadata.readHostOperation(
-      request.ownerResourceRef,
-      request.contextId,
-      'launch',
-      request.commandId
-    );
-    const captured = rows.find((row) => row.memberName === 'bob');
-    expect(captured?.hostCapturedBinding).toEqual(f.binding('bob'));
-    expect(captured?.hostHandleId).toBe(f.team.connection.handle.handleId);
-    expect(dispatch).toHaveBeenCalledTimes(2);
-  });
+      const request: HostTeamOperation = {
+        ...f.operation(),
+        handle: f.team.connection.handle,
+        method: 'team.roster.replace',
+        commandId: 'TEST-roster-replay-capture',
+        payload: replacement,
+      };
+      let attempts = 0;
+      const dispatch = vi.fn(async (observer?: HostRosterCaptureObserver) => {
+        attempts++;
+        if (attempts === 1) throw new BackendRoutingError('unavailable', 'unknown');
+        expect(observer).toBeDefined();
+        const [modelProviderId, modelId] = route.split('/');
+        await observer!(
+          {
+            target: {
+              name: 'bob',
+              provider: 'opencode',
+              modelProviderId,
+              modelId,
+              memberId: 'bob',
+            },
+            teamId: f.team.binding.teamId,
+            launchId: 'TEST-launch',
+            runtimeBinding: f.binding('bob'),
+          } as Parameters<HostRosterCaptureObserver>[0],
+          { handleId: f.team.connection.handle.handleId } as Parameters<HostRosterCaptureObserver>[1]
+        );
+        return {
+          ok: true,
+          value: f.team.human.replaceRoster({ ...replacement, commandId: request.commandId }),
+        };
+      });
+      await expect(f.runtime.operations(request, dispatch)).rejects.toThrow(
+        'Backend routing: unavailable'
+      );
+      await f.runtime.operations(request, dispatch);
+      const rows = await f.metadata.readHostOperation(
+        request.ownerResourceRef,
+        request.contextId,
+        'launch',
+        request.commandId
+      );
+      const captured = rows.find((row) => row.memberName === 'bob');
+      expect(captured).toMatchObject({
+        fundingSource: mode === 'managed' ? 'gettok' : 'other',
+      });
+      expect(captured?.gatewayUsageRef).toBe(bob?.gatewayUsageRef);
+      expect(captured?.hostCapturedBinding).toEqual(f.binding('bob'));
+      expect(captured?.hostHandleId).toBe(f.team.connection.handle.handleId);
+      expect(dispatch).toHaveBeenCalledTimes(2);
+    }
+  );
 
   it.each(['closed', 'wrong-generation', 'unknown-custody', 'unopened', 'attached'] as const)(
     'settles a captured roster generation without guessing an unobserved native run (%s)',

@@ -513,7 +513,8 @@ describe('GatewayProviderService', () => {
       const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-replacement-'));
       try {
         const store = new JsonGatewayProviderStore(join(dir, 'store.json'));
-        const isManagedModelSaved = vi.fn()
+        const isManagedModelSaved = vi
+          .fn()
           .mockResolvedValueOnce(previousSaved)
           .mockResolvedValue(false);
         const service = new GatewayProviderService({

@@ -577,7 +577,17 @@ export function createRosterCaptureObserver(
         (item) => item.memberName === capture.target.name && item.hostDispatched && !item.endedAt
       );
       const binding = capture.runtimeBinding;
-      required ||= Boolean(row?.gatewayUsageRef);
+      // Preparation already classified the exact member route against the existing
+      // binding and Usage owners. A custom provider ID can look like GetTok.
+      const ordinary =
+        row?.fundingSource === 'other' &&
+        !row.gatewayUsageRef &&
+        row.providerId === 'opencode' &&
+        member?.provider === 'opencode' &&
+        member.model === route;
+      required =
+        !ordinary &&
+        (required || Boolean(row?.gatewayUsageRef) || row?.fundingSource === 'gettok');
       if (
         required &&
         (!gateway ||
