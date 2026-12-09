@@ -1,4 +1,4 @@
-import { linkSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -93,6 +93,7 @@ describe('resolveDefaultHostSelection', () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   });
 
@@ -129,48 +130,6 @@ describe('resolveDefaultHostSelection', () => {
   });
 
   it('falls back to the captured OpenCode binary when the newly resolved candidate is unsupported', async () => {
-    stage();
-    const retainedBinary = join(root, 'native', 'opencode');
-    mkdirSync(join(root, 'native'), { recursive: true });
-    writeFileSync(retainedBinary, 'TEST-retained-opencode');
-    const first = await resolveDefaultHostSelection(
-      input({
-        platform,
-        arch,
-        resolveClaude: async () => null,
-        resolveCodex: async () => null,
-        resolveOpenCode: async () => ({ path: retainedBinary, version: '1.19.4' }),
-        prepare: prepareHostSelection,
-      })
-    );
-    expect(first.selected).not.toBeNull();
-
-    const prepare = vi.fn((_selection: HostSelectionInputs) => ({
-      path: '/selected/retained-opencode.json',
-      sha256: 'b'.repeat(64),
-    }));
-    const second = await resolveDefaultHostSelection(
-      input({
-        platform,
-        arch,
-        resolveClaude: async () => null,
-        resolveCodex: async () => null,
-        resolveOpenCode: async () => ({ path: '/unsupported/opencode', version: '1.19.6' }),
-        prepare,
-      })
-    );
-    expect(second).toEqual({
-      selected: { path: '/selected/retained-opencode.json', sha256: 'b'.repeat(64) },
-    });
-    expect(prepare).toHaveBeenCalledWith(
-      expect.objectContaining({
-        opencodePath: retainedBinary,
-        opencodeProtocolRevision: '1.19.4',
-      })
-    );
-  });
-
-  it('falls back to the captured OpenCode binary when the newly resolved candidate is unsupported', async () => {
     const platform = process.platform as 'darwin' | 'linux' | 'win32';
     const arch = process.arch as 'arm64' | 'x64';
     stage({ platform, arch });
@@ -183,18 +142,26 @@ describe('resolveDefaultHostSelection', () => {
       `${platform}-${arch}`,
       platform === 'win32' ? 'node.exe' : 'node'
     );
-    unlinkSync(nodePath);
-    linkSync(process.execPath, nodePath);
+    copyFileSync(process.execPath, nodePath);
+    const homeDir = join(root, 'TEST-home');
+    mkdirSync(homeDir);
+    vi.stubEnv('XDG_CONFIG_HOME', join(homeDir, '.config'));
+    vi.stubEnv('XDG_DATA_HOME', join(homeDir, '.local', 'share'));
+    vi.stubEnv('XDG_STATE_HOME', join(homeDir, '.local', 'state'));
+    vi.stubEnv('XDG_CACHE_HOME', join(homeDir, '.cache'));
     const retainedBinary = join(root, 'native', 'opencode');
     mkdirSync(join(root, 'native'), { recursive: true });
     writeFileSync(retainedBinary, 'TEST-retained-opencode');
 
     const first = await resolveDefaultHostSelection(
       input({
+        platform,
+        arch,
         resolveClaude: async () => null,
         resolveCodex: async () => null,
         resolveOpenCode: async () => ({ path: retainedBinary, version: '1.19.4' }),
-        prepare: prepareHostSelection,
+        prepare: (selection) =>
+          prepareHostSelection({ ...selection, homeDir, openCodePublicProviders: {} }),
       })
     );
     expect(first.selected).not.toBeNull();
@@ -205,6 +172,8 @@ describe('resolveDefaultHostSelection', () => {
     }));
     const second = await resolveDefaultHostSelection(
       input({
+        platform,
+        arch,
         resolveClaude: async () => null,
         resolveCodex: async () => null,
         resolveOpenCode: async () => ({ path: '/unsupported/opencode', version: '1.19.6' }),
@@ -216,7 +185,7 @@ describe('resolveDefaultHostSelection', () => {
     });
     expect(prepare).toHaveBeenCalledWith(
       expect.objectContaining({
-        opencodePath: retainedBinary,
+        opencodePath: realpathSync(retainedBinary),
         opencodeProtocolRevision: '1.19.4',
       })
     );

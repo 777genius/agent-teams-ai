@@ -102,7 +102,7 @@ describe('preserveHostProfileSeeds V2 support repair', () => {
       profile(repairedFacts)
     );
     expect(repaired.accountSettingsChanged).toEqual([]);
-    expect(repaired.profile.runtime!.providerTemplates.find((row) => row.provider === 'opencode'))
+    expect(repaired.profile.runtime!.providerTemplates?.find((row) => row.provider === 'opencode'))
       .toMatchObject({ nativeGeneration: 'v2', embedded: { directory: nativePath('/tmp/TEST-preserve/v2-repaired'), manifestSha256: 'f'.repeat(64) } });
     expect(repaired.profile.management!.find((row) => row.provider === 'opencode'))
       .toMatchObject({ nativeGeneration: 'v2', embedded: { directory: nativePath('/tmp/TEST-preserve/v2-repaired'), manifestSha256: 'f'.repeat(64) } });

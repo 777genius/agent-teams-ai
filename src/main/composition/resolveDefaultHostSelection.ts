@@ -185,7 +185,7 @@ export async function resolveDefaultHostSelection(
     for (const candidate of openCodeCandidates) {
       let candidateSupportMissing = false;
       const selected = await captureDefaultHostOpenCode(candidate, input.platform, input.arch).catch(
-        (error) => {
+        (error): Awaited<ReturnType<typeof captureDefaultHostOpenCode>> => {
           if (!(error instanceof DefaultHostOpenCodeSupportUnavailable)) throw error;
           candidateSupportMissing = true;
           return {};

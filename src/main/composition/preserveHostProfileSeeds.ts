@@ -199,7 +199,9 @@ export interface HostAccountSettingsChange {
   reason: 'account-roots' | 'provider-route' | 'provider-set' | 'runtime-endpoint' | 'runtime-support';
   blocked: boolean;
 }
-function accountChange(reason: SettingsChange): reason is HostAccountSettingsChange['reason'] {
+function accountChange(
+  reason: SettingsChange
+): reason is Exclude<HostAccountSettingsChange['reason'], 'runtime-support'> {
   return (
     reason === 'account-roots' ||
     reason === 'provider-route' ||
