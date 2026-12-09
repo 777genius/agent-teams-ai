@@ -139,7 +139,10 @@ vi.mock('@renderer/api', () => ({
       getMessagesPage: hoisted.getMessagesPage,
       getMemberActivityMeta: hoisted.getMemberActivityMeta,
       createTeam: hoisted.createTeam,
-      launchTeam: hoisted.launchTeam,
+      // Electron's Host teams API returns a fresh dispatcher on each access.
+      get launchTeam() {
+        return hoisted.launchTeam.bind(undefined);
+      },
       getProjectContextView: hoisted.getProjectContextView,
       getProvisioningStatus: hoisted.getProvisioningStatus,
       getMemberSpawnStatuses: hoisted.getMemberSpawnStatuses,
@@ -8412,6 +8415,24 @@ describe('teamSlice actions', () => {
 
       await store.getState().selectTeam('ptc-project-a');
       expect(store.getState().toolApprovalSettings.autoAllowAll).toBe(false);
+    });
+
+    it('invokes an explicitly supplied launch dispatcher without default project preflight', async () => {
+      const store = createSliceStore();
+      const request = {
+        teamName: 'builders',
+        cwd: '/tmp/project-a',
+        skipPermissions: false,
+      };
+      const dispatch = vi.fn().mockImplementation(async () => {
+        expect(hoisted.getProjectContextView).not.toHaveBeenCalled();
+        return { runId: 'run-1' };
+      });
+
+      await store.getState().launchTeam(request, dispatch);
+
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith(request);
+      expect(hoisted.launchTeam).not.toHaveBeenCalled();
     });
 
     it('stages launch settings for the target team without replacing another selected team projection', async () => {
