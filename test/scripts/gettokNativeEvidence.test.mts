@@ -507,7 +507,7 @@ for (const scenario of [
       getAttribute: async () => `GetTok subscription: Fixture plan\n${periodLine()}`,
       focus: async () => undefined,
     };
-    const evidence: { name: string; value: any }[] = [];
+    const evidence: { name: string; value: unknown }[] = [];
     const desktop = {
       dirs: { evidence: '/synthetic-evidence' },
       evidence: async (name: string, value: unknown) => { evidence.push({ name, value }); },
@@ -571,10 +571,15 @@ for (const scenario of [
     const confirmed = evidence.find((item) => item.name === 'shared-status-confirmed.json');
     assert(confirmed, 'Successful shared-status evidence is retained');
     if (scenario === 'background-refresh-after-tooltip') {
-      assert.equal(confirmed.value.refreshing, false);
-      assert.equal(confirmed.value.status.observedAt, 'after-refresh');
-      assert.equal(confirmed.value.status.paidPeriod.remaining, '2');
-      assert.equal(confirmed.value.indicatorLabel.includes('2 / 10 USD'), true);
+      const value = confirmed.value as {
+        refreshing: boolean;
+        status: { observedAt: string; paidPeriod: { remaining: string } };
+        indicatorLabel: string;
+      };
+      assert.equal(value.refreshing, false);
+      assert.equal(value.status.observedAt, 'after-refresh');
+      assert.equal(value.status.paidPeriod.remaining, '2');
+      assert.equal(value.indicatorLabel.includes('2 / 10 USD'), true);
     }
   });
 }
