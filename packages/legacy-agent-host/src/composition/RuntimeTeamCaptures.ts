@@ -81,7 +81,6 @@ export class RuntimeTeamCaptures {
   private prepared = false;
   private readonly originals: RuntimeOriginalInventory[] = [];
   constructor(private readonly options: RuntimeTeamCaptureOptions) {}
-
   /** Startup retains actual original inventory without a template, source or material derivation. */
   initializeMetadata(): void {
     if (this.prepared) return;
@@ -161,7 +160,6 @@ export class RuntimeTeamCaptures {
     });
     for (const close of closing) close();
   }
-
   readOriginalRuntimeBindings() {
     return readOriginalBindings(this.options);
   }
@@ -236,7 +234,6 @@ export class RuntimeTeamCaptures {
   assertAvailable(teamId: string): void {
     if (!this.available(teamId)) throw new RuntimeOwnerError('hold');
   }
-
   restore(): void {
     this.initializeMetadata();
     for (const original of this.originals) {
@@ -740,7 +737,6 @@ export class RuntimeTeamCaptures {
       { createNamespace: false }
     );
   }
-
   private source(
     team: HostedTeam,
     registration: TeamRuntimeCapture,
