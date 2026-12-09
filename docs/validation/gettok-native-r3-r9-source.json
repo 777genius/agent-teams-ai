@@ -1,0 +1,31 @@
+{
+  "baseline": "ece8522d7768e25fcc68de63dbb96ccba68c28f6",
+  "reviewer": "payments owner, independent of Desktop author",
+  "reviewDate": "2026-12-06",
+  "sha256": {
+    "src/features/gateway-provider/main/application/GetTokConnectionController.ts": "0a6cb66a9d757be922aa6634cbdd39363b93919d800b1a5bee6ccce90dd13145",
+    "src/features/gateway-provider/main/application/GetTokRecipientCoordinator.ts": "620c0c2965d8aa4ee87341f3f9b606f8b76f7dd4cc400d9b21f52161936a8f1c",
+    "src/features/gateway-provider/main/infrastructure/JsonGetTokConnectionStore.ts": "3070f5d6185e3163e63146c276f32fb0bcf56a651f34680cd581b64525227635",
+    "src/features/gateway-provider/main/infrastructure/getTokCredentialStore.ts": "b12642393f8699432e99cc063b96497b92c02c3b8d0e43f86489fb2f3234858a",
+    "src/features/gateway-provider/main/infrastructure/getTokLoopbackCallback.ts": "f6dc2114e7e868dbdc008844015e459e6df5910455b1893de2396051c798f311",
+    "src/features/gateway-provider/main/composition/setupGetTokNativeRuntime.ts": "bdb435d8b81d1956e3a43fd7ba90c3d129d816dcfc434fffd1e1c15b4cb72bce",
+    "src/features/gateway-provider/main/adapters/output/GatewayCredentialStore.ts": "09c3c126729e49d62e5616d20dda51835ad4e125e284e2caacc05e04babe7d15",
+    "src/features/gateway-provider/main/application/GatewayProviderService.ts": "590010f85d1f6e8e8acf02bd92cefe8fe30710f8fdfcf53ffa700d0bcdc36d2c",
+    "src/features/gateway-provider/preload/createGetTokBridge.ts": "a03d721bd2e05e94bc68ed0550487fb9c7a31fab174259f10fd036fd5eee5d89",
+    "src/features/gateway-provider/renderer/hooks/useGetTokConnection.ts": "1ca31f65f0b6b14bcd88864a723776b79809d2bb2061909c4118363bf25aa20f",
+    "src/features/gateway-provider/renderer/hooks/useGetTokModelPicker.ts": "47a1c430b37d05caebbc95a9528b6108e0818639ced1f9a4c49549b4f39b7dd6",
+    "src/features/gateway-provider/renderer/view-models/getTokSubscriptionView.ts": "116d7cea07c42f7f48f93d615438647241396f5cf75041f2df477bf08670646e",
+    "src/features/gateway-provider/renderer/ui/GetTokSubscriptionStatus.tsx": "b1f75c36de71f47267257288ea85e3dd20d05a51dd6888e0066ca2faba5a48fe",
+    "src/features/token-usage/contracts/fundingSource.ts": "eae16fef87cf3d283d7988f56fc2a1ac4caa7de1c456768f6f9035437c994c45",
+    "src/features/token-usage/core/domain/snapshotProjection.ts": "9d2df0974c78d4b13486d6cae569667cefd5dac41da8c2e7fa169c335cd2f3dc",
+    "src/features/token-usage/core/application/TokenUsageAnalyticsService.ts": "5b83ea97a9a8895006ef94f4388a99403ca1a75ae46b21c6cdfb9aecd4a48579",
+    "src/features/token-usage/main/infrastructure/GatewayUsageImporter.ts": "3b155403e4bfbc3ad635bad2c745f343aa34ecc70f92842de0ecb5b706c34968",
+    "src/features/token-usage/main/infrastructure/JsonTokenUsageLedgerRepository.ts": "3a9bcc3d1711785e36558cbc54dcaa9abecc90f4809006fab38ed705bd41543d",
+    "src/features/token-usage/renderer/ui/UsageSourceFilter.tsx": "0015ef61cf279213041ee0482b6b9a84d9dee6a406b0b6f2acd7495d6b844531",
+    "src/features/token-usage/renderer/hooks/useUsageSnapshotRequest.ts": "835356e75a52705c09cdbe7204223459c696b5482e393d9b1672179440ecf7d0",
+    "src/main/services/gateway/GatewayRunMetadataStore.ts": "ba419deef6a7430674c3c3cc17a7560215c16f6aea237bb5bfc519ca9f97b470",
+    "src/main/services/gateway/createGatewayLaunchRuntime.ts": "660f2f7e8e889819edf8aa31c518a8d3dc920305335d6b022024635aa4305eb7",
+    "src/main/services/gateway/composeGatewayProviderRuntime.ts": "3427c55e72368175459126ce8dffa416d20e4daf116d8f45c7deaf09b40b4650",
+    "src/main/services/team/provisioning/TeamProvisioningMemberGatewayRuntime.ts": "4ba48fbe2ea3c3249d41f8f0bdbcf2db2f7d0382b946681d0524a54c0a2d69b8"
+  }
+}

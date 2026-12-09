@@ -843,7 +843,7 @@ export const TeamListView = memo(function TeamListView({
       members: TeamCreateRequest['members'],
       memberSettingsRelaunch?: import('@shared/types').ReplaceMembersRequest['memberSettingsRelaunch'],
       rosterMetadata?: Parameters<typeof executeTeamRelaunch>[0]['rosterMetadata'],
-      onMembersSaved?: () => void
+      onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>
     ) => {
       setLaunchingTeamName(request.teamName);
       try {

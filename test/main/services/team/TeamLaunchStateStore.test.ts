@@ -792,7 +792,9 @@ describe('TeamLaunchStateStore', () => {
         })
       );
 
-      await new TeamLaunchStateStore().clear('demo', () => true, 'retired-run');
+      const onCleared = vi.fn();
+      await new TeamLaunchStateStore().clear('demo', () => true, 'retired-run', onCleared);
+      expect(onCleared).toHaveBeenCalledTimes(clears ? 1 : 0);
 
       if (clears) {
         expect(fs.existsSync(statePath)).toBe(false);
@@ -801,6 +803,37 @@ describe('TeamLaunchStateStore', () => {
         expect(fs.readFileSync(statePath, 'utf8')).toBe(state);
         expect(fs.readFileSync(summaryPath, 'utf8')).toBe(summary);
       }
+    }
+  );
+
+  it.each([
+    { stoppedRunId: 'retired-run', summaryExists: false, acknowledged: true },
+    { stoppedRunId: 'retired-run', summaryExists: true, acknowledged: false },
+    { stoppedRunId: 'successor-run', summaryExists: false, acknowledged: false },
+  ])(
+    'acknowledges an already cleared original Stop only when both files are absent (%j)',
+    async ({ stoppedRunId, summaryExists, acknowledged }) => {
+      const statePath = getTeamLaunchStatePath('demo');
+      const summaryPath = getTeamLaunchSummaryPath('demo');
+      const freshnessPath = getTeamLaunchFreshnessPath('demo');
+      const freshness = JSON.stringify({
+        version: 1,
+        teamName: 'demo',
+        kind: 'stop',
+        stopId: 'stop-1',
+        stoppedRunId,
+      });
+      fs.writeFileSync(freshnessPath, freshness);
+      if (summaryExists) fs.writeFileSync(summaryPath, 'retained-summary');
+      const onCleared = vi.fn();
+
+      await new TeamLaunchStateStore().clear('demo', () => true, 'retired-run', onCleared);
+
+      expect(onCleared).toHaveBeenCalledTimes(acknowledged ? 1 : 0);
+      expect(fs.existsSync(statePath)).toBe(false);
+      expect(fs.existsSync(summaryPath)).toBe(summaryExists);
+      if (summaryExists) expect(fs.readFileSync(summaryPath, 'utf8')).toBe('retained-summary');
+      expect(fs.readFileSync(freshnessPath, 'utf8')).toBe(freshness);
     }
   );
 
@@ -828,13 +861,15 @@ describe('TeamLaunchStateStore', () => {
       return persisted;
     });
     let retirementIsCurrent = true;
-    const clearing = store.clear('demo', () => retirementIsCurrent, 'retired-run');
+    const onCleared = vi.fn();
+    const clearing = store.clear('demo', () => retirementIsCurrent, 'retired-run', onCleared);
     try {
       await readStarted;
       retirementIsCurrent = false;
       releaseRead();
       await clearing;
 
+      expect(onCleared).not.toHaveBeenCalled();
       expect(fs.readFileSync(statePath, 'utf8')).toBe(state);
       expect(fs.readFileSync(summaryPath, 'utf8')).toBe(summary);
     } finally {

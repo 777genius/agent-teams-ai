@@ -371,9 +371,8 @@ async function runOpenCodeMemberInboxRelayWork(
         return buildOpenCodeMemberInboxRelaySupersededResult(input.relayKey);
       }
       if (alreadyReadRecord && !alreadyReadRecord.inboxReadCommittedAt) {
-        // The read row IS the double-delivery guard; a missing ledger stamp is
-        // bookkeeping drift that keeps this record looking like unfinished
-        // work. Align the ledger with the row.
+        // The read row guards against double delivery. Align the missing ledger
+        // stamp so this record no longer appears unfinished.
         alreadyReadRecord = await commitOpenCodeAlreadyReadInboxRow({
           ledger: promptLedger,
           record: alreadyReadRecord,
@@ -383,9 +382,8 @@ async function runOpenCodeMemberInboxRelayWork(
       return buildOpenCodeMemberInboxAlreadyReadResult(alreadyReadRecord);
     }
     if (!targetMessage) {
-      // Definitively missing: the inbox read above succeeded, so the row was
-      // deleted rather than momentarily unreadable. Settle the ledger record,
-      // or every later pass re-arms this wake to find the same nothing.
+      // The successful inbox read proves the row was deleted. Settle the ledger
+      // record so later passes stop re-arming its wake.
       await terminalizeOpenCodeMissingInboxRowRecord({
         teamName,
         canonicalMemberName: memberIdentity.canonicalMemberName,
@@ -420,7 +418,6 @@ async function runOpenCodeMemberInboxRelayWork(
       ...(options.isCurrent ? { isCurrent: options.isCurrent } : {}),
     });
   };
-
   let taskRefInferenceTasks: Promise<readonly TeamTask[]> | null = null;
   const readTaskRefInferenceTasks = (): Promise<readonly TeamTask[]> => {
     taskRefInferenceTasks ??= ports.readTaskRefInferenceTasks(teamName).catch(() => []);
@@ -884,10 +881,14 @@ async function runOpenCodeMemberInboxRelayWork(
     break;
   }
   if (options.isCurrent?.() !== false) {
+    // Refresh the inbox so a row arriving during this pass can schedule its wake.
+    const latestInboxMessages = await ports
+      .readInboxMessages(teamName, memberName)
+      .catch(() => inboxMessages);
     await armOpenCodeInboxFollowUpWake({
       teamName,
       memberName,
-      inboxMessages,
+      inboxMessages: latestInboxMessages,
       handledMessageIds,
       wokenMessageId: onlyMessageId,
       lastDelivery: result.lastDelivery,
@@ -895,7 +896,6 @@ async function runOpenCodeMemberInboxRelayWork(
       ports,
     });
   }
-
   return dedupeOpenCodeMemberInboxRelayDiagnostics(result);
 }
 

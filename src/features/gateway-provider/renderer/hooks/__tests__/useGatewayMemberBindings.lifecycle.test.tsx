@@ -3,17 +3,26 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { listGatewayBindings, unbindGatewayMember } from '../../adapters/gatewayProviderApi';
-import { discardRetainedGatewayBindingDraft, useGatewayMemberBindings } from '../useGatewayMemberBindings';
+import {
+  listGatewayBindings,
+  reconcileGatewayDraftBindings,
+  unbindGatewayMember,
+} from '../../adapters/gatewayProviderApi';
+import {
+  discardRetainedGatewayBindingDraft,
+  useGatewayMemberBindings,
+} from '../useGatewayMemberBindings';
 
 import type { GatewayMemberBindingDto } from '../../../contracts';
 
 vi.mock('../../adapters/gatewayProviderApi', () => ({
   listGatewayBindings: vi.fn(),
   unbindGatewayMember: vi.fn(),
+  reconcileGatewayDraftBindings: vi.fn(async () => undefined),
 }));
 
 const list = vi.mocked(listGatewayBindings);
+const reconcile = vi.mocked(reconcileGatewayDraftBindings);
 const unbind = vi.mocked(unbindGatewayMember);
 type Mode = 'roster' | 'addition';
 const modes: Mode[] = ['roster', 'addition'];
@@ -32,6 +41,7 @@ const allocated = receipt('new');
 const expectedRemoval = {
   teamName: allocated.teamName,
   memberName: allocated.memberName,
+  discardDraft: true,
   expectedBinding: {
     gatewayUsageRef: allocated.gatewayUsageRef,
     boundAt: allocated.boundAt,
@@ -56,12 +66,14 @@ function Harness({
   mode,
   retainedOwnerKey,
   teamName = allocated.teamName,
+  names = memberNames,
 }: {
   mode: Mode;
   retainedOwnerKey?: string;
   teamName?: string;
+  names?: readonly string[];
 }) {
-  latest = useGatewayMemberBindings(teamName, { memberNames, mode, retainedOwnerKey });
+  latest = useGatewayMemberBindings(teamName, { memberNames: names, mode, retainedOwnerKey });
   return null;
 }
 
@@ -99,6 +111,9 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     list.mockReset().mockResolvedValue([existing]);
+    reconcile.mockReset().mockImplementation(async (teamName) => {
+      if (!teamName.trim()) throw new Error('Team name is required.');
+    });
     unbind.mockReset().mockResolvedValue(undefined);
     host = document.createElement('div');
     document.body.appendChild(host);
@@ -120,6 +135,64 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
 
     expect(unbind).toHaveBeenCalledExactlyOnceWith(expectedRemoval);
   });
+
+  it('can defer team-lead reconciliation until launch persistence is confirmed', async () => {
+    await mount('roster');
+    reconcile.mockClear();
+
+    await act(async () => {
+      await latest.run(async () => undefined, memberNames, { includeTeamLead: false });
+    });
+
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith(allocated.teamName, memberNames);
+
+    reconcile.mockClear();
+    await act(async () => latest.markSaved(memberNames));
+
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith(allocated.teamName, [
+      ...memberNames,
+      'team-lead',
+    ]);
+  });
+
+  it.each([true, false])(
+    'retains cleanup ownership during explicit acknowledgement after unmount (accepted=%s)',
+    async (accepted) => {
+      await mount(mode);
+      await allocate();
+      const gate = deferred<void>();
+      const owner = latest;
+      let submission!: Promise<void>;
+      await act(async () => {
+        submission = owner.run(
+          async () => {
+            await gate.promise;
+            await owner.markSaved(memberNames, { teamName: allocated.teamName });
+          },
+          [],
+          { acknowledgeSaved: false }
+        );
+      });
+      const result = submission.then(
+        () => 'accepted',
+        () => 'rejected'
+      );
+      await close();
+      expect(unbind).not.toHaveBeenCalled();
+      list.mockResolvedValue([existing, allocated]);
+      if (!accepted) reconcile.mockRejectedValueOnce(new Error('funding read failed'));
+      await act(async () => {
+        gate.resolve();
+        expect(await result).toBe(accepted ? 'accepted' : 'rejected');
+      });
+      expect(reconcile).toHaveBeenCalledExactlyOnceWith(
+        allocated.teamName,
+        mode === 'roster' ? [...memberNames, 'team-lead'] : memberNames
+      );
+      if (accepted) expect(unbind).not.toHaveBeenCalled();
+      else expect(unbind).toHaveBeenCalledExactlyOnceWith(expectedRemoval);
+    }
+  );
 
   it('does not remove a pre-existing binding when the dialog closes', async () => {
     await mount(mode);
@@ -204,6 +277,123 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
 
     expect(unbind).not.toHaveBeenCalled();
   });
+
+  it('rejects stale re-added funding before save until removal and binding refresh finish', async () => {
+    let currentBindings = [existing];
+    list.mockImplementation(async () => currentBindings);
+    await mount(mode);
+    await allocate();
+    currentBindings = [existing, allocated];
+    await act(() => latest.refresh());
+    const cleanup = deferred<void>();
+    unbind.mockImplementationOnce(async () => {
+      await cleanup.promise;
+      currentBindings = [existing];
+    });
+    await act(async () =>
+      root!.render(
+        <StrictMode>
+          <Harness mode={mode} names={['existing']} />
+        </StrictMode>
+      )
+    );
+    await vi.waitFor(() => expect(unbind).toHaveBeenCalledExactlyOnceWith(expectedRemoval));
+    await act(async () =>
+      root!.render(
+        <StrictMode>
+          <Harness mode={mode} names={memberNames} />
+        </StrictMode>
+      )
+    );
+    const freshBindings = deferred<GatewayMemberBindingDto[]>();
+    list.mockImplementationOnce(() => freshBindings.promise);
+    const save = vi.fn(async () => undefined);
+    try {
+      await act(async () => {
+        await expect(latest.run(save)).rejects.toThrow(/cleanup|funding/i);
+      });
+      expect(save).not.toHaveBeenCalled();
+      expect(latest.pending).toBe(true);
+    } finally {
+      await act(async () => cleanup.resolve());
+    }
+    expect(latest.pending).toBe(true);
+    await act(async () => freshBindings.resolve([existing]));
+    expect(latest.pending).toBe(false);
+    expect(latest.boundMemberNames.has('new')).toBe(false);
+    await act(() => latest.run(save));
+    expect(save).toHaveBeenCalledOnce();
+  });
+});
+
+describe('current team identity for saved binding reconciliation', () => {
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    list.mockReset().mockResolvedValue([existing]);
+    reconcile.mockReset().mockImplementation(async (teamName) => {
+      if (!teamName.trim()) throw new Error('Team name is required.');
+    });
+    unbind.mockReset().mockResolvedValue(undefined);
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await close();
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it('skips Main reconciliation for a project-copy dialog without a logical team owner', async () => {
+    await act(async () => {
+      root!.render(
+        <StrictMode>
+          <Harness mode="addition" teamName="" />
+        </StrictMode>
+      );
+    });
+    await act(async () => latest.markSaved(['carol']));
+    expect(reconcile).not.toHaveBeenCalled();
+  });
+
+  it('uses the hydrated team name when a save callback was captured before the dialog opened', async () => {
+    await act(async () => {
+      root!.render(
+        <StrictMode>
+          <Harness mode="roster" teamName="" />
+        </StrictMode>
+      );
+    });
+    const savedCallback = latest.markSaved;
+
+    await act(async () => {
+      root!.render(
+        <StrictMode>
+          <Harness mode="roster" teamName={allocated.teamName} />
+        </StrictMode>
+      );
+    });
+    await act(async () => {
+      await savedCallback(memberNames);
+    });
+
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith(allocated.teamName, [
+      ...memberNames,
+      'team-lead',
+    ]);
+    expect(list).toHaveBeenCalledWith(allocated.teamName);
+  });
+
+  it('finishes an accepted creation for its original team after the editor identity changes', async () => {
+    await act(async () => root!.render(<Harness mode="roster" teamName="created-team" />));
+    const savedCallback = latest.markSaved;
+    await act(async () => root!.render(<Harness mode="roster" teamName="new-draft" />));
+    list.mockClear();
+    await act(async () => savedCallback(['alice'], { teamName: 'created-team' }));
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith('created-team', ['alice', 'team-lead']);
+    expect(list).toHaveBeenCalledExactlyOnceWith('created-team');
+  });
 });
 
 describe('retained creation ownership across in-tab navigation', () => {
@@ -272,5 +462,43 @@ describe('retained creation ownership across in-tab navigation', () => {
     await mount('roster', owner);
     await act(async () => latest.discardRetained());
     expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('reports and retries retained cleanup through the current hook after remount', async () => {
+    const owner = 'create-team-remounted-cleanup';
+    await mount('roster', owner);
+    await allocate();
+    await close();
+    list.mockResolvedValue([existing, allocated]);
+    root = createRoot(host);
+    await mount('roster', owner);
+    unbind.mockRejectedValueOnce(new Error('Remounted cleanup unavailable'));
+    await act(async () => {
+      await expect(latest.discardBinding!(allocated)).rejects.toThrow('still requires cleanup');
+    });
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+      '[GatewayBindingDraft]',
+      'Could not discard a draft gateway binding: Error: Remounted cleanup unavailable'
+    );
+    vi.mocked(console.warn).mockClear();
+    expect(latest.error).toBe('Remounted cleanup unavailable');
+    const retry = deferred<void>();
+    unbind.mockImplementationOnce(() => retry.promise);
+    list.mockResolvedValue([existing]);
+    let refreshing!: ReturnType<typeof latest.refresh>;
+    act(() => {
+      refreshing = latest.refresh();
+    });
+    expect(latest.pending).toBe(true);
+    expect(latest.error).not.toBeNull();
+    await act(async () => {
+      retry.resolve();
+      await refreshing;
+    });
+    expect(unbind).toHaveBeenCalledTimes(2);
+    expect(latest.pending).toBe(false);
+    expect(latest.error).toBeNull();
+    expect(latest.boundMemberNames.has('new')).toBe(false);
+    await act(async () => latest.releaseRetained());
   });
 });

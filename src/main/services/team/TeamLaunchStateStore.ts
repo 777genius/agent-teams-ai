@@ -569,13 +569,47 @@ export class TeamLaunchStateStore {
   async clear(
     teamName: string,
     isAuthorized?: () => boolean,
-    persistedRunId?: string
+    persistedRunId?: string,
+    onCleared?: () => void
   ): Promise<void> {
     await enqueuePublication(teamName, async () => {
       if (isAuthorized?.() === false) return;
       if (persistedRunId !== undefined) {
         const current = await this.read(teamName);
         const freshness = await readTeamLaunchFreshness(teamName);
+        // The exact Stop may already have removed both files. Confirm that
+        // outcome without deleting anything or treating an unreadable path as absent.
+        if (
+          onCleared &&
+          current === null &&
+          freshness?.kind === 'stop' &&
+          freshness.stoppedRunId === persistedRunId &&
+          isAuthorized?.() !== false
+        ) {
+          const absent = await Promise.all(
+            [getTeamLaunchStatePath(teamName), getTeamLaunchSummaryPath(teamName)].map(
+              async (targetPath) => {
+                try {
+                  await fs.promises.lstat(targetPath);
+                  return false;
+                } catch (error) {
+                  return (error as NodeJS.ErrnoException).code === 'ENOENT';
+                }
+              }
+            )
+          );
+          const confirmed = await readTeamLaunchFreshness(teamName);
+          if (
+            absent.every(Boolean) &&
+            confirmed?.kind === 'stop' &&
+            confirmed.stopId === freshness.stopId &&
+            confirmed.stoppedRunId === persistedRunId &&
+            isAuthorized?.() !== false
+          ) {
+            onCleared();
+          }
+          return;
+        }
         if (
           current?.publicationRunId !== persistedRunId ||
           (freshness !== null &&
@@ -591,6 +625,7 @@ export class TeamLaunchStateStore {
           fs.promises.rm(getTeamLaunchSummaryPath(teamName), { force: true }),
         ])
       );
+      onCleared?.();
     });
   }
 }

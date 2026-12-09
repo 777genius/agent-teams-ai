@@ -1,6 +1,12 @@
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { CodexRuntimeUpdateDialog } from '@features/codex-runtime-installer/renderer';
+import {
+  GetTokModelPane,
+  GetTokPickerFeedback,
+  GetTokProviderTab,
+  useGetTokModelPicker,
+} from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import {
   isPrivateNetworkRuntimeLocalProviderUrl,
@@ -14,10 +20,10 @@ import {
   useOpenCodeProviderModelCatalog,
   useRuntimeProviderDirectoryCacheWithGlobalFallback,
 } from '@features/runtime-provider-management/renderer';
+import { api } from '@renderer/api';
 import { ProviderActivityStatusStrip } from '@renderer/components/common/ProviderActivityStatusStrip';
 import { ProviderBrandLogo } from '@renderer/components/common/ProviderBrandLogo';
 import { isOpenCodeCatalogHydrating } from '@renderer/components/runtime/providerConnectionUi';
-import { api } from '@renderer/api';
 import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Input } from '@renderer/components/ui/input';
@@ -98,6 +104,7 @@ import {
   OpenCodeLocalModelsTabStatus,
 } from './OpenCodeLocalModelsFeedback';
 import { OpenCodeLocalModelStatus } from './OpenCodeLocalModelStatus';
+import { getOpenCodeModelPricingInfo } from './openCodeModelPricing';
 import {
   getOpenCodeDisabledPanelPresentation,
   getOpenCodePassiveCatalogState,
@@ -160,6 +167,7 @@ export {
   getTeamProviderLabel,
 } from './teamModelSummary';
 
+import type { OpenCodeModelPricingInfo } from './openCodeModelPricing';
 import type { TeamModelSelectorProps } from './TeamModelSelector.types';
 import type { CliProviderStatus, TeamProviderId } from '@shared/types';
 
@@ -229,17 +237,6 @@ interface OpenCodeModelOptionMetadata {
   isNew: boolean;
 }
 type ProviderModelCatalogItem = NonNullable<CliProviderStatus['modelCatalog']>['models'][number];
-interface OpenCodeModelCostRates {
-  input: number | null;
-  output: number | null;
-  cacheRead: number | null;
-  cacheWrite: number | null;
-}
-interface OpenCodeModelPricingInfo {
-  free: boolean;
-  summary: string | null;
-  title: string | undefined;
-}
 type TeamTranslator = ReturnType<typeof useAppTranslation>['t'];
 const MODEL_GRID_RESPONSIVE_HEIGHT_CLASS = 'h-[clamp(320px,calc(100vh-300px),520px)]';
 const OPENCODE_MODEL_VIRTUALIZATION_THRESHOLD = 80;
@@ -303,10 +300,18 @@ function getOpenCodeRouteGroup(
 ): OpenCodeRouteGroupInfo {
   const routeKind = catalogModel?.metadata?.opencode?.routeKind;
   if (routeKind === 'configured_local') {
-    return { id: 'opencode-config', label: t('modelSelector.routeGroups.openCodeConfig'), rank: 0 };
+    return {
+      id: 'opencode-config',
+      label: t('modelSelector.routeGroups.openCodeConfig'),
+      rank: 0,
+    };
   }
   if (routeKind === 'builtin_free') {
-    return { id: 'builtin-free', label: t('modelSelector.routeGroups.builtinFree'), rank: 1 };
+    return {
+      id: 'builtin-free',
+      label: t('modelSelector.routeGroups.builtinFree'),
+      rank: 1,
+    };
   }
   if (routeKind === 'connected_provider') {
     return {
@@ -315,7 +320,11 @@ function getOpenCodeRouteGroup(
       rank: 2,
     };
   }
-  return { id: 'catalog-provider', label: t('modelSelector.routeGroups.otherCatalog'), rank: 3 };
+  return {
+    id: 'catalog-provider',
+    label: t('modelSelector.routeGroups.otherCatalog'),
+    rank: 3,
+  };
 }
 
 function isRecommendedTeamModelRecommendation(
@@ -450,135 +459,6 @@ function mergeOpenCodeModelGroupStatus(
   return priority[current] >= priority[next] ? current : next;
 }
 
-function getRecordValue(record: Record<string, unknown>, keys: string[]): unknown {
-  for (const key of keys) {
-    if (key in record) {
-      return record[key];
-    }
-  }
-  return undefined;
-}
-
-function getFiniteCostNumber(record: Record<string, unknown>, keys: string[]): number | null {
-  const value = getRecordValue(record, keys);
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function extractOpenCodeCostRates(cost: unknown): OpenCodeModelCostRates | null {
-  if (!cost || typeof cost !== 'object' || Array.isArray(cost)) {
-    return null;
-  }
-
-  const record = cost as Record<string, unknown>;
-  const rates: OpenCodeModelCostRates = {
-    input: getFiniteCostNumber(record, ['input']),
-    output: getFiniteCostNumber(record, ['output']),
-    cacheRead: getFiniteCostNumber(record, ['cache_read', 'cacheRead', 'cached_read']),
-    cacheWrite: getFiniteCostNumber(record, ['cache_write', 'cacheWrite', 'cached_write']),
-  };
-
-  return Object.values(rates).some((rate) => rate !== null) ? rates : null;
-}
-
-function formatOpenCodeCostRate(rate: number, t: TeamTranslator): string {
-  if (rate === 0) {
-    return t('modelSelector.pricing.free');
-  }
-
-  const formatted = rate.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: rate >= 1 ? 2 : 4,
-  });
-  return `$${formatted}`;
-}
-
-function formatOpenCodeCostSummary(
-  rates: OpenCodeModelCostRates,
-  t: TeamTranslator
-): string | null {
-  const summaryParts: string[] = [];
-  if (rates.input !== null) {
-    summaryParts.push(
-      t('modelSelector.pricing.inputShort', { rate: formatOpenCodeCostRate(rates.input, t) })
-    );
-  }
-  if (rates.output !== null) {
-    summaryParts.push(
-      t('modelSelector.pricing.outputShort', { rate: formatOpenCodeCostRate(rates.output, t) })
-    );
-  }
-
-  if (summaryParts.length === 0) {
-    return null;
-  }
-
-  return t('modelSelector.pricing.perMillionSummary', { summary: summaryParts.join(' · ') });
-}
-
-function formatOpenCodeCostTitle(rates: OpenCodeModelCostRates, t: TeamTranslator): string {
-  const titleParts: string[] = [];
-  if (rates.input !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.inputTitle', { rate: formatOpenCodeCostRate(rates.input, t) })
-    );
-  }
-  if (rates.output !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.outputTitle', { rate: formatOpenCodeCostRate(rates.output, t) })
-    );
-  }
-  if (rates.cacheRead !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.cacheReadTitle', {
-        rate: formatOpenCodeCostRate(rates.cacheRead, t),
-      })
-    );
-  }
-  if (rates.cacheWrite !== null) {
-    titleParts.push(
-      t('modelSelector.pricing.cacheWriteTitle', {
-        rate: formatOpenCodeCostRate(rates.cacheWrite, t),
-      })
-    );
-  }
-  return titleParts.join('\n');
-}
-
-function getOpenCodeModelPricingInfo(
-  catalogModel: ProviderModelCatalogItem | null | undefined,
-  t: TeamTranslator
-): OpenCodeModelPricingInfo | null {
-  const metadata = catalogModel?.metadata;
-  if (!metadata) {
-    return null;
-  }
-
-  const rates = extractOpenCodeCostRates(metadata.cost);
-  const explicitlyFree = isOpenCodeModelExplicitlyFree({
-    modelId: catalogModel?.launchModel,
-    catalogId: catalogModel?.id,
-    providerId: metadata.opencode?.providerId,
-    routeKind: metadata.opencode?.routeKind,
-    accessKind: metadata.opencode?.accessKind,
-    free: metadata.free,
-    badgeLabel: catalogModel?.badgeLabel,
-  });
-  const displayRates =
-    rates && !explicitlyFree
-      ? {
-          input: rates.input === 0 ? null : rates.input,
-          output: rates.output === 0 ? null : rates.output,
-          cacheRead: rates.cacheRead === 0 ? null : rates.cacheRead,
-          cacheWrite: rates.cacheWrite === 0 ? null : rates.cacheWrite,
-        }
-      : rates;
-  return {
-    free: explicitlyFree,
-    summary: displayRates ? formatOpenCodeCostSummary(displayRates, t) : null,
-    title: displayRates ? formatOpenCodeCostTitle(displayRates, t) : undefined,
-  };
-}
-
 function shouldHydrateProviderModelCatalog(
   providerId: TeamProviderId,
   providerStatus: CliProviderStatus | null | undefined
@@ -617,7 +497,10 @@ export const OPENCODE_ONE_SHOT_DISABLED_BADGE_LABEL = 'team only';
 const OpenCodeModelGroupHeader = ({
   group,
   sticky = false,
-}: Readonly<{ group: OpenCodeModelGroup; sticky?: boolean }>): React.JSX.Element => {
+}: Readonly<{
+  group: OpenCodeModelGroup;
+  sticky?: boolean;
+}>): React.JSX.Element => {
   const { t } = useAppTranslation('team');
   const status =
     group.status === 'connected'
@@ -869,12 +752,16 @@ const OpenCodeFilterLoadingSkeleton = (): React.JSX.Element => (
 );
 
 export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
+  getTokRecipient,
+  initiallyInspectGetTok,
+  selectionDisabledReason,
   providerId,
   onProviderChange,
+  onRuntimeSelectionChange,
   value,
-  onValueChange,
+  onValueChange: onOrdinaryValueChange,
   onNormalizedValueChange,
-  preserveSelectedModel = false,
+  preserveSelectedModel: preserveOrdinaryModel = false,
   limitContext = false,
   projectPath = null,
   id,
@@ -891,6 +778,25 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   onOpenCodeProviderScopedStatusChange,
 }) => {
   const { t } = useAppTranslation('team');
+  const getTok = useGetTokModelPicker({
+    target: getTokRecipient,
+    initiallyInspectGetTok,
+    selectionDisabledReason,
+    selectedModel: value,
+    onSelectionChange: onRuntimeSelectionChange,
+    isRuntimeSelectable: () => multimodelEnabled && isProviderSelectable('opencode'),
+    isProviderSelectable: (destination) => isProviderSelectable(destination),
+  });
+  const preserveSelectedModel =
+    preserveOrdinaryModel || getTok.managed || getTok.active || !getTok.bindingsReady;
+  const onValueChange = (nextModel: string): void => {
+    void getTok.navigate(
+      'ordinary',
+      () => onOrdinaryValueChange(nextModel),
+      true,
+      selectedProviderId
+    );
+  };
   const creationPageActive = useContext(CreateTeamPageActivityContext);
   const multimodelEnabled = useStore((s) => s.appConfig?.general?.multimodelEnabled ?? true);
   const selectedProviderId =
@@ -934,7 +840,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   } = useTeamModelProviderStatus(effectiveProviderId, openCodeCatalogScopeKey, true);
   const { providerStatus: openCodePassiveProviderStatus } = useEffectiveCliProviderStatus(
     'opencode',
-    { projectPath: openCodeCatalogScopeKey || null }
+    {
+      projectPath: openCodeCatalogScopeKey || null,
+    }
   );
   const {
     cliStatusLoading,
@@ -1158,7 +1066,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
         Number(right.connected) - Number(left.connected) ||
         (curatedOrderBySourceId.get(left.sourceId) ?? Number.MAX_SAFE_INTEGER) -
           (curatedOrderBySourceId.get(right.sourceId) ?? Number.MAX_SAFE_INTEGER) ||
-        left.label.localeCompare(right.label, undefined, { sensitivity: 'base' })
+        left.label.localeCompare(right.label, undefined, {
+          sensitivity: 'base',
+        })
     );
   }, [
     effectiveProviderId,
@@ -1197,7 +1107,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
       (left, right) =>
         (curatedOrderBySourceId.get(left.sourceId) ?? Number.MAX_SAFE_INTEGER) -
           (curatedOrderBySourceId.get(right.sourceId) ?? Number.MAX_SAFE_INTEGER) ||
-        left.label.localeCompare(right.label, undefined, { sensitivity: 'base' })
+        left.label.localeCompare(right.label, undefined, {
+          sensitivity: 'base',
+        })
     );
   }, [openCodeProviderDirectoryCache?.entries, openCodeProviderTabs]);
   useEffect(() => {
@@ -1703,7 +1615,11 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
           pricingInfo,
         }),
         isRecommended: isRecommendedTeamModelRecommendation(recommendation),
-        isFree: isFreeOpenCodeModelOption({ option, routeMetadata, pricingInfo }),
+        isFree: isFreeOpenCodeModelOption({
+          option,
+          routeMetadata,
+          pricingInfo,
+        }),
         isNew: isRecentlyReleasedModel(catalogModel),
       };
     });
@@ -2180,7 +2096,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
       .sort(
         (left, right) =>
           left.rank - right.rank ||
-          left.sortLabel.localeCompare(right.sortLabel, undefined, { sensitivity: 'base' }) ||
+          left.sortLabel.localeCompare(right.sortLabel, undefined, {
+            sensitivity: 'base',
+          }) ||
           left.firstIndex - right.firstIndex
       );
   }, [effectiveProviderId, visibleOpenCodeModelMetadata]);
@@ -2601,6 +2519,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
         type="button"
         id={opt.value === normalizedValue ? id : undefined}
         data-testid="team-model-selector-model-option"
+        data-model-id={opt.value}
         aria-pressed={localModelActions.canAddOrRetry ? undefined : isSelectedModel}
         aria-current={localModelActions.canAddOrRetry && isSelectedModel ? 'true' : undefined}
         aria-disabled={!modelInteractable}
@@ -2659,7 +2578,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
               isPrivateNetworkRuntimeLocalProviderUrl(target.baseUrl) &&
               !target.privateNetworkApproved
             ) {
-              setPendingPrivateNetworkSetup({ target, projectPath: openCodeCatalogScopeKey });
+              setPendingPrivateNetworkSetup({
+                target,
+                projectPath: openCodeCatalogScopeKey,
+              });
               return;
             }
             void addAndTestLocalModel(target);
@@ -2853,71 +2775,93 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   return (
     <TooltipProvider delayDuration={150} skipDelayDuration={1500}>
       <div className="isolate mb-5">
+        <GetTokPickerFeedback picker={getTok} />
         <Tabs
           orientation="vertical"
-          value={activeProviderTabId}
+          activationMode="manual"
+          value={getTok.active ? 'gettok' : activeProviderTabId}
           onValueChange={(nextValue) => {
-            autoFocusedOpenCodeSourceRef.current = null;
-            if (nextValue === OPENCODE_LOCAL_MODELS_TAB_ID) {
-              setSelectedOpenCodeSourceIds(new Set());
-              setSelectedOpenCodeRouteTags(new Set(['local']));
-              setModelQuery('');
-              setRecommendedOnly(false);
-              setFreeOnly(false);
-              setNewOnly(false);
-              setOpenCodeSourceFilterOpen(false);
-              if (isProviderSelectable('opencode')) {
-                setInspectedProviderId(null);
-                if (selectedProviderId !== 'opencode') {
-                  onProviderChange('opencode');
+            const destinationProviderId =
+              nextValue === OPENCODE_LOCAL_MODELS_TAB_ID ||
+              openCodeProviderTabs.some((tab) => tab.id === nextValue)
+                ? 'opencode'
+                : isTeamProviderId(nextValue)
+                  ? nextValue
+                  : undefined;
+            void getTok.navigate(
+              nextValue,
+              () => {
+                autoFocusedOpenCodeSourceRef.current = null;
+                if (nextValue === OPENCODE_LOCAL_MODELS_TAB_ID) {
+                  setSelectedOpenCodeSourceIds(new Set());
+                  setSelectedOpenCodeRouteTags(new Set(['local']));
+                  setModelQuery('');
+                  setRecommendedOnly(false);
+                  setFreeOnly(false);
+                  setNewOnly(false);
+                  setOpenCodeSourceFilterOpen(false);
+                  if (isProviderSelectable('opencode')) {
+                    setInspectedProviderId(null);
+                    if (selectedProviderId !== 'opencode') {
+                      onProviderChange('opencode');
+                    }
+                  } else if (isProviderInspectable('opencode')) {
+                    setInspectedProviderId('opencode');
+                  }
+                  return;
                 }
-              } else if (isProviderInspectable('opencode')) {
-                setInspectedProviderId('opencode');
-              }
-              return;
-            }
-            const openCodeSourceTab = openCodeProviderTabs.find((tab) => tab.id === nextValue);
-            if (openCodeSourceTab) {
-              if (!isOpenCodeSourceTabLoadable(openCodeSourceTab)) return;
-              setSelectedOpenCodeSourceIds(new Set([openCodeSourceTab.sourceId]));
-              setSelectedOpenCodeRouteTags(new Set());
-              setModelQuery('');
-              setRecommendedOnly(false);
-              setFreeOnly(false);
-              setNewOnly(false);
-              setOpenCodeSourceFilterOpen(false);
-              if (isProviderSelectable('opencode')) {
-                setInspectedProviderId(null);
-                if (selectedProviderId !== 'opencode') {
-                  onProviderChange('opencode');
+                const openCodeSourceTab = openCodeProviderTabs.find((tab) => tab.id === nextValue);
+                if (openCodeSourceTab) {
+                  if (!isOpenCodeSourceTabLoadable(openCodeSourceTab)) return;
+                  setSelectedOpenCodeSourceIds(new Set([openCodeSourceTab.sourceId]));
+                  setSelectedOpenCodeRouteTags(new Set());
+                  setModelQuery('');
+                  setRecommendedOnly(false);
+                  setFreeOnly(false);
+                  setNewOnly(false);
+                  setOpenCodeSourceFilterOpen(false);
+                  if (isProviderSelectable('opencode')) {
+                    setInspectedProviderId(null);
+                    if (selectedProviderId !== 'opencode') {
+                      onProviderChange('opencode');
+                    }
+                  } else if (isProviderInspectable('opencode')) {
+                    setInspectedProviderId('opencode');
+                  }
+                  return;
                 }
-              } else if (isProviderInspectable('opencode')) {
-                setInspectedProviderId('opencode');
-              }
-              return;
-            }
-            if (!isTeamProviderId(nextValue)) return;
-            setSelectedOpenCodeSourceIds(
-              nextValue === 'opencode' ? new Set(['opencode']) : new Set()
+                if (!isTeamProviderId(nextValue)) return;
+                setSelectedOpenCodeSourceIds(
+                  nextValue === 'opencode' ? new Set(['opencode']) : new Set()
+                );
+                setSelectedOpenCodeRouteTags(new Set());
+                setModelQuery('');
+                setRecommendedOnly(false);
+                setFreeOnly(false);
+                setNewOnly(false);
+                setOpenCodeSourceFilterOpen(false);
+                if (isInspectingInactiveProvider && nextValue === selectedProviderId) {
+                  setInspectedProviderId(null);
+                  return;
+                }
+                if (isProviderSelectable(nextValue)) {
+                  setInspectedProviderId(null);
+                  onProviderChange(nextValue);
+                  return;
+                }
+                if (isProviderInspectable(nextValue)) {
+                  setInspectedProviderId(nextValue);
+                }
+              },
+              nextValue === OPENCODE_LOCAL_MODELS_TAB_ID
+                ? isProviderSelectable('opencode')
+                : openCodeProviderTabs.some(
+                      (tab) => tab.id === nextValue && isOpenCodeSourceTabLoadable(tab)
+                    )
+                  ? isProviderSelectable('opencode')
+                  : isTeamProviderId(nextValue) && isProviderSelectable(nextValue),
+              destinationProviderId
             );
-            setSelectedOpenCodeRouteTags(new Set());
-            setModelQuery('');
-            setRecommendedOnly(false);
-            setFreeOnly(false);
-            setNewOnly(false);
-            setOpenCodeSourceFilterOpen(false);
-            if (isInspectingInactiveProvider && nextValue === selectedProviderId) {
-              setInspectedProviderId(null);
-              return;
-            }
-            if (isProviderSelectable(nextValue)) {
-              setInspectedProviderId(null);
-              onProviderChange(nextValue);
-              return;
-            }
-            if (isProviderInspectable(nextValue)) {
-              setInspectedProviderId(nextValue);
-            }
           }}
         >
           <div className="grid min-h-[320px] grid-cols-[minmax(188px,204px)_minmax(0,1fr)] overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
@@ -2926,6 +2870,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
               aria-label="Model providers"
               className="h-full min-h-full w-full flex-col items-stretch justify-start gap-1 overflow-visible rounded-none border-r border-[var(--color-border-subtle)] bg-[var(--color-surface-sidebar)] p-2"
             >
+              <GetTokProviderTab supported={getTok.supported} busy={getTok.busy} />
               <TeamModelProviderActions
                 providerId={providerId}
                 projectPath={openCodeCatalogScopeKey}
@@ -3083,7 +3028,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       className="flex h-10 w-full shrink-0 items-center gap-2 rounded-md px-2.5 text-left text-xs text-[var(--color-text-secondary)]"
                     >
                       <ProviderBrandIcon
-                        provider={{ providerId: provider.sourceId, displayName: provider.label }}
+                        provider={{
+                          providerId: provider.sourceId,
+                          displayName: provider.label,
+                        }}
                       />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
                         {provider.label}
@@ -3146,416 +3094,440 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                 );
               })}
             </TabsList>
-            <div className="flex min-h-0 min-w-0 flex-col bg-[var(--color-surface-sidebar)]">
-              {!multimodelAvailable ? (
-                <div className="border-b border-[var(--color-border-subtle)] px-3 py-2">
-                  <p className="text-[11px] text-[var(--color-text-muted)]">
-                    {t('modelSelector.multimodelRequired')}
-                  </p>
-                </div>
-              ) : null}
-              <div className="flex min-h-0 flex-1 flex-col p-4">
-                <TeamProviderRuntimeInstallNotice
-                  providerId={effectiveProviderId}
-                  fallbackActive={codexModelCatalogFallbackActive}
-                  catalog={runtimeProviderStatus?.modelCatalog}
-                  runtimeStatus={codexRuntimeStatus}
-                  onUpdate={() => setCodexRuntimeDialogOpen(true)}
-                />
-                {activeProviderNotice ? (
-                  <div data-testid="team-model-selector-provider-notice" className="mb-3">
-                    {activeProviderNotice}
-                  </div>
-                ) : null}
-                {activeProviderStatusPanel ? (
-                  <ProviderStatusPanel
-                    panel={activeProviderStatusPanel}
-                    retryAction={openCodeRuntimeStatusUiState === 'retry'}
-                    onAction={() => {
-                      if (openCodeRuntimeStatusUiState === 'retry') {
-                        retryOpenCodeRuntimeStatus();
-                        return;
-                      }
-                      setInspectedProviderId(null);
-                      onProviderChange('opencode');
-                    }}
-                  />
-                ) : null}
-                {effectiveProviderId === 'opencode' && authRequiredCount > 0 ? (
-                  <OpenCodeAuthRequiredModelsNotice
-                    count={authRequiredCount}
-                    expanded={showAuthRequiredOpenCodeModels}
-                    onToggle={() => setShowAuthRequiredOpenCodeModels((current) => !current)}
-                    onOpenProviderSettings={onOpenProviderSettings}
-                  />
-                ) : null}
-                {isLocalModelsTabActive ? <SelectorLocalTeammateModelRequirements /> : null}
-                {effectiveProviderId === 'opencode' &&
-                openCodeLocalProviderLookupError &&
-                // The status panel already names the missing folder; a second banner only repeats it.
-                !isOpenCodeProjectFolderMissing(openCodeProviderStatus) ? (
-                  <OpenCodeLocalModelsLookupError
-                    error={openCodeLocalProviderLookupError}
-                    onRetry={refreshOpenCodeLocalProviders}
-                  />
-                ) : null}
-                {openCodeCatalogRefreshFailed ? (
-                  <OpenCodeCatalogRefreshErrorCard
-                    hasProviderDirectoryCache={Boolean(openCodeProviderDirectoryCache)}
-                    hasProviderTabs={openCodeProviderTabs.length > 0}
-                    onRetry={retryOpenCodeCatalogRefresh}
-                  />
-                ) : null}
-                {shouldAwaitRuntimeModelList ? (
-                  <div className="mb-2 space-y-1.5">
+            {getTok.active ? (
+              <GetTokModelPane
+                picker={getTok}
+                disabledReason={
+                  selectionDisabledReason ??
+                  (!multimodelEnabled
+                    ? t('modelSelector.multimodelRequired')
+                    : getProviderDisabledReason('opencode'))
+                }
+              />
+            ) : (
+              <div className="flex min-h-0 min-w-0 flex-col bg-[var(--color-surface-sidebar)]">
+                {!multimodelAvailable ? (
+                  <div className="border-b border-[var(--color-border-subtle)] px-3 py-2">
                     <p className="text-[11px] text-[var(--color-text-muted)]">
-                      {t('modelSelector.runtimeModelsSyncing')}
+                      {t('modelSelector.multimodelRequired')}
                     </p>
-                    <ProviderActivityStatusStrip
-                      cliStatus={effectiveCliStatus}
-                      sourceCliStatus={sourceCliStatus}
-                      cliStatusLoading={cliStatusLoading}
-                      cliProviderStatusLoading={cliProviderStatusLoading}
-                      multimodelEnabled={multimodelEnabled}
-                      codexSnapshotPending={codexSnapshotPending}
-                      providerIds={[effectiveProviderId]}
-                      label={null}
-                    />
                   </div>
                 ) : null}
-                {showAnthropicCompatibleCustomModelInput ? (
-                  <div className="mb-2 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-2">
-                    <Label
-                      htmlFor="anthropic-compatible-custom-model"
-                      className="mb-1 block text-[11px] font-medium"
-                    >
-                      {t('modelSelector.customModelId')}
-                    </Label>
-                    <Input
-                      id="anthropic-compatible-custom-model"
-                      data-testid="team-model-selector-anthropic-compatible-custom-model"
-                      value={anthropicCompatibleCustomModelValue}
-                      onChange={(event) => onValueChange(event.currentTarget.value.trim())}
-                      placeholder={t('modelSelector.placeholders.customModelId')}
-                      className="h-8 text-xs"
-                      disabled={isInspectingInactiveProvider || !activeProviderSelectable}
+                <div className="flex min-h-0 flex-1 flex-col p-4">
+                  <TeamProviderRuntimeInstallNotice
+                    providerId={effectiveProviderId}
+                    fallbackActive={codexModelCatalogFallbackActive}
+                    catalog={runtimeProviderStatus?.modelCatalog}
+                    runtimeStatus={codexRuntimeStatus}
+                    onUpdate={() => setCodexRuntimeDialogOpen(true)}
+                  />
+                  {activeProviderNotice ? (
+                    <div data-testid="team-model-selector-provider-notice" className="mb-3">
+                      {activeProviderNotice}
+                    </div>
+                  ) : null}
+                  {activeProviderStatusPanel ? (
+                    <ProviderStatusPanel
+                      panel={activeProviderStatusPanel}
+                      retryAction={openCodeRuntimeStatusUiState === 'retry'}
+                      onAction={() => {
+                        if (openCodeRuntimeStatusUiState === 'retry') {
+                          retryOpenCodeRuntimeStatus();
+                          return;
+                        }
+                        if (!isProviderSelectable('opencode')) return;
+                        void getTok.navigate(
+                          'opencode',
+                          () => {
+                            setInspectedProviderId(null);
+                            onProviderChange('opencode');
+                          },
+                          true,
+                          'opencode'
+                        );
+                      }}
                     />
-                    {anthropicCompatibleCatalogWarning ? (
-                      <p className="mt-1.5 text-[10px] leading-relaxed text-amber-700 dark:text-amber-200">
-                        {anthropicCompatibleCatalogWarning}
+                  ) : null}
+                  {effectiveProviderId === 'opencode' && authRequiredCount > 0 ? (
+                    <OpenCodeAuthRequiredModelsNotice
+                      count={authRequiredCount}
+                      expanded={showAuthRequiredOpenCodeModels}
+                      onToggle={() => setShowAuthRequiredOpenCodeModels((current) => !current)}
+                      onOpenProviderSettings={onOpenProviderSettings}
+                    />
+                  ) : null}
+                  {isLocalModelsTabActive ? <SelectorLocalTeammateModelRequirements /> : null}
+                  {effectiveProviderId === 'opencode' &&
+                  openCodeLocalProviderLookupError &&
+                  // The status panel already names the missing folder; a second banner only repeats it.
+                  !isOpenCodeProjectFolderMissing(openCodeProviderStatus) ? (
+                    <OpenCodeLocalModelsLookupError
+                      error={openCodeLocalProviderLookupError}
+                      onRetry={refreshOpenCodeLocalProviders}
+                    />
+                  ) : null}
+                  {openCodeCatalogRefreshFailed ? (
+                    <OpenCodeCatalogRefreshErrorCard
+                      hasProviderDirectoryCache={Boolean(openCodeProviderDirectoryCache)}
+                      hasProviderTabs={openCodeProviderTabs.length > 0}
+                      onRetry={retryOpenCodeCatalogRefresh}
+                    />
+                  ) : null}
+                  {shouldAwaitRuntimeModelList ? (
+                    <div className="mb-2 space-y-1.5">
+                      <p className="text-[11px] text-[var(--color-text-muted)]">
+                        {t('modelSelector.runtimeModelsSyncing')}
                       </p>
-                    ) : null}
-                  </div>
-                ) : null}
-                {shouldShowModelSearch || shouldShowOpenCodeFilters ? (
-                  <div
-                    data-testid="team-model-selector-model-controls"
-                    className="mb-3 space-y-2.5"
-                  >
-                    {shouldShowModelSearch ? (
-                      <div className="relative w-full">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
-                        <Input
-                          data-testid="team-model-selector-model-search"
-                          value={modelQuery}
-                          onChange={(event) => setModelQuery(event.target.value)}
-                          placeholder={t('modelSelector.searchModels')}
-                          aria-label={t('modelSelector.searchModels')}
-                          className="h-10 pr-10 text-sm"
-                          style={{ paddingLeft: 40 }}
-                        />
-                        {modelQuery ? (
-                          <button
-                            type="button"
-                            data-testid="team-model-selector-model-search-clear"
-                            aria-label="Clear model search"
-                            onClick={() => setModelQuery('')}
-                            className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-[var(--color-text-muted)] transition-colors hover:bg-black/[0.05] hover:text-[var(--color-text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-border-emphasis)] dark:hover:bg-white/[0.05]"
-                          >
-                            <X className="size-3.5" />
-                          </button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {shouldShowOpenCodeFilters ? (
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        {openCodeRouteTagOptions.map((routeTag) => {
-                          const selected = selectedOpenCodeRouteTags.has(routeTag.id);
-                          const styles = OPEN_CODE_ROUTE_FILTER_TAG_STYLES[routeTag.id];
-                          return (
+                      <ProviderActivityStatusStrip
+                        cliStatus={effectiveCliStatus}
+                        sourceCliStatus={sourceCliStatus}
+                        cliStatusLoading={cliStatusLoading}
+                        cliProviderStatusLoading={cliProviderStatusLoading}
+                        multimodelEnabled={multimodelEnabled}
+                        codexSnapshotPending={codexSnapshotPending}
+                        providerIds={[effectiveProviderId]}
+                        label={null}
+                      />
+                    </div>
+                  ) : null}
+                  {showAnthropicCompatibleCustomModelInput ? (
+                    <div className="mb-2 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-2">
+                      <Label
+                        htmlFor="anthropic-compatible-custom-model"
+                        className="mb-1 block text-[11px] font-medium"
+                      >
+                        {t('modelSelector.customModelId')}
+                      </Label>
+                      <Input
+                        id="anthropic-compatible-custom-model"
+                        data-testid="team-model-selector-anthropic-compatible-custom-model"
+                        value={anthropicCompatibleCustomModelValue}
+                        onChange={(event) => onValueChange(event.currentTarget.value.trim())}
+                        placeholder={t('modelSelector.placeholders.customModelId')}
+                        className="h-8 text-xs"
+                        disabled={isInspectingInactiveProvider || !activeProviderSelectable}
+                      />
+                      {anthropicCompatibleCatalogWarning ? (
+                        <p className="mt-1.5 text-[10px] leading-relaxed text-amber-700 dark:text-amber-200">
+                          {anthropicCompatibleCatalogWarning}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {shouldShowModelSearch || shouldShowOpenCodeFilters ? (
+                    <div
+                      data-testid="team-model-selector-model-controls"
+                      className="mb-3 space-y-2.5"
+                    >
+                      {shouldShowModelSearch ? (
+                        <div className="relative w-full">
+                          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
+                          <Input
+                            data-testid="team-model-selector-model-search"
+                            value={modelQuery}
+                            onChange={(event) => setModelQuery(event.target.value)}
+                            placeholder={t('modelSelector.searchModels')}
+                            aria-label={t('modelSelector.searchModels')}
+                            className="h-10 pr-10 text-sm"
+                            style={{ paddingLeft: 40 }}
+                          />
+                          {modelQuery ? (
+                            <button
+                              type="button"
+                              data-testid="team-model-selector-model-search-clear"
+                              aria-label="Clear model search"
+                              onClick={() => setModelQuery('')}
+                              className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-[var(--color-text-muted)] transition-colors hover:bg-black/[0.05] hover:text-[var(--color-text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-border-emphasis)] dark:hover:bg-white/[0.05]"
+                            >
+                              <X className="size-3.5" />
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {shouldShowOpenCodeFilters ? (
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          {openCodeRouteTagOptions.map((routeTag) => {
+                            const selected = selectedOpenCodeRouteTags.has(routeTag.id);
+                            const styles = OPEN_CODE_ROUTE_FILTER_TAG_STYLES[routeTag.id];
+                            return (
+                              <Button
+                                key={routeTag.id}
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                data-testid={`team-model-selector-opencode-route-tag-${routeTag.id}`}
+                                aria-pressed={selected}
+                                aria-label={`${routeTag.label}: ${routeTag.count}`}
+                                className={cn(
+                                  'inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-transparent px-2 text-[11px] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-border-emphasis)]',
+                                  selected && styles.selected
+                                )}
+                                onClick={() => toggleOpenCodeRouteTag(routeTag.id)}
+                              >
+                                <span
+                                  className={cn('size-1.5 rounded-full', styles.dot)}
+                                  aria-hidden="true"
+                                />
+                                <span>{routeTag.label}</span>
+                                <span className="text-[10px] opacity-65">{routeTag.count}</span>
+                              </Button>
+                            );
+                          })}
+                          {shouldShowOpenCodeFilterSkeleton ? (
+                            <OpenCodeFilterLoadingSkeleton />
+                          ) : null}
+                          {effectiveProviderId === 'opencode' &&
+                          openCodeSourceOptions.length > 1 &&
+                          !selectedOpenCodeSourceTab ? (
+                            <Popover
+                              open={openCodeSourceFilterOpen}
+                              onOpenChange={setOpenCodeSourceFilterOpen}
+                            >
+                              <PopoverTrigger asChild>
+                                <button
+                                  type="button"
+                                  data-testid="team-model-selector-opencode-provider-filter"
+                                  className={cn(
+                                    'inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-transparent px-2.5 text-[11px] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-border-emphasis)]',
+                                    selectedOpenCodeSourceIds.size > 0 &&
+                                      'border-[var(--color-border-emphasis)] text-[var(--color-text)]'
+                                  )}
+                                  aria-label={t('modelSelector.openCode.filterSources')}
+                                >
+                                  <Filter className="size-3.5 shrink-0" />
+                                  <span className="min-w-0 truncate">
+                                    {openCodeSourceFilterLabel}
+                                  </span>
+                                  <ChevronDown className="size-3.5 shrink-0 opacity-60" />
+                                </button>
+                              </PopoverTrigger>
+                              <PopoverContent align="start" className="w-72 p-0">
+                                <CommandPrimitive
+                                  className="flex size-full flex-col overflow-hidden rounded-md bg-[var(--color-surface)]"
+                                  shouldFilter={false}
+                                >
+                                  <div className="flex items-center border-b border-[var(--color-border)]">
+                                    <CommandPrimitive.Input
+                                      value={openCodeSourceQuery}
+                                      onValueChange={setOpenCodeSourceQuery}
+                                      placeholder={t('modelSelector.openCode.searchSources')}
+                                      className="flex h-8 w-full border-0 bg-transparent px-2 py-1 text-xs text-[var(--color-text)] outline-none placeholder:text-[var(--color-text-muted)]"
+                                    />
+                                  </div>
+                                  <CommandPrimitive.List className="max-h-72 overflow-y-auto overscroll-contain p-1">
+                                    <CommandPrimitive.Empty className="py-4 text-center text-xs text-[var(--color-text-muted)]">
+                                      {t('modelSelector.openCode.noSourcesFound')}
+                                    </CommandPrimitive.Empty>
+                                    {selectedOpenCodeSourceIds.size > 0 &&
+                                    !openCodeSourceQuery.trim() ? (
+                                      <CommandPrimitive.Item
+                                        value="__all_opencode_sources__"
+                                        onSelect={() => toggleOpenCodeSourceFilter(null)}
+                                        className="flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-xs text-[var(--color-text-muted)] outline-none data-[selected=true]:bg-[var(--color-surface-raised)] data-[selected=true]:text-[var(--color-text)]"
+                                      >
+                                        <Check className="size-3.5 shrink-0 opacity-70" />
+                                        {t('modelSelector.openCode.allSources')}
+                                      </CommandPrimitive.Item>
+                                    ) : null}
+                                    {filteredOpenCodeSourceOptions.map((source) => {
+                                      const selected = selectedOpenCodeSourceIds.has(source.id);
+                                      return (
+                                        <CommandPrimitive.Item
+                                          key={source.id}
+                                          value={`${source.label} ${source.id}`}
+                                          onSelect={() => toggleOpenCodeSourceFilter(source.id)}
+                                          className="flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-xs outline-none data-[selected=true]:bg-[var(--color-surface-raised)] data-[selected=true]:text-[var(--color-text)]"
+                                        >
+                                          <Checkbox
+                                            checked={selected}
+                                            onCheckedChange={() =>
+                                              toggleOpenCodeSourceFilter(source.id)
+                                            }
+                                            onClick={(event) => event.stopPropagation()}
+                                            className="size-3.5"
+                                            aria-label={t('modelSelector.openCode.filterSource', {
+                                              source: source.label,
+                                            })}
+                                          />
+                                          <ProviderBrandIcon
+                                            provider={{
+                                              providerId: source.id,
+                                              displayName: source.label,
+                                            }}
+                                          />
+                                          <span className="min-w-0 flex-1 truncate text-[var(--color-text)]">
+                                            {source.label}
+                                          </span>
+                                          <span className="shrink-0 text-[10px] text-[var(--color-text-muted)]">
+                                            {source.count}
+                                          </span>
+                                        </CommandPrimitive.Item>
+                                      );
+                                    })}
+                                  </CommandPrimitive.List>
+                                </CommandPrimitive>
+                              </PopoverContent>
+                            </Popover>
+                          ) : null}
+                          {hasRecommendedOpenCodeModels ? (
                             <Button
-                              key={routeTag.id}
+                              id="opencode-team-model-recommended-only"
                               type="button"
                               variant="outline"
                               size="sm"
-                              data-testid={`team-model-selector-opencode-route-tag-${routeTag.id}`}
-                              aria-pressed={selected}
-                              aria-label={`${routeTag.label}: ${routeTag.count}`}
+                              data-testid="team-model-selector-opencode-recommended-only"
+                              aria-pressed={recommendedOnly}
+                              onClick={() => setRecommendedOnly((current) => !current)}
                               className={cn(
-                                'inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-transparent px-2 text-[11px] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-border-emphasis)]',
-                                selected && styles.selected
+                                'inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-transparent px-2 text-[11px] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)]',
+                                recommendedOnly &&
+                                  'border-amber-600/50 bg-amber-500/10 text-amber-800 dark:border-amber-300/50 dark:bg-amber-300/10 dark:text-amber-100'
                               )}
-                              onClick={() => toggleOpenCodeRouteTag(routeTag.id)}
                             >
-                              <span
-                                className={cn('size-1.5 rounded-full', styles.dot)}
-                                aria-hidden="true"
-                              />
-                              <span>{routeTag.label}</span>
-                              <span className="text-[10px] opacity-65">{routeTag.count}</span>
+                              <Star className="size-3" />
+                              <span>{t('modelSelector.openCode.recommendedOnly')}</span>
+                              <span className="text-[10px] opacity-65">
+                                {recommendedOpenCodeModelCount}
+                              </span>
                             </Button>
-                          );
-                        })}
-                        {shouldShowOpenCodeFilterSkeleton ? (
-                          <OpenCodeFilterLoadingSkeleton />
-                        ) : null}
-                        {effectiveProviderId === 'opencode' &&
-                        openCodeSourceOptions.length > 1 &&
-                        !selectedOpenCodeSourceTab ? (
-                          <Popover
-                            open={openCodeSourceFilterOpen}
-                            onOpenChange={setOpenCodeSourceFilterOpen}
-                          >
-                            <PopoverTrigger asChild>
-                              <button
-                                type="button"
-                                data-testid="team-model-selector-opencode-provider-filter"
-                                className={cn(
-                                  'inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-transparent px-2.5 text-[11px] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-border-emphasis)]',
-                                  selectedOpenCodeSourceIds.size > 0 &&
-                                    'border-[var(--color-border-emphasis)] text-[var(--color-text)]'
-                                )}
-                                aria-label={t('modelSelector.openCode.filterSources')}
-                              >
-                                <Filter className="size-3.5 shrink-0" />
-                                <span className="min-w-0 truncate">
-                                  {openCodeSourceFilterLabel}
-                                </span>
-                                <ChevronDown className="size-3.5 shrink-0 opacity-60" />
-                              </button>
-                            </PopoverTrigger>
-                            <PopoverContent align="start" className="w-72 p-0">
-                              <CommandPrimitive
-                                className="flex size-full flex-col overflow-hidden rounded-md bg-[var(--color-surface)]"
-                                shouldFilter={false}
-                              >
-                                <div className="flex items-center border-b border-[var(--color-border)]">
-                                  <CommandPrimitive.Input
-                                    value={openCodeSourceQuery}
-                                    onValueChange={setOpenCodeSourceQuery}
-                                    placeholder={t('modelSelector.openCode.searchSources')}
-                                    className="flex h-8 w-full border-0 bg-transparent px-2 py-1 text-xs text-[var(--color-text)] outline-none placeholder:text-[var(--color-text-muted)]"
-                                  />
-                                </div>
-                                <CommandPrimitive.List className="max-h-72 overflow-y-auto overscroll-contain p-1">
-                                  <CommandPrimitive.Empty className="py-4 text-center text-xs text-[var(--color-text-muted)]">
-                                    {t('modelSelector.openCode.noSourcesFound')}
-                                  </CommandPrimitive.Empty>
-                                  {selectedOpenCodeSourceIds.size > 0 &&
-                                  !openCodeSourceQuery.trim() ? (
-                                    <CommandPrimitive.Item
-                                      value="__all_opencode_sources__"
-                                      onSelect={() => toggleOpenCodeSourceFilter(null)}
-                                      className="flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-xs text-[var(--color-text-muted)] outline-none data-[selected=true]:bg-[var(--color-surface-raised)] data-[selected=true]:text-[var(--color-text)]"
-                                    >
-                                      <Check className="size-3.5 shrink-0 opacity-70" />
-                                      {t('modelSelector.openCode.allSources')}
-                                    </CommandPrimitive.Item>
-                                  ) : null}
-                                  {filteredOpenCodeSourceOptions.map((source) => {
-                                    const selected = selectedOpenCodeSourceIds.has(source.id);
-                                    return (
-                                      <CommandPrimitive.Item
-                                        key={source.id}
-                                        value={`${source.label} ${source.id}`}
-                                        onSelect={() => toggleOpenCodeSourceFilter(source.id)}
-                                        className="flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-xs outline-none data-[selected=true]:bg-[var(--color-surface-raised)] data-[selected=true]:text-[var(--color-text)]"
-                                      >
-                                        <Checkbox
-                                          checked={selected}
-                                          onCheckedChange={() =>
-                                            toggleOpenCodeSourceFilter(source.id)
-                                          }
-                                          onClick={(event) => event.stopPropagation()}
-                                          className="size-3.5"
-                                          aria-label={t('modelSelector.openCode.filterSource', {
-                                            source: source.label,
-                                          })}
-                                        />
-                                        <ProviderBrandIcon
-                                          provider={{
-                                            providerId: source.id,
-                                            displayName: source.label,
-                                          }}
-                                        />
-                                        <span className="min-w-0 flex-1 truncate text-[var(--color-text)]">
-                                          {source.label}
-                                        </span>
-                                        <span className="shrink-0 text-[10px] text-[var(--color-text-muted)]">
-                                          {source.count}
-                                        </span>
-                                      </CommandPrimitive.Item>
-                                    );
-                                  })}
-                                </CommandPrimitive.List>
-                              </CommandPrimitive>
-                            </PopoverContent>
-                          </Popover>
-                        ) : null}
-                        {hasRecommendedOpenCodeModels ? (
-                          <Button
-                            id="opencode-team-model-recommended-only"
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            data-testid="team-model-selector-opencode-recommended-only"
-                            aria-pressed={recommendedOnly}
-                            onClick={() => setRecommendedOnly((current) => !current)}
-                            className={cn(
-                              'inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-transparent px-2 text-[11px] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)]',
-                              recommendedOnly &&
-                                'border-amber-600/50 bg-amber-500/10 text-amber-800 dark:border-amber-300/50 dark:bg-amber-300/10 dark:text-amber-100'
-                            )}
-                          >
-                            <Star className="size-3" />
-                            <span>{t('modelSelector.openCode.recommendedOnly')}</span>
-                            <span className="text-[10px] opacity-65">
-                              {recommendedOpenCodeModelCount}
-                            </span>
-                          </Button>
-                        ) : null}
-                        {hasFreeOpenCodeModels ? (
-                          <Button
-                            id="opencode-team-model-free-only"
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            data-testid="team-model-selector-opencode-free-only"
-                            aria-pressed={freeOnly}
-                            onClick={() => setFreeOnly((current) => !current)}
-                            className={cn(
-                              'inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-transparent px-2 text-[11px] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)]',
-                              freeOnly &&
-                                'border-emerald-600/50 bg-emerald-500/10 text-emerald-800 dark:border-emerald-300/50 dark:bg-emerald-300/10 dark:text-emerald-100'
-                            )}
-                          >
-                            <span className="size-1.5 rounded-full bg-emerald-500 dark:bg-emerald-300" />
-                            <span>{t('modelSelector.openCode.freeOnly')}</span>
-                            <span className="text-[10px] opacity-65">{freeOpenCodeModelCount}</span>
-                          </Button>
-                        ) : null}
-                        {effectiveProviderId === 'opencode' ? (
-                          <Button
-                            id="opencode-team-model-new-only"
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            data-testid="team-model-selector-opencode-new-only"
-                            aria-pressed={newOnly}
-                            aria-description={
-                              hasNewOpenCodeModels
-                                ? undefined
-                                : 'No models with a recent release date are available.'
-                            }
-                            disabled={!hasNewOpenCodeModels}
-                            onClick={() => setNewOnly((current) => !current)}
-                            className={cn(
-                              'inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-transparent px-2 text-[11px] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)]',
-                              newOnly &&
-                                'border-sky-600/50 bg-sky-500/10 text-sky-800 dark:border-sky-300/50 dark:bg-sky-300/10 dark:text-sky-100'
-                            )}
-                          >
-                            <Sparkles className="size-3" />
-                            <span>New</span>
-                            <span className="text-[10px] opacity-65">{newOpenCodeModelCount}</span>
-                          </Button>
-                        ) : null}
-                        {hasActiveOpenCodeFilters ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            data-testid="team-model-selector-clear-filters"
-                            onClick={clearOpenCodeFilters}
-                            className="h-7 gap-1 rounded-full px-2 text-[11px] text-[var(--color-text-muted)] hover:bg-black/[0.04] hover:text-[var(--color-text)] dark:hover:bg-white/[0.04]"
-                          >
-                            <X className="size-3" />
-                            Clear filters
-                          </Button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                {effectiveProviderId === 'opencode' ? (
-                  shouldShowOpenCodeCatalogLoading ? (
-                    <div
-                      data-testid="team-model-selector-model-grid"
-                      className={cn(
-                        '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-3 overflow-y-auto rounded-none bg-[var(--color-surface)]',
-                        MODEL_GRID_RESPONSIVE_HEIGHT_CLASS
-                      )}
-                    >
-                      {visibleDefaultModelOptions.length > 0 ? (
-                        <ResponsiveModelGrid className="grid border-l border-[var(--color-border-subtle)]">
-                          {visibleDefaultModelOptions.map(renderModelOption)}
-                        </ResponsiveModelGrid>
+                          ) : null}
+                          {hasFreeOpenCodeModels ? (
+                            <Button
+                              id="opencode-team-model-free-only"
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              data-testid="team-model-selector-opencode-free-only"
+                              aria-pressed={freeOnly}
+                              onClick={() => setFreeOnly((current) => !current)}
+                              className={cn(
+                                'inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-transparent px-2 text-[11px] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)]',
+                                freeOnly &&
+                                  'border-emerald-600/50 bg-emerald-500/10 text-emerald-800 dark:border-emerald-300/50 dark:bg-emerald-300/10 dark:text-emerald-100'
+                              )}
+                            >
+                              <span className="size-1.5 rounded-full bg-emerald-500 dark:bg-emerald-300" />
+                              <span>{t('modelSelector.openCode.freeOnly')}</span>
+                              <span className="text-[10px] opacity-65">
+                                {freeOpenCodeModelCount}
+                              </span>
+                            </Button>
+                          ) : null}
+                          {effectiveProviderId === 'opencode' ? (
+                            <Button
+                              id="opencode-team-model-new-only"
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              data-testid="team-model-selector-opencode-new-only"
+                              aria-pressed={newOnly}
+                              aria-description={
+                                hasNewOpenCodeModels
+                                  ? undefined
+                                  : 'No models with a recent release date are available.'
+                              }
+                              disabled={!hasNewOpenCodeModels}
+                              onClick={() => setNewOnly((current) => !current)}
+                              className={cn(
+                                'inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-transparent px-2 text-[11px] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-emphasis)] hover:bg-[var(--color-surface-raised)] hover:text-[var(--color-text)]',
+                                newOnly &&
+                                  'border-sky-600/50 bg-sky-500/10 text-sky-800 dark:border-sky-300/50 dark:bg-sky-300/10 dark:text-sky-100'
+                              )}
+                            >
+                              <Sparkles className="size-3" />
+                              <span>New</span>
+                              <span className="text-[10px] opacity-65">
+                                {newOpenCodeModelCount}
+                              </span>
+                            </Button>
+                          ) : null}
+                          {hasActiveOpenCodeFilters ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              data-testid="team-model-selector-clear-filters"
+                              onClick={clearOpenCodeFilters}
+                              className="h-7 gap-1 rounded-full px-2 text-[11px] text-[var(--color-text-muted)] hover:bg-black/[0.04] hover:text-[var(--color-text)] dark:hover:bg-white/[0.04]"
+                            >
+                              <X className="size-3" />
+                              Clear filters
+                            </Button>
+                          ) : null}
+                        </div>
                       ) : null}
-                      <OpenCodeModelCatalogLoadingSkeleton />
                     </div>
-                  ) : shouldVirtualizeOpenCodeModels ? (
-                    <OpenCodeVirtualizedModelGrid
-                      defaultOptions={visibleDefaultModelOptions}
-                      groups={visibleOpenCodeModelGroups}
-                      renderModelOption={renderModelOption}
-                      renderGroupHeader={(group) => <OpenCodeModelGroupHeader group={group} />}
-                      heightClassName={MODEL_GRID_RESPONSIVE_HEIGHT_CLASS}
-                    />
-                  ) : (
-                    <div
-                      data-testid="team-model-selector-model-grid"
-                      className={cn(
-                        '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-4 overflow-y-auto rounded-none bg-[var(--color-surface)]',
-                        MODEL_GRID_RESPONSIVE_HEIGHT_CLASS
-                      )}
-                    >
-                      {visibleDefaultModelOptions.length > 0 ? (
-                        <ResponsiveModelGrid className="grid border-l border-[var(--color-border-subtle)]">
-                          {visibleDefaultModelOptions.map(renderModelOption)}
-                        </ResponsiveModelGrid>
-                      ) : null}
-                      {visibleOpenCodeModelGroups.map((group) => (
-                        <section
-                          key={group.groupId}
-                          data-testid="team-model-selector-opencode-group"
-                        >
-                          <OpenCodeModelGroupHeader group={group} sticky />
+                  ) : null}
+                  {effectiveProviderId === 'opencode' ? (
+                    shouldShowOpenCodeCatalogLoading ? (
+                      <div
+                        data-testid="team-model-selector-model-grid"
+                        className={cn(
+                          '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-3 overflow-y-auto rounded-none bg-[var(--color-surface)]',
+                          MODEL_GRID_RESPONSIVE_HEIGHT_CLASS
+                        )}
+                      >
+                        {visibleDefaultModelOptions.length > 0 ? (
                           <ResponsiveModelGrid className="grid border-l border-[var(--color-border-subtle)]">
-                            {group.options.map(renderModelOption)}
+                            {visibleDefaultModelOptions.map(renderModelOption)}
                           </ResponsiveModelGrid>
-                        </section>
-                      ))}
+                        ) : null}
+                        <OpenCodeModelCatalogLoadingSkeleton />
+                      </div>
+                    ) : shouldVirtualizeOpenCodeModels ? (
+                      <OpenCodeVirtualizedModelGrid
+                        defaultOptions={visibleDefaultModelOptions}
+                        groups={visibleOpenCodeModelGroups}
+                        renderModelOption={renderModelOption}
+                        renderGroupHeader={(group) => <OpenCodeModelGroupHeader group={group} />}
+                        heightClassName={MODEL_GRID_RESPONSIVE_HEIGHT_CLASS}
+                      />
+                    ) : (
+                      <div
+                        data-testid="team-model-selector-model-grid"
+                        className={cn(
+                          '-mx-4 -mb-4 w-[calc(100%+2rem)] flex-none space-y-4 overflow-y-auto rounded-none bg-[var(--color-surface)]',
+                          MODEL_GRID_RESPONSIVE_HEIGHT_CLASS
+                        )}
+                      >
+                        {visibleDefaultModelOptions.length > 0 ? (
+                          <ResponsiveModelGrid className="grid border-l border-[var(--color-border-subtle)]">
+                            {visibleDefaultModelOptions.map(renderModelOption)}
+                          </ResponsiveModelGrid>
+                        ) : null}
+                        {visibleOpenCodeModelGroups.map((group) => (
+                          <section
+                            key={group.groupId}
+                            data-testid="team-model-selector-opencode-group"
+                          >
+                            <OpenCodeModelGroupHeader group={group} sticky />
+                            <ResponsiveModelGrid className="grid border-l border-[var(--color-border-subtle)]">
+                              {group.options.map(renderModelOption)}
+                            </ResponsiveModelGrid>
+                          </section>
+                        ))}
+                      </div>
+                    )
+                  ) : (
+                    <ResponsiveModelGrid
+                      data-testid="team-model-selector-model-grid"
+                      className={cn(
+                        '-mx-4 -mb-4 grid min-h-[240px] w-[calc(100%+2rem)] flex-none gap-1.5 rounded-none bg-[var(--color-surface)]',
+                        shouldConstrainModelListHeight &&
+                          cn('overflow-y-auto', MODEL_GRID_RESPONSIVE_HEIGHT_CLASS)
+                      )}
+                    >
+                      {visibleModelOptions.map((option) => renderModelOption(option))}
+                    </ResponsiveModelGrid>
+                  )}
+                  {visibleModelOptions.length === 0 && !shouldShowOpenCodeCatalogLoading ? (
+                    <div className="rounded-md border border-black/10 px-3 py-2 text-xs text-[var(--color-text-muted)] dark:border-white/10">
+                      {emptyModelListMessage}
                     </div>
-                  )
-                ) : (
-                  <ResponsiveModelGrid
-                    data-testid="team-model-selector-model-grid"
-                    className={cn(
-                      '-mx-4 -mb-4 grid min-h-[240px] w-[calc(100%+2rem)] flex-none gap-1.5 rounded-none bg-[var(--color-surface)]',
-                      shouldConstrainModelListHeight &&
-                        cn('overflow-y-auto', MODEL_GRID_RESPONSIVE_HEIGHT_CLASS)
-                    )}
-                  >
-                    {visibleModelOptions.map((option) => renderModelOption(option))}
-                  </ResponsiveModelGrid>
-                )}
-                {visibleModelOptions.length === 0 && !shouldShowOpenCodeCatalogLoading ? (
-                  <div className="rounded-md border border-black/10 px-3 py-2 text-xs text-[var(--color-text-muted)] dark:border-white/10">
-                    {emptyModelListMessage}
-                  </div>
-                ) : null}
+                  ) : null}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </Tabs>
         <CodexRuntimeUpdateDialog
@@ -3574,7 +3546,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
             const approvedProjectPath = pendingPrivateNetworkSetup?.projectPath;
             setPendingPrivateNetworkSetup(null);
             if (!approvedProjectPath || approvedProjectPath !== openCodeCatalogScopeKey) return;
-            void addAndTestLocalModel({ ...target, privateNetworkApproved: true });
+            void addAndTestLocalModel({
+              ...target,
+              privateNetworkApproved: true,
+            });
           }}
         />
       </div>

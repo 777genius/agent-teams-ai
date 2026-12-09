@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
+import { safeStorage } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({
@@ -12,9 +14,6 @@ vi.mock('electron', () => ({
     decryptString: vi.fn(),
   },
 }));
-
-import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
-import { safeStorage } from 'electron';
 
 describe('ApiKeyService', () => {
   let tempDir: string;
@@ -38,6 +37,60 @@ describe('ApiKeyService', () => {
     await fs.writeFile(path.join(tempDir, 'api-keys.json'), '{invalid');
     await expect(service.list()).resolves.toEqual([]);
   });
+
+  it.each(['save', 'replace', 'delete'] as const)(
+    'preserves existing credentials when %s cannot read a fresh snapshot',
+    async (operation) => {
+      const file = path.join(tempDir, 'api-keys.json');
+      const saved = await service.save({
+        name: 'Existing key',
+        envVarName: 'EXISTING_KEY',
+        value: 'existing-secret',
+        scope: 'user',
+      });
+      const before = await fs.readFile(file, 'utf8');
+      await service.list();
+      const error = Object.assign(new Error('synthetic credential read failure'), { code: 'EIO' });
+      const readFailure = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(error);
+      const next = {
+        name: 'New key',
+        envVarName: 'NEW_KEY',
+        value: 'new-secret',
+        scope: 'user' as const,
+      };
+      try {
+        const work =
+          operation === 'save'
+            ? service.save(next)
+            : operation === 'replace'
+              ? service.replaceByEnvVarName(next)
+              : service.delete(saved.id);
+        await expect(work).rejects.toBe(error);
+      } finally {
+        readFailure.mockRestore();
+      }
+      expect(await fs.readFile(file, 'utf8')).toBe(before);
+      await expect(service.readValueById(saved.id)).resolves.toBe('existing-secret');
+      await service.save(next);
+      expect((await service.list()).map((key) => key.envVarName)).toEqual([
+        'EXISTING_KEY',
+        'NEW_KEY',
+      ]);
+    }
+  );
+
+  it.each(['{invalid', '{}'])(
+    'refuses to overwrite invalid stored credentials after a fallback read: %s',
+    async (invalid) => {
+      const file = path.join(tempDir, 'api-keys.json');
+      await fs.writeFile(file, invalid);
+      await expect(service.list()).resolves.toEqual([]);
+      await expect(
+        service.save({ name: 'New key', envVarName: 'NEW_KEY', value: 'new-secret', scope: 'user' })
+      ).rejects.toThrow();
+      expect(await fs.readFile(file, 'utf8')).toBe(invalid);
+    }
+  );
 
   it('persists projectPath for project-scoped API keys', async () => {
     const projectPath = path.join(tempDir, 'project-a');
@@ -251,6 +304,62 @@ describe('ApiKeyService', () => {
     expect(await fs.readFile(path.join(tempDir, 'api-keys.json'), 'utf8')).toBe(before);
   });
 
+  it('does not substitute an empty-store fallback for a strict operation read', async () => {
+    const filePath = path.join(tempDir, 'api-keys.json');
+    await fs.writeFile(filePath, '{TEST-invalid-json');
+    await expect(service.readValueById('TEST-missing')).resolves.toBeNull();
+    await expect(
+      service.readValueById('TEST-missing', { requireSecureBackend: true })
+    ).rejects.toThrow();
+    expect(await fs.readFile(filePath, 'utf8')).toBe('{TEST-invalid-json');
+  });
+
+  it('preserves legacy base64 records until explicit secure re-entry', async () => {
+    const filePath = path.join(tempDir, 'api-keys.json');
+    const legacy = {
+      id: 'TEST-legacy-record',
+      name: testKey.name,
+      envVarName: testKey.envVarName,
+      encryptedValue: Buffer.from(testKey.value).toString('base64'),
+      encrypted: false,
+      scope: 'user',
+      createdAt: '2026-12-09T00:00:00.000Z',
+    };
+    const original = JSON.stringify([legacy]);
+    await fs.writeFile(filePath, original, { mode: 0o600 });
+
+    await expect(service.readValueById(legacy.id, { requireSecureBackend: true })).rejects.toThrow(
+      'Secure system credential storage is unavailable'
+    );
+    await expect(service.save(testKey, { requireSecureBackend: true })).rejects.toThrow(
+      'Secure system credential storage is unavailable'
+    );
+    expect(await fs.readFile(filePath, 'utf8')).toBe(original);
+
+    vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+    vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
+    vi.mocked(safeStorage.encryptString).mockImplementation((value) =>
+      Buffer.from(`TEST-sealed:${value}`)
+    );
+    vi.mocked(safeStorage.decryptString).mockImplementation((value) =>
+      value.toString().slice('TEST-sealed:'.length)
+    );
+    await expect(service.readValueById(legacy.id, { requireSecureBackend: true })).rejects.toThrow(
+      'Secure system credential storage is unavailable'
+    );
+    expect(await fs.readFile(filePath, 'utf8')).toBe(original);
+
+    const restored = await service.save(testKey, { requireSecureBackend: true });
+    const stored = JSON.parse(await fs.readFile(filePath, 'utf8'));
+    expect(stored).toEqual([
+      legacy,
+      expect.objectContaining({ id: restored.id, encryptionMethod: 'safeStorage' }),
+    ]);
+    await expect(service.readValueById(restored.id, { requireSecureBackend: true })).resolves.toBe(
+      testKey.value
+    );
+  });
+
   it('cannot weaken the constructor policy with an operation override', async () => {
     const retained = await service.save(testKey);
     const strict = new ApiKeyService(tempDir, { requireSecureBackend: true });
@@ -291,5 +400,44 @@ describe('ApiKeyService', () => {
     await expect(service.readValueById(strict.id, { requireSecureBackend: true })).rejects.toThrow(
       'Secure system credential storage is unavailable'
     );
+  });
+
+  it('merges concurrent credential writes from independent Desktop vault owners', async () => {
+    const otherOwner = new ApiKeyService(tempDir);
+    await Promise.all([
+      service.save({
+        name: 'Gateway key',
+        envVarName: 'GATEWAY_KEY_A',
+        value: 'gateway-secret',
+        scope: 'user',
+      }),
+      otherOwner.save({
+        name: 'GetTok credential',
+        envVarName: 'GETTOK_AUTH_A',
+        value: 'native-secret',
+        scope: 'user',
+      }),
+    ]);
+
+    const fromFirst = await service.list();
+    const fromSecond = await otherOwner.list();
+    expect(fromFirst.map((entry) => entry.envVarName).sort()).toEqual([
+      'GATEWAY_KEY_A',
+      'GETTOK_AUTH_A',
+    ]);
+    expect(fromSecond.map((entry) => entry.envVarName).sort()).toEqual([
+      'GATEWAY_KEY_A',
+      'GETTOK_AUTH_A',
+    ]);
+
+    await otherOwner.replaceByEnvVarName({
+      name: 'GetTok credential',
+      envVarName: 'GETTOK_AUTH_A',
+      value: 'rotated-native-secret',
+      scope: 'user',
+    });
+    await expect(
+      service.readValueById(fromFirst.find((entry) => entry.envVarName === 'GETTOK_AUTH_A')!.id)
+    ).resolves.toBe('rotated-native-secret');
   });
 });

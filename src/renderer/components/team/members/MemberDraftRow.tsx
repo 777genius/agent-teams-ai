@@ -84,6 +84,7 @@ interface MemberDraftRowProps {
   onWorkflowChange?: (id: string, workflow: string) => void;
   onWorkflowChipsChange?: (id: string, chips: InlineChip[]) => void;
   onProviderChange: (id: string, providerId: TeamProviderId) => void;
+  onRuntimeSelectionChange?: (id: string, providerId: TeamProviderId, model: string) => void;
   onModelChange: (id: string, model: string) => void;
   gatewayBindings?: GatewayMemberBindingsState;
   preserveSelectedModel?: boolean;
@@ -150,6 +151,7 @@ export const MemberDraftRow = ({
   onWorkflowChange,
   onWorkflowChipsChange,
   onProviderChange,
+  onRuntimeSelectionChange,
   onModelChange,
   gatewayBindings,
   onEffortChange,
@@ -199,6 +201,10 @@ export const MemberDraftRow = ({
 }: MemberDraftRowProps): React.JSX.Element => {
   const { t } = useAppTranslation('team');
   const { isLight } = useTheme();
+  const gatewayMemberName = member.originalName?.trim() || member.name.trim();
+  const hasGetTokBinding = gatewayBindings?.bindings?.some(
+    (item) => item.memberName === gatewayMemberName && item.managed?.kind === 'gettok'
+  );
   const memberColorSet = getTeamColorSet(
     resolvedColor ??
       getMemberColorByName(member.originalName?.trim() || member.name.trim() || `member-${index}`)
@@ -449,7 +455,7 @@ export const MemberDraftRow = ({
                         'h-8 w-full justify-start gap-1 overflow-hidden text-left',
                         modelTone.getModelTriggerToneClass(hasModelIssue, hasModelAdvisory)
                       )}
-                      aria-label={modelButtonAriaLabel}
+                      aria-label={`${hasGetTokBinding ? 'GetTok · ' : ''}${modelButtonAriaLabel}`}
                       aria-describedby={modelButtonDescribedBy}
                       disabled={modelButtonDisabled}
                       onClick={() => setModelExpanded((prev) => !prev)}
@@ -465,7 +471,10 @@ export const MemberDraftRow = ({
                           model={effectiveModel ?? ''}
                         />
                       )}
-                      <span className="min-w-0 flex-1 truncate">{modelButtonText}</span>
+                      <span className="min-w-0 flex-1 truncate">
+                        {hasGetTokBinding ? 'GetTok · ' : ''}
+                        {modelButtonText}
+                      </span>
                       {hasModelIssue ? (
                         <AlertTriangle className="size-3.5 shrink-0 text-red-700 dark:text-red-300" />
                       ) : null}
@@ -725,11 +734,29 @@ export const MemberDraftRow = ({
           ) : (
             <>
               <TeamModelSelector
+                selectionDisabledReason={
+                  lockProviderModel || runtimeSelectionUnresolved || isRemoved
+                    ? (modelLockReason ?? t('memberDraft.model.liveDisabled'))
+                    : null
+                }
+                getTokRecipient={
+                  gatewayBindings
+                    ? { memberName: member.name, bindings: gatewayBindings }
+                    : undefined
+                }
                 providerId={effectiveProviderId}
                 onProviderChange={(providerId) => {
                   if (lockProviderModel) return;
                   onProviderChange(member.id, providerId);
                 }}
+                onRuntimeSelectionChange={
+                  onRuntimeSelectionChange
+                    ? (providerId, model) => {
+                        if (lockProviderModel) return;
+                        onRuntimeSelectionChange(member.id, providerId, model);
+                      }
+                    : undefined
+                }
                 value={effectiveModel ?? ''}
                 limitContext={limitContext}
                 preserveSelectedModel={

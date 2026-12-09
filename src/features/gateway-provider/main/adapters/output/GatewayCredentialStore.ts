@@ -5,6 +5,7 @@ import {
   secretFingerprintsEqual,
 } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 
+import type { GatewayUsageSource } from '../../../core/domain';
 import type { SecretFingerprintKdf } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 
@@ -23,6 +24,24 @@ export function hashGatewayUsageRef(canonicalEndpoint: string, keyFingerprint: s
     .digest('hex');
 }
 
+function matchesLegacyFingerprint(value: string, fingerprint: string): boolean {
+  // Compatibility-only verification of the pre-KDF fingerprint. Never persist a new
+  // credential digest with this fast legacy algorithm.
+  if (!/^[a-f0-9]{64}$/i.test(fingerprint)) return false;
+  const actual = crypto.createHash('sha256').update(value, 'utf8').digest();
+  const expected = Buffer.from(fingerprint, 'hex');
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+export async function matchesSourceCredential(
+  apiKey: string,
+  source: GatewayUsageSource
+): Promise<boolean> {
+  if (!source.keyFingerprintKdf) return matchesLegacyFingerprint(apiKey, source.keyFingerprint);
+  const derived = await deriveSecretFingerprint(apiKey, source.keyFingerprintKdf);
+  return secretFingerprintsEqual(derived.fingerprint, source.keyFingerprint);
+}
+
 export class GatewayCredentialError extends Error {
   constructor(
     message: string,
@@ -34,7 +53,10 @@ export class GatewayCredentialError extends Error {
 }
 
 export class GatewayCredentialStore {
-  constructor(private readonly apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>) {}
+  constructor(
+    private readonly apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>,
+    private readonly managedKeys?: Pick<ApiKeyService, 'save' | 'readValueById'>
+  ) {}
 
   async readExact(
     storageRef: string,
@@ -43,7 +65,14 @@ export class GatewayCredentialStore {
   ): Promise<ResolvedGatewayCredential> {
     let value: string | null;
     try {
-      value = await this.apiKeys.readValueById(storageRef, { requireSecureBackend: true });
+      if (storageRef.startsWith('gettok:')) {
+        if (!this.managedKeys) throw new Error('Managed credential storage is unavailable.');
+        value = await this.managedKeys.readValueById(storageRef.slice(7), {
+          requireSecureBackend: true,
+        });
+      } else {
+        value = await this.apiKeys.readValueById(storageRef, { requireSecureBackend: true });
+      }
     } catch {
       throw new GatewayCredentialError(
         'The gateway key record cannot be decrypted. Re-enter the original key.',
@@ -97,21 +126,30 @@ export class GatewayCredentialStore {
     teamName: string;
     memberName: string;
     existingStorageRef?: string;
+    managed?: boolean;
+    assertCurrent?: () => void;
   }): Promise<string> {
+    input.assertCurrent?.();
     if (input.existingStorageRef) {
+      let verified = false;
       try {
         await this.readExact(
           input.existingStorageRef,
           input.keyFingerprint,
           input.keyFingerprintKdf
         );
-        return input.existingStorageRef;
+        verified = true;
       } catch {
         // Deleted or edited through the shared editor: restore a dedicated record for the
         // same fingerprint so accounting identity (usage ref) does not change.
       }
+      input.assertCurrent?.();
+      if (verified) return input.existingStorageRef;
     }
-    const saved = await this.apiKeys.save(
+    input.assertCurrent?.();
+    const vault = input.managed ? this.managedKeys : this.apiKeys;
+    if (!vault) throw new Error('Secure GetTok storage is unavailable.');
+    const saved = await vault.save(
       {
         name: `Gateway ${input.teamName}/${input.memberName}`,
         envVarName: `GATEWAY_KEY_${input.keyFingerprint.slice(0, 16).toUpperCase()}`,
@@ -120,6 +158,6 @@ export class GatewayCredentialStore {
       },
       { requireSecureBackend: true }
     );
-    return saved.id;
+    return input.managed ? `gettok:${saved.id}` : saved.id;
   }
 }

@@ -47,6 +47,7 @@ interface TeamRosterEditorSectionProps {
   runtimeProviderStatusById?: ReadonlyMap<TeamProviderId, CliProviderStatus | null | undefined>;
   providerReadyById?: Partial<Record<TeamProviderId, boolean>>;
   onProviderChange: (providerId: TeamProviderId) => void;
+  onRuntimeSelectionChange?: (providerId: TeamProviderId, model: string) => void;
   onModelChange: (model: string) => void;
   /** Inspecting saved choices must not replace unavailable models with Default. */
   preserveSelectedModel?: boolean;
@@ -117,6 +118,7 @@ const TeamRosterEditorSectionImpl = ({
   runtimeProviderStatusById,
   providerReadyById,
   onProviderChange,
+  onRuntimeSelectionChange,
   onModelChange,
   preserveSelectedModel = false,
   onEffortChange,
@@ -229,6 +231,7 @@ const TeamRosterEditorSectionImpl = ({
         headerExtra={
           <div className="space-y-3">
             <LeadModelRow
+              gatewayBindings={gatewayBindings}
               projectPath={projectPath}
               runtimeSelectionUnresolved={runtimeSelectionUnresolved}
               providerId={providerId}
@@ -236,6 +239,7 @@ const TeamRosterEditorSectionImpl = ({
               effort={effort}
               limitContext={limitContext}
               onProviderChange={onProviderChange}
+              onRuntimeSelectionChange={onRuntimeSelectionChange}
               onModelChange={onModelChange}
               preserveSelectedModel={preserveSelectedModel}
               onEffortChange={onEffortChange}

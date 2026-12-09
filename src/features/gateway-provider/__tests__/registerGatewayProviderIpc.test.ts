@@ -10,6 +10,7 @@ import type { IpcMain } from 'electron';
 
 function setup() {
   const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
+  const sender = new EventEmitter();
   const unbindGatewayMember = vi.fn(async () => undefined);
   registerGatewayProviderIpc(
     {
@@ -21,7 +22,7 @@ function setup() {
   return {
     unbindGatewayMember,
     invoke: (request: unknown) =>
-      handlers.get(GATEWAY_PROVIDER_CHANNELS.unbindMember)!(undefined, request),
+      handlers.get(GATEWAY_PROVIDER_CHANNELS.unbindMember)!({ sender }, request),
   };
 }
 
@@ -38,29 +39,44 @@ describe('gateway unbind IPC boundary', () => {
       expectedBinding: { ...expectedBinding, ignored: 'extra' },
       ignored: 'extra',
     });
-    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
-      teamName: 'sandbox',
-      memberName: 'worker',
-      expectedBinding,
-    });
+    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith(
+      {
+        teamName: 'sandbox',
+        memberName: 'worker',
+        expectedBinding,
+      },
+      expect.any(String)
+    );
   });
   it('preserves explicit manual unbinding without a receipt', async () => {
     const { invoke, unbindGatewayMember } = setup();
     await invoke({ teamName: 'sandbox', memberName: 'worker' });
-    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
-      teamName: 'sandbox',
-      memberName: 'worker',
-    });
+    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith(
+      { teamName: 'sandbox', memberName: 'worker' },
+      undefined
+    );
   });
+  it.each([{ discardDraft: true }, { retireSaved: true }])(
+    'rejects receipt-free cleanup before invoking the service: %j',
+    async (action) => {
+      const { invoke, unbindGatewayMember } = setup();
+      await expect(
+        invoke({ teamName: 'sandbox', memberName: 'worker', ...action })
+      ).rejects.toThrow('An exact gateway binding is required');
+      expect(unbindGatewayMember).not.toHaveBeenCalled();
+    }
+  );
   it.each([
     null,
     'receipt',
     {},
     { gatewayUsageRef: 'usage', boundAt: 42 },
     { gatewayUsageRef: '', boundAt: 'time' },
-  ])('rejects an invalid receipt before touching the store: %j', (expectedBinding) => {
+  ])('rejects an invalid receipt before touching the store: %j', async (expectedBinding) => {
     const { invoke, unbindGatewayMember } = setup();
-    expect(() => invoke({ teamName: 'sandbox', memberName: 'worker', expectedBinding })).toThrow();
+    await expect(
+      invoke({ teamName: 'sandbox', memberName: 'worker', expectedBinding })
+    ).rejects.toThrow();
     expect(unbindGatewayMember).not.toHaveBeenCalled();
   });
 });

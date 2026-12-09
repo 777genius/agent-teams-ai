@@ -2,10 +2,14 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { secretFingerprintKdfSchema } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+import { withFileLock } from '@main/services/team/fileLock';
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
 
+import { readGetTokManagedBinding } from '../../contracts/managedBinding';
+import { readGatewayLegacyDraftObservation } from '../../core/domain';
+
 import type { GatewayProviderStorePort } from '../../core/application/ports';
-import type { GatewayProviderState } from '../../core/domain';
+import type { GatewayBindingDraftChange, GatewayProviderState } from '../../core/domain';
 
 const MAX_STORE_BYTES = 4 * 1024 * 1024;
 
@@ -25,6 +29,33 @@ function readString(value: unknown): string | undefined {
 
 function readBoolean(value: unknown): boolean {
   return value === true;
+}
+
+function readBindingDraftChange(value: unknown): GatewayBindingDraftChange | undefined {
+  if (value === undefined || value === null) return undefined;
+  const record = asRecord(value);
+  if (!record || (record.kind !== 'replacement' && record.kind !== 'detach'))
+    throw new Error('Invalid gateway binding draft change.');
+  if (record.previous === undefined || record.previous === null) return { kind: record.kind };
+  const previous = asRecord(record.previous);
+  const profileId = readString(previous?.profileId);
+  const apiKeyRef = readString(previous?.apiKeyRef);
+  const gatewayUsageRef = readString(previous?.gatewayUsageRef);
+  const boundAt = readString(previous?.boundAt);
+  if (!profileId || !apiKeyRef || !gatewayUsageRef || !boundAt)
+    throw new Error('Invalid previous gateway binding receipt.');
+  const model = typeof previous?.model === 'string' ? previous.model : undefined;
+  return {
+    kind: record.kind,
+    previous: {
+      profileId,
+      apiKeyRef,
+      gatewayUsageRef,
+      boundAt,
+      ...(model !== undefined ? { model } : {}),
+      draftOwner: readString(previous?.draftOwner),
+    },
+  };
 }
 
 function normalizeState(value: unknown): GatewayProviderState {
@@ -73,6 +104,13 @@ function normalizeState(value: unknown): GatewayProviderState {
               gatewayUsageRef,
               boundAt,
               draftOwner: readString(binding?.draftOwner),
+              legacyDraftObservation: readGatewayLegacyDraftObservation(
+                binding?.legacyDraftObservation,
+                readString(binding?.draftOwner),
+                gatewayUsageRef,
+                boundAt
+              ),
+              draftChange: readBindingDraftChange(binding?.draftChange),
             },
           ]
         : [];
@@ -92,6 +130,7 @@ function normalizeState(value: unknown): GatewayProviderState {
       const firstUsageDay = readString(source?.firstUsageDay);
       const createdAt = readString(source?.createdAt);
       const lastBoundAt = readString(source?.lastBoundAt);
+      const managed = readGetTokManagedBinding(source?.managed);
       if (
         !gatewayUsageRef ||
         !canonicalEndpoint ||
@@ -109,6 +148,13 @@ function normalizeState(value: unknown): GatewayProviderState {
         {
           gatewayUsageRef,
           canonicalEndpoint,
+          managed,
+          fundingSource:
+            source?.fundingSource === 'gettok' && managed
+              ? ('gettok' as const)
+              : source?.fundingSource === 'other'
+                ? ('other' as const)
+                : undefined,
           allowPrivateNetwork: readBoolean(source?.allowPrivateNetwork),
           keyFingerprint,
           ...(keyFingerprintKdf ? { keyFingerprintKdf } : {}),
@@ -122,6 +168,12 @@ function normalizeState(value: unknown): GatewayProviderState {
           lastUnboundAt: readString(source?.lastUnboundAt),
           draftOnly: source?.draftOnly === true ? true : undefined,
           draftOwner: readString(source?.draftOwner),
+          legacyDraftObservation: readGatewayLegacyDraftObservation(
+            source?.legacyDraftObservation,
+            readString(source?.draftOwner),
+            gatewayUsageRef,
+            lastBoundAt
+          ),
           hasActiveBinding: readBoolean(source?.hasActiveBinding),
           hasRuntimeArtifact: readBoolean(source?.hasRuntimeArtifact),
           runtimeArtifactRetiredAt: readString(source?.runtimeArtifactRetiredAt),
@@ -140,14 +192,26 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     return structuredClone(await this.readState());
   }
 
-  async mutate<T>(mutator: (draft: GatewayProviderState) => T | Promise<T>): Promise<T> {
-    const run = this.queue.then(async () => {
-      const current = await this.readState();
-      const draft = structuredClone(current);
-      const result = await mutator(draft);
-      await this.writeState(draft);
-      return result;
-    });
+  async mutate<T>(
+    mutator: (draft: GatewayProviderState) => T | Promise<T>,
+    assertCurrent?: () => void
+  ): Promise<T> {
+    const run = this.queue.then(() =>
+      withFileLock(
+        this.filePath,
+        async () => {
+          assertCurrent?.();
+          const current = await this.readState();
+          assertCurrent?.();
+          const draft = structuredClone(current);
+          const result = await mutator(draft);
+          assertCurrent?.();
+          await this.writeState(draft, assertCurrent);
+          return result;
+        },
+        { preventLiveOwnerTakeover: true }
+      )
+    );
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -166,12 +230,15 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
     return normalizeState(JSON.parse(raw) as unknown);
   }
 
-  private async writeState(state: GatewayProviderState): Promise<void> {
+  private async writeState(state: GatewayProviderState, assertCurrent?: () => void): Promise<void> {
     const serialized = `${JSON.stringify(state, null, 2)}\n`;
     if (Buffer.byteLength(serialized, 'utf8') > MAX_STORE_BYTES) {
       throw new Error('Gateway provider store exceeds its size limit');
     }
     await mkdir(dirname(this.filePath), { recursive: true });
-    await atomicWriteAsync(this.filePath, serialized, { mode: 0o600 });
+    await atomicWriteAsync(this.filePath, serialized, {
+      mode: 0o600,
+      ...(assertCurrent ? { beforeCommitSync: assertCurrent } : {}),
+    });
   }
 }

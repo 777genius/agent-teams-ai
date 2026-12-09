@@ -15,6 +15,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { withFileLock } from '@main/services/team/fileLock';
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { createLogger } from '@shared/utils/logger';
 import { safeStorage } from 'electron';
@@ -77,7 +78,7 @@ export class ApiKeyService {
   // ── Public API ──────────────────────────────────────────────────────────
 
   async list(): Promise<ApiKeyEntry[]> {
-    const keys = await this.readStore();
+    const keys = await this.readStoreFresh();
     return keys.map((k) => ({
       id: k.id,
       name: k.name,
@@ -91,8 +92,12 @@ export class ApiKeyService {
 
   /** Main-only policy can strengthen this operation without changing the shared vault. */
   async save(request: ApiKeySaveRequest, policy: ApiKeyStoragePolicy = {}): Promise<ApiKeyEntry> {
-    return this.serialize(async () =>
-      this.saveSnapshot(request, [...(await this.readStore())], policy)
+    return this.serialize(() =>
+      this.withFreshStore(
+        (keys) => this.saveSnapshot(request, keys, policy),
+        false,
+        policy.requireSecureBackend === true
+      )
     );
   }
 
@@ -101,19 +106,19 @@ export class ApiKeyService {
     request: Omit<ApiKeySaveRequest, 'id'>,
     signal?: AbortSignal
   ): Promise<ApiKeyEntry> {
-    return this.serialize(async () => {
-      signal?.throwIfAborted();
-      const previous = await this.readStore();
-      signal?.throwIfAborted();
-      const first = previous.find((key) => key.envVarName === request.envVarName);
-      const keys = previous.filter(
-        (key) => key.envVarName !== request.envVarName || key.id === first?.id
-      );
-      return this.saveSnapshot({ ...request, id: first?.id }, keys, {
-        signal,
-        durability: 'strict',
-      });
-    });
+    return this.serialize(() =>
+      this.withFreshStore((previous) => {
+        signal?.throwIfAborted();
+        const first = previous.find((key) => key.envVarName === request.envVarName);
+        const keys = previous.filter(
+          (key) => key.envVarName !== request.envVarName || key.id === first?.id
+        );
+        return this.saveSnapshot({ ...request, id: first?.id }, keys, {
+          signal,
+          durability: 'strict',
+        });
+      })
+    );
   }
 
   private async saveSnapshot(
@@ -177,12 +182,13 @@ export class ApiKeyService {
   }
 
   async delete(id: string): Promise<void> {
-    return this.serialize(async () => {
-      const keys = await this.readStore();
-      const filtered = keys.filter((k) => k.id !== id);
-      if (filtered.length === keys.length) throw new Error(`API key not found: ${id}`);
-      await this.writeStore(filtered);
-    });
+    return this.serialize(() =>
+      this.withFreshStore(async (keys) => {
+        const filtered = keys.filter((k) => k.id !== id);
+        if (filtered.length === keys.length) throw new Error(`API key not found: ${id}`);
+        await this.writeStore(filtered);
+      })
+    );
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
@@ -196,7 +202,7 @@ export class ApiKeyService {
 
   async lookup(envVarNames: string[], projectPath?: string): Promise<ApiKeyLookupResult[]> {
     if (!envVarNames.length) return [];
-    const keys = await this.readStore();
+    const keys = await this.readStoreFresh();
     return Array.from(new Set(envVarNames)).flatMap((envVarName) => {
       const preferred = this.pickPreferredKey(
         keys.filter((key) => key.envVarName === envVarName),
@@ -219,7 +225,7 @@ export class ApiKeyService {
     envVarName: string,
     projectPath?: string
   ): Promise<ApiKeyLookupResult | null> {
-    const keys = await this.readStore();
+    const keys = await this.readStoreFresh();
     const preferred = this.pickPreferredKey(
       keys.filter((key) => key.envVarName === envVarName),
       projectPath
@@ -236,7 +242,7 @@ export class ApiKeyService {
   }
 
   async hasPreferred(envVarName: string, projectPath?: string): Promise<boolean> {
-    const keys = await this.readStore();
+    const keys = await this.readStoreFresh();
     const preferred = this.pickPreferredKey(
       keys.filter((key) => key.envVarName === envVarName),
       projectPath
@@ -250,7 +256,7 @@ export class ApiKeyService {
    * Returns null when the record is gone; throws when it cannot be decrypted.
    */
   async readValueById(id: string, policy: ApiKeyStoragePolicy = {}): Promise<string | null> {
-    const keys = await this.readStore();
+    const keys = await this.readStoreFresh(policy);
     const stored = keys.find((key) => key.id === id);
     if (!stored) return null;
     return this.decryptStored(stored, policy.requireSecureBackend);
@@ -481,28 +487,63 @@ export class ApiKeyService {
 
   // ── Storage I/O ─────────────────────────────────────────────────────────
 
-  private readStore(): Promise<StoredApiKey[]> {
+  /** Read a fresh snapshot while excluding writers in other Desktop processes. */
+  private async readStoreFresh(policy: ApiKeyStoragePolicy = {}): Promise<StoredApiKey[]> {
+    return this.withFreshStore(
+      async (keys) => keys,
+      !(this.policy.requireSecureBackend || policy.requireSecureBackend),
+      policy.requireSecureBackend === true
+    );
+  }
+
+  /** Every cross-process read-modify-write uses the same lock and disk snapshot. */
+  private async withFreshStore<T>(
+    operation: (keys: StoredApiKey[]) => Promise<T> | T,
+    allowReadFallback = false,
+    preserveLegacyRecords = false
+  ): Promise<T> {
+    return withFileLock(
+      this.filePath,
+      async () => {
+        this.cache = null;
+        this.initialRead = undefined;
+        const keys = [...(await this.readStore(allowReadFallback, preserveLegacyRecords))];
+        return operation(keys);
+      },
+      { preventLiveOwnerTakeover: true }
+    );
+  }
+
+  private readStore(
+    allowReadFallback: boolean,
+    preserveLegacyRecords: boolean
+  ): Promise<StoredApiKey[]> {
     if (this.cache) return Promise.resolve(this.cache);
-    this.initialRead ??= this.loadStore().catch((error: unknown) => {
-      this.initialRead = undefined;
-      throw error;
-    });
+    this.initialRead ??= this.loadStore(allowReadFallback, preserveLegacyRecords).catch(
+      (error: unknown) => {
+        this.initialRead = undefined;
+        throw error;
+      }
+    );
     return this.initialRead;
   }
 
-  private async loadStore(): Promise<StoredApiKey[]> {
+  private async loadStore(
+    allowReadFallback: boolean,
+    preserveLegacyRecords: boolean
+  ): Promise<StoredApiKey[]> {
     try {
       const raw = await fs.readFile(this.filePath, 'utf-8');
       const data: unknown = JSON.parse(raw);
-      if (this.policy.requireSecureBackend && !Array.isArray(data))
-        throw new Error('Stored credentials are invalid.');
-      const keys: StoredApiKey[] = Array.isArray(data) ? data : [];
+      if (!Array.isArray(data)) throw new Error('Stored credentials are invalid.');
+      const keys: StoredApiKey[] = data;
 
       // Fix file permissions if insecure
       await this.ensureFilePermissions();
 
-      // Migrate legacy entries (base64 → current method)
-      const migrated = this.migrateKeys(keys);
+      // A strict feature operation requires explicit key re-entry; reading its
+      // snapshot must not silently rewrite a legacy record through the shared fallback.
+      const migrated = !preserveLegacyRecords && this.migrateKeys(keys);
       if (migrated) {
         await this.writeStore(keys);
       }
@@ -510,7 +551,8 @@ export class ApiKeyService {
       this.cache = keys;
     } catch (error) {
       const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
-      if (this.policy.requireSecureBackend && !missing) throw error;
+      // A read-only fallback must never become the basis of a replacement snapshot.
+      if (!allowReadFallback && !missing) throw error;
       this.cache = [];
     }
     return this.cache;
@@ -551,6 +593,8 @@ export class ApiKeyService {
   ): Promise<void> {
     await atomicWriteAsync(this.filePath, JSON.stringify(keys, null, 2), {
       mode: 0o600,
+      directoryMode: 0o700,
+      syncDirectory: true,
       ...options,
     });
 

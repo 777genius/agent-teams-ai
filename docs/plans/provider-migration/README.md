@@ -3,27 +3,28 @@
 ## Текущая приёмка — 9 декабря 2026
 
 Продолжение выполняется в той же ветке #982, `feat/provider-migration-stage-1`.
-Опубликованный `4449cfd7` исправляет удаление исходной aggregate launch publication
-после подтверждённого Stop: сохранены original-owner guards и физический run-ID CAS.
-После воспроизведения двух исходных отказов прошли **355/355** safe service E2E
-и **126/126** профильных regression cases. Это приёмка Stop, а не всего Desktop.
+Свежая полная strict Host build на `8207233` — **PASS**: source и вся compiled
+Host/ledger closure проверены manifests, missing/extra outputs отсутствуют.
+Полная root типизация снова завершилась SIGKILL/137 без TypeScript diagnostics и
+остаётся **UNQUALIFIED**. Исправленный fallback fixture прошёл **48/48** вместе с
+profile-seed cases на root Node 26.12.1 и реальном Host Node 24.21.0; тот же узкий
+cohort повторно прошёл **48/48** после интеграции `main` на `d8081e0c` с
+зафиксированным fixture diff. Это не полная приёмка combined head.
 
-`114fc3f9` сохраняет точный owner callback при чтении retained source и единый
-conversation revision для metadata/messages, включая Stop и cold read. Пакет
-`6f03b83f` согласует уже существующий preset `opendesign-go` между Desktop и Host
-и исправляет ожидания фактической allocation после асинхронного Start.
-Типизация Host и дополнительных script/MCP scopes проходит; полная root
-типизация завершалась SIGKILL и остаётся незавершённой. C10 cold recovery также
-сохраняет открытый 30-секундный watchdog, несмотря на успешные отдельные сценарии.
+Измеренный interrupted Create B → fresh Launch C — **FAIL** за 332.765 s.
+Для первого member callbacks `createProvider`, factory open и readiness пришли
+на **7132 / 7518 / 7899 ms после** исходного deadline; для второго — на
+**742 / 368 / 362 ms до** него. Durable claim timestamp не наблюдался;
+business assertions после строгого deadline helper не достигнуты. Это наблюдения
+TEST callbacks, не доказательство момента actual native allocation.
 
-Первый реальный `team-ui` на чистом `6f03b83f` остановился в Vite из-за V8 heap
-OOM до открытия Electron/Host. Его receipt остаётся INCOMPLETE, исходные hashes
-совпали и захваченная группа процессов очищена. Узкая проверенная правка добавляет
-этот mode в существующий явный TEST-профиль 4096 МиБ; прежние admission guards,
-source maps и 180-секундный startup deadline сохраняются. Нужен повторный реальный
-journey с новым clean source и исходным `TMPDIR=$RUNNER_TEMP` из workflow.
+C10 остаётся незакрытым по исходному 30-секундному watchdog. На свежей strict
+closure выполнена только CPU-диагностика: полный case CANCELLED, отдельный producer
+дошёл до предусмотренного `exit 86`; это не PASS cold recovery. Реальный Desktop
+остаётся **INCOMPLETE** после resource correction `8eda56c6`. Нужны исходные
+journeys на свежем combined source; deadlines и guards не ослабляются.
 
-Текущие source/fixture corrections и точные границы выполненных проверок описаны
+Точные источники и границы текущих проверок описаны
 в [продолжении recovery ledger](e2e-recovery-2026-12-04.md#qualification-continuation--9-december-2026).
 Исторические результаты ниже относятся к своим исходным версиям кода. Полная
 приёмка опубликованного source, реальных Desktop/native journeys, обязательного

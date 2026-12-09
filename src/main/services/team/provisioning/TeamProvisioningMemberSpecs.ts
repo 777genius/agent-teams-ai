@@ -8,6 +8,11 @@ export {
   getExplicitLaunchModelSelection,
 } from '@shared/utils/teamMemberRuntimeSelection';
 
+/** A credential-bearing participant route is never an inheritable model identity. */
+export function getInheritableGatewayModel(model: string): string {
+  return model.trim().replace(/^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//, '');
+}
+
 export type TeamMemberInput = TeamCreateRequest['members'][number];
 
 export function normalizeTeamMemberProviderId(providerId: unknown): TeamProviderId | undefined {

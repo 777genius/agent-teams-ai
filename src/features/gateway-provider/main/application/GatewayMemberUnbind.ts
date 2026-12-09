@@ -1,0 +1,215 @@
+import { gatewayBindingKey, GatewayValidationError } from '../../core/domain/index';
+
+import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
+import { retireGatewayUsageSource } from './GatewayProviderStateHelpers';
+
+import type { GatewayUnbindMemberRequest } from '../../contracts/index';
+import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/application/ports';
+
+interface GatewayUnbindDraftPort {
+  isMemberSaved(teamName: string, memberName: string): Promise<boolean>;
+  getMemberModel?(
+    teamName: string,
+    memberName: string,
+    options?: { requireModel?: boolean }
+  ): Promise<{ saved: boolean; model?: string }>;
+  hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
+  configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
+}
+
+export async function unbindGatewayMember(input: {
+  store: GatewayProviderStorePort;
+  clock: GatewayClockPort;
+  drafts?: GatewayUnbindDraftPort;
+  liveDraftOwners: Set<string>;
+  onBindingsChanged?: () => void;
+  teamName: string;
+  memberName: string;
+  request: GatewayUnbindMemberRequest;
+  draftOwner?: string;
+}): Promise<void> {
+  const {
+    store,
+    clock,
+    drafts,
+    liveDraftOwners,
+    onBindingsChanged,
+    teamName,
+    memberName,
+    request,
+    draftOwner,
+  } = input;
+  const expected = request.expectedBinding;
+  if ((request.discardDraft || request.retireSaved) && !expected)
+    throw new GatewayValidationError(
+      'An exact gateway binding is required for draft disposal or roster retirement.'
+    );
+  if (
+    expected !== undefined &&
+    (!expected ||
+      typeof expected.gatewayUsageRef !== 'string' ||
+      typeof expected.boundAt !== 'string')
+  )
+    throw new GatewayValidationError('Invalid expected gateway binding.');
+  const remove = async (): Promise<void> => {
+    if (expected) {
+      const snapshot = await store.read();
+      const current = snapshot.bindings.find(
+        (binding) => binding.teamName === teamName && binding.memberName === memberName
+      );
+      if (
+        !current ||
+        current.gatewayUsageRef !== expected.gatewayUsageRef ||
+        current.boundAt !== expected.boundAt
+      )
+        return;
+      const source = snapshot.sources.find(
+        (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
+      );
+      if (request.retireSaved) {
+        if (!draftOwner || !drafts || !source?.managed || current.draftOwner || current.draftChange)
+          throw new GatewayValidationError(
+            'A committed managed binding is required for roster retirement.'
+          );
+        if (await drafts.isMemberSaved(teamName, memberName))
+          throw new GatewayValidationError('The participant is still present in the saved roster.');
+        const refs = [current.gatewayUsageRef];
+        const history = new Map<string, boolean>();
+        for (const ref of refs) history.set(ref, await drafts.hasSourceHistory(ref));
+        const nowIso = clock.now().toISOString();
+        await store.mutate((state) => {
+          const index = state.bindings.findIndex(
+            (binding) =>
+              binding.teamName === teamName &&
+              binding.memberName === memberName &&
+              binding.gatewayUsageRef === expected.gatewayUsageRef &&
+              binding.boundAt === expected.boundAt
+          );
+          if (index === -1) return;
+          const [removed] = state.bindings.splice(index, 1);
+          const sourceRefs = [
+            ...new Set([
+              removed.gatewayUsageRef,
+              ...(removed.draftChange?.previous?.gatewayUsageRef
+                ? [removed.draftChange.previous.gatewayUsageRef]
+                : []),
+            ]),
+          ];
+          for (const ref of sourceRefs) {
+            retireGatewayUsageSource(state, ref, nowIso);
+            const sourceToRetire = state.sources.find((entry) => entry.gatewayUsageRef === ref);
+            if (!sourceToRetire) continue;
+            if (
+              sourceToRetire.draftOnly &&
+              !sourceToRetire.hasRuntimeArtifact &&
+              !history.get(ref)
+            ) {
+              state.sources = state.sources.filter((entry) => entry !== sourceToRetire);
+            } else {
+              delete sourceToRetire.draftOnly;
+              delete sourceToRetire.draftOwner;
+            }
+          }
+        });
+        return;
+      }
+      if (current.draftChange && draftOwner && source?.managed) {
+        if (current.draftOwner !== draftOwner)
+          throw new GatewayValidationError('This managed participant is being edited elsewhere.');
+        if (request.discardDraft) {
+          if (!drafts?.getMemberModel)
+            throw new Error(
+              'Saved member model evidence is unavailable for managed gateway recovery.'
+            );
+          await reconcileManagedGatewayBindingDraft({
+            store: store,
+            clock: clock,
+            drafts: drafts,
+            receipt: current,
+            owner: draftOwner,
+          });
+          return;
+        }
+        // An explicit ordinary-provider choice supersedes an in-flight
+        // replacement draft. Preserve its original committed source so the
+        // saved roster can either commit the detach or cancel it safely.
+        await store.mutate((state) => {
+          const index = state.bindings.findIndex(
+            (binding) =>
+              binding.teamName === teamName &&
+              binding.memberName === memberName &&
+              binding.gatewayUsageRef === expected.gatewayUsageRef &&
+              binding.boundAt === expected.boundAt &&
+              binding.draftOwner === draftOwner
+          );
+          if (index === -1) return;
+          const binding = state.bindings[index];
+          binding.draftChange = {
+            kind: 'detach',
+            ...(binding.draftChange?.previous ? { previous: binding.draftChange.previous } : {}),
+          };
+        });
+        liveDraftOwners.add(draftOwner);
+        return;
+      } else if (current.draftChange) {
+        if (draftOwner && current.draftOwner !== draftOwner)
+          throw new GatewayValidationError('This managed participant is being edited elsewhere.');
+      } else if (draftOwner && source?.managed && drafts?.getMemberModel) {
+        if (request.discardDraft) return;
+        const savedModel = await drafts.getMemberModel(teamName, memberName, {
+          requireModel: true,
+        });
+        await store.mutate((state) => {
+          const index = state.bindings.findIndex(
+            (binding) =>
+              binding.teamName === teamName &&
+              binding.memberName === memberName &&
+              binding.gatewayUsageRef === expected.gatewayUsageRef &&
+              binding.boundAt === expected.boundAt
+          );
+          if (index === -1) return;
+          const binding = state.bindings[index];
+          const previous = binding.draftChange?.previous ?? {
+            profileId: binding.profileId,
+            apiKeyRef: binding.apiKeyRef,
+            gatewayUsageRef: binding.gatewayUsageRef,
+            boundAt: binding.boundAt,
+            ...(savedModel.model ? { model: savedModel.model } : {}),
+          };
+          binding.draftOwner = draftOwner;
+          binding.draftChange = { kind: 'detach', previous };
+        });
+        liveDraftOwners.add(draftOwner);
+        return;
+      }
+    }
+    const saved = expected && drafts ? await drafts.isMemberSaved(teamName, memberName) : true;
+    const used =
+      expected && drafts ? await drafts.hasSourceHistory(expected.gatewayUsageRef) : true;
+    const nowIso = clock.now().toISOString();
+    await store.mutate((state) => {
+      const bindingId = gatewayBindingKey(teamName, memberName);
+      const index = state.bindings.findIndex(
+        (binding) => gatewayBindingKey(binding.teamName, binding.memberName) === bindingId
+      );
+      if (index === -1) return;
+      const current = state.bindings[index];
+      if (
+        expected &&
+        (current.gatewayUsageRef !== expected.gatewayUsageRef ||
+          current.boundAt !== expected.boundAt)
+      )
+        return;
+      const [removed] = state.bindings.splice(index, 1);
+      retireGatewayUsageSource(state, removed.gatewayUsageRef, nowIso);
+      const source = state.sources.find(
+        (entry) => entry.gatewayUsageRef === removed.gatewayUsageRef
+      );
+      if (source?.draftOnly && !source.hasRuntimeArtifact && !saved && !used)
+        state.sources = state.sources.filter((entry) => entry !== source);
+    });
+  };
+  if (expected && drafts) await drafts.configurationOperation(teamName, remove);
+  else await remove();
+  onBindingsChanged?.();
+}

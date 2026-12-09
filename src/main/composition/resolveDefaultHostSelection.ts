@@ -52,7 +52,9 @@ const PACKAGED_HOST_ENTRY = ['host', 'packages', '0000', 'dist', 'cli.js'] as co
 /** `AGENT_TEAMS_BACKEND=legacy` keeps the legacy execution path for this run. */
 export const BACKEND_SELECTION_ENV = 'AGENT_TEAMS_BACKEND';
 
-async function retainedOpenCodeBinary(userDataPath: string): Promise<{ path: string; version: string } | null> {
+async function retainedOpenCodeBinary(
+  userDataPath: string
+): Promise<{ path: string; version: string } | null> {
   try {
     const previous = loadPreviousHostSelection(join(userDataPath, 'agent-backend', 'host'));
     if (!previous) return null;
@@ -68,10 +70,13 @@ async function retainedOpenCodeBinary(userDataPath: string): Promise<{ path: str
     const descriptorRow = previous.descriptor.management?.find(
       (row) =>
         row.runtimeId === 'opencode' &&
-        row.profileId === (profileId ??
-          previous.profile.management?.find(
-            (seed) => seed.provider === 'opencode' && seed.accountBinding === defaultTemplate.accountBinding
-          )?.profileId)
+        row.profileId ===
+          (profileId ??
+            previous.profile.management?.find(
+              (seed) =>
+                seed.provider === 'opencode' &&
+                seed.accountBinding === defaultTemplate.accountBinding
+            )?.profileId)
     );
     const selected = previous.profile.management?.find(
       (row) =>
@@ -91,9 +96,13 @@ async function retainedOpenCodeBinary(userDataPath: string): Promise<{ path: str
 }
 
 /** Extract only the previously captured app-managed route definitions; never native credentials. */
-export function retainedManagedOpenCodeProviderDefinitions(
-  profile: { management?: readonly { provider: string; credentialSource?: string; environment: Record<string, string> }[] }
-): Record<string, unknown> {
+export function retainedManagedOpenCodeProviderDefinitions(profile: {
+  management?: readonly {
+    provider: string;
+    credentialSource?: string;
+    environment: Record<string, string>;
+  }[];
+}): Record<string, unknown> {
   const providers: Record<string, unknown> = {};
   for (const seed of profile.management ?? []) {
     if (seed.provider !== 'opencode' || seed.credentialSource !== 'app-managed') continue;
@@ -184,13 +193,15 @@ export async function resolveDefaultHostSelection(
     let opencode: Awaited<ReturnType<typeof captureDefaultHostOpenCode>> = {};
     for (const candidate of openCodeCandidates) {
       let candidateSupportMissing = false;
-      const selected = await captureDefaultHostOpenCode(candidate, input.platform, input.arch).catch(
-        (error): Awaited<ReturnType<typeof captureDefaultHostOpenCode>> => {
-          if (!(error instanceof DefaultHostOpenCodeSupportUnavailable)) throw error;
-          candidateSupportMissing = true;
-          return {};
-        }
-      );
+      const selected = await captureDefaultHostOpenCode(
+        candidate,
+        input.platform,
+        input.arch
+      ).catch((error): Awaited<ReturnType<typeof captureDefaultHostOpenCode>> => {
+        if (!(error instanceof DefaultHostOpenCodeSupportUnavailable)) throw error;
+        candidateSupportMissing = true;
+        return {};
+      });
       if (selected.opencodePath) {
         opencode = selected;
         supportMissing = false;
@@ -206,7 +217,9 @@ export async function resolveDefaultHostSelection(
     const openCodePublicProviders =
       !input.prepare && opencode.opencodePath
         ? {
-            ...(await loadSavedOpenCodeProviderDefinitions(homedir(), { allowNetwork: false }).catch(() => ({}))),
+            ...(await loadSavedOpenCodeProviderDefinitions(homedir(), {
+              allowNetwork: false,
+            }).catch(() => ({}))),
             ...retainedManagedOpenCodeProviders(input.userDataPath),
           }
         : undefined;

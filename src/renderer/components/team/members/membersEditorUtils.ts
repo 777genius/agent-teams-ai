@@ -14,6 +14,7 @@ import {
 } from '@shared/utils/teamProvider';
 
 import type { MemberDraft } from './membersEditorTypes';
+import type { GatewayMemberBindingsState } from '@features/gateway-provider/renderer';
 import type { MentionSuggestion } from '@renderer/types/mention';
 import type {
   EffortLevel,
@@ -22,6 +23,12 @@ import type {
   TeamProviderId,
   TeamProvisioningMemberInput,
 } from '@shared/types';
+
+export function forceActiveMembersToAgentTeamsMcp(drafts: MemberDraft[]): MemberDraft[] {
+  return drafts.map((member) =>
+    member.removedAt ? member : { ...member, mcpPolicy: { mode: 'appOnly' as const } }
+  );
+}
 
 export function validateMemberNameInline(name: string): string | null {
   const trimmed = name.trim();
@@ -189,11 +196,15 @@ function normalizeDraftEffortForProvider(
 
 function normalizeDraftModelForProvider(
   value: string | undefined,
-  providerId: TeamProviderId | undefined
+  providerId: TeamProviderId | undefined,
+  managedModel?: string
 ): string | undefined {
   const normalized = normalizeExplicitTeamModelForUi(providerId, value?.trim() ?? '');
   if (!normalized) {
     return undefined;
+  }
+  if (normalized === managedModel) {
+    return normalized;
   }
 
   const inferredProviderId =
@@ -272,7 +283,13 @@ export function getWorkflowForExport(member: MemberDraft): string | undefined {
 
 export function buildMembersFromDrafts(
   members: MemberDraft[],
-  options?: { inheritedProviderId?: TeamProviderId }
+  options?: {
+    inheritedProviderId?: TeamProviderId;
+    gatewayBindings?: Pick<
+      GatewayMemberBindingsState,
+      'teamName' | 'bindings' | 'pending' | 'error'
+    >;
+  }
 ): TeamProvisioningMemberInput[] {
   return members
     .map((member) => {
@@ -302,9 +319,23 @@ export function buildMembersFromDrafts(
       }
       const model = member.model?.trim();
       if (model) {
+        const scope = options?.gatewayBindings;
+        // Native catalog IDs do not identify the execution runtime. Preserve
+        // only this participant's current receipt; main still validates custody.
+        const managedModel =
+          providerId === 'opencode' && scope && !scope.pending && !scope.error
+            ? scope.bindings?.find(
+                (binding) =>
+                  binding.teamName === scope.teamName &&
+                  binding.memberName === name &&
+                  binding.managed?.kind === 'gettok' &&
+                  binding.managed.runtimeId === providerId
+              )?.managed?.modelId
+            : undefined;
         const normalizedModel = normalizeDraftModelForProvider(
           model,
-          providerId ?? options?.inheritedProviderId
+          providerId ?? options?.inheritedProviderId,
+          managedModel
         );
         if (normalizedModel) {
           result.model = normalizedModel;

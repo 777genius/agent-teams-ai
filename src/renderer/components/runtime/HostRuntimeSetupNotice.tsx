@@ -84,9 +84,13 @@ export function HostRuntimeSetupNotice({
     };
   }, [runtimeHealthFailed, contextId, switching, epoch]);
   const currentHealthFailed =
-    !switching && health?.contextId === contextId && health.epoch === epoch && health.failed;
+    !switching &&
+    health &&
+    health.contextId === contextId &&
+    health.epoch === epoch &&
+    health.failed;
   const observedReason =
-    !switching && observed?.contextId === contextId && observed.epoch === epoch
+    !switching && observed && observed.contextId === contextId && observed.epoch === epoch
       ? observed.reason
       : undefined;
   const reason = observedReason ?? (currentHealthFailed ? 'initialization-failed' : undefined);
@@ -117,18 +121,18 @@ export function HostRuntimeSetupNotice({
             })
           : reason === 'account-settings-changed'
             ? t('cliStatus.hostSetup.accountSettingsChanged', {
-              defaultValue:
-                'Provider settings changed for this saved setup. Restore the previous account folder and provider connections, then restart the app. Your saved teams have not been changed.',
-            })
-          : missingComponent
-            ? t('cliStatus.hostSetup.missingComponents', {
                 defaultValue:
-                  'Team startup is unavailable because app components are missing. Reinstall the app to restore them; your saved teams remain unchanged.',
+                  'Provider settings changed for this saved setup. Restore the previous account folder and provider connections, then restart the app. Your saved teams have not been changed.',
               })
-            : t('cliStatus.hostSetup.preparationFailed', {
-                defaultValue:
-                  'Team startup could not be prepared. Restart the app to retry. Your saved teams remain unchanged.',
-              })}
+            : missingComponent
+              ? t('cliStatus.hostSetup.missingComponents', {
+                  defaultValue:
+                    'Team startup is unavailable because app components are missing. Reinstall the app to restore them; your saved teams remain unchanged.',
+                })
+              : t('cliStatus.hostSetup.preparationFailed', {
+                  defaultValue:
+                    'Team startup could not be prepared. Restart the app to retry. Your saved teams remain unchanged.',
+                })}
       </p>
       {missingComponent ? (
         <Button

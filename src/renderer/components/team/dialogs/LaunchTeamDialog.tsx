@@ -79,6 +79,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { HistoricalPromptReview } from '../schedule/HistoricalPromptReview';
 import {
   markScheduleProviderSwitch,
+  markScheduleRuntimeSelection,
   resolveScheduleLaunchConfig,
 } from '../schedule/resolveScheduleLaunchConfig';
 import { ScheduleExecutionLimits } from '../schedule/ScheduleExecutionLimits';
@@ -102,14 +103,12 @@ import {
   resolveLaunchDialogRoster,
   resolveLaunchProviderBackendId,
 } from './launchDialogPrefill';
-import {
-  buildLaunchDialogOptionalSummary,
-  buildLaunchRuntimeChangeNotes,
-} from './launchDialogPresentation';
+import { buildLaunchDialogOptionalSummary } from './launchDialogPresentation';
 import { migrateLegacyLaunchDialogStorage } from './launchDialogStorageMigration';
 import { LaunchScheduleTeamSelector } from './LaunchScheduleTeamSelector';
 import {
   getLaunchDialogActionLabels,
+  getLaunchRuntimeWarnings,
   getLocalTimezone,
   getProviderLabel,
   getStoredTeamFastMode,
@@ -726,54 +725,50 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       );
     }
   };
-  const setSelectedProviderId = (value: TeamProviderId): void => {
+  const setLeadSelection = (
+    providerId: TeamProviderId,
+    model: string | undefined,
+    explicitProvider = false
+  ): void => {
+    const nextProvider = explicitProvider
+      ? isLaunchMode
+        ? normalizeLeadProviderForMode(providerId, multimodelEnabled)
+        : normalizeOneShotProviderForMode(providerId, multimodelEnabled)
+      : providerId;
+    if (explicitProvider && model !== undefined && nextProvider !== providerId) return;
+    if (!explicitProvider) markDisplayedProviderAsEdited();
     hydrationRef.current.dirty = true;
     if (isSchedule)
-      Object.assign(scheduleRuntimeEditedRef.current, {
-        provider: true,
-        model: true,
-        effort: true,
-        fastMode: true,
-      });
-    setRuntimeSelectionUnresolved(false);
-    const normalizedValue = isLaunchMode
-      ? normalizeLeadProviderForMode(value, multimodelEnabled)
-      : normalizeOneShotProviderForMode(value, multimodelEnabled);
-    const nextModel = runtimeSelectionVersion === 1 ? '' : getStoredTeamModel(normalizedValue);
+      markScheduleRuntimeSelection(scheduleRuntimeEditedRef.current, explicitProvider);
+    const nextModel =
+      model === undefined
+        ? runtimeSelectionVersion === 1
+          ? ''
+          : getStoredTeamModel(nextProvider)
+        : normalizeExplicitTeamModelForUi(nextProvider, model);
     const nextEffort = getAvailableTeamEffortValue({
-      providerId: normalizedValue,
+      providerId: nextProvider,
       model: nextModel,
-      limitContext: normalizedValue === 'anthropic' ? limitContext : false,
-      providerStatus: runtimeProviderStatusById.get(normalizedValue),
+      limitContext: nextProvider === 'anthropic' ? limitContext : false,
+      providerStatus: runtimeProviderStatusById.get(nextProvider),
       value: selectedEffort,
     });
-    setSelectedProviderIdRaw(normalizedValue);
-    localStorage.setItem('team:lastSelectedProvider', normalizedValue);
+    if (explicitProvider) {
+      setRuntimeSelectionUnresolved(false);
+      setSelectedProviderIdRaw(nextProvider);
+      localStorage.setItem('team:lastSelectedProvider', nextProvider);
+    }
     setSelectedModelRaw(nextModel);
+    if (model !== undefined)
+      localStorage.setItem(`team:lastSelectedModel:${nextProvider}`, nextModel);
     if (nextEffort !== selectedEffort) {
       setSelectedEffortRaw(nextEffort);
       localStorage.setItem('team:lastSelectedEffort', nextEffort);
     }
   };
-  const setSelectedModel = (value: string): void => {
-    markDisplayedProviderAsEdited();
-    hydrationRef.current.dirty = true;
-    if (isSchedule) Object.assign(scheduleRuntimeEditedRef.current, { model: true, effort: true });
-    const normalizedValue = normalizeExplicitTeamModelForUi(selectedProviderId, value);
-    const nextEffort = getAvailableTeamEffortValue({
-      providerId: selectedProviderId,
-      model: normalizedValue,
-      limitContext: effectiveAnthropicRuntimeLimitContext,
-      providerStatus: runtimeProviderStatusById.get(selectedProviderId),
-      value: selectedEffort,
-    });
-    setSelectedModelRaw(normalizedValue);
-    localStorage.setItem(`team:lastSelectedModel:${selectedProviderId}`, normalizedValue);
-    if (nextEffort !== selectedEffort) {
-      setSelectedEffortRaw(nextEffort);
-      localStorage.setItem('team:lastSelectedEffort', nextEffort);
-    }
-  };
+  const setSelectedProviderId = (providerId: TeamProviderId): void =>
+    setLeadSelection(providerId, undefined, true);
+  const setSelectedModel = (model: string): void => setLeadSelection(selectedProviderId, model);
   const setLimitContext = (value: boolean): void => {
     hydrationRef.current.dirty = true;
     setLimitContextRaw(value);
@@ -1331,14 +1326,11 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     },
   });
 
-  const runtimeChangeNotes = useMemo(
+  const { leadRuntimeWarningText, combinedMemberRuntimeWarningById } = useMemo(
     () =>
-      buildLaunchRuntimeChangeNotes({
+      getLaunchRuntimeWarnings({
         isLaunchMode,
-        previousLaunchParams: {
-          model: previousLaunchParams?.model,
-          effort: previousLaunchParams?.effort,
-        },
+        previousLaunchParams,
         previousProviderId,
         selectedProviderId,
         selectedModel,
@@ -1346,11 +1338,12 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
         selectedEffortForCurrentSelection,
         members,
         effectiveMemberDrafts,
+        providerChangeForcesFreshLeadContext,
+        compatibilityWarnings: teammateRuntimeCompatibility.memberWarningById,
       }),
     [
       isLaunchMode,
-      previousLaunchParams?.effort,
-      previousLaunchParams?.model,
+      previousLaunchParams,
       previousProviderId,
       selectedProviderId,
       selectedModel,
@@ -1358,56 +1351,10 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       selectedEffortForCurrentSelection,
       members,
       effectiveMemberDrafts,
+      providerChangeForcesFreshLeadContext,
+      teammateRuntimeCompatibility.memberWarningById,
     ]
   );
-
-  const runtimeChangeNoteByKey = useMemo(
-    () => new Map(runtimeChangeNotes.map((note) => [note.key, note.message] as const)),
-    [runtimeChangeNotes]
-  );
-
-  const leadRuntimeWarningText = useMemo(() => {
-    const parts: string[] = [];
-    if (providerChangeForcesFreshLeadContext && previousProviderId) {
-      parts.push(
-        `Provider changed from ${getProviderLabel(previousProviderId)} to ${getProviderLabel(selectedProviderId)}. The previous lead session will not be resumed and lead will start with a fresh context.`
-      );
-    }
-    const runtimeChange = runtimeChangeNoteByKey.get('lead');
-    if (runtimeChange) {
-      parts.push(`Next launch will use ${runtimeChange}.`);
-    }
-    return parts.length > 0 ? parts.join(' ') : null;
-  }, [
-    providerChangeForcesFreshLeadContext,
-    previousProviderId,
-    selectedProviderId,
-    runtimeChangeNoteByKey,
-  ]);
-
-  const memberRuntimeWarningById = useMemo(() => {
-    const warnings: Record<string, string> = {};
-    for (const member of effectiveMemberDrafts) {
-      const name = member.name.trim();
-      if (!name || member.removedAt) {
-        continue;
-      }
-      const note = runtimeChangeNoteByKey.get(`member:${name.toLowerCase()}`);
-      if (note) {
-        warnings[member.id] = `Next launch will use ${note}.`;
-      }
-    }
-    return warnings;
-  }, [effectiveMemberDrafts, runtimeChangeNoteByKey]);
-  const combinedMemberRuntimeWarningById = useMemo(() => {
-    const warnings: Record<string, string> = { ...memberRuntimeWarningById };
-    for (const [memberId, warning] of Object.entries(
-      teammateRuntimeCompatibility.memberWarningById
-    )) {
-      warnings[memberId] = warnings[memberId] ? `${warnings[memberId]} ${warning}` : warning;
-    }
-    return warnings;
-  }, [memberRuntimeWarningById, teammateRuntimeCompatibility.memberWarningById]);
 
   const memberWorktreeContinuationInfoById = useMemberWorkspaceInfo({
     open: open && isLaunchMode,
@@ -2235,10 +2182,14 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                 launchSubmission.members,
                 effectiveSelectedModel,
                 api.teams.replaceMembers,
-                () =>
-                  gatewayBindings.markSaved(launchSubmission.members.map((member) => member.name))
+                (options) =>
+                  gatewayBindings.markSaved(
+                    launchSubmission.members.map((member) => member.name),
+                    { ...options, teamName: launchSubmission.request.teamName }
+                  )
               ),
-            []
+            [],
+            { acknowledgeSaved: props.mode === 'relaunch' || props.rosterReadOnly === true }
           );
           openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
           closeDialog();
@@ -2749,6 +2700,9 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                       onOpenProviderSettings={setProviderSettingsProviderId}
                       providerReadyById={providerReadyById}
                       onProviderChange={setSelectedProviderId}
+                      onRuntimeSelectionChange={(providerId, model) =>
+                        setLeadSelection(providerId, model, true)
+                      }
                       onModelChange={setSelectedModel}
                       preserveSelectedModel
                       onEffortChange={setSelectedEffort}

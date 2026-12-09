@@ -5,7 +5,7 @@ import path from 'node:path';
 import { deriveSecretFingerprint } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 import { safeStorage } from 'electron';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GatewayCredentialStore } from '../main/adapters/output/GatewayCredentialStore';
 
@@ -19,6 +19,13 @@ vi.mock('electron', () => ({
 }));
 
 describe('GatewayCredentialStore secure storage', () => {
+  beforeEach(() => {
+    vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(false);
+    vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('basic_text');
+    vi.mocked(safeStorage.encryptString).mockReset();
+    vi.mocked(safeStorage.decryptString).mockReset();
+  });
+
   it('requires secure re-entry for a fallback record and retains its original history', async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'TEST-gateway-secure-vault-'));
     try {
@@ -81,4 +88,104 @@ describe('GatewayCredentialStore secure storage', () => {
       await fs.rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('routes managed credentials through their secure vault and preserves KDF verification', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'TEST-gateway-managed-vault-'));
+    try {
+      const apiKeys = new ApiKeyService(path.join(directory, 'ordinary'));
+      const managedKeys = new ApiKeyService(path.join(directory, 'managed'), {
+        requireSecureBackend: true,
+      });
+      const credentials = new GatewayCredentialStore(apiKeys, managedKeys);
+      const value = 'TEST-synthetic-managed-gateway-key';
+      const proof = await deriveSecretFingerprint(value);
+      const input = {
+        apiKey: value,
+        keyFingerprint: proof.fingerprint,
+        keyFingerprintKdf: proof.fingerprintKdf,
+        teamName: 'TEST-team',
+        memberName: 'TEST-managed-member',
+        managed: true,
+      };
+      await expect(credentials.ensure(input)).rejects.toThrow(
+        'Secure system credential storage is unavailable'
+      );
+      vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+      vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
+      vi.mocked(safeStorage.encryptString).mockImplementation((secret) =>
+        Buffer.from(`TEST-sealed:${secret}`)
+      );
+      vi.mocked(safeStorage.decryptString).mockImplementation((secret) =>
+        secret.toString().slice('TEST-sealed:'.length)
+      );
+
+      const storageRef = await credentials.ensure(input);
+      expect(storageRef).toMatch(/^gettok:/);
+      await expect(apiKeys.list()).resolves.toEqual([]);
+      const stored = JSON.parse(
+        await fs.readFile(path.join(directory, 'managed', 'api-keys.json'), 'utf8')
+      );
+      expect(stored).toEqual([
+        expect.objectContaining({
+          id: storageRef.slice(7),
+          encryptionMethod: 'safeStorage',
+        }),
+      ]);
+      await expect(
+        credentials.readExact(storageRef, proof.fingerprint, proof.fingerprintKdf)
+      ).resolves.toEqual({ storageRef, value, status: 'ready' });
+      await expect(credentials.ensure({ ...input, existingStorageRef: storageRef })).resolves.toBe(
+        storageRef
+      );
+      await expect(
+        new GatewayCredentialStore(apiKeys).readExact(
+          storageRef,
+          proof.fingerprint,
+          proof.fingerprintKdf
+        )
+      ).rejects.toThrow('cannot be decrypted');
+      vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(false);
+      await expect(
+        credentials.readExact(storageRef, proof.fingerprint, proof.fingerprintKdf)
+      ).rejects.toThrow('cannot be decrypted');
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['ready', 'missing', 'unreadable'] as const)(
+    'rechecks authority after a retained credential verification becomes %s',
+    async (outcome) => {
+      const value = 'TEST-synthetic-retained-authority-key';
+      const proof = await deriveSecretFingerprint(value);
+      const verification = Promise.withResolvers<void>();
+      const save = vi.fn(async () => {
+        throw new Error('TEST replacement write must not run');
+      });
+      const credentials = new GatewayCredentialStore({
+        save,
+        async readValueById() {
+          await verification.promise;
+          if (outcome === 'unreadable') throw new Error('TEST original vault unavailable');
+          return outcome === 'missing' ? null : value;
+        },
+      });
+      let current = true;
+      const pending = credentials.ensure({
+        apiKey: value,
+        keyFingerprint: proof.fingerprint,
+        keyFingerprintKdf: proof.fingerprintKdf,
+        teamName: 'TEST-team',
+        memberName: 'TEST-member',
+        existingStorageRef: 'TEST-retained-record',
+        assertCurrent() {
+          if (!current) throw new Error('TEST binding authority expired');
+        },
+      });
+      current = false;
+      verification.resolve();
+      await expect(pending).rejects.toThrow('TEST binding authority expired');
+      expect(save).not.toHaveBeenCalled();
+    }
+  );
 });

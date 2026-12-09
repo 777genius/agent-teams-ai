@@ -4,6 +4,8 @@ import {
   isUnusableNetworkHostname,
 } from '@shared/utils/networkHost';
 
+import type { GetTokManagedBinding } from '../../contracts';
+
 export class GatewayValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -20,6 +22,48 @@ export interface GatewayProfile {
   updatedAt: string;
 }
 
+export interface GatewayBindingSnapshot {
+  profileId: string;
+  apiKeyRef: string;
+  gatewayUsageRef: string;
+  boundAt: string;
+  model?: string;
+  draftOwner?: string;
+}
+
+export interface GatewayBindingDraftChange {
+  kind: 'replacement' | 'detach';
+  previous?: GatewayBindingSnapshot;
+}
+
+/** A later decrease in OS uptime proves this exact legacy receipt outlived its writer's boot. */
+export interface GatewayLegacyDraftObservation {
+  ownerId: string;
+  gatewayUsageRef: string;
+  receiptAt: string;
+  systemUptimeSeconds: number;
+}
+
+export function readGatewayLegacyDraftObservation(
+  value: unknown,
+  ownerId: string | undefined,
+  gatewayUsageRef: string,
+  receiptAt: string
+): GatewayLegacyDraftObservation | undefined {
+  if (!ownerId || !value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const record = value as Partial<GatewayLegacyDraftObservation>;
+  if (
+    record.ownerId !== ownerId ||
+    record.gatewayUsageRef !== gatewayUsageRef ||
+    record.receiptAt !== receiptAt ||
+    typeof record.systemUptimeSeconds !== 'number' ||
+    !Number.isFinite(record.systemUptimeSeconds) ||
+    record.systemUptimeSeconds < 0
+  )
+    return undefined;
+  return { ownerId, gatewayUsageRef, receiptAt, systemUptimeSeconds: record.systemUptimeSeconds };
+}
+
 export interface MemberGatewayBinding {
   teamName: string;
   memberName: string;
@@ -29,6 +73,9 @@ export interface MemberGatewayBinding {
   boundAt: string;
   /** Provisional allocation owned by an Electron renderer document. */
   draftOwner?: string;
+  legacyDraftObservation?: GatewayLegacyDraftObservation;
+  /** Main-owned rollback evidence for an uncommitted provider/model choice. */
+  draftChange?: GatewayBindingDraftChange;
 }
 
 /** Persisted per-record derivation parameters for a gateway secret fingerprint. */
@@ -38,6 +85,8 @@ export interface SecretFingerprintKdf {
 }
 
 export interface GatewayUsageSource {
+  fundingSource?: 'gettok' | 'other';
+  managed?: GetTokManagedBinding;
   gatewayUsageRef: string;
   canonicalEndpoint: string;
   allowPrivateNetwork: boolean;
@@ -55,6 +104,7 @@ export interface GatewayUsageSource {
   /** No saved roster or launch has consumed this newly allocated source yet. */
   draftOnly?: boolean;
   draftOwner?: string;
+  legacyDraftObservation?: GatewayLegacyDraftObservation;
   hasActiveBinding: boolean;
   hasRuntimeArtifact: boolean;
   runtimeArtifactRetiredAt?: string;

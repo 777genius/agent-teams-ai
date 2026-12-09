@@ -102,7 +102,10 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
-import { buildChangeRuntimeLaunchState } from './definitionEdit/changeRuntimeLaunch';
+import {
+  buildChangeRuntimeLaunchState,
+  memberSettingsRelaunchCheckpoint,
+} from './definitionEdit/changeRuntimeLaunch';
 import { getDefinitionEditAccess } from './definitionEdit/definitionEditAccess';
 import {
   refreshAfterDefinitionEdit,
@@ -116,6 +119,10 @@ import { TeamDefinitionEditDialog } from './definitionEdit/TeamDefinitionEditDia
 import { TeamMemberSettingsDialogRoute } from './definitionEdit/TeamMemberSettingsDialogRoute';
 import { TeamScheduleSection } from './definitionEdit/TeamScheduleSection';
 import { LaunchTeamDialogLoadingFallback } from './dialogs/LaunchTeamDialogLoadingFallback';
+import {
+  type MemberAdditionProgress,
+  submitMemberAdditionBatch,
+} from './dialogs/memberAdditionFlow';
 import { RemoveMemberConfirmDialog } from './dialogs/RemoveMemberConfirmDialog';
 import { executeTeamRelaunch } from './dialogs/teamRelaunchFlow';
 import { useStoppedTeamLaunchDialog } from './dialogs/useStoppedTeamLaunchDialog';
@@ -1242,16 +1249,16 @@ export const TeamDetailView = memo(function TeamDetailView({
     const state = useStore.getState();
     const existingUsageTab = state.getAllPaneTabs().find((tab) => tab.type === 'token-usage');
     if (existingUsageTab) {
-      state.setTokenUsageTeamFilter(existingUsageTab.id, teamName);
+      state.setTokenUsageTeamFilter(existingUsageTab.id, logicalTeamName ?? teamName);
       state.setActiveTab(existingUsageTab.id);
       return;
     }
     state.openTab({
       type: 'token-usage',
       label: 'Usage',
-      teamName,
+      teamName: logicalTeamName ?? teamName,
     });
-  }, [teamName]);
+  }, [logicalTeamName, teamName]);
   const visualizeButtonStyle = useMemo<CSSProperties>(
     () =>
       isLight
@@ -1281,6 +1288,9 @@ export const TeamDetailView = memo(function TeamDetailView({
     window.addEventListener('toggle-team-graph', handler);
     return () => window.removeEventListener('toggle-team-graph', handler);
   }, [handleOpenGraphTab, teamName]);
+  const memberAdditionProgressRef = useRef<Map<string, Map<string, MemberAdditionProgress>>>(
+    new Map()
+  );
   const [sendDialogOpen, setSendDialogOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -1932,7 +1942,7 @@ export const TeamDetailView = memo(function TeamDetailView({
       nextMembers: TeamCreateRequest['members'],
       memberSettingsRelaunch?: import('@shared/types').ReplaceMembersRequest['memberSettingsRelaunch'],
       rosterMetadata?: Parameters<typeof executeTeamRelaunch>[0]['rosterMetadata'],
-      onMembersSaved?: () => void
+      onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>
     ): Promise<void> => {
       if (logicalTeamName) {
         if (memberSettingsRelaunch) {
@@ -1951,11 +1961,19 @@ export const TeamDetailView = memo(function TeamDetailView({
             intent: memberSettingsRelaunch,
             request,
             alreadyCommitted: launchDialogState.memberSettingsCommitted,
-            onMembersSaved: () => {
-              onMembersSaved?.();
+            bindingsCommitted: launchDialogState.memberBindingsCommitted,
+            onSettingsCommitted: () => {
               setLaunchDialogState((state) =>
                 state.memberSettingsCommandId === commandId
                   ? { ...state, memberSettingsCommitted: true }
+                  : state
+              );
+            },
+            onMembersSaved: async (options) => {
+              await Promise.resolve(onMembersSaved?.(options));
+              setLaunchDialogState((state) =>
+                state.memberSettingsCommandId === commandId
+                  ? { ...state, memberBindingsCommitted: true }
                   : state
               );
             },
@@ -1982,6 +2000,11 @@ export const TeamDetailView = memo(function TeamDetailView({
       await executeTeamRelaunch({
         teamName,
         isTeamAlive: data?.isAlive === true,
+        ...memberSettingsRelaunchCheckpoint(
+          launchDialogState,
+          setLaunchDialogState,
+          Boolean(memberSettingsRelaunch)
+        ),
         request,
         members: nextMembers,
         rosterReadOnly: false,
@@ -3382,29 +3405,17 @@ export const TeamDetailView = memo(function TeamDetailView({
                   projectPath={data.config.projectPath}
                   adding={addingMemberLoading}
                   onClose={() => setAddMemberDialogOpen(false)}
-                  onAdd={async (entries: AddMemberEntry[], onMemberAdded) => {
-                    setAddingMemberLoading(true);
-                    try {
-                      for (const entry of entries) {
-                        await memberActions.add({
-                          name: entry.name,
-                          role: entry.role,
-                          workflow: entry.workflow,
-                          isolation: entry.isolation,
-                          providerId: entry.providerId,
-                          providerBackendId: entry.providerBackendId,
-                          model: entry.model,
-                          effort: entry.effort,
-                          fastMode: entry.fastMode,
-                          mcpPolicy: entry.mcpPolicy,
-                        });
-                        onMemberAdded?.(entry.name);
-                      }
-                      setAddMemberDialogOpen(false);
-                    } finally {
-                      setAddingMemberLoading(false);
-                    }
-                  }}
+                  onAdd={(entries, onMemberAdded) =>
+                    submitMemberAdditionBatch({
+                      teamName,
+                      entries,
+                      progressByTeam: memberAdditionProgressRef.current,
+                      addMember: memberActions.add,
+                      acknowledgeMember: onMemberAdded,
+                      onAddingChange: setAddingMemberLoading,
+                      onCompleted: () => setAddMemberDialogOpen(false),
+                    })
+                  }
                 />
               )}
 

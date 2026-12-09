@@ -4,8 +4,13 @@ import { join } from 'node:path';
 
 import { OpenCodeV2SupportInstaller } from '@features/opencode-runtime-installer/main';
 import { prepareHostSelection } from '@main/composition/prepareHostSelection';
-import { resolveDefaultHostSelection, retainedManagedOpenCodeProviderDefinitions } from '@main/composition/resolveDefaultHostSelection';
+import {
+  resolveDefaultHostSelection,
+  retainedManagedOpenCodeProviderDefinitions,
+} from '@main/composition/resolveDefaultHostSelection';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import lock from '../../../legacy-host.lock.json';
 
 import type { HostSelectionInputs } from '@main/composition/prepareHostSelection';
 import type { DefaultHostSelectionInput } from '@main/composition/resolveDefaultHostSelection';
@@ -14,26 +19,42 @@ describe('retainedManagedOpenCodeProviderDefinitions', () => {
   it('reuses only previously captured app-managed provider routes', () => {
     const native = { npm: '@native/provider', options: { baseURL: 'https://native.test' } };
     const managed = { npm: '@managed/provider', options: { baseURL: 'https://managed.test' } };
-    expect(retainedManagedOpenCodeProviderDefinitions({
-      management: [
-        { provider: 'opencode', credentialSource: 'native', environment: {
-          OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { native } }),
-        } },
-        { provider: 'opencode', credentialSource: 'app-managed', environment: {
-          OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { managed } }),
-        } },
-      ],
-    })).toEqual({ managed });
+    expect(
+      retainedManagedOpenCodeProviderDefinitions({
+        management: [
+          {
+            provider: 'opencode',
+            credentialSource: 'native',
+            environment: {
+              OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { native } }),
+            },
+          },
+          {
+            provider: 'opencode',
+            credentialSource: 'app-managed',
+            environment: {
+              OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { managed } }),
+            },
+          },
+        ],
+      })
+    ).toEqual({ managed });
   });
 
   it('ignores malformed prior route data without inventing an empty route entry', () => {
-    expect(retainedManagedOpenCodeProviderDefinitions({
-      management: [
-        { provider: 'opencode', credentialSource: 'app-managed', environment: {
-          OPENCODE_CONFIG_CONTENT: '{not-json',
-        } },
-      ],
-    })).toEqual({});
+    expect(
+      retainedManagedOpenCodeProviderDefinitions({
+        management: [
+          {
+            provider: 'opencode',
+            credentialSource: 'app-managed',
+            environment: {
+              OPENCODE_CONFIG_CONTENT: '{not-json',
+            },
+          },
+        ],
+      })
+    ).toEqual({});
   });
 });
 
@@ -142,7 +163,20 @@ describe('resolveDefaultHostSelection', () => {
       `${platform}-${arch}`,
       platform === 'win32' ? 'node.exe' : 'node'
     );
-    copyFileSync(process.execPath, nodePath);
+    const selectedNode =
+      process.env.AGENT_BACKEND_TEST_NODE ??
+      (process.versions.node.startsWith('24.')
+        ? process.execPath
+        : join(
+            process.cwd(),
+            'resources',
+            'legacy-agent-host',
+            'node',
+            `v${lock.nodeVersion}`,
+            `${platform}-${arch}`,
+            platform === 'win32' ? 'node.exe' : 'node'
+          ));
+    copyFileSync(selectedNode, nodePath);
     const homeDir = join(root, 'TEST-home');
     mkdirSync(homeDir);
     vi.stubEnv('XDG_CONFIG_HOME', join(homeDir, '.config'));
@@ -164,7 +198,7 @@ describe('resolveDefaultHostSelection', () => {
           prepareHostSelection({ ...selection, homeDir, openCodePublicProviders: {} }),
       })
     );
-    expect(first.selected).not.toBeNull();
+    expect(first.selected, JSON.stringify(first)).not.toBeNull();
 
     const prepare = vi.fn((_selection: HostSelectionInputs) => ({
       path: '/selected/retained-opencode.json',

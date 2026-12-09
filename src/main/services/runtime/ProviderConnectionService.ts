@@ -8,6 +8,7 @@ import {
 import { CodexBinaryResolver } from '@main/services/infrastructure/codexAppServer';
 import {
   ANTHROPIC_DEFAULT_API_BASE_URL,
+  normalizeAnthropicApiKeyVerificationMessage,
   verifyAnthropicApiKeyWithApi,
 } from '@main/utils/anthropicApiKeyVerification';
 import { execCli } from '@main/utils/childProcess';
@@ -140,24 +141,6 @@ const credentialCacheHmacKey = crypto.randomBytes(32);
 
 function hashCredentialForCache(value: string): string {
   return crypto.createHmac('sha256', credentialCacheHmacKey).update(value).digest('hex');
-}
-
-function normalizeAnthropicApiKeyVerificationMessage(
-  result: AnthropicApiKeyVerificationResult
-): string {
-  if (result.errorMessage?.trim()) {
-    return result.errorMessage.trim();
-  }
-
-  if (result.errorType?.trim()) {
-    return result.errorType.trim();
-  }
-
-  if (typeof result.status === 'number') {
-    return `HTTP ${result.status}`;
-  }
-
-  return 'unknown verification error';
 }
 
 function hasAnthropicCompatibleAuthEnv(env: NodeJS.ProcessEnv): boolean {

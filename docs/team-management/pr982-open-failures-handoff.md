@@ -26,13 +26,13 @@ Consequences for the open items in this file:
 
 ## How to reproduce quickly
 
-- Host native tests in this handoff must use exactly Node 24.21.0 (the fixtures assert it). Root `.nvmrc`/`.node-version` use Node 24.22.3 for frozen dependency installation, packaged and Landing gates (vendored PR Monitor requires at least 24.22.3 and bundled undici is 7.30.2). Host process, emulated Desktop and Stage1 V2 lanes install with the root Node, then select the exact original 24.21.0 runtime for their proof. Sentry's Linux registered matrix separately qualifies Node 26.12.1 and Node 24.21.0. Rebuild better-sqlite3 for the selected Node first:
-  `node scripts/ci/rebuild-better-sqlite3-node.cjs`. On Node 26 or with an Electron-ABI sqlite many
-  vitest files fail for environment reasons only.
+- Host native tests in this handoff must use exactly Node 24.21.0 (the fixtures assert it). Root `.nvmrc`/`.node-version` use Node 26.12.1 for frozen dependency installation, packaged and Landing gates, matching the current main toolchain and workspace dependency engines. Host process, emulated Desktop and Stage1 V2 lanes install with the root Node, then select the exact original 24.21.0 runtime for their proof. Sentry's Linux registered matrix separately qualifies Node 26.12.1 and Node 24.21.0. Rebuild better-sqlite3 for the selected Node first:
+  `node scripts/ci/rebuild-better-sqlite3-node.cjs`. A SQLite binary built for another Node or Electron ABI
+  cannot qualify the selected runtime.
 - Build first: `pnpm --filter agent-teams-mcp build && pnpm --filter @agent-teams/legacy-agent-host build`.
 - Build the Linux process launcher before preparing Host inputs: `node scripts/build/buildLinuxNodeExec.mjs`.
 - Frontend shard as CI runs it: capture the exact Host Node 24.21.0 executable first, then
-  run the shard with the workspace Node 24.22.3 from `.nvmrc`. For example, with both versions
+  run the shard with the workspace Node 26.12.1 from `.nvmrc`. For example, with both versions
   installed via nvm, from the repository root:
 
   ```bash
@@ -40,7 +40,7 @@ Consequences for the open items in this file:
   export AGENT_BACKEND_TEST_NODE="$(node -p 'process.execPath')"
   test "$("$AGENT_BACKEND_TEST_NODE" -p 'process.version')" = v24.21.0
   nvm use
-  test "$(node -p 'process.version')" = v24.22.3
+  test "$(node -p 'process.version')" = v26.12.1
   export AGENT_TEAMS_INSTALL_PROFILE=node-ci ELECTRON_SKIP_BINARY_DOWNLOAD=1
   node scripts/ci/install-dependencies-with-retry.mjs --child-concurrency=1
   node scripts/ci/rebuild-better-sqlite3-node.cjs
