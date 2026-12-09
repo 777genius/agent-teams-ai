@@ -16,6 +16,8 @@ const diagnostic = 'Stage 1 process tuple diagnostic (unqualified)';
 export const NATIVE_QUALIFICATION_GATE_STEPS = [
   'Require selected retained V1 and Host V2 native Desktop qualification',
   'Require selected Codex login and protocol-peer schedule qualification',
+  'Require selected Stage 1 source Desktop qualification',
+  'Require selected Stage 1 process and packed qualification',
 ] as const;
 const desktopNames = [
   'mixed Create and Launch',
@@ -196,13 +198,20 @@ export function withoutProvenNativeJobs(
   const gate = gates[0]!;
   requireProof(Array.isArray(gate.steps), 'Missing native qualification result steps');
   const gateSteps = gate.steps.map(object);
-  for (const [index, name] of [retained, codex].entries()) {
+  const gateSelections = [
+    expected.find((job) => job.name === retained),
+    expected.find((job) => job.name === codex),
+    expected.find((job) => job.name === desktopSkipped || job.name === desktopNames[0]),
+    expected.find((job) => job.name === processQualification),
+  ];
+  for (const [index, selection] of gateSelections.entries()) {
+    requireProof(selection, 'Missing native qualification gate selection');
     const gateName = NATIVE_QUALIFICATION_GATE_STEPS[index]!;
     const matching = gateSteps.filter((step) => step.name === gateName);
     requireProof(
       matching.length === 1 &&
         matching[0]!.status === 'completed' &&
-        matching[0]!.conclusion === expected.find((job) => job.name === name)!.conclusion,
+        matching[0]!.conclusion === selection.conclusion,
       'Native qualification result step does not match selection'
     );
   }

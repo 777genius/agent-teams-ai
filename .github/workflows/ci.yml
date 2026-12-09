@@ -3063,6 +3063,8 @@ jobs:
         dmg-artwork,
         retained-opencode-coexistence,
         codex-login-desktop,
+        stage1-desktop,
+        stage1-process-qualification,
       ]
     if: always() && !cancelled()
     runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
@@ -3112,6 +3114,28 @@ jobs:
         env:
           RETAINED_COEXISTENCE_RESULT: ${{ needs.retained-opencode-coexistence.result }}
         run: test "$RETAINED_COEXISTENCE_RESULT" = success
+      - name: Require selected Stage 1 source Desktop qualification
+        if: >-
+          needs.plan.outputs.full == 'true' &&
+          needs.plan.outputs.metadata == 'false' &&
+          (
+            (github.event_name == 'workflow_dispatch' && inputs.stage1_desktop) ||
+            (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' && github.event.pull_request.head.repo.full_name == github.repository)))
+          )
+        env:
+          STAGE1_DESKTOP_RESULT: ${{ needs.stage1-desktop.result }}
+        run: node -e "require('node:assert/strict').equal(process.env.STAGE1_DESKTOP_RESULT, 'success')"
+      - name: Require selected Stage 1 process and packed qualification
+        if: >-
+          needs.plan.outputs.full == 'true' &&
+          needs.plan.outputs.metadata == 'false' &&
+          (
+            (github.event_name == 'workflow_dispatch' && inputs.stage1_process_qualification) ||
+            (github.event_name == 'pull_request' && github.event.pull_request.draft == false && (github.event.pull_request.base.ref == 'feat/provider-migration-stage-1' || (github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'feat/provider-migration-stage-1' && github.event.pull_request.head.repo.full_name == github.repository)))
+          )
+        env:
+          STAGE1_PROCESS_RESULT: ${{ needs.stage1-process-qualification.result }}
+        run: node -e "require('node:assert/strict').equal(process.env.STAGE1_PROCESS_RESULT, 'success')"
       # The script deadline (METADATA_GATE.waitMs, 90 min) fails the gate first;
       # this timeout bounds the last proof after it. Either outcome is a failure.
       - name: Verify completed current-code qualification after metadata edits

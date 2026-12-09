@@ -108,6 +108,6 @@ export function nativeProofFixture(
         conclusion: selected(step.condition) ? 'success' : 'skipped',
       };
     });
-  assert.equal(gateSteps.length, 2);
+  assert.equal(gateSteps.length, 4);
   return { jobs, gateSteps };
 }
