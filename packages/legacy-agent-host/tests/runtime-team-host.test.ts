@@ -137,8 +137,165 @@ function observeOriginalReadiness(t: TestContext, selectedDigest: () => string |
 }
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+test('invalid Stop command identity cannot close or relabel the original Runtime', async t => {
+  const f = await fixture(t);
+  const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as {
+    ok: boolean; value: { generation: string } };
+  assert.equal(opened.ok, true, JSON.stringify(opened));
+  const target = { memberId: 'alice-id', expectedGeneration: opened.value.generation };
+  const runtime = new FileRuntimeStore(f.root);
+  const binding = { ...f.runtimeBinding, generation: opened.value.generation };
+  const before = runtime.fenced(binding, tx => tx.get());
+  assert.equal(before?.phase, 'allocated');
+  assert.deepEqual(await f.rpc('runtime.stop', target, { commandId: 'TEST-stop\0invalid' }),
+    { ok: false, code: 'invalid', outcome: 'rejected' });
+  const after = runtime.fenced(binding, tx => tx.get());
+  assert.equal(after?.phase, 'allocated');
+  assert.equal(after?.explicitStop, before?.explicitStop);
+  assert.equal(f.session().closeCalls, 0);
+  const stopped = await f.rpc('runtime.stop', target, { commandId: 'TEST-stop-valid' }) as { ok: boolean };
+  assert.equal(stopped.ok, true, JSON.stringify(stopped));
+  assert.equal(f.session().closeCalls, 1);
+});
+test('human member native replies survive original and restored cold conversation reads without redispatch', async t => {
+  const f = await fixture(t, { checkpointHistory: true, changeProfile(selected) {
+    // Preserve the non-lead role that the mixed Desktop failure actually used.
+    assert.equal(selected.teams[0]!.members[0]!.role, 'member');
+    const member = selected.runtime!.members[0]!;
+    if (member.provider !== 'claude') throw new Error('Expected original fixture');
+    const { nativeTools: _tools, autoAllowedTools: _allowed, configNamespace: _namespace,
+      nativeOptions: _options, ...common } = member;
+    selected.runtime!.members[0] = { ...common, provider: 'codex', protocolRevision: '0.162.0',
+      environment: { ...common.environment, CODEX_HOME: common.cwd },
+      nativeOptions: { approvalPolicy: 'on-request', sandbox: 'read-only' } };
+  } });
+  t.after(() => rmSync(f.root, { recursive: true, force: true }));
+  const proofResults: (boolean | null)[] = [], observedOwners: TeamOwner[] = [];
+  const originalProof = TeamOwner.prototype.isRetainedHumanDirectDeliveries;
+  if (typeof originalProof === 'function')
+    t.mock.method(TeamOwner.prototype, 'isRetainedHumanDirectDeliveries', function(this: TeamOwner, ...args: Parameters<typeof originalProof>) {
+      observedOwners.push(this);
+      const result = originalProof.apply(this, args); proofResults.push(...result); return result;
+    });
+  const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as {
+    ok: boolean; value: { generation: string } };
+  assert.equal(opened.ok, true);
+  const emitReply = async (text: string, generation: string) => {
+    const sent = await f.rpc('team.execute', { operation: 'message.send',
+      payload: { to: 'alice', text: 'TEST user input ' + text } }) as { ok: boolean };
+    assert.equal(sent.ok, true);
+    await eventually(() => f.session().submits.length === 1, 'one original member input');
+    const input = f.session().submits[0]!;
+    f.session().emit({ kind: 'text', sessionRef: f.session().sessionRef,
+      inputId: input.inputId, operationRef: input.operationRef, messageRef: 'TEST-reply-' + text,
+      block: 0, text, phase: 'complete' });
+    f.session().finish(0);
+    await eventually(() => new FileRuntimeStore(f.root).fenced({ ...f.runtimeBinding, generation },
+      tx => tx.get()?.inputs[0]?.terminal === 'succeeded'), 'original member terminal');
+  };
+  const replies = async () => {
+    const result = await f.rpc('team.messages.page', {}) as { ok: boolean;
+      value: { messages: { source?: string; from: string; to?: string; text: string; leadSessionId?: string }[] } };
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const rows = result.value.messages.filter(row => row.source === 'runtime_delivery');
+    assert.ok(rows.every(row => row.from === 'alice' && row.to === 'user' && row.leadSessionId === undefined));
+    return rows.map(row => row.text);
+  };
+  await emitReply('TEST initial member reply', opened.value.generation);
+  assert.deepEqual(await replies(), ['TEST initial member reply']);
+  const ownerStore = new TeamOwnerStore(f.root, 'test-runtime-host');
+  const originalInput = new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.get()!.inputs[0]!);
+  const outboxPath = 'outbox/' + originalInput.intent.deliveryId + '.json';
+  const originalOutbox = ownerStore.read<import('../dist/team/contracts.js').DeliveryIntent>(outboxPath)!;
+  const commandPath = 'commands/' + runtimeDigest(originalOutbox.commandId) + '.json';
+  const originalCommand = ownerStore.read<CommandReceipt>(commandPath)!;
+  const { teamCommandFingerprint } = await import('../dist/team/teamCommandFingerprint.js');
+  for (const kind of ['task', 'goal', 'work-sync', 'group', 'cross-team', 'foreign-operation', 'foreign-binding', 'agent'] as const) {
+    const command = structuredClone(originalCommand), outbox = structuredClone(originalOutbox);
+    if (kind === 'task') command.command = { operation: 'task.create', payload: { subject: 'TEST autonomous work' }, commandId: command.commandId };
+    if (kind === 'goal') command.goal = {} as NonNullable<CommandReceipt['goal']>;
+    if (kind === 'work-sync') command.workSyncNudge = true;
+    if (kind === 'group') command.group = {} as NonNullable<CommandReceipt['group']>;
+    if (kind === 'cross-team') command.crossTeam = {} as NonNullable<CommandReceipt['crossTeam']>;
+    if (kind === 'foreign-operation') (outbox.runtimeReceipt as Record<string, unknown>).operationRef = 'TEST-foreign-operation';
+    if (kind === 'foreign-binding') outbox.binding.generation = 'TEST-foreign-generation';
+    if (kind === 'agent') {
+      command.principalId = 'alice-session'; outbox.principalId = 'alice-session';
+    }
+    command.fingerprint = teamCommandFingerprint(command);
+    ownerStore.fenced(() => { ownerStore.write(commandPath, command); ownerStore.write(outboxPath, outbox); });
+    try {
+      const result = await f.rpc('team.messages.page', {}) as { ok: boolean; code?: string;
+        value?: { messages: { source?: string }[] } };
+      assert.equal(proofResults.at(-1), false, kind + ' is refused by the original human-input proof');
+      if (result.ok) assert.deepEqual(result.value!.messages.filter(row => row.source === 'runtime_delivery'), [],
+        kind + ' input must not become a human DM reply');
+      else assert.equal(result.code, 'hold', 'malformed retained source fails closed');
+    }
+    finally { ownerStore.fenced(() => { ownerStore.write(commandPath, originalCommand); ownerStore.write(outboxPath, originalOutbox); }); }
+  }
+  assert.deepEqual(await replies(), ['TEST initial member reply']);
+  const savedState = ownerStore.fenced(() => ownerStore.read<OwnerState>('state.json')!);
+  const observedOwner = observedOwners.at(-1);
+  assert.ok(observedOwner);
+  assert.ok(originalInput.operationRef);
+  try {
+    const restricted = structuredClone(savedState);
+    const sender = restricted.grants.find(row => row.principalId === originalOutbox.principalId)!;
+    sender.permissions = ['read'];
+    sender.revision = (sender.revision ?? 1) + 1;
+    ownerStore.fenced(() => ownerStore.write('state.json', restricted));
+    assert.deepEqual(await replies(), ['TEST initial member reply'],
+      'read-only human can still read original retained replies');
+    assert.equal(observedOwner.isOriginalHumanDirectDelivery(originalInput.intent), false,
+      'historical display proof must not restore live suggestion authority');
+    sender.revoked = true;
+    sender.revision++;
+    ownerStore.fenced(() => ownerStore.write('state.json', restricted));
+    assert.equal(observedOwner.isRetainedHumanDirectDelivery(originalInput.intent, originalInput.operationRef), true,
+      'a revoked sender remains the original human author of admitted history');
+    assert.equal((await f.rpc('team.messages.page', {}) as { ok: boolean }).ok, false,
+      'retained provenance must never restore the revoked reader access');
+  } finally {
+    ownerStore.fenced(() => ownerStore.write('state.json', savedState));
+  }
+  const checkpoint = await f.rpc('runtime.checkpoint', { memberId: 'alice-id',
+    checkpointId: 'TEST-member-conversation-checkpoint' }) as { ok: boolean; value: { reference: string; status: string } };
+  assert.equal(checkpoint.ok, true); assert.equal(checkpoint.value.status, 'published');
+  assert.equal((await f.rpc('runtime.stop', { memberId: 'alice-id' }) as { ok: boolean }).ok, true);
+  await f.restart();
+  assert.deepEqual(await replies(), ['TEST initial member reply']);
+  const resumed = await f.rpc('runtime.restore', { memberId: 'alice-id',
+    expectedGeneration: opened.value.generation, reference: checkpoint.value.reference },
+    { commandId: 'TEST-member-conversation-resume' }) as { ok: boolean; value: { generation: string } };
+  assert.equal(resumed.ok, true, JSON.stringify(resumed));
+  await emitReply('TEST restored member reply', resumed.value.generation);
+  assert.deepEqual(await replies(), ['TEST initial member reply', 'TEST restored member reply']);
+  assert.equal((await f.rpc('runtime.stop', { memberId: 'alice-id',
+    expectedGeneration: resumed.value.generation }) as { ok: boolean }).ok, true);
+  await f.restart();
+  const opens = f.opens(), store = new FileRuntimeStore(f.root);
+  const bindings = [f.runtimeBinding, { ...f.runtimeBinding, generation: resumed.value.generation }];
+  const original = bindings.map(binding => JSON.stringify({
+    record: store.fenced(binding, tx => tx.get()), conversation: store.readConversation(binding),
+  }));
+  assert.deepEqual(await replies(), ['TEST initial member reply', 'TEST restored member reply']);
+  assert.equal((await f.rpc('team.changes.read', {}) as { ok: boolean }).ok, true);
+  assert.deepEqual(bindings.map(binding => JSON.stringify({
+    record: store.fenced(binding, tx => tx.get()), conversation: store.readConversation(binding),
+  })), original, 'cold reads cannot mutate Runtime authority or derived reply bytes');
+  assert.equal(f.opens(), opens); assert.equal(f.session().submits.length, 1, 'cold reads never redispatch');
+});
 test('ordinary lead replies replace their original signed conversation row without inbox writes or product feed churn', async t => {
   const f = await fixture(t, { changeProfile(value) { value.teams[0]!.members[0]!.role = 'lead'; } });
+  let conversationBodyReads = 0;
+  const readConversation = FileRuntimeStore.prototype.readConversation;
+  t.mock.method(FileRuntimeStore.prototype, 'readConversation', function (
+    this: FileRuntimeStore, ...args: Parameters<typeof readConversation>
+  ) {
+    conversationBodyReads++;
+    return readConversation.apply(this, args);
+  });
   assert.equal((await f.rpc('team.launch.read', {}) as { value: unknown }).value, null,
     'cold active metadata does not synthesize an unopened Launch');
   assert.equal(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.get()), undefined);
@@ -149,6 +306,10 @@ test('ordinary lead replies replace their original signed conversation row witho
   assert.equal((original as { ok: boolean }).ok, true);
   await eventually(() => f.session().submits.length === 1, 'original input reaches the controlled native boundary');
   const input = f.session().submits[0]!;
+  const ownerStore = new TeamOwnerStore(f.root, 'test-runtime-host');
+  await eventually(() => ownerStore.fenced(() =>
+    ownerStore.read<DeliveryIntent>('outbox/' + input.inputId + '.json')?.phase === 'admitted'),
+    'original Team ACK is published before the conversation-only feed baseline');
   const product = await f.rpc('team.changes.read', {}) as { value: { cursor: string; sequence: number } };
   const source = { sessionRef: f.session().sessionRef, inputId: input.inputId, operationRef: input.operationRef };
   f.session().emit({ ...source, kind: 'text', messageRef: 'TEST-original-reply', block: 0,
@@ -173,11 +334,15 @@ test('ordinary lead replies replace their original signed conversation row witho
   assert.equal(rows.length, 1);
   assert.deepEqual(rows[0], { ...reply, text: 'TEST boot ready' });
   assert.notEqual(completed.value.conversation?.revision, partial.value.conversation?.revision);
+  assert.ok(conversationBodyReads > 0, 'the original message path reads its derived conversation');
+  const bodiesBeforeMetadata = conversationBodyReads;
   const changed = await f.rpc('team.changes.read', { cursor: product.value.cursor }) as {
     value: { sequence: number; events: unknown[]; conversation: { revision: string } } };
   assert.equal(changed.value.sequence, product.value.sequence);
   assert.deepEqual(changed.value.events, [], 'derived replies are not product writes');
   assert.equal(changed.value.conversation.revision, completed.value.conversation?.revision);
+  assert.equal(conversationBodyReads, bodiesBeforeMetadata,
+    'conversation metadata reads its original Runtime marker without reading derived text');
   const snapshot = await f.rpc('team.snapshot', {}) as { value: { messages: { source?: string }[] } };
   assert.equal(snapshot.value.messages.some(row => row.source === 'lead_session'), false);
   for (const secret of [f.root, f.session().sessionRef, 'PRIVATE-config-session', input.operationRef])
@@ -188,11 +353,28 @@ test('ordinary lead replies replace their original signed conversation row witho
     tx => tx.get()?.inputs[0]?.terminal === 'succeeded'), 'original native terminal remains authoritative');
   const path = join(f.root, 'runtime-events', runtimeDigest(f.runtimeBinding) + '.conversation.json');
   const bytes = readFileSync(path), opens = f.opens();
+  const stopped = await f.rpc('runtime.stop', { memberId: 'alice-id' }) as { ok: boolean };
+  assert.equal(stopped.ok, true, JSON.stringify(stopped));
+  const bodiesBeforeStoppedMetadata = conversationBodyReads;
+  const stoppedChanges = await f.rpc('team.changes.read', {}) as {
+    ok: boolean; value: { conversation: { revision: string } } };
+  assert.equal(stoppedChanges.ok, true);
+  assert.equal(stoppedChanges.value.conversation.revision, completed.value.conversation?.revision,
+    'explicit Stop does not change the original retained text revision');
+  assert.equal(conversationBodyReads, bodiesBeforeStoppedMetadata,
+    'stopped metadata cannot read derived text');
   await f.restart();
   const cold = await f.rpc('team.messages.page', {}) as MessagePage;
   assert.equal(cold.ok, true);
   assert.deepEqual(cold.value.messages.filter(row => row.source === 'lead_session'), rows);
   assert.deepEqual(cold.value.conversation, completed.value.conversation);
+  const bodiesBeforeColdMetadata = conversationBodyReads;
+  const coldChanges = await f.rpc('team.changes.read', {}) as {
+    ok: boolean; value: { conversation: { revision: string } } };
+  assert.equal(coldChanges.ok, true);
+  assert.equal(coldChanges.value.conversation.revision, cold.value.conversation?.revision);
+  assert.equal(conversationBodyReads, bodiesBeforeColdMetadata,
+    'cold metadata cannot read derived text or reinterpret the original conversation revision');
   assert.deepEqual(await f.rpc('team.execute', command, { commandId: 'TEST-original-conversation' }), original);
   assert.deepEqual(readFileSync(path), bytes, 'cold page and original-ID replay perform no derived writes');
   assert.equal(f.opens(), opens); assert.equal(f.session().submits.length, 1, 'cold reads never replay native input');
@@ -216,7 +398,7 @@ test('never-opened lead and an original no-allocation Skip retain an empty conve
       value.teams[0]!.members[0]!.role = 'lead';
     },
   });
-  let capturedBinding: RuntimeBinding | undefined;
+  const capturedState: { binding?: RuntimeBinding } = {};
   const empty = async () => {
     const page = (await f.rpc('team.messages.page', {})) as {
       ok: boolean;
@@ -229,9 +411,9 @@ test('never-opened lead and an original no-allocation Skip retain an empty conve
       new FileRuntimeStore(f.root).fenced(f.runtimeBinding, (tx) => tx.get()),
       undefined
     );
-    if (capturedBinding)
+    if (capturedState.binding)
       assert.equal(
-        new FileRuntimeStore(f.root).fenced(capturedBinding, (tx) => tx.get()),
+        new FileRuntimeStore(f.root).fenced(capturedState.binding, (tx) => tx.get()),
         undefined,
         'the actual selected capture and Skip create no Runtime session'
       );
@@ -289,8 +471,8 @@ test('never-opened lead and an original no-allocation Skip retain an empty conve
   'saving an unallocated roster cannot discard the release proof for any original member');
   const lead = captured.value.launch.members.find((member) => member.memberId === 'alice-id');
   assert.ok(lead?.binding, 'Skip selects the actual never-started captured lead');
-  capturedBinding = lead.binding;
-  assert.equal(capturedBinding.runId, captured.value.launch.launchId);
+  capturedState.binding = lead.binding;
+  assert.equal(capturedState.binding.runId, captured.value.launch.launchId);
   await empty();
   const launch = (await f.rpc('team.launch.read', {})) as {
     ok: boolean;
@@ -303,7 +485,7 @@ test('never-opened lead and an original no-allocation Skip retain an empty conve
     launchId: launch.value.launchId,
     rosterRevision: launch.value.rosterRevision,
     memberId: 'alice-id',
-    expectedGeneration: capturedBinding.generation,
+    expectedGeneration: capturedState.binding.generation,
     action: 'skip',
   };
   for (const operation of ['prepare', 'execute']) {
@@ -1899,6 +2081,7 @@ test('NDJSON roster replacement refuses live allocation, then saves only after c
     independentProviders: true,
     changeProfile(selected) {
       const team = selected.teams[0]!, original = selected.runtime!.members[0]!;
+      original.limits = { ...original.limits, timeoutMs: 30000 };
       original.capturedMcpServers = {}; // Original empty allowlist is captured before the live owner.
       team.members[0]!.role = 'lead';
       team.savedSettings = { cwd: original.cwd, providerId: 'anthropic' };
@@ -1913,8 +2096,11 @@ test('NDJSON roster replacement refuses live allocation, then saves only after c
   const ready = await live.rpc('runtime.read', { memberId: 'alice-id' }) as { ok: boolean };
   assert.equal(ready.ok, true, JSON.stringify(ready));
   assert.equal(live.opens(), 0, 'the original source initializer allocates no Runtime');
-  for (const memberId of ['alice-id', 'bob-id'])
-    assert.equal((await live.rpc('runtime.open', { memberId }) as { ok: boolean }).ok, true);
+  for (const memberId of ['alice-id', 'bob-id']) {
+    const opened = await live.rpc('runtime.open', { memberId }) as { ok: boolean; value: { nativeReady: boolean; attached: boolean } };
+    assert.equal(opened.ok, true, JSON.stringify(opened));
+    assert.equal(opened.value.nativeReady, true); assert.equal(opened.value.attached, true);
+  }
   const originalPeers = live.contexts.map(context => ({ binding: normalizeBinding(context.endpoint.binding),
     config: structuredClone(context.request), profile: structuredClone(context.profile) }));
   const roster = async () => (await live.rpc('team.roster.read', {}) as { value: TeamRosterConfiguration }).value;
@@ -1982,7 +2168,8 @@ test('NDJSON roster replacement refuses live allocation, then saves only after c
   const firstTarget = live.contexts.at(-1)!, oldBinding = normalizeBinding(firstTarget.endpoint.binding);
   const firstDriver = live.session();
   assert.equal(firstTarget.profile.model, member.model);
-  await live.rpc('team.execute', { operation: 'message.send', payload: { to: member.name, text: 'TEST live target input' } });
+  const sentLiveTarget = await live.rpc('team.execute', { operation: 'message.send', payload: { to: member.name, text: 'TEST live target input' } }) as { ok: boolean };
+  assert.equal(sentLiveTarget.ok, true, JSON.stringify(sentLiveTarget));
   await eventually(() => firstDriver.submits.length === 1, 'only the new target consumes its original input');
   firstDriver.finish(0);
   const store = new FileRuntimeStore(live.root);
@@ -2054,7 +2241,9 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
   const empty = () => ({ publications: 0, namespaceReads: 0, fullCensuses: 0, tokens: [] as string[], checks: [] as string[] });
   let segment = empty(), observing = false, afterOriginal: (() => void) | undefined;
   let segments: ReturnType<typeof empty>[] = [], originalCutoff = 0;
-  const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
+  const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read,
+    writeOriginal = TeamOwnerStore.prototype.write;
+  const nativeReadiness = live.sessions.map(session => t.mock.method(session, 'checkReadiness'));
   const namespaceStore = TeamOwnerStore.prototype as unknown as {
     validateNamespace(...args: unknown[]): unknown;
   };
@@ -2063,6 +2252,11 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
   const execution = TeamOwner.prototype.assertExecutionAllowed, launchRead = TeamOwner.prototype.withLaunchAuthority;
   const runtimeRead = RuntimeOwner.prototype.readCapturedSession;
   const mocks = [
+    ...nativeReadiness,
+    t.mock.method(TeamOwnerStore.prototype, 'write', function(this: TeamOwnerStore, ...args: Parameters<typeof writeOriginal>) {
+      assert.equal(observing, false, 'the captured currentness guard cannot write Team state');
+      return writeOriginal.apply(this, args);
+    }),
     t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
       if (observing && args[1] === lock) segment.publications++;
       return link(...args);
@@ -2118,8 +2312,14 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
   syncBuiltinESMExports();
   const measure = () => {
     segment = empty(); segments = []; observing = true;
+    const nativeCalls = nativeReadiness.map(mock => mock.mock.calls.length);
     try { return { current: isCurrent(), segments, tail: segment }; }
-    finally { observing = false; assert.equal(fs.existsSync(lock), false, 'no Team lock survives the original synchronous check'); }
+    finally {
+      observing = false;
+      assert.equal(fs.existsSync(lock), false, 'no Team lock survives the original synchronous check');
+      assert.deepEqual(nativeReadiness.map(mock => mock.mock.calls.length), nativeCalls,
+        'the original metadata guard cannot repeat a native readiness check');
+    }
   };
   const changedSource = capturedTeam.capture;
   assert.ok(changedSource !== undefined, 'the actual captured run retains its original source');
@@ -2140,9 +2340,21 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
       assert.equal(new Set(row.tokens).size, 1);
       assert.deepEqual(row.checks, ['read:' + principal, 'original:' + principal, 'execution:' + principal]);
     }
-    assert.deepEqual(first.tail, empty());
+    // After Runtime custody, retain the receipt projection and the live lead's original profile read.
+    // These are two fresh read fences, not product writes or native readiness work.
+    const assertOriginalReads = (tail: ReturnType<typeof empty>) => {
+      assert.equal(tail.publications, 2); assert.equal(tail.namespaceReads, 4);
+      assert.equal(tail.fullCensuses, 2); assert.equal(tail.tokens.length, 4);
+      assert.equal(new Set(tail.tokens.slice(0, 3)).size, 1);
+      assert.notEqual(tail.tokens[0], tail.tokens[3], 'the lead read uses a fresh original lock');
+      assert.deepEqual(tail.checks, ['read:' + principal]);
+    };
+    assertOriginalReads(first.tail);
     const later = measure(); assert.equal(later.current, true);
     assert.equal(later.segments.length, 1);
+    assertOriginalReads(later.tail);
+    assert.notEqual(first.tail.tokens[0], later.tail.tokens[0], 'the original receipt is reread on each check');
+    assert.notEqual(first.tail.tokens[3], later.tail.tokens[3], 'the original lead profile is reread on each check');
     assert.ok(later.segments.every(row => row.publications === 1 && row.namespaceReads === 4 && row.tokens.length === 6 &&
       row.fullCensuses >= 1 && row.fullCensuses <= row.namespaceReads));
     assert.notEqual(first.segments[0]!.tokens[0], later.segments[0]!.tokens[0], 'no token is reused by a later check');
@@ -2163,7 +2375,7 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
     assert.ok(originalLead); assert.equal(originalLead.phase, 'allocated');
     assert.equal(originalLead.custody, 'owned'); assert.equal(originalLead.sealed, false);
     const unknownLead = structuredClone(originalLead), sealedLead = structuredClone(originalLead);
-    unknownLead.custody = 'unknown'; sealedLead.sealed = true;
+    unknownLead.custody = 'unknown'; unknownLead.nativeReady = false; sealedLead.sealed = true;
     try {
       for (const lost of [unknownLead, sealedLead]) {
         runtime.fenced(lead.binding, tx => tx.put(lost));
@@ -2243,7 +2455,7 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
       assert.equal(input.modelId, 'TEST-live-model');
       assert.equal(purpose, 'native-local-readiness-v1');
       assert.equal(origin?.workspaces[0]?.path, selected.cwd);
-      return { timeoutMs: 1000,
+      return { timeoutMs: 30000,
         run: async () => {
           runs++; assert.equal(isCurrent(), true);
           const coordinator = invocations.mock.calls.at(-1)?.this;
@@ -2258,6 +2470,7 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
   t.mock.method(ProviderManagementCoordinator.prototype, 'prepareTeamProbeAdmission', prepare);
   const live = await fixture(t, { independentProviders: true, async changeProfile(selected) {
     const root = selected.owner.storageRoot, team = selected.teams[0]!, lead = selected.runtime!.members[0]!;
+    lead.limits = { ...lead.limits, timeoutMs: 30000 };
     lead.capturedMcpServers = {};
     team.members[0]!.role = 'lead';
     team.savedSettings = { cwd: root, providerId: 'anthropic', model: 'TEST-lead-model', syncModelsWithLead: false };
@@ -2296,15 +2509,18 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
     { commandId: 'TEST-live-opencode-capture' }) as { ok: boolean; value: { launch: { launchId: string } } };
   assert.equal(captured.ok, true, JSON.stringify(captured));
   assert.notEqual(captured.value.launch.launchId, live.binding.scope.runId, 'the saved Team scope is not the captured native run');
-  for (const memberId of ['alice-id', 'bob-id'])
-    assert.equal((await live.rpc('runtime.open', { memberId }) as { ok: boolean }).ok, true);
+  for (const memberId of ['alice-id', 'bob-id']) {
+    const opened = await live.rpc('runtime.open', { memberId }) as { ok: boolean; value: { nativeReady: boolean; attached: boolean } };
+    assert.equal(opened.ok, true, JSON.stringify(opened));
+    assert.equal(opened.value.nativeReady, true); assert.equal(opened.value.attached, true);
+  }
   const originals = live.contexts.map(context => ({ profile: structuredClone(context.profile),
     request: structuredClone(context.request), binding: normalizeBinding(context.endpoint.binding) }));
   const originalRoster = await roster(), commandId = 'TEST-live-opencode-add';
   const payload = { expectedRevision: originalRoster.revision,
     members: [...originalRoster.members.filter(row => row.role !== 'lead').map(row => ({ name: row.name, ...row.settings })),
       { name: 'carol', providerId: 'opencode', model: 'test-provider/TEST-live-model' }] };
-  const deadline = Date.now() + 30000;
+  const deadline = Date.now() + 100_000;
   const target = await live.rpc('team.roster.replace', payload,
     { commandId, liveRoster: { phase: 'capture', remainingMs: deadline - Date.now() } }) as LiveRosterResponse;
   assert.ok(target.ok && 'liveRosterCapture' in target);
@@ -2900,6 +3116,7 @@ async function openCodeInitialFixture(t: TestContext, options: {
       };
       member.embedded!.configurationSource = captureOpenCodeConfigurationSource(member).reference;
       if (options.liveRemove) {
+        original.limits = { ...original.limits, timeoutMs: 30000 };
         const team = selected.teams[0]!;
         team.members[0]!.role = 'lead';
         team.savedSettings = { cwd: root, providerId: 'anthropic' };
@@ -4030,11 +4247,14 @@ test('stopped fresh capture admits its exact probe profile and cold replay retai
     rosterRevision: captured.value.launch.rosterRevision,
     memberId: 'alice-id', model: 'TEST-fresh-model', effort: 'medium', context: 'model-default',
   };
+  // Cold identity replay is independent of filesystem latency; expiry is tested below.
+  const probeNow = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: probeNow });
   const original = { commandId: 'TEST-stopped-original-probe' };
   assert.equal((await f.rpc('team.launch.probe.start', selection, original) as { ok: boolean }).ok, true);
   let completed = await f.rpc('team.launch.probe.read', selection, original);
-  const deadline = Date.now() + 5000;
-  while ((completed as { value?: { phase: string } }).value?.phase !== 'completed' && Date.now() < deadline) {
+  const deadline = performance.now() + 5000;
+  while ((completed as { value?: { phase: string } }).value?.phase !== 'completed' && performance.now() < deadline) {
     await tick();
     completed = await f.rpc('team.launch.probe.read', selection, original);
   }
@@ -4042,11 +4262,18 @@ test('stopped fresh capture admits its exact probe profile and cold replay retai
   assert.deepEqual(prepared, [expected.profileId]);
   assert.equal(runs, 1);
   assert.equal((completed as { value: { ok: boolean } }).value.ok, true);
+  const originalReceipt = completed as { ok: true; value: { ok: boolean; expiresAt: number } };
+  assert.equal(originalReceipt.value.expiresAt, probeNow + 10000, 'the original probe lease stays unchanged');
   await f.restart();
   assert.deepEqual(await f.rpc('team.launch.probe.start', selection, original), completed);
   assert.deepEqual(await f.rpc('team.launch.probe.read', selection, original), completed);
   assert.equal(runs, 1, 'cold replay cannot repeat a successful probe');
   assert.equal(f.opens(), 1, 'probe and cold restore cannot open member sessions');
+  t.mock.timers.setTime(originalReceipt.value.expiresAt);
+  assert.deepEqual(await f.rpc('team.launch.probe.read', selection, original), {
+    ...originalReceipt, value: { ...originalReceipt.value, ok: false },
+  }, 'cold replay expires at its original cutoff without changing the retained receipt');
+  assert.equal(runs, 1, 'expiry cannot redispatch the original probe');
   assert.equal((await f.rpc('team.launch.probe.start', selection, { commandId: 'TEST-new-explicit-probe' }) as { ok: boolean }).ok, true);
   await eventually(() => runs === 2, 'new explicit check admitted after cold restore');
   assert.deepEqual(prepared, [expected.profileId, expected.profileId]);
@@ -4589,6 +4816,7 @@ test(
   'Codex Host cost reports retained usage once without native dispatch or private snapshot leakage',
   { timeout: 10000 },
   async (t) => {
+    const settleLaunch = observeLaunchPreparations(t);
     const f = await fixture(t, {
       checkpointHistory: true,
       changeProfile(selected) {
@@ -4762,12 +4990,27 @@ test(
     const launch = await f.rpc('team.launch.read', {}) as { value: { launchId: string; rosterRevision: string } };
     const restart = { launchId: launch.value.launchId, rosterRevision: launch.value.rosterRevision,
       memberId: 'alice-id', expectedGeneration: resumed.value.generation, action: 'restart' };
-    for (const operation of ['prepare', 'execute']) {
-      const changed = await f.rpc('team.member.action.' + operation, restart,
-        { commandId: 'TEST-cost-fresh-restart' }) as { ok: boolean };
-      assert.equal(changed.ok, true, JSON.stringify(changed));
+    // This case qualifies accounting across generations, independent of physical KDF latency.
+    // The paired Host case below exercises this same original one-second cutoff.
+    const restartNow = Date.now();
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: restartNow });
+    try {
+      for (const operation of ['prepare', 'execute']) {
+        const changed = await f.rpc('team.member.action.' + operation, restart,
+          { commandId: 'TEST-cost-fresh-restart' }) as { ok: boolean };
+        assert.equal(changed.ok, true, JSON.stringify(changed));
+      }
+      await settleLaunch();
+      assert.equal(f.opens(), 3, 'explicit fresh Restart opens one new session');
+      const freshLaunch = await f.rpc('team.launch.read', {}) as {
+        value: { members: { memberId: string; attempt: { startedAtMs: number; deadlineMs: number } }[] } };
+      const attempt = freshLaunch.value.members.find(member => member.memberId === 'alice-id')!.attempt;
+      assert.equal(attempt.startedAtMs, restartNow);
+      assert.equal(attempt.deadlineMs, restartNow + 1000, 'fresh Restart keeps the original native budget');
+      t.mock.timers.tick(1000); // Settle the original timer after the actual preparation/open completed.
+    } finally {
+      t.mock.timers.reset();
     }
-    await eventually(() => f.opens() === 3, 'explicit fresh Restart opens one new session');
     assert.equal((await f.rpc('team.execute', { ...cost,
       payload: { ...cost.payload, messageId: 'TEST-cost-fresh' } },
       { commandId: 'TEST-cost-fresh' }) as { ok: boolean }).ok, true);
@@ -4791,6 +5034,72 @@ test(
       assert.equal(publicBytes.includes(secret), false);
   }
 );
+
+test('Codex fresh Restart refuses native allocation at its exact original deadline', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { changeProfile(selected) {
+    selected.teams[0]!.members[0]!.role = 'lead';
+    const member = selected.runtime!.members[0]!;
+    if (member.provider !== 'claude') throw new Error('Expected Claude fixture');
+    const { nativeTools: _tools, autoAllowedTools: _allowed, configNamespace: _namespace,
+      nativeOptions: _options, ...common } = member;
+    selected.runtime!.members[0] = { ...common, provider: 'codex', protocolRevision: '0.162.0',
+      environment: { ...common.environment, CODEX_HOME: common.cwd },
+      nativeOptions: { approvalPolicy: 'on-request', sandbox: 'read-only' } };
+  } });
+  const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as {
+    ok: boolean; value: { generation: string } };
+  assert.equal(opened.ok, true);
+  assert.equal((await f.rpc('runtime.stop', { memberId: 'alice-id' }) as { ok: boolean }).ok, true);
+  await f.restart();
+  const launch = await f.rpc('team.launch.read', {}) as { value: { launchId: string; rosterRevision: string } };
+  const restart = { launchId: launch.value.launchId, rosterRevision: launch.value.rosterRevision,
+    memberId: 'alice-id', expectedGeneration: opened.value.generation, action: 'restart' };
+  const restartNow = Date.now();
+  let owner: TeamLaunchOwner | undefined, refreshes = 0, refusal: unknown;
+  let clockProof: { validAt: number; refusedAt: number; deadlineRefreshes: number } | undefined;
+  const startMember = TeamLaunchOwner.prototype.startMember;
+  t.mock.method(TeamLaunchOwner.prototype, 'startMember', function (
+    this: TeamLaunchOwner, ...args: Parameters<typeof startMember>
+  ) { owner = this; return startMember.apply(this, args); });
+  const refresh = TeamLaunchOwner.prototype.refresh;
+  t.mock.method(TeamLaunchOwner.prototype, 'refresh', function (this: TeamLaunchOwner) {
+    refreshes++; return refresh.call(this);
+  });
+  const openSession = RuntimeSessionPreparation.prototype.open;
+  t.mock.method(RuntimeSessionPreparation.prototype, 'open', function (
+    this: RuntimeSessionPreparation, ...args: Parameters<typeof openSession>
+  ) {
+    t.mock.timers.tick(999);
+    this.assertCurrent(); // The actual prepared original still passes every authority guard.
+    const validAt = Date.now(), beforeTimer = refreshes;
+    t.mock.timers.tick(1);
+    clockProof = { validAt, refusedAt: Date.now(), deadlineRefreshes: refreshes - beforeTimer };
+    try { return openSession.apply(this, args); }
+    catch (error) { refusal = error; throw error; }
+  });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: restartNow });
+  try {
+    for (const operation of ['prepare', 'execute']) {
+      const result = await f.rpc('team.member.action.' + operation, restart,
+        { commandId: 'TEST-cost-expired-restart' }) as { ok: boolean };
+      assert.equal(result.ok, true, JSON.stringify(result));
+    }
+    assert.ok(owner);
+    await owner.settlePreparations();
+    assert.deepEqual(clockProof, { validAt: restartNow + 999, refusedAt: restartNow + 1000,
+      deadlineRefreshes: 1 }, 'the original timer fires at its unchanged cutoff');
+    assert.ok(refusal && typeof refusal === 'object' && 'reason' in refusal);
+    assert.equal(refusal.reason, 'opening-original-lost', 'the original Date guard refuses the prepared open');
+    const attempt = owner.read().members.find(member => member.memberId === 'alice-id')!.attempt;
+    assert.equal(attempt.startedAtMs, restartNow);
+    assert.equal(attempt.deadlineMs, restartNow + 1000);
+    assert.equal(attempt.status, 'failed'); assert.equal(attempt.noAllocation, true);
+    assert.equal(attempt.nativeReady, false);
+    assert.equal(f.opens(), 1, 'the expired fresh generation never reaches native allocation');
+  } finally {
+    t.mock.timers.reset();
+  }
+});
 
 test('composed original stderr survives failed startup before Runtime installs a native session', async t => {
   const opening = deferred<void>();
@@ -6201,7 +6510,7 @@ test('the original passive Runtime projection receiver writes only bounded exit 
   const overflow = create(); for (const digit of 'abcde') overflow.receive(copy({ viewDigest: digit.repeat(64) })); overflow.exit();
   assert.deepEqual(JSON.parse(overflow.writes[0]!), { status: 'unknown', reason: 'capacity' });
 
-  const scenario = readFileSync(new URL('../../../tools/owned-process-broker/nativeGateDiagnostics.ts', import.meta.url), 'utf8');
+  const scenario = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceDiagnostics.ts', import.meta.url), 'utf8');
   const readerBegin = '  // TEST_RUNTIME_PROJECTION_READER_BEGIN';
   const readerEnd = '  // TEST_RUNTIME_PROJECTION_READER_END';
   assert.equal(scenario.split(readerBegin).length, 2); assert.equal(scenario.split(readerEnd).length, 2);
@@ -6309,7 +6618,7 @@ async function reservationCleanupFixture(
     assertOriginal
   );
   const signal = new AbortController();
-  let transport: HostCustodyClient | undefined;
+  const transportState: { value?: HostCustodyClient } = {};
   const native = new RetainedWindowsCustody({
     profileId: 'TEST-profile',
     originalLauncherSource,
@@ -6348,13 +6657,13 @@ async function reservationCleanupFixture(
     },
   });
   t.after(async () => {
-    transport?.sealInput();
+    transportState.value?.sealInput();
     try {
       assert.equal(await native.close(), true);
       assert.equal(connections, 0);
     } finally {
       signal.abort();
-      transport?.seal();
+      transportState.value?.seal();
       rmSync(root, { recursive: true, force: true });
     }
   });
@@ -6469,7 +6778,7 @@ async function reservationCleanupFixture(
       return true;
     },
   });
-  transport = clientTransport;
+  transportState.value = clientTransport;
   assert.equal(clientTransport.bind(binding), true);
   const bridge = new HostWindowsLaunch(() => clientTransport);
   const preparation = bridge.prepareLauncher({

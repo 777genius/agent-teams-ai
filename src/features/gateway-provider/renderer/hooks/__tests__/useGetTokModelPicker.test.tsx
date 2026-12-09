@@ -20,6 +20,7 @@ vi.mock('@renderer/api', () => ({ api: { gatewayProvider: { nativeGetTok: mocks 
 vi.mock('../../adapters/gatewayProviderApi', () => ({
   listGatewayBindings: vi.fn(),
   unbindGatewayMember: vi.fn(async () => undefined),
+  reconcileGatewayDraftBindings: vi.fn(async () => undefined),
 }));
 vi.mock('../useGetTokConnection', () => ({
   useGetTokConnection: () => ({
@@ -123,6 +124,7 @@ function createTarget(
       runBinding: vi.fn(draft.runBinding),
       discardBinding: draft.discardBinding,
       markDetached: draft.markDetached,
+      unmarkDetached: draft.unmarkDetached,
     },
   };
 }
@@ -157,7 +159,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let signIn!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       signIn = latest.signIn();
     });
     expect(latest.busy).toBe(true);
@@ -194,6 +196,27 @@ describe('GetTok source selection within the existing picker', () => {
     expect(selectSameRuntime).toHaveBeenCalledTimes(1);
     expect(latest.active).toBe(false);
   });
+  it('disarms provisional replacement rollback before refreshing an explicit detach', async () => {
+    const order: string[] = [];
+    const originalMarkDetached = target.bindings.markDetached!;
+    const markDetached = vi.fn((binding: GatewayMemberBindingDto) => {
+      order.push('detached');
+      originalMarkDetached(binding);
+    });
+    const refresh = vi.fn(async () => {
+      order.push('refresh');
+      return [];
+    });
+    target.bindings.markDetached = markDetached;
+    target.bindings.refresh = refresh;
+    await render();
+    const ordinary = vi.fn();
+    await act(() => latest.navigate('opencode', ordinary));
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(order).toEqual(['detached', 'refresh']);
+    expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+    expect(ordinary).toHaveBeenCalledOnce();
+  });
   it('does not commit an ordinary model when a newer managed receipt survives the exact unbind', async () => {
     const newer = {
       ...receipt,
@@ -201,15 +224,32 @@ describe('GetTok source selection within the existing picker', () => {
       boundAt: '2026-12-06T00:00:01Z',
     };
     vi.mocked(target.bindings.refresh).mockResolvedValueOnce([newer]);
-    const markDetached = vi.fn(target.bindings.markDetached!);
+    const markDetached = vi.fn(target.bindings.markDetached);
+    const unmarkDetached = vi.fn(target.bindings.unmarkDetached);
     target.bindings.markDetached = markDetached;
+    target.bindings.unmarkDetached = unmarkDetached;
     await render();
     const selectOrdinary = vi.fn();
     await act(() => latest.navigate('opencode', selectOrdinary));
     expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+    expect(unmarkDetached).toHaveBeenCalledExactlyOnceWith(receipt);
     expect(selectOrdinary).not.toHaveBeenCalled();
-    expect(markDetached).not.toHaveBeenCalled();
     expect(latest.error).toContain('Retry');
+  });
+  it('disarms provisional rollback before reading the explicit detach result', async () => {
+    const selected = vi.fn();
+    const markDetached = vi.fn(target.bindings.markDetached);
+    target.bindings.markDetached = markDetached;
+    vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => {
+      expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+      return [];
+    });
+    await render();
+    await act(() => latest.navigate('opencode', selected));
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+    expect(selected).toHaveBeenCalledOnce();
   });
   it('recovers the ordinary choice after detach succeeds but its binding read fails', async () => {
     const selected = vi.fn();
@@ -247,11 +287,11 @@ describe('GetTok source selection within the existing picker', () => {
         })
       );
       const selected = vi.fn();
-      const markDetached = vi.fn(target.bindings.markDetached!);
+      const markDetached = vi.fn(target.bindings.markDetached);
       target.bindings.markDetached = markDetached;
       await render();
       let switching!: Promise<void>;
-      await act(() => {
+      await act(async () => {
         switching = latest.navigate('opencode', selected);
       });
       await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -288,7 +328,7 @@ describe('GetTok source selection within the existing picker', () => {
       })
     );
     let refreshing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       refreshing = latest.refresh();
     });
     expect(selected).toHaveBeenCalledOnce();
@@ -304,7 +344,7 @@ describe('GetTok source selection within the existing picker', () => {
     'preserves a committed detach across read-only %s inspection and reconciles its draft receipt',
     async (provider) => {
       const selected = vi.fn();
-      const markDetached = vi.fn(target.bindings.markDetached!);
+      const markDetached = vi.fn(target.bindings.markDetached);
       target.bindings.markDetached = markDetached;
       vi.mocked(target.bindings.refresh)
         .mockRejectedValueOnce(new Error('synthetic post-detach read failure'))
@@ -312,13 +352,13 @@ describe('GetTok source selection within the existing picker', () => {
       await render();
       await act(() => latest.navigate('opencode', selected));
       expect(selected).not.toHaveBeenCalled();
-      expect(markDetached).not.toHaveBeenCalled();
+      expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
       await act(() => latest.navigate(provider, vi.fn(), false));
       expect(unbindGatewayMember).toHaveBeenCalledOnce();
       expect(selected).not.toHaveBeenCalled();
       await act(() => latest.refresh());
       expect(unbindGatewayMember).toHaveBeenCalledOnce();
-      expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+      expect(markDetached).toHaveBeenCalledOnce();
       expect(selected).toHaveBeenCalledOnce();
     }
   );
@@ -441,7 +481,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let pending!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       pending = latest.choose(model);
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -492,6 +532,7 @@ describe('GetTok source selection within the existing picker', () => {
           teamName: receipt.teamName,
           memberName: receipt.memberName,
           expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+          discardDraft: true,
         });
     }
   );
@@ -542,9 +583,14 @@ describe('GetTok source selection within the existing picker', () => {
     await act(() => latest.refresh());
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });
-  it('keeps an ordinary draft selection until its exact staged detach is canceled', async () => {
-    vi.mocked(listGatewayBindings).mockResolvedValue([receipt]);
-    savedModel = receipt.managedModelRoute;
+  it('keeps an ordinary draft selection until Main rolls back its exact staged detach', async () => {
+    const saved = { ...receipt, managedSaved: true as const };
+    let currentBindings: GatewayMemberBindingDto[] = [saved];
+    vi.mocked(listGatewayBindings).mockImplementation(async () => currentBindings);
+    vi.mocked(unbindGatewayMember).mockImplementation(async (request) => {
+      currentBindings = request.discardDraft ? [saved] : [];
+    });
+    savedModel = saved.managedModelRoute;
     await renderOwned();
     await act(() =>
       latest.navigate('opencode', () => {
@@ -553,15 +599,33 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await renderOwned();
     expect(selectRuntime).not.toHaveBeenCalled();
-    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+      teamName: saved.teamName,
+      memberName: saved.memberName,
+      expectedBinding: { gatewayUsageRef: saved.gatewayUsageRef, boundAt: saved.boundAt },
+    });
+    expect(ownedBindings.isDetachStaged?.(saved)).toBe(true);
 
-    await act(() => ownedBindings.cancelStagedDetach?.(receipt));
-    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
-    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    await act(async () => {
+      await ownedBindings.discardBinding?.(saved);
+      await ownedBindings.refresh();
+    });
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', saved.managedModelRoute);
+    expect(unbindGatewayMember).toHaveBeenLastCalledWith({
+      teamName: saved.teamName,
+      memberName: saved.memberName,
+      expectedBinding: { gatewayUsageRef: saved.gatewayUsageRef, boundAt: saved.boundAt },
+      discardDraft: true,
+    });
   });
   it('retains a staged detach when reselecting the same GetTok model fails', async () => {
-    vi.mocked(listGatewayBindings).mockResolvedValue([receipt]);
-    savedModel = receipt.managedModelRoute;
+    const saved = { ...receipt, managedSaved: true as const };
+    let currentBindings: GatewayMemberBindingDto[] = [saved];
+    vi.mocked(listGatewayBindings).mockImplementation(async () => currentBindings);
+    vi.mocked(unbindGatewayMember).mockImplementation(async () => {
+      currentBindings = [];
+    });
+    savedModel = saved.managedModelRoute;
     await renderOwned();
     await act(() =>
       latest.navigate('opencode', () => {
@@ -569,18 +633,22 @@ describe('GetTok source selection within the existing picker', () => {
       })
     );
     await renderOwned();
-    expect(ownedBindings.isDetachStaged?.(receipt)).toBe(true);
+    expect(ownedBindings.isDetachStaged?.(saved)).toBe(true);
 
     mocks.ensureRecipient.mockRejectedValueOnce(new Error('TEST enrollment failed'));
     await act(() => latest.choose(model));
-    expect(ownedBindings.isDetachStaged?.(receipt)).toBe(true);
+    expect(ownedBindings.isDetachStaged?.(saved)).toBe(true);
     expect(selectRuntime).not.toHaveBeenCalled();
-    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
 
+    mocks.ensureRecipient.mockImplementationOnce(async () => {
+      currentBindings = [saved];
+      return saved;
+    });
     await act(() => latest.choose(model));
-    expect(ownedBindings.isDetachStaged?.(receipt)).toBe(false);
-    expect(selectRuntime).toHaveBeenCalledWith('opencode', receipt.managedModelRoute);
-    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    expect(ownedBindings.isDetachStaged?.(saved)).toBe(false);
+    expect(selectRuntime).toHaveBeenCalledWith('opencode', saved.managedModelRoute);
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
   });
 
   it('reconciles the authored model from Main after a cold managed replacement reopen', async () => {
@@ -660,7 +728,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
@@ -679,6 +747,7 @@ describe('GetTok source selection within the existing picker', () => {
       teamName: receipt.teamName,
       memberName: receipt.memberName,
       expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+      discardDraft: true,
     });
   });
 
@@ -694,7 +763,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -734,7 +803,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let switching!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       switching = latest.navigate('codex', selected, true, 'codex');
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -771,7 +840,9 @@ describe('GetTok source selection within the existing picker', () => {
   ] as const)(
     'retires only provisional funding when eligibility changes during %s (saved: %s)',
     async (phase, saved) => {
-      target = createTarget(saved ? [receipt] : []);
+      const selectedReceipt = saved ? { ...receipt, managedSaved: true as const } : receipt;
+      target = createTarget(saved ? [selectedReceipt] : []);
+      mocks.ensureRecipient.mockResolvedValue(selectedReceipt);
       let finish!: () => void;
       const pending = new Promise<void>((resolve) => {
         finish = resolve;
@@ -779,12 +850,12 @@ describe('GetTok source selection within the existing picker', () => {
       if (phase === 'ensure')
         mocks.ensureRecipient.mockImplementationOnce(async () => {
           await pending;
-          return receipt;
+          return selectedReceipt;
         });
       else vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => pending);
       await render();
       let choosing!: Promise<void>;
-      await act(() => {
+      await act(async () => {
         choosing = latest.choose(model);
       });
       await vi.waitFor(() =>
@@ -805,8 +876,9 @@ describe('GetTok source selection within the existing picker', () => {
           teamName: receipt.teamName,
           memberName: receipt.memberName,
           expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+          discardDraft: true,
         });
-      expect(latest.error).toContain('no longer available');
+      expect(latest.error).toContain(saved ? 'Restore OpenCode readiness' : 'no longer available');
       expect(latest.busy).toBe(false);
     }
   );
@@ -821,7 +893,7 @@ describe('GetTok source selection within the existing picker', () => {
     });
     await render();
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
@@ -835,6 +907,7 @@ describe('GetTok source selection within the existing picker', () => {
       teamName: receipt.teamName,
       memberName: receipt.memberName,
       expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+      discardDraft: true,
     });
   });
   it('preserves a provisional receipt saved before late eligibility loss', async () => {
@@ -847,7 +920,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -894,7 +967,7 @@ describe('GetTok source selection within the existing picker', () => {
         return nextReceipt;
       });
       let choosing!: Promise<void>;
-      await act(() => {
+      await act(async () => {
         choosing = latest.choose({ ...model, id: nextModel });
       });
       await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
@@ -917,6 +990,7 @@ describe('GetTok source selection within the existing picker', () => {
           gatewayUsageRef: nextReceipt.gatewayUsageRef,
           boundAt: nextReceipt.boundAt,
         },
+        discardDraft: true,
       });
       expect(unbindGatewayMember).toHaveBeenCalledTimes(2);
       expect(latest.error).toContain('no longer available');
@@ -941,7 +1015,7 @@ describe('GetTok source selection within the existing picker', () => {
         })
     );
     let pending!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       pending = latest.choose(model);
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -972,7 +1046,7 @@ describe('GetTok source selection within the existing picker', () => {
     });
     vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => heldRead);
     let switching!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       switching = latest.choose({ ...model, id: 'second-model' });
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -1014,7 +1088,7 @@ describe('GetTok source selection within the existing picker', () => {
     await renderOwned();
     expect(latest.bindingsReady).toBe(true);
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
@@ -1123,6 +1197,7 @@ describe('GetTok source selection within the existing picker', () => {
           teamName: receipt.teamName,
           memberName: receipt.memberName,
           expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+          discardDraft: true,
         });
     }
   );
@@ -1201,7 +1276,7 @@ describe('GetTok source selection within the existing picker', () => {
       );
       await render();
       let choosing!: Promise<void>;
-      await act(() => {
+      await act(async () => {
         choosing = latest.choose(model);
       });
       expect(mocks.ensureRecipient).toHaveBeenCalledWith(

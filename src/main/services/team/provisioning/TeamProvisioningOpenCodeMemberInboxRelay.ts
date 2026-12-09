@@ -31,6 +31,7 @@ import {
 import {
   commitOpenCodeAlreadyReadInboxRow,
   isOpenCodeInboxReadCommitOwed,
+  readOpenCodeAlreadyReadProofRecord,
   recoverOpenCodeOwedInboxReadCommit,
   terminalizeOpenCodeMissingInboxRowRecord,
 } from './TeamProvisioningOpenCodeInboxReadCommitRecovery';
@@ -288,36 +289,6 @@ export async function relayOpenCodeMemberInboxMessagesWithPorts(
   }
 }
 
-async function readOpenCodeAlreadyReadProofRecord(input: {
-  teamName: string;
-  memberName: string;
-  messageId: string;
-  ports: RelayOpenCodeMemberInboxMessagesPorts;
-}): Promise<OpenCodePromptDeliveryLedgerRecord | null> {
-  try {
-    if (!(await input.ports.isOpenCodeRuntimeRecipient(input.teamName, input.memberName))) {
-      return null;
-    }
-    const memberIdentity = await input.ports.resolveOpenCodeMemberDeliveryIdentity(
-      input.teamName,
-      input.memberName
-    );
-    if (!memberIdentity.ok) {
-      return null;
-    }
-    return await input.ports
-      .createOpenCodePromptDeliveryLedger(input.teamName, memberIdentity.laneId)
-      .getByInboxMessage({
-        teamName: input.teamName,
-        memberName: memberIdentity.canonicalMemberName,
-        laneId: memberIdentity.laneId,
-        inboxMessageId: input.messageId,
-      });
-  } catch {
-    return null;
-  }
-}
-
 async function runOpenCodeMemberInboxRelayWork(
   input: RelayOpenCodeMemberInboxMessagesInput,
   ports: RelayOpenCodeMemberInboxMessagesPorts,
@@ -420,7 +391,6 @@ async function runOpenCodeMemberInboxRelayWork(
       ...(options.isCurrent ? { isCurrent: options.isCurrent } : {}),
     });
   };
-
   let taskRefInferenceTasks: Promise<readonly TeamTask[]> | null = null;
   const readTaskRefInferenceTasks = (): Promise<readonly TeamTask[]> => {
     taskRefInferenceTasks ??= ports.readTaskRefInferenceTasks(teamName).catch(() => []);
@@ -884,10 +854,15 @@ async function runOpenCodeMemberInboxRelayWork(
     break;
   }
   if (options.isCurrent?.() !== false) {
+    // A new inbox row can arrive while this pass owns the lane. The original
+    // snapshot cannot schedule a wake for that late row after the blocker settles.
+    const latestInboxMessages = await ports
+      .readInboxMessages(teamName, memberName)
+      .catch(() => inboxMessages);
     await armOpenCodeInboxFollowUpWake({
       teamName,
       memberName,
-      inboxMessages,
+      inboxMessages: latestInboxMessages,
       handledMessageIds,
       wokenMessageId: onlyMessageId,
       lastDelivery: result.lastDelivery,
@@ -895,7 +870,6 @@ async function runOpenCodeMemberInboxRelayWork(
       ports,
     });
   }
-
   return dedupeOpenCodeMemberInboxRelayDiagnostics(result);
 }
 

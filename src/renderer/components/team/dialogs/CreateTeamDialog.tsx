@@ -17,6 +17,10 @@ import {
 } from '@features/codex-runtime-profile/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import {
+  RuntimeProviderAccountSelectionNotice,
+  useRuntimeProviderAccounts,
+} from '@features/runtime-provider-management/renderer';
+import {
   useWorkspaceTrustStatus,
   WorkspaceTrustLaunchNotice,
 } from '@features/workspace-trust/renderer';
@@ -36,14 +40,6 @@ import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Input } from '@renderer/components/ui/input';
 import { Label } from '@renderer/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@renderer/components/ui/select';
-import { getTeamColorSet, getThemedBadge } from '@renderer/constants/teamColors';
 import { useChipDraftPersistence } from '@renderer/hooks/useChipDraftPersistence';
 import { useCreateTeamDraft } from '@renderer/hooks/useCreateTeamDraft';
 import { useDraftPersistence } from '@renderer/hooks/useDraftPersistence';
@@ -95,7 +91,7 @@ import { getAnthropicRuntimeDefaultLaunchModel } from '@shared/utils/providerDef
 import { resolveTeamLeadColorName } from '@shared/utils/teamMemberColors';
 import { isTeamProviderId } from '@shared/utils/teamProvider';
 import { bindTeamProvisioningContext } from '@shared/utils/teamProvisioningContext';
-import { AlertTriangle, Info, Loader2, X } from 'lucide-react';
+import { AlertTriangle, Info, Loader2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { AdvancedCliSection } from './AdvancedCliSection';
@@ -104,15 +100,16 @@ import { assignCreatedTeamToOrganization } from './assignCreatedTeamToOrganizati
 import { CodexFastModeSelector } from './CodexFastModeSelector';
 import { shouldShowCodexReconnectPrompt } from './CodexReconnectPrompt';
 import { captureCreatedTeamHandoff } from './createdTeamHandoff';
+import { CreateTeamColorField } from './CreateTeamColorField';
 import { consumeTeamCopySeedOnce } from './createTeamCopySeed';
 import { CreateTeamHeaderActions } from './CreateTeamHeaderActions';
 import { buildInitialRosterMemberDrafts } from './createTeamInitialRoster';
 import { buildLaunchOptionalSummary } from './createTeamOptionalSummary';
 import {
-  getOrganizationPlacementUnitKindKey,
   getOrganizationPlacementUnitOptions,
   getOrganizationUnitLabel,
 } from './createTeamOrganizationPlacement';
+import { CreateTeamOrganizationPlacementFields } from './CreateTeamOrganizationPlacementFields';
 import { CreateTeamPageActivityContext } from './createTeamPageActivityContext';
 import {
   CREATE_LAUNCH_AUTHORITY_BLOCKER_ID,
@@ -189,6 +186,7 @@ import { resolveConfigOnlyCwd } from './resolveConfigOnlyCwd';
 import { CreateTeamProviderStatusStrip } from './RetryOpenCodeStatus';
 import { SkipPermissionsCheckbox } from './SkipPermissionsCheckbox';
 import { TeamHistoryModeField } from './TeamHistoryModeField';
+import { TeamLaunchConflictNotice } from './TeamLaunchConflictNotice';
 import {
   analyzeTeammateRuntimeCompatibility,
   useTmuxRuntimeReadiness,
@@ -207,7 +205,7 @@ import { useMemberWorkspaceInfo } from './useMemberWorkspaceInfo';
 import { useOpenCodeProviderScopedDialogModelState } from './useOpenCodeProviderScopedModelAuthority';
 import { useProjectScopedRuntimeProviderStatuses } from './useProjectScopedRuntimeProviderStatuses';
 import { useProvisioningPreparePresentationState } from './useProvisioningPreparePresentationState';
-import { useQueuedSubmit } from './useQueuedSubmit';
+import { scopedQueuedSubmitKey, useQueuedSubmit } from './useQueuedSubmit';
 import {
   getWorktreeGitBlockingMessage,
   getWorktreeGitControlDisabledReason,
@@ -230,16 +228,7 @@ import type {
   TeamProviderId,
 } from '@shared/types';
 export type { ActiveTeamRef, TeamCopyData } from './CreateTeamDialog.types';
-const TEAM_COLOR_NAMES = [
-  'blue',
-  'green',
-  'red',
-  'yellow',
-  'purple',
-  'cyan',
-  'orange',
-  'pink',
-] as const;
+
 const APP_TEAM_RUNTIME_DISALLOWED_TOOLS = 'TeamDelete,TodoWrite,TaskCreate,TaskUpdate';
 export const CreateTeamDialog = ({
   open,
@@ -575,12 +564,6 @@ export const CreateTeamDialog = ({
     resetUIState();
     if (presentation === 'page') await resetCreateTeamDraft();
   };
-  const persistCurrentMemberRuntimePreferences = useCallback(
-    (nextMembers: readonly MemberDraft[] = members): void => {
-      setStoredCreateTeamMemberRuntimePreferences(nextMembers);
-    },
-    [members]
-  );
   const selectedProjectPathDeleted = useMemo(
     () =>
       cwdMode === 'project' &&
@@ -593,7 +576,7 @@ export const CreateTeamDialog = ({
       ? ''
       : selectedProjectPath.trim();
   const effectiveCwd = cwdMode === 'project' ? selectedProjectCwd : customCwd.trim();
-  const launchPreflightSelectionReady = isLaunchPreflightProjectSelectionReady({
+  const projectSelectionReady = isLaunchPreflightProjectSelectionReady({
     draftLoaded,
     effectiveCwd,
     cwdMode,
@@ -613,9 +596,23 @@ export const CreateTeamDialog = ({
     selectedProviderId,
     members,
   });
+  const persistCurrentMemberRuntimePreferences = useCallback(
+    (nextMembers: readonly MemberDraft[] = members): void => {
+      if (gatewayBindings.pending) return;
+      // The preference setter merges by member name, so omitting a managed
+      // choice preserves that member's previous ordinary preference.
+      setStoredCreateTeamMemberRuntimePreferences(
+        nextMembers.filter((member) => !gatewayBindings.isManagedModelRoute?.(member.model ?? ''))
+      );
+    },
+    [gatewayBindings, members]
+  );
   // A managed GetTok lead owns a participant-specific route; it cannot be
   // inherited by teammates through the ordinary lead-sync shortcut.
-  const hasManagedLeadBinding = gatewayBindings.boundMemberNames.has('team-lead');
+  const hasManagedLeadBinding =
+    gatewayBindings.bindings?.some(
+      (binding) => binding.memberName === 'team-lead' && !gatewayBindings.isDetachStaged?.(binding)
+    ) ?? gatewayBindings.boundMemberNames.has('team-lead');
   const syncModelsWithLead = storedSyncModelsWithLead && !hasManagedLeadBinding;
   const memberModelNormalizationDeferredProviderIds = useMemo<ReadonlySet<TeamProviderId>>(
     () => (codexSnapshotPending ? new Set<TeamProviderId>(['codex']) : new Set()),
@@ -651,18 +648,26 @@ export const CreateTeamDialog = ({
       gatewayBindings,
     ]
   );
+  const openCodeAccounts = useRuntimeProviderAccounts({
+    refreshKey: prepareProviderInvalidationEpochById.opencode,
+    enabled:
+      open && launchTeam && projectSelectionReady && selectedMemberProviders.includes('opencode'),
+    projectPath: effectiveCwd,
+  });
+  const launchPreflightSelectionReady =
+    projectSelectionReady &&
+    !openCodeAccounts.loading &&
+    !openCodeAccounts.requiresSelection &&
+    !openCodeAccounts.error;
   const { projectScopedCliStatus, projectScopedOpenCodeStatus, runtimeProviderStatusById } =
     useProjectScopedRuntimeProviderStatuses(
       globalRuntimeProviderStatusById,
       effectiveCwd,
       open && launchPreflightSelectionReady && selectedMemberProviders.includes('anthropic')
     );
-  const openCodeCatalogEnabled = shouldLoadOpenCodeDialogCatalog(
-    open,
-    launchTeam,
-    multimodelEnabled,
-    selectedMemberProviders
-  );
+  const openCodeCatalogEnabled =
+    launchPreflightSelectionReady &&
+    shouldLoadOpenCodeDialogCatalog(open, launchTeam, multimodelEnabled, selectedMemberProviders);
   useEffect(() => {
     if (open && dialogTeamNameKey) {
       clearProvisioningError?.(dialogTeamNameKey);
@@ -678,6 +683,8 @@ export const CreateTeamDialog = ({
     openCodeProviderScopedStatusBySourceId,
   } = useOpenCodeProviderScopedDialogModelState({
     projectPath: effectiveCwd,
+    connectionContextToken: openCodeAccounts.connectionContextToken,
+    accountDefaultModel: openCodeAccounts.view?.defaultModel,
     catalogEnabled: openCodeCatalogEnabled,
     passiveStatusPrefetchEnabled:
       openCodeCatalogEnabled && launchPreflightSelectionReady && Boolean(effectiveCwd),
@@ -757,13 +764,15 @@ export const CreateTeamDialog = ({
       setSelectedModelRaw(nextModel);
       if (runtimeSelectionVersion === 1 && (explicitProvider || !runtimeSelectionUnresolved))
         setRuntimeSelection(1, nextProvider, model === undefined ? undefined : nextModel);
-      if (model !== undefined) setStoredCreateTeamModel(nextProvider, nextModel);
+      if (model !== undefined && !gatewayBindings.isManagedModelRoute?.(nextModel))
+        setStoredCreateTeamModel(nextProvider, nextModel);
       if (nextEffort !== selectedEffort) {
         setSelectedEffortRaw(nextEffort);
         setStoredCreateTeamEffort(nextEffort);
       }
     },
     [
+      gatewayBindings,
       multimodelEnabled,
       limitContext,
       runtimeProviderStatusById,
@@ -1512,6 +1521,7 @@ export const CreateTeamDialog = ({
     ]
   );
   const createdReadiness = useCreatedTeamLaunchReadiness({
+    connectionContextToken: openCodeAccounts.connectionContextToken,
     open: open && launchTeam,
     request,
     checks: prepareChecks,
@@ -1907,16 +1917,19 @@ export const CreateTeamDialog = ({
   const hostVerifiedSelection = launchTeam && hostBackendSelected;
   const hasCreateFormErrors =
     (launchTeam && createdReadiness.blocksSubmission) ||
-    gatewayBindings.pending ||
+    (launchTeam && gatewayBindings.pending) ||
     !!teamNameInlineError ||
     isNameTakenByExistingTeam ||
     isNameProvisioning ||
     !requestValidation.valid ||
-    (!runtimeSelectionUnresolved && !!modelValidationError && !hostVerifiedSelection) ||
+    (launchTeam &&
+      !runtimeSelectionUnresolved &&
+      !!modelValidationError &&
+      !hostVerifiedSelection) ||
     (launchTeam && runtimeSelectionUnresolved) ||
     (launchAuthorityBlocked && !launchPreflightCanResolveBlockers && !canSkipPreflight()) ||
-    teammateRuntimeCompatibility.blocksSubmission ||
-    worktreeGitBlocksSubmission ||
+    (launchTeam && teammateRuntimeCompatibility.blocksSubmission) ||
+    (launchTeam && worktreeGitBlocksSubmission) ||
     (launchTeam && customProjectFolder.blocksSubmit);
   const internalArgs = useMemo(() => {
     const args: string[] = [];
@@ -2027,7 +2040,7 @@ export const CreateTeamDialog = ({
   }, [handleSyncModelsWithLeadChange, hasManagedLeadBinding, storedSyncModelsWithLead]);
   const activeError =
     localError ??
-    (hostVerifiedSelection ? null : modelValidationError) ??
+    (launchTeam && !hostVerifiedSelection ? modelValidationError : null) ??
     provisioningErrorsByTeam[request.teamName] ??
     null;
   const effectivePrepare = useMemo(
@@ -2100,7 +2113,7 @@ export const CreateTeamDialog = ({
   }, [conflictingTeam?.teamName, effectiveCwd]);
 
   const handleSubmit = (): void => {
-    if (gatewayBindings.pending) return;
+    if (launchTeam && gatewayBindings.pending) return;
     if (!canCreate || !draftLoaded) return;
     if (organizationPlacementEnabled && !selectedOrganizationPlacement) {
       setLocalError(t('create.organizationPlacement.invalidSelection'));
@@ -2125,7 +2138,12 @@ export const CreateTeamDialog = ({
       setLocalError(messages.join(' · ') || t('create.validation.checkFormFields'));
       return;
     }
-    if (modelValidationError && !runtimeSelectionUnresolved && !hostVerifiedSelection) {
+    if (
+      launchTeam &&
+      modelValidationError &&
+      !runtimeSelectionUnresolved &&
+      !hostVerifiedSelection
+    ) {
       setLocalError(modelValidationError);
       return;
     }
@@ -2150,11 +2168,11 @@ export const CreateTeamDialog = ({
       setLocalError(effectivePrepare.message ?? t('launch.prepare.failed'));
       return;
     }
-    if (teammateRuntimeCompatibility.blocksSubmission) {
+    if (launchTeam && teammateRuntimeCompatibility.blocksSubmission) {
       setLocalError(teammateRuntimeCompatibility.message);
       return;
     }
-    if (worktreeGitBlockingMessage) {
+    if (launchTeam && worktreeGitBlockingMessage) {
       setLocalError(worktreeGitBlockingMessage);
       return;
     }
@@ -2267,7 +2285,10 @@ export const CreateTeamDialog = ({
         const createdName = await gatewayBindings.run(() =>
           submitCreate(
             { ...request, createdTeamReadiness: createdReadiness.readiness },
-            (captured) => onCreate(captured, selectedOrganizationPlacement ?? undefined)
+            (captured) => onCreate(captured, selectedOrganizationPlacement ?? undefined),
+            selectedMemberProviders.includes('opencode')
+              ? (openCodeAccounts.connectionContextToken ?? 'opencode-account-unselected')
+              : undefined
           )
         );
         await finishAcceptedCreation(createdName ?? request.teamName, effectiveCwd || undefined);
@@ -2365,7 +2386,7 @@ export const CreateTeamDialog = ({
   const createSubmitDisabled =
     !canCreate ||
     !draftLoaded ||
-    gatewayBindings.pending ||
+    (launchTeam && gatewayBindings.pending) ||
     isSubmitting ||
     (launchTeam && !launchPreflightSelectionReady) ||
     (launchTeam && prepareState === 'loading' && !canSkipPreflight()) ||
@@ -2379,9 +2400,12 @@ export const CreateTeamDialog = ({
     isNameTakenByExistingTeam ||
     isNameProvisioning ||
     !requestValidation.valid ||
-    (!runtimeSelectionUnresolved && !!modelValidationError && !hostVerifiedSelection) ||
-    teammateRuntimeCompatibility.blocksSubmission ||
-    worktreeGitBlocksSubmission ||
+    (launchTeam &&
+      !runtimeSelectionUnresolved &&
+      !!modelValidationError &&
+      !hostVerifiedSelection) ||
+    (launchTeam && teammateRuntimeCompatibility.blocksSubmission) ||
+    (launchTeam && worktreeGitBlocksSubmission) ||
     (launchTeam && customProjectFolder.blocksSubmit) ||
     prepareBlocksCreate;
   const createSubmitState: QueuedSubmitState =
@@ -2396,7 +2420,10 @@ export const CreateTeamDialog = ({
           : 'pending';
   const queuedCreate = useQueuedSubmit({
     enabled: open && launchTeam,
-    draftKey: createdTeamSelectionSignature(request),
+    draftKey: scopedQueuedSubmitKey(
+      createdTeamSelectionSignature(request),
+      openCodeAccounts.connectionContextToken
+    ),
     state: createSubmitState,
     submit: handleSubmit,
     onCancel: (reason) =>
@@ -2444,8 +2471,15 @@ export const CreateTeamDialog = ({
   return (
     <CreateTeamPageActivityContext.Provider value={active}>
       <OpenCodeSourceDirectoryProvider
-        enabled={open && multimodelEnabled}
+        enabled={
+          open &&
+          multimodelEnabled &&
+          !openCodeAccounts.loading &&
+          !openCodeAccounts.requiresSelection &&
+          !openCodeAccounts.error
+        }
         projectPath={effectiveCwd}
+        connectionContextToken={openCodeAccounts.connectionContextToken}
       >
         <CreateTeamSurface
           presentation={presentation}
@@ -2460,6 +2494,10 @@ export const CreateTeamDialog = ({
           footer={
             <>
               <div className="min-w-0">
+                <RuntimeProviderAccountSelectionNotice
+                  accounts={openCodeAccounts}
+                  disabled={isSubmitting}
+                />
                 {canCreate && launchTeam ? (
                   <CreateTeamProviderStatusStrip
                     projectPath={effectiveCwd}
@@ -2571,35 +2609,13 @@ export const CreateTeamDialog = ({
         >
           <ScopedCatalogLoaders configuration={openCodeCatalogLoaderConfiguration} />
           {conflictingTeam && !conflictDismissed ? (
-            <div
-              className="rounded-md border p-3 text-xs"
-              style={{
-                backgroundColor: 'var(--warning-bg)',
-                borderColor: 'var(--warning-border)',
-                color: 'var(--warning-text)',
-              }}
-            >
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="font-medium">
-                    {t('create.conflict.title', { team: conflictingTeam.displayName })}
-                  </p>
-                  <p className="opacity-80">{t('create.conflict.description')}</p>
-                  <p className="text-[11px] opacity-70">
-                    {t('create.conflict.workingDirectory')}{' '}
-                    <span className="font-mono">{effectiveCwd}</span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="shrink-0 rounded p-0.5 opacity-60 transition-colors hover:opacity-100"
-                  onClick={() => setConflictDismissed(true)}
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-            </div>
+            <TeamLaunchConflictNotice
+              title={t('create.conflict.title', { team: conflictingTeam.displayName })}
+              description={t('create.conflict.description')}
+              workingDirectoryLabel={t('create.conflict.workingDirectory')}
+              workingDirectory={effectiveCwd}
+              onDismiss={() => setConflictDismissed(true)}
+            />
           ) : null}
           {!canCreate ? (
             <p
@@ -2861,126 +2877,24 @@ export const CreateTeamDialog = ({
                 summary={[...teamDetailsSummary, ...organizationPlacementSummary]}
               >
                 <div className="space-y-4">
-                  <div className="space-y-3 border-b border-[var(--color-border)] pb-4">
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold">
-                        {t('create.organizationPlacement.title')}
-                      </p>
-                      <p className="text-xs text-[var(--color-text-muted)]">
-                        {t('create.organizationPlacement.description')}
-                      </p>
-                    </div>
-                    <div className="flex items-start gap-3">
-                      <Checkbox
-                        id="organization-placement-enabled"
-                        className="mt-1 shrink-0"
-                        checked={organizationPlacementEnabled}
-                        disabled={
-                          organizationStructureLoading ||
-                          (!organizationPlacementEnabled &&
-                            organizationPlacementOrganizations.length === 0)
-                        }
-                        onCheckedChange={(checked) =>
-                          setOrganizationPlacementEnabled(checked === true)
-                        }
-                      />
-                      <div className="min-w-0 space-y-1">
-                        <Label
-                          htmlFor="organization-placement-enabled"
-                          className="cursor-pointer text-sm font-semibold"
-                        >
-                          {t('create.organizationPlacement.addToOrganization')}
-                        </Label>
-                        {organizationPlacementError ? (
-                          <p className="text-[11px]" style={{ color: 'var(--field-error-text)' }}>
-                            {organizationPlacementError}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <div className="space-y-0.5">
-                          <Label className="text-xs">
-                            {t('create.organizationPlacement.organizationLabel')}
-                          </Label>
-                          <p className="text-[11px] text-[var(--color-text-muted)]">
-                            {t('create.organizationPlacement.organizationHelp')}
-                          </p>
-                        </div>
-                        <Select
-                          value={activePlacementOrganization?.id ?? ''}
-                          disabled={
-                            !organizationPlacementEnabled ||
-                            organizationPlacementOrganizations.length === 0
-                          }
-                          onValueChange={(value) => {
-                            setOrganizationPlacementOrganizationId(value);
-                            const organization = organizationPlacementOrganizations.find(
-                              (candidate) => candidate.id === value
-                            );
-                            setOrganizationPlacementParentId(organization?.rootNodeId ?? '');
-                          }}
-                        >
-                          <SelectTrigger className="h-8 text-xs">
-                            <SelectValue
-                              placeholder={t(
-                                'create.organizationPlacement.organizationPlaceholder'
-                              )}
-                            />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {organizationPlacementOrganizations.map((organization) => (
-                              <SelectItem key={organization.id} value={organization.id}>
-                                {organization.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <div className="space-y-0.5">
-                          <Label className="text-xs">
-                            {t('create.organizationPlacement.groupOrRootLabel')}
-                          </Label>
-                          <p className="text-[11px] text-[var(--color-text-muted)]">
-                            {t('create.organizationPlacement.groupOrRootHelp')}
-                          </p>
-                        </div>
-                        <Select
-                          value={activePlacementParent?.id ?? ''}
-                          disabled={
-                            !organizationPlacementEnabled ||
-                            organizationPlacementParentOptions.length === 0
-                          }
-                          onValueChange={setOrganizationPlacementParentId}
-                        >
-                          <SelectTrigger className="h-8 text-xs">
-                            <SelectValue
-                              placeholder={t('create.organizationPlacement.groupOrRootPlaceholder')}
-                            />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {organizationPlacementParentOptions.map((option) => (
-                              <SelectItem key={option.unit.id} value={option.unit.id}>
-                                <span
-                                  className="flex min-w-0 items-center gap-2"
-                                  style={{ paddingLeft: `${Math.min(option.depth, 6) * 12}px` }}
-                                >
-                                  <span className="truncate">
-                                    {getOrganizationUnitLabel(option.unit)}
-                                  </span>
-                                  <span className="shrink-0 text-[10px] uppercase tracking-wide text-[var(--color-text-muted)]">
-                                    {t(getOrganizationPlacementUnitKindKey(option.unit))}
-                                  </span>
-                                </span>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  </div>
+                  <CreateTeamOrganizationPlacementFields
+                    organizationPlacementEnabled={organizationPlacementEnabled}
+                    organizationStructureLoading={organizationStructureLoading}
+                    organizationPlacementError={organizationPlacementError}
+                    organizationPlacementOrganizations={organizationPlacementOrganizations}
+                    organizationPlacementParentOptions={organizationPlacementParentOptions}
+                    selectedOrganizationId={activePlacementOrganization?.id ?? ''}
+                    selectedParentId={activePlacementParent?.id ?? ''}
+                    setOrganizationPlacementEnabled={setOrganizationPlacementEnabled}
+                    onOrganizationChange={(value) => {
+                      setOrganizationPlacementOrganizationId(value);
+                      const organization = organizationPlacementOrganizations.find(
+                        (candidate) => candidate.id === value
+                      );
+                      setOrganizationPlacementParentId(organization?.rootNodeId ?? '');
+                    }}
+                    setOrganizationPlacementParentId={setOrganizationPlacementParentId}
+                  />
                   <div className="space-y-1.5">
                     <Label htmlFor="team-description">{t('create.fields.description')}</Label>
                     <AutoResizeTextarea
@@ -2998,36 +2912,11 @@ export const CreateTeamDialog = ({
                       </span>
                     ) : null}
                   </div>
-                  <div className="space-y-1.5">
-                    <Label>{t('create.fields.color')}</Label>
-                    <div className="flex flex-wrap gap-2">
-                      {TEAM_COLOR_NAMES.map((colorName) => {
-                        const colorSet = getTeamColorSet(colorName);
-                        const isSelected = teamColor === colorName;
-                        return (
-                          <button
-                            key={colorName}
-                            type="button"
-                            className={cn(
-                              'flex size-7 items-center justify-center rounded-full border-2 transition-all',
-                              isSelected ? 'scale-110' : 'opacity-70 hover:opacity-100'
-                            )}
-                            style={{
-                              backgroundColor: getThemedBadge(colorSet, isLight),
-                              borderColor: isSelected ? colorSet.border : 'transparent',
-                            }}
-                            title={colorName}
-                            onClick={() => setTeamColor(isSelected ? '' : colorName)}
-                          >
-                            <span
-                              className="size-3.5 rounded-full"
-                              style={{ backgroundColor: colorSet.border }}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <CreateTeamColorField
+                    value={teamColor}
+                    onChange={setTeamColor}
+                    isLight={isLight}
+                  />
                 </div>
               </OptionalSettingsSection>
             </div>

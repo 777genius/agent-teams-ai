@@ -13,21 +13,29 @@ import {
   authorizeDesktop,
   openSubscriptionCard,
 } from './gettok-native/browserFlow.mts';
-import { expectAllowanceRefusal, expectExhaustedPeriod } from './gettok-native/exhaustionProof.mts';
+import {
+  expectAllowanceRefusal,
+  expectCompletedDelivery,
+  expectExhaustedPeriod,
+} from './gettok-native/exhaustionProof.mts';
 import {
   observeNativeControlPlane,
   observeNativeLifecycle,
 } from './gettok-native/runtimeDiagnostic.mts';
 import {
+  assertFinalNativeUpstreamObservation,
   assertNoSecretFields,
   assertQualifiedRequests,
   assertSecureCustody,
   expectOutput,
   expectManagedNativeRestartHold,
+  expectRecipientRetirement,
   installActualOpenCode,
   nativeMaximumInputBytes,
   nativeMaximumOutputTokens,
+  nativeCancellationWitness,
   sendTurn,
+  type NativeUpstreamObservation,
 } from './gettok-native/runtimeProof.mts';
 import {
   createDesktopFixture,
@@ -45,6 +53,7 @@ import {
   bindings,
   configureOrdinaryRuntime,
   detachPaidMemberThroughUi,
+  exhaustionMember,
   launchOwnedTeam,
   managedMember,
   ordinaryMember,
@@ -52,6 +61,7 @@ import {
   removeManagedMemberThroughUi,
 } from './gettok-native/teamFlow.mts';
 import {
+  assertRetainedSourcePartitions,
   assertSourcePartitions,
   expectBucket,
   expectOrdinaryRun,
@@ -75,13 +85,16 @@ async function run(): Promise<void> {
   let upstream: Awaited<ReturnType<typeof startMockUpstream>> | undefined;
   const completed: string[] = [];
   let stage = 'upstream-listener';
-  let pendingPass: {
-    team: string;
-    completed: string[];
-    upstreamArrivalCount: number;
-    actualUpstreamCalls: Awaited<ReturnType<typeof startMockUpstream>>['calls'];
-    actualRuntimeEvents: Awaited<ReturnType<typeof startMockUpstream>>['events'];
-  } | undefined;
+  let pendingPass:
+    | {
+        team: string;
+        completed: string[];
+        upstreamArrivalCount: number;
+        actualUpstreamCalls: Awaited<ReturnType<typeof startMockUpstream>>['calls'];
+        actualRuntimeEvents: Awaited<ReturnType<typeof startMockUpstream>>['events'];
+      }
+    | undefined;
+  let qualifyFinalObservation: ((observation: NativeUpstreamObservation) => void) | undefined;
 
   try {
     upstream = await startMockUpstream({
@@ -140,10 +153,11 @@ async function run(): Promise<void> {
     assertNoSecretFields(owned);
     const lead = owned.find((binding) => binding.memberName === 'team-lead');
     const member = owned.find((binding) => binding.memberName === managedMember);
-    assert(lead?.managed && member?.managed);
+    const exhaustionBinding = owned.find((binding) => binding.memberName === exhaustionMember);
+    assert(lead?.managed && member?.managed && exhaustionBinding?.managed);
     stage = 'saved-team-secure-custody';
     const identity = await assertSecureCustody(desktop);
-    completed.push('gettok-first-lead-teammate-sync-and-same-runtime-detach');
+    completed.push('gettok-first-lead-two-managed-teammates-and-ordinary-runtime');
 
     stage = 'saved-only-desktop-restart';
     await desktop.stop();
@@ -170,10 +184,19 @@ async function run(): Promise<void> {
     const originalSources = originalBindings.map(sourceIdentity).sort();
     const canceledName = 'canceled-draft';
     const callsBeforeCancel = upstream.arrivalCount;
-    await addManagedMemberThroughUi(desktop, fixture, team, canceledName, true);
-    await poll('cancel retires only its provisional managed receipt', async () =>
-      !(await bindings(desktop.page, team)).some((binding) => binding.memberName === canceledName)
+    const canceledReceipt = await addManagedMemberThroughUi(
+      desktop,
+      fixture,
+      team,
+      canceledName,
+      true
     );
+    await poll(
+      'cancel retires only its provisional managed receipt',
+      async () =>
+        !(await bindings(desktop.page, team)).some((binding) => binding.memberName === canceledName)
+    );
+    await expectRecipientRetirement(desktop, canceledReceipt);
     assert.deepEqual(
       (await bindings(desktop.page, team)).map(sourceIdentity).sort(),
       originalSources
@@ -221,14 +244,16 @@ async function run(): Promise<void> {
     // Retain ordinary team cleanup for every attempt on this owned fixture.
     teamNeedsCleanup = true;
     const executionTeam = await launchOwnedTeam(desktop, team, 'saved-draft');
-    stage = 'joined-scenario';
+    stage = 'native-lead-send';
     await sendTurn(
       desktop,
       executionTeam,
       'team-lead',
       'Output only this exact token: STRICT_LAUNCH_NATIVE_LEAD'
     );
+    stage = 'native-lead-output';
     await expectOutput(desktop, executionTeam, 'team-lead', 'STRICT_LAUNCH_NATIVE_LEAD');
+    stage = 'native-lead-request-profile';
     const nativeRequests = upstream.calls.filter(
       (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_LEAD'
     );
@@ -237,13 +262,17 @@ async function run(): Promise<void> {
       outputControl: 'max_completion_tokens',
       authFingerprint: managedFingerprint,
     });
+    assert(nativeRequests.every((call) => call.authFingerprint !== ordinaryFingerprint));
+    stage = 'ordinary-member-send';
     await sendTurn(
       desktop,
       executionTeam,
       ordinaryMember,
       'Output only this exact token: STRICT_LAUNCH_NATIVE_ORDINARY'
     );
+    stage = 'ordinary-member-output';
     await expectOutput(desktop, executionTeam, ordinaryMember, 'STRICT_LAUNCH_NATIVE_ORDINARY');
+    stage = 'ordinary-member-request-profile';
     const ordinaryRequests = upstream.calls.filter(
       (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_ORDINARY'
     );
@@ -272,12 +301,7 @@ async function run(): Promise<void> {
 
     stage = 'main-managed-added-runtime';
     const runtimeSnapshot = () =>
-      invoke<TeamAgentRuntimeSnapshot>(
-        desktop.page,
-        'teams',
-        'getTeamAgentRuntime',
-        executionTeam
-      );
+      invoke<TeamAgentRuntimeSnapshot>(desktop.page, 'teams', 'getTeamAgentRuntime', executionTeam);
     const liveAdded = await poll('actual Main-managed Host participant becomes ready', async () => {
       const snapshot = await runtimeSnapshot();
       const added = snapshot.members[addedName];
@@ -291,12 +315,17 @@ async function run(): Promise<void> {
       assert(liveAdded.members[name]?.alive && liveAdded.members[name]?.runtimeGeneration);
     assert(!liveAdded.members[canceledName], 'Canceled enrollment must not allocate a runtime');
     const handle = { handleId: parseHostTeamSelectionKey(executionTeam) };
-    const roster = await invokeBounded<BackendOperationResult>(desktop.page, 'agentBackend', 'invoke', {
-      handle,
-      commandId: randomUUID(),
-      operation: 'team.roster.read',
-      payload: {},
-    });
+    const roster = await invokeBounded<BackendOperationResult>(
+      desktop.page,
+      'agentBackend',
+      'invoke',
+      {
+        handle,
+        commandId: randomUUID(),
+        operation: 'team.roster.read',
+        payload: {},
+      }
+    );
     assert(roster.ok && roster.value && 'removedMembers' in roster.value);
     const addedMember = (roster.value as BackendRosterConfiguration).members.find(
       (member) => member.name === addedName
@@ -325,6 +354,7 @@ async function run(): Promise<void> {
       'NATIVE_GETTOK_COST_3. Output only this exact token: STRICT_LAUNCH_NATIVE_COST_THREE'
     );
     await expectOutput(desktop, executionTeam, managedMember, 'STRICT_LAUNCH_NATIVE_COST_THREE');
+    stage = 'native-usage-three';
     const first = await expectBucket(
       desktop,
       owner,
@@ -346,6 +376,7 @@ async function run(): Promise<void> {
       'NATIVE_GETTOK_COST_2. Output only this exact token: STRICT_LAUNCH_NATIVE_COST_TWO'
     );
     await expectOutput(desktop, executionTeam, managedMember, 'STRICT_LAUNCH_NATIVE_COST_TWO');
+    stage = 'native-usage-five';
     const second = await expectBucket(
       desktop,
       owner,
@@ -360,6 +391,7 @@ async function run(): Promise<void> {
     await desktop.evidence('native-authoritative-three-to-five.json', { first, second });
     completed.push('actual-lead-and-teammate-dispatch-and-cumulative-three-to-five');
 
+    stage = 'native-tool-roundtrip';
     const toolEventStart = upstream.events.length;
     await sendTurn(
       desktop,
@@ -376,7 +408,9 @@ async function run(): Promise<void> {
     });
     await expectOutput(desktop, executionTeam, managedMember, 'NATIVE_TOOL_RESULT_OK');
     completed.push('actual-read-tool-and-response-fidelity');
+    stage = 'usage-source-partitions';
     await assertSourcePartitions(desktop, owner, second, ordinaryMember);
+    stage = 'stop-team-before-detach';
     await withDeadline('native team stop command settlement', () =>
       invoke(desktop.page, 'teams', 'stop', team)
     );
@@ -400,9 +434,12 @@ async function run(): Promise<void> {
       );
     });
     await removeManagedMemberThroughUi(desktop, team, addedName);
-    await poll('removed member retires only its exact funding receipt', async () =>
-      !(await bindings(desktop.page, team)).some((binding) => binding.memberName === addedName)
+    await poll(
+      'removed member retires only its exact funding receipt',
+      async () =>
+        !(await bindings(desktop.page, team)).some((binding) => binding.memberName === addedName)
     );
+    await expectRecipientRetirement(desktop, savedAddedReceipt);
     assert.deepEqual(
       (await bindings(desktop.page, team)).map(sourceIdentity).sort(),
       originalSources
@@ -426,7 +463,11 @@ async function run(): Promise<void> {
     });
     completed.push('actual-main-managed-stopped-remove-with-exact-retirement');
     stage = 'joined-scenario';
-    await detachPaidMemberThroughUi(desktop, fixture, team);
+    stage = 'detach-paid-member';
+    await detachPaidMemberThroughUi(desktop, fixture, team, (step) => {
+      stage = `detach-paid-member:${step}`;
+    });
+    stage = 'retained-history-after-detach';
     const retained = await expectBucket(
       desktop,
       owner,
@@ -439,6 +480,7 @@ async function run(): Promise<void> {
     assert.equal(retained.id, second.id);
     completed.push('retained-history-after-saved-editor-detach');
 
+    stage = 'desktop-stop-before-restart';
     await desktop.stop();
     stage = 'desktop-restart';
     await desktop.start();
@@ -453,9 +495,11 @@ async function run(): Promise<void> {
       identity,
       'Restart must reuse the same durable installation and grant'
     );
+    stage = 'verify-retained-history-after-restart';
     const afterRestart = await bindings(desktop.page, team);
     assert(afterRestart.some((binding) => binding.managed?.bindingId === lead.managed!.bindingId));
     assert(!afterRestart.some((binding) => binding.memberName === managedMember));
+    assert(afterRestart.some((binding) => binding.memberName === exhaustionMember));
     assert.equal(
       (
         await expectBucket(
@@ -508,6 +552,7 @@ async function run(): Promise<void> {
     await expectOutput(desktop, executionTeam, 'team-lead', 'STRICT_LAUNCH_NATIVE_RESTART');
     completed.push('real-secure-restart-and-next-ordinary-runtime-launch');
 
+    stage = 'native-runtime-cancellation';
     const holdEventStart = upstream.events.length;
     const held = sendTurn(
       desktop,
@@ -527,6 +572,7 @@ async function run(): Promise<void> {
     );
     const cancellationEventStart = upstream.events.length;
     const stopRequestedAt = new Date().toISOString();
+    stage = 'stop-team-after-cancellation';
     await poll('native team stop command settlement', async () => {
       await invoke(desktop.page, 'teams', 'stop', team);
       return true;
@@ -536,9 +582,12 @@ async function run(): Promise<void> {
       return true;
     });
     const cancelled = await poll('actual runtime stop propagates upstream cancellation', async () =>
-      upstream!.events
-        .slice(cancellationEventStart)
-        .find((event) => event.kind === 'cancelled' && event.requestId === heldRequest.requestId)
+      nativeCancellationWitness(
+        upstream!,
+        holdEventStart,
+        cancellationEventStart,
+        heldRequest.requestId
+      )
     );
     teamNeedsCleanup = false;
     await desktop.evidence('native-runtime-cancellation.json', {
@@ -556,28 +605,37 @@ async function run(): Promise<void> {
       'Relaunch must reuse the same owned project execution context'
     );
     stage = 'joined-scenario';
-    await sendTurn(
+    stage = 'exhaustion-native-turn';
+    const costFiveTurn = await sendTurn(
       desktop,
       executionTeam,
       'team-lead',
       'NATIVE_GETTOK_COST_5. Output only this exact token: STRICT_LAUNCH_NATIVE_COST_FIVE'
     );
     await expectOutput(desktop, executionTeam, 'team-lead', 'STRICT_LAUNCH_NATIVE_COST_FIVE');
+    assert(costFiveTurn.messageId, 'The $5 lead turn must retain its delivery identity');
+    await expectCompletedDelivery(desktop, executionTeam, costFiveTurn.messageId);
     await desktop.evidence(
       'native-exhausted-original-period.json',
       await expectExhaustedPeriod(desktop, originalPaidStatus)
     );
+    stage = 'exhaustion-refusal';
     const refusal = await expectAllowanceRefusal(
       desktop,
       executionTeam,
       () => upstream!.arrivalCount,
-      fixture.denialWitness
+      fixture.denialWitness,
+      exhaustionMember
     );
+    stage = 'final-active-usage-source-partitions';
+    await assertSourcePartitions(desktop, owner, second, ordinaryMember, '-after-refusal');
+    stage = 'stop-team-after-exhaustion';
     await withDeadline('native team stop command settlement', () =>
       invoke(desktop.page, 'teams', 'stop', team)
     );
     teamNeedsCleanup = false;
     assert.equal(upstream.arrivalCount, refusal.callsBefore);
+    stage = 'retained-history-after-exhaustion';
     assert.equal(
       (
         await expectBucket(
@@ -596,8 +654,11 @@ async function run(): Promise<void> {
     // The canceled lead request may keep its analytics range incomplete. Fresh
     // paid-period status and the parent's native SQL witness prove settled cost 10.
     completed.push('actual-paid-period-exhaustion-and-explicit-runtime-refusal');
-    await assertSourcePartitions(desktop, owner, second, ordinaryMember);
+    stage = 'final-retained-usage-source-partitions';
+    await assertRetainedSourcePartitions(desktop, owner, second, lead.gatewayUsageRef, day);
+    stage = 'shared-status';
     await assertSharedStatus(desktop);
+    stage = 'native-disconnect';
     await openSubscriptionCard(desktop.page);
     await desktop.page
       .locator('[data-testid="gettok-subscription-card"]:visible')
@@ -608,6 +669,7 @@ async function run(): Promise<void> {
       'native disconnect acknowledged by owner',
       async () => (await nativeSnapshot(desktop.page)).phase === 'disconnected'
     );
+    stage = 'retained-history-after-disconnect';
     assert.equal(
       (
         await expectBucket(
@@ -624,11 +686,20 @@ async function run(): Promise<void> {
       'Disconnect must retain settled history even when a new analytics read is unavailable'
     );
     completed.push('acknowledged-disconnect-retains-history');
+    stage = 'final-request-profile';
     assertQualifiedRequests(upstream.calls);
     assertQualifiedRequests(
       upstream.calls.filter((call) => call.authFingerprint !== ordinaryFingerprint),
       { outputControl: 'max_completion_tokens', authFingerprint: managedFingerprint }
     );
+    qualifyFinalObservation = (observation) =>
+      assertFinalNativeUpstreamObservation(observation, {
+        model: fixture.modelId,
+        arrivalCount: refusal.callsBefore,
+        ordinaryFingerprint,
+        managedFingerprint,
+        cancelledRequestIds: cancelled.heldRequests.map((event) => event.requestId),
+      });
     pendingPass = {
       team,
       completed: [...completed],
@@ -668,6 +739,7 @@ async function run(): Promise<void> {
     process.exitCode = 1;
   } finally {
     const pass = pendingPass;
+    let finalObservation: NativeUpstreamObservation | undefined;
     try {
       await finishNativeJourney(
         async () => {
@@ -684,19 +756,31 @@ async function run(): Promise<void> {
               await desktop.stop();
             } finally {
               await upstream?.close();
-              if (upstream)
-                await desktop.evidence('upstream-observations.json', {
+              if (upstream) {
+                const observation: NativeUpstreamObservation = {
                   upstreamObservation: 'after-upstream-close',
                   upstreamArrivalCount: upstream.arrivalCount,
                   actualUpstreamCalls: upstream.calls,
                   actualRuntimeEvents: upstream.events,
-                });
+                  activeHeldRequestIds: upstream.heldRequestIds,
+                };
+                await desktop.evidence('upstream-observations.json', observation);
+                if (pass) {
+                  assert(qualifyFinalObservation);
+                  qualifyFinalObservation(observation);
+                  finalObservation = observation;
+                }
+              }
             }
           }
         },
         pass
           ? async () => {
-              await desktop.evidence('passed.json', { passed: true, ...pass });
+              assert(
+                finalObservation,
+                'A native pass requires the qualified closed-listener observation'
+              );
+              await desktop.evidence('passed.json', { passed: true, ...pass, ...finalObservation });
               console.log(
                 `Native GetTok joined Desktop scenario passed. Evidence: ${desktop.dirs.evidence}`
               );

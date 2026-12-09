@@ -1,3 +1,4 @@
+import type { HostAccountSettingsChange, HostUnavailableReason } from '../../contracts/connections';
 import type { BackendRoutingError, HandleBindingStore } from '../application/backendBinding';
 import type { HostTeamOperationIntegration } from '../application/HostTeamOperations';
 import type { TeamModelProbeIntents } from '../application/TeamModelProbeIntents';
@@ -16,6 +17,9 @@ export type InitializationPhase =
 export interface DesktopBackendFeatureOptions extends NativePromptSettingsSelection {
   /** Null is the safe default: no descriptor, handles or process launch. */
   descriptor: DesktopBackendDescriptorSelection | null;
+  /** Selected default Host could not be prepared. Keep launch admission closed. */
+  unavailableReason?: HostUnavailableReason;
+  accountSettingsChanged?: readonly HostAccountSettingsChange[];
   bindingDirectory: string;
   /** Trusted app-global preference source; never supplied by a renderer command. */
   reviewFlowDefaultsDirectory?: string;

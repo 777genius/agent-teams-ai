@@ -1,17 +1,31 @@
 import assert from 'node:assert/strict';
-import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readTeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/readProfile.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { validatePreparedInput } from '../../packages/legacy-agent-host/dist/runtime/inputPreparation.js';
+import type { TaskRef } from '../../packages/legacy-agent-host/dist/team/contracts.js';
 import type { RuntimeBinding, RuntimeInput } from '../../packages/legacy-agent-host/dist/runtime/contracts.js';
 import { desktopNodeScriptHeader, digest, fileDigest } from './desktop-backend-fixture.ts';
 import { prepareDesktopEmulatedRuntimeFixture } from './desktop-emulated-runtime-fixture.ts';
 import { publishDesktopEmulatedClaudeSettingsProfile } from './desktop-emulated-claude-settings-fixture.ts';
 
 export const FINITE_IMPORT_MODE = 'emulated-import-lifecycle-ui';
+export const FINITE_MIXED_SOURCE_KIND = 'actual-current-finite-mixed-saved';
+export const FINITE_MIXED_SOURCE_INBOX = 'inboxes/bob.json';
+export const FINITE_MIXED_SOURCE_MEMBERS = [
+  { name: 'bob', providerId: 'codex', model: 'gpt-5.4', role: 'developer' },
+  { name: 'carol', providerId: 'opencode', model: 'openai/gpt-5.4', role: 'reviewer' },
+] as const;
+/** A distinct save-only contract; the solo launched-source authority is unchanged. */
+export function finiteMixedSavedImportSelected(env = process.env): boolean {
+  const value = env.LEGACY_DESKTOP_IMPORT_MIXED_SAVED_ONLY;
+  assert.ok(value === undefined || value === '1', 'exact mixed saved-source opt-in');
+  return value === '1';
+}
+
 export const FINITE_SOURCE_TEAM = 'test-stopped-legacy';
 export const FINITE_SOURCE_PROMPT = 'TEST_CURRENT_LEGACY_SOLO_ONE';
 export const FINITE_SOURCE_REPLY = 'REPLY_TEST_CURRENT_LEGACY_SOLO_ONE';
@@ -227,4 +241,140 @@ export async function readFiniteLegacyEffects(root: string) {
     assert.ok(['metadata-version', 'metadata-control', 'model-probe', 'bootstrap', 'turn-completed', 'sigterm', 'sigint'].includes(String(value.event)));
     return value;
   });
+}
+
+/** Independent saved-source import contract: IDs/bodies stay intact; only qualified task scopes change. */
+export function assertFiniteMixedSavedImportReadback(seed: FiniteImportRow, product: FiniteImportRow, handleId: unknown) {
+  const row = finiteImportRow;
+  const rows = (value: unknown) => { assert.ok(Array.isArray(value)); return value.map(row); };
+  assert.equal(seed.sourceKind, FINITE_MIXED_SOURCE_KIND);
+  assert.equal(seed.sourceRuntimeAllocations, 0);
+  assert.equal(seed.sourceInbox, FINITE_MIXED_SOURCE_INBOX);
+  const owner = row(product.owner), members = rows(owner.members);
+  assert.deepEqual(members.map(member => member.memberId), ['team-lead', 'bob', 'carol']);
+  assert.deepEqual(members.map(member => member.name), seed.memberIds);
+  assert.deepEqual(members.map(member => member.role), ['lead', 'member', 'member']);
+  assert.deepEqual(members.map(member => row(member.settings).providerId), ['anthropic', 'codex', 'opencode']);
+  const sourceMembers = rows(row(seed.sourceRoster).members);
+  assert.deepEqual(sourceMembers.map(member => member.name), ['bob', 'carol']);
+  for (const sourceMember of sourceMembers) {
+    const saved = members.find(member => member.memberId === sourceMember.name)!;
+    for (const key of ['role', 'workflow', 'providerId', 'model', 'effort', 'fastMode'])
+      if (sourceMember[key] !== undefined) assert.deepEqual(row(saved.settings)[key], sourceMember[key]);
+  }
+  for (const member of members) assert.equal(member.delivery, undefined, 'saved import cannot acquire native delivery');
+  assert.deepEqual(owner.runtimeCaptures ?? [], []);
+  for (const [key, value] of Object.entries(row(seed.savedSettings))) assert.deepEqual(row(owner.savedSettings)[key], value);
+  const sourceTasks = rows(seed.sourceTasks), tasks = rows(product.tasks);
+  assert.equal(sourceTasks.length, 2); assert.equal(tasks.length, 2);
+  const sourceInboxes = row(seed.sourceInboxes), inboxes = row(product.inboxes);
+  assert.deepEqual(Object.keys(sourceInboxes).sort(), ['bob', 'carol']);
+  const bob = rows(sourceInboxes.bob), carol = rows(sourceInboxes.carol);
+  assert.equal(bob.length, 2); assert.equal(carol.length, 1);
+  const sourceMessages = [...bob, ...carol];
+  assert.deepEqual(sourceMessages, seed.sourceMessages);
+  assert.equal(new Set(sourceMessages.map(message => message.messageId)).size, 3);
+  const authored = bob.find(message => message.messageId === seed.sourceUserMessageId);
+  assert.ok(authored); assert.equal(authored.source, 'user_sent');
+  const assignedA = bob.find(message => message.messageId !== seed.sourceUserMessageId)!;
+  assert.equal(assignedA.source, 'system_notification'); assert.equal(carol[0]!.source, 'system_notification');
+  for (const [recipient, messages] of [['bob', bob], ['carol', carol]] as const)
+    for (const message of messages) {
+      assert.equal(message.from, 'user'); assert.equal(message.to, recipient);
+      assert.equal(Object.hasOwn(message, 'isMeta'), false, 'these original assignment and human rows are non-meta');
+    }
+  assert.deepEqual(assignedA.taskRefs, [{ taskId: sourceTasks[0]!.id,
+    displayId: sourceTasks[0]!.displayId, teamName: FINITE_SOURCE_TEAM }]);
+  assert.notEqual(sourceTasks[0]!.displayId, sourceTasks[0]!.id, 'retain both legitimate Task A display aliases');
+  const expectedRefs = finiteMixedSourceReferenceCensus(sourceTasks, sourceInboxes);
+  assert.deepEqual(seed.sourceReferences, expectedRefs); assert.equal(expectedRefs.length, 5);
+  const origin = row(product.origin), references = rows(origin.references);
+  assert.equal(references.length, expectedRefs.length);
+  const taskIds = new Set(sourceTasks.map(task => task.id));
+  for (const ref of expectedRefs) {
+    const mapped = references.find(value => value.taskId === ref.taskId && value.displayId === ref.displayId && value.teamName === ref.teamName);
+    assert.ok(mapped, 'every original reference, including distinct display aliases, remains mapped');
+    const target = row(mapped.target); assert.equal(target.taskId, ref.taskId);
+    if (ref.teamName === FINITE_SOURCE_TEAM && taskIds.has(ref.taskId)) {
+      assert.equal(target.kind, 'destination'); assert.equal(target.handleId, handleId);
+      assert.equal(target.teamName, FINITE_SOURCE_TEAM); assert.equal(mapped.canonicalTeamName, FINITE_SOURCE_TEAM);
+    } else {
+      const gap = ref.teamName === FINITE_SOURCE_TEAM;
+      assert.equal(target.kind, gap ? 'gap' : 'archive');
+      assert.equal(target.teamName, ref.teamName); assert.equal(target.ownerId, origin.sourceOwnerId);
+      assert.match(String(mapped.canonicalTeamName), gap ? /^legacy-gap:[a-f0-9]{64}$/u : /^legacy-archive:[a-f0-9]{64}$/u);
+    }
+  }
+  const scoped = (value: unknown) => rows(value).map(ref => {
+    const mapped = references.find(item => item.taskId === ref.taskId && item.displayId === ref.displayId && item.teamName === ref.teamName);
+    assert.ok(mapped); return { ...ref, teamName: mapped.canonicalTeamName };
+  });
+  assert.deepEqual(tasks[0], sourceTasks[0]);
+  assert.deepEqual(tasks[1], { ...sourceTasks[1], descriptionTaskRefs: scoped(sourceTasks[1]!.descriptionTaskRefs) });
+  assert.deepEqual(tasks.map(task => task.owner), ['bob', 'carol']);
+  const expectedInboxes = Object.fromEntries(Object.entries(sourceInboxes).map(([name, messages]) =>
+    [name, rows(messages).map(message => ({ ...message, taskRefs: scoped(message.taskRefs) }))]));
+  assert.deepEqual(inboxes, expectedInboxes, 'all raw notices and human history remain in their original inboxes');
+  const messages = Object.values(expectedInboxes).flat();
+  assert.deepEqual(product.messages, messages);
+  return { members, tasks, messages, inboxes, references };
+}
+
+/** Census actual structured source references without collapsing different display aliases. */
+export function finiteMixedSourceReferenceCensus(tasks: unknown[], inboxes: FiniteImportRow): TaskRef[] {
+  const found = new Map<string, TaskRef>();
+  const add = (value: unknown) => {
+    if (value === undefined) return;
+    assert.ok(Array.isArray(value));
+    for (const item of value) {
+      const ref = finiteImportRow(item);
+      assert.deepEqual(Object.keys(ref).sort(), ['displayId', 'taskId', 'teamName']);
+      const { taskId, displayId, teamName } = ref;
+      assert.ok(typeof taskId === 'string' && typeof displayId === 'string' && typeof teamName === 'string');
+      found.set(JSON.stringify([taskId, displayId, teamName]), { taskId, displayId, teamName });
+      assert.ok(found.size <= 16);
+    }
+  };
+  for (const item of tasks) {
+    const task = finiteImportRow(item); add(task.descriptionTaskRefs); add(task.promptTaskRefs);
+  }
+  for (const value of Object.values(inboxes)) {
+    assert.ok(Array.isArray(value));
+    for (const item of value) add(finiteImportRow(item).taskRefs);
+  }
+  return [...found].sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value);
+}
+
+/** Full raw history, not a filtered list of authored or non-notification messages. */
+export async function readFiniteMixedInboxes(teamRoot: string): Promise<FiniteImportRow> {
+  assert.deepEqual((await readdir(join(teamRoot, 'inboxes'))).sort(), ['bob.json', 'carol.json']);
+  return Object.fromEntries(await Promise.all(['bob', 'carol'].map(async name => {
+    const value: unknown = JSON.parse(await readFile(join(teamRoot, 'inboxes', name + '.json'), 'utf8'));
+    assert.ok(Array.isArray(value) && value.length <= 4);
+    return [name, value] as const;
+  })));
+}
+
+export function assertFiniteMixedMessagePage(value: unknown, expected: FiniteImportRow[]): void {
+  const page = finiteImportRow(value); assert.ok(Array.isArray(page.messages));
+  const messages = page.messages.map(finiteImportRow); assert.equal(messages.length, expected.length);
+  for (const original of expected) {
+    const matches = messages.filter(message => message.messageId === original.messageId);
+    assert.equal(matches.length, 1);
+    for (const field of ['messageId', 'from', 'to', 'source', 'text', 'taskRefs', 'summary', 'timestamp', 'read', 'actionMode'])
+      assert.deepEqual(matches[0]![field], original[field]);
+  }
+}
+
+export async function readFiniteMixedImportedProduct(root: string, seed: FiniteImportRow): Promise<FiniteImportRow> {
+  assert.equal(seed.sourceKind, FINITE_MIXED_SOURCE_KIND);
+  assert.equal(seed.sourceInbox, FINITE_MIXED_SOURCE_INBOX);
+  const team = join(root, 'hoststore/teams', FINITE_SOURCE_TEAM);
+  assert.ok(Array.isArray(seed.sourceTasks) && seed.sourceTasks.length === 2);
+  const tasks = await Promise.all(seed.sourceTasks.map(value =>
+    finiteImportJson(join(root, 'hoststore/tasks', FINITE_SOURCE_TEAM, String(finiteImportRow(value).id) + '.json'))));
+  const inboxes = await readFiniteMixedInboxes(team);
+  return { owner: await finiteImportJson(join(team, '.host-owner/state.json')), tasks, inboxes,
+    messages: Object.values(inboxes).flat(),
+    origin: await finiteImportJson(join(team, '.host-owner/import/source.json')) };
 }

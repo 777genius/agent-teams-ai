@@ -1,8 +1,13 @@
+import { isAbsolute } from 'node:path';
+
 import {
   getLatestQualifiedOpenCodeV2Version,
   getOpenCodeV2EngineVersion,
 } from '@features/opencode-compatibility';
-import { parseOpenCodeInstallOptions } from '@features/opencode-runtime-installer';
+import {
+  isSupportedDefaultHostOpenCodeVersion,
+  parseOpenCodeInstallOptions,
+} from '@features/opencode-runtime-installer';
 import { createCapturedOpenCodeRuntimeInstaller } from '@features/opencode-runtime-installer/main';
 import {
   OPENCODE_RUNTIME_GET_STATUS,
@@ -14,13 +19,18 @@ import { getErrorMessage } from '@shared/utils/errorHandling';
 import { createLogger } from '@shared/utils/logger';
 
 import {
+  captureDesktopRuntimeInstallation,
   captureDesktopRuntimeSources,
   captureDesktopStatusRequest,
   getDesktopProviderStatusPort,
 } from './agentBackend';
 
 import type { OpenCodeRuntimeInstallerService } from '../services';
-import type { IpcResult, OpenCodeRuntimeStatus } from '@shared/types';
+import type {
+  IpcResult,
+  OpenCodeRuntimeStatus,
+  OpenCodeRuntimeStatusRequestOptions,
+} from '@shared/types';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 
 const logger = createLogger('IPC:openCodeRuntime');
@@ -60,21 +70,49 @@ function requireService(): OpenCodeRuntimeInstallerService {
 }
 
 async function handleGetStatus(
-  _event: IpcMainInvokeEvent
+  _event: IpcMainInvokeEvent,
+  input?: unknown
 ): Promise<IpcResult<OpenCodeRuntimeStatus>> {
   try {
+    const options = parseStatusOptions(input);
     const native = getDesktopProviderStatusPort();
-    if (!native) return { success: true, data: await requireService().getStatus() };
+    if (!native) {
+      if (options?.connectionContextToken !== undefined)
+        throw new Error('Selected OpenCode account is unavailable');
+      return { success: true, data: await requireService().getStatus() };
+    }
     const current = captureDesktopStatusRequest(_event);
     if (!current?.() || !native.readOpenCodeRuntimeStatus)
       return { success: false, error: 'Native runtime status request is not authorized' };
-    const captured = await native.readOpenCodeRuntimeStatus();
+    const installation = await captureDesktopRuntimeInstallation(
+      _event,
+      'opencode',
+      options?.connectionContextToken === undefined && options?.projectPath === undefined
+        ? undefined
+        : options
+    );
+    if (options?.connectionContextToken !== undefined && installation.kind !== 'captured')
+      throw new Error('Selected OpenCode account is unavailable');
+    if (installation.kind === 'package-only' || installation.kind === 'support-only') {
+      const status = await requireService().getReadinessStatus('captured-host');
+      if (!installation.isCurrent()) throw new Error('Native runtime status context changed');
+      return {
+        success: true,
+        data:
+          installation.kind === 'support-only'
+            ? supportOnlyStatus(status)
+            : packageOnlyStatus(status),
+      };
+    }
+    const captured = await (options === undefined
+      ? native.readOpenCodeRuntimeStatus()
+      : native.readOpenCodeRuntimeStatus(options));
     if (!current()) return { success: false, error: 'Native runtime status context changed' };
     if (captured === null)
       return { success: false, error: 'Native runtime status could not be confirmed' };
     const status = captured;
     if (!current()) return { success: false, error: 'Native runtime status context changed' };
-    const result = await withV2Maintenance(_event, current, status);
+    const result = await withV2Maintenance(_event, current, status, options);
     if (!current()) return { success: false, error: 'Native runtime status context changed' };
     return { success: true, data: result };
   } catch (error) {
@@ -84,11 +122,68 @@ async function handleGetStatus(
   }
 }
 
+function parseStatusOptions(input: unknown): OpenCodeRuntimeStatusRequestOptions | undefined {
+  if (input === undefined) return undefined;
+  if (!input || typeof input !== 'object' || Array.isArray(input))
+    throw new Error('Invalid OpenCode status context');
+  const row = input as Record<string, unknown>;
+  if (
+    Object.keys(row).some((key) => !['projectPath', 'connectionContextToken'].includes(key)) ||
+    (row.projectPath !== undefined &&
+      row.projectPath !== null &&
+      (typeof row.projectPath !== 'string' ||
+        row.projectPath.length > 8192 ||
+        row.projectPath.includes('\0') ||
+        !isAbsolute(row.projectPath))) ||
+    (row.connectionContextToken !== undefined &&
+      (typeof row.connectionContextToken !== 'string' ||
+        row.connectionContextToken.length < 1 ||
+        row.connectionContextToken.length > 256 ||
+        row.connectionContextToken.includes('\0')))
+  )
+    throw new Error('Invalid OpenCode status context');
+  return {
+    ...(row.projectPath === undefined ? {} : { projectPath: row.projectPath as string | null }),
+    ...(row.connectionContextToken === undefined
+      ? {}
+      : { connectionContextToken: row.connectionContextToken as string }),
+  };
+}
+
+function supportOnlyStatus(status: OpenCodeRuntimeStatus): OpenCodeRuntimeStatus {
+  if (!status.installed || !status.version || !getOpenCodeV2EngineVersion(status.version))
+    throw new Error(
+      'The selected OpenCode V2 installation changed. Restart the app before retrying.'
+    );
+  if (status.state === 'failed') return status;
+  if (status.v2Support === 'required') return { ...status, state: 'idle' };
+  return {
+    ...status,
+    state: 'failed',
+    error: 'OpenCode support is installed. Restart the app to make it available for teams.',
+  };
+}
+
+function packageOnlyStatus(status: OpenCodeRuntimeStatus): OpenCodeRuntimeStatus {
+  if (!status.installed || status.state === 'failed') return status;
+  if (status.version && getOpenCodeV2EngineVersion(status.version))
+    return supportOnlyStatus(status);
+  const supported = status.version && isSupportedDefaultHostOpenCodeVersion(status.version);
+  return {
+    ...status,
+    state: 'failed',
+    error: supported
+      ? 'OpenCode is installed locally. Restart the app to make it available for teams.'
+      : `OpenCode ${status.version ?? ''} is installed, but this app does not support this version for teams. Update the app before launching with it.`,
+  };
+}
+
 /** Optional maintenance is observed beside the same original engine, never as its replacement. */
 async function withV2Maintenance(
   event: IpcMainInvokeEvent,
   current: () => boolean,
-  status: OpenCodeRuntimeStatus
+  status: OpenCodeRuntimeStatus,
+  options?: OpenCodeRuntimeStatusRequestOptions
 ): Promise<OpenCodeRuntimeStatus> {
   if (
     !status.installed ||
@@ -98,7 +193,7 @@ async function withV2Maintenance(
     !status.sourceRevision
   )
     return status;
-  const sources = await captureDesktopRuntimeSources(event, 'opencode');
+  const sources = await captureDesktopRuntimeSources(event, 'opencode', undefined, options);
   if (!current()) throw new Error('Native runtime status context changed');
   if (!sources) return status;
   const original = await sources.current();
@@ -171,13 +266,49 @@ async function handleInstall(
   options?: unknown
 ): Promise<IpcResult<OpenCodeRuntimeStatus>> {
   try {
-    const validated = parseOpenCodeInstallOptions(options);
-    const captured = captureDesktopRuntimeSources(_event, 'opencode');
+    if (options !== undefined && (!options || typeof options !== 'object' || Array.isArray(options)))
+      throw new Error('Invalid OpenCode installation options');
+    const { projectPath, connectionContextToken, ...nativeOptions } = (options ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const context = parseStatusOptions({ projectPath, connectionContextToken });
+    const validated = parseOpenCodeInstallOptions(nativeOptions);
+    const scoped = context?.projectPath != null || context?.connectionContextToken !== undefined;
+    const installation = await captureDesktopRuntimeInstallation(
+      _event,
+      'opencode',
+      scoped ? context : undefined
+    );
+    if (scoped && installation.kind !== 'captured')
+      throw new Error('Selected OpenCode runtime is unavailable');
+    if (installation.kind === 'support-only') {
+      if (validated.supportOnly !== true || validated.generation !== 'v2')
+        throw new Error('Install OpenCode V2 support before starting teams.');
+      if (!installation.isCurrent()) throw new Error('Runtime installation context changed');
+      const status = await requireService().install(validated, 'desktop-support');
+      if (!installation.isCurrent()) throw new Error('Runtime installation context changed');
+      return { success: true, data: supportOnlyStatus(status) };
+    }
+    if (installation.kind === 'package-only') {
+      if (!installation.isCurrent()) throw new Error('Runtime installation context changed');
+      const supportOnly = validated.generation === 'v2' && validated.supportOnly === true;
+      const status = await requireService().install(
+        validated,
+        supportOnly ? 'desktop-support' : 'desktop-bootstrap'
+      );
+      if (!installation.isCurrent()) throw new Error('Runtime installation context changed');
+      return {
+        success: true,
+        data: supportOnly ? supportOnlyStatus(status) : packageOnlyStatus(status),
+      };
+    }
     return {
       success: true,
-      data: captured
-        ? await capturedInstaller!.install(await captured, validated)
-        : await requireService().install(validated),
+      data:
+        installation.kind === 'captured'
+          ? await capturedInstaller!.install(await installation.captureSources(), validated)
+          : await requireService().install(validated),
     };
   } catch (error) {
     const message = getErrorMessage(error);
@@ -203,9 +334,9 @@ async function handleInvalidateStatus(
       return { success: true, data: undefined };
     }
     requireService().invalidateStatusCache();
-    const captured = captureDesktopRuntimeSources(_event, 'opencode');
-    if (captured) {
-      const status = await capturedInstaller!.selectInstalled(await captured);
+    const installation = await captureDesktopRuntimeInstallation(_event, 'opencode');
+    if (installation.kind === 'captured') {
+      const status = await capturedInstaller!.selectInstalled(await installation.captureSources());
       if (status.state !== 'ready')
         throw new Error(status.error ?? 'OpenCode selection could not be confirmed.');
     }

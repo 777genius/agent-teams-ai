@@ -4233,7 +4233,10 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       }
       const response = await unwrapIpc('team:create', () => api.teams.createTeam(request));
       responseRunId = response.runId;
-      if (!isContextRequestScopeCurrent(get, requestScope)) {
+      if (
+        !isContextRequestScopeCurrent(get, requestScope) ||
+        !teamProvisioningAttemptTracker.isCurrent(request.teamName, attemptId)
+      ) {
         teamProvisioningAttemptTracker.finish(request.teamName, attemptId);
         return response;
       }
@@ -4257,9 +4260,6 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         const realProgressAlreadyExists = response.runId in nextRuns;
         if (pendingRun) {
           delete nextRuns[pendingRunId];
-          // Only use pending data as fallback if real progress events haven't arrived yet.
-          // This prevents overwriting real progress (e.g. 'assembling') with stale pending data ('spawning')
-          // when the invoke response arrives before IPC progress events.
           if (!realProgressAlreadyExists) {
             nextRuns[response.runId] = { ...pendingRun, runId: response.runId };
           }
@@ -4327,7 +4327,10 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     }
   },
 
-  launchTeam: async (request: TeamLaunchRequest, dispatch = api.teams.launchTeam) => {
+  launchTeam: async (request: TeamLaunchRequest, dispatch?: typeof api.teams.launchTeam) => {
+    // Host API property access returns a fresh launchTeam closure.
+    const isDefaultDispatcher = dispatch === undefined;
+    const launch = dispatch ?? api.teams.launchTeam;
     const analyticsStartedAtMs = Date.now();
     const existingTeamData = selectTeamDataForName(get(), request.teamName);
     const launchAnalyticsContext = buildTeamLaunchAnalyticsContext(
@@ -4335,7 +4338,6 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       existingTeamData,
       analyticsStartedAtMs
     );
-    // Ensure provisioning progress subscription is active (defensive).
     get().subscribeProvisioningProgress();
     invalidateTeamLocalStateEpoch(request.teamName);
     clearPendingReplyRefreshTimer(request.teamName);
@@ -4351,13 +4353,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         [request.teamName]: floor,
       },
     }));
-    // Clear stale provisioning runs for this team so the banner starts fresh
     set((state) => ({
       ...collectStartedProvisioningAttemptCleanup(state, request.teamName),
       ...collectTeamScopedVisibleLoadingResets(state, request.teamName),
     }));
 
-    // Optimistic progress entry: ensures banner shows even if IPC progress is delayed/missed.
     const pendingRunId = `pending:${request.teamName}:${attemptId}`;
     set((state) => ({
       provisioningRuns: {
@@ -4396,15 +4396,15 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     set((state) => projectToolApprovalSettings(state, request.teamName, launchSettings));
     let responseRunId: string | null = null;
     try {
-      // The runtime is addressed by a verified physical alias, even when UI
-      // launch/progress uses the logical team. Reset its persisted policy before
-      // native launch; otherwise an old "allow all" selection survives relaunch.
-      const context =
-        dispatch === api.teams.launchTeam
-          ? await api.teams.getProjectContextView(request.teamName, request.cwd)
-          : null;
-      if (!isContextRequestScopeCurrent(get, requestScope)) {
-        throw new Error('The project context changed before the team could launch. Try again.');
+      // Reset the verified physical runtime policy before native launch.
+      const context = isDefaultDispatcher
+        ? await api.teams.getProjectContextView(request.teamName, request.cwd)
+        : null;
+      if (
+        !isContextRequestScopeCurrent(get, requestScope) ||
+        !teamProvisioningAttemptTracker.isCurrent(request.teamName, attemptId)
+      ) {
+        throw new Error('The project context changed or the launch was superseded. Try again.');
       }
       if (context?.mode === 'per_project' && context.state === 'ready') {
         set((state) =>
@@ -4412,16 +4412,22 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         );
         await persistAndAwaitToolApprovalSettingsSync(context.executionTeamName, launchSettings);
       }
-      if (!isContextRequestScopeCurrent(get, requestScope)) {
-        throw new Error('The project context changed before the team could launch. Try again.');
+      if (
+        !isContextRequestScopeCurrent(get, requestScope) ||
+        !teamProvisioningAttemptTracker.isCurrent(request.teamName, attemptId)
+      ) {
+        throw new Error('The project context changed or the launch was superseded. Try again.');
       }
-      const response = await unwrapIpc('team:launch', () => dispatch(request));
+      const response = await unwrapIpc('team:launch', () => launch(request));
       if (response.launchStatus === 'unconfirmed')
         throw new Error(
           'Team saved. Launch was not confirmed. Check this team before launching again.'
         );
       responseRunId = response.runId;
-      if (!isContextRequestScopeCurrent(get, requestScope)) {
+      if (
+        !isContextRequestScopeCurrent(get, requestScope) ||
+        !teamProvisioningAttemptTracker.isCurrent(request.teamName, attemptId)
+      ) {
         teamProvisioningAttemptTracker.finish(request.teamName, attemptId);
         return response.runId;
       }
@@ -4439,9 +4445,6 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         const realProgressAlreadyExists = response.runId in nextRuns;
         if (pendingRun) {
           delete nextRuns[pendingRunId];
-          // Only use pending data as fallback if real progress events haven't arrived yet.
-          // This prevents overwriting real progress (e.g. 'assembling') with stale pending data ('spawning')
-          // when the invoke response arrives before IPC progress events.
           if (!realProgressAlreadyExists) {
             nextRuns[response.runId] = { ...pendingRun, runId: response.runId };
           }

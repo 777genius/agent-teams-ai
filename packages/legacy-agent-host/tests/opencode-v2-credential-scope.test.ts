@@ -18,6 +18,9 @@ import { AcceptedOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
 import { PreparedOpenCodeV2Credential } from '../dist/adapters/providers/PreparedOpenCodeV2Credential.js';
 import { prepareOpenCodeTestAccount, prepareOpenCodeTestAuth, testOpenCodeFingerprintKdf } from './fixtures/prepared-opencode-account.ts';
+import { testLegacyOpenCodeAuthDigest } from './fixtures/opencode-auth-material.ts';
+import { storedCredentialCommandSchema } from '../dist/management/commandRecords.js';
+import { matchesOpenCodeV2AuthWitness } from '../dist/management/openCodeV2AuthWitness.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 
@@ -36,6 +39,43 @@ function fixture() {
     cleanup: () => rmSync(root, { force: true, recursive: true }),
   };
 }
+
+test('historical auth witnesses remain stable when account-source metadata is added', async t => {
+  const f = fixture(); t.after(f.cleanup);
+  f.write({ 'TEST-provider': { type: 'api', key: 'TEST-historical-key' } });
+  const original = storedCredentialCommandSchema.parse({
+    schemaVersion: 1, commandId: 'TEST-historical-auth', kind: 'credential.set',
+    profileId: 'TEST-profile', configRevision: 'TEST-revision', providerId: 'TEST-provider',
+    fingerprint: 'a'.repeat(64), selectionDigest: 'b'.repeat(64), resourceId: 'c'.repeat(64),
+    resourceHeld: false, phase: 'completed', finishedAtMs: 1,
+    openCodeV2: { phase: 'probe-completed', integrationId: 'TEST-provider', nativeNamespace: 'd'.repeat(64),
+      beforeAuthDigest: 'e'.repeat(64), authDigest: testLegacyOpenCodeAuthDigest(f.profile, 'TEST-provider'),
+      credentialId: 'cred_TEST', verification: { commandId: 'TEST-verification', modelId: 'TEST-model', ok: true } },
+  });
+  const originalBytes = JSON.stringify(original), authBytes = readFileSync(f.file);
+  const native = new OpenCodeV2CredentialScope(
+    { ...f.profile, credentialSource: 'native' },
+    'TEST-provider',
+    () => true
+  ).capture();
+  const managed = new OpenCodeV2CredentialScope(
+    { ...f.profile, credentialSource: 'app-managed' },
+    'TEST-provider',
+    () => true
+  ).capture();
+
+  for (const captured of [native, managed]) {
+    assert.equal(await matchesOpenCodeV2AuthWitness(captured, original, () => {}), true,
+      'account-source metadata preserves the same complete historical witness');
+    assert.equal(await matchesOpenCodeV2AuthWitness(captured, { ...original, resourceHeld: true }, () => {}), false,
+      'metadata compatibility cannot admit an unreleased original');
+  }
+  assert.equal(JSON.stringify(original), originalBytes);
+  assert.deepEqual(readFileSync(f.file), authBytes, 'historical comparison cannot rewrite the selected auth source');
+  f.write({ 'TEST-provider': { type: 'api', key: 'TEST-changed-key' } });
+  assert.equal(await matchesOpenCodeV2AuthWitness(f.scope().capture(), original, () => {}), false,
+    'a changed selected key cannot inherit the historical witness');
+});
 
 test('original captured credential absence rejects later keys, revoked owners and throwing callbacks', async t => {
   const f = fixture(); t.after(f.cleanup);
@@ -704,4 +744,21 @@ test('an explicit missing native integration never redirects a captured key to a
   assert.deepEqual(requests, [{ method: 'GET', path: '/api/integration/TEST-explicit-missing' }]);
   assert.deepEqual(JSON.parse(readFileSync(f.file, 'utf8')),
     { 'TEST-provider': { type: 'api', key: 'TEST-captured-private-key' } });
+});
+
+test('explicit managed and native accounts retain their separate same-provider credentials without rewriting either store', t => {
+  const f = fixture(); t.after(f.cleanup);
+  f.write({ 'TEST-provider': { type: 'api', key: 'TEST-managed-key' } });
+  const nativeData = join(f.home, '.local', 'share');
+  mkdirSync(join(nativeData, 'opencode'), { recursive: true });
+  const nativeFile = join(nativeData, 'opencode', 'auth.json');
+  writeFileSync(nativeFile, JSON.stringify({ 'TEST-provider': { type: 'api', key: 'TEST-native-key' } }), { mode: 0o600 });
+  const managedBefore = readFileSync(f.file), nativeBefore = readFileSync(nativeFile);
+  assert.throws(() => f.scope().capture(), 'unmarked historical account still refuses a foreign native source');
+  const managed = new OpenCodeV2CredentialScope({ ...f.profile, accountBinding: 'TEST-managed-account', credentialSource: 'app-managed' }, 'TEST-provider', () => true).capture();
+  const native = new OpenCodeV2CredentialScope({ environment: { ...f.profile.environment, XDG_DATA_HOME: nativeData }, accountBinding: 'TEST-native-account' }, 'TEST-provider', () => true).capture();
+  assert.equal(managed.readKey(), 'TEST-managed-key');
+  assert.equal(native.readKey(), 'TEST-native-key');
+  assert.deepEqual(readFileSync(f.file), managedBefore);
+  assert.deepEqual(readFileSync(nativeFile), nativeBefore);
 });

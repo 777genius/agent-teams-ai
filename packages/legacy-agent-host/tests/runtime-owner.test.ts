@@ -188,6 +188,115 @@ async function setup(t: { after(fn: () => Promise<void> | void): void }) {
   return { root, store, sessions, make, opens: () => opens };
 }
 
+test('rejects NUL explicit Stop command IDs before retiring or sealing the session', async (t) => {
+  const f = await setup(t),
+    runtime = f.make('host-1');
+  await runtime.openSession({ binding: binding(), config: config() });
+  const before = runtime.readSession(binding()).record;
+  const session = f.sessions.get('session-A')!;
+  await assert.rejects(
+    runtime.stopSession(
+      binding(),
+      undefined,
+      ['TEST-invalid', 'stop'].join(String.fromCharCode(0))
+    ),
+    (error) => error instanceof RuntimeOwnerError && error.code === 'invalid'
+  );
+  assert.deepEqual(runtime.readSession(binding()).record, before);
+  assert.equal(session.closeCalls, 0);
+});
+
+test('explicit Stop persists its exact intent before close, survives cold reads and reuses it on retry', async (t) => {
+  const f = await setup(t),
+    runtime = f.make('host-1');
+  await runtime.openSession({ binding: binding(), config: config() });
+  const session = f.sessions.get('session-A')!,
+    close = session.close.bind(session);
+  session.close = async () => {
+    assert.deepEqual(runtime.readSession(binding()).record?.explicitStop, {
+      commandId: 'TEST-explicit-stop',
+      bindingDigest: runtimeDigest(binding()),
+    });
+    return close();
+  };
+  const stopped = await runtime.stopSession(binding(), undefined, 'TEST-explicit-stop');
+  assert.equal(stopped.phase, 'closed');
+  assert.equal(stopped.custody, 'released');
+  const retry = await runtime.stopSession(binding(), undefined, 'TEST-later-stop');
+  assert.deepEqual(retry, stopped);
+  assert.equal(session.closeCalls, 1);
+  assert.deepEqual(
+    f.make('host-2').readSession(binding()).record?.explicitStop,
+    stopped.explicitStop
+  );
+  assert.throws(
+    () =>
+      f.store.fenced(binding(), (tx) => {
+        const changed = tx.get()!;
+        changed.explicitStop = {
+          commandId: 'TEST-foreign-stop',
+          bindingDigest: runtimeDigest(binding('A', 'foreign')),
+        };
+        tx.put(changed);
+      }),
+    RuntimeOwnerError
+  );
+  const nextBinding = binding('A', 'generation-2');
+  await runtime.openSession({ binding: nextBinding, config: { ...config(), generation: 2 } });
+  assert.equal(
+    runtime.readSession(nextBinding).record?.explicitStop,
+    undefined,
+    'a fresh generation never inherits the previous Stop intent'
+  );
+});
+
+for (const mode of ['cleanup', 'already-failed', 'not-ready', 'unconfirmed'] as const) {
+  test(`explicit Stop presentation witness stays conservative for ${mode}`, async (t) => {
+    const f = await setup(t),
+      runtime = f.make('host-1');
+    await runtime.openSession({ binding: binding(), config: config() });
+    if (mode === 'already-failed' || mode === 'not-ready')
+      f.store.fenced(binding(), (tx) => {
+        const record = tx.get()!;
+        record.nativeReady = false;
+        if (mode === 'already-failed') record.diagnostic = 'observe-failed';
+        tx.put(record);
+      });
+    if (mode === 'unconfirmed') f.sessions.get('session-A')!.cleanup = 'unknown';
+    const stopped =
+      mode === 'cleanup'
+        ? await runtime.stopCapturedSession(binding())
+        : await runtime.stopSession(binding(), undefined, 'TEST-explicit-stop');
+    if (mode === 'unconfirmed') {
+      assert.equal(stopped.phase, 'held');
+      assert.equal(stopped.custody, 'unknown');
+      const retry = await runtime.stopSession(binding(), undefined, 'TEST-retry-unknown-close');
+      assert.equal(retry.custody, 'unknown');
+      assert.deepEqual(retry.explicitStop, stopped.explicitStop);
+      assert.equal(f.sessions.get('session-A')!.closeCalls, 1);
+    } else if (mode === 'not-ready') {
+      assert.deepEqual(
+        stopped.explicitStop,
+        {
+          commandId: 'TEST-explicit-stop',
+          bindingDigest: runtimeDigest(binding()),
+        },
+        'an admitted, owned session can be explicitly stopped before native readiness'
+      );
+      const later = await runtime.stopSession(binding(), undefined, 'TEST-retry-after-stop');
+      assert.deepEqual(later.explicitStop, stopped.explicitStop);
+    } else {
+      assert.equal(stopped.explicitStop, undefined);
+      const later = await runtime.stopSession(binding(), undefined, 'TEST-retry-after-cleanup');
+      assert.equal(
+        later.explicitStop,
+        undefined,
+        'retry cannot relabel an earlier failure or cleanup'
+      );
+    }
+  });
+}
+
 test('durable admission survives lost ACK; immutable duplicates reuse one operation and changed payload conflicts', async (t) => {
   const f = await setup(t);
   const runtime = f.make('host-1');
@@ -456,7 +565,8 @@ test('Runtime storage checks each native root component before creating a missin
     assert.ok((await readdir(nested)).includes('runtime-sessions'));
     assert.ok((await readdir(nested)).includes('runtime-checkpoints'));
 
-    const foreign = join(root, 'foreign'), alias = join(root, 'alias');
+    const foreign = join(root, 'foreign'),
+      alias = join(root, 'alias');
     await mkdir(foreign);
     await symlink(foreign, alias, process.platform === 'win32' ? 'junction' : 'dir');
     const before = await readdir(foreign);
@@ -465,7 +575,9 @@ test('Runtime storage checks each native root component before creating a missin
     assert.deepEqual(await readdir(foreign), before);
     assert.throws(() => new FileRuntimeStore(alias), { code: 'invalid' });
     assert.deepEqual(await readdir(foreign), before);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('runtime namespace and member directories reject symlinks without touching the target', async (t) => {
@@ -675,28 +787,37 @@ test('repeated settled unknown close retains held custody debt without another n
   await tick();
   const [namespace] = await readdir(join(f.root, 'runtime-sessions'));
   assert.ok(namespace);
-  const paths = [join(f.root, 'runtime-sessions', namespace, runtimeDigest(binding()) + '.json'),
-    join(f.root, 'runtime-events', runtimeDigest(binding()) + '.json')];
-  const before = await Promise.all(paths.map(path => readFile(path)));
+  const paths = [
+    join(f.root, 'runtime-sessions', namespace, runtimeDigest(binding()) + '.json'),
+    join(f.root, 'runtime-events', runtimeDigest(binding()) + '.json'),
+  ];
+  const before = await Promise.all(paths.map((path) => readFile(path)));
   for (const owner of [runtime, f.make('host-2', { authorize: () => false, events: f.store })]) {
     const repeated = await owner.stopCapturedSession(binding());
     assert.equal(repeated.phase, 'held');
     assert.equal(repeated.custody, 'unknown');
     assert.equal(repeated.closeClaimed, true);
     assert.equal(repeated.sealed, true);
-    assert.deepEqual(await Promise.all(paths.map(path => readFile(path))), before,
-      'settled unknown close must not append duplicate held observations');
+    assert.deepEqual(
+      await Promise.all(paths.map((path) => readFile(path))),
+      before,
+      'settled unknown close must not append duplicate held observations'
+    );
   }
   assert.equal(session.closeCalls, 1);
   assert.equal(f.opens(), 1);
 });
 
-
 test('driver-less held shutdown publishes sealing once and cold disposal preserves original bytes', async (t) => {
-  const f = await setup(t), runtime = f.make('host-1', {
-    events: f.store,
-    driverFactory: { open: async () => { throw new Error('TEST factory rejected'); } },
-  });
+  const f = await setup(t),
+    runtime = f.make('host-1', {
+      events: f.store,
+      driverFactory: {
+        open: async () => {
+          throw new Error('TEST factory rejected');
+        },
+      },
+    });
   await runtime.admitDelivery(delivery('queued-before-factory-rejection'));
   const failed = await runtime.openSession({ binding: binding(), config: config() });
   assert.equal(failed.phase, 'held');
@@ -707,23 +828,32 @@ test('driver-less held shutdown publishes sealing once and cold disposal preserv
   assert.equal(stopped.sealed, true);
   assert.equal(stopped.custody, 'unknown');
   assert.equal(stopped.inputs[0]?.phase, 'cancelled');
-  assert.ok(f.store.readActivity(binding())!.sequence > sequence,
-    'actual sealing and admission cancellation must remain observable');
+  assert.ok(
+    f.store.readActivity(binding())!.sequence > sequence,
+    'actual sealing and admission cancellation must remain observable'
+  );
   const [namespace] = await readdir(join(f.root, 'runtime-sessions'));
   assert.ok(namespace);
-  const paths = [join(f.root, 'runtime-sessions', namespace, runtimeDigest(binding()) + '.json'),
-    join(f.root, 'runtime-events', runtimeDigest(binding()) + '.json')];
-  const before = await Promise.all(paths.map(path => readFile(path)));
+  const paths = [
+    join(f.root, 'runtime-sessions', namespace, runtimeDigest(binding()) + '.json'),
+    join(f.root, 'runtime-events', runtimeDigest(binding()) + '.json'),
+  ];
+  const before = await Promise.all(paths.map((path) => readFile(path)));
   const cold = f.make('host-2', { events: f.store, authorize: () => false });
-  await assert.rejects(cold.stopSession(binding()),
-    error => error instanceof RuntimeOwnerError && error.code === 'forbidden');
+  await assert.rejects(
+    cold.stopSession(binding()),
+    (error) => error instanceof RuntimeOwnerError && error.code === 'forbidden'
+  );
   for (const owner of [runtime, cold, cold]) {
     const repeated = await owner.stopCapturedSession(binding());
     assert.equal(repeated.phase, 'held');
     assert.equal(repeated.custody, 'unknown');
     assert.equal(repeated.diagnostic, 'open-unknown');
-    assert.deepEqual(await Promise.all(paths.map(path => readFile(path))), before,
-      'repeated driver-less shutdown must preserve raw record and activity bytes');
+    assert.deepEqual(
+      await Promise.all(paths.map((path) => readFile(path))),
+      before,
+      'repeated driver-less shutdown must preserve raw record and activity bytes'
+    );
   }
   assert.equal(f.opens(), 0);
   assert.equal(f.sessions.size, 0);
@@ -783,9 +913,9 @@ for (const change of ['expiry', 'terminal-input', 'pending-control'] as const) {
   });
 }
 
-
 test('cold metadata shutdown preserves settled closed Runtime bytes, original unknown input and event sequence', async (t) => {
-  const f = await setup(t), first = f.make('host-1', { events: f.store });
+  const f = await setup(t),
+    first = f.make('host-1', { events: f.store });
   await first.openSession({ binding: binding(), config: config() });
   await first.admitDelivery(delivery('interrupted-original'));
   await first.dispatchNext(binding());
@@ -796,26 +926,34 @@ test('cold metadata shutdown preserves settled closed Runtime bytes, original un
   assert.equal(stopped.inputs[0]?.phase, 'unknown');
   const [namespace] = await readdir(join(f.root, 'runtime-sessions'));
   assert.ok(namespace);
-  const paths = [join(f.root, 'runtime-sessions', namespace, runtimeDigest(binding()) + '.json'),
-    join(f.root, 'runtime-events', runtimeDigest(binding()) + '.json')];
-  const before = await Promise.all(paths.map(path => readFile(path)));
+  const paths = [
+    join(f.root, 'runtime-sessions', namespace, runtimeDigest(binding()) + '.json'),
+    join(f.root, 'runtime-events', runtimeDigest(binding()) + '.json'),
+  ];
+  const before = await Promise.all(paths.map((path) => readFile(path)));
   const cold = f.make('host-2', { events: f.store });
   await cold.stopCapturedSession(binding());
   await cold.stopCapturedSession(binding());
-  assert.deepEqual(await Promise.all(paths.map(path => readFile(path))), before,
-    'cold read-only Host cleanup must not append duplicate closed observations');
+  assert.deepEqual(
+    await Promise.all(paths.map((path) => readFile(path))),
+    before,
+    'cold read-only Host cleanup must not append duplicate closed observations'
+  );
   assert.equal(cold.readSession(binding()).record?.inputs[0]?.phase, 'unknown');
   assert.equal(f.opens(), 1);
   assert.equal(f.sessions.get('session-A')?.closeCalls, 1);
 });
 
 test('closed Runtime with unfinished sealing still publishes actual admission cancellation once', async (t) => {
-  const f = await setup(t), runtime = f.make('host-1', { events: f.store });
+  const f = await setup(t),
+    runtime = f.make('host-1', { events: f.store });
   await runtime.admitDelivery(delivery('queued-original'));
-  f.store.fenced(binding(), tx => {
+  f.store.fenced(binding(), (tx) => {
     const record = tx.get()!;
-    record.phase = 'closed'; record.custody = 'released';
-    record.sealed = false; record.nativeReady = false;
+    record.phase = 'closed';
+    record.custody = 'released';
+    record.sealed = false;
+    record.nativeReady = false;
     tx.put(record);
   });
   const before = f.store.readActivity(binding())!.sequence;
@@ -823,8 +961,10 @@ test('closed Runtime with unfinished sealing still publishes actual admission ca
   assert.equal(closed.sealed, true);
   assert.equal(closed.nativeReady, false);
   assert.equal(closed.inputs[0]?.phase, 'cancelled');
-  assert.ok(f.store.readActivity(binding())!.sequence > before,
-    'meaningful closure correction must remain observable');
+  assert.ok(
+    f.store.readActivity(binding())!.sequence > before,
+    'meaningful closure correction must remain observable'
+  );
   const settled = JSON.stringify(f.store.readActivity(binding()));
   await runtime.stopCapturedSession(binding());
   assert.equal(JSON.stringify(f.store.readActivity(binding())), settled);
@@ -833,10 +973,15 @@ test('closed Runtime with unfinished sealing still publishes actual admission ca
 
 test('P1 fresh captured input preflight precedes writes and never rechecks an original receipt', async (t) => {
   const f = await setup(t);
-  let allowed = true, checked = 0;
+  let allowed = true,
+    checked = 0;
   const runtime = f.make('host-1', {
     maxInputBytes: 8 * 1024 * 1024,
-    inputPreflight: input => { checked++; assert.deepEqual(input.binding, binding()); return allowed; },
+    inputPreflight: (input) => {
+      checked++;
+      assert.deepEqual(input.binding, binding());
+      return allowed;
+    },
   });
   const original = { ...delivery('TEST-unicode-original'), content: '界'.repeat(30_000) };
   const accepted = await runtime.admitDelivery(original);
@@ -845,10 +990,16 @@ test('P1 fresh captured input preflight precedes writes and never rechecks an or
   allowed = false;
   assert.deepEqual(await runtime.admitDelivery(original), accepted);
   assert.deepEqual(await runtime.lookupDelivery(original), accepted);
-  assert.equal(runtime.fingerprintDelivery(original), accepted.receipt &&
-    typeof accepted.receipt === 'object' && !Array.isArray(accepted.receipt) ? accepted.receipt.fingerprint : undefined);
-  await assert.rejects(runtime.admitDelivery({ ...delivery('TEST-too-large'), content: 'TEST raw fits' }),
-    { code: 'invalid' });
+  assert.equal(
+    runtime.fingerprintDelivery(original),
+    accepted.receipt && typeof accepted.receipt === 'object' && !Array.isArray(accepted.receipt)
+      ? accepted.receipt.fingerprint
+      : undefined
+  );
+  await assert.rejects(
+    runtime.admitDelivery({ ...delivery('TEST-too-large'), content: 'TEST raw fits' }),
+    { code: 'invalid' }
+  );
   assert.equal(runtimeDigest(runtime.readSession(binding()).record), before);
   assert.equal(checked, 2);
   assert.equal((await runtime.cancelDelivery(original)).outcome, 'not_admitted');
@@ -857,7 +1008,8 @@ test('P1 fresh captured input preflight precedes writes and never rechecks an or
 });
 
 test('P1 queued original text has an exact 8 MiB aggregate without changing the 128-input limit', async (t) => {
-  const f = await setup(t), bytes = 8 * 1024 * 1024;
+  const f = await setup(t),
+    bytes = 8 * 1024 * 1024;
   const options = { maxInputBytes: bytes, maxQueuedInputBytes: bytes };
   for (const maxQueuedInputBytes of [0, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY])
     assert.throws(() => f.make('TEST-invalid', { maxQueuedInputBytes }), { code: 'invalid' });
@@ -867,16 +1019,32 @@ test('P1 queued original text has an exact 8 MiB aggregate without changing the 
   const accepted = await runtime.admitDelivery(first);
   await runtime.admitDelivery(second);
   const before = runtimeDigest(runtime.readSession(binding()).record);
-  await assert.rejects(runtime.admitDelivery({ ...delivery('TEST-extra-byte'), content: 'x' }), { code: 'busy' });
+  await assert.rejects(runtime.admitDelivery({ ...delivery('TEST-extra-byte'), content: 'x' }), {
+    code: 'busy',
+  });
   assert.equal(runtimeDigest(runtime.readSession(binding()).record), before);
-  assert.deepEqual(await runtime.admitDelivery(first), accepted, 'a full byte budget cannot break original replay');
+  assert.deepEqual(
+    await runtime.admitDelivery(first),
+    accepted,
+    'a full byte budget cannot break original replay'
+  );
   await runtime.cancelDelivery(first);
-  assert.equal((await runtime.admitDelivery({ ...delivery('TEST-freed-byte'), content: 'x' })).outcome, 'admitted');
-  const counted = f.make('host-1', options), target = binding('TEST-count');
+  assert.equal(
+    (await runtime.admitDelivery({ ...delivery('TEST-freed-byte'), content: 'x' })).outcome,
+    'admitted'
+  );
+  const counted = f.make('host-1', options),
+    target = binding('TEST-count');
   for (let index = 0; index < 128; index++)
     await counted.admitDelivery({ ...delivery('TEST-count-' + index, target), content: 'x' });
-  await assert.rejects(counted.admitDelivery({ ...delivery('TEST-count-overflow', target), content: 'x' }), { code: 'busy' });
-  assert.equal((await counted.admitDelivery({ ...delivery('TEST-count-0', target), content: 'x' })).outcome, 'admitted');
+  await assert.rejects(
+    counted.admitDelivery({ ...delivery('TEST-count-overflow', target), content: 'x' }),
+    { code: 'busy' }
+  );
+  assert.equal(
+    (await counted.admitDelivery({ ...delivery('TEST-count-0', target), content: 'x' })).outcome,
+    'admitted'
+  );
   assert.equal(f.opens(), 0);
 });
 
@@ -885,33 +1053,55 @@ test('P1 claimed consumed and unknown inputs retain their queued bytes until ter
     const f = await setup(t);
     const runtime = f.make('host-1', { maxInputBytes: 32, maxQueuedInputBytes: 12 });
     await runtime.openSession({ binding: binding(), config: config() });
-    const session = f.sessions.get('session-A')!, handoff = deferred<Reply<Handoff>>();
+    const session = f.sessions.get('session-A')!,
+      handoff = deferred<Reply<Handoff>>();
     if (phase === 'claimed') session.submitAction = () => handoff.promise;
-    if (phase === 'unknown') session.submitAction = async () => { throw new Error('TEST uncertain handoff'); };
+    if (phase === 'unknown')
+      session.submitAction = async () => {
+        throw new Error('TEST uncertain handoff');
+      };
     await runtime.admitDelivery({ ...delivery('TEST-active'), content: '界界' });
     await runtime.admitDelivery({ ...delivery('TEST-queued'), content: '😀' });
     const dispatch = runtime.dispatchNext(binding());
-    if (phase === 'claimed') await tick(); else await dispatch;
+    if (phase === 'claimed') await tick();
+    else await dispatch;
     assert.equal(runtime.readSession(binding()).record?.inputs[0]?.phase, phase);
-    await assert.rejects(runtime.admitDelivery({ ...delivery('TEST-overflow'), content: 'abc' }), { code: 'busy' });
+    await assert.rejects(runtime.admitDelivery({ ...delivery('TEST-overflow'), content: 'abc' }), {
+      code: 'busy',
+    });
     assert.equal(runtime.readSession(binding()).record?.inputs.length, 2);
     if (phase === 'claimed') {
       const input = session.submits[0]!;
-      handoff.resolve({ ok: true, value: { inputId: input.inputId, operationRef: input.operationRef,
-        delivery: 'client-consumed', providerAcceptance: 'unknown' } });
+      handoff.resolve({
+        ok: true,
+        value: {
+          inputId: input.inputId,
+          operationRef: input.operationRef,
+          delivery: 'client-consumed',
+          providerAcceptance: 'unknown',
+        },
+      });
       await dispatch;
     }
-    session.result(); await tick();
+    session.result();
+    await tick();
     assert.equal(runtime.readSession(binding()).record?.inputs[0]?.phase, 'terminal');
-    assert.equal((await runtime.admitDelivery({ ...delivery('TEST-after-settlement'), content: '12345678' })).outcome, 'admitted');
+    assert.equal(
+      (await runtime.admitDelivery({ ...delivery('TEST-after-settlement'), content: '12345678' }))
+        .outcome,
+      'admitted'
+    );
     assert.equal(session.submits.length, 1);
   }
 });
 
 test('P1 context preparation receives original attachment refs without changing intent or native proof bytes', async (t) => {
   const f = await setup(t);
-  const refs = [{ artifactId: 'TEST-artifact', mimeType: 'text/plain', byteLength: 3, digest: 'a'.repeat(64) }];
-  const prefix = 'TEST context\n', original = { ...delivery('TEST-with-file'), attachments: refs };
+  const refs = [
+    { artifactId: 'TEST-artifact', mimeType: 'text/plain', byteLength: 3, digest: 'a'.repeat(64) },
+  ];
+  const prefix = 'TEST context\n',
+    original = { ...delivery('TEST-with-file'), attachments: refs };
   let prepared = 0;
   const runtime = f.make('host-1', {
     prepareInput(_binding, request) {
@@ -929,24 +1119,43 @@ test('P1 context preparation receives original attachment refs without changing 
   const saved = runtime.readSession(binding()).record?.inputs[0];
   assert.deepEqual(saved?.intent, original);
   assert.equal(saved?.fingerprint, fingerprint);
-  assert.equal(saved?.preparation?.nativePayloadHash, createHash('sha256').update(prefix + original.content).digest('hex'));
+  assert.equal(
+    saved?.preparation?.nativePayloadHash,
+    createHash('sha256')
+      .update(prefix + original.content)
+      .digest('hex')
+  );
   assert.equal(prepared, 1);
   assert.deepEqual(f.sessions.get('session-A')?.submits[0]?.attachments, refs);
   assert.equal(f.sessions.get('session-A')?.submits[0]?.content, prefix + original.content);
 });
 
 test('P1 a capable Runtime dispatches Unicode and cross/group-sized content once without changing bytes', async (t) => {
-  const f = await setup(t), maximum = 8 * 1024 * 1024;
-  await assert.rejects(f.make('TEST-standalone-default').admitDelivery({
-    ...delivery('TEST-old-default'), content: '界'.repeat(30_000),
-  }), { code: 'invalid' });
+  const f = await setup(t),
+    maximum = 8 * 1024 * 1024;
+  await assert.rejects(
+    f.make('TEST-standalone-default').admitDelivery({
+      ...delivery('TEST-old-default'),
+      content: '界'.repeat(30_000),
+    }),
+    { code: 'invalid' }
+  );
   const runtime = f.make('host-1', { maxInputBytes: maximum, maxQueuedInputBytes: maximum });
   await runtime.openSession({ binding: binding(), config: config() });
   const session = f.sessions.get('session-A')!;
-  const texts = ['x'.repeat(50_000), 'Ж'.repeat(50_000), '界'.repeat(50_000),
-    '😀'.repeat(25_000), '界'.repeat(100_000)];
+  const texts = [
+    'x'.repeat(50_000),
+    'Ж'.repeat(50_000),
+    '界'.repeat(50_000),
+    '😀'.repeat(25_000),
+    '界'.repeat(100_000),
+  ];
   assert.equal(Buffer.byteLength(texts[2]!), 150_000, 'ordinary cross-team body scale');
-  assert.equal(Buffer.byteLength(texts[4]!), 300_000, 'group physical envelope duplicates the body');
+  assert.equal(
+    Buffer.byteLength(texts[4]!),
+    300_000,
+    'group physical envelope duplicates the body'
+  );
   for (const [index, content] of texts.entries()) {
     const original = { ...delivery('TEST-native-unicode-' + index), content };
     await runtime.admitDelivery(original);
@@ -954,7 +1163,8 @@ test('P1 a capable Runtime dispatches Unicode and cross/group-sized content once
     assert.equal(session.submits.length, index + 1);
     assert.equal(session.submits[index]?.content, content);
     assert.equal(Buffer.byteLength(session.submits[index]!.content), Buffer.byteLength(content));
-    session.result(index); await tick();
+    session.result(index);
+    await tick();
     assert.equal(runtime.readSession(binding()).record?.inputs[index]?.phase, 'terminal');
   }
   assert.equal(f.opens(), 1);

@@ -13,6 +13,8 @@ import type {
 } from '../../../src/features/agent-backend/contracts/operations.ts';
 import type { GetTokSnapshot } from '../../../src/features/gateway-provider/contracts/getTok.ts';
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
+import type { OpenCodeRuntimeDeliveryStatus } from '../../../src/shared/types/team.ts';
+import { INBOX_RELAY_IN_FLIGHT_LEASE_MS } from '../../../src/shared/constants/openCodeRelayTiming.ts';
 
 /** The test-only server observer retains public facts from the original handler. */
 export async function readNativeDenialWitness(
@@ -42,7 +44,11 @@ export async function readNativeDenialWitness(
   assert(observed && typeof observed === 'object' && !Array.isArray(observed));
   assert.deepEqual(Object.keys(observed).sort(), ['code', 'messageId', 'observedAt', 'status']);
   if (observed.messageId !== messageId) return null;
-  assert.equal(observed.status, 402, 'Only the actual terminal payment refusal can witness exhaustion');
+  assert.equal(
+    observed.status,
+    402,
+    'Only the actual terminal payment refusal can witness exhaustion'
+  );
   assert.equal(
     observed.code,
     'USAGE_LIMIT_EXCEEDED',
@@ -60,7 +66,7 @@ export function currentHostTurnFailure(
   messageId: string,
   receipt: BackendCommandReceipt,
   runtime: BackendRuntimeSnapshot,
-  expectedLeadMemberId: string
+  expectedMemberId: string
 ): NonNullable<BackendCommandReceipt['messageDelivery']> | null {
   assert.equal(receipt.commandId, messageId);
   assert.equal(receipt.operation, 'message.send');
@@ -68,7 +74,11 @@ export function currentHostTurnFailure(
   assert.equal(receipt.messageId, messageId);
   const selected = receipt.messageDelivery;
   assert.equal(selected.inputId, receipt.deliveryId);
-  assert.equal(selected.memberId, expectedLeadMemberId, 'The refused delivery must belong to the independently read team lead');
+  assert.equal(
+    selected.memberId,
+    expectedMemberId,
+    'The refused delivery must belong to the independently read participant'
+  );
   assert.equal(runtime.memberId, selected.memberId);
   assert.equal(runtime.generation, selected.generation);
   const inputs = runtime.inputs.filter((input) => input.inputId === selected.inputId);
@@ -120,12 +130,111 @@ export async function expectExhaustedPeriod(
   });
 }
 
+/** Resolve the status owner used by the UI when this turn is queued behind another one. */
+export function getOpenCodeRuntimeDeliveryStatusMessageId(
+  messageId: string,
+  queuedBehindMessageId?: string | null
+): string {
+  return queuedBehindMessageId?.trim() || messageId;
+}
+
+/**
+ * A queued relay may retain ownership for one additional caller timeout before
+ * it is considered hung. A queued message must therefore outlive that lease
+ * before the E2E concludes that its own delivery status was lost.
+ */
+export function getOpenCodeRuntimeDeliveryPollTimeoutMs(
+  queuedBehindMessageId?: string | null
+): number {
+  return queuedBehindMessageId?.trim() ? INBOX_RELAY_IN_FLIGHT_LEASE_MS + 30_000 : 120_000;
+}
+
+/** A queued turn can be checked only after its active blocker stops checking. */
+export function isOpenCodeRuntimeDeliveryBlockerStillChecking(
+  delivery: Pick<OpenCodeRuntimeDeliveryStatus, 'responsePending' | 'userVisibleImpact'>
+): boolean {
+  const state = delivery.userVisibleImpact?.state;
+  return state !== undefined ? state === 'checking' : delivery.responsePending === true;
+}
+
+/**
+ * A stream witness is not the durable delivery commit. The next turn must wait
+ * until the previous message's own ledger record is terminal.
+ */
+export function isCompletedOpenCodeRuntimeDeliveryStatus(
+  status: Pick<OpenCodeRuntimeDeliveryStatus, 'accepted' | 'ledgerStatus' | 'responsePending'>
+): boolean {
+  return (
+    status.accepted === true &&
+    status.ledgerStatus === 'responded' &&
+    status.responsePending === false
+  );
+}
+
+/** The Host input must settle under its original receipt before the next turn. */
+export async function expectCompletedDelivery(
+  desktop: DesktopFixture,
+  team: string,
+  messageId: string
+): Promise<void> {
+  assert(messageId.trim(), 'A completed delivery requires the original message identity');
+  const handle = { handleId: parseHostTeamSelectionKey(team) };
+  const delivery = await poll('previous Host turn commits before the next turn', async () => {
+    const result = await invokeBounded<BackendOperationResult>(
+      desktop.page,
+      'agentBackend',
+      'invoke',
+      {
+        handle,
+        commandId: messageId,
+        operation: 'command.lookup',
+        payload: {},
+      }
+    );
+    assert(result.ok, 'The original Host command must remain readable');
+    if (!result.value) return false;
+    assert('operation' in result.value && 'phase' in result.value);
+    const receipt = result.value as BackendCommandReceipt;
+    assert.equal(receipt.commandId, messageId);
+    assert.equal(receipt.operation, 'message.send');
+    if (receipt.phase !== 'completed' || !receipt.messageDelivery) return false;
+    assert.equal(receipt.messageId, messageId);
+    const selected = receipt.messageDelivery;
+    assert.equal(selected.inputId, receipt.deliveryId);
+    const runtime = await invokeBounded<BackendOperationResult>(
+      desktop.page,
+      'agentBackend',
+      'invoke',
+      {
+        handle,
+        commandId: randomUUID(),
+        operation: 'runtime.read',
+        payload: { memberId: selected.memberId, expectedGeneration: selected.generation },
+      }
+    );
+    assert(runtime.ok && runtime.value && 'inputs' in runtime.value);
+    assert.equal(runtime.value.memberId, selected.memberId);
+    assert.equal(runtime.value.generation, selected.generation);
+    const inputs = runtime.value.inputs.filter((input) => input.inputId === selected.inputId);
+    assert(inputs.length <= 1, 'The original Host input must remain unique');
+    assert.notEqual(inputs[0]?.terminal, 'failed', 'The observed successful turn cannot fail');
+    return inputs[0]?.terminal === 'succeeded' ? selected : false;
+  });
+  await desktop.evidence('native-prior-turn-delivery-settled.json', {
+    messageId,
+    ...delivery,
+    terminal: 'succeeded',
+    owner: 'host',
+  });
+}
+
 /** Exact current-message runtime evidence is required; silence or a generic error never passes. */
 export async function expectAllowanceRefusal(
   desktop: DesktopFixture,
   team: string,
   upstreamCallCount: () => number,
-  denialWitness: string
+  denialWitness: string,
+  memberName = 'team-lead'
 ): Promise<{ callsBefore: number; callsAfter: number }> {
   const callsBefore = upstreamCallCount();
   const handle = { handleId: parseHostTeamSelectionKey(team) };
@@ -137,21 +246,25 @@ export async function expectAllowanceRefusal(
   );
   assert(rosterResult.ok && rosterResult.value && 'members' in rosterResult.value);
   const roster = rosterResult.value as { members: Array<{ name: string; memberId: string }> };
-  const leads = roster.members.filter((member) => member.name === 'team-lead');
-  assert.equal(leads.length, 1, 'The original roster must identify exactly one lead');
-  const expectedLeadMemberId = leads[0]!.memberId;
+  const members = roster.members.filter((member) => member.name === memberName);
+  assert.equal(
+    members.length,
+    1,
+    'The original roster must identify exactly one funded participant'
+  );
+  const expectedMemberId = members[0]!.memberId;
   const messageId = randomUUID();
   const startedAt = Date.now();
   const sent = await sendTurn(
     desktop,
     team,
-    'team-lead',
+    memberName,
     `Output only this exact token: HOST_GETTOK_DENIAL_${messageId}`,
     messageId
   );
   assert(sent.messageId, 'The refused turn must have its own runtime delivery identity');
   const refusal = await poll(
-    'current Host lead input and original server prove the native allowance refusal',
+    'current Host participant input and original server prove the native allowance refusal',
     async () => {
       assert.equal(
         upstreamCallCount(),
@@ -186,7 +299,7 @@ export async function expectAllowanceRefusal(
         sent.messageId!,
         receipt,
         observed.value,
-        expectedLeadMemberId
+        expectedMemberId
       );
       if (!failure) return false;
       const matched = await readNativeDenialWitness(denialWitness, messageId, startedAt);

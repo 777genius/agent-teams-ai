@@ -76,7 +76,13 @@ async function setup() {
   return { source, feature, connector, runtime, input, store, runsPath };
 }
 
-async function setupLead(managed: boolean) {
+async function setupLead(
+  managed: boolean,
+  options: {
+    memberName?: string;
+    drafts?: Parameters<typeof createGatewayProviderFeature>[0]['drafts'];
+  } = {}
+) {
   directory = await mkdtemp(path.join(os.tmpdir(), 'TEST-gateway-lead-resolution-'));
   const values = new Map<string, string>();
   const keys = {
@@ -99,6 +105,7 @@ async function setupLead(managed: boolean) {
     apiKeys: keys,
     managedKeys: keys,
     validateManagedBinding: async () => undefined,
+    drafts: options.drafts,
   });
   const profile = await feature.saveGatewayProfile({
     displayName: 'Synthetic lead',
@@ -106,7 +113,7 @@ async function setupLead(managed: boolean) {
   });
   const request = {
     teamName: 'sandbox',
-    memberName: 'team-lead',
+    memberName: options.memberName ?? 'team-lead',
     profileId: profile.id,
     apiKey: 'synthetic-lead-secret',
   };
@@ -384,6 +391,94 @@ describe('owned per-project gateway launches', () => {
 });
 
 describe('ordinary and managed OpenCode lead resolution', () => {
+  it.each(['team-lead', 'worker'] as const)(
+    'launches saved A and submitted B for %s without losing the live draft, then rejects A after B is saved',
+    async (memberName) => {
+      let savedModel = 'ordinary/model';
+      const f = await setupLead(true, {
+        memberName,
+        drafts: {
+          isMemberSaved: async () => true,
+          getMemberModel: async () => ({ saved: true, model: savedModel, providerId: 'opencode' }),
+          hasSourceHistory: async () => false,
+          configurationOperation: async (_team, operation) => operation(),
+        },
+      });
+      savedModel = f.binding.managedModelRoute!;
+      const candidate = await f.feature.bindManagedGetTokMember(
+        {
+          teamName: 'sandbox',
+          memberName,
+          profileId: f.binding.profileId,
+          apiKey: 'synthetic-candidate-secret',
+        },
+        { ...f.binding.managed!, bindingId: 'synthetic-candidate-binding', keyId: '2' },
+        `${process.pid}-TEST-launch-editor`,
+        f.binding,
+        undefined,
+        'https://gateway.test'
+      );
+      expect(candidate.managedDraftChange).toBe('replacement');
+      f.connector.configureGatewayProvider.mockImplementation(
+        async (input: { providerId: string; defaultModelId: string }) => ({
+          providerId: input.providerId,
+          modelRoute: `${input.providerId}/${input.defaultModelId}`,
+        })
+      );
+      const resolve = async (model: string) => {
+        if (memberName === 'team-lead')
+          return resolveOpenCodeGatewayLeadModel(
+            { teamName: 'sandbox', providerId: 'opencode', model },
+            f.runtime.seams
+          );
+        const members = await resolveOpenCodeGatewayMemberModels({
+          seams: f.runtime.seams,
+          teamName: 'sandbox',
+          leadProviderId: 'opencode',
+          members: [{ name: memberName, providerId: 'opencode', model }],
+        });
+        return members[0].model;
+      };
+      const savedRoute = f.binding.managedModelRoute!;
+      const candidateRoute = candidate.managedModelRoute!;
+      f.keys.readValueById.mockClear();
+      await expect(resolve(savedRoute)).resolves.toBe(savedRoute);
+      expect(f.keys.readValueById).toHaveBeenCalledOnce();
+      expect(f.connector.configureGatewayProvider).toHaveBeenLastCalledWith(
+        expect.objectContaining({ apiKey: 'synthetic-lead-secret' }),
+        expect.objectContaining({ gatewayUsageRef: f.binding.gatewayUsageRef })
+      );
+      expect((await f.feature.readGatewayRetirementSnapshot()).bindings[0]).toMatchObject({
+        gatewayUsageRef: candidate.gatewayUsageRef,
+        draftChange: {
+          kind: 'replacement',
+          previous: { gatewayUsageRef: f.binding.gatewayUsageRef },
+        },
+      });
+
+      f.keys.readValueById.mockClear();
+      await expect(resolve(candidateRoute)).resolves.toBe(candidateRoute);
+      expect(f.keys.readValueById).toHaveBeenCalledOnce();
+      expect(f.connector.configureGatewayProvider).toHaveBeenLastCalledWith(
+        expect.objectContaining({ apiKey: 'synthetic-candidate-secret' }),
+        expect.objectContaining({ gatewayUsageRef: candidate.gatewayUsageRef })
+      );
+      expect(
+        (await f.feature.readGatewayRetirementSnapshot()).bindings[0].draftChange
+      ).toBeDefined();
+
+      savedModel = candidateRoute;
+      f.keys.readValueById.mockClear();
+      f.connector.configureGatewayProvider.mockClear();
+      await expect(resolve(savedRoute)).rejects.toThrow('route changed');
+      expect(f.keys.readValueById).not.toHaveBeenCalled();
+      expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+      const committed = (await f.feature.readGatewayRetirementSnapshot()).bindings[0];
+      expect(committed.gatewayUsageRef).toBe(candidate.gatewayUsageRef);
+      expect(committed.draftChange).toBeUndefined();
+    }
+  );
+
   it('preserves an ordinary lookalike route for both lead and unbound teammate', async () => {
     const { runtime, connector, keys } = await setupLead(true);
     const model = 'gateway-alpha-team-lead-0123456789ab/gpt-5';

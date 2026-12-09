@@ -301,3 +301,27 @@ export {
   hash as liveRosterHashSchema,
   memberId as liveRosterMemberIdSchema,
 };
+
+/** Project only the original live membership receipt through the public response schema. */
+export function projectLiveRosterReceipt(
+  row: StoredRosterReceipt & { liveMembership: LiveRosterMembershipRecord }
+): LiveRosterResponse {
+  const record = row.liveMembership;
+  if (record.capture && (record.phase === 'captured' || record.phase === 'preparing'))
+    return parseLiveRosterResponse({ ok: true, liveRosterCapture: record.capture });
+  return parseLiveRosterResponse(
+    record.phase === 'completed'
+      ? { ok: true, value: { commandId: row.commandId, revision: row.revision } }
+      : record.phase === 'rejected'
+        ? { ok: false, code: record.rejection!, outcome: 'rejected' }
+        : {
+            ok: true,
+            liveRosterPending: {
+              commandId: row.commandId,
+              requestDigest: record.requestDigest,
+              phase: record.phase,
+              captureDigest: record.capture?.captureDigest ?? null,
+            },
+          }
+  );
+}

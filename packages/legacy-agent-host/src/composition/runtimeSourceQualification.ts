@@ -12,6 +12,7 @@ import {
   selectOpenCodeV2ProviderConfiguration,
 } from './openCodeSelectedProviderConfiguration.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
+import { isQualifiedCodexVersion } from './qualifiedCodexVersion.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
 import type { RuntimeSourceCandidate, RuntimeSourceRefusal } from './runtimeSourceContracts.js';
 
@@ -21,11 +22,25 @@ export class RuntimeSourceAdmissionError extends ManagementCommandError {
   }
 }
 
+export function runtimeSourceNativeIdentityMatches(
+  seed: ProviderManagementProfile,
+  candidate: RuntimeSourceCandidate,
+  identity:
+    | { nativeVersion?: string | undefined; seedNativeVersion?: string | undefined }
+    | undefined
+): boolean {
+  return (
+    candidate.nativeCli !== undefined &&
+    identity?.nativeVersion === candidate.nativeCli.version &&
+    (seed.provider !== 'claude' ||
+      candidate.executable.sha256 === seed.executable.sha256 ||
+      identity?.seedNativeVersion === candidate.nativeCli.version)
+  );
+}
+
 /** Exact native protocols only; 0.169.0 has been qualified on Darwin ARM64. */
 export function qualifiedCodexProtocolRevision(version: string): '0.162.0' | '0.169.0' {
-  if (version === '0.162.0') return version;
-  if (version === '0.169.0' && process.platform === 'darwin' && process.arch === 'arm64')
-    return version;
+  if (isQualifiedCodexVersion(version)) return version;
   throw new RuntimeSourceAdmissionError('unqualified-version');
 }
 

@@ -20,7 +20,12 @@ import { withTeamCreationOperations } from '../../../features/agent-backend/main
 import { captureCreatedTeamConversation } from '../../../features/agent-backend/main/infrastructure/CapturedLocalModelReadiness';
 
 import { GatewayRunMetadataStore } from './GatewayRunMetadataStore';
+import { createGatewaySavedModelReader } from './GatewayDraftOwnershipReaders';
 import { createHostGatewayRuntime } from './HostGatewayRuntime';
+import {
+  createGatewayDraftMembershipReader,
+  createHostGatewayTeamOwnership,
+} from './HostGatewayTeamOwnership';
 
 import type {
   HostRosterCaptureObserver,
@@ -35,7 +40,7 @@ afterEach(() => {
   for (const dispose of cleanup.splice(0)) dispose();
 });
 
-async function fixture() {
+async function fixture(options: { savedDrafts?: boolean } = {}) {
   const host = capturedHostTeamReadsFixture();
   cleanup.push(host.dispose);
   const values = new Map<string, string>();
@@ -58,11 +63,24 @@ async function fixture() {
   const validate = vi.fn(async () => {
     if (!available) throw new Error('TEST subscription unavailable');
   });
+  const ownership = createHostGatewayTeamOwnership(host.capture, async () => false);
   const feature = createGatewayProviderFeature({
     storePath: join(host.root, 'gateway.json'),
     apiKeys: keys,
     managedKeys: keys,
     validateManagedBinding: validate,
+    ...(options.savedDrafts
+      ? {
+          drafts: {
+            isMemberSaved: createGatewayDraftMembershipReader(ownership, async () => false),
+            getMemberModel: createGatewaySavedModelReader(ownership, async () => {
+              throw new Error('Explicit Host preparation must not read the legacy roster.');
+            }),
+            hasSourceHistory: async () => false,
+            configurationOperation: async (_team: string, work: () => Promise<void>) => work(),
+          },
+        }
+      : {}),
   });
   const profile = await feature.saveGatewayProfile({
     displayName: 'TEST GetTok',
@@ -337,13 +355,70 @@ async function fixture() {
 }
 
 describe('Host GetTok source lifecycle in the existing owners', () => {
+  it.each(['team-lead', 'alice'] as const)(
+    'launches saved funding A while %s has a live provisional choice B',
+    async (memberName) => {
+      const f = await fixture({ savedDrafts: true });
+      const saved = memberName === 'team-lead' ? f.lead : f.alice;
+      const pending = await f.feature.bindManagedGetTokMember(
+        {
+          teamName: 'sandbox',
+          memberName,
+          profileId: saved.profileId,
+          apiKey: 'TEST-uncommitted-B',
+        },
+        {
+          ...saved.managed!,
+          bindingId: 'TEST-draft-B',
+          keyId: '3',
+          revision: 2,
+        },
+        'TEST-live-editor',
+        {
+          gatewayUsageRef: saved.gatewayUsageRef,
+          boundAt: saved.boundAt,
+        },
+        undefined,
+        'https://gateway.test',
+        f.team.key
+      );
+      expect(pending.managedSaved).toBeUndefined();
+      const start: HostTeamOperation = {
+        ...f.operation(),
+        method: 'team.launch.start',
+        handle: f.team.connection.handle,
+        payload: { launchId: 'TEST-launch', rosterRevision: f.team.human.readRoster().revision },
+      };
+      const dispatch = vi.fn(async () => ({ ok: true, value: f.launch() }));
+      await f.runtime.operations(start, dispatch);
+      expect(dispatch).toHaveBeenCalledOnce();
+      const keys = f.connector.configureGatewayProvider.mock.calls.map(([input]) => input.apiKey);
+      expect(keys).toContain(`TEST-secret-${memberName}`);
+      expect(keys).not.toContain('TEST-uncommitted-B');
+      const row = (await f.feature.readGatewayRetirementSnapshot()).bindings.find(
+        (binding) => binding.memberName === memberName
+      )!;
+      expect(row.gatewayUsageRef).toBe(pending.gatewayUsageRef);
+      expect(row.draftChange?.previous?.gatewayUsageRef).toBe(saved.gatewayUsageRef);
+      const runs = await f.metadata.reconcileRuns([]);
+      expect(runs.find((run) => run.agentName === memberName)?.gatewayUsageRef).toBe(
+        saved.gatewayUsageRef
+      );
+    }
+  );
+
   it('leaves same-provider Default probes to the Host V1 private default', async () => {
     const f = await fixture();
     const checks = f.validate.mock.calls.length;
     const request: HostTeamOperation = {
       ...f.operation('team.launch.probe.start'),
       handle: f.team.connection.handle,
-      payload: { memberId: 'lead', model: '__provider_default__' },
+      payload: {
+        memberId: 'lead',
+        model: '__provider_default__',
+        launchId: 'TEST-launch',
+        rosterRevision: f.team.human.readRoster().revision,
+      },
     };
     await f.runtime.operations(request, async () => ({ ok: true, value: {} }));
     expect(f.validate).toHaveBeenCalledTimes(checks);
@@ -362,6 +437,8 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         handle: f.team.connection.handle,
         payload: {
           memberId: 'alice',
+          launchId: 'TEST-launch',
+          rosterRevision: f.team.human.readRoster().revision,
           model:
             kind === 'ordinary' ? 'gateway-acme-tools-0123456789ab/gpt-5' : f.models['team-lead'],
         },
@@ -391,7 +468,9 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     const current = f.team.human.readRoster();
     const expected = {
       expectedRevision: current.revision,
-      members: current.members.map(({ name, settings }) => ({ name, ...settings })),
+      members: current.members
+        .filter((member) => member.role !== 'lead')
+        .map(({ name, settings }) => ({ name, ...settings })),
     };
     const receipt = f.team.human.replaceRoster({
       ...expected,
@@ -416,16 +495,29 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     );
   });
 
-  it.each(['readHostOperation', 'snapshotHostLaunch', 'markHostDispatched'] as const)(
-    'preserves ordinary dispatch through %s failure while refusing mixed paid dispatch',
-    async (stage) => {
+  it.each(
+    (
+      [
+        'readHostOperation',
+        'snapshotHostLaunch',
+        'markHostDispatched',
+        'withHostPreparation',
+      ] as const
+    ).flatMap((stage) => [false, true].map((lookalike) => ({ stage, lookalike })))
+  )(
+    'preserves ordinary dispatch through $stage failure while refusing mixed paid dispatch (lookalike=$lookalike)',
+    async ({ stage, lookalike }) => {
       const f = await fixture(),
         ordinary = f.operation();
       ordinary.payload = {
         preparationId: 'TEST-preparation',
         draft: {
           ...f.draft,
-          savedSettings: { cwd: f.host.root, providerId: 'anthropic', model: f.models.ordinary },
+          savedSettings: {
+            cwd: f.host.root,
+            providerId: lookalike ? 'opencode' : 'anthropic',
+            model: lookalike ? 'gateway-acme-tools-0123456789ab/gpt-5' : f.models.ordinary,
+          },
           members: [f.draft.members[1]],
         },
       };
@@ -754,6 +846,13 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       memberId: 'alice',
       expectedGeneration: '1',
     });
+    expect(await f.metadata.hasUnfinishedRuns(f.alice.gatewayUsageRef)).toBe(true);
+    const runs = await f.metadata.reconcileRuns([]);
+    expect(runs).toEqual([
+      expect.objectContaining({ agentId: 'alice', commandId: request.commandId }),
+    ]);
+    f.stopped.add('alice');
+    await f.runtime.reconcile();
     expect(await f.metadata.hasUnfinishedRuns(f.alice.gatewayUsageRef)).toBe(false);
   });
 
@@ -836,6 +935,161 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(pending).toHaveLength(3);
     expect(pending.every((row) => row.hostDispatched)).toBe(true);
   });
+
+  it('keeps ordinary preparation held during recovery by a second runtime', async () => {
+    const f = await fixture();
+    const other = f.create();
+    const request = f.operation();
+    request.payload = {
+      preparationId: 'TEST-preparation',
+      draft: {
+        ...f.draft,
+        savedSettings: { cwd: f.host.root, providerId: 'anthropic', model: f.models.ordinary },
+        members: [],
+      },
+    };
+    const snapshot = f.metadata.snapshotHostLaunch.bind(f.metadata);
+    vi.spyOn(f.metadata, 'snapshotHostLaunch').mockImplementationOnce(async (input) => {
+      const id = await snapshot(input);
+      await other.reconcile();
+      expect((await f.metadata.readPendingHostLaunches()).map((row) => row.id)).toEqual([id]);
+      return id;
+    });
+    const dispatch = vi.fn(async () => f.creation());
+    await f.runtime.operations(request, dispatch);
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(await f.metadata.reconcileRuns([])).toEqual([
+      expect.objectContaining({ agentName: 'team-lead', fundingSource: 'other' }),
+    ]);
+  });
+
+  it('replays a completed command after stop without reopening funding or runtime receipts', async () => {
+    const f = await fixture();
+    const request = f.operation();
+    await f.runtime.operations(request, async () => f.creation());
+    for (const memberId of ['lead', 'alice', 'ordinary']) f.stopped.add(memberId);
+    await f.runtime.reconcile();
+    expect(await f.metadata.readPendingHostLaunches()).toHaveLength(0);
+    const before = await f.metadata.readHostOperation(
+      'TEST-owner',
+      request.contextId,
+      'launch',
+      request.commandId
+    );
+    expect(before.every((row) => row.endedAt)).toBe(true);
+    const checks = f.validate.mock.calls.length;
+    const writes = f.connector.configureGatewayProvider.mock.calls.length;
+    f.expire();
+    const dispatch = vi.fn(async () => f.creation());
+    await expect(f.runtime.operations(request, dispatch)).resolves.toEqual(f.creation());
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(f.validate).toHaveBeenCalledTimes(checks);
+    expect(f.connector.configureGatewayProvider).toHaveBeenCalledTimes(writes);
+    expect(
+      await f.metadata.readHostOperation(
+        'TEST-owner',
+        request.contextId,
+        'launch',
+        request.commandId
+      )
+    ).toEqual(before);
+    expect(await f.metadata.readPendingHostLaunches()).toHaveLength(0);
+  });
+
+  it.each(['runtime.open', 'team.launch.retry'] as const)(
+    'retains and associates the original source when fresh %s retries proven no-allocation',
+    async (method) => {
+      const f = await fixture();
+      const start: HostTeamOperation = {
+        ...f.operation(),
+        method: 'team.launch.start',
+        handle: f.team.connection.handle,
+        payload: { launchId: 'TEST-launch', rosterRevision: f.team.human.readRoster().revision },
+      };
+      const failed = {
+        ...f.launch(),
+        status: 'failed',
+        ready: 2,
+        members: f.launch().members.map((member) =>
+          member.memberId !== 'alice'
+            ? member
+            : {
+                ...member,
+                attempt: {
+                  ...member.attempt,
+                  status: 'failed',
+                  claimed: false,
+                  nativeReady: false,
+                  contextApplied: false,
+                  everReady: false,
+                  usable: false,
+                  controlAvailable: false,
+                  noAllocation: true,
+                },
+              }
+        ),
+      };
+      await f.runtime.operations(start, async () => ({ ok: true, value: failed }));
+      const before = (
+        await f.metadata.readHostOperation('TEST-owner', start.contextId, 'launch', start.commandId)
+      ).find((row) => row.memberName === 'alice')!;
+      expect(before).toMatchObject({
+        gatewayUsageRef: f.alice.gatewayUsageRef,
+        hostNoAllocation: true,
+        runs: [],
+      });
+      expect(before.endedAt).toBeTruthy();
+      const checks = f.validate.mock.calls.length;
+      const writes = f.connector.configureGatewayProvider.mock.calls.length;
+      f.expire();
+      const retry: HostTeamOperation = {
+        ...start,
+        method,
+        commandId: 'TEST-fresh-retry',
+        payload:
+          method === 'runtime.open'
+            ? { memberId: 'alice', expectedGeneration: '1' }
+            : {
+                launchId: 'TEST-launch',
+                rosterRevision: f.team.human.readRoster().revision,
+                attemptId: 'TEST-retry',
+                memberIds: ['alice'],
+              },
+      };
+      const other = f.create();
+      const originalRead = f.readOperation.getMockImplementation()!;
+      f.readOperation.mockImplementation(async (operation) =>
+        operation.method === 'team.launch.start'
+          ? { ok: true, value: failed }
+          : originalRead(operation)
+      );
+      const dispatch = vi.fn(async () => {
+        // Before the retry enters Host, its original start still reports the
+        // proven no-allocation attempt. Recovery must not close the new hold.
+        await other.reconcile();
+        return { ok: true, value: f.launch() };
+      });
+      await f.runtime.operations(retry, dispatch);
+      expect(dispatch).toHaveBeenCalledOnce();
+      expect(f.validate).toHaveBeenCalledTimes(checks);
+      expect(f.connector.configureGatewayProvider).toHaveBeenCalledTimes(writes);
+      const after = (
+        await f.metadata.readHostOperation('TEST-owner', start.contextId, 'launch', start.commandId)
+      ).find((row) => row.id === before.id)!;
+      expect(after.endedAt).toBeUndefined();
+      expect(after.hostNoAllocation).toBeUndefined();
+      expect(after.hostDispatchId).not.toBe(before.hostDispatchId);
+      expect(after.runs).toHaveLength(1);
+      expect(after.runs[0]).toMatchObject({
+        agentId: 'alice',
+        gatewayUsageRef: f.alice.gatewayUsageRef,
+        commandId: start.commandId,
+      });
+      expect(
+        await f.metadata.readHostOperation('TEST-owner', start.contextId, 'launch', retry.commandId)
+      ).toHaveLength(0);
+    }
+  );
 
   it('does not replay a managed command until its original receipt is durable', async () => {
     const f = await fixture();
@@ -1066,7 +1320,9 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
             commandId: 'TEST-unrelated-later-edit',
             expectedRevision: current.revision,
             members: [
-              ...current.members.map(({ name, settings }) => ({ name, ...settings })),
+              ...current.members
+                .filter((member) => member.role !== 'lead')
+                .map(({ name, settings }) => ({ name, ...settings })),
               { name: 'bob', providerId: 'anthropic', model: f.models.ordinary },
             ],
           });
@@ -1885,7 +2141,9 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
             launchId: 'TEST-launch',
             runtimeBinding: f.binding('bob'),
           } as Parameters<HostRosterCaptureObserver>[0],
-          { handleId: f.team.connection.handle.handleId } as Parameters<HostRosterCaptureObserver>[1]
+          {
+            handleId: f.team.connection.handle.handleId,
+          } as Parameters<HostRosterCaptureObserver>[1]
         );
         return {
           ok: true,

@@ -15,10 +15,15 @@ import { createLogger } from '@shared/utils/logger';
 import { app, BrowserWindow, shell, webContents } from 'electron';
 
 import { createGatewayLaunchRuntime } from './createGatewayLaunchRuntime';
-import { isGatewayManagedModelSaved, isGatewayMemberSaved } from './GatewayDraftRoster';
+import {
+  getGatewayMemberSavedModel,
+  isGatewayManagedModelSaved,
+  isGatewayMemberSaved,
+} from './GatewayDraftRoster';
 import {
   createGatewayDraftMembershipReader,
   createGatewayManagedModelMembershipReader,
+  createGatewaySavedModelReader,
   createHostGatewayTeamOwnership,
 } from './HostGatewayTeamOwnership';
 
@@ -65,6 +70,9 @@ export function composeGatewayProviderRuntime(deps: {
       isManagedModelSaved: createGatewayManagedModelMembershipReader(
         hostOwnership,
         (team, member, route) => isGatewayManagedModelSaved(getTeamsBasePath(), team, member, route)
+      ),
+      getMemberModel: createGatewaySavedModelReader(hostOwnership, (team, member, options) =>
+        getGatewayMemberSavedModel(getTeamsBasePath(), team, member, options)
       ),
       hasSourceHistory: (ref) => gatewayLaunchRuntime.hasSourceHistory(ref),
       onRecoveryFailure: () =>

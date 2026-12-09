@@ -4,7 +4,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { invoke, invokeBounded, nativeSnapshot, poll, withDeadline, type DesktopFixture } from './support.mts';
+import {
+  invoke,
+  invokeBounded,
+  nativeSnapshot,
+  poll,
+  withDeadline,
+  type DesktopFixture,
+} from './support.mts';
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 import {
@@ -13,7 +20,10 @@ import {
 } from '../gateway-provider/mockUpstream.ts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
-import type { MemberLogSummary, SendMessageResult } from '../../../src/shared/types/team.ts';
+import type {
+  SendMessageResult,
+  TeamAgentRuntimeSnapshot,
+} from '../../../src/shared/types/team.ts';
 import type { MockUpstream, MockUpstreamCall } from '../gateway-provider/mockUpstream.ts';
 import type { BackendLaunchSnapshot } from '../../../src/features/agent-backend/contracts/launch.ts';
 import type { BackendRosterConfiguration } from '../../../src/features/agent-backend/contracts/roster.ts';
@@ -28,6 +38,8 @@ export const nativeOpenCodeQualificationVersion = '1.19.5';
 
 export const nativeMaximumOutputTokens = 32_000;
 export const nativeMaximumInputBytes = 256 * 1024;
+import { nativeOutputWitness } from './runtimeOutputWitness.mts';
+import type { MemberLogStreamResponse } from '../../../src/features/member-log-stream/contracts/index.ts';
 
 export function assertQualifiedRequests(
   calls: readonly MockUpstreamCall[],
@@ -83,6 +95,168 @@ export function assertQualifiedRequests(
   }
 }
 
+export interface NativeUpstreamObservation {
+  upstreamObservation: 'after-upstream-close';
+  upstreamArrivalCount: number;
+  actualUpstreamCalls: MockUpstream['calls'];
+  actualRuntimeEvents: MockUpstream['events'];
+  activeHeldRequestIds: MockUpstream['heldRequestIds'];
+}
+
+/** The exact closed-listener observation is also the one published with the pass. */
+export function assertFinalNativeUpstreamObservation(
+  observation: NativeUpstreamObservation,
+  expected: {
+    model: string;
+    arrivalCount: number;
+    ordinaryFingerprint: string;
+    managedFingerprint: string;
+    cancelledRequestIds: readonly string[];
+  }
+): void {
+  assert.equal(observation.upstreamObservation, 'after-upstream-close');
+  assert.equal(
+    observation.upstreamArrivalCount,
+    expected.arrivalCount,
+    'No upstream arrival may occur after the settled refusal witness, including rejected requests'
+  );
+  assertQualifiedRequests(observation.actualUpstreamCalls);
+  assert(observation.actualUpstreamCalls.every((call) => call.model === expected.model));
+  assert(
+    observation.actualUpstreamCalls.every(
+      (call) =>
+        call.authFingerprint === expected.ordinaryFingerprint ||
+        call.authFingerprint === expected.managedFingerprint
+    ),
+    'Every final request must retain one of the two owned upstream credentials'
+  );
+  // Select fixture turns by their prompt/result identity before considering credentials.
+  // Otherwise a managed turn using the ordinary key disappears from the managed subset.
+  const ordinaryTurns = new Set(['STRICT_LAUNCH_NATIVE_ORDINARY', 'STRICT_LAUNCH_NATIVE_DETACHED']);
+  const nativeRequestIds = new Set(observation.actualRuntimeEvents.map((event) => event.requestId));
+  for (const call of observation.actualUpstreamCalls) {
+    if (call.expectedResponse && ordinaryTurns.has(call.expectedResponse))
+      assertQualifiedRequests([call], {
+        outputTokens: 8_192,
+        authFingerprint: expected.ordinaryFingerprint,
+      });
+    else if (
+      call.expectedResponse?.startsWith('STRICT_LAUNCH_NATIVE_') ||
+      nativeRequestIds.has(call.requestId)
+    )
+      assertQualifiedRequests([call], {
+        outputTokens: nativeMaximumOutputTokens,
+        outputControl: 'max_completion_tokens',
+        authFingerprint: expected.managedFingerprint,
+      });
+  }
+  assertQualifiedRequests(
+    observation.actualUpstreamCalls.filter(
+      (call) => call.authFingerprint === expected.managedFingerprint
+    ),
+    { outputControl: 'max_completion_tokens', authFingerprint: expected.managedFingerprint }
+  );
+  assert.equal(
+    observation.activeHeldRequestIds.length,
+    0,
+    'No native request may remain held after cleanup'
+  );
+  assert.deepEqual(
+    observation.actualRuntimeEvents
+      .filter((event) => event.kind === 'hold_started')
+      .map((event) => event.requestId)
+      .sort(),
+    [...expected.cancelledRequestIds].sort(),
+    'Cleanup cannot hide a later held request outside the qualified cancellation witness'
+  );
+}
+
+/** Every held request from this turn must settle through actual runtime cancellation. */
+export function nativeCancellationWitness(
+  upstream: Pick<MockUpstream, 'events' | 'heldRequestIds'>,
+  holdEventStart: number,
+  cancellationEventStart: number,
+  originalRequestId: string
+): { heldRequests: MockUpstream['events']; cancellations: MockUpstream['events'] } | false {
+  const events = upstream.events;
+  const heldRequests = events
+    .slice(holdEventStart)
+    .filter((event) => event.kind === 'hold_started');
+  const ids = heldRequests.map((event) => event.requestId);
+  assert.equal(new Set(ids).size, ids.length, 'Each actual held request has one original identity');
+  assert(
+    ids.includes(originalRequestId),
+    'The original pending request must remain in the witness'
+  );
+  const cancellations = events
+    .slice(cancellationEventStart)
+    .filter((event) => event.kind === 'cancelled' && ids.includes(event.requestId));
+  if (
+    ids.some(
+      (id) =>
+        upstream.heldRequestIds.includes(id) ||
+        !cancellations.some((event) => event.requestId === id)
+    )
+  )
+    return false;
+  assert.equal(cancellations.length, ids.length, 'Every held request is cancelled exactly once');
+  return { heldRequests, cancellations };
+}
+
+/** Existing Main custody records this terminal phase only after the remote revoke ACK. */
+export async function expectRecipientRetirement(
+  desktop: DesktopFixture,
+  binding: GatewayMemberBindingDto
+): Promise<void> {
+  const managed = binding.managed;
+  assert(managed?.kind === 'gettok', 'Retirement evidence needs the exact managed receipt');
+  await withDeadline('refresh recipient retirement', () =>
+    desktop.page.evaluate(() =>
+      (
+        window as unknown as { electronAPI: ElectronAPI }
+      ).electronAPI.gatewayProvider!.nativeGetTok!.refresh()
+    )
+  );
+  const receipt = await poll('existing owner confirms exact recipient retirement', async () => {
+    const state = JSON.parse(
+      await readFile(
+        path.join(desktop.dirs['user-data'], 'data', 'gateway-provider', 'connection.json'),
+        'utf8'
+      )
+    ) as {
+      recipients: Record<
+        string,
+        {
+          bindingId: string;
+          keyId?: string;
+          accountId: string;
+          grantId: string;
+          gatewayUsageRef?: string;
+          expectedRevision: number;
+          phase: string;
+        }
+      >;
+    };
+    const current = state.recipients[managed.bindingId];
+    if (!current) return false;
+    assert.equal(current.bindingId, managed.bindingId);
+    assert.equal(current.keyId, managed.keyId);
+    assert.equal(current.accountId, managed.accountId);
+    assert.equal(current.grantId, managed.grantId);
+    assert.equal(current.gatewayUsageRef, binding.gatewayUsageRef);
+    if (current.phase !== 'revoked') return false;
+    assert.equal(current.expectedRevision, managed.revision);
+    return {
+      bindingId: current.bindingId,
+      keyId: current.keyId,
+      gatewayUsageRef: current.gatewayUsageRef,
+      expectedRevision: current.expectedRevision,
+      phase: current.phase,
+    };
+  });
+  await desktop.evidence(`recipient-retirement-${managed.bindingId}.json`, receipt);
+}
+
 export async function installActualOpenCode(desktop: DesktopFixture): Promise<string> {
   const stagedOverride = desktop.env.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH;
   assert(
@@ -115,8 +289,16 @@ export async function installActualOpenCode(desktop: DesktopFixture): Promise<st
   );
   {
     assert.equal(status.source, 'override', 'Desktop must select the exact staged OpenCode binary');
-    assert.equal(status.ignoredOverride, undefined, 'The staged binary override must not be ignored');
-    assert.equal(status.binaryPath, stagedOverride, 'The runtime status must identify the staged binary');
+    assert.equal(
+      status.ignoredOverride,
+      undefined,
+      'The staged binary override must not be ignored'
+    );
+    assert.equal(
+      status.binaryPath,
+      stagedOverride,
+      'The runtime status must identify the staged binary'
+    );
   }
   const measuredVersion = execFileSync(status.binaryPath, ['--version'], {
     cwd: desktop.dirs.sandbox,
@@ -178,32 +360,140 @@ export async function sendTurn(
   return result;
 }
 
+/**
+ * expectOutput waits for exact assistant text on the public OpenCode execution
+ * log stream used by the UI. It anchors the selected member, run, lane, and
+ * session before polling so another runtime cannot satisfy the observation.
+ * The stream API admits native transcripts through committed session bindings.
+ * A second runtime snapshot rejects a projection when that binding changes
+ * during the read. Claude summaries, user messages, thinking, error messages,
+ * and quoted tokens cannot establish a successful assistant response.
+ */
 export async function expectOutput(
   desktop: DesktopFixture,
   team: string,
   member: string,
   token: string
 ): Promise<void> {
-  await poll(`actual ${member} response fidelity`, async () => {
-    const logs = await invoke<MemberLogSummary[]>(
-      desktop.page,
-      'teams',
-      'getMemberLogs',
-      team,
-      member
-    );
-    return logs.some(
-      (log) =>
-        log.lastOutputPreview?.trim() === token ||
-        log.recentPreviews?.some(
-          (preview) => preview.kind === 'output' && preview.text.trim() === token
-        )
-    );
+  const runtime = await invoke<TeamAgentRuntimeSnapshot>(
+    desktop.page,
+    'teams',
+    'getTeamAgentRuntime',
+    team
+  );
+  const selected = runtime.members[member];
+  // The public primary snapshot omits its lane ID; TeamDataService assigns the
+  // lead the canonical primary lane, while secondary members publish their lane.
+  const laneId = selected?.laneId || (member === 'team-lead' ? 'primary' : undefined);
+  let witness = nativeOutputWitness({
+    team,
+    member,
+    laneId,
+    sessionId: selected?.runtimeSessionId,
+    token,
+    runtime,
   });
+  const witnessName = `runtime-output-witness-${member}.json`;
+  await desktop.evidence(witnessName, { stage: 'identity', ...witness });
+  assert(
+    runtime.teamName === team &&
+      runtime.runId &&
+      selected?.providerId === 'opencode' &&
+      selected.runtimeSessionId &&
+      laneId,
+    'Exact OpenCode runtime identity is required for output evidence'
+  );
+  const sessionId = selected.runtimeSessionId;
+  let previousWitness = '';
+  try {
+    await poll(`actual ${member} response fidelity`, async () => {
+      const stream = await invoke<MemberLogStreamResponse>(
+        desktop.page,
+        'memberLogStream',
+        'getMemberLogStream',
+        team,
+        member,
+        { laneId, forceRefresh: true }
+      );
+      const current = await invoke<TeamAgentRuntimeSnapshot>(
+        desktop.page,
+        'teams',
+        'getTeamAgentRuntime',
+        team
+      );
+      witness = nativeOutputWitness({
+        team,
+        member,
+        laneId,
+        sessionId,
+        token,
+        runtime,
+        current,
+        stream,
+      });
+      const serialized = JSON.stringify(witness);
+      if (serialized !== previousWitness) {
+        await desktop.evidence(witnessName, { stage: 'stream', ...witness });
+        previousWitness = serialized;
+      }
+      const currentMember = current.members[member];
+      if (
+        current.teamName !== team ||
+        current.runId !== runtime.runId ||
+        currentMember?.providerId !== 'opencode' ||
+        currentMember.runtimeSessionId !== sessionId ||
+        (currentMember.laneId || 'primary') !== laneId
+      )
+        return false;
+      return stream.segments.some(
+        (segment) =>
+          segment.source.provider === 'opencode_runtime' &&
+          segment.source.sessionId === sessionId &&
+          segment.source.laneId === laneId &&
+          segment.actor.memberName === member &&
+          segment.actor.sessionId === sessionId &&
+          segment.chunks.some(
+            (chunk) =>
+              chunk.chunkType === 'ai' &&
+              chunk.responses.some((response) => {
+                if (
+                  response.type !== 'assistant' ||
+                  response.role !== 'assistant' ||
+                  response.isMeta ||
+                  response.level === 'error' ||
+                  response.sessionId !== sessionId
+                )
+                  return false;
+                const text =
+                  typeof response.content === 'string'
+                    ? response.content
+                    : response.content
+                        .map((block) => (block.type === 'text' ? block.text : ''))
+                        .join('');
+                return text.trim() === token;
+              })
+          )
+      );
+    });
+  } catch (error) {
+    await desktop.evidence(witnessName, {
+      stage: 'failed',
+      ...witness,
+      errorClass:
+        error instanceof Error && ['Error', 'AssertionError', 'TypeError'].includes(error.name)
+          ? error.name
+          : 'other',
+    });
+    throw error;
+  }
   await desktop.evidence(`runtime-response-${member}-${token}.json`, {
     team,
     member,
     token,
+    runId: runtime.runId,
+    laneId,
+    sessionId,
+    surface: 'member-log-stream',
     observed: true,
   });
 }
@@ -270,12 +560,17 @@ export async function expectManagedNativeRestartHold(
     operation: 'team.roster.read' | 'team.launch.read' | 'runtime.read',
     payload: object = {}
   ) => {
-    const result = await invokeBounded<BackendOperationResult>(desktop.page, 'agentBackend', 'invoke', {
-      handle,
-      commandId: randomUUID(),
-      operation,
-      payload,
-    });
+    const result = await invokeBounded<BackendOperationResult>(
+      desktop.page,
+      'agentBackend',
+      'invoke',
+      {
+        handle,
+        commandId: randomUUID(),
+        operation,
+        payload,
+      }
+    );
     assert(result.ok && result.value, 'The original Host owner must remain readable');
     return result.value;
   };
@@ -425,7 +720,9 @@ export async function assertSecureCustody(desktop: DesktopFixture): Promise<Conn
     'The generic renderer key editor must never expose managed vault records'
   );
   assertNoSecretFields(
-    await withDeadline('renderer native snapshot during custody proof', () => nativeSnapshot(desktop.page))
+    await withDeadline('renderer native snapshot during custody proof', () =>
+      nativeSnapshot(desktop.page)
+    )
   );
   await desktop.evidence('native-secure-custody.json', {
     identity,

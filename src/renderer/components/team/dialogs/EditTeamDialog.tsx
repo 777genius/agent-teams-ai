@@ -477,16 +477,11 @@ export const EditTeamDialog = ({
               committedMembersForSnapshot,
               [removedMemberName]
             );
-            gatewayBindings.markSaved(
-              committedMembersForSnapshot
-                .filter((member) => !member.removedAt)
-                .map((member) => member.name)
-            );
           }
           await api.teams.replaceMembers(teamName, { members: builtMembers });
           membersSaved = true;
         }
-        gatewayBindings.markSaved(builtMembers.map((member) => member.name));
+        await gatewayBindings.markSaved(builtMembers.map((member) => member.name));
         pendingCommittedSourceSnapshotRef.current = buildEditTeamSourceSnapshot({
           name: name.trim(),
           description: description.trim(),

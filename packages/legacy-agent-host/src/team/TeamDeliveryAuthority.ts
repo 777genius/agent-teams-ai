@@ -2,11 +2,13 @@ import { assertGroupOriginal } from '../group-chats/groupDelivery.js';
 import { assertTeamExecutionAllowed, teamExecutionAllowed } from './teamLifecycleAdmission.js';
 import { TeamOwnerError } from './contracts.js';
 import { digest, safeSegment } from './identity.js';
-import { verifiedHumanDirectSuggestionSource } from './verifiedHumanDirectSuggestionSource.js';
+import { verifiedHumanDirectSuggestionSource, verifiedRetainedHumanDirectSource } from './verifiedHumanDirectSuggestionSource.js';
 import { deliveryIdentity, memberBinding } from './DeliveryRecovery.js';
 import { readProductCommand } from './commandEntries.js';
 import { formatTeamMessage } from './formatTeamMessage.js';
 import { teamCommandFingerprint } from './teamCommandFingerprint.js';
+import { deliveryFingerprint } from '../runtime/identity.js';
+import { RuntimeOwnerError } from '../runtime/contracts.js';
 import type { TeamStore, TeamRuntimeBindings } from './ports.js';
 import type { JsonValue } from '../contracts.js';
 import type { OwnerState } from './ownerState.js';
@@ -42,6 +44,7 @@ export function createTeamDeliveryAuthority(options: {
   store: TeamStore;
   /** Original inbox reader remains Team-owned; no second message ledger. */
   readInbox?: (memberName: string) => JsonValue[];
+  readInboxStrict?: (memberName: string) => JsonValue[];
   state(): OwnerState;
   authorize(principalId: string, permission: 'read' | 'message.write'): TeamGrant;
   runtimeBindings?: TeamRuntimeBindings | undefined;
@@ -254,7 +257,7 @@ export function createTeamDeliveryAuthority(options: {
           receipt: readProductCommand(options.store, intent.commandId),
           grant: options.authorize(intent.principalId, 'read'),
           members,
-          inbox: options.readInbox(member.name),
+          inbox: (options.readInboxStrict ?? options.readInbox)(member.name),
         }) !== null;
       } catch {
         return false;
@@ -269,11 +272,101 @@ export function createTeamDeliveryAuthority(options: {
       return false;
     }
   }
+  /** Historical display proof only; never authorizes admission, suggestions or provider work. */
+  function isRetainedHumanDirectWithinFence(
+    raw: ImmutableDelivery,
+    operationRef: string,
+    inboxes: Map<string, JsonValue[]>,
+    inboxIndexes: Map<string, ReadonlyMap<string, readonly JsonValue[]>>
+  ): boolean {
+    try {
+      safeSegment(raw.deliveryId);
+      const intent = options.store.read<DeliveryIntent>(`outbox/${raw.deliveryId}.json`);
+      if (!intent || intent.phase === 'not_admitted' ||
+          digest(deliveryIdentity(raw)) !== digest(deliveryIdentity(intent))) return false;
+      const proof = intent.runtimeReceipt;
+      if (!proof || typeof proof !== 'object' || Array.isArray(proof) ||
+          proof.schemaVersion !== 1 || proof.inputId !== intent.inputId ||
+          proof.operationRef !== operationRef || proof.fingerprint !== deliveryFingerprint(raw) ||
+          !proof.binding || typeof proof.binding !== 'object' || Array.isArray(proof.binding) ||
+          digest(memberBinding(proof.binding as unknown as RuntimeMemberBinding)) !==
+            digest(memberBinding(intent.binding))) return false;
+      const state = options.state();
+      const member = state.members.find(row => row.memberId === intent.binding.memberId) ??
+        state.removedMembers?.find(row => row.memberId === intent.binding.memberId);
+      const grant = state.grants.find(row => row.principalId === intent.principalId);
+      if (!member || !grant) return false;
+      const receipt = readProductCommand(options.store, intent.commandId);
+      if (!receipt || digest(receipt.binding) !== digest(options.binding) ||
+          receipt.fingerprint !== teamCommandFingerprint(receipt) ||
+          receipt.authorityRevision !== intent.authorityRevision ||
+          receipt.goal !== undefined || receipt.hostCommand !== undefined || receipt.workSyncNudge !== undefined ||
+          receipt.command.operation !== 'message.send' ||
+          formatTeamMessage(receipt.command.payload, 'user', intent.messageId,
+            receipt.messageRecipientRole) !== intent.content ||
+          digest(intent.attachments ?? []) !== digest(receipt.command.payload.attachments ?? [])) return false;
+      let inbox = inboxes.get(member.name);
+      if (!inbox) {
+        const readInbox = options.readInboxStrict;
+        if (!readInbox) return false;
+        inbox = readInbox(member.name);
+        inboxes.set(member.name, inbox);
+      }
+      let inboxByMessageId = inboxIndexes.get(member.name);
+      if (!inboxByMessageId) {
+        const index = new Map<string, JsonValue[]>();
+        for (const value of inbox) {
+          if (value === null || typeof value !== 'object' || Array.isArray(value)) continue;
+          const messageId = (value as Record<string, JsonValue>).messageId;
+          if (typeof messageId !== 'string') continue;
+          const rows = index.get(messageId) ?? [];
+          rows.push(value);
+          index.set(messageId, rows);
+        }
+        inboxByMessageId = index;
+        inboxIndexes.set(member.name, inboxByMessageId);
+      }
+      return verifiedRetainedHumanDirectSource({ intent, receipt, grant,
+        // Composition has validated this exact original Runtime lineage before this read.
+        // Keep its delivery coordinate local; never replace or authorize the live roster.
+        members: [{ ...member, delivery: { ...memberBinding(intent.binding), teamName: options.binding.teamName } }],
+        inbox,
+        inboxByMessageId,
+      }) !== null;
+    } catch (error) {
+      if (error instanceof RuntimeOwnerError && error.code === 'hold') throw error;
+      return false;
+    }
+  }
+  function isRetainedHumanDirect(raw: ImmutableDelivery, operationRef: string): boolean {
+    return options.store.fenced(() =>
+      isRetainedHumanDirectWithinFence(raw, operationRef, new Map(), new Map())
+    );
+  }
+  /** One fresh Team fence and one inbox snapshot per recipient for a whole conversation projection. */
+  function isRetainedHumanDirectBatch(
+    rows: readonly { raw: ImmutableDelivery; operationRef: string }[]
+  ): (boolean | null)[] {
+    return options.store.fenced(() => {
+      const inboxes = new Map<string, JsonValue[]>();
+      const inboxIndexes = new Map<string, ReadonlyMap<string, readonly JsonValue[]>>();
+      return rows.map(row => {
+        try {
+          return isRetainedHumanDirectWithinFence(row.raw, row.operationRef, inboxes, inboxIndexes);
+        } catch (error) {
+          if (error instanceof RuntimeOwnerError && error.code === 'hold') return null;
+          return false;
+        }
+      });
+    });
+  }
   return {
     runtimeAccess,
     authorizeMember,
     authorizeIntent,
     isOriginalHumanDirect,
+    isRetainedHumanDirect,
+    isRetainedHumanDirectBatch,
     /** Only TeamOwner's closed synchronous operation supplies this fresh full state. */
     providerAuthorized: (state: OwnerState, grant: TeamGrant, binding: RuntimeMemberBinding) =>
       memberAuthorizedInState(state, binding, 'dispatch') &&

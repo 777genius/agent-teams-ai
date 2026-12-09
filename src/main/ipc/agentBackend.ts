@@ -32,6 +32,17 @@ import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
 import { createLogger } from '@shared/utils/logger';
 import { shell } from 'electron';
 
+import {
+  captureBackendSenderContext,
+  createBackendSenderContextCapture,
+  withoutHash,
+} from '../composition/captureBackendSenderContext';
+import {
+  captureRuntimeInstallation,
+  captureRuntimeSource,
+} from '../composition/captureRuntimeInstallation';
+export { captureBackendSenderContext } from '../composition/captureBackendSenderContext';
+import { createAvailableHostBackupCallbacks } from '../composition/createAvailableHostBackupCallbacks';
 import { createDesktopHostSchedules } from '../composition/createDesktopHostSchedules';
 import { createDesktopProviderStatusPort } from '../composition/createDesktopProviderStatusPort';
 import { createDesktopStoppedTeamOperations } from '../composition/createDesktopStoppedTeamOperations';
@@ -50,6 +61,10 @@ import { registerDesktopStoppedTeamIpc } from './registerDesktopStoppedTeamIpc';
 import type { NativeExtensionCapture } from '../services/extensions/runtime/CapturedNativeExtensions';
 import type { CapturedSkillsCapture } from '../services/extensions/skills/CapturedSkillsCollection';
 import type { LegacySourceWriteAdmissionPolicy } from '@agent-teams/legacy-agent-host/lifecycle';
+import type {
+  HostAccountSettingsChange,
+  HostUnavailableReason,
+} from '@features/agent-backend/contracts';
 import type {
   CapturedReviewWatch,
   CapturedRuntimeSources,
@@ -81,46 +96,18 @@ interface BackendShellOptions {
   /** Captured main-process environment, never renderer arguments. */
   env: Readonly<Record<string, string | undefined>>;
   /**
-   * Descriptor Main generated from the app's own resolved runtimes. Null keeps the legacy path for the
-   * whole session. An explicit descriptor in `env` still wins, so test launches stay in control.
+   * Descriptor Main generated from the app's own resolved runtimes. A missing descriptor keeps Host
+   * launch unavailable. An explicit descriptor in `env` still wins for controlled test launches.
    */
-  hostSelection?: { path: string; sha256: string } | null;
+  hostSelection?: {
+    path: string;
+    sha256: string;
+    accountSettingsChanged?: readonly HostAccountSettingsChange[];
+  } | null;
+  hostUnavailableReason?: HostUnavailableReason;
   publishHttpNativePromptSuggestion?: (candidate: NativeNextPromptCandidate) => void;
   /** Per-provider opt-ins captured from trusted Main config before first Host spawn. */
   nativeNextPromptProviders?: readonly NativeNextPromptProvider[];
-}
-
-function withoutHash(value: string): string | null {
-  try {
-    const url = new URL(value);
-    url.hash = '';
-    return url.href;
-  } catch {
-    return null;
-  }
-}
-
-/** Only the app's selected main frame may exercise configured backend handles. */
-export function captureBackendSenderContext(
-  event: IpcMainInvokeEvent,
-  window: BrowserWindow | null,
-  expectedRendererUrl: string,
-  getActiveContextId: () => string
-): string | null {
-  if (!window || window.isDestroyed()) return null;
-  const contents = window.webContents;
-  const expected = withoutHash(expectedRendererUrl);
-  if (
-    !expected ||
-    contents.isDestroyed() ||
-    event.sender !== contents ||
-    !event.senderFrame ||
-    event.senderFrame !== contents.mainFrame ||
-    withoutHash(event.senderFrame.url) !== expected ||
-    withoutHash(contents.getURL()) !== expected
-  )
-    return null;
-  return getActiveContextId();
 }
 
 let active:
@@ -210,8 +197,12 @@ export function configureDesktopHostBackup(owner: {
   const teamsRoot = getTeamsBasePath();
   if (original?.selected)
     owner.configureSelectedHostBackup({
-      startup: () => runDesktopHostBackup('reconcile'),
-      tick: () => runDesktopHostBackup('snapshot'),
+      ...createAvailableHostBackupCallbacks(
+        original.feature,
+        () => original.captureSelection().contextId,
+        () => active === original,
+        runDesktopHostBackup
+      ),
       sourceWriteAdmission: createLegacySourceWriteAdmissionPolicy({
         teamsRoot,
         selectedHost: true,
@@ -336,11 +327,14 @@ export async function prepareDesktopCreatedTeam(
       scope.contextId,
       context.preparationId,
       context.draft,
-      scope.guard
+      scope.guard,
+      context.connectionContextToken
     );
-  } catch {
+  } catch (error) {
     try {
-      createLogger('IPC:AgentBackend').diagnostic('Create check', { stage, reason: 'exception' });
+      const c = Object.getOwnPropertyDescriptor(error ?? {}, 'code')?.value;
+      const code = ['invalid', 'conflict', 'busy', 'held', 'hold'].includes(c) ? c : 'unavailable';
+      createLogger('IPC:AgentBackend').diagnostic('Create check', { stage, reason: code });
     } catch {
       /* Diagnostics cannot replace the original refusal. */
     }
@@ -566,18 +560,36 @@ export function getDesktopProviderStatusPort() {
 export function captureDesktopRuntimeSources(
   event: IpcMainInvokeEvent,
   runtimeId: 'opencode' | 'codex',
-  captureGuard?: (isCurrent: () => boolean) => void
+  captureGuard?: (isCurrent: () => boolean) => void,
+  options?: Parameters<typeof captureRuntimeSource>[5]
 ): Promise<CapturedRuntimeSources> | undefined {
   const original = active;
   if (!original?.selected) return undefined;
-  const context = original.captureSelection(),
-    contextId = original.captureSender(event);
-  if (!contextId || contextId !== context.contextId)
-    throw new Error('Runtime installation sender is unavailable');
-  const isCurrent = createCapturedSenderGuard(original, event, contextId, context);
-  if (!isCurrent()) throw new Error('Runtime installation context changed');
-  captureGuard?.(isCurrent);
-  return original.feature.captureRuntimeSources(contextId, null, runtimeId, { isCurrent });
+  return captureRuntimeSource(
+    original.feature,
+    original.captureSelection(),
+    captureDesktopStatusRequest(event),
+    runtimeId,
+    captureGuard,
+    options
+  );
+}
+
+/** Absence is an explicit policy decision, never a fallback from a failed captured source. */
+export async function captureDesktopRuntimeInstallation(
+  event: IpcMainInvokeEvent,
+  runtimeId: 'opencode' | 'codex',
+  options?: Parameters<typeof captureRuntimeInstallation>[4]
+) {
+  const original = active;
+  if (!original?.selected) return { kind: 'legacy' as const };
+  return captureRuntimeInstallation(
+    original.feature,
+    original.captureSelection(),
+    captureDesktopStatusRequest(event),
+    runtimeId,
+    options
+  );
 }
 
 export function registerDesktopAgentBackend(options: BackendShellOptions): void {
@@ -589,10 +601,19 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
       : pathToFileURL(options.rendererIndexPath).href;
   const path = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH ?? options.hostSelection?.path;
   const sha256 = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 ?? options.hostSelection?.sha256;
+  const selected = Boolean(path || sha256) || env.AGENT_TEAMS_BACKEND !== 'legacy';
   initializeLinuxChildLaunch(env);
   const feature = new DesktopBackendFeature({
     // Partial/invalid configuration must fail closed, not select another backend.
     descriptor: path || sha256 ? { path: path ?? '', sha256: sha256 ?? '' } : null,
+    ...(!env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH &&
+    !env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 &&
+    options.hostSelection?.accountSettingsChanged
+      ? { accountSettingsChanged: options.hostSelection.accountSettingsChanged }
+      : {}),
+    ...(selected && !path && !sha256
+      ? { unavailableReason: options.hostUnavailableReason ?? ('selection-failed' as const) }
+      : {}),
     bindingDirectory: join(options.userDataPath, 'agent-backend', 'bindings'),
     reviewFlowDefaultsDirectory: getClaudeBasePath(),
     modelIntents: new FileTeamModelProbeIntents(
@@ -633,35 +654,11 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
         code,
       }),
   });
-  let reportedSenderRefusal = false;
-  const captureContext = (event: IpcMainInvokeEvent): string | null => {
-    const window = options.getMainWindow();
-    const context = captureBackendSenderContext(
-      event,
-      window,
-      expectedRendererUrl,
-      options.getActiveContextId
-    );
-    if (context === null && !reportedSenderRefusal) {
-      reportedSenderRefusal = true;
-      // Boolean equality witnesses only: no private URLs, project IDs or paths.
-      try {
-        const contents = window && !window.isDestroyed() ? window.webContents : null;
-        createLogger('IPC:AgentBackend').warn('Captured backend sender refused', {
-          windowAvailable: !!contents && !contents.isDestroyed(),
-          mainSender: event.sender === contents,
-          frameAvailable: !!event.senderFrame,
-          mainFrame: !!contents && event.senderFrame === contents.mainFrame,
-          frameUrl: withoutHash(event.senderFrame?.url ?? '') === withoutHash(expectedRendererUrl),
-          contentsUrl:
-            !!contents && withoutHash(contents.getURL()) === withoutHash(expectedRendererUrl),
-        });
-      } catch {
-        /* An already destroyed frame remains refused. */
-      }
-    }
-    return context;
-  };
+  const captureContext = createBackendSenderContextCapture({
+    getMainWindow: () => options.getMainWindow(),
+    expectedRendererUrl,
+    getActiveContextId: options.getActiveContextId,
+  });
   const removeConnections = registerBackendConnectionsIpc(
     options.ipc,
     feature,
@@ -761,7 +758,7 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
     feature,
     captureSelection: options.captureActiveSelection,
     captureSender: captureContext,
-    selected: Boolean(path || sha256),
+    selected,
     userDataPath: options.userDataPath,
     savedTeamChecks: new ForegroundModelChecks(),
     removeHandlers: () => {

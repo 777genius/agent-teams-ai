@@ -37,8 +37,10 @@ describe('confirmed project member settings relaunch', () => {
     mocks.stop.mockImplementation(async () => { order.push('stop'); });
     mocks.update.mockImplementation(async () => { order.push('save'); return { outcome: 'completed', effect: 'persisted_only' }; });
     const launch = vi.fn(async () => { order.push('launch'); });
+    const onMembersSaved = vi.fn();
     await executeProjectMemberSettingsRelaunch({ logicalTeamName: 'builders', baseline: [{ name: 'alice' }] as never,
-      draft, intent, commandId: 'stable-command', request: { teamName: 'builders' } as never, launch });
+      draft, intent, commandId: 'stable-command', request: { teamName: 'builders' } as never, launch, onMembersSaved });
+    expect(onMembersSaved).toHaveBeenCalledExactlyOnceWith({ includeTeamLead: false });
     expect(order).toEqual(['stop', 'save', 'launch']);
     expect(mocks.stop).toHaveBeenCalledWith('builders');
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({
@@ -51,16 +53,34 @@ describe('confirmed project member settings relaunch', () => {
     const launch = vi.fn().mockRejectedValueOnce(new Error('launch failed')).mockResolvedValueOnce(undefined);
     const leadDraft = { ...draft, targetKind: 'lead' as const };
     const leadIntent = { ...intent, targetKind: 'lead' as const };
-    const input = { logicalTeamName: 'builders', baseline: [{ name: 'alice' }] as never,
-      draft: leadDraft, intent: leadIntent, commandId: 'stable-command', request: { teamName: 'builders' } as never, launch };
+    const onMembersSaved = vi.fn();
+    const state = { persisted: false, bindings: false };
+    const input = {
+      logicalTeamName: 'builders',
+      baseline: [{ name: 'alice' }] as never,
+      draft: leadDraft,
+      intent: leadIntent,
+      commandId: 'stable-command',
+      request: { teamName: 'builders' } as never,
+      launch,
+      onSettingsCommitted: () => { state.persisted = true; },
+      onMembersSaved: async (options?: { includeTeamLead?: boolean }) => { await onMembersSaved(options); state.bindings = true; },
+    };
     await expect(executeProjectMemberSettingsRelaunch(input)).rejects.toThrow('launch failed');
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ targetKind: 'lead', leadRuntime: { model: 'new', effort: null } }));
     mocks.validate.mockImplementationOnce(() => { throw new Error('stale after save'); });
     const changedRequest = { teamName: 'builders', model: 'changed' } as never;
     const changedIntent = { ...leadIntent, model: 'changed' };
-    await expect(executeProjectMemberSettingsRelaunch({ ...input, alreadyCommitted: true, intent: changedIntent, request: changedRequest })).resolves.toBeUndefined();
+    await expect(executeProjectMemberSettingsRelaunch({
+      ...input,
+      alreadyCommitted: state.persisted,
+      bindingsCommitted: state.bindings,
+      intent: changedIntent,
+      request: changedRequest,
+    })).resolves.toBeUndefined();
     expect(mocks.update).toHaveBeenCalledTimes(1);
     expect(launch).toHaveBeenLastCalledWith(changedRequest);
+    expect(onMembersSaved).toHaveBeenCalledExactlyOnceWith({ includeTeamLead: true });
   });
 
   it('does not mark an uncertain recovery result committed or launch on retry', async () => {
@@ -87,4 +107,48 @@ describe('confirmed project member settings relaunch', () => {
     await expect(executeProjectMemberSettingsRelaunch(input)).rejects.toThrow(/Could not safely save/);
     expect(launch).not.toHaveBeenCalled();
   });
+
+  it('retries binding acknowledgement after persisted_only without replaying the definition write', async () => {
+    const state = { persisted: false, bindings: false };
+    let bindingAttempts = 0;
+    const launch = vi.fn(async () => undefined);
+    const onMembersSaved = vi.fn(async () => {
+      bindingAttempts += 1;
+      if (bindingAttempts === 1) throw new Error('binding reconciliation unavailable');
+      state.bindings = true;
+    });
+    const input = {
+      logicalTeamName: 'builders',
+      baseline: [{ name: 'alice' }] as never,
+      draft,
+      intent,
+      commandId: 'stable-command',
+      request: { teamName: 'builders' } as never,
+      launch,
+      onSettingsCommitted: () => {
+        state.persisted = true;
+      },
+      onMembersSaved,
+    };
+
+    await expect(executeProjectMemberSettingsRelaunch(input)).rejects.toThrow(
+      'binding reconciliation unavailable'
+    );
+    expect(state).toEqual({ persisted: true, bindings: false });
+    expect(mocks.update).toHaveBeenCalledOnce();
+    expect(onMembersSaved).toHaveBeenCalledOnce();
+    expect(launch).not.toHaveBeenCalled();
+
+    await executeProjectMemberSettingsRelaunch({
+      ...input,
+      alreadyCommitted: state.persisted,
+      bindingsCommitted: state.bindings,
+    });
+
+    expect(mocks.validate).toHaveBeenCalledOnce();
+    expect(mocks.update).toHaveBeenCalledOnce();
+    expect(onMembersSaved).toHaveBeenCalledTimes(2);
+    expect(launch).toHaveBeenCalledOnce();
+  });
+
 });

@@ -1,3 +1,4 @@
+import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { modelSelectionSchema } from '@agent-teams/legacy-agent-host/team/contracts';
 import {
   replaceRosterPayloadSchema,
@@ -8,13 +9,13 @@ import {
   launchSummarySchema,
 } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
-import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { projectLaunchConfiguration } from '@features/agent-backend/main';
 import {
   buildOpenCodeGatewayModelRoute,
   toOpenCodeGatewayProviderId,
 } from '@features/gateway-provider/main';
 
+import { createHostGatewaySavedModelReader } from './GatewayDraftOwnershipReaders';
 import { hostGatewayRunId } from './GatewayRunMetadataStore';
 import { configuredHostGatewayMembers, gatewayModel } from './HostGatewayModelSelection';
 
@@ -34,7 +35,7 @@ import type {
 } from '@features/agent-backend/main';
 import type { GatewayProviderFeatureFacade } from '@features/gateway-provider/main';
 
-type HostReads = Pick<
+export type HostReads = Pick<
   CapturedHostTeamReads,
   | 'bindings'
   | 'unavailableOwners'
@@ -83,7 +84,10 @@ export function createHostGatewayTeamOwnership(
     return matches[0];
   };
 
+  const getMemberModel = createHostGatewaySavedModelReader({ capture, requireReads, find });
+
   return {
+    getMemberModel,
     async resolveTeamName(selection: string) {
       const draftName = selection.trim();
       // Plain authored names remain on the legacy Gateway path and must not
@@ -138,21 +142,11 @@ export function createHostGatewayTeamOwnership(
       modelRoute: string,
       ownershipSelection?: string
     ): Promise<boolean> {
-      if (ownershipSelection !== undefined && !isHostTeamSelectionKey(ownershipSelection))
-        return false;
-      const captured = await capture();
-      if (!captured && ownershipSelection === undefined && !isHostTeamSelectionKey(teamName))
-        return false;
-      const reads = requireReads(captured);
-      const team = await find(reads, teamName.trim());
-      if (!team || (ownershipSelection && team.selection !== ownershipSelection)) return false;
-      const saved = await reads.savedConfiguration(team.selection);
-      saved.assertCurrent();
-      const configured = configuredHostGatewayMembers(
-        saved.configuration.savedSettings!,
-        saved.configuration.members
-      ).find((member) => member.name.toLowerCase() === memberName.trim().toLowerCase());
-      return configured?.provider === 'opencode' && configured.model === modelRoute;
+      const saved = await getMemberModel(teamName, memberName, {
+        requireModel: false,
+        ownershipSelection,
+      });
+      return Boolean(saved?.saved && saved.providerId === 'opencode' && saved.model === modelRoute);
     },
 
     async isMemberSaved(
@@ -192,51 +186,11 @@ export function createHostGatewayTeamOwnership(
   };
 }
 
-/** Confirm a managed route only when that exact model is already in the saved roster. */
-export function createGatewayManagedModelMembershipReader(
-  hostOwnership:
-    | Pick<ReturnType<typeof createHostGatewayTeamOwnership>, 'isMemberModelSaved'>
-    | undefined,
-  isLegacyManagedModelSaved: (
-    teamName: string,
-    memberName: string,
-    modelRoute: string
-  ) => Promise<boolean>
-) {
-  return async (
-    teamName: string,
-    memberName: string,
-    modelRoute: string,
-    ownershipSelection?: string
-  ): Promise<boolean> => {
-    if (isHostTeamSelectionKey(ownershipSelection ?? teamName)) {
-      if (!hostOwnership) throw new Error('Host team ownership is unavailable. Refresh and retry.');
-      return hostOwnership.isMemberModelSaved(teamName, memberName, modelRoute, ownershipSelection);
-    }
-    // Cold recovery can recover the unique logical owner from the existing
-    // catalog and exact saved route. Uncertain ownership must not delete custody.
-    if (
-      ownershipSelection === undefined &&
-      hostOwnership &&
-      (await hostOwnership.isMemberModelSaved(teamName, memberName, modelRoute))
-    )
-      return true;
-    return isLegacyManagedModelSaved(teamName, memberName, modelRoute);
-  };
-}
-
-/** Preserve the exact Host selection through the production Gateway draft-membership adapter. */
-export function createGatewayDraftMembershipReader(
-  hostOwnership:
-    | Pick<ReturnType<typeof createHostGatewayTeamOwnership>, 'isMemberSaved'>
-    | undefined,
-  isLegacyMemberSaved: (teamName: string, memberName: string) => Promise<boolean>
-) {
-  return (teamName: string, memberName: string, ownershipSelection?: string): Promise<boolean> =>
-    hostOwnership
-      ? hostOwnership.isMemberSaved(teamName, memberName, ownershipSelection)
-      : isLegacyMemberSaved(teamName, memberName);
-}
+export {
+  createGatewayDraftMembershipReader,
+  createGatewayManagedModelMembershipReader,
+  createGatewaySavedModelReader,
+} from './GatewayDraftOwnershipReaders';
 
 /** A mutable launch/roster read is not a receipt for a completed original mutation. */
 export function confirmedHostRosterRevision(
@@ -586,8 +540,7 @@ export function createRosterCaptureObserver(
         member?.provider === 'opencode' &&
         member.model === route;
       required =
-        !ordinary &&
-        (required || Boolean(row?.gatewayUsageRef) || row?.fundingSource === 'gettok');
+        !ordinary && (required || Boolean(row?.gatewayUsageRef) || row?.fundingSource === 'gettok');
       if (
         required &&
         (!gateway ||
@@ -724,6 +677,7 @@ export async function selectHostGatewayMembers(
       throw new Error('Host creation ownership is unavailable.');
     return {
       teamName: input.draft.teamName,
+      ownershipSelection: undefined,
       members,
       current: () => reads.assertCurrent(),
       savedOnly: false,
@@ -834,5 +788,11 @@ export async function selectHostGatewayMembers(
     product.assertCurrent();
   };
   current();
-  return { teamName, members, current, savedOnly };
+  return {
+    teamName,
+    members,
+    current,
+    savedOnly,
+    ownershipSelection: hostTeamSelectionKey(logical.handle.handleId),
+  };
 }

@@ -192,7 +192,17 @@ test('lost Runtime ACK is reconciled by original-ID lookup, without replacement 
   const originalProof = JSON.parse(
     readFileSync(join(f.root, 'runtime-proofs.json'), 'utf8')
   ) as Record<string, DeliveryAdmission>;
+  type Feed = { cursor: string; sequence: number; events: { kind: string }[] };
+  const before = f.human.readChanges() as Feed;
   assert.equal((await f.owner.resumeDeliveries(runtime))[0]?.outcome, 'admitted');
+  const recovered = f.human.readChanges(before.cursor) as Feed;
+  assert.equal(recovered.sequence, before.sequence + 1);
+  assert.equal(recovered.events.length, 1);
+  assert.equal(recovered.events[0]?.kind, 'invalidate');
+  assert.deepEqual(await f.owner.resumeDeliveries(runtime), []);
+  const replayed = f.human.readChanges(recovered.cursor) as Feed;
+  assert.equal(replayed.sequence, recovered.sequence);
+  assert.deepEqual(replayed.events, []);
   assert.equal(runtime.admissions, 1);
   assert.equal(runtime.accepted, 1);
   assert.deepEqual(f.outbox(intent).runtimeReceipt, originalProof[intent.inputId]?.receipt);

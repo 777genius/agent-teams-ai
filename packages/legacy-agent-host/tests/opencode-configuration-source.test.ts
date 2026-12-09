@@ -13,7 +13,7 @@ import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { managementDigest } from '../dist/management/identity.js';
 import type { LocalModelReadinessOrigin, ReadinessSourceReference } from '../dist/management/commandRecords.js';
-import { ManagementCommandError } from '../dist/management/commandRecords.js';
+import { localModelReadinessOriginSchema, ManagementCommandError } from '../dist/management/commandRecords.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
 import { captureOpenCodeV2SessionCredential } from '../dist/adapters/providers/OpenCodeV2SessionCredential.js';
@@ -587,6 +587,70 @@ function readinessReference(path: string, root: string): ReadinessSourceReferenc
     bytes: createHash('sha256').update(readFileSync(path)).digest('hex'),
   }) };
 }
+
+test('OpenDesign Go readiness preserves the original remote keyed route and rejects unknown presets', async t => {
+  const f = fixture(t), config = join(f.project, 'opencode.json');
+  const providerId = 'opendesign-go', baseUrl = 'https://amr-link.open-design.ai/v1';
+  const declaration = { npm: '@ai-sdk/openai-compatible', options: {
+    baseURL: baseUrl, apiKey: 'TEST-opendesign-config-key',
+  } };
+  f.write(config, { provider: { [providerId]: declaration } });
+  const originalBytes = readFileSync(config, 'utf8');
+  const names = ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'];
+  const origin: LocalModelReadinessOrigin = {
+    schemaVersion: 1, kind: 'team', ownerDigest: managementDigest({ owner: 'TEST-owner' }),
+    contextId: 'TEST-context', commandId: 'TEST-opendesign-readiness',
+    selectionDigest: managementDigest({ providerId, modelId: 'TEST-model' }),
+    workspaces: [{ path: f.project, project: {
+      selectedPath: config, invalid: false,
+      sources: names.map(name => readinessReference(join(f.project, name), f.project)),
+      providers: [{ providerId, baseUrl, preset: 'opendesign-go', hasConfiguredApiKey: true }],
+    }, global: { notConsulted: 'project-precedence' } }],
+    approval: { notConsulted: 'no-private-target' },
+  };
+  assert.deepEqual(localModelReadinessOriginSchema.parse(origin), origin);
+  assert.equal(localModelReadinessOriginSchema.safeParse({ ...origin,
+    workspaces: origin.workspaces.map(workspace => ({ ...workspace, project: { ...workspace.project,
+      providers: [{ ...workspace.project.providers[0], preset: 'TEST-unknown-preset' }],
+    } })),
+  }).success, false, 'the runtime contract remains a closed set of supported presets');
+  let ownerCurrent = true, ordinaryRuns = 0, ordinaryCloses = 0;
+  const profile: OpenCodeManagementProfile = { ...f.input, provider: 'opencode',
+    profileId: 'TEST-opendesign-profile', accountBinding: 'TEST-account', configRevision: 'TEST-revision',
+    executable: { path: process.execPath, sha256: 'a'.repeat(64) },
+    endpoint: 'http://127.0.0.1:12345', timeoutMs: 5000, modelProbeTimeoutMs: 5000 };
+  const captured = captureOpenCodeReadinessOrigin(origin, profile, providerId, () => ownerCurrent);
+  assert.deepEqual(captured.policy, origin.workspaces[0]!.project.providers[0]);
+  assert.equal(captured.privateNetworkApproved, false);
+  assert.equal(captured.isCurrent(), true);
+  const input = { commandId: origin.commandId, profileId: profile.profileId,
+    configRevision: profile.configRevision, providerId, modelId: 'TEST-model' };
+  const prepared = await prepareOpenCodeTestAccount(profile, input, () => ownerCurrent, { capturedOrigin: origin });
+  const probe = createOpenCodeLocalModelReadiness(profile, input, () => ownerCurrent, {
+    ordinary: (observe, isCurrent) => ({ timeoutMs: 5000, run: async () => {
+      ordinaryRuns++;
+      assert.equal(isCurrent(), true);
+      assert.equal(observe(declaration), false, 'the keyed remote route is not authless local readiness');
+      return true;
+    }, close: async () => { ordinaryCloses++; return true; } }),
+    coordination: () => assert.fail('a remote preset must not start local coordination'),
+    fetchImpl: async () => assert.fail('a remote preset must not inspect local model metadata'),
+  }, origin, prepared);
+  const deadline = Date.now() + 4000;
+  try {
+    assert.equal(await probe.run(new AbortController().signal, deadline), true);
+    assert.equal(probe.readiness?.()?.ordinary, 'confirmed');
+    assert.equal(probe.readiness?.()?.coordination, 'not-applicable');
+    assert.equal(probe.readiness?.()?.metadata.provider, 'custom');
+    assert.deepEqual(probe.readiness?.()?.reasons, ['not-applicable']);
+    assert.equal(ordinaryRuns, 1);
+    assert.equal(ordinaryCloses, 1, 'the original ordinary adapter must close before evidence is accepted');
+  } finally { assert.equal(await probe.close(deadline), true); }
+  assert.equal(readFileSync(config, 'utf8'), originalBytes);
+  ownerCurrent = false;
+  assert.equal(captured.isCurrent(), false, 'the supported preset cannot outlive its original owner');
+  assert.throws(() => captureOpenCodeReadinessOrigin(origin, profile, providerId, () => ownerCurrent), { code: 'held' });
+});
 
 test('original Main source, exact approval and whole-command commitment survive bounded grouped probes', async (t) => {
   const f = fixture(t), second = join(f.root, 'second');

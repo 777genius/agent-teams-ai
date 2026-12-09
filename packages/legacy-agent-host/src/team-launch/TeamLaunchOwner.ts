@@ -532,9 +532,10 @@ export class TeamLaunchOwner {
   startMember(
     memberId: string,
     assertAuthority?: () => void,
-    memberActionCommandId?: string
+    memberActionCommandId?: string,
+    authorized?: TeamLaunchOptions['authorized']
   ): Promise<void> | undefined {
-    return this.openings.startMember(memberId, assertAuthority, memberActionCommandId);
+    return this.openings.startMember(memberId, assertAuthority, memberActionCommandId, authorized);
   }
   settlePreparations(): Promise<void> {
     return this.openings.settlePreparations();
@@ -623,7 +624,8 @@ export class TeamLaunchOwner {
         project: (record) => this.project(record),
         current: (member) => this.current(member),
         initial: (member, id) => this.initial(member, id),
-        start: (member, authority) => this.startMember(member, authority),
+        start: (member, authority) =>
+          this.startMember(member, authority, undefined, native?.authorized),
         summary: (record) => this.summary(record),
         ...(this.options.runtime.assertModelReadiness
           ? { assertModelReadiness: this.options.runtime.assertModelReadiness }

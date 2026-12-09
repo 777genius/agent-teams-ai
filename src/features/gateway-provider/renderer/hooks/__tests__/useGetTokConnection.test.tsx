@@ -8,7 +8,7 @@ import { useGetTokConnection } from '../useGetTokConnection';
 
 import type { GetTokSnapshot } from '../../../contracts';
 
-const mocks = vi.hoisted(() => ({ getSnapshot: vi.fn(), onChanged: vi.fn(), refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getSnapshot: vi.fn(), onChanged: vi.fn(), refresh: vi.fn(), disconnect: vi.fn() }));
 vi.mock('@renderer/api', () => ({ api: { gatewayProvider: { nativeGetTok: mocks } } }));
 
 let root: Root | undefined;
@@ -136,4 +136,14 @@ describe('shared native GetTok renderer snapshot freshness', () => {
     await act(async () => successor.resolve(healthy(sequence + 1)));
     expect(current).toEqual(healthy(sequence + 1));
   });
+  it('disconnects the account captured by the current renderer snapshot', async () => {
+    await mount();
+    const disconnect = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Disconnect')
+    );
+    expect(disconnect).toBeDefined();
+    await act(async () => disconnect!.click());
+    expect(mocks.disconnect).toHaveBeenCalledExactlyOnceWith('1');
+  });
+
 });

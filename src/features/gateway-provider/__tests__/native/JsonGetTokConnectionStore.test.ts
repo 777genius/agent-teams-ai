@@ -15,6 +15,44 @@ afterEach(async () => {
 });
 
 describe('GetTok receipt durability before remote mutations', () => {
+  it('does not persist a recipient dispatch receipt after the final owner check fails', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    const before = await f.store.read();
+    const assertCurrent = vi.fn(() => {
+      throw new Error('renderer no longer owns the recipient operation');
+    });
+
+    await expect(
+      f.store.mutate(
+        (state) => {
+          state.recipients['owner-fenced-operation'] = {
+            bindingId: 'owner-fenced-operation',
+            operationId: 'owner-fenced-operation-id',
+            expectedRevision: 0,
+            accountId: '1',
+            grantId: 'grant-1',
+            request: {
+              teamName: 'alpha',
+              memberName: 'owner-fenced-member',
+              modelId: 'test-model',
+              groupId: '1',
+              subscriptionId: '10',
+              runtimeId: 'opencode',
+            },
+            phase: 'pending',
+            dispatchState: 'not_dispatched',
+          };
+        },
+        { assertCurrent }
+      )
+    ).rejects.toThrow('renderer no longer owns the recipient operation');
+
+    expect(assertCurrent).toHaveBeenCalled();
+    expect((await f.store.read()).recipients).toEqual(before.recipients);
+  });
+
   it('prunes only terminal receipts when a confirmed withdrawal reaches the hard size cap', async () => {
     const f = await fixture();
     fixtures.push(f);
@@ -46,7 +84,7 @@ describe('GetTok receipt durability before remote mutations', () => {
       },
       { terminal: true }
     ); // Valid legacy near-cap fixture; ordinary admission is capped lower.
-    await f.controller.disconnect();
+    await f.controller.disconnect('1');
     const local = await f.store.read();
     expect(local.currentGrantId).toBeUndefined();
     expect(local.connections['grant-1']).toMatchObject({
@@ -101,7 +139,7 @@ describe('GetTok receipt durability before remote mutations', () => {
     ).rejects.toThrow('GetTok state exceeds its limit.');
     // Closing one grant can lengthen all of its terminal receipt states.
     // That bounded, already-authorized withdrawal must still reach the server.
-    await f.controller.disconnect();
+    await f.controller.disconnect('1');
     const local = await f.store.read();
     expect(local.currentGrantId).toBeUndefined();
     expect(local.connections['grant-1']).toMatchObject({
@@ -205,7 +243,9 @@ describe('GetTok receipt durability before remote mutations', () => {
         revision: 1,
       };
       const size =
-        Buffer.byteLength(JSON.stringify(id)) + Buffer.byteLength(JSON.stringify(receipt)) + 2;
+        Buffer.byteLength(JSON.stringify(id)) +
+        Buffer.byteLength(JSON.stringify(receipt)) +
+        (index === 0 ? 1 : 2);
       if (bytes + size > target) break;
       recipients[id] = receipt;
       bytes += size;
@@ -591,14 +631,17 @@ describe('GetTok receipt durability before remote mutations', () => {
         if (String(path) === f.directory) {
           const sync = handle.sync.bind(handle);
           vi.spyOn(handle, 'sync').mockImplementation(async () => {
-            if (unavailable) throw failure;
+            // Fail only after the withdrawal rename, not the fresh read that
+            // captures the selected account before attempting any mutation.
+            const visible = JSON.parse(await fs.readFile(file, 'utf8'));
+            if (unavailable && visible.connections['grant-1'].revocationPending) throw failure;
             await sync();
             confirmed = true;
           });
         }
         return handle;
       });
-      await expect(f.controller.disconnect()).rejects.toBe(failure);
+      await expect(f.controller.disconnect('1')).rejects.toBe(failure);
       expect(
         JSON.parse(await fs.readFile(file, 'utf8')).connections['grant-1'].revocationPending
       ).toBe(true);
@@ -682,13 +725,13 @@ describe('GetTok receipt durability before remote mutations', () => {
           vi.spyOn(handle, 'sync').mockRejectedValue(failure);
         return handle;
       });
-      await expect(f.controller.disconnect()).rejects.toBe(failure);
+      await expect(f.controller.disconnect('1')).rejects.toBe(failure);
       expect(f.client.revoke).not.toHaveBeenCalled();
       expect(f.secrets.has('grant-1')).toBe(true);
       open.mockRestore();
 
       f.client.revoke.mockRejectedValueOnce(new Error('synthetic offline disconnect'));
-      await f.controller.disconnect();
+      await f.controller.disconnect('1');
       const recovered = new JsonGetTokConnectionStore(join(f.directory, 'connection.json'));
       const pending = await recovered.read();
       expect(pending.currentGrantId).toBeUndefined();

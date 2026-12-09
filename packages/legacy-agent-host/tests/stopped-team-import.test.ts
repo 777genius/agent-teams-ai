@@ -389,6 +389,15 @@ test('complete detached snapshot preserves policy/content/blob/archive census wi
     snapshot.files.find((file) => file.path === 'inboxes/user.json')!.disposition,
     'archive'
   );
+  const importedInbox = JSON.parse(
+    readFileSync(join(f.destination, 'teams/TEST-imported/inboxes/user.json'), 'utf8')
+  ) as { messageId: string; taskRefs: { teamName: string }[] }[];
+  assert.equal(importedInbox[0]!.messageId, 'TEST-old-message');
+  assert.equal(importedInbox[0]!.taskRefs[0]!.teamName, 'TEST-imported');
+  assert.ok(
+    existsSync(join(f.destination, 'teams/TEST-imported/.host-owner/import/archive/team/inboxes/user.json')),
+    'the original inbox remains in the immutable import archive'
+  );
   assert.equal(
     readFileSync((task.attachments as { filePath: string }[])[0]!.filePath, 'utf8'),
     'TEST-image'

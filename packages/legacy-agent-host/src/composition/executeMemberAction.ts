@@ -556,7 +556,12 @@ export async function executeMemberAction(
             assertCurrent: assertSelectedCurrent,
           });
         }
-        return launch.startMember(input.memberId, assertSelectedCurrent, input.commandId);
+        return launch.startMember(
+          input.memberId,
+          assertSelectedCurrent,
+          input.commandId,
+          options.admission?.journalAuthority.authorized
+        );
       } finally {
         if (hostIncarnation)
           settleMemberModelReadinessFileHandoff({

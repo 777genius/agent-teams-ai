@@ -14,6 +14,36 @@ import type {
 export const activeInput = (input: RuntimeInput): boolean =>
   ['claimed', 'consumed', 'unknown'].includes(input.phase);
 
+export function requireSessionRecord(tx: RuntimeTransaction): RuntimeSessionRecord {
+  const record = tx.get();
+  if (!record) throw new RuntimeOwnerError('hold');
+  return record;
+}
+
+export function assertExplicitStopCommandId(commandId?: string): void {
+  if (commandId !== undefined && (!commandId || commandId.length > 256 || commandId.includes('\0')))
+    throw new RuntimeOwnerError('invalid');
+}
+
+/** Called under the authorized original generation fence, before sealing or native close. */
+export function persistExplicitStop(
+  record: RuntimeSessionRecord,
+  binding: RuntimeBinding,
+  commandId?: string
+): void {
+  // A later Stop cannot relabel an already failed or automatically cleaned-up Runtime.
+  if (
+    !commandId ||
+    record.explicitStop ||
+    record.phase !== 'allocated' ||
+    record.custody !== 'owned' ||
+    record.sealed ||
+    record.diagnostic
+  )
+    return;
+  record.explicitStop = { commandId, bindingDigest: runtimeDigest(binding) };
+}
+
 export function emptySession(
   binding: RuntimeBinding,
   profileId: string,

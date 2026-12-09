@@ -431,7 +431,7 @@ export async function startMockUpstream(
             .flatMap((message) => (message.tool_calls as unknown[]).map(record))
             .filter((call) => call.id === toolCallId);
           if (assistantCalls.length !== 1) return false;
-          const functionCall = record(assistantCalls[0]?.function);
+          const functionCall = record(assistantCalls[0]!.function);
           let argumentsValue: unknown;
           try {
             argumentsValue = JSON.parse(
@@ -449,14 +449,22 @@ export async function startMockUpstream(
           );
         });
         if (results.length) {
-          if (!result)
+          if (!result || results.length !== 1)
             return json(response, 400, {
               error: { message: 'Expected the issued fixture tool call identity' },
             });
-          let expected =
-            !restart &&
-            contentText(result.content).trim() === '# Disposable native GetTok Desktop fixture';
-          if (restart && results.length === 1) {
+          // OpenCode's real read tool returns a numbered file envelope, not the bare file text.
+          const readResult = [
+            `<path>${options.nativeReadOnlyToolPath}</path>`,
+            '<type>file</type>',
+            '<content>',
+            '1: # Disposable native GetTok Desktop fixture',
+            '',
+            '(End of file - total 1 lines)',
+            '</content>',
+          ].join('\n');
+          let expected = !restart && contentText(result.content).trim() === readResult;
+          if (restart) {
             const text = contentText(result.content);
             try {
               expected =

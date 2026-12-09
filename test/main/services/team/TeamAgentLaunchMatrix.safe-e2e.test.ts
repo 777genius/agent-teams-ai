@@ -73,6 +73,7 @@ import {
   RuntimeStoreBatchWriter,
 } from '../../../../src/main/services/team/opencode/store/RuntimeStoreManifest';
 import { createOpenCodePromptDeliveryLedger } from '../../../../src/main/services/team/provisioning/OpenCodePromptDeliveryQueries';
+import * as aggregatePrimaryRestartPolicy from '../../../../src/main/services/team/provisioning/OpenCodeAggregatePrimaryRestartPolicy';
 import { claimTeamForThisProfile } from '../../../../src/main/services/team/provisioning/TeamProvisioningProfileOwnership';
 import {
   cancelRuntimeAdapterProvisioning,
@@ -853,7 +854,6 @@ describe(
         });
         const lifecycle = svc as unknown as {
           persistOpenCodeRuntimeAdapterLaunchResult(...args: unknown[]): Promise<unknown>;
-          clearPersistedOpenCodeLaunchStateIfOwned(...args: unknown[]): Promise<void>;
           openCodeAggregatePrimaryRestartByTeam: Map<string, { candidateRunId?: string }>;
           runtimeAdapterRunByTeam: Map<string, { runId: string }>;
           runTracking: {
@@ -876,16 +876,22 @@ describe(
             return persisted ?? originalPersist(...args);
           }
         );
-        if (preserveSuccessor) {
-          const originalClear = lifecycle.clearPersistedOpenCodeLaunchStateIfOwned.bind(svc);
-          vi.spyOn(lifecycle, 'clearPersistedOpenCodeLaunchStateIfOwned').mockImplementation(
-            async (...args: unknown[]) => {
-              markCleanupEntered();
-              await cleanupReleased;
-              return originalClear(...args);
-            }
-          );
-        }
+        const originalClear =
+          aggregatePrimaryRestartPolicy.clearPersistedAggregateLaunchStateIfOwned;
+        const cleanupSpy = preserveSuccessor
+          ? vi
+              .spyOn(aggregatePrimaryRestartPolicy, 'clearPersistedAggregateLaunchStateIfOwned')
+              .mockImplementation(async (input) => {
+                if (
+                  input.teamName === teamName &&
+                  input.lastWrittenRunIds === lifecycle.launchStateWrittenRunIdByTeam
+                ) {
+                  markCleanupEntered();
+                  await cleanupReleased;
+                }
+                return originalClear(input);
+              })
+          : undefined;
 
         const restartExpectation = expect(svc.restartMember(teamName, 'alice')).rejects.toThrow(
           'was cancelled because team "pure-opencode-untracked-restart-persist-stop-safe-e2e" is no longer running'
@@ -965,6 +971,7 @@ describe(
           releasePersistence();
           releaseCleanup();
           await Promise.allSettled([stopPromise, restartExpectation]);
+          cleanupSpy?.mockRestore();
         }
       }
     );

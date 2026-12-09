@@ -15,13 +15,15 @@ export function createDesktopProviderStatusPort(options: {
   isCurrent(): boolean;
 }) {
   const capture =
-    (runtimeId?: 'claude' | 'codex') => (projectPath: string | null, isCurrent?: () => boolean) => {
+    (runtimeId?: 'claude' | 'codex') =>
+    (projectPath: string | null, isCurrent?: () => boolean, connectionContextToken?: string) => {
       const context = options.captureSelection();
       return options.feature.captureProviderManagement(
         context.contextId,
         projectPath,
         { isCurrent: () => options.isCurrent() && context.isCurrent() && (isCurrent?.() ?? true) },
-        runtimeId
+        runtimeId,
+        connectionContextToken
       );
     };
   return createCapturedRuntimeProviderStatusClient({
@@ -35,11 +37,17 @@ export function createDesktopProviderStatusPort(options: {
         'captured-host'
       ),
     qualifiedOpenCodeV2Version: getLatestQualifiedOpenCodeV2Version(process.platform, process.arch),
-    captureSources: () => {
+    captureSources: (input = {}) => {
       const context = options.captureSelection();
-      return options.feature.captureRuntimeSources(context.contextId, null, 'opencode', {
-        isCurrent: () => options.isCurrent() && context.isCurrent(),
-      });
+      return options.feature.captureRuntimeSources(
+        context.contextId,
+        input.projectPath ?? null,
+        'opencode',
+        {
+          isCurrent: () => options.isCurrent() && context.isCurrent(),
+        },
+        input.connectionContextToken
+      );
     },
     captureGuard: () => {
       const context = options.captureSelection();

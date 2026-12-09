@@ -81,7 +81,8 @@ export class DeliveryRecovery {
   constructor(
     private readonly store: TeamStore,
     /** Called only under the Team fence; checks persisted intent plus current grants/binding. */
-    private readonly authorized: (intent: DeliveryIntent) => boolean
+    private readonly authorized: (intent: DeliveryIntent) => boolean,
+    private readonly onAdmitted: () => void
   ) {}
 
   resume(runtime: TeamRuntimeDeliveryPort): Promise<DeliveryResumeResult[]> {
@@ -132,6 +133,9 @@ export class DeliveryRecovery {
         phase: outcome,
         runtimeReceipt: structuredClone(response.receipt),
       } satisfies DeliveryIntent);
+      // An admitted ACK can make an already retained Runtime reply visible.
+      // Notify only after the original proof has been durably published.
+      if (outcome === 'admitted') this.onAdmitted();
       return { deliveryId: current.deliveryId, outcome };
     });
   }

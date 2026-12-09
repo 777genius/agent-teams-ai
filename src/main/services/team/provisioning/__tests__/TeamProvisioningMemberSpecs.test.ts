@@ -6,9 +6,13 @@ import {
 } from '../TeamProvisioningMemberSpecs';
 
 describe('TeamProvisioningMemberSpecs', () => {
-  it('strips only credential-bearing managed gateway routes from inherited models', () => {
-    expect(getInheritableGatewayModel('gateway-openai-compatible-0123456789ab/gpt-5')).toBe(
-      'gpt-5'
+  it('strips only an exact owned route, preserving ordinary provider names and nested model ids', () => {
+    const route = 'gateway-openai-compatible-0123456789ab/vendor/gpt-5';
+    expect(getInheritableGatewayModel(route)).toBe(route);
+    expect(getInheritableGatewayModel(route, route)).toBe('vendor/gpt-5');
+    expect(getInheritableGatewayModel(` ${route} `, route)).toBe('vendor/gpt-5');
+    expect(getInheritableGatewayModel(route, 'gateway-other-0123456789ab/vendor/gpt-5')).toBe(
+      route
     );
     expect(getInheritableGatewayModel('gateway-my-provider/gpt-5')).toBe(
       'gateway-my-provider/gpt-5'

@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-import { NativeClientError } from '@get-tok/native-client';
-
 import { getTokLoopbackCallback } from '../infrastructure/getTokLoopbackCallback';
 
-import { assertToken, restoredConnection } from './getTokConnectionState';
 import { createGetTokConnectionAccess } from './getTokConnectionAccess';
+import { refreshGetTokConnection } from './getTokConnectionRefresh';
+import { assertToken, restoredConnection } from './getTokConnectionState';
+import { saveGetTokEnrollmentCredentials } from './getTokEnrollmentCustody';
+import { mapGetTokUsageRows } from './getTokUsageRows';
 import { reconcileGetTokRevocations } from './reconcileGetTokRevocations';
 
 import type { GetTokManagedBinding, GetTokSnapshot } from '../../contracts';
@@ -47,6 +48,7 @@ export class GetTokConnectionController {
   private cancellation?: { generation: number; work: Promise<void> };
   private attemptPriorReauthGrantId?: string;
   private signInWork?: Promise<void>;
+  private finishWork?: Promise<void>;
   private attemptTimer?: ReturnType<typeof setTimeout>;
   private refreshWork?: Promise<void>;
   private refreshAgain = false;
@@ -199,7 +201,7 @@ export class GetTokConnectionController {
         issuer: this.deps.resource,
         signal: attempt.signal,
       });
-      void this.finishSignIn({
+      const finishWork = this.finishSignIn({
         callback,
         attempt,
         generation,
@@ -215,6 +217,10 @@ export class GetTokConnectionController {
             message:
               'GetTok recovery could not be saved. Check secure storage before trying again.',
           });
+      });
+      this.finishWork = finishWork;
+      void finishWork.finally(() => {
+        if (this.finishWork === finishWork) this.finishWork = undefined;
       });
       const begun = await this.deps.client.begin(
         {
@@ -333,83 +339,12 @@ export class GetTokConnectionController {
               }
               // Issued credentials need custody or confirmed revocation even after cancellation.
               // A late result may rotate existing custody but cannot select another account.
-              try {
-                await this.deps.credentials.save(token);
-              } catch {
-                const { grantId, accountId, revision } = token.connection;
-                // Strict vault writes can report a directory-sync error after
-                // rename. Re-read the durable vault before considering withdrawal:
-                // the exact token may already be safely stored, or a successor may
-                // have replaced it while this response was settling.
-                let storedCredential: NativeTokenResult | null | undefined;
-                try {
-                  storedCredential = await this.deps.credentials.read(grantId);
-                } catch {
-                  storedCredential = undefined;
-                }
-                const exactCustody = Boolean(
-                  storedCredential &&
-                  storedCredential.connection.grantId === grantId &&
-                  storedCredential.connection.accountId === accountId &&
-                  storedCredential.connection.revision === revision &&
-                  storedCredential.connection.installationId === token.connection.installationId &&
-                  storedCredential.accessToken === token.accessToken &&
-                  storedCredential.refreshToken === token.refreshToken
-                );
-                if (!exactCustody) {
-                  // Only a confirmed absence permits revoking the just-issued token.
-                  // A different or unreadable vault value may be newer custody; never
-                  // revoke its grant or mark its participant receipts revoked.
-                  if (storedCredential !== null) {
-                    await this.deps.store
-                      .mutate((stored) => {
-                        if (stored.enrollment?.attemptId === enrollmentId)
-                          stored.enrollment.phase = 'unknown';
-                      })
-                      .catch(() => undefined);
-                    throw new Error('Secure GetTok credential custody is uncertain.');
-                  }
-                  await this.deps.store
-                    .mutate((stored) => {
-                      const existing = stored.connections[grantId];
-                      if (
-                        !existing ||
-                        (existing.accountId === accountId && existing.revision < revision)
-                      )
-                        stored.connections[grantId] = {
-                          accountId,
-                          revision,
-                          revocationPending: true,
-                        };
-                    })
-                    .catch(() => undefined);
-                  try {
-                    await this.deps.client.revoke(token.accessToken);
-                    await this.deps.store.mutate(
-                      (stored) => {
-                        const existing = stored.connections[grantId];
-                        if (
-                          existing?.accountId === accountId &&
-                          existing.revision === revision &&
-                          existing.revocationPending
-                        ) {
-                          existing.revocationPending = false;
-                          existing.revoked = true;
-                          if (stored.currentGrantId === grantId) delete stored.currentGrantId;
-                          for (const recipient of Object.values(stored.recipients))
-                            if (recipient.grantId === grantId) recipient.phase = 'revoked';
-                        }
-                        if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
-                      },
-                      { terminal: true }
-                    );
-                    exchanging = false;
-                    await this.deps.credentials.clear(grantId);
-                  } catch {
-                    /* Retain the known cleanup obligation if remote custody is uncertain. */
-                  }
-                  throw new Error('Secure GetTok credential storage failed.');
-                }
+              if (
+                (await saveGetTokEnrollmentCredentials(this.deps, token, enrollmentId)) ===
+                'revoked'
+              ) {
+                exchanging = false;
+                throw new Error('Secure GetTok credential storage failed.');
               }
               let cancelled = true;
               let withdrawn = false;
@@ -679,138 +614,25 @@ export class GetTokConnectionController {
     });
     return this.refreshWork;
   }
-  private async refreshCurrent(): Promise<void> {
-    await this.reconcileRevocation();
-    const local = await this.deps.store.read();
-    const grantId = local.currentGrantId;
-    const current = grantId ? local.connections[grantId] : undefined;
-    if (
-      current &&
-      this.view.accountId !== undefined &&
-      this.view.accountId !== current.accountId &&
-      this.view.phase !== 'authorizing'
-    )
-      this.publish({
-        phase: local.enrollment ? 'reauth_required' : 'disconnected',
-        accountId: undefined,
-        status: null,
-        models: [],
-        stale: true,
-      });
-    if (grantId && current?.refreshUnknown && !this.tokenRefreshes.has(grantId) && !this.attempt) {
-      // A different Desktop owner may still be rotating its one-use token.
-      // Remember only this temporary refusal, not a server-required sign-in.
-      if (
-        !local.enrollment &&
-        !current.revoked &&
-        !current.revocationPending &&
-        (this.view.phase === 'connected' ||
-          this.view.phase === 'disconnected' ||
-          this.observedRefresh?.grantId === grantId)
-      )
-        this.observedRefresh = {
-          grantId,
-          accountId: current.accountId,
-          revision: current.revision,
-        };
-      this.publish({ phase: 'reauth_required', stale: true });
-      return;
-    }
-    const observed = this.observedRefresh;
-    const recovered =
-      observed &&
-      grantId === observed.grantId &&
-      current &&
-      current.accountId === observed.accountId &&
-      current.revision >= observed.revision &&
-      !current.refreshUnknown &&
-      !current.revoked &&
-      !current.revocationPending &&
-      !local.enrollment;
-    if (
-      !grantId ||
-      this.view.phase === 'authorizing' ||
-      (this.view.phase === 'reauth_required' && !recovered)
-    )
-      return;
-    // Keep the refusal published until token() confirms exact durable custody
-    // and the server confirms the same grant. Never replay an uncertain token.
-    const generation = this.generation;
-    this.publish({ refreshing: true });
-    try {
-      const token = await this.token(grantId);
-      const [status, models] = await Promise.all([
-        this.deps.client.status(token.accessToken),
-        this.deps.client.models(token.accessToken),
-      ]);
-      await this.assertCurrent(grantId, generation);
-      if (status.accountId !== token.connection.accountId || status.grantId !== grantId)
-        throw new Error('GetTok status ownership changed.');
-      this.observedRefresh = undefined;
-      this.publish({
-        phase: 'connected',
-        accountId: status.accountId,
-        stale: false,
-        message: Object.values(local.connections).some((item) => item.revocationPending)
-          ? 'The previous GetTok account is still disconnecting. Its saved history is retained; cleanup will retry automatically.'
-          : null,
-        status: {
-          observedAt: status.observedAt,
-          available: status.available,
-          reason: status.reason,
-          subscription: status.subscription,
-          windows: status.windows,
-          freshness: status.freshness,
-        },
-        models: models.models
-          .filter((model) => model.runtimeId === 'opencode' && model.protocol === 'openai-chat')
-          .map((model) => ({
-            id: model.id,
-            displayName: model.displayName,
-            groupId: model.groupId,
-            subscriptionId: model.subscriptionId,
-            runtimeId: 'opencode',
-            available: model.available,
-            reason: model.reason,
-          })),
-      });
-      await this.deps.onRefresh?.().catch(() => {
-        if (generation === this.generation && !this.attempt)
-          this.publish({ message: 'GetTok participant cleanup is pending and will be retried.' });
-      });
-    } catch (error) {
-      if (generation === this.generation) {
-        const denied =
-          error instanceof NativeClientError && (error.status === 401 || error.status === 403);
-        if (denied) this.observedRefresh = undefined;
-        this.publish({
-          ...(denied ? { phase: 'reauth_required' as const } : {}),
-          stale: true,
-          message: this.view.status
-            ? 'Could not update GetTok. The last known status is shown.'
-            : 'Could not update GetTok. Refresh to retry.',
-        });
-      }
-    } finally {
-      if (generation === this.generation) this.publish({ refreshing: false });
-    }
+  private refreshCurrent(): Promise<void> {
+    return refreshGetTokConnection({
+      deps: this.deps,
+      reconcileRevocation: () => this.reconcileRevocation(),
+      token: (grantId) => this.token(grantId),
+      assertCurrent: (grantId, generation) => this.assertCurrent(grantId, generation),
+      publish: (update) => this.publish(update),
+      hasAttempt: () => Boolean(this.attempt),
+      hasTokenRefresh: (grantId) => this.tokenRefreshes.has(grantId),
+      snapshot: () => this.view,
+      getGeneration: () => this.generation,
+      getObservedRefresh: () => this.observedRefresh,
+      setObservedRefresh: (value) => {
+        this.observedRefresh = value;
+      },
+    });
   }
-  async validateBinding(binding: GetTokManagedBinding): Promise<void> {
-    const local = await this.deps.store.read();
-    const connection = local.connections[binding.grantId];
-    if (
-      local.currentGrantId !== binding.grantId ||
-      local.enrollment ||
-      connection?.accountId !== binding.accountId ||
-      connection.revoked ||
-      connection.revocationPending ||
-      (connection.refreshUnknown && !this.tokenRefreshes.has(binding.grantId)) ||
-      this.view.accountId !== binding.accountId ||
-      this.view.phase !== 'connected'
-    )
-      throw new Error(
-        'Reconnect this participant to the selected GetTok account before launching.'
-      );
+  validateBinding(binding: GetTokManagedBinding): Promise<void> {
+    return this.access.validateBinding(binding);
   }
   async readUsage(binding: GetTokManagedBinding, day: string) {
     const local = await this.deps.store.read();
@@ -827,28 +649,27 @@ export class GetTokConnectionController {
     });
     if (usage.analyticsStatus !== 'available' || usage.timezone !== 'UTC')
       throw new Error('GetTok analytics are unavailable.');
-    return usage.model_stats.map((row) => ({
-      model: row.model,
-      requests: row.requests,
-      inputTokens: row.input_tokens,
-      outputTokens: row.output_tokens,
-      cacheCreationTokens: row.cache_creation_tokens,
-      cacheReadTokens: row.cache_read_tokens,
-      totalTokens:
-        row.input_tokens + row.output_tokens + row.cache_creation_tokens + row.cache_read_tokens,
-      apiEquivalentUsd: row.cost,
-      billableUsd: row.actual_cost,
-    }));
+    return mapGetTokUsageRows(usage);
   }
   async openPortal(): Promise<void> {
     await this.deps.openExternal(new URL('/subscriptions', this.deps.resource).toString());
   }
-  async disconnect(): Promise<void> {
+  async disconnect(expectedAccountId: string): Promise<void> {
+    const selectedAccountId = expectedAccountId.trim();
+    if (!selectedAccountId) throw new Error('Select the GetTok account to disconnect.');
+    if (this.committingAttempt) {
+      const finishing = this.finishWork;
+      if (!finishing) throw new Error('GetTok sign-in is already completing. Retry disconnect.');
+      await finishing;
+    }
+
     // Capture the user's intent before cancellation or lock acquisition yields.
     // Another Desktop may select a different account while this owner waits.
     const selected = await this.deps.store.read();
     const selectedGrantId = selected.currentGrantId;
     const selectedConnection = selectedGrantId ? selected.connections[selectedGrantId] : undefined;
+    if (selectedConnection && selectedConnection.accountId !== selectedAccountId)
+      throw new Error('GetTok account changed before disconnect. Refresh and retry.');
     if (selectedGrantId && !selectedConnection)
       throw new Error('The selected GetTok connection is unavailable.');
     await this.cancelSignIn();

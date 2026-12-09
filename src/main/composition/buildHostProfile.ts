@@ -1,3 +1,9 @@
+import type { RuntimeSourceNativeSelection } from '@agent-teams/legacy-agent-host/runtime-sources';
+
+export type HostOpenCodeV2 = NonNullable<RuntimeSourceNativeSelection['embedded']> & {
+  externalDirectory: 'deny';
+};
+
 /**
  * Pure construction of the internal Host profile and desktop descriptor from facts the app already
  * resolves (binaries, environment, accounts). No I/O and no resolution: the caller supplies pinned facts,
@@ -25,7 +31,8 @@ export interface HostProfileFacts {
   cwd: string;
   /** Context ids allowed to create teams through the Host (the app's active contexts). */
   contextIds: readonly string[];
-  claude: {
+  /** Present only when a pinned Claude executable was resolved. */
+  claude?: {
     executable: PinnedFile;
     sdkRevision: string;
     environment: Readonly<Record<string, string>>;
@@ -36,6 +43,7 @@ export interface HostProfileFacts {
   opencode?: {
     executable: PinnedFile;
     protocolRevision: string;
+    v2?: HostOpenCodeV2 & { providerConfiguration?: Record<string, unknown> };
     /** Real user HOME/account data and the Host's private configuration directory. */
     environment: Readonly<Record<string, string>>;
     /** Default selection only; members choose their own provider/model in the dialogs. */
@@ -45,7 +53,15 @@ export interface HostProfileFacts {
     /** Loopback servers the Host starts: one for members, one for management. Must differ. */
     memberEndpoint: string;
     managementEndpoint: string;
+    /** Existing profile identity distinguishes original OpenCode account namespaces. */
+    profileId?: string;
+    label?: string;
+    connected?: boolean;
+    preferencesRoot?: string;
+    credentialSource?: 'native' | 'app-managed';
   };
+  /** Additional original account namespaces; not merged credential stores. */
+  opencodeAccounts?: readonly NonNullable<HostProfileFacts['opencode']>[];
   /** Optional: present only when a pinned Codex executable was resolved. */
   codex?: {
     executable: PinnedFile;
@@ -55,6 +71,13 @@ export interface HostProfileFacts {
     model: string;
     accountBinding: string;
   };
+}
+
+/** A generated Host must have an actual provider; do not synthesize a placeholder Claude recipe. */
+function requireProvider(facts: HostProfileFacts) {
+  const provider = facts.claude ?? facts.codex ?? facts.opencode;
+  if (!provider) throw new Error('No supported Host provider is available');
+  return provider;
 }
 
 const TEMPLATE_ID = 'template';
@@ -70,7 +93,9 @@ function revision(
 }
 
 function managementProfileId(facts: HostProfileFacts, provider: ProviderKey): string {
-  return `${facts.profileId}-${provider}-management`;
+  return provider === 'opencode' && facts.opencode?.profileId
+    ? facts.opencode.profileId
+    : `${facts.profileId}-${provider}-management`;
 }
 
 /**
@@ -91,6 +116,7 @@ const limits = {
 
 /** The Claude recipe a Create/Launch preflight starts from; its ids are placeholders by contract. */
 function claudeTemplate(facts: HostProfileFacts) {
+  const claude = facts.claude!;
   return {
     provider: 'claude' as const,
     teamId: TEMPLATE_ID,
@@ -101,10 +127,10 @@ function claudeTemplate(facts: HostProfileFacts) {
     configRevision: revision(facts, 'claude', 'session'),
     configNamespace: 'native-default' as const,
     cwd: facts.cwd,
-    model: facts.claude.model,
-    accountBinding: facts.claude.accountBinding,
-    executable: { ...facts.claude.executable },
-    environment: { ...facts.claude.environment },
+    model: claude.model,
+    accountBinding: claude.accountBinding,
+    executable: { ...claude.executable },
+    environment: { ...claude.environment },
     // Expose coding tools without granting them automatic approval. Subagents are added by the Host.
     nativeTools: ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'AskUserQuestion'],
     autoAllowedTools: [] as string[],
@@ -113,16 +139,17 @@ function claudeTemplate(facts: HostProfileFacts) {
 }
 
 function claudeManagement(facts: HostProfileFacts) {
+  const claude = facts.claude!;
   return {
     provider: 'claude' as const,
-    sdkRevision: facts.claude.sdkRevision,
+    sdkRevision: claude.sdkRevision,
     profileId: managementProfileId(facts, 'claude'),
     configRevision: revision(facts, 'claude', 'management'),
     configNamespace: 'native-default' as const,
-    accountBinding: facts.claude.accountBinding,
+    accountBinding: claude.accountBinding,
     cwd: facts.cwd,
-    executable: { ...facts.claude.executable },
-    environment: { ...facts.claude.environment },
+    executable: { ...claude.executable },
+    environment: { ...claude.environment },
     settingSources: [] as string[],
     timeoutMs: 15_000,
     modelProbeTimeoutMs: MODEL_PROBE_WINDOW_MS,
@@ -173,16 +200,21 @@ function openCodeTemplate(facts: HostProfileFacts) {
   return {
     provider: 'opencode' as const,
     protocolRevision: opencode.protocolRevision,
+    ...(opencode.v2 ? { nativeGeneration: 'v2' as const, embedded: opencode.v2 } : {}),
     teamId: TEMPLATE_ID,
     memberId: TEMPLATE_ID,
     principalId: TEMPLATE_ID,
     sessionId: TEMPLATE_ID,
     generation: 1,
-    configRevision: revision(facts, 'opencode', 'session'),
+    configRevision:
+      facts.opencode?.credentialSource === 'app-managed' && facts.opencode.profileId
+        ? `${facts.opencode.profileId}-session`
+        : revision(facts, 'opencode', 'session'),
     cwd: facts.cwd,
     endpoint: opencode.memberEndpoint,
     model: opencode.model,
     accountBinding: opencode.accountBinding,
+    ...(opencode.credentialSource ? { credentialSource: opencode.credentialSource } : {}),
     executable: { ...opencode.executable },
     environment: { ...opencode.environment },
     nativeOptions: { providerId: opencode.providerId, agent: OPENCODE_AGENT },
@@ -195,8 +227,21 @@ function openCodeManagement(facts: HostProfileFacts) {
   return {
     provider: 'opencode' as const,
     profileId: managementProfileId(facts, 'opencode'),
-    configRevision: revision(facts, 'opencode', 'management'),
+    configRevision: facts.opencode?.profileId
+      ? `${facts.opencode.profileId}-config`
+      : revision(facts, 'opencode', 'management'),
     accountBinding: opencode.accountBinding,
+    ...(opencode.v2
+      ? {
+          nativeGeneration: 'v2' as const,
+          protocolRevision: opencode.v2.version,
+          embedded: opencode.v2,
+          nativeModel: { providerId: opencode.providerId, modelId: opencode.model },
+        }
+      : {}),
+    ...(opencode.credentialSource === 'app-managed'
+      ? { credentialSource: opencode.credentialSource }
+      : {}),
     cwd: facts.cwd,
     executable: { ...opencode.executable },
     environment: { ...opencode.environment },
@@ -209,6 +254,7 @@ function openCodeManagement(facts: HostProfileFacts) {
 
 /** Team Host profile: empty roster (teams are created from the UI) with one template per provider. */
 export function buildHostProfile(facts: HostProfileFacts) {
+  requireProvider(facts);
   return {
     schemaVersion: 1 as const,
     owner: {
@@ -227,21 +273,34 @@ export function buildHostProfile(facts: HostProfileFacts) {
     runtime: {
       members: [] as never[],
       providerTemplates: [
-        claudeTemplate(facts),
+        ...(facts.claude ? [claudeTemplate(facts)] : []),
         ...(facts.codex ? [codexTemplate(facts)] : []),
         ...(facts.opencode ? [openCodeTemplate(facts)] : []),
       ],
+      ...(facts.opencodeAccounts && facts.opencodeAccounts.length > 1
+        ? {
+            accountTemplates: facts.opencodeAccounts.map((opencode) => ({
+              profileId: managementProfileId({ ...facts, opencode }, 'opencode'),
+              template: openCodeTemplate({ ...facts, opencode }),
+            })),
+          }
+        : {}),
     },
     management: [
-      claudeManagement(facts),
+      ...(facts.claude ? [claudeManagement(facts)] : []),
       ...(facts.codex ? [codexManagement(facts)] : []),
-      ...(facts.opencode ? [openCodeManagement(facts)] : []),
+      ...(facts.opencodeAccounts
+        ? facts.opencodeAccounts.map((opencode) => openCodeManagement({ ...facts, opencode }))
+        : facts.opencode
+          ? [openCodeManagement(facts)]
+          : []),
     ],
   };
 }
 
 /** Desktop descriptor for the written profile file. The profile hash is the only link between them. */
 export function buildHostDescriptor(facts: HostProfileFacts, profileFile: PinnedFile) {
+  const provider = requireProvider(facts);
   const owner = { ownerId: facts.ownerId, revision: facts.ownerRevision };
   return {
     schemaVersion: 1 as const,
@@ -266,8 +325,8 @@ export function buildHostDescriptor(facts: HostProfileFacts, profileFile: Pinned
           expectedBuildId: facts.buildId,
           cwd: facts.cwd,
           env: {
-            HOME: facts.claude.environment.HOME ?? facts.cwd,
-            TMPDIR: facts.claude.environment.TMPDIR ?? facts.cwd,
+            HOME: provider.environment.HOME ?? facts.cwd,
+            TMPDIR: provider.environment.TMPDIR ?? facts.cwd,
             PATH: `${facts.node.path.replace(/\/[^/]+$/, '')}:/usr/bin:/bin`,
             LEGACY_AGENT_HOST_PROFILE_PATH: profileFile.path,
             LEGACY_AGENT_HOST_PROFILE_SHA256: profileFile.sha256,
@@ -281,22 +340,35 @@ export function buildHostDescriptor(facts: HostProfileFacts, profileFile: Pinned
         },
       },
     ],
-    management: facts.contextIds.flatMap((contextId) =>
-      (
-        [
-          'claude',
-          ...(facts.codex ? ['codex'] : []),
-          ...(facts.opencode ? ['opencode'] : []),
-        ] as const
-      ).map((runtimeId) => ({
+    management: facts.contextIds.flatMap((contextId) => [
+      ...[
+        ...(facts.claude ? ['claude' as const] : []),
+        ...(facts.codex ? ['codex' as const] : []),
+      ].map((runtimeId) => ({
         runtimeId,
         owner,
         contextId,
         projectPath: null,
-        profileId: managementProfileId(facts, runtimeId as ProviderKey),
-        configRevision: revision(facts, runtimeId as ProviderKey, 'management'),
-      }))
-    ),
+        profileId: managementProfileId(facts, runtimeId),
+        configRevision: revision(facts, runtimeId, 'management'),
+      })),
+      ...(facts.opencodeAccounts ?? (facts.opencode ? [facts.opencode] : [])).map((opencode) => ({
+        runtimeId: 'opencode' as const,
+        owner,
+        contextId,
+        projectPath: null,
+        profileId: managementProfileId({ ...facts, opencode }, 'opencode'),
+        configRevision: openCodeManagement({ ...facts, opencode }).configRevision,
+        ...(opencode.credentialSource === 'app-managed' ? { accountScoped: true as const } : {}),
+        ...(opencode.credentialSource === 'app-managed' && opencode.label
+          ? { accountLabel: opencode.label }
+          : {}),
+        ...(opencode.connected === undefined ? {} : { hasSavedConnections: opencode.connected }),
+        ...(opencode.preferencesRoot
+          ? { preferences: { projectRoot: null, globalRoot: opencode.preferencesRoot } }
+          : {}),
+      })),
+    ]),
     handles: [] as never[],
   };
 }

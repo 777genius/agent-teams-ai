@@ -2,7 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { createLogger } from '@shared/utils/logger';
 
-import { listGatewayBindings, unbindGatewayMember } from '../adapters/gatewayProviderApi';
+import {
+  listGatewayBindings,
+  reconcileGatewayDraftBindings,
+  unbindGatewayMember,
+} from '../adapters/gatewayProviderApi';
 
 import { createGatewayBindingDraft } from './GatewayBindingDraft';
 
@@ -35,9 +39,9 @@ export interface GatewayMemberBindingsState {
   discardBinding?(binding: GatewayMemberBindingDto): Promise<void>;
   markDetached?(binding: GatewayMemberBindingDto): void;
   isDetachStaged?(binding: GatewayMemberBindingDto): boolean;
-  stageDetach?(binding: GatewayMemberBindingDto): void;
-  cancelStagedDetach?(binding: GatewayMemberBindingDto): void;
+  isManagedModelRoute?(model: string): boolean;
   isMemberReady?(memberName: string): boolean;
+  unmarkDetached?(binding: GatewayMemberBindingDto): void;
 }
 
 /** Dialog-local gateway facts and draft ownership; main revalidates credentials on launch. */
@@ -49,13 +53,21 @@ export function useGatewayMemberBindings(
     retainedOwnerKey?: string;
   }
 ): GatewayMemberBindingsState & {
-  run<T>(operation: () => T | Promise<T>, confirmedNames?: readonly string[]): Promise<T>;
-  markSaved(names: readonly string[]): void;
+  run<T>(
+    operation: () => T | Promise<T>,
+    confirmedNames?: readonly string[],
+    options?: { includeTeamLead?: boolean }
+  ): Promise<T>;
+  markSaved(names: readonly string[], options?: { includeTeamLead?: boolean }): Promise<void>;
   releaseRetained(): void;
   discardRetained(): void;
 } {
   const name = teamName?.trim() ?? '';
+  const nameRef = useRef(name);
   const retainedOwnerKey = draft?.retainedOwnerKey;
+  const retainedOwnerKeyRef = useRef(retainedOwnerKey);
+  retainedOwnerKeyRef.current = retainedOwnerKey;
+  const draftModeRef = useRef(draft?.mode);
   const mounted = useRef(true);
   const [bindingRequests, setBindingRequests] = useState(0);
   const onBindingPendingChange = useCallback((pending: boolean) => {
@@ -66,11 +78,14 @@ export function useGatewayMemberBindings(
     const existing = retainedOwnerKey ? retainedDraftSessions.get(retainedOwnerKey) : undefined;
     draftSession.current =
       existing ??
-      createGatewayBindingDraft(unbindGatewayMember, (error) => {
-        createLogger('GatewayBindingDraft').warn(
-          `Could not discard a draft gateway binding: ${String(error)}`
-        );
-      });
+      createGatewayBindingDraft(
+        (request) => unbindGatewayMember({ ...request, discardDraft: true }),
+        (error) => {
+          createLogger('GatewayBindingDraft').warn(
+            `Could not discard a draft gateway binding: ${String(error)}`
+          );
+        }
+      );
     if (retainedOwnerKey && !existing)
       retainedDraftSessions.set(retainedOwnerKey, draftSession.current);
   }
@@ -81,14 +96,26 @@ export function useGatewayMemberBindings(
     [session, name]
   );
   const run = useCallback(
-    async <T>(operation: () => T | Promise<T>, confirmedNames?: readonly string[]): Promise<T> => {
+    async <T>(
+      operation: () => T | Promise<T>,
+      confirmedNames?: readonly string[],
+      options?: { includeTeamLead?: boolean }
+    ): Promise<T> => {
       onBindingPendingChange(true);
       try {
         return await session.run(
           operation,
-          confirmedNames && draft?.mode === 'roster'
+          confirmedNames?.length && draft?.mode === 'roster' && options?.includeTeamLead !== false
             ? [...confirmedNames, 'team-lead']
-            : confirmedNames
+            : confirmedNames,
+          async (team, names) => {
+            // An explicit empty confirmation only retains cleanup while the
+            // caller acknowledges its separate roster/launch commit phases.
+            if (names.length === 0) return;
+            await reconcileGatewayDraftBindings(team, names);
+            const bindings = await listGatewayBindings(team);
+            session.reconcile(team, names, bindings);
+          }
         );
       } finally {
         onBindingPendingChange(false);
@@ -126,12 +153,14 @@ export function useGatewayMemberBindings(
   const lookupContext = useMemo(() => ({ name, session, draftMode }), [name, session, draftMode]);
   const activeLookup = useRef<typeof lookupContext | null>(null);
   useLayoutEffect(() => {
+    nameRef.current = name;
+    draftModeRef.current = draftMode;
     activeLookup.current = lookupContext;
     return () => {
       activeLookup.current = null;
       sequence.current += 1;
     };
-  }, [lookupContext]);
+  }, [lookupContext, name, draftMode]);
   const [state, setState] = useState<{
     lookupContext: typeof lookupContext;
     names: ReadonlySet<string>;
@@ -193,7 +222,40 @@ export function useGatewayMemberBindings(
       sequence.current += 1;
     };
   }, [refresh, name, cleanupState.revision]);
-  // A rename away and back must not reuse a previous editor's funding facts.
+  const markSaved = useCallback(
+    async (names: readonly string[], options?: { includeTeamLead?: boolean }): Promise<void> => {
+      // A named save belongs to the team that submitted it, even if its
+      // acknowledgement arrives after the editor switches teams. Only an
+      // initially unnamed creation form may adopt its committed hydrated owner.
+      const currentName = name || nameRef.current;
+      if (!currentName) return;
+      const currentMode = name ? draftMode : draftModeRef.current;
+      const includeTeamLead = options?.includeTeamLead !== false;
+      const savedNames =
+        currentMode === 'roster' && includeTeamLead ? [...names, 'team-lead'] : [...names];
+      await reconcileGatewayDraftBindings(currentName, savedNames);
+      const bindings = await listGatewayBindings(currentName);
+      session.reconcile(currentName, savedNames, bindings);
+      session.markSaved(
+        currentName,
+        savedNames,
+        currentMode === 'roster',
+        currentMode === 'roster' && !includeTeamLead ? ['team-lead'] : []
+      );
+    },
+    [session, name, draftMode]
+  );
+  const releaseRetained = useCallback(() => {
+    const ownerKey = retainedOwnerKeyRef.current;
+    if (ownerKey && retainedDraftSessions.get(ownerKey) === session)
+      retainedDraftSessions.delete(ownerKey);
+  }, [session]);
+  const discardRetained = useCallback(() => {
+    const ownerKey = retainedOwnerKeyRef.current;
+    if (ownerKey && retainedDraftSessions.get(ownerKey) === session)
+      retainedDraftSessions.delete(ownerKey);
+    session.discard();
+  }, [session]);
   const current = state?.lookupContext === lookupContext ? state : null;
   return useMemo(
     () => ({
@@ -216,8 +278,6 @@ export function useGatewayMemberBindings(
       discardBinding: session.discardBinding,
       markDetached: session.markDetached,
       isDetachStaged: session.isDetachStaged,
-      stageDetach: session.stageDetach,
-      cancelStagedDetach: session.cancelStagedDetach,
       isMemberReady: (memberName: string) => {
         const memberCleanup = session.getCleanupState(name, memberName);
         return Boolean(
@@ -230,22 +290,12 @@ export function useGatewayMemberBindings(
           current.cleanupRevision >= memberCleanup.revision
         );
       },
+      unmarkDetached: session.unmarkDetached,
+      isManagedModelRoute: (model: string) => session.isManagedModelRoute(name, model),
       onBindingPendingChange,
-      markSaved: (names: readonly string[]) =>
-        session.markSaved(
-          name,
-          draftMode === 'roster' ? [...names, 'team-lead'] : names,
-          draftMode === 'roster'
-        ),
-      releaseRetained: () => {
-        if (retainedOwnerKey && retainedDraftSessions.get(retainedOwnerKey) === session)
-          retainedDraftSessions.delete(retainedOwnerKey);
-      },
-      discardRetained: () => {
-        if (retainedOwnerKey && retainedDraftSessions.get(retainedOwnerKey) === session)
-          retainedDraftSessions.delete(retainedOwnerKey);
-        session.discard();
-      },
+      markSaved,
+      releaseRetained,
+      discardRetained,
       refresh,
     }),
     [
@@ -257,6 +307,9 @@ export function useGatewayMemberBindings(
       session,
       draftMode,
       retainedOwnerKey,
+      markSaved,
+      releaseRetained,
+      discardRetained,
       bindingRequests,
       onBindingPendingChange,
       run,

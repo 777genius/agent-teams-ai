@@ -23,10 +23,11 @@ import { teamRegistryScopeSchema } from '../team-registry/contracts.js';
 import type { JsonValue } from '../contracts.js';
 
 const id = z.string().min(1).max(256);
+const commandId = id.refine((value) => !value.includes('\0'));
 const segment = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
 export const envelopeSchema = z
   .object({
-    commandId: id,
+    commandId,
     binding: z
       .object({
         schemaVersion: z.literal(1),
@@ -49,7 +50,7 @@ export const preparationEnvelopeSchema = envelopeSchema
 export const creationEnvelopeSchema = z
   .object({
     owner: hostOwnerSchema,
-    commandId: id,
+    commandId,
     payload: z.unknown(),
   })
   .strict();
@@ -379,7 +380,7 @@ export function projectTeamHostRead(
 
 export function parseRegistryEnvelope(raw: unknown) {
   return z
-    .object({ owner: hostOwnerSchema, commandId: id, payload: z.unknown() })
+    .object({ owner: hostOwnerSchema, commandId, payload: z.unknown() })
     .strict()
     .parse(raw);
 }

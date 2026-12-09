@@ -3,7 +3,11 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { listGatewayBindings, unbindGatewayMember } from '../../adapters/gatewayProviderApi';
+import {
+  listGatewayBindings,
+  reconcileGatewayDraftBindings,
+  unbindGatewayMember,
+} from '../../adapters/gatewayProviderApi';
 import {
   discardRetainedGatewayBindingDraft,
   useGatewayMemberBindings,
@@ -14,9 +18,11 @@ import type { GatewayMemberBindingDto } from '../../../contracts';
 vi.mock('../../adapters/gatewayProviderApi', () => ({
   listGatewayBindings: vi.fn(),
   unbindGatewayMember: vi.fn(),
+  reconcileGatewayDraftBindings: vi.fn(async () => undefined),
 }));
 
 const list = vi.mocked(listGatewayBindings);
+const reconcile = vi.mocked(reconcileGatewayDraftBindings);
 const unbind = vi.mocked(unbindGatewayMember);
 type Mode = 'roster' | 'addition';
 const modes: Mode[] = ['roster', 'addition'];
@@ -35,6 +41,7 @@ const allocated = receipt('new');
 const expectedRemoval = {
   teamName: allocated.teamName,
   memberName: allocated.memberName,
+  discardDraft: true,
   expectedBinding: {
     gatewayUsageRef: allocated.gatewayUsageRef,
     boundAt: allocated.boundAt,
@@ -104,6 +111,9 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     list.mockReset().mockResolvedValue([existing]);
+    reconcile.mockReset().mockImplementation(async (teamName) => {
+      if (!teamName.trim()) throw new Error('Team name is required.');
+    });
     unbind.mockReset().mockResolvedValue(undefined);
     host = document.createElement('div');
     document.body.appendChild(host);
@@ -130,11 +140,9 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
     await mount(mode);
     await allocate();
     unbind.mockRejectedValue(new Error('fixture cleanup unavailable'));
-    await expect(
-      act(async () => {
-        await latest.discardBinding!(allocated);
-      })
-    ).rejects.toThrow();
+    await act(async () => {
+      await expect(latest.discardBinding!(allocated)).rejects.toThrow();
+    });
     list.mockResolvedValue([existing, allocated]);
 
     await act(async () => {
@@ -144,6 +152,35 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
     expect(latest.pending).toBe(true);
     expect(latest.isMemberReady!('existing')).toBe(true);
     expect(latest.isMemberReady!('new')).toBe(false);
+    expect(console.warn).toHaveBeenCalledTimes(2);
+    vi.mocked(console.warn).mockClear();
+    unbind.mockResolvedValue(undefined);
+    await act(async () => latest.discardBinding!(allocated));
+  });
+
+  it('uses an empty confirmation to hold draft cleanup without committing a lead selection', async () => {
+    await mount(mode);
+    await act(async () => latest.run(async () => undefined, []));
+    expect(reconcile).not.toHaveBeenCalled();
+  });
+
+  it('can defer team-lead reconciliation until launch persistence is confirmed', async () => {
+    await mount('roster');
+    reconcile.mockClear();
+
+    await act(async () => {
+      await latest.run(async () => undefined, memberNames, { includeTeamLead: false });
+    });
+
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith(allocated.teamName, memberNames);
+
+    reconcile.mockClear();
+    await act(async () => latest.markSaved(memberNames));
+
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith(allocated.teamName, [
+      ...memberNames,
+      'team-lead',
+    ]);
   });
 
   it('does not remove a pre-existing binding when the dialog closes', async () => {
@@ -336,6 +373,78 @@ describe.each(modes)('gateway dialog lifecycle (%s)', (mode) => {
     expect(latest.isMemberReady!('new')).toBe(true);
     await act(() => latest.run(save));
     expect(save).toHaveBeenCalledOnce();
+  });
+});
+
+describe('current team identity for saved binding reconciliation', () => {
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    list.mockReset().mockResolvedValue([existing]);
+    reconcile.mockReset().mockImplementation(async (teamName) => {
+      if (!teamName.trim()) throw new Error('Team name is required.');
+    });
+    unbind.mockReset().mockResolvedValue(undefined);
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await close();
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it('skips Main reconciliation for a project-copy dialog without a logical team owner', async () => {
+    await act(async () => {
+      root!.render(
+        <StrictMode>
+          <Harness mode="addition" teamName="" />
+        </StrictMode>
+      );
+    });
+    await act(async () => latest.markSaved(['carol']));
+    expect(reconcile).not.toHaveBeenCalled();
+  });
+
+  it('keeps a named save acknowledgement on its submitting team after another team opens', async () => {
+    await act(async () => root!.render(<Harness mode="roster" teamName="team-a" />));
+    const savedCallback = latest.markSaved;
+    await act(async () => root!.render(<Harness mode="addition" teamName="team-b" />));
+    reconcile.mockClear();
+    list.mockClear();
+    await act(async () => savedCallback(['alice']));
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith('team-a', ['alice', 'team-lead']);
+    expect(list).toHaveBeenCalledExactlyOnceWith('team-a');
+    expect(latest.teamName).toBe('team-b');
+  });
+
+  it('uses the hydrated team name when a save callback was captured before the dialog opened', async () => {
+    await act(async () => {
+      root!.render(
+        <StrictMode>
+          <Harness mode="roster" teamName="" />
+        </StrictMode>
+      );
+    });
+    const savedCallback = latest.markSaved;
+
+    await act(async () => {
+      root!.render(
+        <StrictMode>
+          <Harness mode="roster" teamName={allocated.teamName} />
+        </StrictMode>
+      );
+    });
+    await act(async () => {
+      await savedCallback(memberNames);
+    });
+
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith(allocated.teamName, [
+      ...memberNames,
+      'team-lead',
+    ]);
+    expect(list).toHaveBeenCalledWith(allocated.teamName);
   });
 });
 

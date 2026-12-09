@@ -61,13 +61,32 @@ export function createClaudeCloseDiagnostic(
 }
 
 export type ClaudeManagementStage = 'auth-cleanup' | 'host-metadata-guard' | 'host-metadata' | 'host-probe-guard' | 'host-probe'
+  | 'host-probe-entry' | 'host-probe-current' | 'host-probe-result'
   | 'host-cleanup' | 'host-result-current' | 'probe-target' | 'probe-current' | 'probe-aborted'
   | 'probe-namespace-held' | 'probe-live' | 'probe-metadata-missing' | 'probe-metadata-wait' | 'probe-host' | 'probe-native';
 const managementStages = new Set<ClaudeManagementStage>(['auth-cleanup', 'host-metadata-guard', 'host-metadata', 'host-probe-guard', 'host-probe',
+  'host-probe-entry', 'host-probe-current', 'host-probe-result',
   'host-cleanup', 'host-result-current', 'probe-target', 'probe-current', 'probe-aborted', 'probe-namespace-held',
   'probe-live', 'probe-metadata-missing', 'probe-metadata-wait', 'probe-host', 'probe-native']);
 const managementCodes = new Set(['invalid', 'conflict', 'busy', 'held']);
 const nativeCodes = new Set(['claude.probe.invalid-config', 'claude.probe.cancelled', 'claude.probe.timeout',
+  'claude.probe.started', 'claude.probe.confirmed', 'claude.probe.refused',
+  'claude.probe.refused.eof', 'claude.probe.refused.initialization-invalid',
+  'claude.probe.refused.assistant-invalid',
+  'claude.probe.refused.assistant-before-init',
+  'claude.probe.refused.assistant-session',
+  'claude.probe.refused.assistant-parent',
+  'claude.probe.refused.assistant-model',
+  'claude.probe.refused.assistant-content',
+  'claude.probe.refused.assistant-content-block',
+  'claude.probe.refused.assistant-api-authentication_failed',
+  'claude.probe.refused.assistant-api-billing_error',
+  'claude.probe.refused.assistant-api-rate_limit',
+  'claude.probe.refused.assistant-api-invalid_request',
+  'claude.probe.refused.assistant-api-server_error',
+  'claude.probe.refused.assistant-api-unknown',
+ 'claude.probe.refused.result-invalid',
+  'claude.probe.refused.forbidden-event', 'claude.probe.refused.authority-lost',
   'claude.probe.invalid-response', 'claude.probe.output-limit', 'claude.probe.unavailable', 'claude.probe.cleanup-unconfirmed',
   'claude.metadata.invalid-config', 'claude.metadata.cancelled', 'claude.metadata.timeout',
   'claude.metadata.invalid-response', 'claude.metadata.unavailable', 'claude.metadata.cleanup-unconfirmed', 'cleanup-unconfirmed']);
@@ -82,13 +101,22 @@ export function createClaudeManagementDiagnostic(
     namespaceHash: hash([selected.environment.HOME, selected.environment.CLAUDE_CONFIG_DIR ?? null]),
     commandHash: commandId === undefined ? null : hash(commandId) });
   let count = 0;
+  let terminalOverflow = 0;
   return (stage, error) => {
     try {
-      if (count >= 4 || !managementStages.has(stage)) return;
-      count++;
+      if (!managementStages.has(stage)) return;
       const code = error instanceof ManagementCommandError && managementCodes.has(error.code)
         ? 'management.' + error.code
         : error instanceof Error && nativeCodes.has(error.message) ? error.message : 'unavailable';
+      if (count >= 4) {
+        // Detailed refusal observations cannot hide terminal cleanup failures.
+        const terminal = stage === 'host-cleanup' ||
+          (stage === 'host-probe' && code === 'claude.probe.cleanup-unconfirmed') ||
+          (stage === 'host-metadata' && code === 'claude.metadata.cleanup-unconfirmed');
+        if (!terminal || terminalOverflow >= 2) return;
+        terminalOverflow++;
+      }
+      count++;
       write(`legacy-agent-host: claude-management ${JSON.stringify({ ...identity, stage, code })}\n`);
     } catch { /* Observations never change admission, model results or physical cleanup. */ }
   };
@@ -103,6 +131,74 @@ export const metadataFailureReasons: ReadonlySet<string> = new Set(['held', 'con
 const metadataReadStages = new Set<MetadataReadStage>(['admission', 'native-client', 'identity',
   'plugins', 'permissions', 'mcp', 'credential', 'directory', 'activation-wait', 'current',
   'projection', 'dispose', 'result-current']);
+
+export type OpenCodeNativeFailurePhase = 'admission' | 'start-admission' | 'launch' | 'config-poll'
+  | 'config-witness' | 'config-deadline' | 'verify-config' | 'catalog-action' | 'final-current';
+const nativeFailurePhases = new Set<OpenCodeNativeFailurePhase>(['admission', 'start-admission', 'launch',
+  'config-poll', 'config-witness', 'config-deadline', 'verify-config', 'catalog-action', 'final-current']);
+const nativeFailureCodes = new Set(['invalid-profile', 'unavailable', 'profile-changed', 'held',
+  'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOENT', 'EACCES', 'ABORT_ERR',
+  'transport_failure', 'http_failure', 'invalid_response', 'disposed', 'body_limit', 'media_type',
+  'request_timeout', 'operation_deadline', 'body_byte_limit', 'json_depth_token_limit', 'json_list_limit']);
+// Exact pinned opencode-protocol/OpenCodeBoundedHttpResponse literals; never forward their text.
+const nativeFailureMessages = new Map([
+  ['V1 terminal operation deadline expired', 'operation_deadline'],
+  ['V1 terminal body byte budget exceeded', 'body_byte_limit'],
+  ['V1 terminal JSON depth/token budget exceeded', 'json_depth_token_limit'],
+  ['V1 terminal list count budget exceeded', 'json_list_limit'],
+]);
+export interface OpenCodeNativeFailure {
+  phase: OpenCodeNativeFailurePhase; code: string | null; status: number | null;
+  source: 'OpenCodeManagementHost' | 'readOpenCodeCatalog' | null;
+  line: number | null; column: number | null;
+}
+/** No getters, inherited fields, Proxy traps, messages or raw stack text cross this boundary. */
+export function projectOpenCodeNativeFailure(phase: OpenCodeNativeFailurePhase, error: unknown): OpenCodeNativeFailure {
+  const result: OpenCodeNativeFailure = { phase, code: null, status: null, source: null, line: null, column: null };
+  try {
+    if (!error || typeof error !== 'object' || types.isProxy(error)) return result;
+    const own = (value: unknown, key: string): unknown => {
+      if (!value || typeof value !== 'object' || types.isProxy(value)) return undefined;
+      const field = Object.getOwnPropertyDescriptor(value, key);
+      return field && Object.hasOwn(field, 'value') ? field.value : undefined;
+    };
+    const cause = own(error, 'cause');
+    const code = [own(error, 'code'), own(cause, 'code')].find(value =>
+      typeof value === 'string' && nativeFailureCodes.has(value));
+    const status = own(error, 'status');
+    let stack = own(error, 'stack');
+    // Node 24 may expose Error.stack as an own native accessor rather than a data property.
+    // Invoke only that accessor on an unproxied plain Error; never arbitrary getters.
+    if (stack === undefined && types.isNativeError(error) && Object.getPrototypeOf(error) === Error.prototype) {
+      const nativeStack = Object.getOwnPropertyDescriptor(error, 'stack');
+      if (typeof nativeStack?.get === 'function') stack = nativeStack.get.call(error);
+    }
+    if (typeof code === 'string') result.code = code;
+    if (typeof status === 'number' && Number.isSafeInteger(status) && status >= 100 && status <= 599) result.status = status;
+    const message = own(error, 'message');
+    if (result.code === null && typeof message === 'string' && message.length <= 256 &&
+        !message.includes('\n') && !message.includes('\r')) {
+      result.code = nativeFailureMessages.get(message) ?? null;
+      // Pinned http-request timeout and HTTP failure envelopes, including only catalog routes.
+      if (/^OpenCode request timed out after \d{1,7}ms for \/(?:config(?:\/providers)?|provider(?:\/auth)?)$/.test(message))
+        result.code = 'request_timeout';
+      const http = /^OpenCode request failed \(([1-5]\d{2}) [^\r\n()]{0,128}\)$/.exec(message);
+      if (http) {
+        result.code = 'http_failure';
+        result.status ??= Number(http[1]);
+      }
+    }
+    if (typeof stack === 'string' && stack.length <= 32_768) {
+      const frame = stack.split('\n').slice(1, 33).map(line =>
+        /(?:\/|\\)(OpenCodeManagementHost|readOpenCodeCatalog)\.(?:[cm]?js|ts):(\d{1,7}):(\d{1,7})\)?$/.exec(line)).find(Boolean);
+      if (frame) {
+        result.source = frame[1] as OpenCodeNativeFailure['source'];
+        result.line = Number(frame[2]); result.column = Number(frame[3]);
+      }
+    }
+  } catch { /* An observation cannot replace the original error. */ }
+  return result;
+}
 
 /** Catalog observation only; these captured facts never grant process or cleanup authority. */
 export function createOpenCodeMetadataDiagnostic(
@@ -122,6 +218,13 @@ export function createOpenCodeMetadataDiagnostic(
     } catch { /* Missing diagnostics cannot confirm custody or change the catalog result. */ }
   };
   return Object.freeze({
+    nativeFailed(observation: OpenCodeNativeFailure): void {
+      try {
+        if (!nativeFailurePhases.has(observation.phase)) return;
+        write('legacy-agent-host: opencode-metadata ' + JSON.stringify({ ...identity,
+          stage: 'native-failed', ...observation }) + '\n');
+      } catch { /* The original native failure remains authoritative. */ }
+    },
     readFailed(observation: {
       stage: MetadataReadStage; reason: string; elapsedMs: number;
       deadlineExpired: boolean; aborted: boolean | null;

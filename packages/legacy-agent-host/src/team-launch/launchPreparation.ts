@@ -422,12 +422,13 @@ export function createLaunchOpeningOperations(ports: LaunchOpeningPorts) {
   function startMember(
     memberId: string,
     assertAuthority?: () => void,
-    memberActionCommandId?: string
+    memberActionCommandId?: string,
+    authorized?: TeamLaunchOptions['authorized']
   ): Promise<void> | undefined {
     if (ports.isSealed()) held('sealed');
     const selected = launch.definition.members.find((row) => row.memberId === memberId);
     if (!selected) throw new TeamLaunchError('invalid', 'member');
-    const noOpening = launch.authorized('control', () => {
+    const noOpening = (authorized ?? launch.authorized)('control', () => {
       const record = ports.load(),
         member = record.members.find((row) => row.memberId === memberId)!,
         attempt = ports.current(member);

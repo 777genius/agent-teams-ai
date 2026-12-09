@@ -395,7 +395,7 @@ for (const withEvents of [false, true])
         };
         const path = `outbox/${intent.deliveryId}.json`;
         team.fenced(() => team.write(path, intent));
-        const recovery = new DeliveryRecovery(team, () => true);
+        const recovery = new DeliveryRecovery(team, () => true, () => {});
         const port = createRuntimeDeliveryPort(f.owner, () => {});
         f.arm();
         const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));

@@ -42,6 +42,60 @@ describe('executeTeamRelaunch', () => {
     expect(validate).toHaveBeenCalledTimes(2);
   });
 
+  it('retries Host funding acknowledgement after roster persistence without replaying stop or replacement', async () => {
+    const relaunch = {
+      originalRunId: 'TEST-original-run',
+      stopConfirmed: false,
+      replaceAttempted: false,
+      replaceConfirmed: false,
+    };
+    const validate = vi.fn().mockResolvedValue(undefined);
+    const stopRun = vi.fn().mockResolvedValue(undefined);
+    const replaceMembers = vi.fn().mockResolvedValue(undefined);
+    const onMembersSaved = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('funding read unavailable'))
+      .mockResolvedValue(undefined);
+    const launchTeam = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('launch ACK unknown'))
+      .mockResolvedValue({});
+    const options = {
+      rosterReadOnly: false,
+      teamName: 'host-team:TEST-owner',
+      isTeamAlive: true,
+      request: { teamName: 'host-team:TEST-owner', cwd: '/TEST/project' },
+      members: [],
+      rosterMetadata: {
+        relaunch,
+        configuration: {
+          expectedRevision: 'a'.repeat(64),
+          savedSettings: { cwd: '/TEST/project', model: 'TEST-managed-route' },
+        },
+      },
+      validateBeforeReplace: validate,
+      stopTeam: vi.fn(),
+      stopRun,
+      replaceMembers,
+      onMembersSaved,
+      launchTeam,
+    };
+    await expect(executeTeamRelaunch(options)).rejects.toThrow('funding read unavailable');
+    expect(launchTeam).not.toHaveBeenCalled();
+    validate.mockRejectedValue(new Error('pre-save baseline is now stale'));
+    await expect(executeTeamRelaunch(options)).rejects.toThrow('launch ACK unknown');
+    await executeTeamRelaunch(options);
+    expect(stopRun).toHaveBeenCalledExactlyOnceWith('TEST-original-run');
+    expect(options.stopTeam).not.toHaveBeenCalled();
+    expect(replaceMembers).toHaveBeenCalledOnce();
+    expect(onMembersSaved.mock.calls).toEqual([
+      [{ includeTeamLead: true }],
+      [{ includeTeamLead: true }],
+    ]);
+    expect(launchTeam).toHaveBeenCalledTimes(2);
+    expect(validate).toHaveBeenCalledTimes(2);
+  });
+
   it('retains the original run after a stop loses its ACK and replays an uncertain roster', async () => {
     const relaunch = {
       originalRunId: 'TEST-original-run',
@@ -49,8 +103,14 @@ describe('executeTeamRelaunch', () => {
       replaceAttempted: false,
       replaceConfirmed: false,
     };
-    const stopRun = vi.fn().mockRejectedValueOnce(new Error('stop unknown')).mockResolvedValue(undefined);
-    const replaceMembers = vi.fn().mockRejectedValueOnce(new Error('roster unknown')).mockResolvedValue(undefined);
+    const stopRun = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('stop unknown'))
+      .mockResolvedValue(undefined);
+    const replaceMembers = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('roster unknown'))
+      .mockResolvedValue(undefined);
     const validate = vi.fn().mockResolvedValue(undefined);
     const options = {
       rosterReadOnly: false,
@@ -77,18 +137,29 @@ describe('executeTeamRelaunch', () => {
   });
 
   it('refuses an alive Host relaunch without the original run before stopping or replacing', async () => {
-    const stopTeam = vi.fn(), replaceMembers = vi.fn(), launchTeam = vi.fn();
-    await expect(executeTeamRelaunch({
-      rosterReadOnly: false,
-      teamName: 'host-team:TEST-owner',
-      isTeamAlive: true,
-      request: { teamName: 'host-team:TEST-owner', cwd: '/TEST/project' },
-      members: [],
-      rosterMetadata: { relaunch: {
-        originalRunId: undefined, stopConfirmed: false, replaceAttempted: false, replaceConfirmed: false,
-      } },
-      stopTeam, replaceMembers, launchTeam,
-    })).rejects.toThrow('Original team run unavailable');
+    const stopTeam = vi.fn(),
+      replaceMembers = vi.fn(),
+      launchTeam = vi.fn();
+    await expect(
+      executeTeamRelaunch({
+        rosterReadOnly: false,
+        teamName: 'host-team:TEST-owner',
+        isTeamAlive: true,
+        request: { teamName: 'host-team:TEST-owner', cwd: '/TEST/project' },
+        members: [],
+        rosterMetadata: {
+          relaunch: {
+            originalRunId: undefined,
+            stopConfirmed: false,
+            replaceAttempted: false,
+            replaceConfirmed: false,
+          },
+        },
+        stopTeam,
+        replaceMembers,
+        launchTeam,
+      })
+    ).rejects.toThrow('Original team run unavailable');
     expect(stopTeam).not.toHaveBeenCalled();
     expect(replaceMembers).not.toHaveBeenCalled();
     expect(launchTeam).not.toHaveBeenCalled();
@@ -307,12 +378,39 @@ it('passes the target guard into persistence and does not launch after a write c
   expect(launchTeam).not.toHaveBeenCalled();
 });
 
+it('reconciles the lead only when the relaunch intent persisted it', async () => {
+  const onMembersSaved = vi.fn();
+  const intent = {
+    memberName: 'team-lead',
+    targetKind: 'lead' as const,
+    expectedFingerprint: 'original',
+    expectedTeamSettingsFingerprint: 'editor-team-baseline',
+    baseline: [{ memberName: 'team-lead', expectedFingerprint: 'original' }],
+    model: 'gateway-team-lead-0123456789ab/fixture-model',
+    effort: null,
+  };
+  await executeTeamRelaunch({
+    rosterReadOnly: false,
+    teamName: 'test-only',
+    isTeamAlive: false,
+    request: { teamName: 'test-only', cwd: '/tmp/test-only' },
+    members: [],
+    memberSettingsRelaunch: intent,
+    stopTeam: vi.fn(),
+    replaceMembers: vi.fn(),
+    onMembersSaved,
+    launchTeam: vi.fn(),
+  });
+  expect(onMembersSaved).toHaveBeenCalledExactlyOnceWith({ includeTeamLead: true });
+});
+
 it.each([true, false])(
   'acknowledges saved members before a subsequent launch failure (saved=%s)',
   async (saved) => {
     const onMembersSaved = vi.fn();
     const launchTeam = vi.fn(async () => {
       expect(onMembersSaved).toHaveBeenCalledOnce();
+      expect(onMembersSaved).toHaveBeenCalledWith({ includeTeamLead: false });
       throw new Error('launch failed');
     });
     await expect(
@@ -363,3 +461,63 @@ it.each([false, true])(
     expect(calls).toEqual(isTeamAlive ? ['stop', 'launch'] : ['launch']);
   }
 );
+
+it('retries binding acknowledgement after the roster write without replaying that write', async () => {
+  const state = { replaced: false, bindings: false };
+  const validateBeforeReplace = vi.fn();
+  const stopTeam = vi.fn();
+  const replaceMembers = vi.fn();
+  const launchTeam = vi.fn();
+  let acknowledgementAttempts = 0;
+  const onMembersSaved = vi.fn(async () => {
+    acknowledgementAttempts += 1;
+    if (acknowledgementAttempts === 1) throw new Error('binding refresh unavailable');
+  });
+  const input = {
+    rosterReadOnly: false,
+    teamName: 'test-team',
+    isTeamAlive: true,
+    request: { teamName: 'test-team', cwd: '/tmp/test-project' },
+    members: [{ name: 'alice', model: 'new-model' }],
+    memberSettingsRelaunch: {
+      memberName: 'alice',
+      targetKind: 'member' as const,
+      expectedFingerprint: 'before',
+      expectedTeamSettingsFingerprint: 'team-before',
+      baseline: [{ memberName: 'alice', expectedFingerprint: 'before' }],
+      model: 'new-model',
+      effort: null,
+    },
+    validateBeforeReplace,
+    stopTeam,
+    replaceMembers,
+    launchTeam,
+    onMembersSaved,
+    onMembersReplaced: () => {
+      state.replaced = true;
+    },
+    onBindingsCommitted: () => {
+      state.bindings = true;
+    },
+  };
+
+  await expect(executeTeamRelaunch(input)).rejects.toThrow('binding refresh unavailable');
+  expect(state).toEqual({ replaced: true, bindings: false });
+  expect(validateBeforeReplace).toHaveBeenCalledTimes(2);
+  expect(stopTeam).toHaveBeenCalledOnce();
+  expect(replaceMembers).toHaveBeenCalledOnce();
+  expect(launchTeam).not.toHaveBeenCalled();
+
+  await executeTeamRelaunch({
+    ...input,
+    alreadyReplaced: state.replaced,
+    bindingsCommitted: state.bindings,
+  });
+
+  expect(validateBeforeReplace).toHaveBeenCalledTimes(2);
+  expect(stopTeam).toHaveBeenCalledOnce();
+  expect(replaceMembers).toHaveBeenCalledOnce();
+  expect(onMembersSaved).toHaveBeenCalledTimes(2);
+  expect(state.bindings).toBe(true);
+  expect(launchTeam).toHaveBeenCalledOnce();
+});

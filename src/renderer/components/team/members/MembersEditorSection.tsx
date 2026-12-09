@@ -28,6 +28,7 @@ import {
   buildMemberDraftColorMap,
   buildMemberDraftSuggestions,
   createMemberDraft,
+  forceActiveMembersToAgentTeamsMcp,
 } from './membersEditorUtils';
 
 import type { MemberDraft } from './membersEditorTypes';
@@ -47,12 +48,6 @@ function cloneMcpPolicy(policy: MemberDraft['mcpPolicy']): MemberDraft['mcpPolic
     ...(normalized.scopes ? { scopes: { ...normalized.scopes } } : {}),
     ...(normalized.serverNames ? { serverNames: [...normalized.serverNames] } : {}),
   };
-}
-
-function forceActiveMembersToAgentTeamsMcp(drafts: MemberDraft[]): MemberDraft[] {
-  return drafts.map((member) =>
-    member.removedAt ? member : { ...member, mcpPolicy: { mode: 'appOnly' as const } }
-  );
 }
 
 export interface MembersEditorSectionProps {
@@ -201,6 +196,9 @@ export const MembersEditorSection = ({
   const previousMcpPolicyByMemberIdRef = useRef<Map<string, MemberDraft['mcpPolicy']>>(new Map());
   const membersRef = useRef(members);
   membersRef.current = members;
+  const fallbackProviderId = inheritedProviderId ?? defaultProviderId;
+  const selectionRef = useRef({ fallbackProviderId, gatewayBindings });
+  selectionRef.current = { fallbackProviderId, gatewayBindings };
 
   const emitMembersChange = (nextMembers: MemberDraft[]): void => {
     const committed = agentTeamsMcpLockedForAll
@@ -301,9 +299,11 @@ export const MembersEditorSection = ({
       membersRef.current.map((c) =>
         c.id === memberId
           ? (() => {
-              const previousProviderId = c.providerId ?? inheritedProviderId ?? defaultProviderId;
+              const previousProviderId = c.providerId ?? selectionRef.current.fallbackProviderId;
               const providerChanged = previousProviderId !== providerId;
-              const gatewayBound = gatewayBindings?.boundMemberNames.has(c.name.trim());
+              const gatewayBound = selectionRef.current.gatewayBindings?.boundMemberNames.has(
+                c.name.trim()
+              );
               const nextModel = model ?? (providerChanged && !gatewayBound ? '' : c.model);
               const nextEffort = providerChanged
                 ? undefined
@@ -324,13 +324,13 @@ export const MembersEditorSection = ({
 
   const updateMemberModel = (memberId: string, model: string): void => {
     emitMembersChange(
-      members.map((c) =>
+      membersRef.current.map((c) =>
         c.id === memberId
           ? {
               ...c,
               model,
               effort: getCompatibleMemberEffort(
-                c.providerId ?? inheritedProviderId ?? defaultProviderId,
+                c.providerId ?? selectionRef.current.fallbackProviderId,
                 model,
                 c.effort
               ),

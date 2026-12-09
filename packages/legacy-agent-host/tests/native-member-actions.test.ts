@@ -19,7 +19,7 @@ async function until(check: () => boolean) {
 }
 
 test('actual native lead DO replaces only target generation using its own actor, even without profile-admin grant; same original never reallocates', async (t) => {
-  const f = await fixture(t),
+  const f = await fixture(t, true, undefined, undefined, undefined, 'TEST-material-reader'),
     request = f.request('TEST-native-restart');
   const peer = [...f.entries.values()].find((e) => e.binding.memberId === 'B')!;
   f.human.execute({
@@ -69,6 +69,33 @@ test('actual native lead DO replaces only target generation using its own actor,
     ),
     'selected'
   );
+});
+
+test('revoked captured read-only material authority blocks replacement while native actor and every runtime remain current', async (t) => {
+  const reader = 'TEST-material-reader';
+  const f = await fixture(t, true, undefined, undefined, undefined, reader);
+  assert.throws(() => f.owner.withLaunchAuthority(reader, 'control', () => {}), {
+    code: 'forbidden',
+  });
+  const request = f.request('TEST-material-reader-revoked');
+  const prepared = await f.call('prepare', request.commandId, request.body);
+  assert.equal(field(prepared, 'stage'), 'prepared');
+  const before = [...f.entries.values()].map((entry) => ({
+    binding: entry.binding,
+    session: structuredClone(f.runtime.readSession(entry.binding)),
+  }));
+  f.human.revoke(reader);
+  assert.doesNotThrow(f.source.assertCurrent);
+  await assert.rejects(f.call('execute', request.commandId, request.body), { code: 'forbidden' });
+  assert.deepEqual(f.opened, ['L:1', 'A:1', 'B:1']);
+  for (const driver of f.drivers.values()) assert.equal(driver.closed, 0);
+  for (const entry of before)
+    assert.deepEqual(f.runtime.readSession(entry.binding), entry.session);
+  const rows = f.store.read<{
+    memberActions: { actor: { principalId: string; inputAuthority: string } }[];
+  }>(`launches/${digest('TEST-run')}.json`)!;
+  assert.equal(rows.memberActions[0]!.actor.principalId, 'native-L');
+  assert.equal(rows.memberActions[0]!.actor.inputAuthority, f.source.fingerprint);
 });
 
 test('failed-only admission rejects same-generation recovery, while an already prepared original remains replayable', async (t) => {
@@ -205,8 +232,10 @@ test('UNKNOWN target custody retains same requested original and duplicate nativ
   assert.equal(f.drivers.get('B:1')!.closed, 0);
 });
 
-test('native same-binding proven-noAllocation retry records actual original actor before opening; lost ACK lookup/repeat never allocates twice', async (t) => {
-  const f = await fixture(t, false),
+for (const revokeAdmin of [false, true])
+test(`native same-binding proven-noAllocation retry records actual original actor before opening; lost ACK lookup/repeat never allocates twice (profile-admin revoked=${revokeAdmin})`, async (t) => {
+  const f = await fixture(t, false, undefined, undefined, undefined,
+    revokeAdmin ? 'TEST-material-reader' : 'profile-admin'),
     entry = [...f.entries.values()].find((e) => e.binding.memberId === 'A')!;
   entry.config = { ...entry.config, generation: -1 };
   await f.launch.startMember('A');
@@ -218,6 +247,7 @@ test('native same-binding proven-noAllocation retry records actual original acto
     memberId: 'A',
     attemptId: 'TEST-native-retry-attempt',
   };
+  if (revokeAdmin) f.human.revoke('profile-admin');
   const first = await f.call('retry', 'TEST-native-retry', input);
   await tick();
   assert.equal(field(first, 'commandId'), 'TEST-native-retry');

@@ -9,6 +9,7 @@ export const GATEWAY_PROVIDER_CHANNELS = {
   listBindings: 'gateway-provider:listBindings',
   bindMember: 'gateway-provider:bindMember',
   unbindMember: 'gateway-provider:unbindMember',
+  reconcileDraftBindings: 'gateway-provider:reconcileDraftBindings',
 } as const;
 
 export interface GatewayProfileDto {
@@ -48,6 +49,8 @@ export interface GatewayMemberBindingDto {
   managedModelRoute?: string;
   /** Main confirmed this managed binding belongs to a saved member. */
   managedSaved?: true;
+  /** An uncommitted managed choice; Main retains the previous binding until save. */
+  managedDraftChange?: 'replacement' | 'detach';
   teamName: string;
   memberName: string;
   profileId: string;
@@ -69,6 +72,10 @@ export interface GatewayUnbindMemberRequest {
   memberName: string;
   /** Remove only the binding allocated by this draft, if it is still current. */
   expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'>;
+  /** Cleanup path: never create a new staged detach when no draft exists. */
+  discardDraft?: boolean;
+  /** Retire a previously committed managed binding after its member was removed from the saved roster. */
+  retireSaved?: boolean;
 }
 
 export interface GatewayProbeModelsRequest {
@@ -90,4 +97,5 @@ export interface GatewayProviderApi {
   listGatewayBindings(teamName?: string): Promise<GatewayMemberBindingDto[]>;
   bindGatewayMember(request: GatewayBindMemberRequest): Promise<GatewayMemberBindingDto>;
   unbindGatewayMember(request: GatewayUnbindMemberRequest): Promise<void>;
+  reconcileGatewayDraftBindings(teamName: string, memberNames: string[]): Promise<void>;
 }

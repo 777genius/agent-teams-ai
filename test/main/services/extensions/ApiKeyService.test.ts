@@ -253,4 +253,41 @@ describe('ApiKeyService', () => {
       consoleWarn.mockRestore();
     }
   });
+  it('merges concurrent credential writes from independent Desktop vault owners', async () => {
+    const otherOwner = new ApiKeyService(tempDir);
+    await Promise.all([
+      service.save({
+        name: 'Gateway key',
+        envVarName: 'GATEWAY_KEY_A',
+        value: 'gateway-secret',
+        scope: 'user',
+      }),
+      otherOwner.save({
+        name: 'GetTok credential',
+        envVarName: 'GETTOK_AUTH_A',
+        value: 'native-secret',
+        scope: 'user',
+      }),
+    ]);
+
+    const fromFirst = await service.list();
+    const fromSecond = await otherOwner.list();
+    expect(fromFirst.map((entry) => entry.envVarName).sort()).toEqual([
+      'GATEWAY_KEY_A',
+      'GETTOK_AUTH_A',
+    ]);
+    expect(fromSecond.map((entry) => entry.envVarName).sort()).toEqual([
+      'GATEWAY_KEY_A',
+      'GETTOK_AUTH_A',
+    ]);
+
+    await otherOwner.replaceByEnvVarName({
+      name: 'GetTok credential',
+      envVarName: 'GETTOK_AUTH_A',
+      value: 'rotated-native-secret',
+      scope: 'user',
+    });
+    await expect(service.readValueById(fromFirst.find((entry) => entry.envVarName === 'GETTOK_AUTH_A')!.id))
+      .resolves.toBe('rotated-native-secret');
+  });
 });

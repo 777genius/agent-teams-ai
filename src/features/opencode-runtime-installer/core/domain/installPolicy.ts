@@ -4,7 +4,16 @@ import type { OpenCodeInstallGeneration, OpenCodeRuntimeInstallOptions } from '.
 export const DEFAULT_OPENCODE_V1_INSTALL_VERSION = 'latest';
 
 /** Main captures this target; it is never accepted in renderer install options. */
-export type OpenCodeInstallTarget = 'legacy-runtime' | 'captured-host';
+export type OpenCodeInstallTarget =
+  | 'legacy-runtime'
+  | 'captured-host'
+  | 'desktop-bootstrap'
+  | 'desktop-support';
+
+/** Exact CLI revisions accepted by the generated default Desktop Host profile. */
+export const DEFAULT_HOST_OPENCODE_V1_VERSIONS = ['1.18.35', '1.19.4'] as const;
+export const isSupportedDefaultHostOpenCodeVersion = (version: string): boolean =>
+  DEFAULT_HOST_OPENCODE_V1_VERSIONS.some((qualified) => qualified === version);
 
 /** The bundled legacy runtime qualified an exact CLI; the Host qualifies its own native selection. */
 export function requestedOpenCodeInstallVersion(
@@ -12,6 +21,11 @@ export function requestedOpenCodeInstallVersion(
   qualifiedV2Version: string | null,
   target: OpenCodeInstallTarget
 ): string {
+  if (target === 'desktop-support')
+    throw new Error('Support-only repair cannot select or download a native OpenCode CLI.');
+  if (target === 'desktop-bootstrap' && generation === 'v1') {
+    return DEFAULT_HOST_OPENCODE_V1_VERSIONS.at(-1)!;
+  }
   if (generation !== 'v2' || target === 'captured-host') return 'latest';
   if (!qualifiedV2Version)
     throw new Error(

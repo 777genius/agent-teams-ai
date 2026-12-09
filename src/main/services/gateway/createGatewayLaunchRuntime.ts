@@ -1,4 +1,4 @@
-import { toOpenCodeGatewayProviderId } from '@features/gateway-provider/main';
+import { getManagedModelRoute, toOpenCodeGatewayProviderId } from '@features/gateway-provider/main';
 import { TeamProjectContextRegistry } from '@features/team-project-context/main';
 import { createMemberGatewayRuntimeSeams } from '@main/services/team/provisioning/TeamProvisioningMemberGatewayRuntime';
 import { createLogger } from '@shared/utils/logger';
@@ -90,8 +90,28 @@ export function createGatewayLaunchRuntime(deps: {
       onRecoveryFailure: deps.onRecoveryFailure ?? deps.onRetirementFailure,
     });
   const seams = createMemberGatewayRuntimeSeams({
-    listMemberBindings: async (teamName) =>
-      deps.feature.listGatewayBindings(await gatewayBindingTeamName(teamName)),
+    listMemberBindings: async (teamName) => {
+      const owner = await gatewayBindingTeamName(teamName);
+      const { bindings, sources } = await deps.feature.readGatewayRetirementSnapshot();
+      return bindings
+        .filter((binding) => binding.teamName === owner)
+        .flatMap((binding) => {
+          const previous = binding.draftChange?.previous;
+          const receipts = previous ? [binding, previous] : [binding];
+          return receipts.map((receipt) => {
+            const source = sources.find(
+              (source) => source.gatewayUsageRef === receipt.gatewayUsageRef
+            );
+            return {
+              teamName: binding.teamName,
+              memberName: binding.memberName,
+              gatewayUsageRef: receipt.gatewayUsageRef,
+              managed: source?.managed,
+              managedModelRoute: getManagedModelRoute(source),
+            };
+          });
+        });
+    },
     hasOpenCodeGatewayProvider: async (providerId) =>
       (await deps.feature.listGatewayUsageSources()).some(
         (source) => toOpenCodeGatewayProviderId(source) === providerId

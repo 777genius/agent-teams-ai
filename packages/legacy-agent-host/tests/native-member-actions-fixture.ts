@@ -77,7 +77,8 @@ export class Driver implements Session {
 export async function fixture(t: TestContext, openTarget = true,
   readiness?: { now(): number; ready: Set<string> },
   selectProfile?: (profile: RuntimeMemberProfile, root: string) => RuntimeMemberProfile,
-  savedSettings?: (root: string) => TeamSavedSettings) {
+  savedSettings?: (root: string) => TeamSavedSettings,
+  materialReader: 'profile-admin' | 'TEST-material-reader' = 'profile-admin') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-member-actions-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const binding = {
@@ -117,6 +118,11 @@ export async function fixture(t: TestContext, openTarget = true,
       memberName: 'alice',
       permissions: ['read', 'task.write'] as ('read' | 'task.write')[],
     },
+    ...(materialReader === 'profile-admin' ? [] : [{
+      principalId: materialReader,
+      memberName: 'user',
+      permissions: ['read'] as 'read'[],
+    }]),
     ...members.map((m) => ({
       principalId: `native-${m.memberId}`,
       memberName: m.name,
@@ -157,10 +163,10 @@ export async function fixture(t: TestContext, openTarget = true,
   const qualify = async (baseProfile: RuntimeMemberProfile, assertStableOriginal: () => void = () => {}) => {
     const assertOriginal = () => {
       assertStableOriginal();
-      owner.withLaunchAuthority('profile-admin', 'read', () => {});
+      owner.withLaunchAuthority(materialReader, 'read', () => {});
     };
     const delivery = structuredClone(team.definition.members.find(row => row.memberId === baseProfile.memberId)!.delivery!);
-    const readOriginal = () => owner.withLaunchAuthority('profile-admin', 'read', () => bindings.profileOriginal(delivery));
+    const readOriginal = () => owner.withLaunchAuthority(materialReader, 'read', () => bindings.profileOriginal(delivery));
     const identity = identityOwner.readExisting() ?? identityOwner.createInitial(() => {
       assertOriginal();
       const original = readOriginal();

@@ -14,6 +14,8 @@ export interface TeamConversationCapture {
   grantFingerprint: string;
   rosterFingerprint: string;
   lead?: Readonly<{ memberId: string; name: string }>;
+  /** Human conversation scope; agent readers keep the original lead-only view. */
+  members?: readonly Readonly<{ memberId: string; name: string }>[];
   visible: boolean;
 }
 export interface TeamConversationMetadata {
@@ -39,29 +41,36 @@ interface MessageReadOptions {
   key: string;
   changes: TeamProductChanges;
   fenced<T>(action: () => T): T;
-  authority(): { grant: TeamGrant; members: readonly TeamMember[]; removedMembers: readonly { name: string }[] };
+  authority(): { grant: TeamGrant; members: readonly TeamMember[]; removedMembers: readonly Pick<TeamMember, 'memberId' | 'name'>[] };
   productMessages(grant: TeamGrant, members: readonly { name: string }[]): JsonValue[];
   productRevision(): string;
   conversation?: TeamConversationReadPort;
 }
 /** Original product readers plus a private derived read, never a public authority or callback argument. */
 export function createOwnerMessageReads(options: MessageReadOptions) {
-  const identity = (grant: TeamGrant, members: readonly TeamMember[]): Readonly<TeamConversationCapture> => {
+  const identity = (
+    grant: TeamGrant,
+    members: readonly TeamMember[],
+    removedMembers: readonly { memberId: string; name: string }[] = []
+  ): Readonly<TeamConversationCapture> => {
     const leads = members.filter(row => row.role === 'lead');
     if (leads.length > 1) throw new TeamOwnerError('hold');
     const lead = leads[0];
     return Object.freeze({
       binding: Object.freeze({ ...options.binding }), principalId: options.principalId,
-      grantFingerprint: digest(grant), rosterFingerprint: digest(members),
+      grantFingerprint: digest(grant), rosterFingerprint: digest({ members, removedMembers }),
       ...(lead ? { lead: Object.freeze({ memberId: lead.memberId, name: lead.name }) } : {}),
+      ...(grant.memberName === 'user'
+        ? { members: Object.freeze([...members, ...removedMembers].map(member => Object.freeze({ memberId: member.memberId, name: member.name }))) }
+        : {}),
       visible: grant.permissions.includes('admin') || grant.memberName === 'user' || grant.memberName === lead?.name,
     });
   };
   const prepare = (mode: 'metadata' | 'messages') => {
     if (!options.conversation) return undefined;
     const captured = options.fenced(() => {
-      const { grant, members } = options.authority();
-      return identity(grant, members);
+      const { grant, members, removedMembers } = options.authority();
+      return identity(grant, members, removedMembers);
     });
     // Deliberately outside the Team fence: Runtime retains its original member -> Team lock order.
     const projection = options.conversation(captured, mode);
@@ -69,7 +78,7 @@ export function createOwnerMessageReads(options: MessageReadOptions) {
   };
   const finish = (prepared: ReturnType<typeof prepare>) => {
     const authority = options.authority();
-    if (prepared && digest(identity(authority.grant, authority.members)) !== prepared.fingerprint)
+    if (prepared && digest(identity(authority.grant, authority.members, authority.removedMembers)) !== prepared.fingerprint)
       throw new TeamOwnerError('forbidden');
     return authority;
   };

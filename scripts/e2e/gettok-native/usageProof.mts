@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   invoke,
@@ -12,12 +12,14 @@ import {
 import type {
   TokenUsageAnalyticsSnapshotDto,
   TokenUsageEventDto,
+  TokenUsageGatewaySourceStateDto,
   TokenUsageRunDto,
 } from '../../../src/features/token-usage/contracts/dto.ts';
 
 interface Ledger {
   runs: Record<string, TokenUsageRunDto>;
   events: Record<string, TokenUsageEventDto>;
+  sourceStates: Record<string, TokenUsageGatewaySourceStateDto>;
 }
 export async function readLedger(desktop: DesktopFixture): Promise<Ledger> {
   return JSON.parse(
@@ -102,7 +104,8 @@ export async function assertSourcePartitions(
   desktop: DesktopFixture,
   team: NativeHostTeam,
   nativeBucket: TokenUsageEventDto,
-  ordinaryMember: string
+  ordinaryMember: string,
+  evidenceSuffix = ''
 ): Promise<void> {
   const ordinaryRun = await expectOrdinaryRun(desktop, team, ordinaryMember, 0);
   const ledger = await readLedger(desktop);
@@ -117,58 +120,27 @@ export async function assertSourcePartitions(
       .map((run) => run.appRunId)
   );
   assert(nativeBucket.gatewayUsageRef && nativeRunIds.size > 0);
-  const snapshots: Record<string, TokenUsageAnalyticsSnapshotDto> = {};
-  for (const sourceFilter of ['all', 'gettok', 'other'])
-    snapshots[sourceFilter] = await invokeBounded(desktop.page, 'tokenUsage', 'getSnapshot', {
-      teamName: team.selection,
-      sourceFilter,
-    });
-  for (const metric of [
-    'requestCount',
-    'totalTokens',
-    'billableCostUsd',
-    'apiEquivalentCostUsd',
-  ] as const)
-    assert(
-      Math.abs(
-        snapshots.all.summary[metric] -
-          snapshots.gettok.summary[metric] -
-          snapshots.other.summary[metric]
-      ) < 1e-7,
-      `Source views partition ${metric}`
-    );
+  const snapshots = await readSourcePartitions(desktop, team, nativeBucket);
   assert(snapshots.gettok.summary.runCount > 0, 'Native funded runtime history exists');
   assert(snapshots.other.summary.runCount > 0, 'Ordinary runtime history exists independently');
   // Additive totals alone also pass when the two source responses are swapped.
   // Identify known launch records and the exact paid bucket in their own views.
   for (const source of ['all', 'gettok'])
     assert(snapshots[source].recentRuns.some((run) => nativeRunIds.has(run.appRunId)));
-  const participantCost = (source: string) =>
-    snapshots[source].byAgent
+  assert.equal(
+    snapshots.other.byAgent
       .filter(
         (item) => item.teamName === team.authoredName && item.agentName === nativeBucket.agentName
       )
-      .reduce((sum, item) => sum + item.summary.billableCostUsd, 0);
-  assert.equal(
-    participantCost('gettok'),
-    nativeBucket.cost.billableUsd,
-    'The known funded participant contributes its exact retained paid bucket'
-  );
-  assert.equal(
-    participantCost('other'),
+      .reduce((sum, item) => sum + item.summary.billableCostUsd, 0),
     0,
-    'Before detachment, the managed participant has no ordinary billable cost'
-  );
-  assert(
-    Math.abs(participantCost('all') - participantCost('other') - nativeBucket.cost.billableUsd) <
-      1e-7,
-    'The retained native bucket contributes only to All and GetTok'
+    'The managed participant has no ordinary billable cost in the synthetic fixture'
   );
   for (const source of ['all', 'other'])
     assert(snapshots[source].recentRuns.some((run) => run.appRunId === ordinaryRun.appRunId));
   assert(!snapshots.gettok.recentRuns.some((run) => run.appRunId === ordinaryRun.appRunId));
   assert(!snapshots.other.recentRuns.some((run) => nativeRunIds.has(run.appRunId)));
-  await desktop.evidence('usage-source-partitions.json', snapshots);
+  await desktop.evidence(`usage-source-partitions${evidenceSuffix}.json`, snapshots);
   const page = desktop.page;
   await withDeadline(
     'open team tab before Usage navigation',
@@ -198,11 +170,109 @@ export async function assertSourcePartitions(
       );
     });
     await page.screenshot({
-      path: path.join(desktop.dirs.evidence, `usage-filter-${name.toLowerCase()}.png`),
+      path: path.join(
+        desktop.dirs.evidence,
+        `usage-filter${evidenceSuffix}-${name.toLowerCase()}.png`
+      ),
       fullPage: true,
     });
   }
 }
+/** Check additive totals and the same authoritative bucket in every retained source view. */
+export async function readSourcePartitions(
+  desktop: DesktopFixture,
+  team: NativeHostTeam,
+  nativeBucket: TokenUsageEventDto
+): Promise<Record<string, TokenUsageAnalyticsSnapshotDto>> {
+  const filename = path.join(desktop.dirs['user-data'], 'data', 'token-usage', 'ledger.json');
+  const snapshots = await poll('source views read one unchanged ledger publication', async () => {
+    // The existing ledger writer atomically replaces this file. Retaining the
+    // original read handle also prevents inode reuse from hiding a replacement.
+    const original = await open(filename, 'r');
+    try {
+      const before = await original.stat({ bigint: true });
+      const selected: Record<string, TokenUsageAnalyticsSnapshotDto> = {};
+      for (const sourceFilter of ['all', 'gettok', 'other'])
+        selected[sourceFilter] = await invokeBounded(desktop.page, 'tokenUsage', 'getSnapshot', {
+          teamName: team.selection,
+          sourceFilter,
+        });
+      const after = await stat(filename, { bigint: true });
+      if (
+        before.dev !== after.dev ||
+        before.ino !== after.ino ||
+        before.size !== after.size ||
+        before.mtimeNs !== after.mtimeNs ||
+        before.ctimeNs !== after.ctimeNs
+      )
+        return false;
+      return selected;
+    } finally {
+      await original.close();
+    }
+  });
+  for (const metric of [
+    'requestCount',
+    'totalTokens',
+    'billableCostUsd',
+    'apiEquivalentCostUsd',
+  ] as const)
+    assert(
+      Math.abs(
+        snapshots.all.summary[metric] -
+          snapshots.gettok.summary[metric] -
+          snapshots.other.summary[metric]
+      ) < 1e-7,
+      `Source views partition ${metric}`
+    );
+  const participantCost = (source: string) =>
+    snapshots[source].byAgent
+      .filter(
+        (item) => item.teamName === team.authoredName && item.agentName === nativeBucket.agentName
+      )
+      .reduce((sum, item) => sum + item.summary.billableCostUsd, 0);
+  assert.equal(
+    participantCost('gettok'),
+    nativeBucket.cost.billableUsd,
+    'The known funded participant contributes its exact retained paid bucket'
+  );
+  assert(
+    Math.abs(participantCost('all') - participantCost('other') - nativeBucket.cost.billableUsd) <
+      1e-7,
+    'The retained native bucket contributes only to All and GetTok'
+  );
+  return snapshots;
+}
+
+/** Stopped zero-usage launches can disappear from discovery. Retained financial history
+ * and the unresolved canceled source must instead survive the refresh independently.
+ */
+export async function assertRetainedSourcePartitions(
+  desktop: DesktopFixture,
+  team: NativeHostTeam,
+  nativeBucket: TokenUsageEventDto,
+  uncertainSource: string,
+  day: string
+): Promise<void> {
+  const ledger = await readLedger(desktop);
+  const retained = ledger.events[nativeBucket.id];
+  assert(retained, 'Stopped team retains the settled native bucket');
+  assert.equal(retained.fundingSource, 'gettok');
+  assert.equal(retained.gatewayUsageRef, nativeBucket.gatewayUsageRef);
+  assert.equal(retained.cost.billableUsd, nativeBucket.cost.billableUsd);
+  const incomplete = ledger.sourceStates[uncertainSource];
+  assert(incomplete?.degraded, 'Canceled dispatched usage must remain incomplete');
+  assert(incomplete.getTokUnresolvedDays?.[day], 'The unresolved UTC day stays in custody');
+  const snapshots = await readSourcePartitions(desktop, team, retained);
+  assert(snapshots.all.degraded, 'All must disclose incomplete gateway analytics');
+  assert(snapshots.gettok.degraded, 'GetTok must disclose incomplete gateway analytics');
+  await desktop.evidence('usage-source-partitions-retained.json', {
+    retainedBucket: retained,
+    incompleteSource: incomplete,
+    snapshots,
+  });
+}
+
 export async function expectOrdinaryRun(
   desktop: DesktopFixture,
   team: NativeHostTeam,

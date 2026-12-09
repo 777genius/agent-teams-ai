@@ -23,7 +23,7 @@ import type {
 
 export type WindowsOriginalSourceAssociation =
   | { kind: 'management'; index: number; raw: ProviderManagementProfile }
-  | { kind: 'member' | 'template'; index: number; raw: RuntimeMemberProfile };
+  | { kind: 'member' | 'template' | 'account-template'; index: number; raw: RuntimeMemberProfile };
 
 type Original = NativeProcessProfile & {
   provider: 'claude' | 'codex' | 'opencode';
@@ -84,6 +84,19 @@ export function matchesWindowsSourceSelection(
       selection.scope,
       selection.projectPath
     );
+    if (association.kind === 'account-template') {
+      const account = context.runtime?.accountTemplates?.[association.index];
+      return (
+        account?.profileId === record.grant.profileId &&
+        account.profileId === seed.profileId &&
+        seed.provider === 'opencode' &&
+        isDeepStrictEqual(account.template, association.raw) &&
+        association.raw.provider === 'opencode' &&
+        association.raw.accountBinding === seed.accountBinding &&
+        isDeepStrictEqual(association.raw.environment, seed.environment) &&
+        isDeepStrictEqual(association.raw.executable, seed.executable)
+      );
+    }
     const provider = original.provider === 'claude' ? 'anthropic' : original.provider;
     const raw = runtimeRecipeRawSelection(
       context.runtime,

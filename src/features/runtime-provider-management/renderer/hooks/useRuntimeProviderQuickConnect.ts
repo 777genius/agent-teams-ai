@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 
 import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import { api } from '@renderer/api';
@@ -13,10 +13,16 @@ import {
   publishRuntimeProviderDirectoryCache,
 } from '../runtimeProviderDirectoryCache';
 
+import {
+  RuntimeProviderAccountContext,
+  useAccountScopedRuntimeProviderManagement,
+} from './runtimeProviderAccountContext';
+
 import type { RuntimeProviderDirectoryEntryDto } from '../../contracts';
 
 interface UseRuntimeProviderQuickConnectOptions {
   enabled: boolean;
+  connectionContextToken?: string;
   projectPath?: string | null;
   refreshKey?: number;
   /**
@@ -43,18 +49,26 @@ export function useRuntimeProviderQuickConnect({
   projectPath = null,
   refreshKey = 0,
   runtimeRevision,
+  connectionContextToken,
 }: UseRuntimeProviderQuickConnectOptions): RuntimeProviderQuickConnectDirectoryState {
   const retained = useRetainedLegacyLaunch();
-  const management = retained?.management;
-  const currentProjectScope = projectPath?.trim() ?? '';
-  const initialDirectoryCache = retained
-    ? null
-    : getRuntimeProviderDirectoryCacheSnapshot(projectPath, runtimeRevision);
+  const inheritedAccount = useContext(RuntimeProviderAccountContext);
+  const accountToken = connectionContextToken ?? inheritedAccount;
+  const management = useAccountScopedRuntimeProviderManagement(accountToken, retained?.management);
+  const currentProjectScope = JSON.stringify([
+    projectPath?.trim() ?? '',
+    retained ? retained.choice.scopeId : accountToken,
+  ]);
+  const scopedAccount = !retained && Boolean(accountToken);
+  const initialDirectoryCache =
+    retained || scopedAccount
+      ? null
+      : getRuntimeProviderDirectoryCacheSnapshot(projectPath, runtimeRevision);
   const cacheSeenOnMount = useRef(initialDirectoryCache);
   const requestSequence = useRef(0);
   const previousRefreshKey = useRef(refreshKey);
   const previousRefreshRequestSequence = useRef(0);
-  const previousProjectScope = useRef(projectPath?.trim() ?? '');
+  const previousProjectScope = useRef(currentProjectScope);
   const previousRuntimeRevision = useRef(runtimeRevision);
   const hasStartedLoad = useRef(false);
   const [entries, setEntries] = useState<readonly RuntimeProviderDirectoryEntryDto[]>(
@@ -88,7 +102,7 @@ export function useRuntimeProviderQuickConnect({
 
   useEffect(() => {
     if (runtimeRevision !== null) {
-      if (!retained) observeRuntimeProviderDirectoryRevision(runtimeRevision);
+      if (!retained && !scopedAccount) observeRuntimeProviderDirectoryRevision(runtimeRevision);
       if (
         (previousRuntimeRevision.current !== null &&
           runtimeRevision !== previousRuntimeRevision.current) ||
@@ -101,7 +115,7 @@ export function useRuntimeProviderQuickConnect({
       cacheSeenOnMount.current = null;
       previousRuntimeRevision.current = runtimeRevision;
     }
-  }, [runtimeRevision, retained]);
+  }, [runtimeRevision, retained, scopedAccount]);
 
   useEffect(() => {
     if (!enabled) {
@@ -117,13 +131,14 @@ export function useRuntimeProviderQuickConnect({
       refreshKey !== previousRefreshKey.current;
     let cancelled = false;
     let stopCountCheck: (() => void) | null = null;
-    const projectScope = projectPath?.trim() ?? '';
+    const projectScope = currentProjectScope;
     const projectScopeChanged = previousProjectScope.current !== projectScope;
     previousProjectScope.current = projectScope;
     if (projectScopeChanged) {
-      const cachedDirectory = retained
-        ? null
-        : getRuntimeProviderDirectoryCacheSnapshot(projectPath, requestRuntimeRevision);
+      const cachedDirectory =
+        retained || scopedAccount
+          ? null
+          : getRuntimeProviderDirectoryCacheSnapshot(projectPath, requestRuntimeRevision);
       cacheSeenOnMount.current = cachedDirectory;
       setDirectoryProjectScope(projectScope);
       setEntries(cachedDirectory?.entries ?? []);
@@ -135,7 +150,7 @@ export function useRuntimeProviderQuickConnect({
 
     const loadDirectory = async (): Promise<void> => {
       const readToken = getRuntimeProviderDirectoryReadToken(projectPath);
-      if (!retained)
+      if (!retained && !scopedAccount)
         stopCountCheck = beginRuntimeProviderConnectedCountCheck(projectPath, readToken);
       let connectedProbeStarted = false;
       setLoading(true);
@@ -164,7 +179,7 @@ export function useRuntimeProviderQuickConnect({
           return;
         }
         setEntries(response.directory.entries);
-        if (!retained)
+        if (!retained && !scopedAccount)
           publishRuntimeProviderDirectoryCache({
             projectPath,
             entries: response.directory.entries,
@@ -176,7 +191,7 @@ export function useRuntimeProviderQuickConnect({
         // A complete, healthy summary is enough for a display-only connected
         // count. No models or full directory need to be loaded.
         const observedCount = countCompleteDirectoryConnections(response.directory, 'all');
-        if (!retained && requestRuntimeRevision && observedCount !== null) {
+        if (!retained && !scopedAccount && requestRuntimeRevision && observedCount !== null) {
           publishRuntimeProviderConnectedCount({
             projectPath,
             readToken,
@@ -187,6 +202,7 @@ export function useRuntimeProviderQuickConnect({
           });
         } else if (
           !retained &&
+          !scopedAccount &&
           requestRuntimeRevision &&
           (response.directory.nextCursor != null ||
             response.directory.totalCount > response.directory.entries.length)
@@ -267,6 +283,8 @@ export function useRuntimeProviderQuickConnect({
   }, [
     retained,
     management,
+    currentProjectScope,
+    scopedAccount,
     enabled,
     projectPath,
     refreshKey,
@@ -285,7 +303,7 @@ export function useRuntimeProviderQuickConnect({
         (cacheSeenOnMount.current !== null &&
           cacheSeenOnMount.current.runtimeRevision !== runtimeRevision)));
   const transitionDirectoryCache =
-    !retained && isScopeTransition
+    !retained && !scopedAccount && isScopeTransition
       ? getRuntimeProviderDirectoryCacheSnapshot(projectPath, runtimeRevision)
       : null;
 

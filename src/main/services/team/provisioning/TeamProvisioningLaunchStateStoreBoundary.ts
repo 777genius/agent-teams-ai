@@ -9,6 +9,15 @@ export interface LaunchStateWriteResult {
   wrote: boolean;
 }
 
+export interface LaunchStateClearOptions {
+  expectedRunId?: string;
+  /** The original cancellation may retire its publication after every owned Stop settles. */
+  retiredRun?: {
+    runId: string;
+    isCurrent(): boolean;
+  };
+}
+
 export interface LaunchStateWriteOptions {
   /** Original owned Claude solo completion may initialize its durable run/session publication. */
   ownedSoloLaunch?: boolean;
@@ -149,7 +158,7 @@ export class TeamProvisioningLaunchStateStoreBoundary {
 
   async clearPersistedLaunchState(
     teamName: string,
-    options?: { expectedRunId?: string }
+    options?: LaunchStateClearOptions
   ): Promise<void> {
     await this.enqueue(teamName, () => this.clearPersistedLaunchStateNow(teamName, options));
   }
@@ -157,10 +166,14 @@ export class TeamProvisioningLaunchStateStoreBoundary {
   canClearPersistedLaunchStateForRun(
     teamName: string,
     expectedRunId: string | undefined,
-    allowUntracked = false
+    allowUntracked = false,
+    retiredRun?: LaunchStateClearOptions['retiredRun']
   ): boolean {
+    if (retiredRun && (retiredRun.runId !== expectedRunId || !retiredRun.isCurrent())) {
+      return false;
+    }
     if (!expectedRunId) {
-      return true;
+      return retiredRun === undefined;
     }
     const trackedRunId = this.ports.getTrackedRunId(teamName);
     if (
@@ -168,7 +181,8 @@ export class TeamProvisioningLaunchStateStoreBoundary {
       !(
         allowUntracked &&
         trackedRunId == null &&
-        this.observedTrackedRunIdByTeam.get(teamName) !== expectedRunId
+        (this.observedTrackedRunIdByTeam.get(teamName) !== expectedRunId ||
+          retiredRun !== undefined)
       )
     ) {
       return false;
@@ -182,17 +196,20 @@ export class TeamProvisioningLaunchStateStoreBoundary {
 
   async clearPersistedLaunchStateNow(
     teamName: string,
-    options?: { expectedRunId?: string }
+    options?: LaunchStateClearOptions
   ): Promise<void> {
-    // Reopened teams have no tracked run. Their persisted identity must be checked
-    // by the store inside publication serialization, never by an unscoped clear.
+    // Reopened and confirmed retired runs need a physical identity check inside
+    // publication serialization, even if their memory owner disappears during Stop.
     const persistedRunId =
-      this.ports.getTrackedRunId(teamName) == null ? options?.expectedRunId : undefined;
+      options?.retiredRun !== undefined || this.ports.getTrackedRunId(teamName) == null
+        ? options?.expectedRunId
+        : undefined;
     const canClear = (): boolean =>
       this.canClearPersistedLaunchStateForRun(
         teamName,
         options?.expectedRunId,
-        persistedRunId !== undefined
+        persistedRunId !== undefined,
+        options?.retiredRun
       );
     if (!canClear()) {
       this.ports.logDebug(

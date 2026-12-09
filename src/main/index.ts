@@ -80,7 +80,6 @@ import {
   registerOrganizationsIpc,
   removeOrganizationsIpc,
 } from '@features/organizations/main';
-import { selectNativeNextPromptProviders } from '@features/native-prompt-suggestions/main';
 import * as projectFolderFeature from '@features/project-folder/main';
 import {
   createNotificationChannelsRuntime,
@@ -100,7 +99,6 @@ import {
 } from '@features/user-attention/main';
 import {
   inspectOpenCodeLocalModelRuntimeReadiness,
-  probeOpenCodeBinaryVersion,
   registerRuntimeProviderManagementIpc,
   removeRuntimeProviderManagementIpc,
   type RuntimeProviderManagementFeatureFacade,
@@ -253,8 +251,7 @@ import {
   createDesktopWorkSyncSourceAdmission,
 } from './composition/createDesktopStoppedImportContext';
 import { createDesktopOpenCodeLifecycle } from './composition/createDesktopOpenCodeLifecycle';
-import { resolveDefaultHostSelection } from './composition/resolveDefaultHostSelection';
-import { CodexBinaryResolver } from './services/infrastructure/codexAppServer';
+import { createDesktopHostStartup } from './composition/resolveDesktopHostSelection';
 import { createDesktopProviderManagementFeatures } from './composition/createDesktopProviderManagementFeatures';
 import {
   captureDesktopAgentBackendHttpScope,
@@ -272,7 +269,6 @@ import {
   shutdownDesktopAgentBackend,
 } from './ipc/handlers';
 import { loadDevDesktopRenderer, loadPackagedDesktopRenderer } from './utils/loadDesktopRenderer';
-import { resolveRendererIndexPath } from './utils/rendererLocation';
 import { registerOpenCodeStartupCleanupHandlers } from './ipc/openCodeStartupCleanup';
 import { registerRendererLogHandlers } from './ipc/rendererLogs';
 import { setReviewMainWindow } from './ipc/review';
@@ -389,7 +385,6 @@ import {
   NotificationManager,
   isSupportedOpenCodeRuntimeBinaryPath,
   OpenCodeRuntimeInstallerService,
-  resolveVerifiedOpenCodeRuntimeBinaryPath,
   OpenCodeReadinessBridge,
   OpenCodeTeamRuntimeAdapter,
   PtyTerminalService,
@@ -1658,37 +1653,7 @@ function reconfigureLocalContextForClaudeRoot(): void {
   }
 }
 
-/**
- * The Host is the default launch path. Its profile comes from the app's own resolved runtimes and is
- * built before the window opens, so the renderer never asks for backend handlers that are not registered
- * yet. If any input is missing the whole session stays on the legacy path (never a mix per team).
- */
-let startupHostSelection: { path: string; sha256: string } | null = null;
-
-async function selectHostForStartup(): Promise<void> {
-  const selection = await resolveDefaultHostSelection({
-    userDataPath: app.getPath('userData'),
-    appRoot: app.isPackaged ? process.resourcesPath : app.getAppPath(),
-    packaged: app.isPackaged,
-    platform: process.platform,
-    arch: process.arch,
-    env: process.env,
-    resolveClaude: () => ClaudeBinaryResolver.resolveNative(),
-    resolveCodex: () => CodexBinaryResolver.resolve(),
-    codexVersion: (binary) => CodexBinaryResolver.resolveVersion(binary),
-    resolveOpenCode: async () => {
-      const binary = await resolveVerifiedOpenCodeRuntimeBinaryPath();
-      if (!binary) return null;
-      const probe = await probeOpenCodeBinaryVersion(binary);
-      return probe.ok && probe.version ? { path: binary, version: probe.version } : null;
-    },
-  });
-  startupHostSelection = selection.selected;
-  if (!selection.selected)
-    logger.warn('Host launch path unavailable; using the legacy path', {
-      reason: selection.reason,
-    });
-}
+const desktopHostStartup = createDesktopHostStartup();
 
 /** Initializes all services. */
 const announcementsLifecycle = new AnnouncementsLifecycle();
@@ -1728,12 +1693,8 @@ async function initializeServices(): Promise<void> {
   // with fs.watch() setup (especially slow on Windows NTFS with recursive watchers).
   contextRegistry.registerContext(localContext);
   initializeAgentBackendConnection(contextRegistry, {
-    hostSelection: startupHostSelection,
+    ...desktopHostStartup.connectionSelection(__dirname),
     getMainWindow: () => mainWindow,
-    rendererIndexPath: resolveRendererIndexPath(__dirname),
-    nativeNextPromptProviders: selectNativeNextPromptProviders(
-      configManager.getConfig().providerConnections
-    ),
     // Fail closed for browser SSE: /api/events broadcasts to every connected
     // client without per-owner authorization. Never publish private human-DM
     // follow-ups there until a scoped authenticated SSE transport exists.
@@ -3545,7 +3506,7 @@ void app.whenReady().then(async () => {
     });
 
     const config = configManager.getConfig();
-    await selectHostForStartup();
+    await desktopHostStartup.select();
 
     // Sync Sentry telemetry opt-in flag from persisted config
     syncTelemetryFlag(config.general.telemetryEnabled);

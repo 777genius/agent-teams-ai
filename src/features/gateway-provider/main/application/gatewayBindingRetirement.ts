@@ -1,5 +1,7 @@
 import { GatewayValidationError, requireGatewayName as requireName } from '../../core/domain/index';
 
+import { retireGatewayUsageSource } from './GatewayProviderStateHelpers';
+
 import type { GatewayMemberBindingDto } from '../../contracts/index';
 import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/application/ports';
 import type { GatewayProviderState, GatewayPurgeRetirementIntent } from '../../core/domain/index';
@@ -77,7 +79,11 @@ export async function completePurgeRetirement(
       );
     const removed = state.bindings.filter(shouldRetire);
     state.bindings = state.bindings.filter((binding) => !shouldRetire(binding));
-    for (const binding of removed) retireSource(state, binding.gatewayUsageRef, nowIso);
+    for (const binding of removed) {
+      retireSource(state, binding.gatewayUsageRef, nowIso);
+      if (binding.draftChange?.previous)
+        retireSource(state, binding.draftChange.previous.gatewayUsageRef, nowIso);
+    }
     state.pendingTeamRetirements = intents.filter((intent) => intent.commandId !== id);
     if (!state.pendingTeamRetirements.length) delete state.pendingTeamRetirements;
     return removed.length;
@@ -128,7 +134,11 @@ export async function retireGatewayBindings(
         ));
     const removed = state.bindings.filter(shouldRetire);
     state.bindings = state.bindings.filter((binding) => !shouldRetire(binding));
-    for (const binding of removed) retireSource(state, binding.gatewayUsageRef, nowIso);
+    for (const binding of removed) {
+      retireSource(state, binding.gatewayUsageRef, nowIso);
+      if (binding.draftChange?.previous)
+        retireSource(state, binding.draftChange.previous.gatewayUsageRef, nowIso);
+    }
   }, assertCurrent);
 }
 
@@ -137,10 +147,5 @@ export function retireSource(
   gatewayUsageRef: string,
   nowIso: string
 ): void {
-  const stillBound = state.bindings.some((binding) => binding.gatewayUsageRef === gatewayUsageRef);
-  if (stillBound) return;
-  const source = state.sources.find((candidate) => candidate.gatewayUsageRef === gatewayUsageRef);
-  if (!source) return;
-  source.hasActiveBinding = false;
-  source.lastUnboundAt = nowIso;
+  retireGatewayUsageSource(state, gatewayUsageRef, nowIso);
 }

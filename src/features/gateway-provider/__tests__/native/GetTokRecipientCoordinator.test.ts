@@ -1,7 +1,6 @@
 import { join } from 'node:path';
 
 import { NativeClientError } from '@get-tok/native-client';
-
 import { withFileLock } from '@main/services/team/fileLock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -45,8 +44,27 @@ function vault() {
     readValueById: vi.fn(async (id: string) => values.get(id) ?? null),
   };
 }
+function savedModelDraftPort(readSavedModel: () => string | undefined) {
+  return {
+    isMemberSaved: async () => true,
+    getMemberModel: async (
+      _teamName: string,
+      _memberName: string,
+      options?: { requireModel?: boolean }
+    ) => {
+      const model = readSavedModel();
+      if (options?.requireModel && !model)
+        throw new Error('Exact saved model evidence is unavailable.');
+      return { saved: true, ...(model ? { model } : {}) };
+    },
+    hasSourceHistory: async () => false,
+    configurationOperation: async (_teamName: string, operation: () => Promise<void>) =>
+      operation(),
+  };
+}
+
 async function setup(
-  savedMember?: boolean,
+  savedMember?: boolean | Parameters<typeof createGatewayProviderFeature>[0]['drafts'],
   isMemberSaved?: (
     teamName: string,
     memberName: string,
@@ -66,13 +84,17 @@ async function setup(
     readManagedUsageDay: (receipt, day) => f.controller.readUsage(receipt, day),
     ...(savedMember === undefined
       ? {}
-      : {
-          drafts: {
-            isMemberSaved: isMemberSaved ?? (async () => savedMember === true),
-            hasSourceHistory: async () => false,
-            configurationOperation: async (_team: string, action: () => Promise<void>) => action(),
-          },
-        }),
+      : typeof savedMember === 'object'
+        ? { drafts: savedMember }
+        : {
+            drafts: {
+              isMemberSaved: isMemberSaved ?? (async () => savedMember === true),
+              getMemberModel: async () => ({ saved: savedMember === true }),
+              hasSourceHistory: async () => false,
+              configurationOperation: async (_team: string, action: () => Promise<void>) =>
+                action(),
+            },
+          }),
   });
   f.client.models.mockResolvedValue({
     contractVersion: 1,
@@ -291,7 +313,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     const pending = f.coordinator.ensure(request);
     const rejected = expect(pending).rejects.toThrow('GetTok account changed during setup.');
     await entered.promise;
-    await f.controller.disconnect();
+    await f.controller.disconnect('1');
     catalog.resolve({
       contractVersion: 1,
       observedAt: '2026-12-06T00:00:00Z',
@@ -645,33 +667,32 @@ describe('native recipient lifecycle through the gateway owner', () => {
   });
 
   it.each([false, true])(
-    'only marks a managed draft as saved when Main confirms persisted membership (%s)',
+    'requires exact model publication before marking a managed draft saved (%s)',
     async (savedMember) => {
       const f = await setup(savedMember);
       const binding = await f.coordinator.ensure(request, 'editor-original');
       const [stored] = await f.gateway.listGatewayBindings();
-      if (savedMember) {
-        expect(binding.managedSaved).toBe(true);
-        expect(stored.managedSaved).toBe(true);
-      } else {
-        expect(binding.managedSaved).toBeUndefined();
-        expect(stored.managedSaved).toBeUndefined();
-      }
+      expect(binding.managedSaved).toBeUndefined();
+      expect(stored.managedSaved).toBeUndefined();
+      expect(stored.managedDraftChange).toBe('replacement');
     }
   );
 
-  it('returns the committed saved status when replacing a previously saved receipt', async () => {
-    const f = await setup(false);
+  it('keeps a replacement provisional until its exact route is saved', async () => {
+    const saved: { model: string | undefined } = { model: undefined };
+    const f = await setup(savedModelDraftPort(() => saved.model));
     // A direct saved binding already owns this participant even when a later
     // draft roster observation cannot find it yet.
     const first = await f.coordinator.ensure(request);
     expect(first.managedSaved).toBe(true);
+    saved.model = first.managedModelRoute;
     const next = await f.coordinator.ensure(
       { ...request, modelId: 'second-model' },
       'editor-original'
     );
     const [stored] = await f.gateway.listGatewayBindings(request.teamName);
-    expect(next.managedSaved).toBe(true);
+    expect(next.managedSaved).toBeUndefined();
+    expect(next.managedDraftChange).toBe('replacement');
     expect(stored).toEqual(next);
   });
 
@@ -707,6 +728,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     await f.gateway.unbindGatewayMember({
       teamName: request.teamName,
       memberName: request.memberName,
+      expectedBinding: first,
     });
     f.client.revokeRecipient.mockRejectedValueOnce(new Error('synthetic lost revoke response'));
     await expect(f.coordinator.retireUnused()).rejects.toThrow('lost revoke');
@@ -811,6 +833,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     await f.gateway.unbindGatewayMember({
       teamName: request.teamName,
       memberName: request.memberName,
+      expectedBinding: old,
     });
     f.controller.stop();
     f.client.revoke.mockRejectedValue(new Error('synthetic old grant unavailable'));
@@ -823,6 +846,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     await f.gateway.unbindGatewayMember({
       teamName: selected.teamName,
       memberName: selected.memberName,
+      expectedBinding: selected,
     });
     await expect(f.coordinator.retireUnused()).rejects.toThrow('sign-in is required');
     const local = await f.store.read();
@@ -839,9 +863,9 @@ describe('native recipient lifecycle through the gateway owner', () => {
     await expect(f.coordinator.ensure(request)).rejects.toThrow('lost create response');
     const entered = deferred<void>();
     const release = deferred<void>();
-    const token = f.controller.token.bind(f.controller);
-    vi.spyOn(f.controller, 'token').mockImplementationOnce(async (grantId) => {
-      const credential = await token(grantId);
+    const current = f.controller.current.bind(f.controller);
+    vi.spyOn(f.controller, 'current').mockImplementationOnce(async () => {
+      const credential = await current();
       entered.resolve();
       await release.promise;
       return credential;
@@ -850,7 +874,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     const rejected = expect(cleanup).rejects.toThrow('GetTok account changed during setup.');
     await entered.promise;
     f.client.revoke.mockRejectedValueOnce(new Error('synthetic withdrawal unavailable'));
-    await f.controller.disconnect();
+    await f.controller.disconnect('1');
     release.resolve();
     await rejected;
     const local = await f.store.read();
@@ -875,7 +899,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     });
     const cleanup = f.coordinator.retireUnused();
     await vi.waitFor(() => expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2));
-    await f.controller.disconnect();
+    await f.controller.disconnect('1');
     const terminal = (await f.store.read()).recipients;
     expect(Object.values(terminal)[0].phase).toBe('revoked');
     expect(f.secrets.size).toBe(0);
@@ -909,4 +933,223 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect((await f.store.read()).recipients).toEqual(replacement);
     expect(f.client.revokeRecipient).not.toHaveBeenCalled();
   });
+  it('replays the same idempotent operation when the already-bound model is selected again', async () => {
+    const f = await setup();
+    const first = await f.coordinator.ensure(request);
+    const second = await f.coordinator.ensure(request);
+
+    expect(second.gatewayUsageRef).toBe(first.gatewayUsageRef);
+    expect(second.managed?.bindingId).toBe(first.managed?.bindingId);
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
+    expect(f.client.ensureRecipient.mock.calls[0]).toEqual(f.client.ensureRecipient.mock.calls[1]);
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+    expect((await f.store.read()).recipients[first.managed!.bindingId]).toMatchObject({
+      phase: 'bound',
+      revision: first.managed!.revision,
+    });
+  });
+
+  it('preserves dispatch uncertainty when replay is cancelled after durable publication', async () => {
+    const f = await setup();
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+      await f.ensure(args[0], args[1], args[2]);
+      throw new Error('synthetic lost create response');
+    });
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('lost create response');
+    const original = Object.values((await f.store.read()).recipients)[0];
+    expect(original).toMatchObject({ phase: 'pending', dispatchState: 'may_have_dispatched' });
+
+    let published = false;
+    const mutate = f.store.mutate.bind(f.store);
+    vi.spyOn(f.store, 'mutate').mockImplementation(async (...args) => {
+      const result = await mutate(...args);
+      if (args[1]?.assertCurrent) published = true;
+      return result;
+    });
+    await expect(
+      f.coordinator.ensure(request, undefined, () => {
+        if (published) throw new Error('synthetic renderer navigation after replay publication');
+      })
+    ).rejects.toThrow('synthetic renderer navigation after replay publication');
+
+    const retained = Object.values((await f.store.read()).recipients)[0];
+    expect(retained).toMatchObject({
+      phase: 'pending',
+      dispatchState: 'may_have_dispatched',
+      operationId: original.operationId,
+    });
+    expect(f.client.ensureRecipient).toHaveBeenCalledOnce();
+
+    await f.coordinator.retireUnused();
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
+    expect(f.client.ensureRecipient.mock.calls[0]).toEqual(f.client.ensureRecipient.mock.calls[1]);
+    expect(f.client.revokeRecipient).toHaveBeenCalledOnce();
+    expect(Object.values((await f.store.read()).recipients)[0].phase).toBe('revoked');
+  });
+
+  it('keeps the previous GetTok source active through provisional replacement and crash recovery', async () => {
+    const saved: { model: string | undefined } = { model: undefined };
+    const drafts = savedModelDraftPort(() => saved.model);
+    const f = await setup(drafts);
+    f.canRetireSource.mockImplementation(async (ref) => {
+      const source = (await f.gateway.listGatewayUsageSources()).find(
+        (candidate) => candidate.gatewayUsageRef === ref
+      );
+      return !source || (!source.hasActiveBinding && !source.hasRuntimeArtifact);
+    });
+
+    const original = await f.coordinator.ensure(request);
+    saved.model = original.managedModelRoute;
+    const replacement = await f.coordinator.ensure(
+      { ...request, modelId: 'second-model' },
+      '2147483647-renderer-replacement'
+    );
+    expect(replacement.managedDraftChange).toBe('replacement');
+    const originalSource = (await f.gateway.listGatewayUsageSources()).find(
+      (source) => source.gatewayUsageRef === original.gatewayUsageRef
+    );
+    expect(originalSource).toMatchObject({ hasActiveBinding: true });
+    expect(originalSource?.lastUnboundAt).toBeUndefined();
+
+    // The retirement worker must not revoke A while B is still provisional.
+    await f.coordinator.retireUnused();
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+
+    // A fresh Main owner models a crash/reopen and reconciles the saved route A.
+    const reopenedGateway = createGatewayProviderFeature({
+      storePath: join(f.directory, 'gateway.json'),
+      apiKeys: f.ordinary,
+      managedKeys: f.managed,
+      validateManagedBinding: (receipt) => f.controller.validateBinding(receipt),
+      readManagedUsageDay: (receipt, day) => f.controller.readUsage(receipt, day),
+      drafts,
+    });
+    await reopenedGateway.recoverGatewayDraftBindings();
+    const restored = await reopenedGateway.listGatewayBindings('alpha');
+    expect(restored).toHaveLength(1);
+    expect(restored[0]).toMatchObject({
+      gatewayUsageRef: original.gatewayUsageRef,
+      managedModelRoute: original.managedModelRoute,
+    });
+
+    // Only the abandoned provisional recipient B may now be revoked.
+    await f.coordinator.retireUnused();
+    expect(f.client.revokeRecipient.mock.calls.map((call) => call[1])).toEqual([
+      replacement.managed!.bindingId,
+    ]);
+    const retained = (await f.gateway.listGatewayUsageSources()).find(
+      (source) => source.gatewayUsageRef === original.gatewayUsageRef
+    );
+    expect(retained).toMatchObject({ hasActiveBinding: true });
+  });
+
+  it('retires the previous GetTok source exactly once after the replacement is committed', async () => {
+    let savedModel: string | undefined;
+    const drafts = savedModelDraftPort(() => savedModel);
+    const f = await setup(drafts);
+    f.canRetireSource.mockImplementation(async (ref) => {
+      const source = (await f.gateway.listGatewayUsageSources()).find(
+        (candidate) => candidate.gatewayUsageRef === ref
+      );
+      return !source || (!source.hasActiveBinding && !source.hasRuntimeArtifact);
+    });
+
+    const original = await f.coordinator.ensure(request);
+    savedModel = original.managedModelRoute;
+    const replacement = await f.coordinator.ensure(
+      { ...request, modelId: 'second-model' },
+      'renderer-commit'
+    );
+    savedModel = replacement.managedModelRoute;
+    await f.gateway.reconcileGatewayDraftBindings('alpha', ['team-lead'], 'renderer-commit');
+
+    const previousSource = (await f.gateway.listGatewayUsageSources()).find(
+      (source) => source.gatewayUsageRef === original.gatewayUsageRef
+    );
+    expect(previousSource).toMatchObject({ hasActiveBinding: false });
+    await f.coordinator.retireUnused();
+    expect(f.client.revokeRecipient.mock.calls.map((call) => call[1])).toEqual([
+      original.managed!.bindingId,
+    ]);
+    await f.coordinator.retireUnused();
+    expect(f.client.revokeRecipient).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves a possibly-dispatched receipt when renderer cancellation wins during replay publication', async () => {
+    const f = await setup();
+    const receipt = {
+      bindingId: 'possibly-dispatched',
+      operationId: 'possibly-dispatched-operation',
+      expectedRevision: 0,
+      accountId: '1',
+      grantId: 'grant-1',
+      request: { ...request },
+      phase: 'pending' as const,
+      dispatchState: 'may_have_dispatched' as const,
+    };
+    await f.store.mutate((state) => {
+      state.recipients[receipt.bindingId] = receipt;
+    });
+
+    let checks = 0;
+    const assertCurrent = () => {
+      checks += 1;
+      // The sixth check is the store's beforeCommitSync fence. The next check
+      // models renderer closure immediately after the durable replay publication.
+      if (checks === 7) throw new Error('synthetic renderer closed after publication');
+    };
+    await expect(f.coordinator.ensure(request, undefined, assertCurrent)).rejects.toThrow(
+      'synthetic renderer closed after publication'
+    );
+    expect(checks).toBe(7);
+    const retained = (await f.store.read()).recipients[receipt.bindingId];
+    expect(retained).toMatchObject({
+      phase: 'pending',
+      dispatchState: 'may_have_dispatched',
+    });
+    expect(retained.revision).toBeUndefined();
+
+    // Retirement must replay the same idempotent remote allocation, then revoke
+    // it; deleting the receipt here would orphan an allocation that may exist.
+    await f.coordinator.retireUnused();
+    expect(f.client.ensureRecipient).toHaveBeenCalledOnce();
+    expect(f.client.ensureRecipient.mock.calls[0]?.[1]).toBe(receipt.bindingId);
+    expect(f.receipts.size).toBe(1);
+    expect(f.client.revokeRecipient).toHaveBeenCalledOnce();
+    expect(f.client.revokeRecipient.mock.calls[0]?.[1]).toBe(receipt.bindingId);
+    expect((await f.store.read()).recipients[receipt.bindingId].phase).toBe('revoked');
+  });
+
+  it.each([false, true])(
+    'retires a durably admitted receipt known never to have been dispatched without replay (grant changed: %s)',
+    async (changeGrant) => {
+      const f = await setup();
+      const neverDispatched = {
+        bindingId: 'never-dispatched',
+        operationId: 'never-dispatched-operation',
+        expectedRevision: 0,
+        accountId: '1',
+        grantId: 'grant-1',
+        request: { ...request, memberName: 'never-dispatched-member' },
+        phase: 'pending' as const,
+        dispatchState: 'not_dispatched' as const,
+      };
+      await f.store.mutate((state) => {
+        state.recipients[neverDispatched.bindingId] = neverDispatched;
+      });
+      if (changeGrant) {
+        f.controller.stop();
+        f.client.status.mockResolvedValue(status('2', 'grant-2'));
+        await f.connect(f.token('2', 'grant-2'));
+      }
+      const token = vi.spyOn(f.controller, 'token');
+
+      await f.coordinator.retireUnused();
+
+      expect(token).not.toHaveBeenCalled();
+      expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+      expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+      expect((await f.store.read()).recipients[neverDispatched.bindingId]).toBeUndefined();
+    }
+  );
 });

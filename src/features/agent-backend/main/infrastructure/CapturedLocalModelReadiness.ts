@@ -16,6 +16,9 @@ import {
   captureLocalModelReadinessOrigin,
   captureReadinessInputs,
   captureRequestReadinessBudget,
+  createReadinessPreparation,
+  currentReadiness,
+  preserveCapturedDispatchBudget,
   readinessOriginDigest,
   readinessRemaining,
 } from './CapturedReadinessOrigin';
@@ -25,36 +28,37 @@ import type {
   BackendLaunchConfigurationView,
   BackendLaunchModelSelection,
 } from '../../contracts/launch';
-import type { BackendOwnerRef, BackendScope } from '../application/backendBinding';
+import type { BackendOwnerRef } from '../application/backendBinding';
 import type { BackendOwnerRouter, BoundBackendCommand } from '../application/BackendOwnerRouter';
 import type { TeamModelProbeIntents } from '../application/TeamModelProbeIntents';
-import type { LocalModelReadinessContext } from './CapturedReadinessOrigin';
+import type {
+  CapturedReadinessOrigin,
+  LocalModelReadinessContext,
+  ReadinessDefinition as Definition,
+} from './CapturedReadinessOrigin';
 import type { CapturedRosterCommands } from './CapturedRosterCommands';
 import type { CapturedTeamRegistry } from './CapturedTeamRegistry';
 import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
-import type {
-  LocalModelReadinessCaptureView,
-  LocalModelReadinessOrigin,
-  LocalModelReadinessPreparation,
-} from '@agent-teams/legacy-agent-host/team-host';
+import type { LocalModelReadinessCaptureView } from '@agent-teams/legacy-agent-host/team-host';
 import type { TeamRegistryRecord } from '@agent-teams/legacy-agent-host/team-registry/contracts';
 import type { CreateTeamLaunchPreparationInput } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 
-export type { LocalModelReadinessContext } from './CapturedReadinessOrigin';
+export type {
+  CapturedReadinessOrigin,
+  LocalModelReadinessContext,
+} from './CapturedReadinessOrigin';
 export {
   capturedCreateReadiness,
   captureLocalModelReadinessOrigin,
   captureReadinessSource,
   captureRequestReadinessBudget,
+  createReadinessPreparation,
+  preserveCapturedDispatchBudget,
   readinessOriginDigest,
+  readinessPreparationWire,
   readinessRemaining,
 } from './CapturedReadinessOrigin';
 
-interface Definition {
-  owner: BackendOwnerRef;
-  contextId: string;
-  scope: BackendScope;
-}
 export interface CapturedRuntimeReadinessTarget {
   launchId: string;
   memberId: string;
@@ -73,57 +77,6 @@ const object = (value: unknown): value is Record<string, unknown> =>
 const held = (): never => {
   throw new BackendRoutingError('hold');
 };
-
-export interface CapturedReadinessOrigin {
-  readonly origin: LocalModelReadinessOrigin;
-  readonly budget: LocalModelReadinessContext;
-}
-export function createReadinessPreparation(
-  origin: LocalModelReadinessOrigin,
-  budget: LocalModelReadinessContext
-): CapturedReadinessOrigin {
-  return { origin: structuredClone(origin), budget };
-}
-
-/** After Host capture is durable, deadline exhaustion is an unknown dispatched outcome. */
-export function preserveCapturedDispatchBudget(
-  budget: LocalModelReadinessContext
-): LocalModelReadinessContext {
-  return {
-    remainingMs: () => {
-      try {
-        return readinessRemaining(budget, 'unknown');
-      } catch (error) {
-        if (error instanceof BackendRoutingError && error.outcome === 'not-dispatched')
-          throw new BackendRoutingError('hold', 'unknown');
-        throw error;
-      }
-    },
-    ...(budget.view ? { view: structuredClone(budget.view) } : {}),
-  };
-}
-export function readinessPreparationWire(
-  value: CapturedReadinessOrigin
-): LocalModelReadinessPreparation {
-  return { origin: value.origin, remainingMs: readinessRemaining(value.budget) };
-}
-
-function currentReadiness(
-  router: BackendOwnerRouter,
-  definition: Definition,
-  guard: BoundBackendCommand['guard'],
-  budget: LocalModelReadinessContext
-) {
-  const owner = router.ownerBinding(definition.owner),
-    fingerprint = readinessOriginDigest(owner);
-  const current = () => {
-    assertBackendRequestGuard(guard);
-    if (readinessOriginDigest(router.ownerBinding(definition.owner)) !== fingerprint) return held();
-    readinessRemaining(budget);
-  };
-  current();
-  return { owner, current };
-}
 
 /** The requested private attachment is stripped before the ordinary public projection. */
 export async function readCapturedLaunchReadiness(options: {
@@ -702,7 +655,7 @@ export function captureCreatedTeamConversation(options: {
     input: CreateTeamLaunchPreparationInput,
     result: Awaited<ReturnType<CapturedTeamRegistry['captureCreation']>>
   ) => Promise<unknown>;
-  refreshSources(cwd: string): Promise<void>;
+  refreshSources(cwd: string, managementProfileId?: string): Promise<void>;
   register(record: TeamRegistryRecord): Promise<void>;
 }) {
   let preparedSources: Promise<void> | undefined;
@@ -743,7 +696,10 @@ export function captureCreatedTeamConversation(options: {
         captureOrigin ??= capturedCreateReadiness(options.router, options.owner, () =>
           assertBackendRequestGuard(options.guard)
         );
-        preparedSources ??= options.refreshSources(captured.draft.savedSettings.cwd);
+        preparedSources ??= options.refreshSources(
+          captured.draft.savedSettings.cwd,
+          captured.managementProfileId
+        );
         await preparedSources;
         origin = createReadinessPreparation(await captureOrigin(captured, budget), budget);
       }

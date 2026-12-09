@@ -22,6 +22,20 @@ export interface GatewayProfile {
   updatedAt: string;
 }
 
+export interface GatewayBindingSnapshot {
+  profileId: string;
+  apiKeyRef: string;
+  gatewayUsageRef: string;
+  boundAt: string;
+  model?: string;
+  draftOwner?: string;
+}
+
+export interface GatewayBindingDraftChange {
+  kind: 'replacement' | 'detach';
+  previous?: GatewayBindingSnapshot;
+}
+
 export interface MemberGatewayBinding {
   teamName: string;
   memberName: string;
@@ -31,6 +45,14 @@ export interface MemberGatewayBinding {
   boundAt: string;
   /** Provisional allocation owned by an Electron renderer document. */
   draftOwner?: string;
+  /** Main-owned rollback evidence for an uncommitted provider/model choice. */
+  draftChange?: GatewayBindingDraftChange;
+}
+
+/** Persisted per-record derivation parameters for a gateway secret fingerprint. */
+export interface SecretFingerprintKdf {
+  version: 1;
+  salt: string;
 }
 
 export interface GatewayUsageSource {

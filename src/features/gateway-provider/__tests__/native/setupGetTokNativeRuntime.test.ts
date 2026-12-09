@@ -363,4 +363,23 @@ describe('GetTok initiating renderer ownership', () => {
     expect(f.sender.listenerCount('did-start-navigation')).toBe(0);
     expect((await f.store.read()).currentGrantId).toBe('grant-2');
   });
+  it('requires the renderer-selected account id and forwards it through disconnect IPC', async () => {
+    const f = await setup();
+    await expect(f.invoke(GETTOK_CHANNELS.disconnect)).rejects.toThrow(
+      'Select the GetTok account to disconnect.'
+    );
+    await expect(f.invoke(GETTOK_CHANNELS.disconnect, '2')).rejects.toThrow(
+      'account changed before disconnect'
+    );
+    expect(f.client.revoke).not.toHaveBeenCalled();
+
+    await f.invoke(GETTOK_CHANNELS.disconnect, '1');
+
+    expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
+    expect((await f.store.read()).connections['grant-1']).toMatchObject({
+      accountId: '1',
+      revoked: true,
+      revocationPending: false,
+    });
+  });
 });

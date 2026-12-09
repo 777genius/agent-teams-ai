@@ -24,6 +24,12 @@ import type {
   TeamProvisioningMemberInput,
 } from '@shared/types';
 
+export function forceActiveMembersToAgentTeamsMcp(drafts: MemberDraft[]): MemberDraft[] {
+  return drafts.map((member) =>
+    member.removedAt ? member : { ...member, mcpPolicy: { mode: 'appOnly' as const } }
+  );
+}
+
 export function validateMemberNameInline(name: string): string | null {
   const trimmed = name.trim();
   if (!trimmed) return null;

@@ -113,7 +113,11 @@ export class JsonGetTokConnectionStore {
   }
   mutate<T>(
     change: (state: GetTokLocalState) => T | Promise<T>,
-    options?: { terminal: true; refreshIntent?: never } | { refreshIntent: true; terminal?: never }
+    options?: (
+      | { terminal: true; refreshIntent?: never }
+      | { refreshIntent: true; terminal?: never }
+      | { terminal?: never; refreshIntent?: never }
+    ) & { assertCurrent?: () => void }
   ): Promise<T> {
     const work = this.queue.then(() =>
       withFileLock(
@@ -127,7 +131,8 @@ export class JsonGetTokConnectionStore {
             state,
             options?.terminal === true,
             previouslyReserved,
-            options?.refreshIntent === true
+            options?.refreshIntent === true,
+            options?.assertCurrent
           );
           return result;
         },
@@ -141,7 +146,8 @@ export class JsonGetTokConnectionStore {
     state: GetTokLocalState,
     terminal: boolean,
     previouslyReserved: number,
-    refreshIntent: boolean
+    refreshIntent: boolean,
+    assertCurrent?: () => void
   ): Promise<void> {
     let body = JSON.stringify(state);
     // Cleanup may spend the withdrawal reserve but must retain pending completion space.
@@ -173,6 +179,7 @@ export class JsonGetTokConnectionStore {
       directoryMode: 0o700,
       durability: 'strict',
       syncDirectory: true,
+      beforeCommitSync: assertCurrent,
     });
     this.confirmationRequired = false;
   }

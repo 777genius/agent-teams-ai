@@ -18,6 +18,7 @@ import {
   resolveOpenCodeGatewayMemberModels,
 } from '../TeamProvisioningMemberGatewayRuntime';
 
+import type { GatewayMemberBindingDto } from '@features/gateway-provider/contracts';
 import type { ResolvedMemberGatewayConnection } from '@features/gateway-provider/main';
 
 function connection(
@@ -107,6 +108,54 @@ describe('resolveMemberGatewayRuntimeArgs', () => {
         providerId: 'anthropic',
       })
     ).toBeNull();
+  });
+});
+
+describe('OpenCode lead gateway preparation', () => {
+  it('forwards the exact submitted provisional lead route to Main resolution', async () => {
+    const resolved = connection({
+      memberName: 'team-lead',
+      spec: { ...connection().spec, model: 'model-new' },
+    });
+    const route = `${toOpenCodeGatewayProviderId(resolved)}/model-new`;
+    const seams = seamsWithConnection(resolved);
+    vi.mocked(seams.configureOpenCodeLocalProvider).mockResolvedValue({
+      providerId: toOpenCodeGatewayProviderId(resolved),
+      modelRoute: route,
+    });
+    const binding: GatewayMemberBindingDto = {
+      teamName: 'team-a',
+      memberName: 'team-lead',
+      profileId: 'profile-1',
+      profileDisplayName: 'GetTok',
+      gatewayUsageRef: resolved.gatewayUsageRef,
+      boundAt: '2026-12-06T00:00:00.000Z',
+      credentialStatus: 'ready',
+      managedDraftChange: 'replacement',
+      managedModelRoute: route,
+      managed: {
+        kind: 'gettok',
+        accountId: '1',
+        grantId: 'TEST-grant',
+        bindingId: 'TEST-binding',
+        keyId: 'TEST-key',
+        revision: 1,
+        runtimeId: 'opencode',
+        modelId: 'model-new',
+      },
+    };
+    vi.mocked(seams.listMemberBindings).mockResolvedValue([binding]);
+    const result = await resolveOpenCodeGatewayLeadModel(
+      { teamName: 'team-a', providerId: 'opencode', model: route },
+      seams
+    );
+    expect(seams.resolveMemberConnection).toHaveBeenCalledExactlyOnceWith(
+      'team-a',
+      'team-lead',
+      'model-new',
+      { managedOnly: true, submittedManagedRoute: route }
+    );
+    expect(result).toBeTruthy();
   });
 });
 

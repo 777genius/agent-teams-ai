@@ -12,6 +12,8 @@ const id = z
 export const createTeamLaunchPreparationInputSchema = z
   .object({
     preparationId: id,
+    /** Private Main selection, outside product draft/settings. */
+    managementProfileId: id.optional(),
     draft: createTeamRegistryPayloadSchema.refine((value) => value.savedSettings.cwd !== '', {
       message: 'A project must be selected before launch preparation',
     }),

@@ -9,7 +9,8 @@ export function createGetTokBridge(): GetTokNativeApi {
     getSnapshot: () => ipcRenderer.invoke(GETTOK_CHANNELS.snapshot),
     signIn: () => ipcRenderer.invoke(GETTOK_CHANNELS.signIn),
     cancelSignIn: () => ipcRenderer.invoke(GETTOK_CHANNELS.cancel),
-    disconnect: () => ipcRenderer.invoke(GETTOK_CHANNELS.disconnect),
+    disconnect: (expectedAccountId) =>
+      ipcRenderer.invoke(GETTOK_CHANNELS.disconnect, expectedAccountId),
     refresh: () => ipcRenderer.invoke(GETTOK_CHANNELS.refresh),
     openPortal: () => ipcRenderer.invoke(GETTOK_CHANNELS.portal),
     ensureRecipient: (request) => ipcRenderer.invoke(GETTOK_CHANNELS.recipient, request),

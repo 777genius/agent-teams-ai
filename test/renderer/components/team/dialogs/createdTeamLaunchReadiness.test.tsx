@@ -22,21 +22,26 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TeamSlice } from '@renderer/store/slices/teamSlice';
 import type { CreatedTeamReadiness, TeamCreateRequest, TeamProviderId } from '@shared/types/team';
 
-const { context, createConfig, createTeam, getConnections, getProjectContextView } = vi.hoisted(() => ({
-  context: { activeContextId: 'TEST-local' },
-  createConfig: vi.fn(),
-  createTeam: vi.fn(),
-  getConnections: vi.fn(),
-  getProjectContextView: vi.fn(),
-}));
+const { context, createConfig, createTeam, getConnections, getProjectContextView } = vi.hoisted(
+  () => ({
+    context: { activeContextId: 'TEST-local' },
+    createConfig: vi.fn(),
+    createTeam: vi.fn(),
+    getConnections: vi.fn(),
+    getProjectContextView: vi.fn(),
+  })
+);
 vi.mock('@renderer/store', () => ({
   useStore: Object.assign((select: (value: unknown) => unknown) => select(context), {
     getState: () => context,
   }),
 }));
-vi.mock('@renderer/api', () => ({ api: {
-  teams: { createConfig, createTeam, getProjectContextView }, agentBackend: { getConnections },
-} }));
+vi.mock('@renderer/api', () => ({
+  api: {
+    teams: { createConfig, createTeam, getProjectContextView },
+    agentBackend: { getConnections },
+  },
+}));
 let dispose = () => {};
 afterEach(() => {
   dispose();
@@ -164,6 +169,22 @@ describe('original Create launch flow scoped evidence', () => {
       expect(guard().blocked(true)).toBe(true);
     }
   );
+  it('rotates Create authority when only the transient OpenCode account changes', async () => {
+    const f = mount();
+    f.input.connectionContextToken = 'TEST-managed';
+    f.render();
+    const proof = await f.settle('opencode');
+    expect(f.output().readiness).toEqual(proof);
+    expect(f.output().context).toMatchObject({ connectionContextToken: 'TEST-managed' });
+    const before = f.output().context.preparationId;
+    f.input.connectionContextToken = 'TEST-native';
+    f.render();
+    expect(f.output().context.preparationId).not.toBe(before);
+    expect(f.output().readiness).toBeUndefined();
+    expect(f.output().context).toMatchObject({ connectionContextToken: 'TEST-native' });
+    expect(f.input.request).not.toHaveProperty('connectionContextToken');
+  });
+
   it('finds a current provider proof after unrelated stale evidence without granting that provider', async () => {
     const f = mount();
     f.input.request = { ...f.input.request, providerId: 'codex' };
@@ -199,13 +220,18 @@ describe('original Create launch flow scoped evidence', () => {
         {
           ...ready!,
           providerId: 'opencode',
-          createdTeamReadiness: { ...proof, preparationId: 'TEST-retired', expiresAt: Date.now() + 500 },
+          createdTeamReadiness: {
+            ...proof,
+            preparationId: 'TEST-retired',
+            expiresAt: Date.now() + 500,
+          },
         },
         ...(order === 'later-first' ? [ready!, earlier] : [earlier, ready!]),
       ];
       f.render();
       const original = f.output();
-      const guard = () => createLaunchGuard(['anthropic', 'codex'], new Map(), undefined, f.output());
+      const guard = () =>
+        createLaunchGuard(['anthropic', 'codex'], new Map(), undefined, f.output());
       expect(guard().blocked(true)).toBe(false);
       await act(async () => {
         vi.advanceTimersByTime(501);
@@ -217,7 +243,11 @@ describe('original Create launch flow scoped evidence', () => {
       expect(f.output()).not.toBe(original);
       // The earliest current proof lapsed on an unchanged draft: the form starts one new preparation
       // (bounded renewals), so the old proofs no longer count for ANY provider until it is verified again.
-      expect(guard().blockers(true).map((blocker) => blocker.providerId)).toEqual(['anthropic', 'codex']);
+      expect(
+        guard()
+          .blockers(true)
+          .map((blocker) => blocker.providerId)
+      ).toEqual(['anthropic', 'codex']);
       expect(f.output().context.preparationId).not.toBe(original.context.preparationId);
       expect(f.output().draftSignature).not.toBe(original.draftSignature);
       const renewed = f.output();
@@ -226,7 +256,11 @@ describe('original Create launch flow scoped evidence', () => {
       });
       // No valid proof is left, so nothing renews again by itself, and the hook never issues a probe.
       expect(f.output().context.preparationId).toBe(renewed.context.preparationId);
-      expect(guard().blockers(true).map((blocker) => blocker.providerId)).toEqual(['anthropic', 'codex']);
+      expect(
+        guard()
+          .blockers(true)
+          .map((blocker) => blocker.providerId)
+      ).toEqual(['anthropic', 'codex']);
       expect(f.run).toHaveBeenCalledTimes(1);
     }
   );
@@ -590,24 +624,69 @@ describe('original Create launch flow scoped evidence', () => {
 
 describe('Create project definition and original execution identity', () => {
   function projectCreate() {
-    const logical = hostTeamSelectionKey('TEST-logical'), child = hostTeamSelectionKey('TEST-child');
-    const projectContext = { logicalHandleId: 'TEST-logical', projectPath: '/TEST/selected', workContextId: 'TEST-work' };
-    const response = { teamName: logical, executionTeamName: child,
-      runId: hostTeamRunId('TEST-child', 'TEST-launch', 'TEST-roster'), projectContext };
-    const snapshot = { state: 'ready', bindings: [
-      { handle: { handleId: 'TEST-logical' }, ownerResourceRef: 'TEST-owner', teamResourceRef: 'TEST-logical-ref', projectContextMode: 'per_project' },
-      { handle: { handleId: 'TEST-child' }, ownerResourceRef: 'TEST-owner', teamResourceRef: 'TEST-child-ref', projectContext },
-    ] };
-    const view = { mode: 'per_project', state: 'ready', executionTeamName: child,
-      projectPath: projectContext.projectPath, workContextId: projectContext.workContextId };
-    const request: TeamCreateRequest = { teamName: 'TEST-new', cwd: '/TEST/selected', members: [], projectContextMode: 'per_project' };
-    const state = { subscribeProvisioningProgress: vi.fn(), fetchTeams: vi.fn(async () => {}),
-      getProvisioningStatus: vi.fn(async () => {}) }, poll = vi.fn();
+    const logical = hostTeamSelectionKey('TEST-logical'),
+      child = hostTeamSelectionKey('TEST-child');
+    const projectContext = {
+      logicalHandleId: 'TEST-logical',
+      projectPath: '/TEST/selected',
+      workContextId: 'TEST-work',
+    };
+    const response = {
+      teamName: logical,
+      executionTeamName: child,
+      runId: hostTeamRunId('TEST-child', 'TEST-launch', 'TEST-roster'),
+      projectContext,
+    };
+    const snapshot = {
+      state: 'ready',
+      bindings: [
+        {
+          handle: { handleId: 'TEST-logical' },
+          ownerResourceRef: 'TEST-owner',
+          teamResourceRef: 'TEST-logical-ref',
+          projectContextMode: 'per_project',
+        },
+        {
+          handle: { handleId: 'TEST-child' },
+          ownerResourceRef: 'TEST-owner',
+          teamResourceRef: 'TEST-child-ref',
+          projectContext,
+        },
+      ],
+    };
+    const view = {
+      mode: 'per_project',
+      state: 'ready',
+      executionTeamName: child,
+      projectPath: projectContext.projectPath,
+      workContextId: projectContext.workContextId,
+    };
+    const request: TeamCreateRequest = {
+      teamName: 'TEST-new',
+      cwd: '/TEST/selected',
+      members: [],
+      projectContextMode: 'per_project',
+    };
+    const state = {
+        subscribeProvisioningProgress: vi.fn(),
+        fetchTeams: vi.fn(async () => {}),
+        getProvisioningStatus: vi.fn(async () => {}),
+      },
+      poll = vi.fn();
     createTeam.mockResolvedValue(response);
     getConnections.mockResolvedValue(snapshot);
     getProjectContextView.mockResolvedValue(view);
-    return { logical, child, response, snapshot, view, request, state, poll,
-      run: () => createHostTeamFromDialog(request, () => state as unknown as TeamSlice, poll) };
+    return {
+      logical,
+      child,
+      response,
+      snapshot,
+      view,
+      request,
+      state,
+      poll,
+      run: () => createHostTeamFromDialog(request, () => state as unknown as TeamSlice, poll),
+    };
   }
 
   it('opens the logical team while polling the verified child run for the captured selected workspace', async () => {
@@ -620,13 +699,16 @@ describe('Create project definition and original execution identity', () => {
   });
 
   it.each(['owner', 'team-resource', 'path', 'work-context', 'execution-handle'] as const)(
-    'refuses mismatched %s evidence after Create without polling or issuing another Create', async mismatch => {
+    'refuses mismatched %s evidence after Create without polling or issuing another Create',
+    async (mismatch) => {
       const f = projectCreate();
       if (mismatch === 'owner') f.snapshot.bindings[1].ownerResourceRef = 'TEST-foreign';
-      if (mismatch === 'team-resource') f.snapshot.bindings[1].teamResourceRef = f.snapshot.bindings[0].teamResourceRef;
+      if (mismatch === 'team-resource')
+        f.snapshot.bindings[1].teamResourceRef = f.snapshot.bindings[0].teamResourceRef;
       if (mismatch === 'path') f.view.projectPath = '/TEST/other-project';
       if (mismatch === 'work-context') f.view.workContextId = 'TEST-other-work';
-      if (mismatch === 'execution-handle') f.response.executionTeamName = hostTeamSelectionKey('TEST-foreign-child');
+      if (mismatch === 'execution-handle')
+        f.response.executionTeamName = hostTeamSelectionKey('TEST-foreign-child');
       await expect(f.run()).rejects.toThrow('Create');
       expect(f.state.getProvisioningStatus).not.toHaveBeenCalled();
       expect(f.poll).not.toHaveBeenCalled();
@@ -637,7 +719,10 @@ describe('Create project definition and original execution identity', () => {
   it('retains unconfirmed project Create without starting a status loop and refuses a context switch before publication', async () => {
     const f = projectCreate();
     createTeam.mockResolvedValue({ ...f.response, launchStatus: 'unconfirmed' });
-    await expect(f.run()).resolves.toMatchObject({ launchStatus: 'unconfirmed', teamName: f.logical });
+    await expect(f.run()).resolves.toMatchObject({
+      launchStatus: 'unconfirmed',
+      teamName: f.logical,
+    });
     expect(f.state.getProvisioningStatus).not.toHaveBeenCalled();
     expect(f.poll).not.toHaveBeenCalled();
     getProjectContextView.mockImplementation(async () => {

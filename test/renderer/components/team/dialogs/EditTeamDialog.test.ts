@@ -14,6 +14,7 @@ vi.mock('@renderer/api', () => ({
     gatewayProvider: {
       listGatewayBindings: vi.fn(async () => []),
       unbindGatewayMember: vi.fn(async () => {}),
+      reconcileGatewayDraftBindings: vi.fn(async () => undefined),
     },
     teams: {
       updateConfig: vi.fn(async () => {}),
@@ -1626,6 +1627,7 @@ it.each(['rename-existing-member', 'remove-existing-member'])(
       expect(api.gatewayProvider.unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
         teamName: draftReceipt.teamName,
         memberName: draftReceipt.memberName,
+        discardDraft: true,
         expectedBinding: {
           gatewayUsageRef: draftReceipt.gatewayUsageRef,
           boundAt: draftReceipt.boundAt,

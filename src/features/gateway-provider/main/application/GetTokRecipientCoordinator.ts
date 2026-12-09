@@ -165,35 +165,59 @@ export class GetTokRecipientCoordinator {
           });
           try {
             assertCurrent?.();
-            if (operation.dispatchState === 'not_dispatched') {
-              await this.deps.store.mutate((stored) => {
-                assertCurrent?.();
+            // Replays retain their original immutable receipt and uncertainty.
+            await this.deps.store.mutate(
+              (stored) => {
                 const active = stored.connections[grantId];
-                const pending = stored.recipients[operation.bindingId];
                 if (
                   stored.currentGrantId !== grantId ||
                   !active ||
+                  active.accountId !== token.connection.accountId ||
                   active.revoked ||
-                  active.revocationPending ||
-                  pending?.operationId !== operation.operationId ||
-                  pending.phase !== 'pending' ||
-                  pending.dispatchState !== 'not_dispatched'
+                  active.revocationPending
                 )
-                  throw new Error('GetTok setup receipt changed.');
-                pending.dispatchState = 'may_have_dispatched';
-              });
-            }
+                  throw new Error('GetTok account changed during setup.');
+                const current = stored.recipients[operation.bindingId];
+                if (
+                  !current ||
+                  current.bindingId !== operation.bindingId ||
+                  current.operationId !== operation.operationId ||
+                  current.grantId !== grantId ||
+                  current.accountId !== token.connection.accountId ||
+                  current.expectedRevision !== operation.expectedRevision ||
+                  !sameRequest(current.request, operation.request) ||
+                  current.phase === 'revoked' ||
+                  current.phase === 'revoking'
+                )
+                  throw new Error('GetTok setup receipt changed before replay.');
+                if (current.phase === 'pending' && current.dispatchState === 'not_dispatched') {
+                  if (current.revision !== undefined)
+                    throw new Error('GetTok setup receipt changed before dispatch.');
+                  current.dispatchState = 'may_have_dispatched';
+                  return;
+                }
+                if (
+                  (current.phase === 'pending' && current.dispatchState !== 'not_dispatched') ||
+                  (current.phase === 'bound' &&
+                    current.revision !== undefined &&
+                    current.dispatchState !== 'not_dispatched')
+                )
+                  return;
+                throw new Error('GetTok setup receipt changed before replay.');
+              },
+              { assertCurrent }
+            );
+            // Directory sync can finish after the renderer has navigated away.
             assertCurrent?.();
           } catch (error) {
-            // This attempt has not called the server. Only remove a receipt
-            // known not to have had an earlier dispatch, even if writing its
-            // intent published before rejecting. Unknown legacy receipts stay.
+            // This lifecycle-locked attempt has not called the server. Only a
+            // known first dispatch can be removed after a failed durable write;
+            // an ambiguous or already-bound replay still owns remote cleanup.
             if (operation.dispatchState === 'not_dispatched')
               await this.retireUnallocated(operation).catch(() => undefined);
             throw error;
           }
-          // Calling ensureRecipient starts the one original remote request while
-          // the grant is still ordered before any subsequent withdrawal.
+          // No await occurs between the post-publication owner check and dispatch.
           const response = this.deps.client.ensureRecipient(
             token.accessToken,
             operation.bindingId,

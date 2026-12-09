@@ -2,11 +2,20 @@
 import { webcrypto } from 'node:crypto';
 
 import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot as createReactRoot, type Root } from 'react-dom/client';
 
 import { __resetRetainedCreateSubmissionForTests } from '@renderer/components/team/dialogs/retainedCreateSubmission';
+import { TooltipProvider } from '@renderer/components/ui/tooltip';
 import { invalidateContextScopedRequestEpoch } from '@renderer/store/utils/contextScopedRequestEpoch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+function createRoot(container: Element | DocumentFragment): Root {
+  const root = createReactRoot(container);
+  return {
+    render: (children) => root.render(React.createElement(TooltipProvider, null, children)),
+    unmount: () => root.unmount(),
+  };
+}
 
 const openDashboard = vi.fn();
 const openTeamTab = vi.fn();
@@ -145,6 +154,12 @@ vi.mock('@renderer/api', () => ({
     gatewayProvider: {
       listGatewayBindings: vi.fn(async () => []),
       unbindGatewayMember: vi.fn(async () => {}),
+      reconcileGatewayDraftBindings: vi.fn(async () => undefined),
+    },
+    runtimeProviderManagement: {
+      loadView: vi.fn(async () => ({
+        schemaVersion: 1, runtimeId: 'opencode', view: { accountChoices: [] },
+      })),
     },
     getCodexAccountSnapshot: vi.fn(async () => null),
     refreshCodexAccountSnapshot: vi.fn(async () => null),
@@ -3705,6 +3720,137 @@ describe('LaunchTeamDialog', () => {
     teamRosterEditorSectionMock.lastProps = null;
   });
 
+  it.each([false, true])(
+    'keeps participant routes out of the global Create model preference using exact ownership (managed=%s)',
+    async (managed) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      const route = 'gateway-team-lead-0123456789ab/fixture-model';
+      localStorage.setItem('createTeam:lastSelectedModel:opencode', 'ordinary/previous');
+      const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+      listBindings.mockResolvedValue([]);
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      try {
+        await act(async () => {
+          root.render(React.createElement(CreateTeamDialog, {
+            open: true, canCreate: true, provisioningErrorsByTeam: {}, existingTeamNames: [],
+            activeTeams: [], defaultProjectPath: '/tmp/project', onClose: vi.fn(),
+            onCreate: vi.fn(async () => {}), onOpenTeam: vi.fn(),
+          }));
+          await flush();
+        });
+        // Keep the pre-refresh callback: picker selection follows the awaited
+        // receipt read before React is guaranteed to render the new DTO.
+        const editor = teamRosterEditorSectionMock.lastProps;
+        await act(async () => {
+          if (managed) {
+            const binding = {
+              teamName: 'team-alpha', memberName: 'team-lead', profileId: 'gettok',
+              profileDisplayName: 'GetTok', gatewayUsageRef: 'TEST-lead-route',
+              boundAt: '2026-12-06T00:00:00.000Z', credentialStatus: 'ready' as const,
+              managedDraftChange: 'replacement' as const, managedModelRoute: route,
+              managed: { kind: 'gettok' as const, accountId: '1', grantId: 'TEST-grant',
+                bindingId: 'TEST-binding', keyId: 'TEST-key', revision: 1,
+                runtimeId: 'opencode' as const, modelId: 'fixture-model' },
+            };
+            listBindings.mockResolvedValue([binding]);
+            await editor.gatewayBindings.runBinding(async () => binding);
+            await editor.gatewayBindings.refresh();
+          }
+          editor.onRuntimeSelectionChange('opencode', route);
+          await flush();
+        });
+        expect(teamRosterEditorSectionMock.lastProps.model).toBe(route);
+        expect(localStorage.getItem('createTeam:lastSelectedModel:opencode')).toBe(
+          managed ? 'ordinary/previous' : route
+        );
+      } finally {
+        await act(async () => root.unmount());
+        listBindings.mockResolvedValue([]);
+        host.remove();
+      }
+    }
+  );
+
+  it.each([false, true])(
+    'preserves ordinary teammate preferences when an exact managed route is selected (managed=%s)',
+    async (managed) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      const route = 'gateway-tom-0123456789ab/fixture-model';
+      const key = 'createTeam:lastMemberRuntimePreferences';
+      localStorage.setItem(key, JSON.stringify({
+        version: 1, members: [{ name: 'tom', providerId: 'opencode', model: 'ordinary/previous' }],
+      }));
+      createTeamDraftMock.state.members[0].model = route;
+      const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+      listBindings.mockResolvedValue(managed ? [{
+        teamName: 'team-alpha', memberName: 'tom', profileId: 'gettok', profileDisplayName: 'GetTok',
+        gatewayUsageRef: 'TEST-tom-route', boundAt: '2026-12-06T00:00:00.000Z', credentialStatus: 'ready',
+        managedDraftChange: 'replacement', managedModelRoute: route,
+        managed: { kind: 'gettok', accountId: '1', grantId: 'TEST-grant', bindingId: 'TEST-binding',
+          keyId: 'TEST-key', revision: 1, runtimeId: 'opencode', modelId: 'fixture-model' },
+      }] : []);
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      try {
+        await act(async () => {
+          root.render(React.createElement(CreateTeamDialog, {
+            open: true, canCreate: true, provisioningErrorsByTeam: {}, existingTeamNames: [],
+            activeTeams: [], defaultProjectPath: '/tmp/project', onClose: vi.fn(),
+            onCreate: vi.fn(async () => {}), onOpenTeam: vi.fn(),
+          }));
+          await flush();
+        });
+        const preferences = JSON.parse(localStorage.getItem(key)!);
+        expect(preferences.members.find((member: {name: string}) => member.name === 'tom')).toMatchObject({
+          providerId: 'opencode', model: managed ? 'ordinary/previous' : route,
+        });
+      } finally {
+        await act(async () => root.unmount());
+        listBindings.mockResolvedValue([]);
+        host.remove();
+      }
+    }
+  );
+
+  it('allows ordinary lead model sync after Main stages a managed detach', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+    listBindings.mockResolvedValue([{
+      teamName: 'team-alpha', memberName: 'team-lead', profileId: 'gettok',
+      profileDisplayName: 'GetTok', gatewayUsageRef: 'TEST-detached-lead',
+      boundAt: '2026-12-06T00:00:00.000Z', credentialStatus: 'ready',
+      managedDraftChange: 'detach', managedModelRoute: 'gateway-team-lead-0123456789ab/fixture-model',
+      managed: { kind: 'gettok', accountId: '1', grantId: 'TEST-grant', bindingId: 'TEST-binding',
+        keyId: 'TEST-key', revision: 1, runtimeId: 'opencode', modelId: 'fixture-model' },
+    }]);
+    createTeamDraftMock.state.syncModelsWithLead = true;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        root.render(React.createElement(CreateTeamDialog, {
+          open: true, canCreate: true, provisioningErrorsByTeam: {}, existingTeamNames: [],
+          activeTeams: [], defaultProjectPath: '/tmp/project', onClose: vi.fn(),
+          onCreate: vi.fn(async () => {}), onOpenTeam: vi.fn(),
+        }));
+        await flush();
+      });
+      expect(teamRosterEditorSectionMock.lastProps.syncModelsWithTeammates).toBe(true);
+      expect(createTeamDraftMock.state.setSyncModelsWithLead).not.toHaveBeenCalledWith(false);
+      await act(async () => teamRosterEditorSectionMock.lastProps.onSyncModelsWithTeammatesChange(true));
+      expect(createTeamDraftMock.state.setSyncModelsWithLead).toHaveBeenCalledWith(true);
+    } finally {
+      await act(async () => root.unmount());
+      createTeamDraftMock.state.syncModelsWithLead = false;
+      listBindings.mockResolvedValue([]);
+      host.remove();
+    }
+  });
+
   it('keeps Launch renderable and blocks dispatch while saved binding lookup is pending or fails', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     localStorage.setItem('team:lastSelectedProvider', 'anthropic');
@@ -5669,6 +5815,8 @@ describe('LaunchTeamDialog', () => {
       ],
     } as any);
     const onLaunch = vi.fn(async () => {});
+    vi.mocked(api.gatewayProvider.reconcileGatewayDraftBindings).mockClear();
+    vi.mocked(api.teams.replaceMembers).mockClear();
 
     const host = document.createElement('div');
     document.body.appendChild(host);
@@ -5719,6 +5867,19 @@ describe('LaunchTeamDialog', () => {
       ],
     });
     expect(onLaunch).toHaveBeenCalledTimes(1);
+    const reconcile = vi.mocked(api.gatewayProvider.reconcileGatewayDraftBindings);
+    expect(reconcile).toHaveBeenCalledTimes(2);
+    expect(reconcile.mock.calls[0]?.[1]).not.toContain('team-lead');
+    expect(reconcile.mock.calls[1]?.[1]).toContain('team-lead');
+    expect(vi.mocked(api.teams.replaceMembers).mock.invocationCallOrder[0]).toBeLessThan(
+      reconcile.mock.invocationCallOrder[0]!
+    );
+    expect(reconcile.mock.invocationCallOrder[0]).toBeLessThan(
+      onLaunch.mock.invocationCallOrder[0]!
+    );
+    expect(onLaunch.mock.invocationCallOrder[0]!).toBeLessThan(
+      reconcile.mock.invocationCallOrder[1]!
+    );
 
     await act(async () => {
       root.unmount();

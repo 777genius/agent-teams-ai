@@ -1,3 +1,4 @@
+import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import {
   listTmuxPaneRuntimeInfoForCurrentPlatform,
   sendKeysToTmuxPaneForCurrentPlatform,
@@ -23,11 +24,9 @@ import * as path from 'path';
 import { cleanupAnthropicTeamApiKeyHelperMaterial } from '../../runtime/anthropicTeamApiKeyHelper';
 import { mergeJsonSettingsArgs } from '../../runtime/cliSettingsArgs';
 import { resolveTeamProviderId } from '../../runtime/providerRuntimeEnv';
-import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { atomicWriteAsync } from '../atomicWrite';
 import { buildNativeAppManagedBootstrapSpecs } from '../bootstrap/NativeAppManagedBootstrapContextBuilder';
 import { ClaudeBinaryResolver } from '../ClaudeBinaryResolver';
-import { getConfiguredCliFlavor } from '../cliFlavor';
 import { sanitizeProcessRuntimeEventFilePrefix } from '../ProcessBootstrapTransportEvidence';
 import { createPersistedLaunchSnapshot } from '../TeamLaunchStateEvaluator';
 
@@ -43,6 +42,8 @@ import {
 import {
   applyDirectMemberRuntimeEnv,
   buildDirectTmuxRestartLauncher,
+  buildMissingCliError,
+  ensureCwdExists,
   isInteractiveShellCommand,
 } from './TeamProvisioningDirectRestart';
 import { applyTeamContextLimitEnv } from './TeamProvisioningEnvGuards';
@@ -159,22 +160,6 @@ function nowIso(): string {
 
 function getTeamRuntimeEventsDir(teamName: string): string {
   return path.join(getTeamsBasePath(), teamName, 'runtime');
-}
-
-function buildMissingCliError(): Error {
-  if (getConfiguredCliFlavor() === 'agent_teams_orchestrator') {
-    return new Error(
-      'Multimodel runtime not found. The packaged app must include resources/runtime/claude-multimodel, or development must provide CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH.'
-    );
-  }
-  return new Error('Claude CLI not found; install it or provide a valid path');
-}
-
-async function ensureCwdExists(cwd: string): Promise<void> {
-  const stat = await fs.promises.stat(cwd).catch(() => null);
-  if (!stat?.isDirectory()) {
-    throw new Error(`Project path is not available for teammate restart: ${cwd}`);
-  }
 }
 
 async function cleanupPendingAnthropicApiKeyHelper(

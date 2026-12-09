@@ -699,6 +699,7 @@ describe('TeamProvisioningOpenCodeMemberInboxRelay', () => {
         .mockResolvedValueOnce(true);
       const readInboxMessages = vi
         .fn<RelayOpenCodeMemberInboxMessagesPorts['readInboxMessages']>()
+        .mockResolvedValue([])
         .mockImplementationOnce(() => replacementInboxRead.promise);
       const deliverOpenCodeMemberMessage = vi.fn().mockResolvedValue({ delivered: true });
       const ports = createRelayPorts({

@@ -1,3 +1,4 @@
+import { retainedRuntimeAccountTemplateProfileId } from './runtimeAccountTemplateView.js';
 import {
   bindLegacyRuntimeSourceGrant,
   legacyRuntimeSourceProcessOrigin,
@@ -40,7 +41,6 @@ import {
   resolveRuntimeSourceRecipe,
 } from './RuntimeSourcePreparation.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
-
 import {
   runtimeSourcePublishInputSchema,
   runtimeSourceInputLookupSchema,
@@ -70,9 +70,7 @@ import type {
   StoredOAuthCommand,
 } from '../management/commandRecords.js';
 import type { TeamHostProfile } from './teamHostProfile.js';
-
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
-
 import type {
   RuntimeRecipeSources,
   RuntimeSourceGrant,
@@ -244,7 +242,6 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     this.assertWriter();
     if (this.sealed) fail('held');
   }
-
   private readSourceAuthority() {
     return readInstalledRuntimeSourceAuthority(
       this.options.sourceAuthority ?? fail('held'),
@@ -533,7 +530,6 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       return Promise.reject(error);
     }
   }
-
   /** Same publication owner; retry resumes its original config snapshot, never captures a replacement. */
   refreshConfiguration(
     raw: unknown,
@@ -653,6 +649,11 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     return retainedRuntimeSourceManagementState(this.publicationPorts());
   }
 
+  accountTemplateProfileId(reference: RuntimeSourceReference): string | undefined {
+    this.assertAdmission();
+    return retainedRuntimeAccountTemplateProfileId(this.read(true).records, reference);
+  }
+
   currentForRecipe(
     scope: RuntimeSourceTeamScope,
     projectPath: string,
@@ -720,7 +721,6 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   ): void {
     readLegacyRuntimeSourceRecipe(this.publicationPorts(), reference, scope, projectPath);
   }
-
   private retainedSeed(record: RuntimeSourceRecord): ProviderManagementProfile {
     return readPreparedLegacyRuntimeSourceSeed(this.publicationPorts(), record);
   }
@@ -751,16 +751,18 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   }
 
   private publicationPorts(): RuntimeSourcePublicationPorts {
-    const owner = this;
+    const readSealed = () => this.sealed;
     return {
       profile: this.profile,
       commands: this.commands,
       checks: this.checks.values(),
       retainedSeed: (record) => this.retainedSeed(record),
       preparation: this.preparation,
+      identity: (descriptor) => this.preparation.identity(descriptor),
+      seedCurrent: (...args) => this.preparation.seedCurrent(...args),
       options: this.options,
       get sealed() {
-        return owner.sealed;
+        return readSealed();
       },
       assertWriter: this.assertWriter,
       assertOriginalGrant: (requested, original) =>

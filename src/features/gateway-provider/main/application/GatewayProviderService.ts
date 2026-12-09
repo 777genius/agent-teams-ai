@@ -1,22 +1,15 @@
 import crypto from 'node:crypto';
 
 import {
-  gatewayBindingKey,
   GatewayValidationError,
   normalizeGatewayBaseUrl,
   requireGatewayName as requireName,
   resolveGatewayConnectionSpec,
-  utcDayAt,
 } from '../../core/domain/index';
 import {
   GatewayCredentialError,
   hashGatewayLiteral,
-  hashGatewayUsageRef,
 } from '../adapters/output/GatewayCredentialStore';
-import {
-  buildOpenCodeGatewayModelRoute,
-  toOpenCodeGatewayProviderId,
-} from '../adapters/output/GatewayRuntimeMappings';
 import { probeGatewayModels, readGatewayUsageDay } from '../adapters/output/HttpGatewayClient';
 
 import {
@@ -24,12 +17,18 @@ import {
   completePurgeRetirement,
   preparePurgeRetirement,
   retireGatewayBindings,
-  retireSource,
 } from './gatewayBindingRetirement';
+import {
+  hasLiveDraftOwnerProcess,
+  recoverGatewayDraftBindings,
+} from './GatewayDraftBindingRecovery';
+import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
+import { bindGatewayMember } from './GatewayMemberBind';
+import { unbindGatewayMember } from './GatewayMemberUnbind';
+import { getManagedModelRoute } from './GatewayProviderStateHelpers';
 
 import type {
   GatewayBindMemberRequest,
-  GatewayCredentialStatus,
   GatewayMemberBindingDto,
   GatewayProbeModelsRequest,
   GatewayProfileDto,
@@ -42,8 +41,8 @@ import type { GatewayModelUsage, GatewayUsageSourceInfo } from '../../core/appli
 import type {
   GatewayConnectionSpec,
   GatewayProviderState,
-  GatewayUsageSource,
   GatewayPurgeRetirementIntent,
+  GatewayUsageSource,
 } from '../../core/domain/index';
 import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
 
@@ -59,6 +58,9 @@ export interface ResolvedMemberGatewayConnection {
 
 export interface ResolveMemberGatewayConnectionOptions {
   managedOnly?: boolean;
+  /** Exact source-specific route submitted by original native preparation. */
+  submittedManagedRoute?: string;
+  ownershipSelection?: string;
 }
 
 export interface GatewayProviderServiceDeps {
@@ -85,6 +87,11 @@ export interface GatewayProviderServiceDeps {
       modelRoute: string,
       ownershipSelection?: string
     ): Promise<boolean>;
+    getMemberModel?(
+      teamName: string,
+      memberName: string,
+      options?: { requireModel?: boolean; ownershipSelection?: string }
+    ): Promise<{ saved: boolean; model?: string; providerId?: string }>;
     hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
     onRecoveryFailure?(teamName: string): void;
     configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
@@ -93,15 +100,6 @@ export interface GatewayProviderServiceDeps {
 
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Project the runtime's source-owned team/member/usageRef/model identity without its secret. */
-function getManagedModelRoute(source: GatewayUsageSource | undefined): string | undefined {
-  if (!source?.managed) return undefined;
-  return buildOpenCodeGatewayModelRoute({
-    providerId: toOpenCodeGatewayProviderId(source),
-    defaultModelId: source.managed.modelId,
-  });
-}
-
 function requireDay(value: string): string {
   if (!DAY_PATTERN.test(value)) throw new GatewayValidationError('Invalid gateway usage day.');
   return value;
@@ -109,6 +107,13 @@ function requireDay(value: string): string {
 
 function toProfileDto(profile: GatewayProviderState['profiles'][number]): GatewayProfileDto {
   return { ...profile };
+}
+
+function bindingReferencesProfile(
+  binding: GatewayProviderState['bindings'][number],
+  profileId: string
+): boolean {
+  return binding.profileId === profileId || binding.draftChange?.previous?.profileId === profileId;
 }
 
 export class GatewayProviderService {
@@ -153,7 +158,7 @@ export class GatewayProviderService {
         });
         if (
           baseUrl !== existing.baseUrl &&
-          state.bindings.some((b) => b.profileId === existing.id)
+          state.bindings.some((binding) => bindingReferencesProfile(binding, existing.id))
         ) {
           throw new GatewayValidationError(
             'Unbind teammates from this profile before changing its URL, or create another profile.'
@@ -188,7 +193,7 @@ export class GatewayProviderService {
 
   async deleteProfile(id: string): Promise<void> {
     await this.store.mutate((state) => {
-      if (state.bindings.some((binding) => binding.profileId === id)) {
+      if (state.bindings.some((binding) => bindingReferencesProfile(binding, id))) {
         throw new GatewayValidationError('Unbind teammates from this profile before deleting it.');
       }
       const index = state.profiles.findIndex((profile) => profile.id === id);
@@ -197,11 +202,13 @@ export class GatewayProviderService {
     });
   }
 
-  async listBindings(teamName?: string): Promise<GatewayMemberBindingDto[]> {
+  async listBindings(teamName?: string, draftOwner?: string): Promise<GatewayMemberBindingDto[]> {
     const state = await this.store.read();
-    const bindings = teamName
-      ? state.bindings.filter((binding) => binding.teamName === teamName)
-      : state.bindings;
+    const bindings = state.bindings.filter(
+      (binding) =>
+        (!teamName || binding.teamName === teamName) &&
+        !(draftOwner && binding.draftOwner === draftOwner && binding.draftChange?.kind === 'detach')
+    );
     return Promise.all(
       bindings.map(async (binding) => {
         const profile = state.profiles.find((candidate) => candidate.id === binding.profileId);
@@ -224,6 +231,7 @@ export class GatewayProviderService {
           ...(source?.managed && !binding.draftOwner && !source.draftOnly
             ? { managedSaved: true as const }
             : {}),
+          ...(binding.draftChange ? { managedDraftChange: binding.draftChange.kind } : {}),
         };
       })
     );
@@ -258,7 +266,8 @@ export class GatewayProviderService {
     let result!: GatewayMemberBindingDto;
     if (this.drafts) {
       await this.drafts.configurationOperation(teamName, async () => {
-        result = await this.bindMemberUnlocked(
+        result = await bindGatewayMember(
+          this.deps,
           request,
           draftOwner,
           managed,
@@ -269,7 +278,8 @@ export class GatewayProviderService {
         );
       });
     } else {
-      result = await this.bindMemberUnlocked(
+      result = await bindGatewayMember(
+        this.deps,
         request,
         draftOwner,
         managed,
@@ -283,417 +293,83 @@ export class GatewayProviderService {
     return result;
   }
 
-  private async bindMemberUnlocked(
-    request: GatewayBindMemberRequest,
-    draftOwner?: string,
-    managed?: GetTokManagedBinding,
-    expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null,
+  async reconcileGatewayDraftBindings(
+    teamName: string,
+    memberNames: readonly string[],
+    owner?: string,
     assertCurrent?: () => void,
-    expectedManagedEndpoint?: string,
     ownershipSelection?: string
-  ): Promise<GatewayMemberBindingDto> {
+  ): Promise<void> {
     assertCurrent?.();
-    const teamName = requireName(request.teamName, 'Team name');
-    const memberName = requireName(request.memberName, 'Member name');
-    const apiKey = request.apiKey.trim();
-    if (!apiKey) throw new GatewayValidationError('Gateway API key is required.');
-    const memberSaved =
-      !draftOwner ||
-      !this.drafts ||
-      (ownershipSelection === undefined
-        ? await this.drafts.isMemberSaved(teamName, memberName)
-        : await this.drafts.isMemberSaved(teamName, memberName, ownershipSelection));
-    assertCurrent?.();
-    const fingerprint = hashGatewayLiteral(apiKey);
-    const now = this.clock.now();
-    const nowIso = now.toISOString();
-    let createdStorageRef: string | undefined;
-    let preparedForPublication = false;
-
-    const bind = async (state: GatewayProviderState) => {
-      if (expectedBinding !== undefined) {
-        const current = state.bindings.find(
-          (item) => item.teamName === teamName && item.memberName === memberName
-        );
-        if (
-          expectedBinding === null
-            ? current !== undefined
-            : !current ||
-              current.gatewayUsageRef !== expectedBinding.gatewayUsageRef ||
-              current.boundAt !== expectedBinding.boundAt
-        )
-          throw new GatewayValidationError(
-            'The participant connection changed during GetTok setup.'
-          );
-      }
-      const profile = state.profiles.find((candidate) => candidate.id === request.profileId);
-      if (!profile) throw new GatewayValidationError('Gateway profile was not found.');
-      const baseUrl = normalizeGatewayBaseUrl({
-        baseUrl: profile.baseUrl,
-        allowPrivateNetwork: profile.allowPrivateNetwork,
-      });
-      // The GetTok endpoint was authenticated before profile lookup; a concurrent
-      // settings edit must not redirect the newly issued managed credential.
-      if (managed && baseUrl !== expectedManagedEndpoint)
-        throw new GatewayValidationError('GetTok gateway endpoint changed during setup.');
-
-      let source = state.sources.find((candidate) => candidate.keyFingerprint === fingerprint);
-      const bindingId = gatewayBindingKey(teamName, memberName);
-      const bindingIndex = state.bindings.findIndex(
-        (binding) => gatewayBindingKey(binding.teamName, binding.memberName) === bindingId
+    const drafts = this.drafts;
+    if (!drafts?.getMemberModel) return;
+    const wanted = new Set(memberNames.map((name) => name.trim()).filter(Boolean));
+    if (!wanted.size) return;
+    const snapshot = await this.store.read();
+    for (const receipt of snapshot.bindings.filter(
+      (binding) =>
+        binding.teamName === teamName &&
+        wanted.has(binding.memberName) &&
+        Boolean(binding.draftOwner || binding.draftChange) &&
+        (owner === undefined || binding.draftOwner === owner)
+    )) {
+      const source = snapshot.sources.find(
+        (entry) => entry.gatewayUsageRef === receipt.gatewayUsageRef
       );
-      const previous = bindingIndex === -1 ? undefined : state.bindings[bindingIndex];
-      const gatewayUsageRef = source?.gatewayUsageRef ?? hashGatewayUsageRef(baseUrl, fingerprint);
-      const managedModelRoute = managed
-        ? buildOpenCodeGatewayModelRoute({
-            providerId: toOpenCodeGatewayProviderId({ teamName, memberName, gatewayUsageRef }),
-            defaultModelId: managed.modelId,
-          })
-        : undefined;
-      const saved = managed
-        ? !draftOwner || !this.drafts || (previous && !previous.draftOwner)
-          ? memberSaved
-          : Boolean(
-              managedModelRoute &&
-              this.drafts.isManagedModelSaved &&
-              (ownershipSelection === undefined
-                ? await this.drafts.isManagedModelSaved(teamName, memberName, managedModelRoute)
-                : await this.drafts.isManagedModelSaved(
-                    teamName,
-                    memberName,
-                    managedModelRoute,
-                    ownershipSelection
-                  ))
-            )
-        : memberSaved;
-      assertCurrent?.();
-      const previousSourceTime = Date.parse(source?.lastBoundAt ?? '');
-      if (source && source.canonicalEndpoint !== baseUrl) {
-        throw new GatewayValidationError(
-          'This key is already bound to another gateway endpoint. Use a new key for this profile.'
-        );
-      }
-      if (source && (source.teamName !== teamName || source.memberName !== memberName)) {
-        throw new GatewayValidationError(
-          'This key belongs to another teammate. Use a new key for this teammate.'
-        );
-      }
-      if (
-        source &&
-        (source.managed?.bindingId !== managed?.bindingId ||
-          source.managed?.accountId !== managed?.accountId)
-      )
-        throw new GatewayValidationError('The credential already has a different managed owner.');
-
-      const storageRef = await this.credentials.ensure({
-        apiKey,
-        keyFingerprint: fingerprint,
-        teamName,
-        memberName,
-        existingStorageRef: source?.secretStorageRef,
-        managed: managed !== undefined,
-      });
-      if (storageRef !== source?.secretStorageRef) createdStorageRef = storageRef;
-      assertCurrent?.();
-      if (managed) {
-        if (!this.deps.validateManagedBinding) throw new Error('GetTok is unavailable.');
-        await this.deps.validateManagedBinding(managed);
-      }
-      assertCurrent?.();
-
-      if (!source) {
-        source = {
-          gatewayUsageRef,
-          fundingSource: managed ? 'gettok' : 'other',
-          managed,
-          canonicalEndpoint: baseUrl,
-          allowPrivateNetwork: profile.allowPrivateNetwork,
-          keyFingerprint: fingerprint,
-          secretStorageRef: storageRef,
-          teamName,
-          memberName,
-          agentId: `${teamName}:${memberName}`,
-          firstUsageDay: utcDayAt(now),
-          createdAt: nowIso,
-          lastBoundAt: nowIso,
-          draftOnly: !saved ? true : undefined,
-          draftOwner: !saved ? draftOwner : undefined,
-          hasActiveBinding: true,
-          hasRuntimeArtifact: false,
-        };
-        state.sources.push(source);
-      } else {
-        source.agentId ??= `${teamName}:${memberName}`;
-        source.secretStorageRef = storageRef;
-        source.hasActiveBinding = true;
-        delete source.lastUnboundAt;
-      }
-
-      const conflicting = state.bindings.find(
-        (binding) =>
-          binding.gatewayUsageRef === source.gatewayUsageRef &&
-          gatewayBindingKey(binding.teamName, binding.memberName) !== bindingId
+      if (!source?.managed) continue;
+      await drafts.configurationOperation(teamName, () =>
+        reconcileManagedGatewayBindingDraft({
+          store: this.store,
+          clock: this.clock,
+          drafts,
+          receipt,
+          owner,
+          assertCurrent,
+          ownershipSelection,
+          credentials: this.credentials,
+          preserveUnpersisted: Boolean(
+            receipt.draftOwner && this.liveDraftOwners.has(receipt.draftOwner)
+          ),
+        })
       );
-      if (conflicting) {
-        throw new GatewayValidationError('This gateway key is already bound to another teammate.');
-      }
-
-      const provisional = !saved && (!previous || Boolean(previous.draftOwner));
-      // The retained source also carries the previous receipt after an unbind.
-      // Ignore invalid or overflowing legacy timestamps, never reuse a valid receipt.
-      const priorTimes = [
-        Date.parse(previous?.boundAt ?? ''),
-        previousSourceTime,
-        Date.parse(source.lastIssuedBoundAt ?? ''),
-        Date.parse(state.bindingWatermarks?.[fingerprint] ?? ''),
-      ].filter((time) => Number.isFinite(new Date(time + 1).getTime()));
-      const boundAt = new Date(
-        Math.max(now.getTime(), ...priorTimes.map((time) => time + 1))
-      ).toISOString();
-      const binding = {
-        ...(provisional ? { draftOwner } : {}),
-        teamName,
-        memberName,
-        profileId: profile.id,
-        apiKeyRef: storageRef,
-        gatewayUsageRef: source.gatewayUsageRef,
-        boundAt,
-      };
-      if (!provisional) {
-        delete source.draftOnly;
-        delete source.draftOwner;
-      } else if (source.draftOnly) source.draftOwner = draftOwner;
-      source.lastBoundAt = nowIso;
-      source.lastIssuedBoundAt = boundAt;
-      state.bindingWatermarks ??= {};
-      state.bindingWatermarks[fingerprint] = boundAt;
-      if (bindingIndex === -1) {
-        state.bindings.push(binding);
-      } else {
-        const previous = state.bindings[bindingIndex];
-        state.bindings[bindingIndex] = binding;
-        if (previous.gatewayUsageRef !== source.gatewayUsageRef) {
-          retireSource(state, previous.gatewayUsageRef, nowIso);
-        }
-      }
-      preparedForPublication = true;
-      return {
-        teamName,
-        memberName,
-        profileId: profile.id,
-        profileDisplayName: profile.displayName,
-        gatewayUsageRef: binding.gatewayUsageRef,
-        boundAt: binding.boundAt,
-        credentialStatus: 'ready' as GatewayCredentialStatus,
-        managed: source.managed,
-        managedModelRoute: getManagedModelRoute(source),
-        ...(source.managed && !binding.draftOwner && !source.draftOnly
-          ? { managedSaved: true as const }
-          : {}),
-      };
-    };
-    try {
-      return await this.store.mutate(bind, assertCurrent);
-    } catch (error) {
-      if (createdStorageRef) {
-        // The guarded writer may reject after rename. Delete only a proven
-        // unpublished credential; an unreadable outcome is not rollback proof.
-        const snapshot = preparedForPublication
-          ? await this.store.read().catch(() => undefined)
-          : undefined;
-        if (
-          !preparedForPublication ||
-          (snapshot &&
-            !snapshot.sources.some((source) => source.secretStorageRef === createdStorageRef) &&
-            !snapshot.bindings.some((binding) => binding.apiKeyRef === createdStorageRef))
-        )
-          await this.credentials.remove(createdStorageRef).catch(() => undefined);
-      }
-      throw error;
     }
+    assertCurrent?.();
+    this.onBindingsChanged?.();
   }
 
   async recoverDraftBindings(owner?: string): Promise<void> {
     if (!this.drafts) return;
-    if (owner !== undefined) this.liveDraftOwners.delete(owner);
-    const eligible = (draftOwner: string | undefined): boolean =>
-      Boolean(draftOwner) &&
-      (owner === undefined ? !this.liveDraftOwners.has(draftOwner!) : draftOwner === owner);
-    const snapshot = await this.store.read();
-    const failedTeams = new Set<string>();
-    const attempt = async (teamName: string, operation: () => Promise<void>): Promise<void> => {
-      if (failedTeams.has(teamName)) return;
-      try {
-        await this.drafts!.configurationOperation(teamName, operation);
-      } catch {
-        // A missing/unreadable roster is not proof of abandonment. Keep this team's
-        // receipts, but allow unrelated healthy teams and saved connections to work.
-        failedTeams.add(teamName);
-        this.drafts!.onRecoveryFailure?.(teamName);
-      }
-    };
-    const pending = snapshot.bindings.filter((binding) => eligible(binding.draftOwner));
-    for (const receipt of pending) {
-      await attempt(receipt.teamName, async () => {
-        const memberSaved = await this.drafts!.isMemberSaved(receipt.teamName, receipt.memberName);
-        const source = snapshot.sources.find(
-          (candidate) => candidate.gatewayUsageRef === receipt.gatewayUsageRef
-        );
-        const managedRoute = getManagedModelRoute(source);
-        const saved =
-          source?.managed?.kind === 'gettok'
-            ? Boolean(
-                managedRoute &&
-                this.drafts!.isManagedModelSaved &&
-                (await this.drafts!.isManagedModelSaved(
-                  receipt.teamName,
-                  receipt.memberName,
-                  managedRoute
-                ))
-              )
-            : memberSaved;
-        const used = await this.drafts!.hasSourceHistory(receipt.gatewayUsageRef);
-        const removedStorageRef = await this.store.mutate((state) => {
-          const index = state.bindings.findIndex(
-            (binding) =>
-              binding.teamName === receipt.teamName &&
-              binding.memberName === receipt.memberName &&
-              binding.gatewayUsageRef === receipt.gatewayUsageRef &&
-              binding.boundAt === receipt.boundAt &&
-              binding.draftOwner === receipt.draftOwner
-          );
-          if (index === -1 || !eligible(state.bindings[index].draftOwner)) return undefined;
-          const source = state.sources.find(
-            (entry) => entry.gatewayUsageRef === receipt.gatewayUsageRef
-          );
-          if (saved || used || source?.hasRuntimeArtifact) {
-            delete state.bindings[index].draftOwner;
-            if (source) {
-              delete source.draftOnly;
-              delete source.draftOwner;
-            }
-            return undefined;
-          }
-          state.bindings.splice(index, 1);
-          retireSource(state, receipt.gatewayUsageRef, this.clock.now().toISOString());
-          if (!source?.draftOnly) return undefined;
-          state.bindingWatermarks ??= {};
-          state.bindingWatermarks[source.keyFingerprint] =
-            source.lastIssuedBoundAt ?? receipt.boundAt;
-          state.sources = state.sources.filter((entry) => entry !== source);
-          return source.secretStorageRef;
-        });
-        if (removedStorageRef) {
-          const latest = await this.store.read();
-          if (
-            !latest.sources.some((source) => source.secretStorageRef === removedStorageRef) &&
-            !latest.bindings.some((binding) => binding.apiKeyRef === removedStorageRef)
-          )
-            await this.credentials.remove(removedStorageRef);
-        }
-      });
-    }
-    for (const receipt of snapshot.sources.filter(
-      (source) => source.draftOnly && eligible(source.draftOwner)
-    )) {
-      await attempt(receipt.teamName, async () => {
-        const saved = await this.drafts!.isMemberSaved(receipt.teamName, receipt.memberName);
-        const used = await this.drafts!.hasSourceHistory(receipt.gatewayUsageRef);
-        const removedStorageRef = await this.store.mutate((state) => {
-          const source = state.sources.find(
-            (entry) =>
-              entry.gatewayUsageRef === receipt.gatewayUsageRef &&
-              entry.draftOwner === receipt.draftOwner &&
-              entry.lastBoundAt === receipt.lastBoundAt
-          );
-          if (!source || !source.draftOnly || !eligible(source.draftOwner)) return undefined;
-          if (saved || used || source.hasRuntimeArtifact) {
-            delete source.draftOnly;
-            delete source.draftOwner;
-            return undefined;
-          }
-          if (state.bindings.some((binding) => binding.gatewayUsageRef === source.gatewayUsageRef))
-            return undefined;
-          state.sources = state.sources.filter((entry) => entry !== source);
-          return source.secretStorageRef;
-        });
-        if (removedStorageRef) {
-          const latest = await this.store.read();
-          if (
-            !latest.sources.some((source) => source.secretStorageRef === removedStorageRef) &&
-            !latest.bindings.some((binding) => binding.apiKeyRef === removedStorageRef)
-          )
-            await this.credentials.remove(removedStorageRef);
-        }
-      });
-    }
-    if (pending.length) this.onBindingsChanged?.();
+    await recoverGatewayDraftBindings({
+      store: this.store,
+      clock: this.clock,
+      drafts: this.drafts,
+      liveDraftOwners: this.liveDraftOwners,
+      owner,
+      onBindingsChanged: this.onBindingsChanged,
+      credentials: this.credentials,
+    });
   }
 
   async unbindMember(
     request: GatewayUnbindMemberRequest,
     assertCurrent?: () => void,
-    ownershipSelection?: string
+    ownershipSelection?: string,
+    draftOwner?: string
   ): Promise<void> {
-    assertCurrent?.();
-    const teamName = requireName(request.teamName, 'Team name');
-    const memberName = requireName(request.memberName, 'Member name');
-    const expected = request.expectedBinding;
-    if (
-      expected !== undefined &&
-      (!expected ||
-        typeof expected.gatewayUsageRef !== 'string' ||
-        typeof expected.boundAt !== 'string')
-    )
-      throw new GatewayValidationError('Invalid expected gateway binding.');
-    const remove = async (): Promise<void> => {
-      assertCurrent?.();
-      const saved =
-        expected && this.drafts
-          ? ownershipSelection === undefined
-            ? await this.drafts.isMemberSaved(teamName, memberName)
-            : await this.drafts.isMemberSaved(teamName, memberName, ownershipSelection)
-          : true;
-      const used =
-        expected && this.drafts
-          ? await this.drafts.hasSourceHistory(expected.gatewayUsageRef)
-          : true;
-      assertCurrent?.();
-      const nowIso = this.clock.now().toISOString();
-      const unbind = (state: GatewayProviderState) => {
-        const bindingId = gatewayBindingKey(teamName, memberName);
-        const index = state.bindings.findIndex(
-          (binding) => gatewayBindingKey(binding.teamName, binding.memberName) === bindingId
-        );
-        if (index === -1) return;
-        const current = state.bindings[index];
-        const source = state.sources.find(
-          (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
-        );
-        if (source?.managed?.kind === 'gettok' && !expected)
-          throw new GatewayValidationError(
-            'An exact GetTok binding receipt is required to unbind.'
-          );
-        if (
-          expected &&
-          (current.gatewayUsageRef !== expected.gatewayUsageRef ||
-            current.boundAt !== expected.boundAt)
-        )
-          return;
-        const [removed] = state.bindings.splice(index, 1);
-        retireSource(state, removed.gatewayUsageRef, nowIso);
-        if (source?.draftOnly && !source.hasRuntimeArtifact && !saved && !used) {
-          state.bindingWatermarks ??= {};
-          state.bindingWatermarks[source.keyFingerprint] =
-            source.lastIssuedBoundAt ?? removed.boundAt;
-          state.sources = state.sources.filter((entry) => entry !== source);
-        }
-      };
-      await this.store.mutate(unbind, assertCurrent);
-    };
-    if (this.drafts) await this.drafts.configurationOperation(teamName, remove);
-    else await remove();
-    this.onBindingsChanged?.();
+    await unbindGatewayMember({
+      store: this.store,
+      clock: this.clock,
+      drafts: this.drafts,
+      liveDraftOwners: this.liveDraftOwners,
+      onBindingsChanged: () => this.onBindingsChanged?.(),
+      teamName: requireName(request.teamName, 'Team name'),
+      memberName: requireName(request.memberName, 'Member name'),
+      request,
+      draftOwner,
+      assertCurrent,
+      ownershipSelection,
+      credentials: this.credentials,
+    });
   }
 
   unbindTeam(teamName: string, assertCurrent?: () => void): Promise<void> {
@@ -751,11 +427,97 @@ export class GatewayProviderService {
     model?: string,
     options?: ResolveMemberGatewayConnectionOptions
   ): Promise<ResolvedMemberGatewayConnection | null> {
-    const state = await this.store.read();
-    const binding = state.bindings.find(
+    const before = await this.store.read();
+    const draft = before.bindings.find(
       (candidate) => candidate.teamName === teamName && candidate.memberName === memberName
     );
+    if (draft?.draftChange) {
+      if (!this.drafts?.getMemberModel)
+        throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
+      const liveDraft = Boolean(
+        draft.draftOwner &&
+        (this.liveDraftOwners.has(draft.draftOwner) || hasLiveDraftOwnerProcess(draft.draftOwner))
+      );
+      // A managed-only lead lookup is part of launch preparation. An explicit
+      // detach draft means this launch is using ordinary funding; do not interpret
+      // the still-saved GetTok model as cancellation of that user intent.
+      if (
+        options?.managedOnly &&
+        memberName === 'team-lead' &&
+        liveDraft &&
+        !options.submittedManagedRoute &&
+        draft.draftChange.kind === 'detach'
+      )
+        return null;
+      const submittedRoute = liveDraft ? options?.submittedManagedRoute : undefined;
+      if (submittedRoute && draft.draftChange.kind === 'replacement') {
+        const draftSource = before.sources.find(
+          (source) => source.gatewayUsageRef === draft.gatewayUsageRef
+        );
+        const retainedSource = before.sources.find(
+          (source) => source.gatewayUsageRef === draft.draftChange?.previous?.gatewayUsageRef
+        );
+        if (
+          getManagedModelRoute(draftSource) !== submittedRoute &&
+          getManagedModelRoute(retainedSource) !== submittedRoute
+        )
+          throw new Error('The submitted GetTok lead route changed. Select its model again.');
+      }
+      if (!liveDraft || draft.draftChange.kind !== 'detach')
+        await reconcileManagedGatewayBindingDraft({
+          store: this.store,
+          clock: this.clock,
+          drafts: this.drafts,
+          receipt: draft,
+          owner: draft.draftOwner,
+          ownershipSelection: options?.ownershipSelection,
+          credentials: this.credentials,
+          preserveUnpersisted: liveDraft,
+          preserveSubmittingRoute: liveDraft
+            ? getManagedModelRoute(
+                before.sources.find((entry) => entry.gatewayUsageRef === draft.gatewayUsageRef)
+              )
+            : submittedRoute,
+        });
+    }
+    const state = await this.store.read();
+    const storedBinding = state.bindings.find(
+      (candidate) => candidate.teamName === teamName && candidate.memberName === memberName
+    );
+    const previous = storedBinding?.draftChange?.previous;
+    const previousRoute = getManagedModelRoute(
+      state.sources.find((source) => source.gatewayUsageRef === previous?.gatewayUsageRef)
+    );
+    // Ordinary reads use the retained saved source during an uncommitted editor choice.
+    const binding =
+      previous &&
+      storedBinding?.draftOwner &&
+      (this.liveDraftOwners.has(storedBinding.draftOwner) ||
+        hasLiveDraftOwnerProcess(storedBinding.draftOwner)) &&
+      (!options?.submittedManagedRoute ||
+        storedBinding.draftChange?.kind === 'detach' ||
+        options.submittedManagedRoute === previousRoute)
+        ? previous
+        : storedBinding;
     if (!binding) return null;
+    // A saved launch may still use A while an editor owns provisional B. Its
+    // retained receipt is authority only while the current saved roster names A.
+    if (binding === previous && options?.submittedManagedRoute) {
+      if (!this.drafts?.getMemberModel)
+        throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
+      const saved = await this.drafts.getMemberModel(teamName, memberName, {
+        requireModel: true,
+        ...(options.ownershipSelection === undefined
+          ? {}
+          : { ownershipSelection: options.ownershipSelection }),
+      });
+      if (
+        !saved.saved ||
+        saved.model !== options.submittedManagedRoute ||
+        (saved.providerId !== undefined && saved.providerId !== 'opencode')
+      )
+        throw new Error('The submitted GetTok lead route changed. Select its model again.');
+    }
     const profile = state.profiles.find((candidate) => candidate.id === binding.profileId);
     if (!profile) {
       throw new GatewayValidationError('Gateway profile for this teammate was not found.');
@@ -768,6 +530,11 @@ export class GatewayProviderService {
     }
     // Native lead preparation must not read unrelated ordinary gateway secrets.
     if (options?.managedOnly && !source.managed) return null;
+    if (
+      options?.submittedManagedRoute &&
+      getManagedModelRoute(source) !== options.submittedManagedRoute
+    )
+      throw new Error('The submitted GetTok lead route changed. Select its model again.');
     if (source.managed) {
       if (!this.deps.validateManagedBinding) throw new Error('GetTok is unavailable.');
       await this.deps.validateManagedBinding(source.managed);

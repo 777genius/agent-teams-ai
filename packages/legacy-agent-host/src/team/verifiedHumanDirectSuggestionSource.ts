@@ -9,19 +9,24 @@ import type {
   TeamMember,
 } from './contracts.js';
 
-/**
- * Original Team product facts, not UI identity, determine whether the
- * completed native turn was a human-authored one-to-one message.
- * This pure check cannot grant authority; caller must first validate the
- * canonical outbox/command, original delivery and current permission fence.
- */
-export function verifiedHumanDirectSuggestionSource(input: {
+interface RetainedHumanDirectSource {
   readonly intent: DeliveryIntent;
   readonly receipt: CommandReceipt | undefined;
-  readonly grant: TeamGrant;
+  readonly grant: Pick<TeamGrant, 'principalId' | 'memberName'>;
   readonly members: readonly TeamMember[];
   readonly inbox: readonly JsonValue[];
-}): { readonly memberId: string; readonly messageId: string } | null {
+  readonly inboxByMessageId?: ReadonlyMap<string, readonly JsonValue[]>;
+}
+
+/**
+ * Original Team product facts, not current sender permissions, determine
+ * whether a retained native turn was a human-authored one-to-one message.
+ * This pure proof cannot grant authority. Only an already-authorized
+ * historical reader may use it, after validating the exact Runtime receipt.
+ */
+export function verifiedRetainedHumanDirectSource(
+  input: RetainedHumanDirectSource
+): { readonly memberId: string; readonly messageId: string } | null {
   const { intent, receipt, grant } = input;
   if (
     !receipt ||
@@ -35,10 +40,8 @@ export function verifiedHumanDirectSuggestionSource(input: {
     receipt.deliveryBinding === undefined ||
     digest(memberBinding(receipt.deliveryBinding)) !==
       digest(memberBinding(intent.binding)) ||
-    grant.memberName !== 'user' ||
-    grant.revoked === true ||
-    !grant.permissions.includes('read') ||
-    !grant.permissions.includes('message.write')
+    grant.principalId !== intent.principalId ||
+    grant.memberName !== 'user'
   ) return null;
 
   const member = input.members.find(
@@ -54,7 +57,9 @@ export function verifiedHumanDirectSuggestionSource(input: {
 
   // A matching messageId is not enough: group and cross-team records also
   // carry message IDs. Require the actual saved direct human inbox row.
-  const rows = input.inbox.filter((value) => {
+  const rows = input.inboxByMessageId
+    ? input.inboxByMessageId.get(intent.messageId) ?? []
+    : input.inbox.filter((value) => {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
     const row = value as Record<string, JsonValue>;
     return row.messageId === intent.messageId;
@@ -72,4 +77,17 @@ export function verifiedHumanDirectSuggestionSource(input: {
   ) return null;
 
   return Object.freeze({ memberId: member.memberId, messageId: intent.messageId });
+}
+
+/** Suggestions still require current sender authority as well as original provenance. */
+export function verifiedHumanDirectSuggestionSource(
+  input: RetainedHumanDirectSource & { readonly grant: TeamGrant }
+): ReturnType<typeof verifiedRetainedHumanDirectSource> {
+  const { grant } = input;
+  if (
+    grant.revoked === true ||
+    !grant.permissions.includes('read') ||
+    !grant.permissions.includes('message.write')
+  ) return null;
+  return verifiedRetainedHumanDirectSource(input);
 }

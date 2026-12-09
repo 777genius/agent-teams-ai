@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isDeepStrictEqual } from 'node:util';
 import { hostedTeamDefinitionSchema } from '../team-registry/definition.js';
 import { providerManagementProfileSchema } from '../management/profile.js';
 import { processCustodyProfileSchema } from './processCustody.js';
@@ -25,6 +26,19 @@ export const teamHostProfileSchema = z
       .optional(),
     teams: z.array(hostedTeamDefinitionSchema).max(256),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    for (const { profileId, template } of value.runtime?.accountTemplates ?? []) {
+      const matches = value.management?.filter(row => row.profileId === profileId) ?? [];
+      const selected = matches[0];
+      if (matches.length !== 1 || selected?.provider !== 'opencode' ||
+          selected.accountBinding !== template.accountBinding ||
+          !isDeepStrictEqual(selected.executable, template.executable) ||
+          !isDeepStrictEqual(selected.environment, template.environment) ||
+          (selected.nativeGeneration ?? 'v1') !== (template.nativeGeneration ?? 'v1') ||
+          !isDeepStrictEqual(selected.embedded, template.embedded))
+        context.addIssue({ code: 'custom', message: 'Account template requires its exact captured management seed' });
+    }
+  });
 
 export type TeamHostProfile = z.infer<typeof teamHostProfileSchema>;

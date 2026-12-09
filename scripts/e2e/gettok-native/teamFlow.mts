@@ -32,6 +32,7 @@ import type {
 } from '../../../src/shared/types/team.ts';
 export const ordinaryProvider = 'native-e2e-ordinary';
 export const managedMember = 'metered';
+export const exhaustionMember = 'exhaustion';
 export const ordinaryMember = 'ordinary';
 export async function configureOrdinaryRuntime(
   desktop: DesktopFixture,
@@ -114,19 +115,26 @@ async function chooseGetTok(
     )
   );
 }
+/**
+ * selectOrdinary switches one member to the ordinary local model through rendered controls.
+ * Its stage callback localizes joined E2E failures without logging prompts, credentials or raw errors.
+ */
 async function selectOrdinary(
   page: Page,
   row: Locator,
   fixture: NativeFixture,
   team: string,
-  member: string
+  member: string,
+  onStage?: (stage: string) => void
 ): Promise<void> {
   const previous = (await bindings(page, team)).find((binding) => binding.memberName === member);
   assert(
     previous?.managed?.kind === 'gettok',
     'The participant must have managed funding before switching'
   );
+  onStage?.('open-model-selector');
   await openModel(row);
+  onStage?.('open-local-models');
   await row.locator('[data-testid="team-model-selector-provider-nav-local-models"]').click();
   const inspected = (await bindings(page, team)).find((binding) => binding.memberName === member);
   assert.equal(
@@ -146,15 +154,19 @@ async function selectOrdinary(
     'The saved funding receipt must remain until the ordinary roster choice is saved'
   );
   assert.equal(staged?.boundAt, previous.boundAt);
+  onStage?.('find-ordinary-model');
   const model = row.locator(
     `[data-testid="team-model-selector-model-option"][data-model-id=${JSON.stringify(`${ordinaryProvider}/${fixture.modelId}`)}]`
   );
+  onStage?.('wait-ordinary-model');
   await model.waitFor({ timeout: 60_000 });
+  onStage?.('validate-ordinary-model');
   assert.equal(
     await model.getAttribute('aria-disabled'),
     'false',
     'The ordinary fixture model must actually be eligible'
   );
+  onStage?.('select-ordinary-model');
   await model.click();
 }
 export async function prepareTeamThroughUi(
@@ -220,29 +232,31 @@ export async function prepareTeamThroughUi(
   reportStage?.('configure-teammates');
   for (
     let attempt = 0;
-    attempt < 20 && (await create.locator('[data-role="member-row"]').count()) > 2;
+    attempt < 20 && (await create.locator('[data-role="member-row"]').count()) > 3;
     attempt++
   )
     await create
       .locator('[data-role="member-row"]')
-      .nth(2)
+      .nth(3)
       .getByRole('button', { name: /^Remove / })
       .click();
   for (
     let attempt = 0;
-    attempt < 2 && (await create.locator('[data-role="member-row"]').count()) < 2;
+    attempt < 3 && (await create.locator('[data-role="member-row"]').count()) < 3;
     attempt++
   )
     await create.getByRole('button', { name: 'Add member', exact: true }).click();
   assert.equal(
     await create.locator('[data-role="member-row"]').count(),
-    2,
-    'Fixture needs exactly two visible teammates'
+    3,
+    'Fixture needs exactly three visible teammates'
   );
   const metered = create.locator('[data-role="member-row"]').nth(0);
   const ordinary = create.locator('[data-role="member-row"]').nth(1);
+  const exhaustion = create.locator('[data-role="member-row"]').nth(2);
   await metered.getByRole('textbox').first().fill(managedMember);
   await ordinary.getByRole('textbox').first().fill(ordinaryMember);
+  await exhaustion.getByRole('textbox').first().fill(exhaustionMember);
   await poll(
     'GetTok lead disables participant model synchronization',
     async () => (await sync.getAttribute('aria-checked')) === 'false' && (await sync.isDisabled())
@@ -254,6 +268,7 @@ export async function prepareTeamThroughUi(
   );
   reportStage?.('choose-managed-teammate');
   const member = await chooseGetTok(page, metered, fixture, team, managedMember);
+  const exhaustionBinding = await chooseGetTok(page, exhaustion, fixture, team, exhaustionMember);
   assert.notEqual(
     member.managed!.keyId,
     lead.managed!.keyId,
@@ -264,13 +279,17 @@ export async function prepareTeamThroughUi(
     lead.gatewayUsageRef,
     'Each immutable fingerprint has a separate retained source'
   );
+  assert.notEqual(exhaustionBinding.managed!.keyId, lead.managed!.keyId);
+  assert.notEqual(exhaustionBinding.managed!.keyId, member.managed!.keyId);
+  assert.notEqual(exhaustionBinding.gatewayUsageRef, lead.gatewayUsageRef);
+  assert.notEqual(exhaustionBinding.gatewayUsageRef, member.gatewayUsageRef);
   reportStage?.('detach-ordinary-teammate');
   await chooseGetTok(page, ordinary, fixture, team, ordinaryMember);
   await selectOrdinary(page, ordinary, fixture, team, ordinaryMember);
   const stagedBindings = await bindings(page, team);
   assert.deepEqual(
     stagedBindings.map((binding) => binding.memberName).sort(),
-    ['team-lead', managedMember, ordinaryMember].sort(),
+    ['team-lead', managedMember, ordinaryMember, exhaustionMember].sort(),
     'The draft ordinary choice must not detach funding before Create succeeds'
   );
   const retainedBeforeSave = stagedBindings.filter(
@@ -319,8 +338,14 @@ export async function prepareTeamThroughUi(
     return matches[0];
   });
   reportStage?.('verify-saved-funding');
-  const saved = await invokeBounded<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', selection);
+  const saved = await invokeBounded<TeamCreateRequest | null>(
+    page,
+    'teams',
+    'getSavedRequest',
+    selection
+  );
   const savedMember = saved?.members.find((item) => item.name === managedMember);
+  const savedExhaustionMember = saved?.members.find((item) => item.name === exhaustionMember);
   const savedBindings = await bindings(page, selection);
   const savedFunding = retainedBeforeSave.map((expected) => {
     const actual = savedBindings.find((binding) => binding.memberName === expected.memberName);
@@ -336,7 +361,13 @@ export async function prepareTeamThroughUi(
     leadModelMatchesSelection: saved?.model === lead.managed?.modelId,
     leadModelMatchesRoute: saved?.model === lead.managedModelRoute,
     memberModelMatchesSelection: savedMember?.model === member.managed?.modelId,
+    memberModelMatchesRoute: savedMember?.model === member.managedModelRoute,
     memberProviderMatchesSelection: savedMember?.providerId === member.managed?.runtimeId,
+    exhaustionModelMatchesRoute:
+      savedExhaustionMember?.model === exhaustionBinding.managedModelRoute,
+    exhaustionRawModelMatchesFixture: exhaustionBinding.managed?.modelId === fixture.modelId,
+    exhaustionProviderMatchesSelection:
+      savedExhaustionMember?.providerId === exhaustionBinding.managed?.runtimeId,
   });
   assert.equal(savedBindings.length, retainedBeforeSave.length, 'Save commits the staged detach');
   assert(
@@ -353,6 +384,20 @@ export async function prepareTeamThroughUi(
     'The saved lead model must still belong to the selected native binding'
   );
   assert.equal(savedMember?.providerId, 'opencode');
+  assert.equal(savedExhaustionMember?.providerId, 'opencode');
+  assert(
+    exhaustionBinding.managedModelRoute,
+    'The selected exhaustion member must have a managed route'
+  );
+  assert.equal(exhaustionBinding.managed?.modelId, fixture.modelId);
+  assert.equal(
+    savedExhaustionMember?.model,
+    exhaustionBinding.managedModelRoute,
+    'Saving the funded exhaustion member must preserve its exact selected native route'
+  );
+  // The picker persists the owner-issued managed route, not an unbound raw model.
+  assert(member.managedModelRoute, 'The selected teammate must have a managed route');
+  assert.equal(member.managed?.modelId, fixture.modelId);
   assert.equal(
     savedMember?.model,
     member.managedModelRoute,
@@ -375,14 +420,22 @@ export async function assertColdSavedTeam(
   owner: NativeHostTeam & { bindings: GatewayMemberBindingDto[]; saved: TeamCreateRequest }
 ): Promise<void> {
   const page = desktop.page;
-  const connection = await poll('original saved-only Host owner after Desktop restart', async () => {
-    const catalog = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
-    if (catalog.state !== 'ready' || catalog.unavailableOwners?.length) return false;
-    return catalog.bindings.find(
-      (binding) =>
-        !binding.projectContext && hostTeamSelectionKey(binding.handle.handleId) === owner.selection
-    );
-  });
+  const connection = await poll(
+    'original saved-only Host owner after Desktop restart',
+    async () => {
+      const catalog = await invoke<BackendConnectionSnapshot>(
+        page,
+        'agentBackend',
+        'getConnections'
+      );
+      if (catalog.state !== 'ready' || catalog.unavailableOwners?.length) return false;
+      return catalog.bindings.find(
+        (binding) =>
+          !binding.projectContext &&
+          hostTeamSelectionKey(binding.handle.handleId) === owner.selection
+      );
+    }
+  );
   const snapshot = await invokeBounded<BackendOperationResult>(page, 'agentBackend', 'invoke', {
     handle: connection.handle,
     commandId: randomUUID(),
@@ -438,7 +491,12 @@ export async function launchOwnedTeam(
   assert(mode === 'saved-draft' || mode === 'existing-team');
   const selectedBindings = await bindings(page, team);
   const lead = selectedBindings.find((binding) => binding.memberName === 'team-lead');
-  const saved = await invokeBounded<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  const saved = await invokeBounded<TeamCreateRequest | null>(
+    page,
+    'teams',
+    'getSavedRequest',
+    team
+  );
   const receipt = mode === 'saved-draft' ? 'runtime-first-launch.json' : 'runtime-relaunch.json';
   await desktop.evidence(receipt, {
     mode,
@@ -684,12 +742,18 @@ export async function removeManagedMemberThroughUi(
   await confirm.waitFor({ state: 'hidden', timeout: 120_000 });
 }
 
+/**
+ * detachPaidMemberThroughUi removes one member's managed binding through the saved team editor.
+ * Its stage callback identifies the exact UI boundary while the other participant's funding remains unchanged.
+ */
 export async function detachPaidMemberThroughUi(
   desktop: DesktopFixture,
   fixture: NativeFixture,
-  team: string
+  team: string,
+  onStage?: (stage: string) => void
 ): Promise<void> {
   const page = desktop.page;
+  onStage?.('cancel-saved-edit');
   const canceled = await openSavedMemberEditor(desktop, team, managedMember);
   await selectOrdinary(page, canceled.target, fixture, team, managedMember);
   const beforeCancel = (await bindings(page, team)).find(
@@ -714,15 +778,24 @@ export async function detachPaidMemberThroughUi(
     'Cancel must preserve the persisted GetTok model route'
   );
 
+  onStage?.('open-saved-editor');
   const { dialog, target } = await openSavedMemberEditor(desktop, team, managedMember);
-  await selectOrdinary(page, target, fixture, team, managedMember);
+  await selectOrdinary(page, target, fixture, team, managedMember, onStage);
+  onStage?.('save-editor');
   const beforeSave = (await bindings(page, team)).find(
     (binding) => binding.memberName === managedMember
   );
   assert.equal(beforeSave?.gatewayUsageRef, beforeCancel.gatewayUsageRef);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  onStage?.('wait-editor-close');
   await dialog.waitFor({ state: 'hidden' });
-  const saved = await invokeBounded<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+  onStage?.('verify-saved-request');
+  const saved = await invokeBounded<TeamCreateRequest | null>(
+    page,
+    'teams',
+    'getSavedRequest',
+    team
+  );
   assert(
     !(await bindings(page, team)).some((binding) => binding.memberName === managedMember),
     'The saved ordinary model and funding detach must commit together'
@@ -735,6 +808,7 @@ export async function detachPaidMemberThroughUi(
     saved?.members.find((member) => member.name === managedMember)?.model,
     `${ordinaryProvider}/${fixture.modelId}`
   );
+  onStage?.('verify-lead-binding');
   assert(
     (await bindings(page, team)).some((binding) => binding.memberName === 'team-lead'),
     'Other participant funding remains owned'

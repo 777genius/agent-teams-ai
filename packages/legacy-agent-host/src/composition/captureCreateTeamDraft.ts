@@ -1,3 +1,4 @@
+import { captureRuntimeAccountTemplateView, selectedRuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
 import { realpathSync, statSync } from 'node:fs';
 import { digest, effectId } from '../team/identity.js';
 
@@ -42,6 +43,7 @@ import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigi
 /** Strict pure draft projection, before any Header, material proof, source or native callback. */
 function projectDraft(profile: TeamHostProfile, raw: unknown, seedDraftDigest: string) {
   const input = createTeamLaunchPreparationInputSchema.parse(raw);
+  profile = captureRuntimeAccountTemplateView(profile, input.managementProfileId).profile;
   const { draft } = input;
   if (!profile.creation?.contextIds.includes(draft.contextId))
     throw new TeamLaunchError('forbidden', 'creation-context');
@@ -90,7 +92,7 @@ function projectDraft(profile: TeamHostProfile, raw: unknown, seedDraftDigest: s
   // A draft may never borrow an existing member's account or conversation recipe.
   const explicit = {
     ...profile,
-    runtime: { members: [], providerTemplates: templates },
+    runtime: { ...profile.runtime, members: [], providerTemplates: templates },
   };
   const roster = {
     revision: teamRosterRevision(members, 0, draft.savedSettings),
@@ -257,6 +259,8 @@ export function captureCreateTeamDraftOriginal(
 ) {
   assertCurrent();
   const input = createTeamLaunchPreparationInputSchema.parse(raw);
+  const accountView = captureRuntimeAccountTemplateView(profile, input.managementProfileId);
+  profile = accountView.profile;
   const original = structuredClone({
     owner: profile.owner,
     principalId: profile.principalId,
@@ -309,6 +313,7 @@ export function captureCreateTeamDraftOriginal(
         projectPath,
         selection: { kind: 'current' },
       });
+    if (raw.slot.kind === 'account-template' && !original?.reference) return held();
     return {
       memberId: member.memberId,
       providerId,
@@ -330,6 +335,7 @@ export function captureCreateTeamDraftOriginal(
     if (lost) return held();
     try {
       assertCurrent();
+      accountView.assertCurrent();
       if (
         !profile.creation?.contextIds.includes(input.draft.contextId) ||
         sources !== sourceOwner ||
@@ -419,7 +425,8 @@ export function captureCreateTeamDraftOriginal(
     preparing();
     const providers = [...new Set(selected.map((row) => row.raw.recipe.provider))];
     originalTemplates = prepareTemplates
-      ? await prepareTemplates(providers, preparing, identity.value.fingerprintKdf)
+      ? await prepareTemplates(providers, preparing, identity.value.fingerprintKdf,
+          selectedRuntimeAccountTemplateView(profile))
       : typeof templates === 'function'
         ? templates()
         : templates;
@@ -525,6 +532,7 @@ export function captureCreateTeamDraftOriginal(
         owner: original.owner,
         principalId: original.principalId,
         draft: original.input.draft,
+        ...(original.input.managementProfileId === undefined ? {} : { managementProfileId: original.input.managementProfileId }),
       },
       identity,
       assertCurrent: assertObserved,

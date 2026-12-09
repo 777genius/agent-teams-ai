@@ -1,0 +1,74 @@
+import { createLogger } from '@shared/utils/logger';
+
+import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
+
+export function withoutHash(value: string): string | null {
+  try {
+    const url = new URL(value);
+    url.hash = '';
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+/** Only the app's selected main frame may exercise configured backend handles. */
+export function captureBackendSenderContext(
+  event: IpcMainInvokeEvent,
+  window: BrowserWindow | null,
+  expectedRendererUrl: string,
+  getActiveContextId: () => string
+): string | null {
+  if (!window || window.isDestroyed()) return null;
+  const contents = window.webContents;
+  const expected = withoutHash(expectedRendererUrl);
+  if (
+    !expected ||
+    contents.isDestroyed() ||
+    event.sender !== contents ||
+    !event.senderFrame ||
+    event.senderFrame !== contents.mainFrame ||
+    withoutHash(event.senderFrame.url) !== expected ||
+    withoutHash(contents.getURL()) !== expected
+  )
+    return null;
+  return getActiveContextId();
+}
+
+/** Capture the selected sender and report a refusal once without private URL or path fields. */
+export function createBackendSenderContextCapture(options: {
+  getMainWindow(): BrowserWindow | null;
+  expectedRendererUrl: string;
+  getActiveContextId(): string;
+}): (event: IpcMainInvokeEvent) => string | null {
+  let reportedSenderRefusal = false;
+  return (event) => {
+    const window = options.getMainWindow();
+    const context = captureBackendSenderContext(
+      event,
+      window,
+      options.expectedRendererUrl,
+      options.getActiveContextId
+    );
+    if (context === null && !reportedSenderRefusal) {
+      reportedSenderRefusal = true;
+      try {
+        const contents = window && !window.isDestroyed() ? window.webContents : null;
+        createLogger('IPC:AgentBackend').warn('Captured backend sender refused', {
+          windowAvailable: !!contents && !contents.isDestroyed(),
+          mainSender: event.sender === contents,
+          frameAvailable: !!event.senderFrame,
+          mainFrame: !!contents && event.senderFrame === contents.mainFrame,
+          frameUrl:
+            withoutHash(event.senderFrame?.url ?? '') === withoutHash(options.expectedRendererUrl),
+          contentsUrl:
+            !!contents &&
+            withoutHash(contents.getURL()) === withoutHash(options.expectedRendererUrl),
+        });
+      } catch {
+        /* An already destroyed frame remains refused. */
+      }
+    }
+    return context;
+  };
+}

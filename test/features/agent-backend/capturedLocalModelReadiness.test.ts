@@ -21,15 +21,18 @@ describe('captured local readiness dispatch budget', () => {
     }
   });
 
-  it.each([0, 0.5, Number.NaN])('rejects an unusable captured budget (%s)', (remaining) => {
-    const budget = preserveCapturedDispatchBudget({ remainingMs: () => remaining });
-    try {
-      budget.remainingMs();
-      throw new Error('expected readiness budget to reject');
-    } catch (error) {
-      expect(error).toMatchObject({ outcome: 'unknown' });
+  it.each([0, 0.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'retains an unknown outcome for an unusable captured budget %s',
+    (remaining) => {
+      const budget = preserveCapturedDispatchBudget({ remainingMs: () => remaining });
+      try {
+        budget.remainingMs();
+        throw new Error('expected readiness budget to reject');
+      } catch (error) {
+        expect(error).toMatchObject({ outcome: 'unknown' });
+      }
     }
-  });
+  );
   it('preserves a usable whole-millisecond captured budget', () => {
     const budget = preserveCapturedDispatchBudget({ remainingMs: () => 1.5 });
     expect(budget.remainingMs()).toBe(1);

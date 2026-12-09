@@ -16,6 +16,13 @@ export interface ProcessIdentity {
 export const selectedCdpPort = Number(process.env.LEGACY_DESKTOP_CDP_PORT ?? 9222);
 assert.ok(Number.isInteger(selectedCdpPort) && selectedCdpPort >= 1024 && selectedCdpPort <= 65535);
 
+/** Only these exact cold-readback contracts may retain additional saved Team bindings. */
+export function assertDesktopSavedTeamBindingsMode(mode: string): void {
+  assert.ok(mode === 'native-mixed-create-launch-ui' ||
+    (mode === 'emulated-import-lifecycle-ui' && process.env.LEGACY_DESKTOP_IMPORT_MIXED_SAVED_ONLY === '1'),
+    'only the original mixed create or explicitly selected mixed saved-import cold boundary accepts retained bindings');
+}
+
 /** The original captured runtime identity checks, shared by every Desktop proof mode. */
 export async function assertDesktopRuntimePins(fixture: {
   node: string; pins: { nodeSha256: string; hostEntrySha256: string;
@@ -41,6 +48,12 @@ export function assertDesktopProofEnvironment(linuxModeAllowed: boolean): void {
   assert.equal(process.env.LEGACY_DESKTOP_BACKEND_GO, '1', 'root must authorize actual pnpm dev:mcp launch');
   desktopFiniteHeapNodeOptions();
   const emulatedOnly = process.env.LEGACY_DESKTOP_EMULATED_ONLY;
+  const mixedSavedImport = process.env.LEGACY_DESKTOP_IMPORT_MIXED_SAVED_ONLY;
+  if (mixedSavedImport !== undefined) {
+    assert.equal(mixedSavedImport, '1', 'exact mixed saved-source admission');
+    assert.equal(emulatedOnly, '1', 'mixed saved-source requires provider emulation');
+    assert.equal(process.env.LEGACY_DESKTOP_PROOF_MODE, 'emulated-import-lifecycle-ui', 'mixed saved-source requires its original import lifecycle');
+  }
   assert.ok(emulatedOnly === undefined || emulatedOnly === '1', 'explicit provider-emulation admission');
   if (emulatedOnly === '1') {
     const mode = process.env.LEGACY_DESKTOP_PROOF_MODE;
@@ -58,6 +71,7 @@ export function assertDesktopProofEnvironment(linuxModeAllowed: boolean): void {
     const allowed = /^LEGACY_DESKTOP_(?:BACKEND_GO|EMULATED_ONLY|PROOF_MODE|CDP_PORT|TEST_DISPLAY|TEST_XAUTHORITY|TEST_FINITE_HEAP_(?:1536|1536_UV4|1536_UV4_GO600|4096)|COREPACK_HOME|NODE_SHA256|HOST_ENTRY_SHA256|PNPM_PATH|PNPM_SHA256|COREPACK_PACKAGE_SHA256|COREPACK_LIBRARY_SHA256)$/u;
     for (const key of Object.keys(process.env))
       if (key.startsWith('LEGACY_DESKTOP_')) assert.ok(allowed.test(key) ||
+        key === 'LEGACY_DESKTOP_IMPORT_MIXED_SAVED_ONLY' && mixedSavedImport === '1' ||
         mode === 'review-readback-ui' && /^LEGACY_DESKTOP_READBACK_(?:ROOT|RECEIPT_SHA256)$/u.test(key) ||
         controlled && /^LEGACY_DESKTOP_PROCESS_CAPTURE_(?:PATH|SHA256)$/u.test(key),
         `provider-emulation refuses ${key}`);

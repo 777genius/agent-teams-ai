@@ -21,6 +21,7 @@ import {
 } from './CapturedProviderCredentials';
 import { CapturedProviderOAuth } from './CapturedProviderOAuth';
 import { withCapturedClaudeAuthentication } from './withCapturedClaudeAuthentication';
+import { withCapturedOpenCodeAccounts } from './withCapturedOpenCodeAccounts';
 
 import type * as Dto from '../../../contracts';
 import type { RuntimeProviderManagementPort } from '../../../core/application';
@@ -33,12 +34,18 @@ export interface CapturedRuntimeProviderManagementDependencies {
   /** Shell captures the active service context before awaiting backend initialization. */
   capture(
     projectPath: string | null,
-    isCurrent?: () => boolean
+    isCurrent?: () => boolean,
+    connectionContextToken?: string
   ): Promise<CapturedProviderManagement>;
+  listAccounts?(
+    projectPath: string | null,
+    isCurrent?: () => boolean
+  ): Promise<Dto.RuntimeProviderAccountChoiceDto[]>;
   oauth?: CapturedProviderOAuthDependencies;
   captureOAuthScope?(
     projectPath: string | null,
-    isCurrent?: () => boolean
+    isCurrent?: () => boolean,
+    connectionContextToken?: string
   ): CapturedOAuthRequestScope;
   captureClaude?: CapturedRuntimeProviderManagementDependencies['capture'];
 }
@@ -163,7 +170,7 @@ export function createCapturedRuntimeProviderManagementClient(
   };
   const capture = (input: Dto.RuntimeProviderManagementLoadViewInput) => {
     if (input?.runtimeId !== 'opencode') throw new Error('Unsupported runtime');
-    return deps.capture(input.projectPath ?? null);
+    return deps.capture(input.projectPath ?? null, undefined, input.connectionContextToken);
   };
   const catalog = async (target: CapturedProviderManagement, providerId?: string) =>
     parseManagementCatalog(
@@ -480,7 +487,12 @@ export function createCapturedRuntimeProviderManagementClient(
         if (deps.captureOAuthScope)
           return await oauth.connectCaptured(
             captured,
-            () => deps.captureOAuthScope!(captured.projectPath ?? null, scope?.isCurrent),
+            () =>
+              deps.captureOAuthScope!(
+                captured.projectPath ?? null,
+                scope?.isCurrent,
+                captured.connectionContextToken
+              ),
             async (route, current) => {
               current();
               const target = await route.capture();
@@ -583,7 +595,9 @@ export function createCapturedRuntimeProviderManagementClient(
         return unsupported();
       const projectPath = scope === 'all_projects' ? null : captured.projectPath!;
       try {
-        const target = await capture({ ...captured, projectPath });
+        // The account token is bound to the currently selected project. Capture that
+        // original scope, then apply the all-projects preference independently.
+        const target = await capture({ ...captured, projectPath: captured.projectPath ?? null });
         if (!target.preferences || (scope === 'project' && !target.preferences.projectRoot))
           return unsupported();
         const preferences = await selectedPreferences(target, null);
@@ -726,5 +740,9 @@ export function createCapturedRuntimeProviderManagementClient(
         : Promise.resolve({ ok: false, error: 'Sign-in operation unavailable.' }),
     onOAuthProgress: (listener) => oauth?.subscribe(listener) ?? (() => {}),
   };
-  return withCapturedClaudeAuthentication(port, deps.captureClaude, oauth);
+  return withCapturedClaudeAuthentication(
+    withCapturedOpenCodeAccounts(port, deps.listAccounts),
+    deps.captureClaude,
+    oauth
+  );
 }

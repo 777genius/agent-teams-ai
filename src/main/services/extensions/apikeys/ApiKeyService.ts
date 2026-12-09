@@ -59,7 +59,6 @@ const PBKDF2_SALT = 'claude-apikey-storage-v1';
 export class ApiKeyService {
   private readonly filePath: string;
   private cache: StoredApiKey[] | null = null;
-  private initialRead: Promise<StoredApiKey[]> | undefined;
   private mutations = Promise.resolve();
   private aesKey: Buffer | null = null;
   private readonly reportedDecryptFailures = new Set<string>();
@@ -184,7 +183,7 @@ export class ApiKeyService {
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.mutations.then(() =>
-      this.policy.sharedDurableStore ? this.withSharedStoreLock(operation) : operation()
+      this.withSharedStoreLock(operation)
     );
     this.mutations = result.then(
       () => undefined,
@@ -485,17 +484,11 @@ export class ApiKeyService {
 
   /** Shared mutations already own the file lock; never re-enter it. */
   private readMutationStore(): Promise<StoredApiKey[]> {
-    return this.policy.sharedDurableStore ? this.loadStore() : this.readStore();
+    return this.loadStore();
   }
 
   private readStore(): Promise<StoredApiKey[]> {
-    if (this.policy.sharedDurableStore) return this.withSharedStoreLock(() => this.loadStore());
-    if (this.cache) return Promise.resolve(this.cache);
-    this.initialRead ??= this.loadStore().catch((error: unknown) => {
-      this.initialRead = undefined;
-      throw error;
-    });
-    return this.initialRead;
+    return this.withSharedStoreLock(() => this.loadStore());
   }
 
   private async loadStore(): Promise<StoredApiKey[]> {

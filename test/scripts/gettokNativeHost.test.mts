@@ -99,7 +99,10 @@ const runtime: BackendRuntimeSnapshot = {
 
 await test('allowance proof requires the exact failed Host delivery, never nearby runtime failure', () => {
   assert.deepEqual(currentHostTurnFailure(messageId, receipt, runtime, 'lead'), delivery);
-  assert.equal(currentHostTurnFailure(messageId, { ...receipt, phase: 'applying' }, runtime, 'lead'), null);
+  assert.equal(
+    currentHostTurnFailure(messageId, { ...receipt, phase: 'applying' }, runtime, 'lead'),
+    null
+  );
   assert.equal(
     currentHostTurnFailure(
       messageId,
@@ -140,7 +143,10 @@ await test('server witness requires the current public tag, actual 402 and the e
   assert.equal(await readNativeDenialWitness(filename, messageId, since), null);
   await publish(valid);
   assert.deepEqual(await readNativeDenialWitness(filename, messageId, since), valid);
-  assert.equal((await readNativeDenialWitness(filename, messageId, since))?.code, 'USAGE_LIMIT_EXCEEDED');
+  assert.equal(
+    (await readNativeDenialWitness(filename, messageId, since))?.code,
+    'USAGE_LIMIT_EXCEEDED'
+  );
   await publish({ ...valid, messageId: 'older-message' });
   assert.equal(await readNativeDenialWitness(filename, messageId, since), null);
   await publish({ ...valid, observedAt: new Date(since - 1).toISOString() });

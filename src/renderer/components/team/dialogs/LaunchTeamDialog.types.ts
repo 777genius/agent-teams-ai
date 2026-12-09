@@ -45,7 +45,7 @@ interface LaunchDialogRelaunchMode extends LaunchDialogBase {
     rosterMetadata?: Parameters<
       typeof import('./teamRelaunchFlow').executeTeamRelaunch
     >[0]['rosterMetadata'],
-    onMembersSaved?: () => void
+    onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>
   ) => Promise<void>;
 }
 

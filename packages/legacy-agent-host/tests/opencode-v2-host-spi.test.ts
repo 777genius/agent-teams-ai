@@ -992,7 +992,19 @@ test('V2 launch rejects unproven model/variant changes and V1 permission modes',
 });
 
 test('V1 factory refuses a generation-selected V2 member before starting a server', () => {
-  assert.throws(() => createOpenCodeMemberProvider(context()), /V2 cannot run through/);
+  let processes = 0, requests = 0;
+  assert.throws(() => createOpenCodeMemberProvider(context(), {
+    createProcess() {
+      processes++;
+      throw new Error('TEST refused generation reached process creation');
+    },
+    async fetchImpl() {
+      requests++;
+      throw new Error('TEST refused generation reached HTTP');
+    },
+  }), { message: 'Unsupported OpenCode V1 provider version' });
+  assert.equal(processes, 0);
+  assert.equal(requests, 0);
 });
 
 test('V2 adapter rejects V1, unsupported versions and V1 plugin before owner access', () => {

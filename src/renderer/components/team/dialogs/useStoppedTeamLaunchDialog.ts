@@ -21,6 +21,7 @@ interface State {
   retainedLegacyLaunch?: RetainedLegacyLaunchChoice;
   memberSettingsCommandId?: string;
   memberSettingsCommitted?: boolean;
+  memberBindingsCommitted?: boolean;
 }
 export function useStoppedTeamLaunchDialog(
   teamName: string,
@@ -45,6 +46,7 @@ export function useStoppedTeamLaunchDialog(
         | 'baselineMembers'
         | 'memberSettingsCommandId'
         | 'memberSettingsCommitted'
+        | 'memberBindingsCommitted'
       >
     ) => {
       if (project.retainedHistory && project.logicalTeamName) {

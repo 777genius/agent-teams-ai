@@ -6,6 +6,7 @@ import {
   BackendOperationsFacade,
   DesktopBackendFeature,
 } from '../../../src/features/agent-backend/main';
+import * as accountPreparation from '../../../src/features/agent-backend/main/composition/prepareCreatedAccountTeam';
 import {
   prepareDesktopCapturedTeam,
   prepareDesktopCreatedTeam,
@@ -311,7 +312,7 @@ describe('captured Create preparation exception diagnostics', () => {
         const cwd = stage === 'draft' ? '/TEST/other-workspace' : draft.cwd;
         expect(await prepareDesktopCreatedTeam(event, context, cwd)).toEqual(refusal);
         expect(entries.map((entry) => entry.args)).toEqual([
-          ['Create check', { stage, reason: 'exception' }],
+          ['Create check', { stage, reason: 'unavailable' }],
         ]);
         expect(entries[0]?.level).toBe('diagnostic');
         expect(propertyRead).not.toHaveBeenCalled();
@@ -323,14 +324,35 @@ describe('captured Create preparation exception diagnostics', () => {
     }
   );
 
+  it.each(['held', 'hold', 'TEST-private-token'])(
+    'records only finite outer creation code %s without changing the public refusal',
+    async (code) => {
+      const f = fixture();
+      const failure = Object.assign(new Error('/TEST/private-account TOKEN=TEST-secret'), { code });
+      vi.spyOn(DesktopBackendFeature.prototype, 'captureTeamCreation').mockRejectedValue(failure);
+      const entries: logger.LogSinkEntry[] = [];
+      const remove = observe(entries);
+      try {
+        expect(await prepareDesktopCreatedTeam(f.event, context, draft.cwd)).toEqual(refusal);
+        expect(entries.map(entry => entry.args)).toEqual([
+          ['Create check', { stage: 'prepare',
+            reason: code === 'TEST-private-token' ? 'unavailable' : code }],
+        ]);
+        expect(JSON.stringify(entries)).not.toContain('TEST-private');
+        expect(JSON.stringify(entries)).not.toContain('TEST-secret');
+        expect(f.invoke).not.toHaveBeenCalled();
+      } finally { remove(); }
+    }
+  );
+
   it.each([true, false])(
     'preserves an ordinary ready:%s result without a diagnostic',
     async (ready) => {
-      const f = fixture();
       const result: TeamProvisioningPrepareResult = { ready, message: 'TEST original result' };
-      const prepare = vi
-        .spyOn(DesktopBackendFeature.prototype, 'prepareCreatedTeam')
+      const prepare = vi.fn<ReturnType<typeof accountPreparation.createAccountTeamPreparation>>()
         .mockResolvedValue(result);
+      vi.spyOn(accountPreparation, 'createAccountTeamPreparation').mockReturnValue(prepare);
+      const f = fixture();
       const entries: logger.LogSinkEntry[] = [];
       const remove = observe(entries);
       try {
@@ -339,7 +361,8 @@ describe('captured Create preparation exception diagnostics', () => {
           'TEST-original-context',
           context.preparationId,
           draft,
-          { isCurrent: expect.any(Function) }
+          { isCurrent: expect.any(Function) },
+          undefined
         );
         expect(entries).toEqual([]);
         expect(f.invoke).not.toHaveBeenCalled();

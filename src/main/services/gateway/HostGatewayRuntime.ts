@@ -1,20 +1,17 @@
 import {
   createTeamLaunchCaptureResultSchema,
   createTeamLaunchPreparationInputSchema,
-  createTeamLaunchSubmitResultSchema,
-  launchSummarySchema,
 } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
-import { hostTeamSelectionKey, readMemberActionView } from '@features/agent-backend/contracts';
+import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
 import {
   BackendRoutingError,
   HostClientError,
-  projectLaunchRestorations,
   projectTeamLifecycle,
 } from '@features/agent-backend/main';
 import {
   buildOpenCodeGatewayArtifactConfigureInput,
   buildOpenCodeGatewayModelRoute,
-  toOpenCodeGatewayProviderId,
+  getManagedModelRoute,
 } from '@features/gateway-provider/main';
 import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
@@ -22,8 +19,10 @@ import { hostGatewayRunId } from './GatewayRunMetadataStore';
 import {
   configuredHostGatewayMembers as configuredMembers,
   gatewayModel,
+  isManagedHostModel,
 } from './HostGatewayModelSelection';
 import {
+  createHostLaunchObserver,
   digest,
   observeHostProbe,
   operationKind,
@@ -120,160 +119,18 @@ export function createHostGatewayRuntime(deps: {
       operation.commandId
     );
   const readConfiguration = readHostLaunchConfiguration(deps.readOperation);
+  const requiresManagedSource = async (members: readonly Member[]) => {
+    if (!members.some((member) => gatewayModel(member.model))) return false;
+    const { sources } = await deps.feature.readGatewayRetirementSnapshot();
+    return members.some((member) => isManagedHostModel(member.model, sources));
+  };
 
-  async function observeLaunch(
-    operation: HostTeamOperation,
-    result: unknown,
-    rows: readonly Snapshot[],
-    recovery = false
-  ) {
-    if (operation.method === 'team.roster.replace')
-      return observeHostRosterLaunch(operation, result, rows, deps, readConfiguration);
-    if (!rows.length) return;
-    let handleId = operation.handle?.handleId;
-    let launch: ReturnType<typeof launchSummarySchema.parse> | undefined;
-    let names: { memberId: string; name: string }[] = [];
-    let selectedGeneration: string | undefined;
-    if (operation.method === 'team.creation.submit') {
-      const parsed = createTeamLaunchSubmitResultSchema.safeParse(result);
-      if (!parsed.success || parsed.data.creation.commandId !== operation.commandId) return;
-      const original = createTeamLaunchPreparationInputSchema.parse(operation.payload);
-      if (
-        parsed.data.creation.record.teamName !== original.draft.teamName ||
-        parsed.data.creation.record.contextId !== operation.contextId
-      )
-        return;
-      const execution = parsed.data.execution ?? parsed.data.creation.record;
-      handleId = execution.binding.handleId;
-      names = execution.members.map((member) => ({
-        memberId: member.memberId,
-        name: member.label,
-      }));
-      launch = parsed.data.launch;
-    } else {
-      const value = valueOf(result),
-        parsed = launchSummarySchema.safeParse(value);
-      if (parsed.success) launch = parsed.data;
-      else if (operation.method === 'runtime.restore') {
-        const input = record(operation.payload) ? operation.payload : {};
-        const expected = rows[0]?.host.expectedBinding;
-        if (!expected || !operation.handle) return;
-        if (record(value) && Array.isArray(value.restorations)) {
-          const restored = projectLaunchRestorations(value, {
-            handle: operation.handle,
-            commandId: operation.commandId,
-            operation: 'team.launch.restorations.read',
-            payload: { launchId: expected.runId },
-          });
-          const receipt = restored.restorations.find(
-            (row) =>
-              row.commandId === operation.commandId &&
-              row.memberId === input.memberId &&
-              row.sourceGeneration === input.expectedGeneration &&
-              row.reference === input.reference
-          );
-          selectedGeneration = receipt?.selectedGeneration;
-        } else if (
-          record(value) &&
-          value.memberId === input.memberId &&
-          typeof value.generation === 'string'
-        ) {
-          selectedGeneration = value.generation;
-        }
-        if (!selectedGeneration || selectedGeneration === input.expectedGeneration) return;
-        launch = (await readConfiguration({ ...operation, payload: { launchId: expected.runId } }))
-          ?.launch;
-      } else if (operation.method === 'team.member.action.execute' && value) {
-        const action = readMemberActionView(value);
-        if (
-          action.commandId !== operation.commandId ||
-          action.action !== 'restart' ||
-          !action.selectedGeneration
-        )
-          return;
-        selectedGeneration = action.selectedGeneration;
-        launch = (await readConfiguration(operation))?.launch;
-      } else if (operation.method === 'runtime.open') {
-        const captured = await readConfiguration(operation);
-        launch = captured?.launch;
-        names =
-          captured?.view.members.map((member) => ({
-            memberId: member.memberId,
-            name: member.label,
-          })) ?? [];
-      }
-    }
-    if (!launch || !handleId) return;
-    const payload = record(operation.payload) ? operation.payload : {};
-    if (typeof payload.launchId === 'string' && launch.launchId !== payload.launchId) return;
-    const originalWasStart = operation.method === 'team.launch.start';
-    for (const row of rows) {
-      if (
-        row.endedAt &&
-        !(row.hostCapturedStopped && row.hostDispatched && row.hostCapturedBinding)
-      )
-        continue;
-      // A launch read from a different start command is not evidence for any participant.
-      if (originalWasStart && launch.admission?.commandId !== row.host.commandId) continue;
-      const memberId =
-        row.host.memberId ?? names.find((member) => member.name === row.memberName)?.memberId;
-      const member = launch.members.find((member) => member.memberId === memberId);
-      const noAllocation =
-        member?.attempt.noAllocation && ['failed', 'skipped'].includes(member.attempt.status);
-      const known = row.hostBindings ?? [];
-      const expected = row.host.expectedBinding ?? row.hostCapturedBinding;
-      if (!member?.binding) {
-        // Only a command-correlated creation/start with no retained generation can
-        // prove that a null binding never allocated this receipt's runtime.
-        if (
-          noAllocation &&
-          !known.length &&
-          !expected &&
-          !selectedGeneration &&
-          (operation.method === 'team.creation.submit' || originalWasStart)
-        )
-          await metadata.abortUnspawnedLaunch(row.id, 'no-allocation', row.hostDispatchId);
-        continue;
-      }
-      const binding = member.binding;
-      if (binding.memberId !== member.memberId || binding.runId !== launch.launchId) continue;
-      if (
-        known.length &&
-        !known.some((value) => hostGatewayRunId(value) === hostGatewayRunId(binding))
-      )
-        continue;
-      if (selectedGeneration && binding.generation !== selectedGeneration) continue;
-      if (
-        row.hostCapturedBinding &&
-        hostGatewayRunId(row.hostCapturedBinding) !== hostGatewayRunId(binding)
-      )
-        continue;
-      if (
-        expected &&
-        !selectedGeneration &&
-        hostGatewayRunId(expected) !== hostGatewayRunId(binding)
-      )
-        continue;
-      // Current launch reads are not original generation receipts. Missing evidence keeps the hold.
-      if (recovery && !known.length && !expected && !selectedGeneration) continue;
-      if (noAllocation) {
-        await metadata.abortUnspawnedLaunch(row.id, 'no-allocation', row.hostDispatchId);
-        continue;
-      }
-      if (!member.attempt.claimed && !member.attempt.everReady) continue;
-      await metadata.recordHostRuns(
-        row.id,
-        [
-          {
-            binding,
-            startedAt: new Date(member.attempt.startedAtMs).toISOString(),
-            running: member.attempt.nativeReady,
-          },
-        ],
-        handleId
-      );
-    }
-  }
+  const observeLaunch = createHostLaunchObserver(
+    metadata,
+    readConfiguration,
+    (operation, result, rows) =>
+      observeHostRosterLaunch(operation, result, rows, deps, readConfiguration)
+  );
 
   async function observeCreationCapture(operation: HostTeamOperation, result: unknown) {
     const capture = createTeamLaunchCaptureResultSchema.parse(result);
@@ -285,13 +142,15 @@ export function createHostGatewayRuntime(deps: {
     )
       throw new Error('The original Host creation capture changed.');
     const execution = capture.execution ?? capture.creation.record;
-    const required = configuredMembers(
-      original.draft.savedSettings,
-      original.draft.members.map((member) => ({
-        name: member.name,
-        settings: member.memberSettings,
-      }))
-    ).some((member) => gatewayModel(member.model));
+    const required = await requiresManagedSource(
+      configuredMembers(
+        original.draft.savedSettings,
+        original.draft.members.map((member) => ({
+          name: member.name,
+          settings: member.memberSettings,
+        }))
+      )
+    );
     await metadataOperation(required, async () => {
       for (const row of await originalRows(operation)) {
         if (row.endedAt) continue;
@@ -603,7 +462,7 @@ export function createHostGatewayRuntime(deps: {
       prior = await originalRows(operation);
     } catch (error) {
       const ordinary = await selectHostGatewayMembers(operation, deps, readConfiguration);
-      if (ordinary.members.some((member) => gatewayModel(member.model))) throw error;
+      if (await requiresManagedSource(ordinary.members)) throw error;
       ordinary.current();
       deps.onRecoveryFailure?.();
       return dispatch();
@@ -613,9 +472,11 @@ export function createHostGatewayRuntime(deps: {
     // A replay owns its original artifact and funding source. Current bindings cannot replace them.
     const replay = async () => {
       // A prior rename may have succeeded even if its durability confirmation failed.
+      // Completed receipts already own their dispatch. A cached replay must not
+      // reopen them or fail simply because their original runtime has stopped.
       await metadataOperation(
         prior.some((row) => Boolean(row.gatewayUsageRef)),
-        () => metadata.markHostDispatched(prior.map((row) => row.id))
+        () => metadata.markHostDispatched(prior.filter((row) => !row.endedAt).map((row) => row.id))
       );
       let result: Awaited<ReturnType<typeof dispatch>>;
       if (operation.method === 'team.roster.replace') {
@@ -655,11 +516,12 @@ export function createHostGatewayRuntime(deps: {
           members: [] as Member[],
           current: () => undefined,
           savedOnly: true,
+          ownershipSelection: undefined,
         }
       : await selectHostGatewayMembers(operation, deps, readConfiguration);
-    const managed =
+    let managed =
       prior.some((row) => Boolean(row.gatewayUsageRef)) ||
-      selected.members.some((member) => gatewayModel(member.model));
+      (await requiresManagedSource(selected.members));
     let retained: Snapshot[] = [];
     const key = operationKey(operation, operationKind(operation.method));
     preparing.set(key, (preparing.get(key) ?? 0) + 1);
@@ -741,27 +603,24 @@ export function createHostGatewayRuntime(deps: {
             // Provider IDs are user-controlled OpenCode configuration. The
             // reserved-looking ID shape alone is not proof of GetTok ownership:
             // require the exact saved member route receipt before treating it as paid.
-            const bindings = await deps.feature.listGatewayBindings(selected.teamName);
+            const { bindings, sources } = await deps.feature.readGatewayRetirementSnapshot();
             selected.current();
+            const managedSource = isManagedHostModel(member.model, sources);
+            managed ||= managedSource;
             const exactManagedBinding = bindings.find(
               (binding) =>
-                binding.memberName === member.name && binding.managedModelRoute === member.model
+                binding.teamName === selected.teamName &&
+                binding.memberName === member.name &&
+                [binding.gatewayUsageRef, binding.draftChange?.previous?.gatewayUsageRef].some(
+                  (ref) =>
+                    ref &&
+                    getManagedModelRoute(
+                      sources.find((source) => source.gatewayUsageRef === ref)
+                    ) === member.model
+                )
             );
             if (!exactManagedBinding) {
-              const sources = await deps.feature.listGatewayUsageSources();
-              selected.current();
-              if (
-                bindings.some(
-                  (binding) =>
-                    binding.managed?.kind === 'gettok' &&
-                    gatewayModel(binding.managedModelRoute)?.sourceId === route.sourceId
-                ) ||
-                sources.some(
-                  (source) =>
-                    (source.managed?.kind === 'gettok' || source.fundingSource === 'gettok') &&
-                    toOpenCodeGatewayProviderId(source) === route.sourceId
-                )
-              )
+              if (managedSource)
                 throw new Error('This participant no longer owns its saved gateway route.');
               await snapshotMember(member);
               continue;
@@ -773,7 +632,11 @@ export function createHostGatewayRuntime(deps: {
             const connection = await deps.feature.resolveMemberConnection(
               selected.teamName,
               member.name,
-              route.modelId
+              route.modelId,
+              {
+                submittedManagedRoute: member.model,
+                ownershipSelection: selected.ownershipSelection,
+              }
             );
             selected.current();
             if (!connection)
@@ -793,68 +656,118 @@ export function createHostGatewayRuntime(deps: {
           );
           throw error;
         }
-        selected.current();
-        const dispatchIds = [...ids, ...retained.map((row) => row.id)];
-        if (
-          dispatchIds.length &&
-          !(await metadataOperation(managed, async () => {
-            await metadata.markHostDispatched(dispatchIds);
-            return true;
-          }))
-        )
-          ids.length = 0;
-        let result;
-        try {
-          result =
-            operation.method === 'team.roster.replace'
-              ? await dispatch(
-                  createRosterCaptureObserver(
-                    selected.members,
-                    () => originalRows(operation),
-                    metadata,
-                    selected.current,
-                    deps.onRecoveryFailure
+        const dispatchPrepared = async () => {
+          selected.current();
+          // A fresh retry of a proven no-allocation generation keeps its original
+          // funding owner. Reuse that owner's existing retry transition so the
+          // next dispatch gets a new identity without replacing its source.
+          for (const row of retained)
+            if (row.hostNoAllocation && !row.runs.length)
+              await metadataOperation(managed, () => metadata.snapshotHostLaunch(row));
+          const dispatchIds = [
+            ...ids,
+            ...retained.filter((row) => !row.endedAt || row.hostNoAllocation).map((row) => row.id),
+          ];
+          if (
+            dispatchIds.length &&
+            !(await metadataOperation(managed, async () => {
+              await metadata.markHostDispatched(dispatchIds);
+              return true;
+            }))
+          )
+            ids.length = 0;
+          let result;
+          try {
+            result =
+              operation.method === 'team.roster.replace'
+                ? await dispatch(
+                    createRosterCaptureObserver(
+                      selected.members,
+                      () => originalRows(operation),
+                      metadata,
+                      selected.current,
+                      deps.onRecoveryFailure
+                    )
                   )
-                )
-              : await dispatch();
-        } catch (error) {
+                : await dispatch();
+          } catch (error) {
+            if (
+              !prior.some((row) => row.hostDispatched) &&
+              (error instanceof BackendRoutingError || error instanceof HostClientError) &&
+              error.outcome === 'not-dispatched'
+            )
+              await Promise.allSettled(
+                ids.map((id) => metadata.abortUnspawnedLaunch(id, 'not-dispatched'))
+              );
+            throw error;
+          }
           if (
             !prior.some((row) => row.hostDispatched) &&
-            (error instanceof BackendRoutingError || error instanceof HostClientError) &&
-            error.outcome === 'not-dispatched'
+            record(result) &&
+            result.ok === false &&
+            result.outcome === 'not-dispatched'
           )
             await Promise.allSettled(
               ids.map((id) => metadata.abortUnspawnedLaunch(id, 'not-dispatched'))
             );
-          throw error;
-        }
-        if (
-          !prior.some((row) => row.hostDispatched) &&
-          record(result) &&
-          result.ok === false &&
-          result.outcome === 'not-dispatched'
-        )
-          await Promise.allSettled(
-            ids.map((id) => metadata.abortUnspawnedLaunch(id, 'not-dispatched'))
-          );
-        await metadataOperation(managed, async () => {
-          const rows = ids.length ? await originalRows(operation) : [];
-          if (operationKind(operation.method) === 'launch')
-            await observeLaunch(operation, result, rows);
-          else await observeHostProbe(metadata, operation, result, rows);
-        });
-        for (const retainedRow of retained)
-          await settleBindings(retainedRow, operation).catch(() => deps.onRecoveryFailure?.());
-        if (
-          operation.method === 'team.roster.replace' ||
-          operation.method === 'team.member.action.execute'
-        )
-          await metadataOperation(false, () => reconcile(operation));
-        return result;
+          await metadataOperation(managed, async () => {
+            const rows = ids.length ? await originalRows(operation) : [];
+            // Refresh retained rows after their no-allocation transition. Using
+            // their old terminal snapshot would discard the successful runtime.
+            for (const retainedRow of retained) {
+              const current = await metadata.readHostOperation(
+                retainedRow.host.ownerResourceRef,
+                retainedRow.host.contextId,
+                retainedRow.host.operation,
+                retainedRow.host.commandId
+              );
+              const row = current.find((entry) => entry.id === retainedRow.id);
+              if (row && !rows.some((entry) => entry.id === row.id)) rows.push(row);
+            }
+            if (operationKind(operation.method) === 'launch')
+              await observeLaunch(operation, result, rows);
+            else await observeHostProbe(metadata, operation, result, rows);
+          });
+          for (const retainedRow of retained)
+            await settleBindings(retainedRow, operation).catch(() => deps.onRecoveryFailure?.());
+          if (
+            operation.method === 'team.roster.replace' ||
+            operation.method === 'team.member.action.execute'
+          )
+            await metadataOperation(false, () => reconcile(operation));
+          return result;
+        };
+        // Retained source rows belong to their original commands. Their existing
+        // preparation locks also fence recovery before a fresh retry reaches Host.
+        const retainedKeys = [
+          ...new Set(retained.map((row) => operationKey(row.host, row.host.operation))),
+        ]
+          .filter((value) => value !== key)
+          .sort();
+        const withRetainedPreparation = (index: number): ReturnType<typeof dispatchPrepared> =>
+          index === retainedKeys.length
+            ? dispatchPrepared()
+            : metadata.withHostPreparation(retainedKeys[index], () =>
+                withRetainedPreparation(index + 1)
+              );
+        return withRetainedPreparation(0);
       };
-      return await deps.configurationOperation(selected.teamName, () =>
-        managed ? metadata.withHostPreparation(key, execute) : execute()
-      );
+      return await deps.configurationOperation(selected.teamName, async () => {
+        let entered = false;
+        try {
+          return await metadata.withHostPreparation(key, () => {
+            entered = true;
+            return execute();
+          });
+        } catch (error) {
+          // Ordinary launch remains usable when tracking storage itself is
+          // unavailable. Never mask failures from an entered dispatch.
+          if (managed || entered) throw error;
+          selected.current();
+          deps.onRecoveryFailure?.();
+          return dispatch();
+        }
+      });
     } finally {
       const remaining = preparing.get(key)! - 1;
       if (remaining) preparing.set(key, remaining);

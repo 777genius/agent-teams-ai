@@ -1,4 +1,3 @@
-import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { buildEffectiveTeamMemberSpec } from '@shared/utils/teamMemberRuntimeSelection';
 import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
@@ -10,12 +9,12 @@ export {
 } from '@shared/utils/teamMemberRuntimeSelection';
 
 /** A credential-bearing participant route is never an inheritable model identity. */
-export function getInheritableGatewayModel(model: string): string {
+export function getInheritableGatewayModel(model: string, ownedRoute?: string): string {
   const normalized = model.trim();
   const separator = normalized.indexOf('/');
-  if (separator < 0) return normalized;
-  const providerId = normalized.slice(0, separator);
-  return isManagedOpenCodeGatewayProviderId(providerId)
+  // Provider spelling is not ownership: an ordinary OpenCode provider can use
+  // the same name. Only the exact route confirmed by its binding may be stripped.
+  return separator >= 0 && normalized === ownedRoute?.trim()
     ? normalized.slice(separator + 1)
     : normalized;
 }

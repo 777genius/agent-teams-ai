@@ -14,7 +14,7 @@ import { attachRendererDiagnostics, readRendererFailureSnapshot } from './deskto
 import { assertFirstResumeMetadataAbsent, observeDesktopMetadataClose } from './desktop-opencode-v2-cold-metadata.ts';
 import { bounded } from './desktop-proof-bounds.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
-import { assertOwnedCdpListener, command, processTable, selectedCdpPort, compiledBundleHashes, getTargets, portOccupied,
+import { assertDesktopSavedTeamBindingsMode, assertOwnedCdpListener, command, processTable, selectedCdpPort, compiledBundleHashes, getTargets, portOccupied,
   readRendererBackendConnections, safeGroupSnapshot, settledGroupMembers, observeExitedAppGroup, observeOriginalAppReap, isCapturedOriginalNodeZombie, groupMembers } from './desktop-backend-observations.ts';
 import type { ProcessIdentity } from './desktop-backend-observations.ts';
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
@@ -235,7 +235,7 @@ export async function verifyCapturedDesktopBinding(options: {
   assert.equal(connections.state, 'ready');
   assert.ok(Array.isArray(connections.bindings));
   if (options.savedTeamBindings) {
-    assert.equal(mode, 'native-mixed-create-launch-ui');
+    assertDesktopSavedTeamBindingsMode(mode);
     const { handleId, original } = options.savedTeamBindings;
     assert.notEqual(handleId, fixture.handleId);
     assert.equal(original.length, options.savedTeamBindings.executionHandleId ? 3 : 2);

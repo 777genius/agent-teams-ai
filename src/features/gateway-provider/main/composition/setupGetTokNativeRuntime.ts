@@ -180,9 +180,11 @@ export function setupGetTokNativeRuntime(options: {
   options.ipcMain.handle(GETTOK_CHANNELS.cancel, async () =>
     (await requireController()).cancelSignIn()
   );
-  options.ipcMain.handle(GETTOK_CHANNELS.disconnect, async () =>
-    (await requireController()).disconnect()
-  );
+  options.ipcMain.handle(GETTOK_CHANNELS.disconnect, async (_event, expectedAccountId: unknown) => {
+    if (typeof expectedAccountId !== 'string')
+      throw new Error('Select the GetTok account to disconnect.');
+    return (await requireController()).disconnect(expectedAccountId);
+  });
   options.ipcMain.handle(GETTOK_CHANNELS.refresh, async () =>
     (await requireController()).refresh()
   );

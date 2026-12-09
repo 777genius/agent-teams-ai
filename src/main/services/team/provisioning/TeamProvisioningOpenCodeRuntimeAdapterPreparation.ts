@@ -60,7 +60,7 @@ export async function prepareOpenCodeRuntimeAdapterLaunch<
     params.request.providerId === 'opencode' && explicitModel && explicitLeadRoute
       ? {
           ...params.request,
-          model: getInheritableGatewayModel(explicitModel),
+          model: getInheritableGatewayModel(explicitModel, explicitLeadRoute),
         }
       : params.request;
   const materialized = await materializeOpenCodeRuntimeAdapterDefaults(

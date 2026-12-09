@@ -117,6 +117,10 @@ import { TeamMemberSettingsDialogRoute } from './definitionEdit/TeamMemberSettin
 import { TeamScheduleSection } from './definitionEdit/TeamScheduleSection';
 import { LaunchTeamDialogLoadingFallback } from './dialogs/LaunchTeamDialogLoadingFallback';
 import { RemoveMemberConfirmDialog } from './dialogs/RemoveMemberConfirmDialog';
+import {
+  executeMemberAdditionBatch,
+  type MemberAdditionProgress,
+} from './dialogs/memberAdditionFlow';
 import { executeTeamRelaunch } from './dialogs/teamRelaunchFlow';
 import { useStoppedTeamLaunchDialog } from './dialogs/useStoppedTeamLaunchDialog';
 import { useTeamCreateTaskDialog } from './dialogs/useTeamCreateTaskDialog';
@@ -1281,6 +1285,9 @@ export const TeamDetailView = memo(function TeamDetailView({
     window.addEventListener('toggle-team-graph', handler);
     return () => window.removeEventListener('toggle-team-graph', handler);
   }, [handleOpenGraphTab, teamName]);
+  const memberAdditionProgressRef = useRef<Map<string, Map<string, MemberAdditionProgress>>>(
+    new Map()
+  );
   const [sendDialogOpen, setSendDialogOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -1932,7 +1939,7 @@ export const TeamDetailView = memo(function TeamDetailView({
       nextMembers: TeamCreateRequest['members'],
       memberSettingsRelaunch?: import('@shared/types').ReplaceMembersRequest['memberSettingsRelaunch'],
       rosterMetadata?: Parameters<typeof executeTeamRelaunch>[0]['rosterMetadata'],
-      onMembersSaved?: () => void
+      onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>
     ): Promise<void> => {
       if (logicalTeamName) {
         if (memberSettingsRelaunch) {
@@ -1951,11 +1958,19 @@ export const TeamDetailView = memo(function TeamDetailView({
             intent: memberSettingsRelaunch,
             request,
             alreadyCommitted: launchDialogState.memberSettingsCommitted,
-            onMembersSaved: () => {
-              onMembersSaved?.();
+            bindingsCommitted: launchDialogState.memberBindingsCommitted,
+            onSettingsCommitted: () => {
               setLaunchDialogState((state) =>
                 state.memberSettingsCommandId === commandId
                   ? { ...state, memberSettingsCommitted: true }
+                  : state
+              );
+            },
+            onMembersSaved: async (options) => {
+              await Promise.resolve(onMembersSaved?.(options));
+              setLaunchDialogState((state) =>
+                state.memberSettingsCommandId === commandId
+                  ? { ...state, memberBindingsCommitted: true }
                   : state
               );
             },
@@ -1979,9 +1994,34 @@ export const TeamDetailView = memo(function TeamDetailView({
         });
         return;
       }
+      const memberSettingsCommandId = launchDialogState.memberSettingsCommandId;
       await executeTeamRelaunch({
         teamName,
         isTeamAlive: data?.isAlive === true,
+        alreadyReplaced: Boolean(
+          memberSettingsRelaunch && launchDialogState.memberSettingsCommitted
+        ),
+        bindingsCommitted: Boolean(
+          memberSettingsRelaunch && launchDialogState.memberBindingsCommitted
+        ),
+        onMembersReplaced:
+          memberSettingsRelaunch && memberSettingsCommandId
+            ? () =>
+                setLaunchDialogState((state) =>
+                  state.memberSettingsCommandId === memberSettingsCommandId
+                    ? { ...state, memberSettingsCommitted: true }
+                    : state
+                )
+            : undefined,
+        onBindingsCommitted:
+          memberSettingsRelaunch && memberSettingsCommandId
+            ? () =>
+                setLaunchDialogState((state) =>
+                  state.memberSettingsCommandId === memberSettingsCommandId
+                    ? { ...state, memberBindingsCommitted: true }
+                    : state
+                )
+            : undefined,
         request,
         members: nextMembers,
         rosterReadOnly: false,
@@ -3385,21 +3425,18 @@ export const TeamDetailView = memo(function TeamDetailView({
                   onAdd={async (entries: AddMemberEntry[], onMemberAdded) => {
                     setAddingMemberLoading(true);
                     try {
-                      for (const entry of entries) {
-                        await memberActions.add({
-                          name: entry.name,
-                          role: entry.role,
-                          workflow: entry.workflow,
-                          isolation: entry.isolation,
-                          providerId: entry.providerId,
-                          providerBackendId: entry.providerBackendId,
-                          model: entry.model,
-                          effort: entry.effort,
-                          fastMode: entry.fastMode,
-                          mcpPolicy: entry.mcpPolicy,
-                        });
-                        onMemberAdded?.(entry.name);
+                      let progress = memberAdditionProgressRef.current.get(teamName);
+                      if (!progress) {
+                        progress = new Map<string, MemberAdditionProgress>();
+                        memberAdditionProgressRef.current.set(teamName, progress);
                       }
+                      await executeMemberAdditionBatch(
+                        entries,
+                        progress,
+                        memberActions.add,
+                        onMemberAdded
+                      );
+                      memberAdditionProgressRef.current.delete(teamName);
                       setAddMemberDialogOpen(false);
                     } finally {
                       setAddingMemberLoading(false);

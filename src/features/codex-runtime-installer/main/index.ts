@@ -3,7 +3,10 @@ export {
   removeCodexRuntimeInstallerIpc,
 } from './adapters/input/ipc/registerCodexRuntimeInstallerIpc';
 export type { CapturedCodexInstallRequest } from './application/CapturedCodexRuntimeInstaller';
-export type { CodexRuntimeInstallerFeatureFacade } from './composition/createCodexRuntimeInstallerFeature';
+export type {
+  CodexRuntimeInstallerFeatureFacade,
+  CodexRuntimeInstallRequest,
+} from './composition/createCodexRuntimeInstallerFeature';
 export { createCodexRuntimeInstallerFeature } from './composition/createCodexRuntimeInstallerFeature';
 export type { CapturedCodexManagedManifest } from './infrastructure/captureCodexNativeSelection';
 export {

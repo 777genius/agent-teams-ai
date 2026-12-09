@@ -19,6 +19,7 @@ export function useHostTeamResume(input: {
   open: boolean;
   enabled: boolean;
   teamName: string;
+  projectPath?: string;
   mode: 'fresh' | 'resume';
   onModeChange: (mode: 'fresh' | 'resume') => void;
 }) {
@@ -33,7 +34,7 @@ export function useHostTeamResume(input: {
     ])
   );
   const visible = input.enabled && isHostTeamSelectionKey(input.teamName);
-  const scope = JSON.stringify([input.open, visible, input.teamName, context]);
+  const scope = JSON.stringify([input.open, visible, input.teamName, input.projectPath, context]);
   const latestScope = useRef(scope);
   latestScope.current = scope;
   const [observation, setObservation] = useState<{
@@ -68,6 +69,7 @@ export function useHostTeamResume(input: {
     const controller = createHostTeamResume({
       backend: api.agentBackend,
       teamName: input.teamName,
+      projectPath: input.projectPath,
       current,
       getSavedRequest: (teamName) => api.teams.getSavedRequest(teamName),
     });
@@ -111,7 +113,7 @@ export function useHostTeamResume(input: {
     return () => {
       cancelled = true;
     };
-  }, [scope, input.open, input.teamName, visible]);
+  }, [scope, input.open, input.teamName, input.projectPath, visible]);
 
   return {
     canFreshPreflight:
@@ -180,7 +182,12 @@ export function useHostTeamResume(input: {
           if (result.ready) {
             await useStore.getState().refreshTeamData(input.teamName);
             if (active.current()) {
-              useStore.getState().openTeamTab(input.teamName, active.source.savedRequest.cwd);
+              useStore
+                .getState()
+                .openTeamTab(
+                  input.teamName,
+                  active.source.executionProjectPath ?? active.source.savedRequest.cwd
+                );
               form.onReady();
             }
           }

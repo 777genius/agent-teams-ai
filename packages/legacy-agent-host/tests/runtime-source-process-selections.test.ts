@@ -247,6 +247,78 @@ test('Main read-only source observation creates no index, journal or native work
   assert.equal(f.reads(), 0);
 });
 
+test('retained source preparation keeps distinct original proof owners within one shared pool', async (t) => {
+  const f = fixture(t),
+    owner = f.open();
+  const published = await owner.publish(
+    {
+      grant: f.grant,
+      commandId: 'TEST-independent-originals',
+      expectedRevision: (await owner.current({ grant: f.grant })).revision,
+      candidate: f.candidate('TEST-A'),
+    },
+    () => {}
+  );
+  const reference = { sourceId: f.grant.targetId, revision: published.selection!.revision };
+  const before = new FileRuntimeSourceIndex(f.root, () => {}, true).read();
+  let firstCurrent = true;
+  const assertFirst = () => {
+    if (!firstCurrent) throw new Error('TEST first original retired');
+  };
+  const first = await prepareRetainedRuntimeSourceSelection(
+    f.context(),
+    [f.grant],
+    reference,
+    f.proofs,
+    assertFirst
+  );
+  const second = await prepareRetainedRuntimeSourceSelection(
+    f.context(),
+    [f.grant],
+    reference,
+    f.proofs,
+    () => {}
+  );
+  first.assertCurrent();
+  second.assertCurrent();
+  // A compatibility read with no original selector must still reject ambiguous authority.
+  assert.throws(
+    () =>
+      readRetainedRuntimeSourceSelections(f.context(), [f.grant], () => {}, f.proofs, reference),
+    { code: 'held' }
+  );
+  firstCurrent = false;
+  assert.throws(() => first.assertCurrent(), /first original retired/);
+  second.assertCurrent();
+  assert.deepEqual(new FileRuntimeSourceIndex(f.root, () => {}, true).read(), before);
+  assert.equal(f.reads(), 1, 'Read-only original preparation must not allocate native work');
+});
+
+test('legacy recovery selects its original grant proof after another grant prepares the same private seed', async (t) => {
+  const f = fixture(t),
+    owner = f.open();
+  const original = await owner.current({ grant: f.grant });
+  const header = f.captureFingerprintIdentity();
+  const request = {
+    grant: f.grant,
+    commandId: 'TEST-original-recovery',
+    expectedRevision: original.revision,
+    candidate: f.candidate('TEST-original'),
+  };
+  const receipt = f.pending(request, 'prepared', {
+    selectionDigest: original.revision,
+    selectionFingerprintKdf: header.value.fingerprintKdf,
+  });
+  await owner.current({ grant: { ...f.grant, targetId: 'd'.repeat(64) } });
+  const recovered = await owner.recover({ grant: f.grant }, () => {});
+  assert.equal(recovered?.phase, 'published');
+  const saved = new FileManagementCommandStore(f.root, true).read(request.commandId);
+  assert(saved?.kind === 'runtime.source');
+  assert.equal(saved.selectionDigest, receipt.selectionDigest);
+  assert.equal(saved.publicationJson, receipt.publicationJson);
+  assert.equal(f.reads(), 1);
+});
+
 test('original released A and B remain eligible after publication and cold read; no latest substitution', async (t) => {
   const f = fixture(t),
     owner = f.open();
@@ -261,15 +333,39 @@ test('original released A and B remain eligible after publication and cold read;
       () => {}
     );
   const retained = new FileRuntimeSourceIndex(f.root, () => {}, true).read().records;
+  const prepared = [];
   for (const record of retained)
+    prepared.push(
+      await prepareRetainedRuntimeSourceSelection(
+        f.context(),
+        [f.grant],
+        { sourceId: f.grant.targetId, revision: record.revision },
+        f.proofs,
+        () => {}
+      )
+    );
+  for (const original of prepared) original.assertCurrent();
+  assert.throws(
+    () => readRetainedRuntimeSourceSelections(f.context(), [f.grant], () => {}, f.proofs),
+    { code: 'held' },
+    'an unscoped compatibility read cannot choose among distinct original owners'
+  );
+  const history: ReturnType<typeof readRetainedRuntimeSourceSelections> = [];
+  for (const record of retained) {
+    // Each synchronous compatibility read has one actual prepared original owner.
+    const proofs = new PreparedRuntimeSourceSeeds();
+    const reference = { sourceId: f.grant.targetId, revision: record.revision };
     await prepareRetainedRuntimeSourceSelection(
       f.context(),
       [f.grant],
-      { sourceId: f.grant.targetId, revision: record.revision },
-      f.proofs,
+      reference,
+      proofs,
       () => {}
     );
-  const history = readRetainedRuntimeSourceSelections(f.context(), [f.grant], () => {}, f.proofs);
+    history.push(
+      ...readRetainedRuntimeSourceSelections(f.context(), [f.grant], () => {}, proofs, reference)
+    );
+  }
   assert.deepEqual(
     history.map((row) => row.record.commandId),
     ['TEST-A', 'TEST-B']
@@ -390,7 +486,8 @@ test('configuration version check uses its exact published predecessor or origin
   await assert.rejects(owner.current({ grant: f.grant }), { code: 'held' });
   const header = f.captureFingerprintIdentity();
   const assertHeader = () => header.assertCurrent();
-  const seed = await f.proofs.prepare(
+  const bootstrapProofs = new PreparedRuntimeSourceSeeds();
+  const seed = await bootstrapProofs.prepare(
     f.profile.management![0]!,
     header.value.fingerprintKdf,
     assertHeader,
@@ -430,8 +527,19 @@ test('configuration version check uses its exact published predecessor or origin
   assert.equal((await owner.current({ grant: f.grant })).revision, seedRevision);
   const published = await owner.publish(publication, () => {});
   const request = { commandId: 'TEST-config', expectedRevision: published.selection!.revision };
+  const publishedProofs = new PreparedRuntimeSourceSeeds();
+  await prepareRetainedRuntimeSourceSelection(
+    f.context(),
+    [f.grant],
+    {
+      sourceId: f.grant.targetId,
+      revision: request.expectedRevision,
+    },
+    publishedProofs,
+    () => {}
+  );
   assert.deepEqual(
-    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, f.proofs)
+    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, publishedProofs)
       ?.candidate,
     candidate
   );
@@ -446,12 +554,12 @@ test('configuration version check uses its exact published predecessor or origin
   };
   f.pending(input);
   assert.deepEqual(
-    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, f.proofs),
+    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, publishedProofs),
     input
   );
   f.pending(input, 'verifying');
   assert.equal(
-    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, f.proofs),
+    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, publishedProofs),
     undefined
   );
   assert.throws(() =>
@@ -460,7 +568,7 @@ test('configuration version check uses its exact published predecessor or origin
       f.grant,
       { ...request, expectedRevision: seedRevision },
       () => {},
-      f.proofs
+      publishedProofs
     )
   );
   assert.equal(f.reads(), 1);
@@ -568,7 +676,14 @@ async function runtimeFixture(
     };
     assert.throws(
       () =>
-        captureRuntimeSource(f.profile, team, 'TEST-model-preflight', 'TEST-roster', roster, context),
+        captureRuntimeSource(
+          f.profile,
+          team,
+          'TEST-model-preflight',
+          'TEST-roster',
+          roster,
+          context
+        ),
       { code: 'hold', reason: 'capture-profile-unprepared' }
     );
     const identity = await PreparedRuntimeProfileIdentity.prepare({
@@ -787,10 +902,7 @@ test('complete original Team scopes and member references produce private exact 
     profileA.configRevision,
     'full captures retain their original distinct source lineage'
   );
-  assert.deepEqual(
-    f.compile(captureA).profiles[0],
-    profileA
-  );
+  assert.deepEqual(f.compile(captureA).profiles[0], profileA);
   const originB = captureRuntimeSourceProcessOrigin(
     f.profile,
     f.scope,

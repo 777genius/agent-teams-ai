@@ -1,3 +1,4 @@
+import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import {
   applyGatewayMemberEnvPatch,
   buildClaudeGatewayMemberEnvPatch,
@@ -17,8 +18,6 @@ import {
   buildCodexLaunchArgs,
 } from '@main/services/runtime/ProviderConnectionService';
 import { resolveTeamProviderId } from '@main/services/runtime/providerRuntimeEnv';
-import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
-import type { GatewayMemberBindingDto } from '@features/gateway-provider/contracts';
 import { isLeadMember } from '@shared/utils/leadDetection';
 import { createLogger } from '@shared/utils/logger';
 
@@ -27,6 +26,7 @@ import {
   normalizeTeamMemberProviderId,
 } from './TeamProvisioningMemberSpecs';
 
+import type { GatewayMemberBindingDto } from '@features/gateway-provider/contracts';
 import type { ProviderModelLaunchIdentity, TeamCreateRequest, TeamProviderId } from '@shared/types';
 
 /**
@@ -54,7 +54,15 @@ export interface MemberGatewayRuntimeOpenCodeConfigured {
 }
 
 export interface MemberGatewayRuntimeSeams {
-  listMemberBindings(teamName: string): Promise<GatewayMemberBindingDto[]>;
+  /** Funding identity only; route classification must not probe the credential vault. */
+  listMemberBindings(
+    teamName: string
+  ): Promise<
+    Pick<
+      GatewayMemberBindingDto,
+      'teamName' | 'memberName' | 'gatewayUsageRef' | 'managed' | 'managedModelRoute'
+    >[]
+  >;
   /** Retained source ownership, not a provider-name heuristic. */
   hasOpenCodeGatewayProvider?(providerId: string): Promise<boolean>;
   resolveMemberConnection(
@@ -125,28 +133,31 @@ export async function resolveMemberGatewayRuntimeArgs(
       : true)
       ? model
       : undefined;
+  let submittedManagedRoute = input.connectionOptions?.managedOnly ? savedGatewayRoute : undefined;
   if (savedGatewayRoute && input.seams.hasOpenCodeGatewayProvider) {
     const bindings = await input.seams.listMemberBindings(teamName);
-    if (
-      !bindings.some(
-        (binding) =>
-          binding.memberName === input.memberName &&
-          toOpenCodeGatewayProviderId(binding) === providerEntry &&
-          (!binding.managed || binding.managedModelRoute === savedGatewayRoute)
-      )
-    )
+    const binding = bindings.find(
+      (binding) =>
+        binding.memberName === input.memberName &&
+        toOpenCodeGatewayProviderId(binding) === providerEntry &&
+        (!binding.managed || binding.managedModelRoute === savedGatewayRoute)
+    );
+    if (!binding)
       throw new Error(
         'This participant no longer owns the saved gateway route. Select its model again.'
       );
+    if (binding.managed) submittedManagedRoute = savedGatewayRoute;
   }
   const inheritableModel = savedGatewayRoute
-    ? getInheritableGatewayModel(savedGatewayRoute)
+    ? getInheritableGatewayModel(savedGatewayRoute, savedGatewayRoute)
     : model;
   const connection = await input.seams.resolveMemberConnection(
     teamName,
     input.memberName,
     inheritableModel?.trim() || undefined,
-    input.connectionOptions
+    submittedManagedRoute
+      ? { ...input.connectionOptions, submittedManagedRoute }
+      : input.connectionOptions
   );
   let launchSnapshotId: string | void;
   const beginLaunch = async () => {
@@ -382,7 +393,7 @@ export function assertMemberGatewaySpawnCompatibility(input: {
 }
 
 export interface MemberGatewayRuntimeSeamsAdapterDeps {
-  listMemberBindings(teamName: string): Promise<GatewayMemberBindingDto[]>;
+  listMemberBindings: MemberGatewayRuntimeSeams['listMemberBindings'];
   /** Retained source ownership, not a provider-name heuristic. */
   hasOpenCodeGatewayProvider?(providerId: string): Promise<boolean>;
   resolveMemberConnection(

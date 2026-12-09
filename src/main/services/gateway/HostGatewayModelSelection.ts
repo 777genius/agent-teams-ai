@@ -1,11 +1,13 @@
-import { parseOpenCodeQualifiedModelRef } from '@shared/utils/opencodeModelRef';
 import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
+import { toOpenCodeGatewayProviderId } from '@features/gateway-provider/main';
+import { parseOpenCodeQualifiedModelRef } from '@shared/utils/opencodeModelRef';
 
 import type { GatewayHostRunBinding } from './GatewayRunMetadataStore';
 import type {
   TeamMemberSettings,
   TeamSavedSettings,
 } from '@agent-teams/legacy-agent-host/team/contracts';
+import type { GatewayUsageSourceInfo } from '@features/gateway-provider/main';
 
 export interface HostGatewayMember {
   name: string;
@@ -18,6 +20,22 @@ export interface HostGatewayMember {
 export function gatewayModel(model: string | undefined) {
   const route = parseOpenCodeQualifiedModelRef(model);
   return route && isManagedOpenCodeGatewayProviderId(route.sourceId) ? route : null;
+}
+
+/** Provider spelling is user-controlled; retained source ownership identifies GetTok. */
+export function isManagedHostModel(
+  model: string | undefined,
+  sources: readonly GatewayUsageSourceInfo[]
+): boolean {
+  const route = gatewayModel(model);
+  return Boolean(
+    route &&
+    sources.some(
+      (source) =>
+        (source.managed?.kind === 'gettok' || source.fundingSource === 'gettok') &&
+        toOpenCodeGatewayProviderId(source) === route.sourceId
+    )
+  );
 }
 
 /** Saved application selections before Host capture; native profiles remain owned by Host. */

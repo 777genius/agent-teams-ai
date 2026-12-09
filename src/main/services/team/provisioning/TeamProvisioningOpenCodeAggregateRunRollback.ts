@@ -337,6 +337,15 @@ export async function stopAndRollbackOpenCodeAggregateRuntimeLanes(
         ports.deleteRuntimeAdapterRun(run.teamName);
       }
       recordOpenCodePrimaryCleanup(run, run.runId);
+    } else if (
+      ownedRuntimeRun === undefined &&
+      exactPrimaryStopOwner !== undefined &&
+      ports.getRuntimeAdapterRun(run.teamName) === exactPrimaryStopOwner
+    ) {
+      // This rollback installed the fence before stopping an untracked original.
+      // Confirmed storage cleanup retires that exact fence, never its replacement.
+      ports.deleteRuntimeAdapterRun(run.teamName);
+      recordOpenCodePrimaryCleanup(run, exactPrimaryStopOwner.runId);
     }
   }
   if (!rollbackComplete) {

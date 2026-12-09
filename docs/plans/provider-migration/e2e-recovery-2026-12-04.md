@@ -2,6 +2,126 @@
 
 Status: in progress. This is a continuation of the existing Stage 1 work.
 
+## Qualification continuation — 9 December 2026
+
+The recovered branch was `e840727ea811419e0f64fe86b10f11089b45c764`.
+Stop correction `4449cfd74d3f0fbae1d851f1f2297899b081e8ce` is published to the
+same PR branch. The Git Data publication was verified against the locally tested
+tree `7db2a4e95afb244041012c7601a072c42664e7e7`; it changes commit metadata,
+not the tested files. No force update or main merge was performed.
+
+The retained-source/conversation continuation is published as
+`114fc3f94434f3efab3c12147ddd32cebaf0ebd7`, exact tree
+`affcfca7009ebc13063bdb3fa8abdb5a634c2871`. The next reviewed batch retains that
+source and contains the narrow readiness/staging corrections described below.
+
+### Confirmed defects and preserved contracts
+
+- Aggregate Stop previously retired the primary owner before its final launch
+  publication clear. The narrow retired-run continuation requires the captured
+  owner to remain current after joined Stop and rollback. The physical store
+  still compares `expectedRunId`, including inside queued work. A rollback-created
+  synthetic owner is retired only after its own confirmed cleanup and only if
+  the captured object remains current; an intervening replacement is preserved.
+- Retained source digest checks must use the same owner callback that prepared
+  their nominal proof. Five original-reader callsites and their shared helper
+  retain that callback. Multiple valid prepared versions remain valid through
+  their respective original carriers; a legacy lookup with no owner proof does
+  not select an arbitrary version. Markerless compatibility is unchanged.
+- Conversation metadata and message pages describe the same retained signed
+  marker. Their revision now follows that marker rather than Runtime file stat
+  changes caused by Stop or other lifecycle writes. Metadata does not read the
+  derived conversation body. A missing required original record, an invalid
+  marker or revoked original authority still refuses the read. A legitimately
+  empty conversation without retained activity remains readable.
+- TEST fixtures retain one actual fingerprint Header owner for fresh and cold
+  capture. Initial descriptors remain without a Launch until explicit
+  `{initial: true}` capture. Retained-read negative scenarios prepare that real
+  initial Launch before testing custody loss; ordinary metadata reads do not
+  synthesize one. Runtime-release observations follow the actual owner boundary.
+- Semantic cold-probe and Codex-accounting tests use controlled clocks for their
+  original leases. The probe lease remains 10 seconds; Codex fresh Restart keeps
+  its original 1-second native budget and 10-second test watchdog. Separate
+  exact-cutoff assertions require refusal without additional native allocation.
+  These tests do not claim wall-clock performance qualification.
+- The authority observer retains exact namespace/state/control checks and the
+  bounded number of full censuses. It no longer requires equal census counts
+  across separate calls when an unrelated ancestor-directory change legitimately
+  requires another full scan. Sticky-denial and mutation cases remain intact.
+- Desktop already emits the supported `opendesign-go` preset. Host's closed
+  readiness-policy enum now admits that same exact value. Unknown presets still
+  fail; source, URL, key, owner and private-network checks are unchanged. The
+  ordinary remote probe remains separate from local coordination and metadata.
+- The staging test's escaped slash is corrected. Its successful native SDK
+  fixture now declares the actual installed dependency rather than simultaneously
+  listing that dependency as missing. The contradictory combination remains a
+  separate negative case; production staging is unchanged.
+- Create/Start tests wait for the actual two original allocations instead of
+  one event-loop tick after admission. The existing helper verifies each actual
+  readiness timestamp against its own unchanged 30-second deadline. Start's
+  direct JSON summary is checked before projecting those member IDs/deadlines;
+  exact executable, replay, registry and prior-publication assertions remain.
+
+### Executed evidence and remaining qualification
+
+The first four-suite Host baseline on the recovered source reported 142 PASS,
+16 FAIL and 2 timeout cancellations out of 160 cases, with zero skips. These
+failures are being repaired by cause and requalified; that baseline is not PASS.
+
+| Cohort | Observed result and scope |
+| --- | --- |
+| Stop before correction | Two original aggregate Stop failures reproduced. |
+| Stop after correction | 355/355 safe service E2E; 126/126 aggregate, boundary and physical-store cases. Independent review found and then verified the synthetic-owner edge. |
+| OAuth and retained-account security cohort | 260/260 PASS in nine files, including original durable cleanup. |
+| Conversation and authority cohort | 22/22 PASS across Host conversation, activity and cursor/authority cases. Metadata reads no derived body; revision survives Stop and cold read. |
+| Retained source and legacy readers | Final scoped source cohort 11/11 PASS; five additional legacy/cold-original cases PASS, including the two later lookup/snapshot corrections. |
+| Protected Create and initial saved reads | Protected Create 19/19 PASS. The five corrected initial-capture/saved-read cases pass 5/5 with the original retained-read refusal assertions. |
+| Runtime remainder | Five PASS: authority census, unselected templates, cold probe replay/expiry, Codex accounting and the paired exact 1000 ms Host cutoff. C10 was cancelled by its unchanged 30000 ms watchdog. |
+| Readiness and staging correction | 42/42 PASS: one new actual-source preset case, 16 currentness cases, three staging cases and 22 Desktop preset/domain cases. The previous schema refusal was reproduced first. |
+| Types after readiness/staging correction | Strict Host build, complete Host test types and both formerly failing Desktop-E2E/Host-script configurations PASS. The other seven auxiliary configurations and MCP source/test types also completed successfully in their recorded earlier pass. |
+| Desktop harness prerequisites | 804 PASS, one skipped, zero failed. This is not an actual Desktop journey. |
+| Whole Desktop typecheck | The full unchanged root project remains unqualified. One-checker/single-thread runs also received SIGKILL: 45.311 s with a 3 GiB Go soft budget; 341.964 s with 1 GiB and GC diagnostics. The latter retained about 2926 MB of live objects and reached 3.081 GiB RSS. Neither run produced TypeScript diagnostics. The external kill cause is not established. |
+
+These are separate runs, not a summed count of unique tests or one clean full
+Host run. The later broad three-file run reported 65 PASS / 7 FAIL / zero
+cancellations out of 72 cases. Five initial-setup failures were then closed by
+their focused 5/5 run. The two causal Create waits have types and independent
+review but still require their long execution. The isolated original-receipt
+case subsequently passed all three Claude/OpenCode/OpenCode-worktree variants
+within their original allocation deadlines (146.20 s total). Its earlier
+deadline failure remains recorded, not reclassified as a product defect.
+
+C10 received one additional passive diagnostic run, also cancelled rather than
+qualified. The cold retained preparation took 11.815 s versus 4.523 s in its
+producer, with the same six KDF calls in each phase. Repeated original validation
+accounted for substantially more calls in the cold path. A duplicate preparation
+flight or missing nominal cache was not found. Actual native opening completed;
+Stop and dispose took 12 ms and 25 ms. The overall watchdog was exhausted during
+preparation, not cleanup. No deadline, KDF, owner boundary or guard was weakened;
+an unmeasured micro-optimization is not claimed as its repair.
+
+Source-size, scoped lint and provisioning/runtime-artifact guards pass in their
+recorded scopes. Existing caps, required checks and negative assertions remain.
+
+Actual Electron 44.10.1 can open a window on the isolated authenticated Linux TEST
+display. The runtime package, Node, Corepack and pnpm inputs are pinned. This
+environment check is not evidence that the original Team, management, lifecycle
+or native provider journeys have passed. They require clean published inputs and
+their existing proof receipts. Standard V2 preparation on `114fc3f9` completed
+with READY, exact archive/manifest hashes and Node 24.21.0 after the earlier
+download failure. Its receipt explicitly keeps productQualified false. Desktop
+pins were also captured on that head. The later source/build changes require new
+captures; old READY inputs are not relabelled as proof of a newer commit.
+
+At the last observation, `114fc3f9` has two successful workflows (native tar
+compatibility and a Windows backfill diagnostic), 29 pending and six queued.
+The pending/queued workflows and the Windows diagnostic are not evidence of full
+Windows/native/Desktop acceptance. CodeQL #628 remains
+open: the available diagnostic artifact is partial, and child #1340 has diverged
+code and unresolved review work. Do not infer complete security qualification or
+merge that child wholesale from its existence. Continue the original remaining
+gates without loosening source pins, deadlines, cleanup or negative assertions.
+
 ## Recovered input
 
 - PR head: `8e9703408243f1c25542636f5a22416431e64ecb`.

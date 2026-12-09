@@ -8,7 +8,8 @@ import process from 'node:process';
 import { clearInterval, setInterval } from 'node:timers';
 
 const root = process.env.TEST_LEGACY_BOOTSTRAP_ROOT;
-assert.equal(process.env.TEST_LEGACY_BOOTSTRAP, 'current-solo-v1');
+const contract = process.env.TEST_LEGACY_BOOTSTRAP;
+assert.ok(['current-solo-v1', 'current-mixed-saved-v1'].includes(contract));
 assert.ok(root && isAbsolute(root) && basename(root).startsWith('TEST-desktop-backend-'));
 assert.equal(realpathSync(root), root);
 assert.notEqual(process.platform, 'win32');
@@ -62,24 +63,38 @@ if (['model', 'runtime', 'auth'].includes(control[0])) {
   assert.equal(remaining.shift(), '--json');
   const summary = remaining[0] === '--summary';
   if (summary) { assert.equal(kind, 'runtime'); remaining.shift(); }
-  if (remaining[0] === '--provider') { assert.equal(remaining[1], 'anthropic'); remaining.splice(0, 2); }
   if (kind === 'runtime' && !summary && remaining[0] === '--summary') remaining.shift();
-  assert.deepEqual(remaining, []);
-  assert.ok([workspace, process.env.TEST_LEGACY_BOOTSTRAP_REPO].includes(process.cwd()));
-  const model = 'claude-sonnet-4-6';
+  let providerId = 'anthropic';
+  let projectPath;
+  while (remaining.length) {
+    if (remaining[0] === '--provider') {
+      providerId = remaining[1];
+      assert.ok((contract === 'current-mixed-saved-v1' ? ['anthropic', 'codex', 'opencode'] : ['anthropic']).includes(providerId));
+      remaining.splice(0, 2);
+    } else if (remaining[0] === '--project-path') {
+      projectPath = remaining[1];
+      assert.equal(projectPath, workspace);
+      remaining.splice(0, 2);
+    } else {
+      assert.fail('Unexpected metadata argument: ' + String(remaining[0]));
+    }
+  }
+  assert.ok([workspace, join(root, 'home'), process.env.TEST_LEGACY_BOOTSTRAP_REPO].includes(process.cwd()));
+  if (projectPath !== undefined) assert.equal(process.cwd(), join(root, 'home'));
+  const model = { anthropic: 'claude-sonnet-4-6', codex: 'gpt-5.4', opencode: 'openai/gpt-5.4' }[providerId];
   const fetchedAt = Date.now();
   // Emulate the original catalog wire contract, not a vendor discovery result.
   // The picker must retain this concrete identity instead of its static family alias.
-  const modelCatalog = { schemaVersion: 1, providerId: 'anthropic', source: 'anthropic-models-api',
+  const modelCatalog = { schemaVersion: 1, providerId, source: providerId === 'anthropic' ? 'anthropic-models-api' : 'app-server',
     status: 'ready', fetchedAt: new Date(fetchedAt).toISOString(), staleAt: new Date(fetchedAt + 60_000).toISOString(),
     defaultModelId: model, defaultLaunchModel: model,
-    models: [{ id: model, launchModel: model, displayName: 'Sonnet 4.6', hidden: false,
+    models: [{ id: model, launchModel: model, displayName: providerId === 'anthropic' ? 'Sonnet 4.6' : model, hidden: false,
       supportedReasoningEfforts: [], defaultReasoningEffort: null, supportsFastMode: false,
       inputModalities: ['text'], supportsPersonality: false, isDefault: true, upgrade: false,
       source: 'anthropic-models-api', statusMessage: 'Finite TEST legacy protocol model' }],
     diagnostics: { configReadState: 'ready', appServerState: 'healthy',
       message: 'Finite TEST legacy protocol catalog; no vendor discovery.' } };
-  const provider = { providerId: 'anthropic', displayName: 'Claude', supported: true,
+  const provider = { providerId, displayName: providerId, supported: true,
     authenticated: true, authMethod: 'api_key', verificationState: 'verified', statusCheckOutcome: 'authoritative',
     statusMessage: 'Finite TEST protocol readiness', models: [model], defaultModel: model, effectiveDefaultModel: model,
     selectedBackendId: null, resolvedBackendId: null, availableBackends: [],
@@ -88,13 +103,15 @@ if (['model', 'runtime', 'auth'].includes(control[0])) {
       extensions: { plugins: false, mcp: false, skills: false } },
     modelCatalog, runtimeCapabilities: { modelCatalog: { dynamic: false, source: 'anthropic-models-api' },
       reasoningEffort: { supported: false, values: [], configPassthrough: false } } };
-  const response = kind === 'auth' ? { schemaVersion: 1, provider: 'anthropic', status: provider }
-    : { schemaVersion: 1, providers: { anthropic: kind === 'model'
-      ? { defaultModel: model, models: [{ id: model, label: 'Sonnet 4.6', description: 'Finite legacy protocol TEST model' }] }
+  const response = kind === 'auth' ? { schemaVersion: 1, provider: providerId, status: provider }
+    : { schemaVersion: 1, providers: { [providerId]: kind === 'model'
+      ? { defaultModel: model, models: [{ id: model, label: providerId === 'anthropic' ? 'Sonnet 4.6' : model, description: 'Finite legacy protocol TEST model' }] }
       : provider } };
   effect({ event: 'metadata-control', operation: kind, args: control });
   process.stdout.write(JSON.stringify(response) + '\n'); process.exit(0);
 }
+// Save-only mixed metadata never grants bootstrap, inference, PONG, or native release authority.
+assert.equal(contract, 'current-solo-v1', 'mixed saved-source contract permits metadata only');
 if (control[0] === '-p') {
   assert.equal(process.cwd(), workspace);
   const model = control[5];

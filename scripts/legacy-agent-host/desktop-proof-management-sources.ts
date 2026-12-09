@@ -328,6 +328,8 @@ export const desktopProofManagementSources = [
   'src/main/ipc/codexRuntime.ts',
   'src/main/services/infrastructure/codexAppServer/CodexBinaryResolver.ts',
   'packages/legacy-agent-host/src/composition/runtimeSourceQualification.ts',
+  'packages/legacy-agent-host/src/composition/qualifiedCodexVersion.ts',
+  'src/features/codex-runtime-installer/main/infrastructure/codexRuntimePackageMetadata.ts',
   'src/main/services/team/provisioning/TeamProvisioningOpenCodeRuntimeAdapterTeamFlow.ts',
   'src/main/services/team/provisioning/__tests__/TeamProvisioningOpenCodeRuntimeAdapterTeamFlow.test.ts',
 ] as const;

@@ -3,7 +3,7 @@ import {
   liveRosterHashSchema as hash,
   liveRosterMemberIdSchema as memberId,
   liveRosterCaptureViewSchema,
-  parseLiveRosterResponse,
+  projectLiveRosterReceipt,
 } from './rosterContracts.js';
 import type { LiveRosterCaptureView, LiveRosterResponse } from './rosterContracts.js';
 export {
@@ -155,9 +155,9 @@ export function isCurrentCapturedLiveRosterReceipt(
   const membership = receipt?.liveMembership;
   return Boolean(
     membership?.phase === 'captured' &&
-      membership.launchId === capture.launchId &&
-      membership.sourceCaptureDigest === capture.sourceCaptureDigest &&
-      membership.capture?.captureDigest === capture.captureDigest
+    membership.launchId === capture.launchId &&
+    membership.sourceCaptureDigest === capture.sourceCaptureDigest &&
+    membership.capture?.captureDigest === capture.captureDigest
   );
 }
 export interface LiveRosterSource {
@@ -776,27 +776,7 @@ export class TeamLiveRosterMembership {
     });
   }
   private result(row: LiveRosterReceipt): LiveRosterResponse {
-    const record = row.liveMembership;
-    if (
-      record.capture &&
-      (record.phase === 'captured' || record.phase === 'preparing')
-    )
-      return parseLiveRosterResponse({ ok: true, liveRosterCapture: record.capture });
-    return parseLiveRosterResponse(
-      record.phase === 'completed'
-        ? { ok: true, value: { commandId: row.commandId, revision: row.revision } }
-        : record.phase === 'rejected'
-          ? { ok: false, code: record.rejection!, outcome: 'rejected' }
-          : {
-              ok: true,
-              liveRosterPending: {
-                commandId: row.commandId,
-                requestDigest: record.requestDigest,
-                phase: record.phase,
-                captureDigest: record.capture?.captureDigest ?? null,
-              },
-            }
-    );
+    return projectLiveRosterReceipt(row);
   }
   private publish(state: OwnerState, product: boolean): void {
     if (product) {

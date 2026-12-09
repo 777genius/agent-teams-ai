@@ -1,7 +1,6 @@
-import { assertToken } from './getTokConnectionState';
 import { refreshGetTokToken } from './getTokTokenRefresh';
 
-import type { GetTokSnapshot } from '../../contracts';
+import type { GetTokManagedBinding, GetTokSnapshot } from '../../contracts';
 import type { GetTokCredentialStore } from '../infrastructure/getTokCredentialStore';
 import type { JsonGetTokConnectionStore } from '../infrastructure/JsonGetTokConnectionStore';
 import type { createNativeClient, NativeTokenResult } from '@get-tok/native-client';
@@ -73,14 +72,12 @@ export function createGetTokConnectionAccess(options: Options) {
   };
   const assertCurrent = async (grantId: string, generation: number) => {
     const local = await options.deps.store.read();
-    if (
-      generation !== options.generation() ||
-      local.currentGrantId !== grantId ||
-      local.enrollment
-    )
+    if (generation !== options.generation() || local.currentGrantId !== grantId || local.enrollment)
       throw new Error('GetTok account changed during setup.');
     const connection = local.connections[grantId];
-    if (connection?.refreshUnknown) {
+    if (!connection || connection.revoked || connection.revocationPending)
+      throw new Error('GetTok sign-in is required.');
+    if (connection.refreshUnknown) {
       options.observeRefresh({
         grantId,
         accountId: connection.accountId,
@@ -125,5 +122,22 @@ export function createGetTokConnectionAccess(options: Options) {
         return work();
       })
     );
-  return { token, current, assertCurrent, assertGeneration, withCurrentGrant };
+  const validateBinding = async (binding: GetTokManagedBinding): Promise<void> => {
+    const local = await options.deps.store.read();
+    const connection = local.connections[binding.grantId];
+    if (
+      local.currentGrantId !== binding.grantId ||
+      local.enrollment ||
+      connection?.accountId !== binding.accountId ||
+      connection.revoked ||
+      connection.revocationPending ||
+      (connection.refreshUnknown && !options.tokenRefreshes.has(binding.grantId)) ||
+      options.snapshot().accountId !== binding.accountId ||
+      options.snapshot().phase !== 'connected'
+    )
+      throw new Error(
+        'Reconnect this participant to the selected GetTok account before launching.'
+      );
+  };
+  return { token, current, assertCurrent, assertGeneration, withCurrentGrant, validateBinding };
 }

@@ -26,7 +26,8 @@ function hasManagedReceipt(
       item.gatewayUsageRef === receipt.gatewayUsageRef &&
       item.boundAt === receipt.boundAt &&
       item.managedModelRoute === receipt.managedModelRoute &&
-      item.managed?.kind === 'gettok'
+      item.managed?.kind === 'gettok' &&
+      item.managedDraftChange !== 'detach'
   );
 }
 
@@ -45,7 +46,7 @@ export function useGetTokModelPicker(input: {
   const binding = target?.bindings.bindings?.find(
     (item) => item.memberName === target.memberName.trim()
   );
-  const managed = binding?.managed?.kind === 'gettok';
+  const managed = binding?.managed?.kind === 'gettok' && binding.managedDraftChange !== 'detach';
   const bindingsReady =
     !target ||
     (target.bindings.isMemberReady
@@ -74,7 +75,6 @@ export function useGetTokModelPicker(input: {
     receipt: GatewayMemberBindingDto;
     route: string;
     discard?: () => Promise<void>;
-    cancelDetach?: () => void;
   } | null>(null);
   const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
   const contextEpoch = useRef({ context, value: 0 });
@@ -89,7 +89,9 @@ export function useGetTokModelPicker(input: {
   }, [context, input]);
   const appliedReconciliation = useRef<string | null>(null);
   const ownedRoute = binding?.managed?.kind === 'gettok' ? binding.managedModelRoute : undefined;
-  const detachStaged = Boolean(binding && target?.bindings.isDetachStaged?.(binding));
+  const detachStaged =
+    binding?.managedDraftChange === 'detach' ||
+    Boolean(binding && target?.bindings.isDetachStaged?.(binding));
   useEffect(() => {
     // Restore the authored model from Main's accepted managed source on cold
     // reopen; never resurrect the replaced credential from Renderer.
@@ -113,7 +115,6 @@ export function useGetTokModelPicker(input: {
       if (pending?.context === context && !matchesPending) return;
       if (input.selectedModel === ownedRoute) {
         if (matchesPending) {
-          pending.cancelDetach?.();
           pendingManaged.current = null;
         }
         appliedReconciliation.current = null;
@@ -126,7 +127,6 @@ export function useGetTokModelPicker(input: {
         if (matchesPending) pendingManaged.current = null;
         appliedReconciliation.current = identity;
         input.onSelectionChange('opencode', ownedRoute);
-        if (matchesPending) pending.cancelDetach?.();
       }
     } else if (input.selectedModel === ownedRoute) {
       appliedReconciliation.current = null;
@@ -225,16 +225,8 @@ export function useGetTokModelPicker(input: {
     pendingOrdinary.current = null;
     await run(async () => {
       if (managed && binding && target) {
-        // A saved receipt is detached only after the roster/save operation commits.
-        // Canceling or closing this dialog must leave the persisted model funded.
-        if (target.bindings.stageDetach) {
-          target.bindings.stageDetach(binding);
-          if (!isCurrent(contextVersion)) return;
-          setInspected(false);
-          selectOrdinary();
-          return;
-        }
-        // Compatibility fallback for callers without a draft-owning binding session.
+        // Main stages the detach locally; the saved roster decides whether it commits.
+        // Keep the exact receipt until an authoritative refresh proves the outcome.
         const pending = {
           context,
           receipt: binding,
@@ -243,19 +235,42 @@ export function useGetTokModelPicker(input: {
           detached: false,
         };
         pendingOrdinary.current = pending;
-        await unbindGatewayMember({
-          teamName: binding.teamName,
-          memberName: binding.memberName,
-          expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
-        });
-        const fresh = await target.bindings.refresh();
-        if (!fresh) throw new Error('GetTok funding read did not confirm detachment.');
+        const retainDetach = () => {
+          if (pending.detached) return;
+          target.bindings.markDetached?.(binding);
+          pending.detached = true;
+        };
+        try {
+          await unbindGatewayMember({
+            teamName: binding.teamName,
+            memberName: binding.memberName,
+            expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
+          });
+          // The follow-up refresh normally retries provisional draft cleanup.
+          // This exact receipt is now an explicit detach, so disarm that rollback first.
+          retainDetach();
+        } catch (error) {
+          // The stage may have committed even if its acknowledgement was lost.
+          retainDetach();
+          throw error;
+        }
+        let fresh: readonly GatewayMemberBindingDto[] | void;
+        try {
+          fresh = await target.bindings.refresh();
+        } catch (error) {
+          // Keep rollback ownership while the authoritative read is unavailable.
+          retainDetach();
+          throw error;
+        }
+        if (!fresh) {
+          retainDetach();
+          throw new Error('GetTok funding read did not confirm detachment.');
+        }
         if (fresh.some((item) => item.memberName === binding.memberName)) {
+          target.bindings.unmarkDetached?.(binding);
           pendingOrdinary.current = null;
           throw new Error('GetTok funding changed during detachment; refresh before retrying.');
         }
-        target.bindings.markDetached?.(binding);
-        pending.detached = true;
         if (!isCurrent(contextVersion)) return;
         const disabled = ordinaryDisabledReason(destination);
         if (disabled) {
@@ -285,10 +300,6 @@ export function useGetTokModelPicker(input: {
       setError('GetTok model setup needs recovery. Refresh participant funding first.');
       return;
     }
-    const cancelDetach =
-      binding && target?.bindings.isDetachStaged?.(binding)
-        ? () => target.bindings.cancelStagedDetach?.(binding)
-        : undefined;
     const detachedChoice = pendingOrdinary.current;
     if (
       detachedChoice?.context === context &&
@@ -323,12 +334,12 @@ export function useGetTokModelPicker(input: {
           subscriptionId: model.subscriptionId,
           runtimeId: 'opencode',
         });
-      // Main commits replacement of an existing managed source. Once accepted,
-      // Renderer cannot safely "cancel" by deleting the only active binding.
+      // Main retains the previous saved source while this exact draft receipt
+      // awaits roster persistence. Cleanup reconciles against that saved model.
       const ensured = target.bindings.runBinding
         ? await target.bindings.runBinding(ensure)
         : await ensure();
-      const committedSaved = ensured.managedSaved === true;
+      const committedSaved = ensured.managedSaved === true && !ensured.managedDraftChange;
       if (!ensured.managedModelRoute) {
         if (!committedSaved) await target.bindings.discardBinding?.(ensured);
         throw new Error('GetTok did not return the selected participant model route.');
@@ -345,7 +356,6 @@ export function useGetTokModelPicker(input: {
         receipt: ensured,
         route: ensured.managedModelRoute,
         discard,
-        cancelDetach,
       };
       let eligibilityLost = false;
       let fresh: readonly GatewayMemberBindingDto[] | void;
@@ -390,7 +400,6 @@ export function useGetTokModelPicker(input: {
       }
       pendingManaged.current = null;
       inputRef.current.onSelectionChange?.('opencode', ensured.managedModelRoute);
-      cancelDetach?.();
       setInspected(true);
     });
   };
@@ -425,7 +434,6 @@ export function useGetTokModelPicker(input: {
           ) {
             pendingManaged.current = null;
             inputRef.current.onSelectionChange('opencode', managedChoice.route);
-            managedChoice.cancelDetach?.();
             setInspected(true);
           }
         }
@@ -438,6 +446,7 @@ export function useGetTokModelPicker(input: {
           fresh
         ) {
           if (fresh.some((item) => item.memberName === pending.receipt.memberName)) {
+            target.bindings.unmarkDetached?.(pending.receipt);
             pendingOrdinary.current = null;
             throw new Error('The participant funding changed during recovery.');
           }

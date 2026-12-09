@@ -11,6 +11,7 @@ import type { IpcMain } from 'electron';
 
 function setup() {
   const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
   const unbindGatewayMember = vi.fn(async () => undefined);
   registerGatewayProviderIpc(
     {
@@ -22,7 +23,7 @@ function setup() {
   return {
     unbindGatewayMember,
     invoke: (request: unknown) =>
-      handlers.get(GATEWAY_PROVIDER_CHANNELS.unbindMember)!(undefined, request),
+      handlers.get(GATEWAY_PROVIDER_CHANNELS.unbindMember)!({ sender }, request),
   };
 }
 
@@ -39,29 +40,48 @@ describe('gateway unbind IPC boundary', () => {
       expectedBinding: { ...expectedBinding, ignored: 'extra' },
       ignored: 'extra',
     });
-    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
-      teamName: 'sandbox',
-      memberName: 'worker',
-      expectedBinding,
-    });
+    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith(
+      {
+        teamName: 'sandbox',
+        memberName: 'worker',
+        expectedBinding,
+      },
+      expect.any(Function),
+      undefined,
+      expect.any(String)
+    );
   });
   it('preserves explicit manual unbinding without a receipt', async () => {
     const { invoke, unbindGatewayMember } = setup();
     await invoke({ teamName: 'sandbox', memberName: 'worker' });
-    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
-      teamName: 'sandbox',
-      memberName: 'worker',
-    });
+    expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith(
+      { teamName: 'sandbox', memberName: 'worker' },
+      expect.any(Function),
+      undefined,
+      expect.any(String)
+    );
   });
+  it.each([{ discardDraft: true }, { retireSaved: true }])(
+    'rejects receipt-free cleanup before invoking the service: %j',
+    async (action) => {
+      const { invoke, unbindGatewayMember } = setup();
+      await expect(
+        invoke({ teamName: 'sandbox', memberName: 'worker', ...action })
+      ).rejects.toThrow('An exact gateway binding is required');
+      expect(unbindGatewayMember).not.toHaveBeenCalled();
+    }
+  );
   it.each([
     null,
     'receipt',
     {},
     { gatewayUsageRef: 'usage', boundAt: 42 },
     { gatewayUsageRef: '', boundAt: 'time' },
-  ])('rejects an invalid receipt before touching the store: %j', (expectedBinding) => {
+  ])('rejects an invalid receipt before touching the store: %j', async (expectedBinding) => {
     const { invoke, unbindGatewayMember } = setup();
-    expect(() => invoke({ teamName: 'sandbox', memberName: 'worker', expectedBinding })).toThrow();
+    await expect(
+      invoke({ teamName: 'sandbox', memberName: 'worker', expectedBinding })
+    ).rejects.toThrow();
     expect(unbindGatewayMember).not.toHaveBeenCalled();
   });
 });
@@ -70,6 +90,7 @@ describe('gateway renderer ownership', () => {
   it.each(['render-process-gone', 'destroyed', 'navigation'])(
     'waits for an in-flight bind on %s and recovers only that document',
     async (eventName) => {
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       const handlers = new Map<string, (event: unknown, request: unknown) => Promise<unknown>>();
       let finish!: (value: unknown) => void;
       const bindGatewayMember = vi.fn((request: { memberName: string }, _owner: string) =>
@@ -90,8 +111,8 @@ describe('gateway renderer ownership', () => {
           recoverGatewayDraftBindings,
         } as unknown as GatewayProviderFeatureFacade
       );
-      const sender = new EventEmitter();
-      const other = new EventEmitter();
+      const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+      const other = Object.assign(new EventEmitter(), { isDestroyed: () => false });
       const request = {
         teamName: 'sandbox',
         memberName: 'alice',
@@ -111,8 +132,9 @@ describe('gateway renderer ownership', () => {
       else sender.emit(eventName);
       await Promise.resolve();
       expect(recoverGatewayDraftBindings).not.toHaveBeenCalled();
+      const closed = expect(pending).rejects.toThrow('The gateway participant document closed.');
       finish({});
-      await pending;
+      await closed;
       await vi.waitFor(() =>
         expect(recoverGatewayDraftBindings).toHaveBeenCalledExactlyOnceWith(owner)
       );
@@ -121,6 +143,8 @@ describe('gateway renderer ownership', () => {
       await vi.waitFor(() =>
         expect(recoverGatewayDraftBindings).toHaveBeenLastCalledWith(otherOwner)
       );
+      expect(warning).toHaveBeenCalledOnce();
+      warning.mockRestore();
     }
   );
 });
@@ -171,7 +195,10 @@ describe('gateway Host selection translation', () => {
     expect(await invoke(GATEWAY_PROVIDER_CHANNELS.listBindings, selection)).toEqual([
       { ...receipt, teamName: selection },
     ]);
-    expect(listGatewayBindings).toHaveBeenCalledExactlyOnceWith('authored-team');
+    expect(listGatewayBindings).toHaveBeenCalledExactlyOnceWith(
+      'authored-team',
+      expect.any(String)
+    );
     expect(
       await invoke(GATEWAY_PROVIDER_CHANNELS.bindMember, {
         teamName: selection,
@@ -188,7 +215,7 @@ describe('gateway Host selection translation', () => {
         apiKey: 'synthetic-key',
       },
       expect.any(String),
-      assertCurrent,
+      expect.any(Function),
       ownershipSelection
     );
     const expectedBinding = { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt };
@@ -199,8 +226,9 @@ describe('gateway Host selection translation', () => {
     });
     expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith(
       { teamName: 'authored-team', memberName: 'alice', expectedBinding },
-      assertCurrent,
-      ownershipSelection
+      expect.any(Function),
+      ownershipSelection,
+      expect.any(String)
     );
     expect(resolveTeamName.mock.calls).toEqual([[selection], [selection], [selection]]);
   });
@@ -251,6 +279,7 @@ describe('gateway Host selection translation', () => {
   });
 
   it('retains the original document while Host ownership resolution is pending', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
     let resolveOwner!: (owner: {
       teamName: string;
@@ -302,5 +331,7 @@ describe('gateway Host selection translation', () => {
     await expect(pending).rejects.toThrow('The gateway participant document closed.');
     expect(bindGatewayMember).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(recoverGatewayDraftBindings).toHaveBeenCalledTimes(1));
+    expect(warning).toHaveBeenCalledOnce();
+    warning.mockRestore();
   });
 });

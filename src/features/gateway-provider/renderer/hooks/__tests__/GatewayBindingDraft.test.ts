@@ -36,6 +36,44 @@ function setup(
 }
 
 describe('gateway binding draft ownership', () => {
+  it('defers initial provisional observation cleanup until the editor context arrives', async () => {
+    const unbind = vi.fn(async (): Promise<void> => undefined);
+    const draft = createGatewayBindingDraft(unbind, vi.fn());
+    const provisional: GatewayMemberBindingDto = {
+      ...binding(),
+      managedDraftChange: 'replacement',
+      managedModelRoute: 'gateway-new-0123456789ab/fixture-model',
+      managed: {
+        kind: 'gettok',
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'binding-1',
+        keyId: '100',
+        revision: 1,
+        runtimeId: 'opencode',
+        modelId: 'fixture-model',
+      },
+    };
+    draft.observe('team', [provisional]);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    draft.update({ teamName: 'team', memberNames: ['new'], mode: 'roster' });
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    draft.discard();
+    await vi.waitFor(() =>
+      expect(unbind).toHaveBeenCalledExactlyOnceWith({
+        teamName: 'team',
+        memberName: 'new',
+        discardDraft: true,
+        expectedBinding: {
+          gatewayUsageRef: provisional.gatewayUsageRef,
+          boundAt: provisional.boundAt,
+        },
+      })
+    );
+  });
+
   it.each(['cancel', 'rename-member', 'rename-team'])(
     'discards only the new exact receipt on %s',
     async (action) => {
@@ -54,50 +92,31 @@ describe('gateway binding draft ownership', () => {
         expect(unbind).toHaveBeenCalledExactlyOnceWith({
           teamName: 'team',
           memberName: 'new',
+          discardDraft: true,
           expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
         })
       );
     }
   );
 
-  it('keeps saved funding on cancel and detaches only after a successful roster save', async () => {
-    const saved = binding('existing');
-    const canceled = setup(['existing'], [saved]);
-    canceled.draft.stageDetach(saved);
-    canceled.draft.discard();
-    await Promise.resolve();
-    expect(canceled.unbind).not.toHaveBeenCalled();
-
-    const committed = setup(['existing'], [saved]);
-    committed.draft.stageDetach(saved);
-    await committed.draft.run(async () => undefined);
+  it('preserves the lead baseline while replacing only the saved teammate roster', async () => {
+    const lead = binding('team-lead');
+    const removed = binding('removed');
+    const { draft, unbind } = setup(['team-lead', 'removed', 'worker'], [lead, removed]);
+    draft.markSaved('team', ['worker'], true, ['team-lead']);
+    draft.discard();
     await vi.waitFor(() =>
-      expect(committed.unbind).toHaveBeenCalledExactlyOnceWith({
-        teamName: saved.teamName,
-        memberName: saved.memberName,
+      expect(unbind).toHaveBeenCalledExactlyOnceWith({
+        teamName: removed.teamName,
+        memberName: removed.memberName,
+        discardDraft: true,
         expectedBinding: {
-          gatewayUsageRef: saved.gatewayUsageRef,
-          boundAt: saved.boundAt,
+          gatewayUsageRef: removed.gatewayUsageRef,
+          boundAt: removed.boundAt,
         },
       })
     );
-  });
-
-  it('retains a committed detach for retry after the editor closes', async () => {
-    const saved = binding('existing');
-    const { draft, unbind } = setup(['existing'], [saved]);
-    unbind.mockRejectedValueOnce(new Error('synthetic unbind acknowledgement lost'));
-    draft.stageDetach(saved);
-    await draft.run(async () => undefined);
-    await vi.waitFor(() =>
-      expect(draft.getCleanupState('team').error).toBe('synthetic unbind acknowledgement lost')
-    );
-
-    draft.discard();
-    expect(draft.getCleanupState('team').error).toBe('synthetic unbind acknowledgement lost');
-    await draft.retryCleanup('team');
-    expect(unbind).toHaveBeenCalledTimes(2);
-    expect(draft.getCleanupState('team').error).toBeNull();
+    expect(unbind).not.toHaveBeenCalledWith(expect.objectContaining({ memberName: 'team-lead' }));
   });
 
   it('keeps bound members when their saved roster removes another existing member', async () => {
@@ -188,6 +207,8 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: 'team',
       memberName: 'new',
+      discardDraft: true,
+      retireSaved: true,
       expectedBinding: {
         gatewayUsageRef: committed.gatewayUsageRef,
         boundAt: committed.boundAt,
@@ -231,6 +252,8 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: 'team',
       memberName: 'new',
+      discardDraft: true,
+      retireSaved: true,
       expectedBinding: {
         gatewayUsageRef: external.gatewayUsageRef,
         boundAt: external.boundAt,
@@ -263,6 +286,7 @@ describe('gateway binding draft ownership', () => {
       expect(unbind).toHaveBeenCalledExactlyOnceWith({
         teamName: 'team',
         memberName: 'new',
+        discardDraft: true,
         expectedBinding: {
           gatewayUsageRef: provisional.gatewayUsageRef,
           boundAt: provisional.boundAt,
@@ -314,6 +338,7 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: 'team',
       memberName: 'new',
+      discardDraft: true,
       expectedBinding: {
         gatewayUsageRef: replacement.gatewayUsageRef,
         boundAt: replacement.boundAt,
@@ -346,6 +371,7 @@ describe('gateway binding draft ownership', () => {
       expect(unbind).toHaveBeenCalledExactlyOnceWith({
         teamName: 'team',
         memberName: 'new',
+        discardDraft: true,
         expectedBinding: {
           gatewayUsageRef: replacement.gatewayUsageRef,
           boundAt: replacement.boundAt,
@@ -367,6 +393,7 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: replacement.teamName,
       memberName: replacement.memberName,
+      discardDraft: true,
       expectedBinding: {
         gatewayUsageRef: replacement.gatewayUsageRef,
         boundAt: replacement.boundAt,
@@ -388,6 +415,7 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: 'team',
       memberName: 'new',
+      discardDraft: true,
       expectedBinding: { gatewayUsageRef: current.gatewayUsageRef, boundAt: current.boundAt },
     });
   });
@@ -399,6 +427,23 @@ describe('gateway binding draft ownership', () => {
     draft.markSaved('team', ['new']);
     await cleanup;
     expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('reports failed disposal when an authoritative read replaces the DTO for the same receipt', async () => {
+    const candidate = { ...binding(), managedDraftChange: 'replacement' as const };
+    const { draft, unbind } = setup();
+    draft.register(candidate);
+    const gate = deferred<void>();
+    unbind.mockImplementationOnce(() => gate.promise);
+    const disposal = draft.discardBinding(candidate);
+    const result = expect(disposal).rejects.toThrow('still requires cleanup');
+    await vi.waitFor(() => expect(unbind).toHaveBeenCalledOnce());
+    draft.observe('team', [{ ...candidate }]);
+    gate.reject(new Error('TEST cleanup unavailable'));
+    await result;
+    expect(draft.getCleanupState('team').error).toBe('TEST cleanup unavailable');
+    await draft.retryCleanup('team');
+    expect(draft.getCleanupState('team').error).toBeNull();
   });
 
   it('retains failed exact cleanup for retry without reporting a canceled receipt as retired', async () => {
@@ -508,6 +553,7 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: receipt.teamName,
       memberName: receipt.memberName,
+      discardDraft: true,
       expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
     });
   });
@@ -534,6 +580,7 @@ describe('gateway binding draft ownership', () => {
       expect(unbind).toHaveBeenCalledWith({
         teamName: receipt.teamName,
         memberName: receipt.memberName,
+        discardDraft: true,
         expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
       });
   });
@@ -556,6 +603,7 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).toHaveBeenCalledExactlyOnceWith({
       teamName: receipt.teamName,
       memberName: receipt.memberName,
+      discardDraft: true,
       expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
     });
   });
@@ -632,4 +680,60 @@ it('discards a cancelled late binding even if the same dialog was reopened for t
   gate.resolve(binding());
   await pending;
   expect(unbind).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ memberName: 'new' }));
+});
+
+it('retains a staged managed detach as a reversible cleanup receipt until saved', async () => {
+  const previous = {
+    ...binding('existing'),
+    managedModelRoute: 'gateway-team-lead-0123456789ab/fixture-model',
+    managed: {
+      kind: 'gettok' as const,
+      accountId: '1',
+      grantId: 'grant',
+      bindingId: 'binding',
+      keyId: 'key',
+      revision: 1,
+      runtimeId: 'opencode' as const,
+      modelId: 'fixture-model',
+    },
+  };
+  const { draft, unbind } = setup(['existing'], [previous]);
+  draft.markDetached(previous);
+  draft.discard();
+  await vi.waitFor(() =>
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: previous.teamName,
+      memberName: previous.memberName,
+      discardDraft: true,
+      expectedBinding: {
+        gatewayUsageRef: previous.gatewayUsageRef,
+        boundAt: previous.boundAt,
+      },
+    })
+  );
+});
+
+it('releases a managed draft receipt only after Main confirms the saved model', async () => {
+  const candidate = {
+    ...binding('existing'),
+    managedDraftChange: 'replacement' as const,
+    managedModelRoute: 'gateway-team-lead-0123456789ab/fixture-model',
+    managed: {
+      kind: 'gettok' as const,
+      accountId: '1',
+      grantId: 'grant',
+      bindingId: 'binding',
+      keyId: 'key',
+      revision: 1,
+      runtimeId: 'opencode' as const,
+      modelId: 'fixture-model',
+    },
+  };
+  const { draft, unbind } = setup(['existing'], [binding('existing')]);
+  draft.register(candidate);
+  draft.reconcile('team', ['existing'], [{ ...candidate, managedDraftChange: undefined }]);
+  draft.markSaved('team', ['existing']);
+  draft.discard();
+  await Promise.resolve();
+  expect(unbind).not.toHaveBeenCalled();
 });

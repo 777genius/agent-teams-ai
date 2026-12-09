@@ -865,8 +865,8 @@ importers:
   packages/legacy-agent-host:
     dependencies:
       '@agent-teams/provider-implementations':
-        specifier: file:../../vendor/provider-migration/probes-0ab3f0af/agent-teams-provider-implementations-0.0.0.tgz
-        version: file:vendor/provider-migration/probes-0ab3f0af/agent-teams-provider-implementations-0.0.0.tgz(supports-color@10.2.2)
+        specifier: file:../../vendor/provider-migration/claude-assistant-predicates-93ab4798/agent-teams-provider-implementations-0.0.0.tgz
+        version: file:vendor/provider-migration/claude-assistant-predicates-93ab4798/agent-teams-provider-implementations-0.0.0.tgz(supports-color@10.2.2)
       '@agent-teams/provider-session-contracts':
         specifier: file:../../vendor/provider-migration/v2-media-aad5c2f8/agent-teams-provider-session-contracts-0.0.0.tgz
         version: file:vendor/provider-migration/v2-media-aad5c2f8/agent-teams-provider-session-contracts-0.0.0.tgz
@@ -943,8 +943,8 @@ packages:
       zod:
         optional: true
 
-  '@agent-teams/provider-implementations@file:vendor/provider-migration/probes-0ab3f0af/agent-teams-provider-implementations-0.0.0.tgz':
-    resolution: {integrity: sha512-7BPohVZVT7JV3Gr5CY7Kk+bLaIS0Cfbvg4WXpWr5p80hlwvtj5rQ4YfPl4tingwhOUbjnaouHCVpR0NBBh0/4g==, tarball: file:vendor/provider-migration/probes-0ab3f0af/agent-teams-provider-implementations-0.0.0.tgz}
+  '@agent-teams/provider-implementations@file:vendor/provider-migration/claude-assistant-predicates-93ab4798/agent-teams-provider-implementations-0.0.0.tgz':
+    resolution: {integrity: sha512-DMTwah5fAaole7GhQUHYheRVdG1/ak70wXWYU4n7vpL/qPEugGk/ecLeko1OWw8pBZwfmMAw0uzAGZg0kcrudg==, tarball: file:vendor/provider-migration/claude-assistant-predicates-93ab4798/agent-teams-provider-implementations-0.0.0.tgz}
     version: 0.0.0
     engines: {node: '>=24.21.0 <25 || >=26.11.1 <27'}
 
@@ -13091,7 +13091,7 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  '@agent-teams/provider-implementations@file:vendor/provider-migration/probes-0ab3f0af/agent-teams-provider-implementations-0.0.0.tgz(supports-color@10.2.2)':
+  '@agent-teams/provider-implementations@file:vendor/provider-migration/claude-assistant-predicates-93ab4798/agent-teams-provider-implementations-0.0.0.tgz(supports-color@10.2.2)':
     dependencies:
       '@agent-teams/provider-session-contracts': file:vendor/provider-migration/v2-media-aad5c2f8/agent-teams-provider-session-contracts-0.0.0.tgz
       '@anthropic-ai/claude-agent-sdk': 0.3.305(@anthropic-ai/sdk@0.122.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.0(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
