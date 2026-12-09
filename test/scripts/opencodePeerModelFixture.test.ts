@@ -503,7 +503,7 @@ test('seed retry without a result does not wake an already waiting peer challeng
   const challenge = f.turn(seed)!;
   let settled = false;
   const inboundChallenge = prompt('CHALLENGE:' + nonce, {
-    teamName, from: 'alice', to: 'bob', source: 'runtime_delivery', relayOfMessageId: challengeId,
+    teamName, from: 'bob', to: 'alice', source: 'runtime_delivery', relayOfMessageId: challengeId,
   });
   const pending = f.turnAsync(inboundChallenge).then((decision) => {
     settled = true;
@@ -533,7 +533,7 @@ test('early peer challenge remains pending until its exact challenge send receip
 
   let settled = false;
   const inboundChallenge = prompt('CHALLENGE:' + nonce, {
-    teamName, from: 'alice', to: 'bob', source: 'runtime_delivery', relayOfMessageId: challengeId,
+    teamName, from: 'bob', to: 'alice', source: 'runtime_delivery', relayOfMessageId: challengeId,
   });
   const pending = f.turnAsync(inboundChallenge).then((decision) => {
     settled = true;
@@ -558,7 +558,7 @@ test('terminal failed peer challenge receipt wakes the waiting receiver and refu
   const challenge = f.turn(seed)!;
   let settled = false;
   const pending = f.turnAsync(prompt('CHALLENGE:' + nonce, {
-    teamName, from: 'alice', to: 'bob', source: 'runtime_delivery', relayOfMessageId: challengeId,
+    teamName, from: 'bob', to: 'alice', source: 'runtime_delivery', relayOfMessageId: challengeId,
   })).then((decision) => {
     settled = true;
     return decision;
