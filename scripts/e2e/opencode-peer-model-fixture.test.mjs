@@ -241,12 +241,51 @@ test('runtime-delivered peer ACK without its completed send receipt is refused',
   assert.equal(result.decision?.name, undefined);
 });
 
-test('ordinary duplicate challenge cannot emit a second ACK before the first receipt', () => {
+test('ordinary duplicate challenge remains pending until the first ACK receipt', async () => {
   const result = peerBody('challenge');
   assert.equal(result.decision?.name, 'agent-teams_message_send');
   const repeated = result.model({ messages: result.messages, tools: result.tools });
-  assert.equal(repeated?.id, 'rejected_' + nonce);
-  assert.equal(repeated?.name, undefined);
+  assert.ok(repeated instanceof Promise);
+  let settled = false;
+  const pending = repeated.then((decision) => {
+    settled = true;
+    return decision;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false);
+
+  const callId = 'call_' + nonce.replaceAll('-', '') + '_ack';
+  const input = {
+    teamName,
+    from: 'bob',
+    to: 'alice',
+    text: 'ACK:' + nonce,
+    source: 'runtime_delivery',
+    relayOfMessageId: result.challengeMessageId,
+  };
+  const messages = [
+    ...result.messages,
+    {
+      role: 'assistant',
+      tool_calls: [{
+        id: callId,
+        type: 'function',
+        function: { name: 'agent-teams_message_send', arguments: JSON.stringify(input) },
+      }],
+    },
+    {
+      role: 'tool',
+      tool_call_id: callId,
+      content: JSON.stringify({
+        deliveredToInbox: true,
+        messageId: 'committed-ack-message',
+        message: { ...input, messageId: 'committed-ack-message' },
+      }),
+    },
+  ];
+  assert.equal(result.model({ messages, tools: result.tools })?.id, 'done_' + nonce);
+  assert.equal((await pending)?.id, 'done_' + nonce);
+  assert.equal(result.actions.get('ack:' + nonce)?.messageId, 'committed-ack-message');
 });
 
 test('ordinary challenge continuation records the exact ACK receipt and never resends', () => {
