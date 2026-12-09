@@ -122,7 +122,7 @@ function profile(root: string, workspace: string, workerWorkspace = workspace, r
         ...members.map(name => ({ principalId: `${name}-session`, memberName: name,
           permissions: ['read', 'task.write', 'message.write'] as ('read' | 'task.write' | 'message.write')[] }))],
     }],
-    runtime: { members: members.map(name => ({
+    runtime: { members: members.map((name): NonNullable<TeamHostProfile['runtime']>['members'][number] => ({
       teamId: binding.teamId, memberId: `${name}-id`, principalId: `${name}-session`,
       sessionId: `TEST-${name}-session`, generation: 1,
       configRevision: `TEST-${name}-config`, cwd: name === 'worker' ? workerWorkspace : workspace, model: 'TEST-controlled-model',

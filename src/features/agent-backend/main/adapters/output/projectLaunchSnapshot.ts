@@ -63,6 +63,7 @@ export function projectLaunchSnapshot(value: unknown): BackendLaunchSnapshot {
         // which is what a relaunch of a saved team returns from team.launch.start.
         'preparing',
         'preparation-unsettled',
+        'preparation-unavailable',
         'opening',
         'runtime-unconfigured',
         'observation-unavailable',

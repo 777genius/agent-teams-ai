@@ -5,6 +5,7 @@ import { assertLaunchReadinessConsumable } from '../team-launch/launchReadiness.
 import { captureMemberProviderAuthority } from './captureMemberProviderAuthority.js';
 import { teamModelProbeProfile } from './teamLaunchModelProbe.js';
 import { prepareOpenCodeProbeAccount } from './openCodeProbeAccount.js';
+import { PreparedModelReadinessSource } from './PreparedModelReadinessSource.js';
 import {
   prepareInitialMemberModelReadinessSource,
   readMemberModelReadinessFileKey,
@@ -292,9 +293,11 @@ export function prepareRuntimeOpenCodeMember(
         assertCurrent,
       });
     const readinessFileKey = readFileKey();
+    let assertProbeOriginal = () => {};
     assertReadinessOriginal = () => {
       try {
         const observed = launch.readModelReadiness(selected);
+        assertProbeOriginal();
         const { attempt: originalAttempt, ...originalReadiness } = readiness;
         const { attempt: currentAttempt, ...currentReadiness } = observed;
         if (
@@ -363,6 +366,21 @@ export function prepareRuntimeOpenCodeMember(
       },
     });
     assertPreparationCurrent();
+    // V1's file-valued key remains opaque only under its exact admitted origin.
+    // Retain the qualified probe source, never recapture an origin from current files.
+    const reference = originalProfile.nativeGeneration !== 'v2' ? readiness.reference : undefined;
+    const originalProbe = reference
+      ? management.probes.readRetainedProbe(reference.commandId, reference.context)
+      : undefined;
+    if (originalProbe && reference) {
+      const source = PreparedModelReadinessSource.read(management, originalProfile, originalProbe);
+      assertProbeOriginal = () =>
+        source.assertMatches(
+          originalProfile,
+          management.probes.readRetainedProbe(reference.commandId, reference.context)
+        );
+      assertPreparationCurrent();
+    }
     const profile = await teamModelProbeProfile(
       originalProfile,
       management.captureFingerprintIdentity(),
@@ -390,6 +408,9 @@ export function prepareRuntimeOpenCodeMember(
       target,
       isCurrent: current,
       assertOperationOriginal: assertPreparationCurrent,
+      ...(originalProbe?.localModelReadinessOrigin
+        ? { capturedOrigin: originalProbe.localModelReadinessOrigin }
+        : {}),
     });
     assertPreparationCurrent();
     const checkpoint =
