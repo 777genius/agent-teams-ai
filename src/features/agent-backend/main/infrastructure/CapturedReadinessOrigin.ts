@@ -155,9 +155,10 @@ async function observeReadinessSource(
         return held();
       return { identity: before.identity, bytes: null, raw: null };
     }
-    descriptor = await wait(() =>
-      fs.open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-    );
+    // Retain the acquired handle before the closing currentness check can throw.
+    current();
+    descriptor = await fs.open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    current();
     const originalDescriptor = descriptor;
     const first = await wait(() => originalDescriptor.stat());
     if (
