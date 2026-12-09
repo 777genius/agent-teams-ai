@@ -1,5 +1,12 @@
 # Host + GetTok integration qualification
 
+## Follow-up: native failure localization and unused enrollment — 2026-12-09
+
+- [Native run 48401296882](https://github.com/777genius/agent-teams-ai/actions/runs/48401296882) failed on exact Desktop `ec309b8e293154a9b68a02dcb2221a6a45165c7c`, server `c1bead001e314169544e94de979b36b9536d0e2f`. Downloaded and inspected [artifact 16337040298](https://github.com/777genius/agent-teams-ai/actions/runs/48401296882/artifacts/16337040298): real PKCE/shared status completed, Host owner readiness was ready, and `saved-team-detach-ordinary-teammate` failed before any upstream arrival or actual runtime event. The stage includes both managed enrollment and ordinary selection, so it does not establish which operation failed. The follow-up wires the existing finite stage callback through this path, without changing any timeout or assertion.
+- The separate synthetic-direct diagnostic on the same Desktop source was ready (9,419 ms), with one upstream request and complete acknowledged process cleanup. This is not the joined result and does not qualify managed inference or settlement.
+- [5f04e6a7](https://github.com/777genius/agent-teams-ai/commit/5f04e6a7143d0d5e7bf01934e43b9acb4819302c) restores the exact preceding unknown enrollment on cancellation or post-rename failure before exchange, inside the existing enrollment lock and only for the matching attempt ID. New regression cases are published but not yet executed. The review thread stays open pending independent recheck.
+- Desktop/GetTok #1362 reports the separate native financial qualification [48353437003](https://github.com/get-tok/get-tok/actions/runs/48353437003) on Desktop `44b75f59` and server `0e15a26d`. The Host workflow still pins the older server plus its checked fixture patch; the separate success does not substitute for this integrated pair. Reconcile the final exact server pin and fixture patch with the qualified server owner before final acceptance; do not silently advance the pin or remove the financial witness.
+
 ## Integrated follow-up candidate — 2026-12-09
 
 This candidate retains the published conflict reconciliation `f93e09511af526fbd5aed894d41cf47f5320d2a6`, the concurrent ordinary-selection correction `e7a584f997c607681abe7b1fa677fdc06babc077`, and Host parent `f8f1a867b39c6034ac94cd2dbadca31c4189a0a2`. The later merges completed without textual conflicts. Older receipts below qualify only their named source, not this candidate's complete native journey.

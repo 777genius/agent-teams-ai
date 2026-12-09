@@ -143,10 +143,12 @@ async function selectOrdinary(
     'Inspection must preserve funding'
   );
   assert.equal(inspected?.boundAt, previous.boundAt);
+  onStage?.('activate-ordinary-provider');
   await row
     .locator('[data-testid="gettok-ordinary-provider-activation"]')
     .getByRole('button', { name: 'Use OpenCode', exact: true })
     .click({ timeout: 60_000 });
+  onStage?.('verify-retained-receipt');
   const staged = (await bindings(page, team)).find((binding) => binding.memberName === member);
   assert.equal(
     staged?.gatewayUsageRef,
@@ -283,9 +285,12 @@ export async function prepareTeamThroughUi(
   assert.notEqual(exhaustionBinding.managed!.keyId, member.managed!.keyId);
   assert.notEqual(exhaustionBinding.gatewayUsageRef, lead.gatewayUsageRef);
   assert.notEqual(exhaustionBinding.gatewayUsageRef, member.gatewayUsageRef);
-  reportStage?.('detach-ordinary-teammate');
+  reportStage?.('ordinary-teammate-managed-enrollment');
   await chooseGetTok(page, ordinary, fixture, team, ordinaryMember);
-  await selectOrdinary(page, ordinary, fixture, team, ordinaryMember);
+  await selectOrdinary(page, ordinary, fixture, team, ordinaryMember, (stage) =>
+    reportStage?.(`detach-ordinary-teammate-${stage}`)
+  );
+  reportStage?.('verify-staged-ordinary-teammate-bindings');
   const stagedBindings = await bindings(page, team);
   assert.deepEqual(
     stagedBindings.map((binding) => binding.memberName).sort(),
