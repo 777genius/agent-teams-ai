@@ -1,5 +1,31 @@
 # Host + GetTok integration qualification
 
+## Integrated follow-up candidate — 2026-12-09
+
+This candidate retains the published conflict reconciliation `f93e09511af526fbd5aed894d41cf47f5320d2a6`, the concurrent ordinary-selection correction `e7a584f997c607681abe7b1fa677fdc06babc077`, and Host parent `6cebd50afb786efc3d03fbdfbffb9b290e54af9e`. Both later merges completed without textual conflicts. Older receipts below qualify only their named source, not this candidate's complete native journey.
+
+The final source review repairs four remaining ownership/recovery defects through existing owners:
+
+- Failed native startup retains its controller and can retry through Refresh. Restore attempts coalesce, published snapshots remain monotonic, and renderer navigation or shutdown still ends the initiating authority.
+- Recipient cleanup runs in the background with one in-flight operation. It cannot delay account readiness or publish a late warning after its polling generation/account changes.
+- Enrollment reserves its largest completion before the one-use exchange. The reservation includes switch/withdrawal flags, recipient retirement and the intermediate unknown marker. The existing enrollment receipt identifies an already-recorded issued grant without reserving a second grant. Ordinary and terminal size caps remain distinct.
+- Delayed model selection checks the committed account authority, including A → B → A and disconnect/reconnect. Saved receipts remain recoverable through explicit Refresh without a second allocation; provisional cleanup retains its exact owner. The concurrent ordinary-selection fix is preserved.
+
+The shared Host file-lock owner also retains the exact token and file identity after exhausted release retries. A later acquisition may finish that ended owner's cleanup; active owners, successor tokens and replacement inodes are protected. The protected mutation is never replayed to retry an unlink.
+
+| Final check | Result | Scope |
+| --- | --- | --- |
+| Controller, trusted IPC setup, cleanup, connection store and enrollment capacity | **137/137 PASS**, five suites | Executed together after rebuilding the integrated Host. |
+| File-lock release, existing locking, process publication and ownership | **124/124 PASS** | Includes eight new release regressions and actual child-process termination/recovery. The root's 119-test run overlaps this cohort. |
+| GetTok model picker and selected caller cases | **91/91 + 9/9 PASS** | The caller filter excludes 101 unrelated tests; those filtered cases are not new passes. |
+| Integrated Host observation/source-identity regressions | **13/13 PASS** | Includes physical proof checks, captured-reader replacement, Header/journal loss and rejected asynchronous observations. |
+| Focused Main/native TS7, focused picker TS7, canonical Desktop E2E script TS7 | **PASS** | Root strict options are inherited; these scopes do not replace root/workspace typechecking. |
+| Host and task-change-ledger build; production Preload bundle | **PASS** | Preload completed in 733 ms. |
+| Source-size and Team Provisioning architecture guards; changed-source lint/format | **PASS** | Existing limits are retained. The inherited node-gyp patch keeps its literal unified-diff blank context line and exact committed patch hash. |
+| Independent technical source review | **APPROVE** for the reviewed ownership/custody changes | Internal engineering review, not a registered GitHub review or native E2E result. |
+
+The complete root TS7 attempt, including its single-threaded retry, exited **137** without compiler diagnostics. Production Main bundling also exited **137** with both the canonical 8 GiB allowance and an exclusive bounded 3 GiB retry. These attempts are **not PASS**; no successful Renderer or complete Desktop build is claimed for this candidate. The exact published candidate still needs its existing **Host GetTok native E2E** workflow, including real Electron, Host, OpenCode, OS custody and the pinned GetTok financial oracle. This executor cannot supply that native environment because AF_UNIX is denied. The separately successful GetTok `9d27e389…` / Desktop `40ae6f77…` workflow has a hard-coded Desktop revision and does not qualify this Host candidate.
+
 ## Conflict reconciliation checkpoint — 2026-12-09
 
 This checkpoint merges Desktop/GetTok head `ec2a62b610ef4aaf8c27d560f2e423f3feb5a94b` with Host parent `59cc68efaccba7aa70942ba560e567dded2680ea`. All 24 textual conflicts were resolved using both parents' ownership and recovery contracts. The earlier receipts below remain historical evidence for their named trees, not qualification of this merged candidate.
@@ -21,7 +47,7 @@ The following checks completed locally on the merged source using supported Node
 
 Canonical `pnpm typecheck` reached the root compiler after the Host prebuild but was killed with exit 137 and no compiler diagnostics. It is **not PASS**. The joined Electron → Host → OpenCode → GetTok journey also remains unqualified for this candidate: this executor denies AF_UNIX socket creation and cannot provide the real desktop keychain/display prerequisites. A required native workflow must qualify the published candidate; neither older native evidence nor these local contract checks replace it.
 
-## Current candidate — 2026-12-09
+## Earlier implementation checkpoint — 2026-12-09
 
 Status: updated implementation candidate; **not fully native-E2E-qualified or merge-qualified**. The deterministic checks below were executed locally. No queued, skipped, killed or unexecuted CI job is counted as PASS, and no CI completion was awaited as a substitute for source review and local execution.
 
