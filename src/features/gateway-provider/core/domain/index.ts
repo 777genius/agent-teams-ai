@@ -73,6 +73,8 @@ export interface GatewayProviderState {
   profiles: GatewayProfile[];
   bindings: MemberGatewayBinding[];
   sources: GatewayUsageSource[];
+  /** Last issued binding timestamp retained after provisional source deletion. */
+  bindingWatermarks?: Record<string, string>;
   /** Exact, durable cleanup intents for confirmed logical-team purges. */
   pendingTeamRetirements?: GatewayPurgeRetirementIntent[];
 }
