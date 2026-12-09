@@ -131,6 +131,26 @@ export function createHostGatewayTeamOwnership(
       return aliases;
     },
 
+    async isMemberModelSaved(
+      teamName: string,
+      memberName: string,
+      modelRoute: string,
+      ownershipSelection?: string
+    ): Promise<boolean> {
+      if (!isHostTeamSelectionKey(ownershipSelection ?? teamName)) return false;
+      const captured = await capture();
+      const reads = requireReads(captured);
+      const team = await find(reads, teamName.trim());
+      if (!team || (ownershipSelection && team.selection !== ownershipSelection)) return false;
+      const saved = await reads.savedConfiguration(team.selection);
+      saved.assertCurrent();
+      const configured = configuredHostGatewayMembers(
+        saved.configuration.savedSettings!,
+        saved.configuration.members
+      ).find((member) => member.name.toLowerCase() === memberName.trim().toLowerCase());
+      return configured?.provider === 'opencode' && configured.model === modelRoute;
+    },
+
     async isMemberSaved(
       teamName: string,
       memberName: string,
@@ -166,6 +186,28 @@ export function createHostGatewayTeamOwnership(
       return saved.configuration.members.some((row) => row.name.toLowerCase() === member);
     },
   };
+}
+
+/** Confirm a managed route only when that exact model is already in the saved roster. */
+export function createGatewayManagedModelMembershipReader(
+  hostOwnership:
+    | Pick<ReturnType<typeof createHostGatewayTeamOwnership>, 'isMemberModelSaved'>
+    | undefined,
+  isLegacyManagedModelSaved: (
+    teamName: string,
+    memberName: string,
+    modelRoute: string
+  ) => Promise<boolean>
+) {
+  return (
+    teamName: string,
+    memberName: string,
+    modelRoute: string,
+    ownershipSelection?: string
+  ): Promise<boolean> =>
+    hostOwnership && isHostTeamSelectionKey(ownershipSelection ?? teamName)
+      ? hostOwnership.isMemberModelSaved(teamName, memberName, modelRoute, ownershipSelection)
+      : isLegacyManagedModelSaved(teamName, memberName, modelRoute);
 }
 
 /** Preserve the exact Host selection through the production Gateway draft-membership adapter. */
