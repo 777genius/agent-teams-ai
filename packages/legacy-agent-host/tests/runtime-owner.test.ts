@@ -188,6 +188,19 @@ async function setup(t: { after(fn: () => Promise<void> | void): void }) {
   return { root, store, sessions, make, opens: () => opens };
 }
 
+test('rejects NUL explicit Stop command IDs before retiring or sealing the session', async (t) => {
+  const f = await setup(t), runtime = f.make('host-1');
+  await runtime.openSession({ binding: binding(), config: config() });
+  const before = runtime.readSession(binding()).record;
+  const session = f.sessions.get('session-A')!;
+  await assert.rejects(
+    runtime.stopSession(binding(), undefined, 'TEST-invalid\\0stop'),
+    (error) => error instanceof RuntimeOwnerError && error.code === 'invalid'
+  );
+  assert.deepEqual(runtime.readSession(binding()).record, before);
+  assert.equal(session.closeCalls, 0);
+});
+
 test('explicit Stop persists its exact intent before close, survives cold reads and reuses it on retry', async (t) => {
   const f = await setup(t), runtime = f.make('host-1');
   await runtime.openSession({ binding: binding(), config: config() });
