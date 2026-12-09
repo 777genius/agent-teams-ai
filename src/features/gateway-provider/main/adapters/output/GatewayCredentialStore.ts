@@ -1,5 +1,8 @@
-import crypto from 'node:crypto';
+import crypto, { timingSafeEqual } from 'node:crypto';
 
+import { deriveSecretFingerprint, secretFingerprintsEqual } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+
+import type { SecretFingerprintKdf } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 
 export type GatewayCredentialStatus = 'ready' | 'credential_changed' | 'credential_missing';
@@ -8,10 +11,6 @@ export interface ResolvedGatewayCredential {
   storageRef: string;
   value: string;
   status: 'ready';
-}
-
-export function hashGatewayLiteral(value: string): string {
-  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
 export function hashGatewayUsageRef(canonicalEndpoint: string, keyFingerprint: string): string {
@@ -34,7 +33,11 @@ export class GatewayCredentialError extends Error {
 export class GatewayCredentialStore {
   constructor(private readonly apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>) {}
 
-  async readExact(storageRef: string, keyFingerprint: string): Promise<ResolvedGatewayCredential> {
+  async readExact(
+    storageRef: string,
+    keyFingerprint: string,
+    keyFingerprintKdf?: SecretFingerprintKdf
+  ): Promise<ResolvedGatewayCredential> {
     let value: string | null;
     try {
       value = await this.apiKeys.readValueById(storageRef);
@@ -50,7 +53,14 @@ export class GatewayCredentialStore {
         'credential_missing'
       );
     }
-    if (hashGatewayLiteral(value) !== keyFingerprint) {
+    if (!keyFingerprintKdf) {
+      throw new GatewayCredentialError(
+        'This gateway binding uses a legacy key fingerprint. Re-enter the original key to migrate it.',
+        'credential_changed'
+      );
+    }
+    const derived = await deriveSecretFingerprint(value, keyFingerprintKdf);
+    if (!secretFingerprintsEqual(derived.fingerprint, keyFingerprint)) {
       throw new GatewayCredentialError(
         'The gateway key was changed outside this binding. Re-enter the original key.',
         'credential_changed'
@@ -59,25 +69,38 @@ export class GatewayCredentialStore {
     return { storageRef, value, status: 'ready' };
   }
 
-  async status(storageRef: string, keyFingerprint: string): Promise<GatewayCredentialStatus> {
+  async status(
+    storageRef: string,
+    keyFingerprint: string,
+    keyFingerprintKdf?: SecretFingerprintKdf
+  ): Promise<GatewayCredentialStatus> {
     try {
-      await this.readExact(storageRef, keyFingerprint);
+      await this.readExact(storageRef, keyFingerprint, keyFingerprintKdf);
       return 'ready';
     } catch (error) {
       return error instanceof GatewayCredentialError ? error.reason : 'credential_changed';
     }
   }
 
+  async readLegacyValue(storageRef: string): Promise<string | null> {
+    try {
+      return await this.apiKeys.readValueById(storageRef);
+    } catch {
+      return null;
+    }
+  }
+
   async ensure(input: {
     apiKey: string;
     keyFingerprint: string;
+    keyFingerprintKdf: SecretFingerprintKdf;
     teamName: string;
     memberName: string;
     existingStorageRef?: string;
   }): Promise<string> {
     if (input.existingStorageRef) {
       try {
-        await this.readExact(input.existingStorageRef, input.keyFingerprint);
+        await this.readExact(input.existingStorageRef, input.keyFingerprint, input.keyFingerprintKdf);
         return input.existingStorageRef;
       } catch {
         // Deleted or edited through the shared editor: restore a dedicated record for the
