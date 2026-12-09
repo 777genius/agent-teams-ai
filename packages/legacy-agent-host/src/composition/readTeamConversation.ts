@@ -83,23 +83,28 @@ export function readTeamConversation(
     if (record && runtimeDigest(record.binding) !== runtimeDigest(source.binding))
       throw new RuntimeOwnerError('hold');
     if (mode === 'metadata') continue;
+    const retainedByMessage = new Map<string, boolean | null>();
+    if (!lead && record) {
+      const candidates = new Map<string, { raw: typeof record.inputs[number]['intent']; operationRef: string }>();
+      for (const message of value.messages ?? []) {
+        const key = JSON.stringify([message.inputId, message.operationRef]);
+        if (retainedByMessage.has(key) || candidates.has(key)) continue;
+        const inputs = record.inputs.filter(input => input.intent.inputId === message.inputId &&
+          input.operationRef === message.operationRef);
+        if (inputs.length === 1)
+          candidates.set(key, { raw: inputs[0]!.intent, operationRef: message.operationRef });
+        else retainedByMessage.set(key, false);
+      }
+      const requests = [...candidates.values()];
+      const results = source.team.owner.isRetainedHumanDirectDeliveries(requests);
+      [...candidates.keys()].forEach((key, index) => retainedByMessage.set(key, results[index] ?? false));
+    }
     for (const message of value.messages ?? []) {
       if (!lead) {
-        const inputs = record?.inputs.filter(input => input.intent.inputId === message.inputId &&
-          input.operationRef === message.operationRef) ?? [];
-        if (inputs.length !== 1) continue;
-        let retained = false;
-        try {
-          retained = source.team.owner.isRetainedHumanDirectDelivery(
-            inputs[0]!.intent,
-            message.operationRef
-          );
-        } catch (error) {
-          if (error instanceof RuntimeOwnerError && error.code === 'hold') {
-            gaps.add('retention');
-            continue;
-          }
-          throw error;
+        const retained = retainedByMessage.get(JSON.stringify([message.inputId, message.operationRef])) ?? false;
+        if (retained === null) {
+          gaps.add('retention');
+          continue;
         }
         if (!retained) continue;
       }
