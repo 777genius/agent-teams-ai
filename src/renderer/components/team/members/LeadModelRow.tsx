@@ -133,7 +133,10 @@ export const LeadModelRow = ({
   );
   const resolvedDefault = openCodeDefault ?? runtimeDefault;
   const nativeGetTok = gatewayBindings?.bindings?.some(
-    (item) => item.memberName === 'team-lead' && item.managed?.kind === 'gettok'
+    (item) =>
+      item.memberName === 'team-lead' &&
+      item.managed?.kind === 'gettok' &&
+      !gatewayBindings.isDetachStaged?.(item)
   );
   const modelButtonLabel = nativeGetTok
     ? `GetTok · ${model.trim()}`
@@ -189,8 +192,8 @@ export const LeadModelRow = ({
 
   // Managed lead routes are participant-specific, including restored drafts.
   useEffect(() => {
-    if (nativeGetTok) onSyncModelsWithTeammatesChange(false);
-  }, [nativeGetTok, onSyncModelsWithTeammatesChange]);
+    if (nativeGetTok && syncModelsWithTeammates) onSyncModelsWithTeammatesChange(false);
+  }, [nativeGetTok, syncModelsWithTeammates, onSyncModelsWithTeammatesChange]);
 
   const syncDisabledExplanation =
     'GetTok requires a separate model and funding for each participant.';

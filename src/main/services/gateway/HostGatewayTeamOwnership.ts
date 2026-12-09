@@ -43,6 +43,7 @@ type HostReads = Pick<
   | 'logicalConnection'
   | 'product'
   | 'observeSavedConfiguration'
+  | 'savedConfiguration'
 >;
 
 /** Translate existing Host ownership into the gateway's authored team/member names. */
