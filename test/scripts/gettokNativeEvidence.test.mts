@@ -289,11 +289,19 @@ await test(
       const binaryPath = path.join(root, 'opencode');
       const evidence: unknown[] = [];
       let reported = nativeOpenCodeQualificationVersion;
+      const env = { ...process.env, CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH: binaryPath };
       const desktop = {
         root,
-        page: { evaluate: async () => ({ installed: true, binaryPath, version: reported }) },
+        page: {
+          evaluate: async () => ({
+            installed: true,
+            binaryPath,
+            version: reported,
+            source: 'override',
+          }),
+        },
         dirs: { sandbox: root },
-        env: process.env,
+        env,
         evidence: async (_name: string, value: unknown) => {
           evidence.push(value);
         },
@@ -303,6 +311,10 @@ await test(
         await chmod(binaryPath, 0o700);
       };
       await binaryReports(nativeOpenCodeQualificationVersion);
+      env.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH = '';
+      await assert.rejects(installActualOpenCode(desktop), /never install an unpinned latest binary/);
+      assert.equal(evidence.length, 0);
+      env.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH = binaryPath;
       assert.equal(await installActualOpenCode(desktop), nativeOpenCodeQualificationVersion);
       assert.equal(evidence.length, 1);
       const privateRuntime = JSON.parse(
@@ -832,8 +844,11 @@ await test('native request qualification checks the actual single total-completi
           outputTokens: 8192,
           outputControl: 'max_completion_tokens',
         });
-      if (Object.keys(controls).length === 1 && 'max_completion_tokens' in controls) qualify();
-      else assert.throws(qualify, /purchased output bounds|one total-completion limit/);
+      const count = Object.keys(controls).length;
+      if (count === 0) assert.throws(qualify, /purchased output bounds/);
+      else if (count > 1) assert.throws(qualify, /exactly one output-token limit field/);
+      else if ('max_completion_tokens' in controls) qualify();
+      else assert.throws(qualify, /one total-completion limit/);
     }
   } finally {
     await upstream.close();
