@@ -32,7 +32,7 @@ function observeCallbackCompletion(f: Awaited<ReturnType<typeof setup>>) {
 }
 
 describe('GetTok native connection custody', () => {
-  it.each([true, false])('installs polling only if startup is still active (stop=%s)', async (stop) => {
+  it.each([true, false])('polls only while startup is active (stop=%s)', async (stop) => {
     const f = await setup();
     const entered = deferred<void>();
     const release = deferred<void>();
@@ -47,9 +47,8 @@ describe('GetTok native connection custody', () => {
       if (stop) f.controller.stop();
       release.resolve(undefined);
       await startup;
-      expect(intervals.mock.calls.filter(([, delay]) => delay === 30_000)).toHaveLength(
-        stop ? 0 : 1
-      );
+      const pollCalls = intervals.mock.calls.filter(([, delay]) => delay === 30_000);
+      expect(pollCalls).toHaveLength(stop ? 0 : 1);
     } finally {
       release.resolve(undefined);
       await startup;
