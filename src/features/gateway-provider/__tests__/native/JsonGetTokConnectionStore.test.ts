@@ -8,7 +8,10 @@ import { JsonGetTokConnectionStore } from '../../main/infrastructure/JsonGetTokC
 
 import { deferred, fixture } from './fixtures';
 
-import type { GetTokLocalState } from '../../main/infrastructure/JsonGetTokConnectionStore';
+import type {
+  GetTokLocalState,
+  GetTokRecipientOperation,
+} from '../../main/infrastructure/JsonGetTokConnectionStore';
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
@@ -138,6 +141,75 @@ describe('GetTok receipt durability before remote mutations', () => {
     });
     expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
     expect(f.secrets.size).toBe(0);
+  });
+
+  it('rejects a new pending receipt that fits on disk but cannot fit its completion', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    const pending: GetTokRecipientOperation = {
+      bindingId: 'pending',
+      operationId: 'operation-pending',
+      expectedRevision: 0,
+      accountId: '1',
+      grantId: 'grant-1',
+      request: {
+        teamName: 'alpha',
+        memberName: 'pending',
+        modelId: 'test-model',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode',
+      },
+      phase: 'pending',
+      dispatchState: 'not_dispatched',
+    };
+    const cap = 1024 * 1024 - 64 * 1024;
+    await f.store.mutate((state) => {
+      let remaining =
+        cap -
+        Buffer.byteLength(JSON.stringify({ ...state, recipients: { ...state.recipients, pending } }));
+      for (let index = 0; ; index++) {
+        const id = `binding-${index}`;
+        const receipt: GetTokRecipientOperation = {
+          ...pending,
+          bindingId: id,
+          operationId: `operation-${index}`,
+          phase: 'bound',
+          keyId: '100',
+          revision: 1,
+        };
+        const bytes = Buffer.byteLength(JSON.stringify({ [id]: receipt })) - 1;
+        if (bytes > remaining) break;
+        state.recipients[id] = receipt;
+        remaining -= bytes;
+      }
+    });
+    const before = await f.store.read();
+    expect(
+      Buffer.byteLength(JSON.stringify({ ...before, recipients: { ...before.recipients, pending } }))
+    ).toBeLessThanOrEqual(cap);
+    await expect(
+      f.store.mutate((state) => {
+        state.recipients.pending = pending;
+      })
+    ).rejects.toThrow('GetTok state exceeds its limit.');
+    expect((await f.store.read()).recipients.pending).toBeUndefined();
+
+    await f.store.mutate((state) => {
+      for (const id of Object.keys(state.recipients).slice(0, 10)) delete state.recipients[id];
+      state.recipients.pending = pending;
+    });
+    await f.store.mutate((state) => {
+      state.recipients.pending.dispatchState = 'may_have_dispatched';
+      state.recipients.pending.keyId = '9'.repeat(64);
+      state.recipients.pending.revision = Number.MAX_SAFE_INTEGER;
+    });
+    await f.store.mutate((state) => {
+      state.recipients.pending.gatewayUsageRef = 'x'.repeat(256);
+      state.recipients.pending.phase = 'bound';
+    });
+    expect((await f.store.read()).recipients.pending.phase).toBe('bound');
   });
 
   it('reserves enough room to disconnect after many retained participant receipts', async () => {

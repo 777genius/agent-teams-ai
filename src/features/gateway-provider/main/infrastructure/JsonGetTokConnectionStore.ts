@@ -68,6 +68,27 @@ const text = (value: unknown, limit: number): value is string =>
 const MAX_STATE_BYTES = 1024 * 1024;
 const WITHDRAWAL_RESERVE_BYTES = 64 * 1024;
 
+/** Reserve the largest valid completion before any recipient can be dispatched. */
+function pendingCompletionReserve(state: GetTokLocalState): number {
+  let reserve = 0;
+  for (const receipt of Object.values(state.recipients)) {
+    if (receipt.phase !== 'pending') continue;
+    const completed = {
+      ...receipt,
+      dispatchState: 'may_have_dispatched',
+      keyId: '9'.repeat(64),
+      revision: Number.MAX_SAFE_INTEGER,
+      // JSON can escape a UTF-16 code unit to six bytes. The validated ref limit is 256.
+      gatewayUsageRef: 'x'.repeat(6 * 256),
+    };
+    reserve += Math.max(
+      0,
+      Buffer.byteLength(JSON.stringify(completed)) - Buffer.byteLength(JSON.stringify(receipt))
+    );
+  }
+  return reserve;
+}
+
 export class JsonGetTokConnectionStore {
   private queue: Promise<unknown> = Promise.resolve();
   private confirmationRequired = true;
@@ -117,14 +138,16 @@ export class JsonGetTokConnectionStore {
     // New receipts cannot exhaust the bytes needed to durably withdraw a grant.
     // Confirmed cleanup may use the reserve, never pending allocations.
     const cap = terminal ? MAX_STATE_BYTES : MAX_STATE_BYTES - WITHDRAWAL_RESERVE_BYTES;
-    if (Buffer.byteLength(body) > cap) {
+    const admittedBytes = () =>
+      Buffer.byteLength(body) + (terminal ? 0 : pendingCompletionReserve(state));
+    if (admittedBytes() > cap) {
       // A confirmed remote withdrawal is terminal: only these receipts need
       // no further replay or remote cleanup. Never prune pending/bound/revoking.
       for (const [id, receipt] of Object.entries(state.recipients))
         if (receipt.phase === 'revoked') delete state.recipients[id];
       body = JSON.stringify(state);
     }
-    if (Buffer.byteLength(body) > cap) throw new Error('GetTok state exceeds its limit.');
+    if (admittedBytes() > cap) throw new Error('GetTok state exceeds its limit.');
     // A rejected rename or sync is not a rollback receipt. Confirm whichever
     // state remains visible before a later read can authorize remote work.
     this.confirmationRequired = true;

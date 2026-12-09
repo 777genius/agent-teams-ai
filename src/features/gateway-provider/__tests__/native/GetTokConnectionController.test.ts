@@ -659,6 +659,29 @@ describe('GetTok native connection custody', () => {
     expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
   });
 
+  it('recovers a same-revision rotation after its final receipt is published but sync rejects', async () => {
+    const f = await setup();
+    await f.connect();
+    f.secrets.set('grant-1', { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' });
+    const rotated = {
+      ...f.token(),
+      accessToken: 'fixture-rotated-access',
+      refreshToken: 'fixture-rotated-refresh',
+    };
+    f.client.refresh.mockResolvedValueOnce(rotated);
+    const mutate = f.store.mutate.bind(f.store);
+    vi.spyOn(f.store, 'mutate')
+      .mockImplementationOnce(mutate)
+      .mockImplementationOnce(async (change, options) => {
+        await mutate(change, options);
+        throw new Error('synthetic directory sync failure after final receipt publication');
+      });
+    expect(await f.controller.token('grant-1')).toEqual(rotated);
+    expect(f.client.refresh).toHaveBeenCalledTimes(1);
+    expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+    expect(f.controller.snapshot().phase).toBe('connected');
+  });
+
   it('keeps a newer browser authorization visible when an older token refresh fails', async () => {
     const f = await setup();
     await f.connect();

@@ -26,6 +26,7 @@ export async function refreshGetTokToken(
   let intentWriteApplied = false;
   let intentRevision: number | undefined;
   let latest: NativeTokenResult | null = null;
+  let rotated: NativeTokenResult | undefined;
   try {
     latest = await deps.credentials.read(grantId);
     const state = await deps.store.read();
@@ -67,6 +68,7 @@ export async function refreshGetTokToken(
       next.connection.accountId !== current.connection.accountId
     )
       throw new Error('GetTok refresh changed account.');
+    rotated = next;
     // An exchange in another Desktop owner may have replaced this grant
     // while the one-use refresh was in flight. Share its custody fence.
     return await deps.withCredentialLock(async () => {
@@ -150,7 +152,8 @@ export async function refreshGetTokToken(
         if (
           !receipt ||
           intentRevision === undefined ||
-          receipt.revision <= intentRevision ||
+          receipt.revision < intentRevision ||
+          receipt.refreshAttemptId !== undefined ||
           receipt.refreshUnknown ||
           receipt.revoked ||
           receipt.revocationPending
@@ -161,6 +164,20 @@ export async function refreshGetTokToken(
           credential?.connection.accountId !== receipt.accountId ||
           credential.connection.revision !== receipt.revision ||
           Date.parse(credential.expiresAt) <= now() + 30_000
+        )
+          return null;
+        // A rotation may retain its revision and publish the final receipt before
+        // directory sync rejects. Only recover the exact response under custody.
+        if (
+          receipt.revision === intentRevision &&
+          (!rotated ||
+            credential.accessToken !== rotated.accessToken ||
+            credential.refreshToken !== rotated.refreshToken ||
+            credential.expiresAt !== rotated.expiresAt ||
+            credential.connection.grantId !== rotated.connection.grantId ||
+            credential.connection.installationId !== rotated.connection.installationId ||
+            credential.connection.accountId !== rotated.connection.accountId ||
+            credential.connection.revision !== rotated.connection.revision)
         )
           return null;
         return credential;
