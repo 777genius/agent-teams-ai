@@ -13,9 +13,10 @@ import {
   hashGatewayUsageRef,
 } from '../adapters/output/GatewayCredentialStore';
 import { probeGatewayModels, readGatewayUsageDay } from '../adapters/output/HttpGatewayClient';
+
 import { recoverGatewayDraftBindings } from './GatewayDraftBindingRecovery';
-import { unbindGatewayMember } from './GatewayMemberUnbind';
 import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
+import { unbindGatewayMember } from './GatewayMemberUnbind';
 import {
   getManagedModelRoute,
   retireGatewayUsageSource,

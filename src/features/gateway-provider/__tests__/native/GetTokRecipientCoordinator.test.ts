@@ -644,8 +644,8 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(f.client.revokeRecipient).not.toHaveBeenCalled();
   });
   it('keeps the previous GetTok source active through provisional replacement and crash recovery', async () => {
-    let savedModel: string | undefined;
-    const drafts = savedModelDraftPort(() => savedModel);
+    const saved: { model: string | undefined } = { model: undefined };
+    const drafts = savedModelDraftPort(() => saved.model);
     const f = await setup(drafts);
     f.canRetireSource.mockImplementation(async (ref) => {
       const source = (await f.gateway.listGatewayUsageSources()).find(
@@ -655,7 +655,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     });
 
     const original = await f.coordinator.ensure(request);
-    savedModel = original.managedModelRoute;
+    saved.model = original.managedModelRoute;
     const replacement = await f.coordinator.ensure(
       { ...request, modelId: 'second-model' },
       'renderer-replacement'

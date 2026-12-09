@@ -1,6 +1,5 @@
-import type { createNativeClient } from '@get-tok/native-client';
-
 import type { GatewayModelUsage } from '../../core/application/usage';
+import type { createNativeClient } from '@get-tok/native-client';
 
 type GetTokUsage = Awaited<ReturnType<ReturnType<typeof createNativeClient>['usage']>>;
 

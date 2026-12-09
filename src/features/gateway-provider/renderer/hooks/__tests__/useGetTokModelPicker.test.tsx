@@ -158,7 +158,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let signIn!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       signIn = latest.signIn();
     });
     expect(latest.busy).toBe(true);
@@ -223,8 +223,8 @@ describe('GetTok source selection within the existing picker', () => {
       boundAt: '2026-12-06T00:00:01Z',
     };
     vi.mocked(target.bindings.refresh).mockResolvedValueOnce([newer]);
-    const markDetached = vi.fn(target.bindings.markDetached!);
-    const unmarkDetached = vi.fn(target.bindings.unmarkDetached!);
+    const markDetached = vi.fn(target.bindings.markDetached);
+    const unmarkDetached = vi.fn(target.bindings.unmarkDetached);
     target.bindings.markDetached = markDetached;
     target.bindings.unmarkDetached = unmarkDetached;
     await render();
@@ -238,7 +238,7 @@ describe('GetTok source selection within the existing picker', () => {
   });
   it('disarms provisional rollback before reading the explicit detach result', async () => {
     const selected = vi.fn();
-    const markDetached = vi.fn(target.bindings.markDetached!);
+    const markDetached = vi.fn(target.bindings.markDetached);
     target.bindings.markDetached = markDetached;
     vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => {
       expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
@@ -286,11 +286,11 @@ describe('GetTok source selection within the existing picker', () => {
         })
       );
       const selected = vi.fn();
-      const markDetached = vi.fn(target.bindings.markDetached!);
+      const markDetached = vi.fn(target.bindings.markDetached);
       target.bindings.markDetached = markDetached;
       await render();
       let switching!: Promise<void>;
-      await act(() => {
+      await act(async () => {
         switching = latest.navigate('opencode', selected);
       });
       await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -327,7 +327,7 @@ describe('GetTok source selection within the existing picker', () => {
       })
     );
     let refreshing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       refreshing = latest.refresh();
     });
     expect(selected).toHaveBeenCalledOnce();
@@ -343,7 +343,7 @@ describe('GetTok source selection within the existing picker', () => {
     'preserves a committed detach across read-only %s inspection and reconciles its draft receipt',
     async (provider) => {
       const selected = vi.fn();
-      const markDetached = vi.fn(target.bindings.markDetached!);
+      const markDetached = vi.fn(target.bindings.markDetached);
       target.bindings.markDetached = markDetached;
       vi.mocked(target.bindings.refresh)
         .mockRejectedValueOnce(new Error('synthetic post-detach read failure'))
@@ -477,7 +477,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let pending!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       pending = latest.choose(model);
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -606,7 +606,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
@@ -641,7 +641,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -681,7 +681,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let switching!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       switching = latest.navigate('codex', selected, true, 'codex');
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -731,7 +731,7 @@ describe('GetTok source selection within the existing picker', () => {
       else vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => pending);
       await render();
       let choosing!: Promise<void>;
-      await act(() => {
+      await act(async () => {
         choosing = latest.choose(model);
       });
       await vi.waitFor(() =>
@@ -769,7 +769,7 @@ describe('GetTok source selection within the existing picker', () => {
     });
     await render();
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
@@ -796,7 +796,7 @@ describe('GetTok source selection within the existing picker', () => {
     );
     await render();
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -843,7 +843,7 @@ describe('GetTok source selection within the existing picker', () => {
         return nextReceipt;
       });
       let choosing!: Promise<void>;
-      await act(() => {
+      await act(async () => {
         choosing = latest.choose({ ...model, id: nextModel });
       });
       await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
@@ -891,7 +891,7 @@ describe('GetTok source selection within the existing picker', () => {
         })
     );
     let pending!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       pending = latest.choose(model);
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -922,7 +922,7 @@ describe('GetTok source selection within the existing picker', () => {
     });
     vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => heldRead);
     let switching!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       switching = latest.choose({ ...model, id: 'second-model' });
     });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
@@ -964,7 +964,7 @@ describe('GetTok source selection within the existing picker', () => {
     await renderOwned();
     expect(latest.bindingsReady).toBe(true);
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
@@ -1127,7 +1127,7 @@ describe('GetTok source selection within the existing picker', () => {
       );
       await render();
       let choosing!: Promise<void>;
-      await act(() => {
+      await act(async () => {
         choosing = latest.choose(model);
       });
       expect(mocks.ensureRecipient).toHaveBeenCalledWith(

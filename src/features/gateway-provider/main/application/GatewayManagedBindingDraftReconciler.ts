@@ -156,7 +156,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
         ...previous,
       };
       const restoredSource = state.sources.find(
-        (entry) => entry.gatewayUsageRef === previous!.gatewayUsageRef
+        (entry) => entry.gatewayUsageRef === previous.gatewayUsageRef
       );
       if (restoredSource) {
         restoredSource.hasActiveBinding = true;

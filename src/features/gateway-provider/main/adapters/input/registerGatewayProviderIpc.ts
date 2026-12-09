@@ -141,7 +141,7 @@ export function registerGatewayProviderIpc(
     if (!owner) return operation;
     owner.pending.add(operation);
     try {
-      return await operation;
+      await operation;
     } finally {
       owner.pending.delete(operation);
     }

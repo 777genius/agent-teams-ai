@@ -2,8 +2,9 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { deferred, fixture, status } from './fixtures';
 import { JsonGetTokConnectionStore } from '../../main/infrastructure/JsonGetTokConnectionStore';
+
+import { deferred, fixture, status } from './fixtures';
 
 import type { NativeStatus, NativeTokenResult } from '@get-tok/native-client';
 

@@ -307,7 +307,9 @@ it('retries binding acknowledgement after the roster write without replaying tha
     onMembersReplaced: () => {
       state.replaced = true;
     },
-    onBindingsCommitted: () => { state.bindings = true; },
+    onBindingsCommitted: () => {
+      state.bindings = true;
+    },
   };
 
   await expect(executeTeamRelaunch(input)).rejects.toThrow('binding refresh unavailable');

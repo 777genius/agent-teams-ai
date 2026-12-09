@@ -2,13 +2,13 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import { getTokLoopbackCallback } from '../infrastructure/getTokLoopbackCallback';
 
+import { refreshGetTokConnection } from './getTokConnectionRefresh';
 import {
   assertToken,
   markCurrentGetTokGrantRevocationPending,
   markGetTokGrantRevoked,
   restoredConnection,
 } from './getTokConnectionState';
-import { refreshGetTokConnection } from './getTokConnectionRefresh';
 import { reconcileGetTokRevocations } from './getTokGrantRevocation';
 import { refreshGetTokToken } from './getTokTokenRefresh';
 import { mapGetTokUsageRows } from './getTokUsageRows';
