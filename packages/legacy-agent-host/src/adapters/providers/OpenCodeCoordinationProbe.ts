@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { lstatSync, readdirSync, realpathSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -232,7 +233,8 @@ export async function openV1CoordinationSession(options: {
   const modelId = input.modelId.startsWith(input.providerId + '/')
     ? input.modelId.slice(input.providerId.length + 1) : input.modelId;
   const model = { providerID: input.providerId, modelID: modelId };
-  const identity = managementDigest({ profile, input });
+  // This disposable session is never restored; its public binding must not derive from credentials.
+  const identity = randomBytes(32).toString('hex');
   const verify = async () => {
     check();
     const config = row(await client.getConfig()); check();
