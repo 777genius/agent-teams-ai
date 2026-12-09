@@ -9,12 +9,19 @@
 и **126/126** профильных regression cases. Это приёмка Stop, а не всего Desktop.
 
 `114fc3f9` сохраняет точный owner callback при чтении retained source и единый
-conversation revision для metadata/messages, включая Stop и cold read. Следующий
-проверенный пакет согласует уже существующий preset `opendesign-go` между Desktop
-и Host и исправляет ожидания фактической allocation после асинхронного Start.
+conversation revision для metadata/messages, включая Stop и cold read. Пакет
+`6f03b83f` согласует уже существующий preset `opendesign-go` между Desktop и Host
+и исправляет ожидания фактической allocation после асинхронного Start.
 Типизация Host и дополнительных script/MCP scopes проходит; полная root
 типизация завершалась SIGKILL и остаётся незавершённой. C10 cold recovery также
 сохраняет открытый 30-секундный watchdog, несмотря на успешные отдельные сценарии.
+
+Первый реальный `team-ui` на чистом `6f03b83f` остановился в Vite из-за V8 heap
+OOM до открытия Electron/Host. Его receipt остаётся INCOMPLETE, исходные hashes
+совпали и захваченная группа процессов очищена. Узкая проверенная правка добавляет
+этот mode в существующий явный TEST-профиль 4096 МиБ; прежние admission guards,
+source maps и 180-секундный startup deadline сохраняются. Нужен повторный реальный
+journey с новым clean source и исходным `TMPDIR=$RUNNER_TEMP` из workflow.
 
 Текущие source/fixture corrections и точные границы выполненных проверок описаны
 в [продолжении recovery ledger](e2e-recovery-2026-12-04.md#qualification-continuation--9-december-2026).
