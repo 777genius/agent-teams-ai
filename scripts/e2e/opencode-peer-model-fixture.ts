@@ -217,10 +217,10 @@ export function createPeerModelFixture(options: {
               to: candidate.to,
               text: 'CHALLENGE:' + nonce,
             });
-            if (messageId !== 'undefined') {
+            if (typeof messageId !== 'string') {
+              // Only a terminal invalid result wakes the waiting peer. An
+              // absent result is still pending and must not consume delivery.
               if (messageId === null) notifyChallengeReceipt(nonce);
-              if (typeof messageId !== 'string') return reject();
-            } else {
               return reject();
             }
             options.actions.set('challenge:' + nonce, {
