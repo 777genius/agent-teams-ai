@@ -576,6 +576,12 @@ export class GatewayProviderService {
           state.bindings.splice(index, 1);
           retireSource(state, receipt.gatewayUsageRef, this.clock.now().toISOString());
           if (!source?.draftOnly) return undefined;
+          state.bindingWatermarks ??= {};
+          state.bindingWatermarks[source.keyFingerprint] =
+            source.lastIssuedBoundAt ?? receipt.boundAt;
+          state.bindingWatermarks ??= {};
+          state.bindingWatermarks[source.keyFingerprint] =
+            source.lastIssuedBoundAt ?? receipt.lastBoundAt;
           state.sources = state.sources.filter((entry) => entry !== source);
           return source.secretStorageRef;
         });
@@ -676,8 +682,12 @@ export class GatewayProviderService {
           return;
         const [removed] = state.bindings.splice(index, 1);
         retireSource(state, removed.gatewayUsageRef, nowIso);
-        if (source?.draftOnly && !source.hasRuntimeArtifact && !saved && !used)
+        if (source?.draftOnly && !source.hasRuntimeArtifact && !saved && !used) {
+          state.bindingWatermarks ??= {};
+          state.bindingWatermarks[source.keyFingerprint] =
+            source.lastIssuedBoundAt ?? removed.boundAt;
           state.sources = state.sources.filter((entry) => entry !== source);
+        }
       };
       await this.store.mutate(unbind, assertCurrent);
     };
