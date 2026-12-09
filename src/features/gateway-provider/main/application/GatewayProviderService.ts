@@ -79,6 +79,12 @@ export interface GatewayProviderServiceDeps {
       memberName: string,
       ownershipSelection?: string
     ): Promise<boolean>;
+    isManagedModelSaved?(
+      teamName: string,
+      memberName: string,
+      modelRoute: string,
+      ownershipSelection?: string
+    ): Promise<boolean>;
     hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
     onRecoveryFailure?(teamName: string): void;
     configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
@@ -291,7 +297,7 @@ export class GatewayProviderService {
     const memberName = requireName(request.memberName, 'Member name');
     const apiKey = request.apiKey.trim();
     if (!apiKey) throw new GatewayValidationError('Gateway API key is required.');
-    const saved =
+    const memberSaved =
       !draftOwner || !this.drafts ||
       (ownershipSelection === undefined
         ? await this.drafts.isMemberSaved(teamName, memberName)
@@ -331,6 +337,35 @@ export class GatewayProviderService {
         throw new GatewayValidationError('GetTok gateway endpoint changed during setup.');
 
       let source = state.sources.find((candidate) => candidate.keyFingerprint === fingerprint);
+      const bindingId = gatewayBindingKey(teamName, memberName);
+      const bindingIndex = state.bindings.findIndex(
+        (binding) => gatewayBindingKey(binding.teamName, binding.memberName) === bindingId
+      );
+      const previous = bindingIndex === -1 ? undefined : state.bindings[bindingIndex];
+      const gatewayUsageRef = source?.gatewayUsageRef ?? hashGatewayUsageRef(baseUrl, fingerprint);
+      const managedModelRoute = managed
+        ? buildOpenCodeGatewayModelRoute({
+            providerId: toOpenCodeGatewayProviderId({ teamName, memberName, gatewayUsageRef }),
+            defaultModelId: managed.modelId,
+          })
+        : undefined;
+      const saved = managed
+        ? !draftOwner || !this.drafts || previous
+          ? memberSaved
+          : Boolean(
+              managedModelRoute &&
+                this.drafts.isManagedModelSaved &&
+                (ownershipSelection === undefined
+                  ? await this.drafts.isManagedModelSaved(teamName, memberName, managedModelRoute)
+                  : await this.drafts.isManagedModelSaved(
+                      teamName,
+                      memberName,
+                      managedModelRoute,
+                      ownershipSelection
+                    ))
+            )
+        : memberSaved;
+      assertCurrent?.();
       const previousSourceTime = Date.parse(source?.lastBoundAt ?? '');
       if (source && source.canonicalEndpoint !== baseUrl) {
         throw new GatewayValidationError(
@@ -366,7 +401,6 @@ export class GatewayProviderService {
       assertCurrent?.();
 
       if (!source) {
-        const gatewayUsageRef = hashGatewayUsageRef(baseUrl, fingerprint);
         source = {
           gatewayUsageRef,
           fundingSource: managed ? 'gettok' : 'other',
@@ -394,10 +428,6 @@ export class GatewayProviderService {
         delete source.lastUnboundAt;
       }
 
-      const bindingId = gatewayBindingKey(teamName, memberName);
-      const bindingIndex = state.bindings.findIndex(
-        (binding) => gatewayBindingKey(binding.teamName, binding.memberName) === bindingId
-      );
       const conflicting = state.bindings.find(
         (binding) =>
           binding.gatewayUsageRef === source.gatewayUsageRef &&
@@ -407,7 +437,6 @@ export class GatewayProviderService {
         throw new GatewayValidationError('This gateway key is already bound to another teammate.');
       }
 
-      const previous = state.bindings[bindingIndex];
       const provisional = !saved && (!previous || Boolean(previous.draftOwner));
       // The retained source also carries the previous receipt after an unbind.
       // Ignore invalid or overflowing legacy timestamps, never reuse a valid receipt.
