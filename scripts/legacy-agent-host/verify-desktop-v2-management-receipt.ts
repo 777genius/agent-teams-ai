@@ -150,7 +150,12 @@ export async function verifyDesktopV2ManagementReceipt(repo: string, temporary: 
   assert.deepEqual((await readdir(commandDirectory)).sort(), commands.map(row => managementDigest(row.commandId) + '.json').sort());
   assert.deepEqual(commands.filter(row => row.kind !== 'runtime.source').map(row => row.commandId).sort(), effects.map(row => row.commandId).sort());
   const authority = captureDesktopV2ManagementAuthority(root, profile, await json(text(paths.descriptor)));
-  const sourceProofs = await prepareDesktopV2ManagementSourceProofs(authority, commands);
+  const sourceProofs = await prepareDesktopV2ManagementSourceProofs(
+    authority,
+    commands,
+    () => {},
+    true
+  );
   const sourceIndexPath = join(root, 'hoststore/runtime-sources/index.json');
   assert.deepEqual(assertDesktopV2ManagementSourceHistory(authority, commands, await json(sourceIndexPath), true, sourceProofs), proof.sourcePublications);
   assert.equal(await fileDigest(sourceIndexPath), proof.sourceIndexSha256);

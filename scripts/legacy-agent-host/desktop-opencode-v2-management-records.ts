@@ -4,7 +4,10 @@ import { basename, join } from 'node:path';
 import { FileHostFingerprintIdentity } from '../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
 import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
-import { captureOpenCodeConfigurationSource } from '../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeConfigurationSource.js';
+import {
+  captureOpenCodeConfigurationSource,
+  PreparedOpenCodeConfigurationSource,
+} from '../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { applyOpenCodeRuntimeSource } from '../../packages/legacy-agent-host/dist/composition/applyOpenCodeRuntimeSource.js';
 import {
   protectedRuntimeSourceGrantSchema,
@@ -246,7 +249,8 @@ function captureDesktopV2ManagementIdentity(
 export async function prepareDesktopV2ManagementSourceProofs(
   authority: DesktopV2ManagementAuthority,
   commands: readonly StoredManagementCommand[],
-  assertCurrent: () => void = () => {}
+  assertCurrent: () => void = () => {},
+  verifyConfiguration = false
 ): Promise<DesktopV2ManagementSourceProofs> {
   const rows = commands
     .filter((row): row is StoredRuntimeSourceCommand => row.kind === 'runtime.source')
@@ -254,6 +258,7 @@ export async function prepareDesktopV2ManagementSourceProofs(
       command: structuredClone(row),
       seed: undefined as PreparedRuntimeSourceSeed | undefined,
       candidate: undefined as PreparedRuntimeSourceCandidate | undefined,
+      configuration: undefined as PreparedOpenCodeConfigurationSource | undefined,
     }));
   assert.ok(
     rows.length > 0 && rows.every((row) => row.command.selectionFingerprintKdf !== undefined),
@@ -297,21 +302,48 @@ export async function prepareDesktopV2ManagementSourceProofs(
       proofs,
       row.candidate
     );
+    const configuration = input.candidate.openCodeConfiguration;
+    if (verifyConfiguration && configuration && 'version' in configuration) {
+      assert.deepEqual(configuration.fingerprintKdf, observer.identity.value.fingerprintKdf);
+      const originalSeed = row.seed;
+      const current = () => {
+        originalsCurrent();
+        originalSeed.assertCurrent();
+        originalsCurrent();
+      };
+      current();
+      row.configuration = await PreparedOpenCodeConfigurationSource.retained(
+        seed,
+        configuration,
+        () => {
+          current();
+          return true;
+        },
+        current
+      );
+      current();
+    }
   }
   originalsCurrent();
+  const originalRow = (command: StoredRuntimeSourceCommand) => {
+    const selected = rows.filter((row) => row.command.commandId === command.commandId);
+    assert.equal(selected.length, 1);
+    assert.deepEqual(command, selected[0]!.command);
+    // Enter the nominal lifetime before a direct inventory check, so observed loss remains sticky.
+    for (const row of rows) {
+      assert.ok(row.seed);
+      row.seed.assertCurrent();
+    }
+    originalsCurrent();
+    return selected[0]!;
+  };
   return Object.freeze({
     seeds: proofs,
     candidate(command: StoredRuntimeSourceCommand) {
-      const selected = rows.filter((row) => row.command.commandId === command.commandId);
-      assert.equal(selected.length, 1);
-      assert.deepEqual(command, selected[0]!.command);
-      // Enter the nominal lifetime before a direct inventory check, so observed loss remains sticky.
-      for (const row of rows) {
-        assert.ok(row.seed);
-        row.seed.assertCurrent();
-      }
-      originalsCurrent();
-      return selected[0]!.candidate;
+      return originalRow(command).candidate;
+    },
+    configuration(command: StoredRuntimeSourceCommand) {
+      return originalRow(command).configuration;
     },
   });
 }
@@ -319,6 +351,9 @@ export async function prepareDesktopV2ManagementSourceProofs(
 export type DesktopV2ManagementSourceProofs = Readonly<{
   seeds: PreparedRuntimeSourceSeeds;
   candidate(command: StoredRuntimeSourceCommand): PreparedRuntimeSourceCandidate | undefined;
+  configuration(
+    command: StoredRuntimeSourceCommand
+  ): PreparedOpenCodeConfigurationSource | undefined;
 }>;
 
 /** Verify the exact native namespace from the original management target, not a legacy raw profile hash. */
@@ -406,7 +441,39 @@ export function readDesktopV2ManagementPublication(
   assert.deepEqual(input.candidate.executable, seed.executable);
   const configuration = input.candidate.openCodeConfiguration!;
   assert.equal(configuration.scope, input.grant.projectPath === null ? 'global' : 'project');
-  assert.equal(configuration.inlineDigest, null);
+  let observedConfiguration = 'version' in configuration ? undefined : configuration;
+  if ('version' in configuration) {
+    // Archived reads retain the original protected receipt without consulting later file bytes.
+    assert.equal(configuration.version, 2);
+    assert.deepEqual(configuration.fingerprintKdf, command.selectionFingerprintKdf);
+    if (verifyConfiguration) {
+      const prepared = proofs?.configuration(command);
+      assert.ok(prepared, 'live protected configuration requires its actual completed capture');
+      const current = () => {
+        proofs!.candidate(command);
+        prepared.assertCurrent();
+        return true;
+      };
+      const captured = captureOpenCodeConfigurationSource(
+        seed,
+        configuration,
+        current,
+        configuration.scope,
+        undefined,
+        prepared
+      );
+      // This read-only projection preserves the fixture's path/inline assertions, never a durable verifier.
+      observedConfiguration = captureOpenCodeConfigurationSource(
+        seed,
+        undefined,
+        () => captured.isCurrent(),
+        configuration.scope
+      ).reference;
+      assert.equal(captured.isCurrent(), true);
+    }
+  } else if (verifyConfiguration) {
+    assert.equal(captureOpenCodeConfigurationSource(seed, configuration).isCurrent(), true);
+  }
   const expectedFiles = [
     join(seed.environment.HOME!, '.config'),
     seed.environment.XDG_CONFIG_HOME!,
@@ -415,12 +482,13 @@ export function readDesktopV2ManagementPublication(
   );
   if (configuration.scope === 'project')
     expectedFiles.push(join(seed.cwd, 'opencode.json'), join(seed.cwd, 'opencode.jsonc'));
-  assert.deepEqual(
-    configuration.files.map((row) => row.path),
-    expectedFiles
-  );
-  if (verifyConfiguration)
-    assert.equal(captureOpenCodeConfigurationSource(seed, configuration).isCurrent(), true);
+  if (observedConfiguration) {
+    assert.equal(observedConfiguration.inlineDigest, null);
+    assert.deepEqual(
+      observedConfiguration.files.map((row) => row.path),
+      expectedFiles
+    );
+  }
   const preferences = input.candidate.openCodePreferences!;
   assert.ok(
     [null, 'test-local/TEST-model', 'test-local/TEST-project-model'].includes(
