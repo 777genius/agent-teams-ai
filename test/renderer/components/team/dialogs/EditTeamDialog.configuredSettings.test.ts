@@ -22,39 +22,41 @@ vi.mock('@renderer/api', () => ({
 }));
 
 vi.mock('@renderer/components/team/members/MembersEditorSection', async () => ({
-  MembersEditorSection: ({
-    members,
-    onChange,
-  }: {
-    members: import('@renderer/components/team/members/membersEditorTypes').MemberDraft[];
-    onChange: (
-      members: import('@renderer/components/team/members/membersEditorTypes').MemberDraft[]
-    ) => void;
-  }) =>
-    React.createElement(
-      'div',
-      null,
-      React.createElement('pre', { 'data-testid': 'drafts' }, JSON.stringify(members)),
-      ...(['role', 'runtime'] as const).map((field) =>
-        React.createElement(
-          'button',
-          {
-            key: field,
-            onClick: () =>
-              onChange([
-                {
-                  ...members[0],
-                  ...(field === 'role'
-                    ? { roleSelection: 'Developer' }
-                    : { model: 'edited/model' }),
-                },
-                ...members.slice(1),
-              ]),
-          },
-          `change-member-${field}`
+  MembersEditorSection: vi.fn(
+    ({
+      members,
+      onChange,
+    }: {
+      members: import('@renderer/components/team/members/membersEditorTypes').MemberDraft[];
+      onChange: (
+        members: import('@renderer/components/team/members/membersEditorTypes').MemberDraft[]
+      ) => void;
+    }) =>
+      React.createElement(
+        'div',
+        null,
+        React.createElement('pre', { 'data-testid': 'drafts' }, JSON.stringify(members)),
+        ...(['role', 'runtime'] as const).map((field) =>
+          React.createElement(
+            'button',
+            {
+              key: field,
+              onClick: () =>
+                onChange([
+                  {
+                    ...members[0],
+                    ...(field === 'role'
+                      ? { roleSelection: 'Developer' }
+                      : { model: 'edited/model' }),
+                  },
+                  ...members.slice(1),
+                ]),
+            },
+            `change-member-${field}`
+          )
         )
       )
-    ),
+  ),
   ...(await vi.importActual<typeof import('@renderer/components/team/members/membersEditorUtils')>(
     '@renderer/components/team/members/membersEditorUtils'
   )),
@@ -137,6 +139,7 @@ vi.mock('@renderer/constants/teamColors', () => ({
 import { api } from '@renderer/api';
 import { EditTeamDialog } from '@renderer/components/team/dialogs/EditTeamDialog';
 import { createEditTeamHostSubmission } from '@renderer/components/team/dialogs/editTeamHostSubmission';
+import { MembersEditorSection } from '@renderer/components/team/members/MembersEditorSection';
 import { invalidateContextScopedRequestEpoch } from '@renderer/store/utils/contextScopedRequestEpoch';
 
 import type { ResolvedTeamMember } from '@shared/types';
@@ -515,6 +518,150 @@ describe('EditTeamDialog canonical settings', () => {
       expect(save?.disabled).toBe(false);
     } finally {
       await act(() => Promise.resolve(root.unmount()));
+    }
+  });
+
+  it('retries only Host refresh after accepted roster and funding acknowledgement', async () => {
+    const saved = hostSource();
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const replace = vi.mocked(api.teams.replaceMembers).mockReset().mockResolvedValue(undefined);
+    const funding = vi
+      .mocked(api.gatewayProvider.listGatewayBindings)
+      .mockReset()
+      .mockResolvedValue([]);
+    const reconcile = vi
+      .mocked(api.gatewayProvider.reconcileGatewayDraftBindings)
+      .mockReset()
+      .mockResolvedValue(undefined);
+    const { root, host, click, onSaved, onClose } = await setup(saved.teamName);
+    const refresh = Promise.withResolvers<void>();
+    try {
+      funding.mockClear();
+      reconcile.mockClear();
+      onSaved.mockRejectedValueOnce(new Error('TEST accepted Host refresh unavailable'));
+      await click('change-member-role');
+      await click('Save');
+      expect(replace).toHaveBeenCalledOnce();
+      expect(reconcile).toHaveBeenCalledOnce();
+      expect(funding).toHaveBeenCalledExactlyOnceWith(saved.teamName);
+      expect(onSaved).toHaveBeenCalledOnce();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(host.textContent).toContain('TEST accepted Host refresh unavailable');
+      const accepted = structuredClone(replace.mock.calls);
+      const acknowledged = structuredClone(reconcile.mock.calls);
+      onSaved.mockImplementationOnce(() => refresh.promise);
+      await click('Save');
+      expect(onSaved).toHaveBeenCalledTimes(2);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(replace.mock.calls).toEqual(accepted);
+      expect(reconcile.mock.calls).toEqual(acknowledged);
+      expect(funding).toHaveBeenCalledOnce();
+      await act(async () => {
+        refresh.resolve(undefined);
+        await Promise.resolve();
+      });
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(api.teams.getSavedRequest).toHaveBeenCalledOnce();
+      expect(api.teams.updateConfig).not.toHaveBeenCalled();
+      expect(api.teams.removeMember).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        refresh.resolve(undefined);
+        root.unmount();
+        await Promise.resolve();
+      });
+    }
+  });
+
+  it('preserves the immutable Host retry when live props acknowledge an unresolved write', async () => {
+    const saved = hostSource();
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const firstReply = Promise.withResolvers<void>();
+    const replace = vi
+      .mocked(api.teams.replaceMembers)
+      .mockReset()
+      .mockResolvedValue(undefined)
+      .mockReturnValueOnce(firstReply.promise)
+      .mockRejectedValueOnce(new HostTeamOperationError('hold', 'unknown'));
+    const funding = vi
+      .mocked(api.gatewayProvider.listGatewayBindings)
+      .mockReset()
+      .mockResolvedValue([]);
+    const reconcile = vi
+      .mocked(api.gatewayProvider.reconcileGatewayDraftBindings)
+      .mockReset()
+      .mockResolvedValue(undefined);
+    const { root, host, click, render, members, onSaved, onClose } = await setup(saved.teamName);
+    try {
+      funding.mockClear();
+      reconcile.mockClear();
+      await click('change-member-role');
+      await click('Save');
+      expect(replace).toHaveBeenCalledOnce();
+      const original = structuredClone(replace.mock.calls[0]);
+      const originalDrafts = structuredClone(
+        vi.mocked(MembersEditorSection).mock.lastCall![0].members
+      );
+      expect(original[1].command?.commandId).toBe(original[1].command?.idempotencyKey);
+      expect(original[1].configuration?.expectedRevision).toBe(saved.savedSettingsFingerprint);
+      const acknowledgedMembers = members.map((member, index) =>
+        index === 0 ? { ...member, role: 'Developer' } : member
+      );
+      await render(acknowledgedMembers);
+      await act(async () => {
+        firstReply.reject(new HostTeamOperationError('hold', 'unknown'));
+        await Promise.resolve();
+      });
+      expect(reconcile).not.toHaveBeenCalled();
+      expect(funding).not.toHaveBeenCalled();
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      await render(
+        acknowledgedMembers.map((member, index) =>
+          index === 0 ? { ...member, role: 'TEST unrelated newer role' } : member
+        )
+      );
+      await click('Save');
+      expect(replace.mock.calls).toEqual([original]);
+      expect(host.textContent).toContain('Team settings changed while this dialog was open');
+      expect(reconcile).not.toHaveBeenCalled();
+      expect(funding).not.toHaveBeenCalled();
+      await render(acknowledgedMembers);
+      await click('Save');
+      expect(replace.mock.calls).toEqual([original, original]);
+      expect(reconcile).not.toHaveBeenCalled();
+      expect(funding).not.toHaveBeenCalled();
+      await act(async () => {
+        vi.mocked(MembersEditorSection).mock.lastCall![0].onChange(
+          originalDrafts.map((member, index) =>
+            index === 0 ? { ...member, model: 'TEST-replacement-after-unknown' } : member
+          )
+        );
+      });
+      expect(readDrafts(host)[0].model).toBe('TEST-replacement-after-unknown');
+      await click('Save');
+      expect(replace.mock.calls).toEqual([original, original]);
+      expect(host.textContent).toContain('Retry its original settings');
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => {
+        vi.mocked(MembersEditorSection).mock.lastCall![0].onChange(originalDrafts);
+      });
+      await click('Save');
+      expect(replace.mock.calls).toEqual([original, original, original]);
+      expect(api.teams.getSavedRequest).toHaveBeenCalledOnce();
+      expect(reconcile).toHaveBeenCalledOnce();
+      expect(funding).toHaveBeenCalledExactlyOnceWith(saved.teamName);
+      expect(onSaved).toHaveBeenCalledOnce();
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(api.teams.updateConfig).not.toHaveBeenCalled();
+      expect(api.teams.removeMember).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        root.unmount();
+        firstReply.resolve(undefined);
+        await Promise.resolve();
+      });
     }
   });
 

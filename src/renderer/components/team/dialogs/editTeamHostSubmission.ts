@@ -76,13 +76,29 @@ export function createEditTeamHostSubmission(options: {
   }
   // Handle eager hydration failure; a later explicit Save may retry only that failed read.
   void readSource().catch(() => undefined);
-  let submitted: { signature: string; request: ReplaceMembersRequest } | undefined;
+  let submitted:
+    | { signature: string; request: ReplaceMembersRequest; values: EditTeamValues }
+    | undefined;
+  const isCurrent = () => options.isCurrent() && isContextScopedRequestEpochCurrent(epoch);
   const current = () => {
-    if (!options.isCurrent() || !isContextScopedRequestEpochCurrent(epoch))
-      throw new Error('Team context changed. Save outcome is unavailable.');
+    if (!isCurrent()) throw new Error('Team context changed. Save outcome is unavailable.');
   };
   return {
     assertCurrent: current,
+    // Matching live props permit retry; they do not confirm the pending write.
+    matchesSubmittedSource(
+      values: Pick<EditTeamValues, 'name' | 'description' | 'color'> & {
+        members: readonly ResolvedTeamMember[];
+      }
+    ): boolean {
+      if (!submitted || !isCurrent()) return false;
+      return (
+        values.name.trim() === submitted.values.name.trim() &&
+        values.description.trim() === submitted.values.description.trim() &&
+        values.color.trim() === submitted.values.color.trim() &&
+        roster(values.members) === roster(submitted.values.members)
+      );
+    },
     async submit(values: EditTeamValues): Promise<void> {
       const captured = structuredClone(values);
       current();
@@ -118,6 +134,7 @@ export function createEditTeamHostSubmission(options: {
         const commandId = crypto.randomUUID();
         submitted = {
           signature,
+          values: captured,
           request: { ...payload, command: { commandId, idempotencyKey: commandId } },
         };
       }

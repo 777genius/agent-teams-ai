@@ -2,6 +2,46 @@
 
 Status: in progress. This is a continuation of the existing Stage 1 work.
 
+## Qualification continuation — 10 December 2026
+
+### Edit retry after the original Host write becomes visible before its reply
+
+Scope: existing settings/live-membership behavior, with main `d7bfffd9` and
+Host candidate `2fa1c2f0` (`90995701` adds documentation only). The original
+dialog snapshot guard rejects a retry when the submitted roster has already
+appeared in live props but the Host reply remains unknown. The Host submission
+already owns the immutable command and source revision; the correction lets
+only that exact submitted roster and descriptive fields pass the outer guard
+while the original dialog/context still owns it. It does not acknowledge the
+write, complete funding, accept foreign props, rebase the command, or permit a
+changed payload. Definite refusal clears this allowance with the submission.
+
+The change stays in the existing dialog/submission helpers. Two unchanged
+pure draft functions move into the existing runtime-change helper to retain
+the 800-line cap. Independent source review approved the three-file patch
+`7a2a689997bfc76185f426026def9024b0208886ac622edca53f495e9c119040`.
+Configured-settings controls passed 27/27, including the actual roster update
+before an unknown reply, foreign-props/changed-payload refusal, exact command
+retry, and refresh-only retry. Existing runtime-change controls passed 9/9.
+The original dialog suite passed 28/29 before its mock was corrected: real
+drafts use an empty model while the old mocked outbound builder omitted the
+real builder's normalization. The original empty-model assertion is retained;
+the fixture now uses the existing real outbound builder. That fixture fix is
+independently reviewed and its original suite passed 29/29 in 9.373 seconds.
+The 27 + 9 + 29 = 65 applicable PASS come from separate recorded runs on
+unchanged relevant source; they are not one combined E2E execution.
+
+Fresh strict Host/ledger build and the full original Host test type graph
+passed on unchanged `2fa1c2f0` inputs. The unchanged 60-second management E2E
+failed at its project-default view assertion after 41.423 seconds: the project
+publication contains the expected model, but the subsequent view is unavailable.
+All fixture native PIDs were absent after cleanup. This is an open reproduced
+failure, not a completed management or Desktop qualification. Diagnostic and
+renderer collection attempts that exited before test verdicts remain incomplete.
+No timeout, assertion, KDF, ownership fence, CI requirement, or ordinary Host
+selection was relaxed. The governing scope is Stage 1 §0; historical narrower
+scope statements below do not override it.
+
 ## Qualification continuation — 9 December 2026
 
 ### Consolidation over `1cfbb623` / `47f9b62e`

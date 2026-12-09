@@ -1,3 +1,7 @@
+import {
+  createMemberDraftsFromInputs,
+  filterEditableMemberInputs,
+} from '@renderer/components/team/members/membersEditorUtils';
 import { isTeamEffortLevel } from '@shared/utils/effortLevels';
 import { migrateProviderBackendId } from '@shared/utils/providerBackend';
 import { getConfiguredTeamMember as getEditTeamConfiguredMember } from '@shared/utils/teamMemberConfiguredSettings';
@@ -15,6 +19,19 @@ import type {
 } from '@shared/types';
 
 export { getEditTeamConfiguredMember };
+
+export function membersToDrafts(members: ResolvedTeamMember[]) {
+  return createMemberDraftsFromInputs(
+    filterEditableMemberInputs(members).map(getEditTeamConfiguredMember)
+  );
+}
+
+export function deriveTeammateWorktreeDefault(members: readonly ResolvedTeamMember[]): boolean {
+  const activeTeammates = filterEditableMemberInputs(members).filter((member) => !member.removedAt);
+  return (
+    activeTeammates.length > 0 && activeTeammates.every((member) => member.isolation === 'worktree')
+  );
+}
 
 function normalizeRestartSensitiveMemberContract(member: {
   role?: string;

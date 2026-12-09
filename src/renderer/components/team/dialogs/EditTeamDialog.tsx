@@ -10,8 +10,6 @@ import { MemberDraftRow } from '@renderer/components/team/members/MemberDraftRow
 import {
   buildMembersFromDrafts,
   createMemberDraft,
-  createMemberDraftsFromInputs,
-  filterEditableMemberInputs,
   MembersEditorSection,
   validateMemberNameInline,
 } from '@renderer/components/team/members/MembersEditorSection';
@@ -45,9 +43,10 @@ import {
   buildEditTeamMemberRosterSnapshot,
   buildEditTeamSourceSnapshot,
   buildEditTeamSubmittedSourceSnapshot,
-  getEditTeamConfiguredMember,
+  deriveTeammateWorktreeDefault,
   getLiveRosterIdentityChanges,
   getMembersRequiringRuntimeRestart,
+  membersToDrafts,
 } from './editTeamRuntimeChanges';
 import { getInvalidMemberNamesError } from './editTeamValidation';
 
@@ -84,19 +83,6 @@ interface EditTeamDialogProps {
   onClose: () => void;
   onChangeLeadRuntime: () => void;
   onSaved: () => Promise<void> | void;
-}
-
-function membersToDrafts(members: ResolvedTeamMember[]) {
-  return createMemberDraftsFromInputs(
-    filterEditableMemberInputs(members).map(getEditTeamConfiguredMember)
-  );
-}
-
-function deriveTeammateWorktreeDefault(members: readonly ResolvedTeamMember[]): boolean {
-  const activeTeammates = filterEditableMemberInputs(members).filter((member) => !member.removedAt);
-  return (
-    activeTeammates.length > 0 && activeTeammates.every((member) => member.isolation === 'worktree')
-  );
 }
 
 function useEditTeamErrorReset(
@@ -409,18 +395,26 @@ export const EditTeamDialog = ({
         setError(t('editTeam.errors.memberNamesUnique'));
         return;
       }
-      const latestSourceSnapshot = buildEditTeamSourceSnapshot({
+      const currentSource = {
         name: currentName,
         description: currentDescription,
         color: currentColor,
         members: currentMembers,
-      });
+      };
+      const latestSourceSnapshot = buildEditTeamSourceSnapshot(currentSource);
       const allowedSourceSnapshots = new Set(
         [baselineSourceSnapshotRef.current, pendingCommittedSourceSnapshotRef.current].filter(
           (value): value is string => value !== null
         )
       );
-      if (allowedSourceSnapshots.size > 0 && !allowedSourceSnapshots.has(latestSourceSnapshot)) {
+      if (
+        allowedSourceSnapshots.size > 0 &&
+        !allowedSourceSnapshots.has(latestSourceSnapshot) &&
+        !(
+          isHostTeamSelectionKey(teamName) &&
+          hostSubmissionRef.current?.matchesSubmittedSource(currentSource)
+        )
+      ) {
         setError(t('editTeam.errors.settingsChanged'));
         return;
       }
