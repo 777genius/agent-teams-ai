@@ -10,6 +10,7 @@ import {
   type OpenCodeGatewayArtifactTarget,
   type ResolvedMemberGatewayConnection,
   type ResolveMemberGatewayConnectionOptions,
+  toOpenCodeGatewayProviderId,
 } from '@features/gateway-provider/main';
 import {
   buildCodexCustomProviderConfigOverrides,
@@ -54,6 +55,8 @@ export interface MemberGatewayRuntimeOpenCodeConfigured {
 
 export interface MemberGatewayRuntimeSeams {
   listMemberBindings(teamName: string): Promise<GatewayMemberBindingDto[]>;
+  /** Retained source ownership, not a provider-name heuristic. */
+  hasOpenCodeGatewayProvider?(providerId: string): Promise<boolean>;
   resolveMemberConnection(
     teamName: string,
     memberName: string,
@@ -114,9 +117,28 @@ export async function resolveMemberGatewayRuntimeArgs(
   const model = input.model?.trim();
   const providerEntry = model?.split('/')[0];
   const savedGatewayRoute =
-    input.providerId === 'opencode' && isManagedOpenCodeGatewayProviderId(providerEntry)
+    input.providerId === 'opencode' &&
+    providerEntry &&
+    isManagedOpenCodeGatewayProviderId(providerEntry) &&
+    (input.seams.hasOpenCodeGatewayProvider
+      ? await input.seams.hasOpenCodeGatewayProvider(providerEntry)
+      : true)
       ? model
       : undefined;
+  if (savedGatewayRoute && input.seams.hasOpenCodeGatewayProvider) {
+    const bindings = await input.seams.listMemberBindings(teamName);
+    if (
+      !bindings.some(
+        (binding) =>
+          binding.memberName === input.memberName &&
+          toOpenCodeGatewayProviderId(binding) === providerEntry &&
+          (!binding.managed || binding.managedModelRoute === savedGatewayRoute)
+      )
+    )
+      throw new Error(
+        'This participant no longer owns the saved gateway route. Select its model again.'
+      );
+  }
   const inheritableModel = savedGatewayRoute
     ? getInheritableGatewayModel(savedGatewayRoute)
     : model;
@@ -361,6 +383,8 @@ export function assertMemberGatewaySpawnCompatibility(input: {
 
 export interface MemberGatewayRuntimeSeamsAdapterDeps {
   listMemberBindings(teamName: string): Promise<GatewayMemberBindingDto[]>;
+  /** Retained source ownership, not a provider-name heuristic. */
+  hasOpenCodeGatewayProvider?(providerId: string): Promise<boolean>;
   resolveMemberConnection(
     teamName: string,
     memberName: string,
@@ -396,6 +420,7 @@ export function createMemberGatewayRuntimeSeams(
 ): MemberGatewayRuntimeSeams {
   return {
     listMemberBindings: (teamName) => deps.listMemberBindings(teamName),
+    hasOpenCodeGatewayProvider: deps.hasOpenCodeGatewayProvider,
     resolveMemberConnection: (...args) => deps.resolveMemberConnection(...args),
     configureOpenCodeLocalProvider: (input, target) =>
       deps.configureOpenCodeLocalProvider(input, target),
@@ -456,8 +481,14 @@ export async function resolveOpenCodeGatewayLeadModel(
           binding.managed?.kind === 'gettok' &&
           (binding.managedModelRoute === selectedModel || binding.managed.modelId === selectedModel)
       )
-    )
+    ) {
+      const providerEntry = selectedModel.split('/')[0];
+      if (await seams.hasOpenCodeGatewayProvider?.(providerEntry))
+        throw new Error(
+          'This participant no longer owns the saved gateway route. Select its model again.'
+        );
       return undefined;
+    }
   }
   const gateway = await resolveMemberGatewayRuntimeArgs({
     seams,

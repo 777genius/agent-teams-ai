@@ -384,6 +384,44 @@ describe('owned per-project gateway launches', () => {
 });
 
 describe('ordinary and managed OpenCode lead resolution', () => {
+  it('preserves an ordinary lookalike route for both lead and unbound teammate', async () => {
+    const { runtime, connector, keys } = await setupLead(true);
+    const model = 'gateway-alpha-team-lead-0123456789ab/gpt-5';
+    const members: TeamCreateRequest['members'] = [
+      { name: 'worker', providerId: 'opencode', model },
+    ];
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        { teamName: 'sandbox', providerId: 'opencode', model },
+        runtime.seams
+      )
+    ).resolves.toBeUndefined();
+    await expect(
+      resolveOpenCodeGatewayMemberModels({
+        seams: runtime.seams,
+        teamName: 'sandbox',
+        leadProviderId: 'opencode',
+        members,
+      })
+    ).resolves.toEqual(members);
+    expect(keys.readValueById).not.toHaveBeenCalled();
+    expect(connector.configureGatewayProvider).not.toHaveBeenCalled();
+  });
+
+  it('rejects a proven managed route belonging to a different participant before credential reads', async () => {
+    const { binding, runtime, connector, keys } = await setupLead(true);
+    await expect(
+      resolveOpenCodeGatewayMemberModels({
+        seams: runtime.seams,
+        teamName: 'sandbox',
+        leadProviderId: 'opencode',
+        members: [{ name: 'worker', providerId: 'opencode', model: binding.managedModelRoute }],
+      })
+    ).rejects.toThrow('no longer owns');
+    expect(keys.readValueById).not.toHaveBeenCalled();
+    expect(connector.configureGatewayProvider).not.toHaveBeenCalled();
+  });
+
   it('refuses a saved lead route after the binding changes to another source with the same model', async () => {
     const { feature, runtime, connector, binding } = await setupLead(true);
     const originalRoute = `${toOpenCodeGatewayProviderId(binding)}/gpt-5`;

@@ -92,6 +92,10 @@ export function createGatewayLaunchRuntime(deps: {
   const seams = createMemberGatewayRuntimeSeams({
     listMemberBindings: async (teamName) =>
       deps.feature.listGatewayBindings(await gatewayBindingTeamName(teamName)),
+    hasOpenCodeGatewayProvider: async (providerId) =>
+      (await deps.feature.listGatewayUsageSources()).some(
+        (source) => toOpenCodeGatewayProviderId(source) === providerId
+      ),
     resolveMemberConnection: async (teamName, ...args) =>
       deps.feature.resolveMemberConnection(await gatewayBindingTeamName(teamName), ...args),
     configureOpenCodeLocalProvider: (input, target) =>
