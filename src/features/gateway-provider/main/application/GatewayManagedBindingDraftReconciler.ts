@@ -20,6 +20,8 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   owner?: string;
   /** Keep a live renderer's first binding while a new team roster is not yet persisted. */
   preserveUnpersisted?: boolean;
+  /** Exact live lead route submitted for preparation before the saved model changes. */
+  preserveSubmittingRoute?: string;
 }): Promise<void> {
   const { store, clock, drafts, receipt, owner, preserveUnpersisted = false } = input;
   const getMemberModel = drafts.getMemberModel;
@@ -64,6 +66,13 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   // A live owner still owns that provisional binding; only save, discard or owner recovery
   // may reconcile it after the roster's persisted state becomes authoritative.
   if (!saved.saved && preserveUnpersisted) return;
+  if (
+    input.preserveSubmittingRoute &&
+    current.draftChange?.kind === 'replacement' &&
+    currentRoute === input.preserveSubmittingRoute &&
+    saved.model !== currentRoute
+  )
+    return;
   let previousRoute = previousSource ? getManagedModelRoute(previousSource) : undefined;
   // Recover older replaced bindings from the retained usage-source ledger.
   if (saved.saved && saved.model && saved.model !== currentRoute && !previous) {

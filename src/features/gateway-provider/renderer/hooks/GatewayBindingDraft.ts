@@ -34,6 +34,7 @@ export function createGatewayBindingDraft(
   const cleanupErrors = new Map<string, string>();
   let cleanupObserver: ((state: CleanupState) => void) | undefined;
   let context: Context | null = null;
+  let contextInitialized = false;
   let pendingOperations = 0;
   let pendingSaves = 0;
   let savesIdle: Promise<void> = Promise.resolve();
@@ -132,7 +133,8 @@ export function createGatewayBindingDraft(
     return operation;
   };
   const flush = async (): Promise<void> => {
-    if (pendingOperations) return;
+    // An initial observation can precede the first editor context.
+    if (!contextInitialized || pendingOperations) return;
     await Promise.all(
       [...owned.values()]
         .filter(
@@ -379,11 +381,13 @@ export function createGatewayBindingDraft(
         throw new Error('The provisional gateway binding still requires cleanup.');
     },
     update(next: Context | null): void {
+      contextInitialized = true;
       if (context && !next) generation++;
       context = next;
       void flush();
     },
     discard(): void {
+      contextInitialized = true;
       generation++;
       context = null;
       void flush();

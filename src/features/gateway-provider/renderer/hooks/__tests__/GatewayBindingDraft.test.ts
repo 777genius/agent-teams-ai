@@ -36,6 +36,44 @@ function setup(
 }
 
 describe('gateway binding draft ownership', () => {
+  it('defers initial provisional observation cleanup until the editor context arrives', async () => {
+    const unbind = vi.fn(async (): Promise<void> => undefined);
+    const draft = createGatewayBindingDraft(unbind, vi.fn());
+    const provisional: GatewayMemberBindingDto = {
+      ...binding(),
+      managedDraftChange: 'replacement',
+      managedModelRoute: 'gateway-new-0123456789ab/fixture-model',
+      managed: {
+        kind: 'gettok',
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'binding-1',
+        keyId: '100',
+        revision: 1,
+        runtimeId: 'opencode',
+        modelId: 'fixture-model',
+      },
+    };
+    draft.observe('team', [provisional]);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    draft.update({ teamName: 'team', memberNames: ['new'], mode: 'roster' });
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    draft.discard();
+    await vi.waitFor(() =>
+      expect(unbind).toHaveBeenCalledExactlyOnceWith({
+        teamName: 'team',
+        memberName: 'new',
+        discardDraft: true,
+        expectedBinding: {
+          gatewayUsageRef: provisional.gatewayUsageRef,
+          boundAt: provisional.boundAt,
+        },
+      })
+    );
+  });
+
   it.each(['cancel', 'rename-member', 'rename-team'])(
     'discards only the new exact receipt on %s',
     async (action) => {

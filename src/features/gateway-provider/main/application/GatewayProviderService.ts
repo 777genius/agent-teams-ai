@@ -54,6 +54,8 @@ export interface ResolvedMemberGatewayConnection {
 
 export interface ResolveMemberGatewayConnectionOptions {
   managedOnly?: boolean;
+  /** Full source-specific route submitted by native lead preparation. */
+  submittedManagedRoute?: string;
 }
 
 export interface GatewayProviderServiceDeps {
@@ -593,21 +595,33 @@ export class GatewayProviderService {
     model?: string,
     options?: ResolveMemberGatewayConnectionOptions
   ): Promise<ResolvedMemberGatewayConnection | null> {
-    const draft = (await this.store.read()).bindings.find(
+    const before = await this.store.read();
+    const draft = before.bindings.find(
       (candidate) => candidate.teamName === teamName && candidate.memberName === memberName
     );
     if (draft?.draftChange) {
       if (!this.drafts?.getMemberModel)
         throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
+      const liveDraft = Boolean(draft.draftOwner && this.liveDraftOwners.has(draft.draftOwner));
+      const submittedRoute =
+        options?.managedOnly && memberName === 'team-lead' && liveDraft
+          ? options.submittedManagedRoute
+          : undefined;
+      if (submittedRoute && draft.draftChange.kind === 'replacement') {
+        const draftSource = before.sources.find(
+          (source) => source.gatewayUsageRef === draft.gatewayUsageRef
+        );
+        if (getManagedModelRoute(draftSource) !== submittedRoute)
+          throw new Error('The submitted GetTok lead route changed. Select its model again.');
+      }
       await reconcileManagedGatewayBindingDraft({
         store: this.store,
         clock: this.clock,
         drafts: this.drafts,
         receipt: draft,
         owner: draft.draftOwner,
-        preserveUnpersisted: Boolean(
-          draft.draftOwner && this.liveDraftOwners.has(draft.draftOwner)
-        ),
+        preserveUnpersisted: liveDraft,
+        preserveSubmittingRoute: submittedRoute,
       });
     }
     const state = await this.store.read();
@@ -627,6 +641,11 @@ export class GatewayProviderService {
     }
     // Native lead preparation must not read unrelated ordinary gateway secrets.
     if (options?.managedOnly && !source.managed) return null;
+    if (
+      options?.submittedManagedRoute &&
+      getManagedModelRoute(source) !== options.submittedManagedRoute
+    )
+      throw new Error('The submitted GetTok lead route changed. Select its model again.');
     if (source.managed) {
       if (!this.deps.validateManagedBinding) throw new Error('GetTok is unavailable.');
       await this.deps.validateManagedBinding(source.managed);
