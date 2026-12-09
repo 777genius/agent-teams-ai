@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,8 @@ import { JsonGetTokConnectionStore } from '../../main/infrastructure/JsonGetTokC
 
 import { deferred, fixture } from './fixtures';
 
+import type { GetTokLocalState } from '../../main/infrastructure/JsonGetTokConnectionStore';
+
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -15,6 +17,43 @@ afterEach(async () => {
 });
 
 describe('GetTok receipt durability before remote mutations', () => {
+  it('confirms a new receipt directory in its parent before allowing mutations', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    const file = join(f.directory, 'new-receipts', 'connection.json');
+    const store = new JsonGetTokConnectionStore(file);
+    const failure = Object.assign(new Error('synthetic parent directory synchronization failure'), {
+      code: 'EIO',
+    });
+    let unavailable = true;
+    const open = fs.open.bind(fs);
+    vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
+      const handle = await open(path, flags, mode);
+      if (String(path) === f.directory) {
+        const sync = handle.sync.bind(handle);
+        vi.spyOn(handle, 'sync').mockImplementation(async () => {
+          if (unavailable) throw failure;
+          await sync();
+        });
+      }
+      return handle;
+    });
+    const change = vi.fn((state: GetTokLocalState) => {
+      state.enrollment = { operationId: 'new-enrollment', phase: 'exchanging' };
+    });
+
+    await expect(store.mutate(change)).rejects.toBe(failure);
+    expect(change).not.toHaveBeenCalled();
+    const visible = JSON.parse(await fs.readFile(file, 'utf8'));
+    expect(visible.enrollment).toBeUndefined();
+
+    unavailable = false;
+    await store.mutate(change);
+    const confirmed = await new JsonGetTokConnectionStore(file).read();
+    expect(confirmed.installationId).toBe(visible.installationId);
+    expect(confirmed.enrollment?.operationId).toBe('new-enrollment');
+  });
+
   it('does not persist a recipient dispatch receipt after the final owner check fails', async () => {
     const f = await fixture();
     fixtures.push(f);
@@ -472,7 +511,7 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect(committed.connections['grant-1']).toEqual({ accountId: '1', revision: 2 });
   });
 
-  it.each(['file', 'directory'] as const)(
+  it.each(['file', 'directory', 'parent directory'] as const)(
     'does not dispatch disconnect when %s synchronization fails and preserves its retry custody',
     async (stage) => {
       const f = await fixture();
@@ -486,7 +525,9 @@ describe('GetTok receipt durability before remote mutations', () => {
         const handle = await originalOpen(path, flags, mode);
         const target = String(path);
         if (
-          stage === 'file' ? target.startsWith(join(f.directory, '.tmp.')) : target === f.directory
+          stage === 'file'
+            ? target.startsWith(join(f.directory, '.tmp.'))
+            : target === (stage === 'directory' ? f.directory : dirname(f.directory))
         )
           vi.spyOn(handle, 'sync').mockRejectedValue(failure);
         return handle;

@@ -14,7 +14,10 @@ import {
 } from '../adapters/output/GatewayCredentialStore';
 import { probeGatewayModels, readGatewayUsageDay } from '../adapters/output/HttpGatewayClient';
 
-import { recoverGatewayDraftBindings } from './GatewayDraftBindingRecovery';
+import {
+  hasLiveDraftOwnerProcess,
+  recoverGatewayDraftBindings,
+} from './GatewayDraftBindingRecovery';
 import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
 import { unbindGatewayMember } from './GatewayMemberUnbind';
 import {
@@ -603,7 +606,10 @@ export class GatewayProviderService {
     if (draft?.draftChange) {
       if (!this.drafts?.getMemberModel)
         throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
-      const liveDraft = Boolean(draft.draftOwner && this.liveDraftOwners.has(draft.draftOwner));
+      const liveDraft = Boolean(
+        draft.draftOwner &&
+        (this.liveDraftOwners.has(draft.draftOwner) || hasLiveDraftOwnerProcess(draft.draftOwner))
+      );
       // A managed-only lead lookup is part of launch preparation. An explicit
       // detach draft means this launch is using ordinary funding; do not interpret
       // the still-saved GetTok model as cancellation of that user intent.
@@ -626,20 +632,30 @@ export class GatewayProviderService {
         if (getManagedModelRoute(draftSource) !== submittedRoute)
           throw new Error('The submitted GetTok lead route changed. Select its model again.');
       }
-      await reconcileManagedGatewayBindingDraft({
-        store: this.store,
-        clock: this.clock,
-        drafts: this.drafts,
-        receipt: draft,
-        owner: draft.draftOwner,
-        preserveUnpersisted: liveDraft,
-        preserveSubmittingRoute: submittedRoute,
-      });
+      // Background resolution must not cancel a live editor's staged detach.
+      // Save/discard owns reconciliation; existing runtime reads use its predecessor.
+      if (!liveDraft || draft.draftChange.kind !== 'detach')
+        await reconcileManagedGatewayBindingDraft({
+          store: this.store,
+          clock: this.clock,
+          drafts: this.drafts,
+          receipt: draft,
+          owner: draft.draftOwner,
+          preserveUnpersisted: liveDraft,
+          preserveSubmittingRoute: submittedRoute,
+        });
     }
     const state = await this.store.read();
-    const binding = state.bindings.find(
+    const storedBinding = state.bindings.find(
       (candidate) => candidate.teamName === teamName && candidate.memberName === memberName
     );
+    const binding =
+      storedBinding?.draftChange?.kind === 'detach' &&
+      storedBinding.draftOwner &&
+      (this.liveDraftOwners.has(storedBinding.draftOwner) ||
+        hasLiveDraftOwnerProcess(storedBinding.draftOwner))
+        ? storedBinding.draftChange.previous
+        : storedBinding;
     if (!binding) return null;
     const profile = state.profiles.find((candidate) => candidate.id === binding.profileId);
     if (!profile) {

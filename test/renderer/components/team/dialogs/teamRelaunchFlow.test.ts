@@ -274,7 +274,7 @@ it.each([false, true])(
 );
 
 it('retries binding acknowledgement after the roster write without replaying that write', async () => {
-  const state = { replaced: false, bindings: false };
+  const state = { replaced: undefined as string | undefined, bindings: false };
   const validateBeforeReplace = vi.fn();
   const stopTeam = vi.fn();
   const replaceMembers = vi.fn();
@@ -304,8 +304,8 @@ it('retries binding acknowledgement after the roster write without replaying tha
     replaceMembers,
     launchTeam,
     onMembersSaved,
-    onMembersReplaced: () => {
-      state.replaced = true;
+    onMembersReplaced: (fingerprint: string) => {
+      state.replaced = fingerprint;
     },
     onBindingsCommitted: () => {
       state.bindings = true;
@@ -313,7 +313,7 @@ it('retries binding acknowledgement after the roster write without replaying tha
   };
 
   await expect(executeTeamRelaunch(input)).rejects.toThrow('binding refresh unavailable');
-  expect(state).toEqual({ replaced: true, bindings: false });
+  expect(state).toEqual({ replaced: expect.any(String), bindings: false });
   expect(validateBeforeReplace).toHaveBeenCalledTimes(2);
   expect(stopTeam).toHaveBeenCalledOnce();
   expect(replaceMembers).toHaveBeenCalledOnce();
@@ -321,7 +321,7 @@ it('retries binding acknowledgement after the roster write without replaying tha
 
   await executeTeamRelaunch({
     ...input,
-    alreadyReplaced: state.replaced,
+    committedReplacement: state.replaced,
     bindingsCommitted: state.bindings,
   });
 
@@ -331,4 +331,37 @@ it('retries binding acknowledgement after the roster write without replaying tha
   expect(onMembersSaved).toHaveBeenCalledTimes(2);
   expect(state.bindings).toBe(true);
   expect(launchTeam).toHaveBeenCalledOnce();
+});
+
+it('rejects edited retries after the roster was saved but acknowledgement failed', async () => {
+  let committedReplacement: string | undefined;
+  const replaceMembers = vi.fn();
+  const launchTeam = vi.fn();
+  const acknowledge = vi.fn().mockRejectedValue(new Error('funding read failed'));
+  const input = {
+    rosterReadOnly: false,
+    teamName: 'test-team',
+    isTeamAlive: false,
+    request: { teamName: 'test-team', cwd: '/tmp/test-project' },
+    members: [{ name: 'alice', model: 'model-a' }],
+    stopTeam: vi.fn(),
+    replaceMembers,
+    launchTeam,
+    onMembersSaved: acknowledge,
+    onMembersReplaced: (fingerprint: string) => {
+      committedReplacement = fingerprint;
+    },
+  };
+  await expect(executeTeamRelaunch(input)).rejects.toThrow('funding read failed');
+  acknowledge.mockResolvedValue(undefined);
+  await expect(
+    executeTeamRelaunch({
+      ...input,
+      committedReplacement,
+      members: [{ name: 'alice', model: 'model-b' }],
+    })
+  ).rejects.toThrow(/settings changed after they were saved/);
+  expect(replaceMembers).toHaveBeenCalledOnce();
+  expect(acknowledge).toHaveBeenCalledOnce();
+  expect(launchTeam).not.toHaveBeenCalled();
 });

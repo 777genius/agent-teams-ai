@@ -135,6 +135,7 @@ export class JsonGetTokConnectionStore {
       syncDirectory: true,
       ...(assertCurrent ? { beforeCommitSync: assertCurrent } : {}),
     });
+    await syncDirectoryDurably(dirname(dirname(this.file)));
     this.confirmationRequired = false;
   }
   /** Confirm visible custody without republishing a snapshot over another owner. */
@@ -158,6 +159,9 @@ export class JsonGetTokConnectionStore {
       const current = await this.load();
       await syncFile(this.file, true);
       await syncDirectoryDurably(dirname(this.file));
+      // Acquiring the lock may have created the receipt directory. Confirm its
+      // entry in the application-data directory before authorizing remote work.
+      await syncDirectoryDurably(dirname(dirname(this.file)));
       const confirmed = await this.load();
       if (JSON.stringify(confirmed) === JSON.stringify(current)) {
         this.confirmationRequired = false;

@@ -80,8 +80,11 @@ export async function getGatewayMemberSavedModel(
   if (memberName.trim().toLowerCase() === 'team-lead' && metadata) {
     const model = getExplicitLaunchModelSelection(metadata.model);
     if (model) return { saved: true, model };
-    // A materialized roster may retain the exact lead model when older metadata does not.
-    savedWithoutModel = true;
+    // The complete team definition owns the lead selection. A materialized
+    // runtime roster may still contain the model from the preceding launch.
+    if (options.requireModel !== false)
+      throw new Error('Cannot recover managed gateway binding without the persisted member model.');
+    return { saved: true };
   }
 
   for (const filename of ['members.meta.json', 'config.json']) {

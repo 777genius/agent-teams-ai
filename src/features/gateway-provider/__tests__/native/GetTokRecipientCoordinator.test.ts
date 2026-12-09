@@ -658,7 +658,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     saved.model = original.managedModelRoute;
     const replacement = await f.coordinator.ensure(
       { ...request, modelId: 'second-model' },
-      'renderer-replacement'
+      '2147483647-renderer-replacement'
     );
     expect(replacement.managedDraftChange).toBe('replacement');
     const originalSource = (await f.gateway.listGatewayUsageSources()).find(

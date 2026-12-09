@@ -106,7 +106,8 @@ import { useShallow } from 'zustand/react/shallow';
 
 import {
   buildChangeRuntimeLaunchState,
-  type ChangeRuntimeLaunchState,
+  memberSettingsRelaunchCheckpoint,
+  type TeamLaunchDialogState,
 } from './definitionEdit/changeRuntimeLaunch';
 import { getDefinitionEditAccess } from './definitionEdit/definitionEditAccess';
 import {
@@ -123,12 +124,12 @@ import { TeamScheduleSection } from './definitionEdit/TeamScheduleSection';
 import { AddMemberDialog } from './dialogs/AddMemberDialog';
 import { EditTeamDialog } from './dialogs/EditTeamDialog';
 import { LaunchTeamDialogLoadingFallback } from './dialogs/LaunchTeamDialogLoadingFallback';
+import {
+  type MemberAdditionProgress,
+  submitMemberAdditionBatch,
+} from './dialogs/memberAdditionFlow';
 import { RemoveMemberConfirmDialog } from './dialogs/RemoveMemberConfirmDialog';
 import { ReviewDialog } from './dialogs/ReviewDialog';
-import {
-  executeMemberAdditionBatch,
-  type MemberAdditionProgress,
-} from './dialogs/memberAdditionFlow';
 import { executeTeamRelaunch } from './dialogs/teamRelaunchFlow';
 import { useTeamCreateTaskDialog } from './dialogs/useTeamCreateTaskDialog';
 import { KanbanSearchInput } from './kanban/KanbanSearchInput';
@@ -151,7 +152,6 @@ import { resolvePinnedTeamActionTop } from './teamDetailLayout';
 import { TeamStatusBadge } from './TeamStatusBadge';
 import { useTeamStopControl } from './useTeamStopControl';
 
-import type { AddMemberEntry } from './dialogs/AddMemberDialog';
 import type { TeamLaunchDialogMode } from './dialogs/LaunchTeamDialog';
 import type { MemberSettingsRelaunchDraft } from '@features/team-provisioning/renderer';
 import type { TeamMessagesPanelMode } from '@renderer/types/teamMessagesPanelMode';
@@ -1259,12 +1259,7 @@ export const TeamDetailView = memo(function TeamDetailView({
   const [addingMemberLoading, setAddingMemberLoading] = useState(false);
   const [removeMemberConfirm, setRemoveMemberConfirm] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<EditTarget>(null);
-  const [launchDialogState, setLaunchDialogState] = useState<
-    Omit<Partial<ChangeRuntimeLaunchState>, 'open' | 'mode'> & {
-      open: boolean;
-      mode: TeamLaunchDialogMode;
-    }
-  >({
+  const [launchDialogState, setLaunchDialogState] = useState<TeamLaunchDialogState>({
     open: false,
     mode: 'launch',
   });
@@ -2107,34 +2102,14 @@ export const TeamDetailView = memo(function TeamDetailView({
         await launchTeam(toLogicalProjectLaunchRequest(request, logicalTeamName));
         return;
       }
-      const memberSettingsCommandId = launchDialogState.memberSettingsCommandId;
       await executeTeamRelaunch({
         teamName,
         isTeamAlive: data?.isAlive === true,
-        alreadyReplaced: Boolean(
-          memberSettingsRelaunch && launchDialogState.memberSettingsCommitted
+        ...memberSettingsRelaunchCheckpoint(
+          launchDialogState,
+          setLaunchDialogState,
+          Boolean(memberSettingsRelaunch)
         ),
-        bindingsCommitted: Boolean(
-          memberSettingsRelaunch && launchDialogState.memberBindingsCommitted
-        ),
-        onMembersReplaced:
-          memberSettingsRelaunch && memberSettingsCommandId
-            ? () =>
-                setLaunchDialogState((state) =>
-                  state.memberSettingsCommandId === memberSettingsCommandId
-                    ? { ...state, memberSettingsCommitted: true }
-                    : state
-                )
-            : undefined,
-        onBindingsCommitted:
-          memberSettingsRelaunch && memberSettingsCommandId
-            ? () =>
-                setLaunchDialogState((state) =>
-                  state.memberSettingsCommandId === memberSettingsCommandId
-                    ? { ...state, memberBindingsCommitted: true }
-                    : state
-                )
-            : undefined,
         request,
         members: nextMembers,
         rosterReadOnly: false,
@@ -3512,40 +3487,17 @@ export const TeamDetailView = memo(function TeamDetailView({
                   projectPath={data.config.projectPath}
                   adding={addingMemberLoading}
                   onClose={() => setAddMemberDialogOpen(false)}
-                  onAdd={async (entries: AddMemberEntry[], onMemberAdded) => {
-                    setAddingMemberLoading(true);
-                    try {
-                      let progress = memberAdditionProgressRef.current.get(teamName);
-                      if (!progress) {
-                        progress = new Map<string, MemberAdditionProgress>();
-                        memberAdditionProgressRef.current.set(teamName, progress);
-                      }
-                      await executeMemberAdditionBatch(
-                        entries,
-                        progress,
-                        async (entry) => {
-                          await memberActions.add({
-                            name: entry.name,
-                            role: entry.role,
-                            workflow: entry.workflow,
-                            isolation: entry.isolation,
-                            providerId: entry.providerId,
-                            providerBackendId: entry.providerBackendId,
-                            model: entry.model,
-                            effort: entry.effort,
-                            fastMode: entry.fastMode,
-                            mcpPolicy: entry.mcpPolicy,
-                          });
-                        },
-                        onMemberAdded
-                      );
-                      progress.clear();
-                      memberAdditionProgressRef.current.delete(teamName);
-                      setAddMemberDialogOpen(false);
-                    } finally {
-                      setAddingMemberLoading(false);
-                    }
-                  }}
+                  onAdd={(entries, onMemberAdded) =>
+                    submitMemberAdditionBatch({
+                      teamName,
+                      entries,
+                      progressByTeam: memberAdditionProgressRef.current,
+                      addMember: memberActions.add,
+                      acknowledgeMember: onMemberAdded,
+                      onAddingChange: setAddingMemberLoading,
+                      onCompleted: () => setAddMemberDialogOpen(false),
+                    })
+                  }
                 />
               )}
 

@@ -261,7 +261,7 @@ describe('owned per-project gateway launches', () => {
     );
     f.connector.configureGatewayProvider.mockClear();
     await expect(resolveOpenCodeGatewayLeadModel(request, f.runtime.seams)).rejects.toThrow(
-      'no longer owns'
+      'The submitted GetTok lead route changed'
     );
     expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
     expect(await resolveOpenCodeGatewayLeadModel(f.saved, f.runtime.seams)).toBe(
@@ -398,7 +398,7 @@ describe('ordinary and managed OpenCode lead resolution', () => {
         { teamName: 'sandbox', providerId: 'opencode', model: originalRoute },
         runtime.seams
       )
-    ).rejects.toThrow('no longer owns');
+    ).rejects.toThrow('The submitted GetTok lead route changed');
     expect(connector.configureGatewayProvider).not.toHaveBeenCalled();
     expect(
       (await feature.listGatewayUsageSources()).find(

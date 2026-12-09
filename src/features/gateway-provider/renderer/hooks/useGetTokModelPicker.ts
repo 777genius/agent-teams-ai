@@ -231,18 +231,9 @@ export function useGetTokModelPicker(input: {
           pending.detached = true;
           throw error;
         }
-        let fresh: readonly GatewayMemberBindingDto[] | void;
-        try {
-          fresh = await target.bindings.refresh();
-        } catch (error) {
-          // Keep rollback ownership while the authoritative read is unavailable.
-          target.bindings.markDetached?.(binding);
-          pending.detached = true;
-          throw error;
-        }
+        // The staged receipt already retains rollback ownership if this read fails.
+        const fresh = await target.bindings.refresh();
         if (!fresh) {
-          target.bindings.markDetached?.(binding);
-          pending.detached = true;
           throw new Error('GetTok funding read did not confirm detachment.');
         }
         if (fresh.some((item) => item.memberName === binding.memberName)) {

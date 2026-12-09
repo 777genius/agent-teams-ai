@@ -629,7 +629,12 @@ vi.mock('@renderer/components/team/dialogs/ProvisioningProviderStatusList', () =
 }));
 
 vi.mock('@renderer/components/team/dialogs/TeamModelSelector', () => ({
-  TeamModelSelector: ({ value, onProviderChange, onValueChange, onNormalizedValueChange }: {
+  TeamModelSelector: ({
+    value,
+    onProviderChange,
+    onValueChange,
+    onNormalizedValueChange,
+  }: {
     value: string;
     onProviderChange: (value: TeamProviderId) => void;
     onValueChange: (value: string) => void;
@@ -804,6 +809,93 @@ function createAuthoritativeProviderStatus(
 }
 
 describe('LaunchTeamDialog', () => {
+  it('finishes accepted config creation after a binding read failure without creating twice', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    createTeamDraftMock.state.launchTeam = false;
+    createTeamDraftMock.state.soloTeam = true;
+    createTeamDraftMock.state.runtimeSelectionVersion = 1;
+    createTeamDraftMock.state.runtimeProviderId = 'anthropic';
+    createTeamDraftMock.state.runtimeModel = '';
+    storeState.cliStatus = {
+      flavor: 'agent_teams_orchestrator',
+      providers: [createAuthoritativeProviderStatus('anthropic', ['opus'])],
+    };
+    let saved = false;
+    let failedRead = false;
+    vi.mocked(api.teams.createConfig).mockImplementation(async () => {
+      saved = true;
+    });
+    vi.mocked(api.gatewayProvider.listGatewayBindings).mockImplementation(async () => {
+      if (saved && !failedRead) {
+        failedRead = true;
+        throw new Error('Funding read unavailable');
+      }
+      return [];
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const onClose = vi.fn();
+    const onOpenTeam = vi.fn();
+    const render = (existingTeamNames: string[]) =>
+      root.render(
+        React.createElement(CreateTeamDialog, {
+          open: true,
+          canCreate: true,
+          provisioningErrorsByTeam: {},
+          existingTeamNames,
+          activeTeams: [],
+          defaultProjectPath: '/tmp/project',
+          onClose,
+          onCreate: vi.fn(async () => {}),
+          onOpenTeam,
+        })
+      );
+    try {
+      await act(async () => {
+        render([]);
+        await flush();
+      });
+      await flushCustomFolderProbe();
+      const submit = Array.from(host.querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === 'Create'
+      )!;
+      expect(submit.disabled, host.textContent ?? '').toBe(false);
+      await act(async () => {
+        submit.click();
+        await flush();
+      });
+      expect(saved).toBe(true);
+      expect(failedRead).toBe(true);
+      expect(api.teams.createConfig).toHaveBeenCalledOnce();
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => {
+        render(['team-alpha']);
+        await flush();
+      });
+      const finish = Array.from(host.querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === 'Finish team setup'
+      )!;
+      expect(finish, host.textContent ?? '').toBeDefined();
+      expect(finish.disabled).toBe(false);
+      await act(async () => {
+        finish.click();
+        await flush();
+      });
+      expect(api.teams.createConfig).toHaveBeenCalledOnce();
+      expect(onOpenTeam).toHaveBeenCalledOnce();
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(api.gatewayProvider.reconcileGatewayDraftBindings).toHaveBeenLastCalledWith(
+        'team-alpha',
+        ['team-lead']
+      );
+    } finally {
+      await act(async () => root.unmount());
+      vi.mocked(api.gatewayProvider.listGatewayBindings).mockResolvedValue([]);
+      vi.mocked(api.teams.createConfig).mockResolvedValue(undefined);
+    }
+  });
+
   it.each([
     'initial-loading',
     'pending',
@@ -4878,7 +4970,8 @@ describe('LaunchTeamDialog', () => {
       expect(prompt).toBeTruthy();
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
-          prompt, 'Review the current changes'
+          prompt,
+          'Review the current changes'
         );
         prompt.dispatchEvent(new Event('input', { bubbles: true }));
         await flush();
@@ -4950,7 +5043,8 @@ describe('LaunchTeamDialog', () => {
       const prompt = host.querySelector('#dialog-prompt') as HTMLTextAreaElement;
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
-          prompt, 'New task'
+          prompt,
+          'New task'
         );
         prompt.dispatchEvent(new Event('input', { bubbles: true }));
         await flush();
@@ -4968,7 +5062,9 @@ describe('LaunchTeamDialog', () => {
       expect(host.textContent).toContain('saved one-time instructions');
       expect(host.textContent).toContain('Old task that must not be executed');
       // This test's Checkbox mock renders a native input, not Radix's button.
-      const acknowledgment = host.querySelector('#schedule-saved-prompt-reviewed') as HTMLInputElement;
+      const acknowledgment = host.querySelector(
+        '#schedule-saved-prompt-reviewed'
+      ) as HTMLInputElement;
       expect(acknowledgment).toBeTruthy();
       await act(async () => {
         acknowledgment.click();
@@ -5043,7 +5139,8 @@ describe('LaunchTeamDialog', () => {
       const prompt = host.querySelector('#dialog-prompt') as HTMLTextAreaElement;
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
-          prompt, text
+          prompt,
+          text
         );
         prompt.dispatchEvent(new Event('input', { bubbles: true }));
         await flush();
@@ -5091,7 +5188,9 @@ describe('LaunchTeamDialog', () => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       storeState.teamByName = perProjectTeam;
       vi.mocked(api.teams.getSavedRequest).mockResolvedValue(savedFromCreationProject as any);
-      const dialog = await renderScheduleDialog({ projectScope: { projectPath: '/tmp/project-b' } });
+      const dialog = await renderScheduleDialog({
+        projectScope: { projectPath: '/tmp/project-b' },
+      });
       try {
         await typePrompt(dialog.host, 'Check bugs');
         await click(dialog.host, 'Create Schedule');
@@ -5230,32 +5329,34 @@ describe('LaunchTeamDialog', () => {
     const root = createRoot(host);
     try {
       await act(async () => {
-        root.render(React.createElement(LaunchTeamDialog, {
-          mode: 'schedule',
-          open: true,
-          teamName: 'team-alpha',
-          onClose: vi.fn(),
-          schedule: {
-            id: 'schedule-stale-target',
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'schedule',
+            open: true,
             teamName: 'team-alpha',
-            executionMode: 'agent',
-            targetMember: 'removed-member',
-            cronExpression: '0 9 * * 1-5',
-            timezone: 'UTC',
-            status: 'active',
-            warmUpMinutes: 0,
-            maxConsecutiveFailures: 3,
-            consecutiveFailures: 0,
-            maxTurns: 50,
-            createdAt: '2026-11-07T00:00:00.000Z',
-            updatedAt: '2026-11-07T00:00:00.000Z',
-            launchConfig: {
-              cwd: '/tmp/project',
-              prompt: 'Review PRs',
-              providerId: 'anthropic',
-            },
-          } as any,
-        }));
+            onClose: vi.fn(),
+            schedule: {
+              id: 'schedule-stale-target',
+              teamName: 'team-alpha',
+              executionMode: 'agent',
+              targetMember: 'removed-member',
+              cronExpression: '0 9 * * 1-5',
+              timezone: 'UTC',
+              status: 'active',
+              warmUpMinutes: 0,
+              maxConsecutiveFailures: 3,
+              consecutiveFailures: 0,
+              maxTurns: 50,
+              createdAt: '2026-11-07T00:00:00.000Z',
+              updatedAt: '2026-11-07T00:00:00.000Z',
+              launchConfig: {
+                cwd: '/tmp/project',
+                prompt: 'Review PRs',
+                providerId: 'anthropic',
+              },
+            } as any,
+          })
+        );
         await flush();
       });
       expect(host.textContent).toContain('removed-member');
@@ -5272,7 +5373,6 @@ describe('LaunchTeamDialog', () => {
     }
   });
 
-
   it('blocks a saved non-lead recipient while roster data is unavailable', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     storeState.teamByName = {};
@@ -5281,18 +5381,30 @@ describe('LaunchTeamDialog', () => {
     const root = createRoot(host);
     try {
       await act(async () => {
-        root.render(React.createElement(LaunchTeamDialog, {
-          mode: 'schedule', open: true, teamName: 'team-alpha', onClose: vi.fn(),
-          schedule: {
-            id: 'no-roster', teamName: 'team-alpha', executionMode: 'agent',
-            targetMember: 'alice', cronExpression: '0 9 * * 1-5', timezone: 'UTC',
-            status: 'active', warmUpMinutes: 0, maxConsecutiveFailures: 3,
-            consecutiveFailures: 0, maxTurns: 50,
-            createdAt: '2026-11-08T00:00:00.000Z',
-            updatedAt: '2026-11-08T00:00:00.000Z',
-            launchConfig: { cwd: '/tmp/project', prompt: 'Check PRs', providerId: 'anthropic' },
-          } as any,
-        }));
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'schedule',
+            open: true,
+            teamName: 'team-alpha',
+            onClose: vi.fn(),
+            schedule: {
+              id: 'no-roster',
+              teamName: 'team-alpha',
+              executionMode: 'agent',
+              targetMember: 'alice',
+              cronExpression: '0 9 * * 1-5',
+              timezone: 'UTC',
+              status: 'active',
+              warmUpMinutes: 0,
+              maxConsecutiveFailures: 3,
+              consecutiveFailures: 0,
+              maxTurns: 50,
+              createdAt: '2026-11-08T00:00:00.000Z',
+              updatedAt: '2026-11-08T00:00:00.000Z',
+              launchConfig: { cwd: '/tmp/project', prompt: 'Check PRs', providerId: 'anthropic' },
+            } as any,
+          })
+        );
         await flush();
       });
       const save = [...host.querySelectorAll('button')].find(
@@ -5310,7 +5422,9 @@ describe('LaunchTeamDialog', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     storeState.teamByName = {
       'team-alpha': {
-        teamName: 'team-alpha', projectPath: '/tmp/project', leadName: 'lead',
+        teamName: 'team-alpha',
+        projectPath: '/tmp/project',
+        leadName: 'lead',
         members: [{ name: 'alice', role: 'Developer' }],
       },
     } as any;
@@ -5319,27 +5433,44 @@ describe('LaunchTeamDialog', () => {
     const root = createRoot(host);
     try {
       await act(async () => {
-        root.render(React.createElement(LaunchTeamDialog, {
-          mode: 'schedule', open: true, teamName: 'team-alpha', onClose: vi.fn(),
-          schedule: {
-            id: 'legacy-team-config', teamName: 'team-alpha', executionMode: 'team',
-            cronExpression: '0 9 * * 1-5', timezone: 'UTC', status: 'active',
-            warmUpMinutes: 0, maxConsecutiveFailures: 3,
-            consecutiveFailures: 0, maxTurns: 40,
-            createdAt: '2026-11-08T00:00:00.000Z',
-            updatedAt: '2026-11-08T00:00:00.000Z',
-            launchConfig: {
-              cwd: '/tmp/project', prompt: 'Review changes',
-              providerId: 'opencode', model: 'opencode/previous-model',
-              effort: 'high', fastMode: 'off', skipPermissions: false,
-            },
-          } as any,
-        }));
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'schedule',
+            open: true,
+            teamName: 'team-alpha',
+            onClose: vi.fn(),
+            schedule: {
+              id: 'legacy-team-config',
+              teamName: 'team-alpha',
+              executionMode: 'team',
+              cronExpression: '0 9 * * 1-5',
+              timezone: 'UTC',
+              status: 'active',
+              warmUpMinutes: 0,
+              maxConsecutiveFailures: 3,
+              consecutiveFailures: 0,
+              maxTurns: 40,
+              createdAt: '2026-11-08T00:00:00.000Z',
+              updatedAt: '2026-11-08T00:00:00.000Z',
+              launchConfig: {
+                cwd: '/tmp/project',
+                prompt: 'Review changes',
+                providerId: 'opencode',
+                model: 'opencode/previous-model',
+                effort: 'high',
+                fastMode: 'off',
+                skipPermissions: false,
+              },
+            } as any,
+          })
+        );
         await flush();
       });
       vi.mocked(api.teams.getSavedRequest).mockResolvedValueOnce({
-        teamName: 'team-alpha', cwd: '/tmp/project',
-        providerId: 'opencode', members: [{ name: 'alice' }],
+        teamName: 'team-alpha',
+        cwd: '/tmp/project',
+        providerId: 'opencode',
+        members: [{ name: 'alice' }],
       });
       const save = [...host.querySelectorAll('button')].find(
         (button) => button.textContent?.trim() === 'Save Changes'
@@ -5353,8 +5484,11 @@ describe('LaunchTeamDialog', () => {
         'legacy-team-config',
         expect.objectContaining({
           launchConfig: expect.objectContaining({
-            providerId: 'opencode', model: 'opencode/previous-model',
-            effort: 'high', fastMode: 'off', skipPermissions: false,
+            providerId: 'opencode',
+            model: 'opencode/previous-model',
+            effort: 'high',
+            fastMode: 'off',
+            skipPermissions: false,
           }),
         })
       );
@@ -5463,7 +5597,9 @@ describe('LaunchTeamDialog', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     storeState.teamByName = {
       'team-alpha': {
-        teamName: 'team-alpha', projectPath: '/tmp/project', leadName: 'lead',
+        teamName: 'team-alpha',
+        projectPath: '/tmp/project',
+        leadName: 'lead',
         members: [{ name: 'alice', role: 'Developer' }],
       },
     } as any;
@@ -5472,20 +5608,34 @@ describe('LaunchTeamDialog', () => {
     const root = createRoot(host);
     try {
       await act(async () => {
-        root.render(React.createElement(LaunchTeamDialog, {
-          mode: 'schedule', open: true, teamName: 'team-alpha', onClose: vi.fn(),
-          schedule: {
-            id: 'legacy-gemini', teamName: 'team-alpha',
-            cronExpression: '0 9 * * 1-5', timezone: 'UTC', status: 'active',
-            warmUpMinutes: 15, maxConsecutiveFailures: 3, consecutiveFailures: 0,
-            maxTurns: 50, createdAt: '2026-11-08T00:00:00.000Z',
-            updatedAt: '2026-11-08T00:00:00.000Z',
-            launchConfig: {
-              cwd: '/tmp/project', prompt: 'Run the existing check',
-              providerId: 'gemini', model: 'gemini-2.5-pro', skipPermissions: false,
-            },
-          } as any,
-        }));
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'schedule',
+            open: true,
+            teamName: 'team-alpha',
+            onClose: vi.fn(),
+            schedule: {
+              id: 'legacy-gemini',
+              teamName: 'team-alpha',
+              cronExpression: '0 9 * * 1-5',
+              timezone: 'UTC',
+              status: 'active',
+              warmUpMinutes: 15,
+              maxConsecutiveFailures: 3,
+              consecutiveFailures: 0,
+              maxTurns: 50,
+              createdAt: '2026-11-08T00:00:00.000Z',
+              updatedAt: '2026-11-08T00:00:00.000Z',
+              launchConfig: {
+                cwd: '/tmp/project',
+                prompt: 'Run the existing check',
+                providerId: 'gemini',
+                model: 'gemini-2.5-pro',
+                skipPermissions: false,
+              },
+            } as any,
+          })
+        );
         await flush();
       });
       await flushCustomFolderProbe();
@@ -5505,11 +5655,16 @@ describe('LaunchTeamDialog', () => {
         save?.click();
         await flush();
       });
-      expect(updateSchedule).toHaveBeenCalledExactlyOnceWith('legacy-gemini', expect.objectContaining({
-        launchConfig: expect.objectContaining({
-          providerId: 'gemini', model: 'gemini-2.5-pro', skipPermissions: false,
-        }),
-      }));
+      expect(updateSchedule).toHaveBeenCalledExactlyOnceWith(
+        'legacy-gemini',
+        expect.objectContaining({
+          launchConfig: expect.objectContaining({
+            providerId: 'gemini',
+            model: 'gemini-2.5-pro',
+            skipPermissions: false,
+          }),
+        })
+      );
     } finally {
       await act(async () => root.unmount());
       storeState.teamByName = {};
@@ -5520,7 +5675,9 @@ describe('LaunchTeamDialog', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     storeState.teamByName = {
       'team-alpha': {
-        teamName: 'team-alpha', projectPath: '/tmp/project', leadName: 'lead',
+        teamName: 'team-alpha',
+        projectPath: '/tmp/project',
+        leadName: 'lead',
         members: [{ name: 'alice', role: 'Developer' }],
       },
     } as any;
@@ -5529,19 +5686,32 @@ describe('LaunchTeamDialog', () => {
     const root = createRoot(host);
     try {
       await act(async () => {
-        root.render(React.createElement(LaunchTeamDialog, {
-          mode: 'schedule', open: true, teamName: 'team-alpha', onClose: vi.fn(),
-          schedule: {
-            id: 'legacy-no-model', teamName: 'team-alpha',
-            cronExpression: '0 9 * * 1-5', timezone: 'UTC', status: 'active',
-            warmUpMinutes: 15, maxConsecutiveFailures: 3, consecutiveFailures: 0,
-            maxTurns: 50, createdAt: '2026-11-08T00:00:00.000Z',
-            updatedAt: '2026-11-08T00:00:00.000Z',
-            launchConfig: {
-              cwd: '/tmp/project', prompt: 'Run the existing check', providerId: 'gemini',
-            },
-          } as any,
-        }));
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'schedule',
+            open: true,
+            teamName: 'team-alpha',
+            onClose: vi.fn(),
+            schedule: {
+              id: 'legacy-no-model',
+              teamName: 'team-alpha',
+              cronExpression: '0 9 * * 1-5',
+              timezone: 'UTC',
+              status: 'active',
+              warmUpMinutes: 15,
+              maxConsecutiveFailures: 3,
+              consecutiveFailures: 0,
+              maxTurns: 50,
+              createdAt: '2026-11-08T00:00:00.000Z',
+              updatedAt: '2026-11-08T00:00:00.000Z',
+              launchConfig: {
+                cwd: '/tmp/project',
+                prompt: 'Run the existing check',
+                providerId: 'gemini',
+              },
+            } as any,
+          })
+        );
         await flush();
       });
       await flushCustomFolderProbe();
@@ -5559,13 +5729,20 @@ describe('LaunchTeamDialog', () => {
         save?.click();
         await flush();
       });
-      expect(updateSchedule).toHaveBeenCalledExactlyOnceWith('legacy-no-model', expect.objectContaining({
-        launchConfig: expect.objectContaining({
-          providerId: 'gemini', model: undefined, effort: undefined,
-          fastMode: undefined, resolvedFastMode: undefined,
-          providerBackendId: undefined, skipPermissions: undefined,
-        }),
-      }));
+      expect(updateSchedule).toHaveBeenCalledExactlyOnceWith(
+        'legacy-no-model',
+        expect.objectContaining({
+          launchConfig: expect.objectContaining({
+            providerId: 'gemini',
+            model: undefined,
+            effort: undefined,
+            fastMode: undefined,
+            resolvedFastMode: undefined,
+            providerBackendId: undefined,
+            skipPermissions: undefined,
+          }),
+        })
+      );
     } finally {
       await act(async () => root.unmount());
       storeState.teamByName = {};
@@ -5576,7 +5753,9 @@ describe('LaunchTeamDialog', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     storeState.teamByName = {
       'team-alpha': {
-        teamName: 'team-alpha', projectPath: '/tmp/project', leadName: 'lead',
+        teamName: 'team-alpha',
+        projectPath: '/tmp/project',
+        leadName: 'lead',
         members: [{ name: 'alice', role: 'Developer' }],
       },
     } as any;
@@ -5585,20 +5764,34 @@ describe('LaunchTeamDialog', () => {
     const root = createRoot(host);
     try {
       await act(async () => {
-        root.render(React.createElement(LaunchTeamDialog, {
-          mode: 'schedule', open: true, teamName: 'team-alpha', onClose: vi.fn(),
-          schedule: {
-            id: 'legacy-gemini', teamName: 'team-alpha',
-            cronExpression: '0 9 * * 1-5', timezone: 'UTC', status: 'active',
-            warmUpMinutes: 15, maxConsecutiveFailures: 3, consecutiveFailures: 0,
-            maxTurns: 50, createdAt: '2026-11-08T00:00:00.000Z',
-            updatedAt: '2026-11-08T00:00:00.000Z',
-            launchConfig: {
-              cwd: '/tmp/project', prompt: 'Run the existing check',
-              providerId: 'gemini', model: 'gemini-2.5-pro', skipPermissions: false,
-            },
-          } as any,
-        }));
+        root.render(
+          React.createElement(LaunchTeamDialog, {
+            mode: 'schedule',
+            open: true,
+            teamName: 'team-alpha',
+            onClose: vi.fn(),
+            schedule: {
+              id: 'legacy-gemini',
+              teamName: 'team-alpha',
+              cronExpression: '0 9 * * 1-5',
+              timezone: 'UTC',
+              status: 'active',
+              warmUpMinutes: 15,
+              maxConsecutiveFailures: 3,
+              consecutiveFailures: 0,
+              maxTurns: 50,
+              createdAt: '2026-11-08T00:00:00.000Z',
+              updatedAt: '2026-11-08T00:00:00.000Z',
+              launchConfig: {
+                cwd: '/tmp/project',
+                prompt: 'Run the existing check',
+                providerId: 'gemini',
+                model: 'gemini-2.5-pro',
+                skipPermissions: false,
+              },
+            } as any,
+          })
+        );
         await flush();
       });
       await flushCustomFolderProbe();
@@ -5620,11 +5813,16 @@ describe('LaunchTeamDialog', () => {
         save?.click();
         await flush();
       });
-      expect(updateSchedule).toHaveBeenCalledExactlyOnceWith('legacy-gemini', expect.objectContaining({
-        launchConfig: expect.objectContaining({
-          providerId: 'anthropic', model: 'sonnet', skipPermissions: false,
-        }),
-      }));
+      expect(updateSchedule).toHaveBeenCalledExactlyOnceWith(
+        'legacy-gemini',
+        expect.objectContaining({
+          launchConfig: expect.objectContaining({
+            providerId: 'anthropic',
+            model: 'sonnet',
+            skipPermissions: false,
+          }),
+        })
+      );
     } finally {
       await act(async () => root.unmount());
       storeState.teamByName = {};
@@ -7061,7 +7259,6 @@ describe('LaunchTeamDialog', () => {
     }
   );
 
-
   it('fails closed to manual approval when a team-list project runtime is unverified', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.mocked(api.teams.getSavedRequest).mockResolvedValue({
@@ -7149,5 +7346,4 @@ describe('LaunchTeamDialog', () => {
       vi.mocked(api.teams.getSavedRequest).mockReset().mockResolvedValue(null);
     }
   });
-
 });

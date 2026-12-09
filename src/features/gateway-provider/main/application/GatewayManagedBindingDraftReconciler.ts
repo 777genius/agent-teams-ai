@@ -18,6 +18,8 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   drafts: GatewayManagedDraftRecoveryPort;
   receipt: GatewayProviderState['bindings'][number];
   owner?: string;
+  /** Recheck abandonment in the final mutation after awaited model/history reads. */
+  shouldRecover?: (binding: GatewayProviderState['bindings'][number]) => boolean;
   /** Keep a live renderer's first binding while a new team roster is not yet persisted. */
   preserveUnpersisted?: boolean;
   /** Exact live lead route submitted for preparation before the saved model changes. */
@@ -60,7 +62,11 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       entry.hasActiveBinding
   );
   const saved = await getMemberModel(current.teamName, current.memberName, {
-    requireModel: hasCommittedPreviousManagedSource || hasOtherActiveManagedSource,
+    // Explicit detachment may persist the ordinary provider's default (no model).
+    // Replacement still requires the exact previously committed managed route.
+    requireModel:
+      current.draftChange?.kind !== 'detach' &&
+      (hasCommittedPreviousManagedSource || hasOtherActiveManagedSource),
   });
   // New-team preparation resolves the selected lead before its roster exists on disk.
   // A live owner still owns that provisional binding; only save, discard or owner recovery
@@ -123,7 +129,8 @@ export async function reconcileManagedGatewayBindingDraft(input: {
         binding.boundAt === current.boundAt &&
         binding.draftOwner === current.draftOwner
     );
-    if (index === -1) return;
+    if (index === -1 || (input.shouldRecover && !input.shouldRecover(state.bindings[index])))
+      return;
     const currentStoredSource = state.sources.find(
       (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
     );

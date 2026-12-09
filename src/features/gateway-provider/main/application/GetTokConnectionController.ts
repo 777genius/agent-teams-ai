@@ -107,7 +107,7 @@ export class GetTokConnectionController {
           : 'Finishing the previous disconnect'
         : null,
     });
-    await this.refresh();
+    await this.refresh({ backgroundRevocation: true });
     this.timer = setInterval(() => {
       void this.refresh().catch(() => undefined);
     }, 30_000);
@@ -290,11 +290,15 @@ export class GetTokConnectionController {
             previous.accountId === token.connection.accountId &&
             previous.revision >= token.connection.revision
           ) {
+            const restored = await this.deps.store.mutate((stored) => {
+              if (stored.enrollment?.operationId === enrollmentId) delete stored.enrollment;
+              return restoredConnection(stored, this.tokenRefreshes);
+            });
             exchanging = false;
             custodyCommitted = true;
             if (this.attempt === attempt && this.generation === generation)
               this.publish({
-                ...restoredConnection(latest, this.tokenRefreshes),
+                ...restored,
                 status: null,
                 models: [],
                 stale: true,
@@ -319,7 +323,8 @@ export class GetTokConnectionController {
             try {
               await this.deps.client.revoke(token.accessToken);
               await this.deps.store.mutate(
-                (stored) => markGetTokGrantRevoked(stored, grantId, accountId, revision),
+                (stored) =>
+                  markGetTokGrantRevoked(stored, grantId, accountId, revision, enrollmentId),
                 { terminal: true }
               );
               exchanging = false;
@@ -394,7 +399,7 @@ export class GetTokConnectionController {
           exchanging = false;
           custodyCommitted = true;
           if (cancelled) {
-            if (withdrawn) this.settleAttempt(attempt);
+            this.settleAttempt(attempt);
             if (!this.attempt)
               this.publish({
                 ...restored,
@@ -637,7 +642,7 @@ export class GetTokConnectionController {
       })
     );
   }
-  refresh(): Promise<void> {
+  refresh(options?: { backgroundRevocation?: boolean }): Promise<void> {
     if (this.refreshWork) {
       this.refreshAgain = true;
       return this.refreshWork;
@@ -645,17 +650,24 @@ export class GetTokConnectionController {
     this.refreshWork = (async () => {
       do {
         this.refreshAgain = false;
-        await this.refreshCurrent();
+        await this.refreshCurrent(options);
       } while (this.refreshAgain);
     })().finally(() => {
       this.refreshWork = undefined;
     });
     return this.refreshWork;
   }
-  private async refreshCurrent(): Promise<void> {
+  private async refreshCurrent(options?: { backgroundRevocation?: boolean }): Promise<void> {
     await refreshGetTokConnection({
       deps: this.deps,
-      reconcileRevocation: () => this.reconcileRevocation(),
+      reconcileRevocation: () => {
+        const cleanup = this.reconcileRevocation();
+        if (!options?.backgroundRevocation) return cleanup;
+        // Retained withdrawals stay fenced, but an unrelated healthy selection
+        // and sign-in must become ready without waiting for their remote replies.
+        void cleanup.catch(() => undefined);
+        return Promise.resolve();
+      },
       token: (grantId) => this.token(grantId),
       assertCurrent: (grantId, generation) => this.assertCurrent(grantId, generation),
       publish: (update) => this.publish(update),

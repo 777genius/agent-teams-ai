@@ -212,6 +212,7 @@ describe('gateway binding draft ownership', () => {
         gatewayUsageRef: committed.gatewayUsageRef,
         boundAt: committed.boundAt,
       },
+      retireSaved: true,
     });
   });
 
@@ -252,6 +253,7 @@ describe('gateway binding draft ownership', () => {
         gatewayUsageRef: external.gatewayUsageRef,
         boundAt: external.boundAt,
       },
+      retireSaved: true,
     });
   });
 
@@ -287,6 +289,27 @@ describe('gateway binding draft ownership', () => {
         },
       })
     );
+  });
+
+  it('accepts the saved rollback receipt after observing and discarding a provisional replacement', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const provisional = {
+      ...original,
+      gatewayUsageRef: 'provisional-replacement',
+      boundAt: '2026-12-06T00:00:01.000Z',
+      managedDraftChange: 'replacement' as const,
+    };
+    draft.observe('team', [provisional]);
+    await draft.discardBinding(provisional);
+    expect(unbind).toHaveBeenCalledOnce();
+
+    // Main has rolled back the draft. Its older saved receipt is authoritative;
+    // the discarded provisional choice must not suppress it as a stale list read.
+    draft.observe('team', [original]);
+    draft.discard();
+    await Promise.resolve();
+    expect(unbind).toHaveBeenCalledOnce();
   });
 
   it('keeps the saved source when repeated selection renews only its receipt timestamp', async () => {

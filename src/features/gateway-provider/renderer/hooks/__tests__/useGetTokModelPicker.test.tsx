@@ -718,7 +718,9 @@ describe('GetTok source selection within the existing picker', () => {
   ] as const)(
     'retires only provisional funding when eligibility changes during %s (saved: %s)',
     async (phase, saved) => {
-      target = createTarget(saved ? [receipt] : []);
+      const currentReceipt = { ...receipt, managedSaved: saved };
+      target = createTarget(saved ? [currentReceipt] : []);
+      mocks.ensureRecipient.mockResolvedValue(currentReceipt);
       let finish!: () => void;
       const pending = new Promise<void>((resolve) => {
         finish = resolve;
@@ -726,7 +728,7 @@ describe('GetTok source selection within the existing picker', () => {
       if (phase === 'ensure')
         mocks.ensureRecipient.mockImplementationOnce(async () => {
           await pending;
-          return receipt;
+          return currentReceipt;
         });
       else vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => pending);
       await render();
@@ -754,7 +756,7 @@ describe('GetTok source selection within the existing picker', () => {
           expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
           discardDraft: true,
         });
-      expect(latest.error).toContain('no longer available');
+      expect(latest.error).toContain(saved ? 'Restore OpenCode readiness' : 'no longer available');
       expect(latest.busy).toBe(false);
     }
   );

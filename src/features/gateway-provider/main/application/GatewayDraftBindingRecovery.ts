@@ -1,7 +1,12 @@
+import os from 'node:os';
+
+import { readGatewayLegacyDraftObservation } from '../../core/domain';
+
 import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
 import { retireGatewayUsageSource } from './GatewayProviderStateHelpers';
 
 import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/application/ports';
+import type { GatewayLegacyDraftObservation } from '../../core/domain';
 
 interface GatewayDraftRecoveryPort {
   isMemberSaved(teamName: string, memberName: string): Promise<boolean>;
@@ -14,9 +19,27 @@ interface GatewayDraftRecoveryPort {
   configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
 }
 
-function hasLiveDraftOwnerProcess(ownerId: string): boolean {
-  // New owners include their Desktop PID. Unknown legacy IDs are retained
-  // conservatively: a second process may still be running an older build.
+const LEGACY_OWNER_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function readSystemUptime(): number | null {
+  try {
+    const seconds = os.uptime();
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+  } catch {
+    return null;
+  }
+}
+
+function validLegacyReceipt(ownerId: string | undefined, receiptAt: string): boolean {
+  if (!ownerId || !LEGACY_OWNER_PATTERN.test(ownerId)) return false;
+  const parsed = Date.parse(receiptAt);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === receiptAt;
+}
+
+export function hasLiveDraftOwnerProcess(ownerId: string): boolean {
+  // A UUID's first segment can be entirely decimal; it still carries no PID.
+  if (LEGACY_OWNER_PATTERN.test(ownerId)) return true;
   const match = /^([1-9][0-9]{0,9})-/.exec(ownerId);
   if (!match) return true;
   const pid = Number(match[1]);
@@ -25,7 +48,7 @@ function hasLiveDraftOwnerProcess(ownerId: string): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
   }
 }
 
@@ -39,12 +62,93 @@ export async function recoverGatewayDraftBindings(input: {
 }): Promise<void> {
   const { store, clock, drafts, liveDraftOwners, owner, onBindingsChanged } = input;
   if (owner !== undefined) liveDraftOwners.delete(owner);
-  const eligible = (draftOwner: string | undefined): boolean =>
-    Boolean(draftOwner) &&
-    (owner === undefined
-      ? !liveDraftOwners.has(draftOwner!) && !hasLiveDraftOwnerProcess(draftOwner!)
-      : draftOwner === owner);
-  const snapshot = await store.read();
+  const needsObservation = (
+    draftOwner: string | undefined,
+    gatewayUsageRef: string,
+    receiptAt: string,
+    observation: GatewayLegacyDraftObservation | undefined
+  ): boolean =>
+    owner === undefined &&
+    validLegacyReceipt(draftOwner, receiptAt) &&
+    !liveDraftOwners.has(draftOwner!) &&
+    !readGatewayLegacyDraftObservation(observation, draftOwner, gatewayUsageRef, receiptAt);
+  let snapshot = await store.read();
+  if (
+    snapshot.bindings.some((binding) =>
+      needsObservation(
+        binding.draftOwner,
+        binding.gatewayUsageRef,
+        binding.boundAt,
+        binding.legacyDraftObservation
+      )
+    ) ||
+    snapshot.sources.some(
+      (source) =>
+        source.draftOnly &&
+        needsObservation(
+          source.draftOwner,
+          source.gatewayUsageRef,
+          source.lastBoundAt,
+          source.legacyDraftObservation
+        )
+    )
+  ) {
+    snapshot = await store.mutate((state) => {
+      const observe = (
+        draftOwner: string | undefined,
+        gatewayUsageRef: string,
+        receiptAt: string,
+        observation: GatewayLegacyDraftObservation | undefined
+      ) => {
+        if (!needsObservation(draftOwner, gatewayUsageRef, receiptAt, observation))
+          return observation;
+        const systemUptimeSeconds = readSystemUptime();
+        return systemUptimeSeconds === null
+          ? undefined
+          : { ownerId: draftOwner!, gatewayUsageRef, receiptAt, systemUptimeSeconds };
+      };
+      for (const binding of state.bindings)
+        binding.legacyDraftObservation = observe(
+          binding.draftOwner,
+          binding.gatewayUsageRef,
+          binding.boundAt,
+          binding.legacyDraftObservation
+        );
+      for (const source of state.sources)
+        if (source.draftOnly)
+          source.legacyDraftObservation = observe(
+            source.draftOwner,
+            source.gatewayUsageRef,
+            source.lastBoundAt,
+            source.legacyDraftObservation
+          );
+      return structuredClone(state);
+    });
+  }
+  const eligible = (
+    draftOwner: string | undefined,
+    gatewayUsageRef: string,
+    receiptAt: string,
+    observation: GatewayLegacyDraftObservation | undefined
+  ): boolean => {
+    if (!draftOwner) return false;
+    if (owner !== undefined) return draftOwner === owner;
+    if (liveDraftOwners.has(draftOwner)) return false;
+    if (!LEGACY_OWNER_PATTERN.test(draftOwner)) return !hasLiveDraftOwnerProcess(draftOwner);
+    if (!validLegacyReceipt(draftOwner, receiptAt)) return false;
+    const previous = readGatewayLegacyDraftObservation(
+      observation,
+      draftOwner,
+      gatewayUsageRef,
+      receiptAt
+    );
+    // Sample after the receipt read, not before an awaited store operation: another
+    // process may have recorded a later observation during that wait in this boot.
+    const currentUptime = readSystemUptime();
+    return Boolean(
+      previous && currentUptime !== null && currentUptime < previous.systemUptimeSeconds
+    );
+  };
   const failedTeams = new Set<string>();
   const attempt = async (teamName: string, operation: () => Promise<void>): Promise<void> => {
     if (failedTeams.has(teamName)) return;
@@ -56,7 +160,14 @@ export async function recoverGatewayDraftBindings(input: {
       drafts.onRecoveryFailure?.(teamName);
     }
   };
-  const pending = snapshot.bindings.filter((binding) => eligible(binding.draftOwner));
+  const pending = snapshot.bindings.filter((binding) =>
+    eligible(
+      binding.draftOwner,
+      binding.gatewayUsageRef,
+      binding.boundAt,
+      binding.legacyDraftObservation
+    )
+  );
   for (const receipt of pending) {
     await attempt(receipt.teamName, async () => {
       const source = snapshot.sources.find(
@@ -76,6 +187,13 @@ export async function recoverGatewayDraftBindings(input: {
           },
           receipt,
           owner,
+          shouldRecover: (binding) =>
+            eligible(
+              binding.draftOwner,
+              binding.gatewayUsageRef,
+              binding.boundAt,
+              binding.legacyDraftObservation
+            ),
         });
         return;
       }
@@ -90,15 +208,26 @@ export async function recoverGatewayDraftBindings(input: {
             binding.boundAt === receipt.boundAt &&
             binding.draftOwner === receipt.draftOwner
         );
-        if (index === -1 || !eligible(state.bindings[index].draftOwner)) return;
+        if (
+          index === -1 ||
+          !eligible(
+            state.bindings[index].draftOwner,
+            state.bindings[index].gatewayUsageRef,
+            state.bindings[index].boundAt,
+            state.bindings[index].legacyDraftObservation
+          )
+        )
+          return;
         const source = state.sources.find(
           (entry) => entry.gatewayUsageRef === receipt.gatewayUsageRef
         );
         if (saved || used || source?.hasRuntimeArtifact) {
           delete state.bindings[index].draftOwner;
+          delete state.bindings[index].legacyDraftObservation;
           if (source) {
             delete source.draftOnly;
             delete source.draftOwner;
+            delete source.legacyDraftObservation;
           }
         } else {
           state.bindings.splice(index, 1);
@@ -109,7 +238,14 @@ export async function recoverGatewayDraftBindings(input: {
     });
   }
   for (const receipt of snapshot.sources.filter(
-    (source) => source.draftOnly && eligible(source.draftOwner)
+    (source) =>
+      source.draftOnly &&
+      eligible(
+        source.draftOwner,
+        source.gatewayUsageRef,
+        source.lastBoundAt,
+        source.legacyDraftObservation
+      )
   )) {
     await attempt(receipt.teamName, async () => {
       const saved = await drafts.isMemberSaved(receipt.teamName, receipt.memberName);
@@ -121,10 +257,21 @@ export async function recoverGatewayDraftBindings(input: {
             entry.draftOwner === receipt.draftOwner &&
             entry.lastBoundAt === receipt.lastBoundAt
         );
-        if (!source || !source.draftOnly || !eligible(source.draftOwner)) return;
+        if (
+          !source ||
+          !source.draftOnly ||
+          !eligible(
+            source.draftOwner,
+            source.gatewayUsageRef,
+            source.lastBoundAt,
+            source.legacyDraftObservation
+          )
+        )
+          return;
         if (saved || used || source.hasRuntimeArtifact) {
           delete source.draftOnly;
           delete source.draftOwner;
+          delete source.legacyDraftObservation;
         } else if (
           !state.bindings.some((binding) => binding.gatewayUsageRef === source.gatewayUsageRef)
         ) {

@@ -472,39 +472,41 @@ export class ApiKeyService {
 
   /** Read a fresh snapshot while excluding writers in other Desktop processes. */
   private async readStoreFresh(): Promise<StoredApiKey[]> {
-    return this.withFreshStore(async (keys) => keys);
+    return this.withFreshStore(async (keys) => keys, !this.policy.requireSecureBackend);
   }
 
   /** Every cross-process read-modify-write uses the same lock and disk snapshot. */
-  private async withFreshStore<T>(operation: (keys: StoredApiKey[]) => Promise<T> | T): Promise<T> {
+  private async withFreshStore<T>(
+    operation: (keys: StoredApiKey[]) => Promise<T> | T,
+    allowReadFallback = false
+  ): Promise<T> {
     return withFileLock(
       this.filePath,
       async () => {
         this.cache = null;
         this.initialRead = undefined;
-        const keys = [...(await this.readStore())];
+        const keys = [...(await this.readStore(allowReadFallback))];
         return operation(keys);
       },
       { preventLiveOwnerTakeover: true }
     );
   }
 
-  private readStore(): Promise<StoredApiKey[]> {
+  private readStore(allowReadFallback: boolean): Promise<StoredApiKey[]> {
     if (this.cache) return Promise.resolve(this.cache);
-    this.initialRead ??= this.loadStore().catch((error: unknown) => {
+    this.initialRead ??= this.loadStore(allowReadFallback).catch((error: unknown) => {
       this.initialRead = undefined;
       throw error;
     });
     return this.initialRead;
   }
 
-  private async loadStore(): Promise<StoredApiKey[]> {
+  private async loadStore(allowReadFallback: boolean): Promise<StoredApiKey[]> {
     try {
       const raw = await fs.readFile(this.filePath, 'utf-8');
       const data: unknown = JSON.parse(raw);
-      if (this.policy.requireSecureBackend && !Array.isArray(data))
-        throw new Error('Stored credentials are invalid.');
-      const keys: StoredApiKey[] = Array.isArray(data) ? data : [];
+      if (!Array.isArray(data)) throw new Error('Stored credentials are invalid.');
+      const keys: StoredApiKey[] = data;
 
       // Fix file permissions if insecure
       await this.ensureFilePermissions();
@@ -518,7 +520,8 @@ export class ApiKeyService {
       this.cache = keys;
     } catch (error) {
       const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
-      if (this.policy.requireSecureBackend && !missing) throw error;
+      // A read-only fallback must never become the basis of a replacement snapshot.
+      if (!allowReadFallback && !missing) throw error;
       this.cache = [];
     }
     return this.cache;

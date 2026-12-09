@@ -1,6 +1,16 @@
 # Native GetTok Desktop candidate and validation record
 
-This is a candidate implementation and its reproducible validation map. It is not a declaration that the joined release gate passed.
+This document records the candidate implementation, its original validation map and subsequent integration checkpoints. Release qualification applies only to the revisions actually executed.
+
+## Integration checkpoint — 2026-12-09
+
+Desktop child PR 1374 and GetTok PR 16 are merged. The GetTok main [Native subscription qualification run 48314022110](https://github.com/get-tok/get-tok/actions/runs/48314022110) passed on GetTok `ce5371f26a766c76e9bf192296d99f01150b7f76` with Desktop `639a05640511a9ea536f63b0ebc724e3ec9f0236`. That result includes the joined Electron/OpenCode journey; it does not qualify later Desktop changes.
+
+The current follow-up closes the reviewed enrollment-custody races, protects credential mutations after failed reads, confirms the parent receipt directory before remote mutations, preserves live managed detach drafts and ordinary lead defaults, and makes accepted team creation/addition/relaunch acknowledgement retries idempotent. Legacy UUID drafts require persisted exact-receipt observations and a decrease in OS uptime before automatic abandonment recovery; a final mutation-time check protects observations refreshed by another Main process. Application restart alone is inconclusive for those legacy owners.
+
+The final combined local regression batch passed **655/655 tests in 37 files, with no skips**, using genuine Node 26.12.1. Changed-file formatting and fast ESLint, the source-size guard and the Team Provisioning architecture guard passed. The independent reviews accepted the corrections, including the reproduced recovery race. Two canonical full-workspace typecheck attempts exited with SIGKILL/137 without TypeScript diagnostics; neither is a PASS. Full types/build and the joined native journey must execute on the final Desktop revision in CI before release qualification.
+
+The requirements matrix and earlier execution notes below preserve the original candidate evidence. The current checkpoint above supersedes their historical pending status only for the explicitly identified successful revision pair. Real Paddle sandbox collection and the actual DeepInfra route remain outside this synthetic qualification.
 
 ## Frozen scope and owners
 
@@ -51,6 +61,8 @@ The final owner archive is installed through its public exports. Compiler invoca
 Connection receipts are bound to the exact configured native resource before reading secure credentials or making native requests. Existing origin mismatches or receipts without a confirmed origin are rejected without forwarding their secrets.
 
 A one-use refresh is durably marked unknown before network dispatch. A process loss requires normal sign-in rather than replaying a possibly consumed token. In-process callers share the refresh; only rotated secure custody plus durable completion clears the marker. Independent R3 review found the original crash window; restart and completion tests cover the fix.
+
+Receipt confirmation and commits also synchronize the receipt directory's parent, covering creation of `gateway-provider` inside the existing application-data directory. File synchronization alone does not confirm a directory entry ([Linux `fsync(2)`](https://man7.org/linux/man-pages/man2/fsync.2.html)). The shared directory-sync helper retains its existing best-effort behavior when the platform reports directory synchronization as unsupported, including its Windows-specific cases; actual storage errors such as `EIO` and `ENOSPC` still reject strict operations. Node describes synchronization as [operating-system and device specific](https://nodejs.org/api/fs.html#filehandlesync). These regression tests verify ordering, failure handling and process-restart recovery. They do not establish power-loss durability on Windows or filesystems that cannot synchronize directories.
 
 A failed current renderer read preserves prior data but marks it stale. Publication and subscription generations prevent older failures from replacing newer healthy main events. Independent R9 review found the original positive-sequence cache issue; three mounted hook tests cover failure, healthy recovery and race ordering.
 
@@ -107,8 +119,8 @@ The Desktop harness owns an isolated app profile, ordinary OpenCode fixture conf
 
 This executor isolates localhost namespaces per command. Therefore PostgreSQL, Redis, native GetTok, the payment SDK host, fixture creation, upstream, browser and Electron must all be started as descendants of **one orchestration command**. Independent background tool calls cannot communicate over their localhost ports.
 
-## Host qualification blocker
+## Historical local host limitation
 
-The executor rejects AF_UNIX socket creation. A real authenticated nonce-TCP D-Bus session can run, but GNOME Keyring cannot bind its required control socket. Real Qt qdbus successfully lists names over authenticated TCP. Official KeePassXC 2.7.10, built with Secret Service support, did not register its service in either an offscreen Qt run or an authenticated TCP Xorg display. Further local workarounds were stopped. The joined gate must run on a normal genuine GNOME Keyring runner. No mock encryption, forced `basic_text`, patched keyring or claimed OS-keychain pass is permitted.
+The earlier local executor rejected AF_UNIX socket creation. A real authenticated nonce-TCP D-Bus session could run, but GNOME Keyring could not bind its required control socket. Real Qt qdbus successfully listed names over authenticated TCP. Official KeePassXC 2.7.10, built with Secret Service support, did not register its service in either an offscreen Qt run or an authenticated TCP Xorg display. Further local workarounds were stopped. The joined gate therefore runs on a normal genuine GNOME Keyring runner; the successful CI pair is recorded above. No mock encryption, forced `basic_text`, patched keyring or claimed OS-keychain pass is permitted.
 
 The joined test must fail clearly if the actual selected backend is unavailable or plaintext. Keep the incomplete gate visible until a runner with genuine supported secure storage executes the chain.

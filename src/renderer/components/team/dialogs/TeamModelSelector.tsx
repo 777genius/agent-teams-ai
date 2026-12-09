@@ -2907,6 +2907,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
         <GetTokPickerFeedback picker={getTok} />
         <Tabs
           orientation="vertical"
+          activationMode="manual"
           value={getTok.active ? 'gettok' : activeProviderTabId}
           onValueChange={(nextValue) => {
             const destinationProviderId =

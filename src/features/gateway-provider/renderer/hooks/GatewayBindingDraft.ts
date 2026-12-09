@@ -195,6 +195,8 @@ export function createGatewayBindingDraft(
     publishCleanup();
   };
   const reconcileSavedRenewal = (binding: Binding): Binding => {
+    // A provisional choice cannot replace the rollback baseline, even when newer.
+    if (binding.managedDraftChange || (binding.managed && !binding.managedSaved)) return binding;
     const baseline = initial.get(binding.teamName);
     const saved = baseline?.get(binding.memberName);
     if (!saved) return binding;
@@ -239,6 +241,7 @@ export function createGatewayBindingDraft(
         cleanupErrors.delete(receiptId(provisional));
       }
       owned.delete(key(binding));
+      detachedPrevious.delete(key(binding));
       return;
     }
     const id = key(binding);
@@ -322,6 +325,8 @@ export function createGatewayBindingDraft(
       // Main hides this staged detach only from the current editor. Keep an exact
       // receipt so cancel/close reconciles against the still-persisted model.
       const id = key(binding);
+      const current = owned.get(id) ?? initial.get(binding.teamName)?.get(binding.memberName);
+      if (current && receiptId(current) !== receiptId(binding)) return;
       if (!detachedPrevious.has(id)) detachedPrevious.set(id, owned.get(id));
       owned.set(id, binding);
       generations.set(binding, generation);

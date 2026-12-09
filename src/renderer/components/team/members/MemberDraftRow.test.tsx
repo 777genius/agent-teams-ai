@@ -405,6 +405,7 @@ describe('MemberDraftRow', () => {
       expect(unbind).toHaveBeenCalledExactlyOnceWith({
         teamName: 'alpha',
         memberName: 'alice',
+        discardDraft: true,
         expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
       });
       expect(bindings).toEqual([]);

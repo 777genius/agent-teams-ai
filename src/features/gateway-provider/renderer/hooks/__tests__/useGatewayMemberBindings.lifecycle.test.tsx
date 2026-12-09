@@ -345,6 +345,16 @@ describe('current team identity for saved binding reconciliation', () => {
     ]);
     expect(list).toHaveBeenCalledWith(allocated.teamName);
   });
+
+  it('finishes an accepted creation for its original team after the editor identity changes', async () => {
+    await act(async () => root!.render(<Harness mode="roster" teamName="created-team" />));
+    const savedCallback = latest.markSaved;
+    await act(async () => root!.render(<Harness mode="roster" teamName="new-draft" />));
+    list.mockClear();
+    await act(async () => savedCallback(['alice'], { teamName: 'created-team' }));
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith('created-team', ['alice', 'team-lead']);
+    expect(list).toHaveBeenCalledExactlyOnceWith('created-team');
+  });
 });
 
 describe('retained creation ownership across in-tab navigation', () => {

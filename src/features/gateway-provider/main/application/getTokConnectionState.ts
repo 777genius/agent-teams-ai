@@ -6,7 +6,8 @@ export function markGetTokGrantRevoked(
   state: GetTokLocalState,
   grantId: string,
   accountId: string,
-  revision: number
+  revision: number,
+  enrollmentId: string
 ): void {
   state.connections[grantId] = {
     accountId,
@@ -18,8 +19,8 @@ export function markGetTokGrantRevoked(
   for (const recipient of Object.values(state.recipients)) {
     if (recipient.grantId === grantId) recipient.phase = 'revoked';
   }
-  // This known remote refusal has no unresolved enrollment to recover.
-  delete state.enrollment;
+  // Only this enrollment is resolved; another Desktop may already be exchanging.
+  if (state.enrollment?.operationId === enrollmentId) delete state.enrollment;
 }
 
 export function markCurrentGetTokGrantRevocationPending(

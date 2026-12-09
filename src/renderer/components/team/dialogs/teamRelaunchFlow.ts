@@ -16,9 +16,9 @@ interface ExecuteTeamRelaunchOptions {
   stopTeam: (teamName: string) => Promise<void>;
   replaceMembers: (teamName: string, request: ReplaceMembersRequest) => Promise<void>;
   launchTeam: (request: TeamLaunchRequest) => Promise<unknown>;
-  alreadyReplaced?: boolean;
+  committedReplacement?: string;
   bindingsCommitted?: boolean;
-  onMembersReplaced?: () => void;
+  onMembersReplaced?: (fingerprint: string) => void;
   onBindingsCommitted?: () => void;
   onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>;
 }
@@ -34,24 +34,27 @@ export async function executeTeamRelaunch({
   stopTeam,
   replaceMembers,
   launchTeam,
-  alreadyReplaced = false,
+  committedReplacement,
   bindingsCommitted = false,
   onMembersReplaced,
   onBindingsCommitted,
   onMembersSaved,
 }: ExecuteTeamRelaunchOptions): Promise<void> {
-  if (!alreadyReplaced) {
+  const replacement = { members, ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}) };
+  const fingerprint = JSON.stringify(replacement);
+  if (committedReplacement !== undefined && committedReplacement !== fingerprint)
+    throw new Error(
+      'Member settings changed after they were saved. Reopen the editor before retrying.'
+    );
+  if (committedReplacement === undefined) {
     if (!rosterReadOnly) await validateBeforeReplace?.();
     if (isTeamAlive) {
       await stopTeam(teamName);
       if (!rosterReadOnly) await validateBeforeReplace?.();
     }
     if (!rosterReadOnly) {
-      await replaceMembers(teamName, {
-        members,
-        ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
-      });
-      onMembersReplaced?.();
+      await replaceMembers(teamName, replacement);
+      onMembersReplaced?.(fingerprint);
     }
   }
   if (!rosterReadOnly && !bindingsCommitted) {
