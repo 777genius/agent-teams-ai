@@ -55,7 +55,7 @@ export class PackageOnlyCodexRuntimeInstaller {
           windowsHide: true,
         });
         const version = result.stdout.trim().split(/\s+/).filter(Boolean).at(-1) ?? null;
-        if (version && !isQualifiedCodexVersion(normalizeVersion(version))) return override;
+        if (version && !isQualifiedCodexVersion(version)) return override;
       } catch {
         // An unlaunchable override cannot shadow the verified managed package after restart.
       }
