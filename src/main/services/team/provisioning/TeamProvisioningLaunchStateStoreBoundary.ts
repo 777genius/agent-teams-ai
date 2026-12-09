@@ -160,14 +160,7 @@ export class TeamProvisioningLaunchStateStoreBoundary {
       return true;
     }
     const trackedRunId = this.ports.getTrackedRunId(teamName);
-    if (
-      trackedRunId !== expectedRunId &&
-      !(
-        allowUntracked &&
-        trackedRunId == null &&
-        this.observedTrackedRunIdByTeam.get(teamName) !== expectedRunId
-      )
-    ) {
+    if (trackedRunId !== expectedRunId && !(allowUntracked && trackedRunId == null)) {
       return false;
     }
     const lastWrittenRunId = this.writtenRunIdByTeam.get(teamName);
@@ -181,7 +174,7 @@ export class TeamProvisioningLaunchStateStoreBoundary {
     teamName: string,
     options?: { expectedRunId?: string }
   ): Promise<void> {
-    // Reopened teams have no tracked run. Their persisted identity must be checked
+    // Reopened and just-stopped teams may have no tracked run. Their identity is checked
     // by the store inside publication serialization, never by an unscoped clear.
     const persistedRunId =
       this.ports.getTrackedRunId(teamName) == null ? options?.expectedRunId : undefined;

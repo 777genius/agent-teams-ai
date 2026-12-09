@@ -593,6 +593,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
 
     expect(targetEnv).toEqual({
       OPENCODE_BIN_PATH: binaryPath,
+      NPM_CONFIG_AUDIT: 'false',
       CLAUDE_MULTIMODEL_OPENCODE_V2_SUPPORT_ROOT: path.join(
         tempRoot!,
         'data',
