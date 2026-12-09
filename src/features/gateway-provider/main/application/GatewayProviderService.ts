@@ -182,26 +182,30 @@ export class GatewayProviderService {
     const bindings = teamName
       ? state.bindings.filter((binding) => binding.teamName === teamName)
       : state.bindings;
-    return Promise.all(
-      bindings.map(async (binding) => {
-        const profile = state.profiles.find((candidate) => candidate.id === binding.profileId);
-        const source = state.sources.find(
-          (candidate) => candidate.gatewayUsageRef === binding.gatewayUsageRef
-        );
-        const credentialStatus = source
-          ? await this.credentials.status(source.secretStorageRef, source.keyFingerprint, source.keyFingerprintKdf)
-          : 'credential_missing';
-        return {
-          teamName: binding.teamName,
-          memberName: binding.memberName,
-          profileId: binding.profileId,
-          profileDisplayName: profile?.displayName ?? 'Deleted profile',
-          gatewayUsageRef: binding.gatewayUsageRef,
-          boundAt: binding.boundAt,
-          credentialStatus,
-        };
-      })
-    );
+    const result: GatewayMemberBindingDto[] = [];
+    for (const binding of bindings) {
+      const profile = state.profiles.find((candidate) => candidate.id === binding.profileId);
+      const source = state.sources.find(
+        (candidate) => candidate.gatewayUsageRef === binding.gatewayUsageRef
+      );
+      const credentialStatus = source
+        ? await this.credentials.status(
+            source.secretStorageRef,
+            source.keyFingerprint,
+            source.keyFingerprintKdf
+          )
+        : 'credential_missing';
+      result.push({
+        teamName: binding.teamName,
+        memberName: binding.memberName,
+        profileId: binding.profileId,
+        profileDisplayName: profile?.displayName ?? 'Deleted profile',
+        gatewayUsageRef: binding.gatewayUsageRef,
+        boundAt: binding.boundAt,
+        credentialStatus,
+      });
+    }
+    return result;
   }
 
   async probeModels(request: GatewayProbeModelsRequest): Promise<string[]> {
