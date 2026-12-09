@@ -198,7 +198,7 @@ describe('failed aggregate predecessor publication retirement', () => {
     expect(f.input.invalidateRuntimeSnapshotCaches).not.toHaveBeenCalled();
 
     const unreadable = fixture();
-    unreadable.readResult.mockResolvedValueOnce({ status: 'unreadable', reason: 'denied' });
+    unreadable.readResult.mockResolvedValueOnce({ status: 'unreadable', reason: 'retained' });
     await clearPersistedAggregateLaunchStateIfOwned(unreadable.input);
     expect(unreadable.lastWrittenRunIds.get('team-a')).toBe('original');
     expect(unreadable.input.invalidateRuntimeSnapshotCaches).not.toHaveBeenCalled();
