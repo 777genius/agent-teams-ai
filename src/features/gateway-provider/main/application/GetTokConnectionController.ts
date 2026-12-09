@@ -11,7 +11,10 @@ import { reconcileGetTokRevocations } from './reconcileGetTokRevocations';
 
 import type { GetTokManagedBinding, GetTokSnapshot } from '../../contracts';
 import type { GetTokCredentialStore } from '../infrastructure/getTokCredentialStore';
-import type { JsonGetTokConnectionStore } from '../infrastructure/JsonGetTokConnectionStore';
+import type {
+  GetTokLocalState,
+  JsonGetTokConnectionStore,
+} from '../infrastructure/JsonGetTokConnectionStore';
 import type { createNativeClient, NativeTokenResult } from '@get-tok/native-client';
 
 interface Dependencies {
@@ -266,8 +269,16 @@ export class GetTokConnectionController {
     const { callback, attempt, generation } = input;
     const enrollmentId = randomBytes(16).toString('hex');
     let exchanging = false;
+    let exchangeStarted = false;
     let custodyCommitted = false;
     let enrollmentMayExist = false;
+    let previousEnrollment: GetTokLocalState['enrollment'];
+    const rollbackUnusedEnrollment = () =>
+      this.deps.store.mutate((stored) => {
+        if (stored.enrollment?.attemptId !== enrollmentId) return;
+        if (previousEnrollment) stored.enrollment = previousEnrollment;
+        else delete stored.enrollment;
+      });
     try {
       const code = await callback.result;
       const exchanged = await this.deps.withEnrollmentLock(async () => {
@@ -279,6 +290,7 @@ export class GetTokConnectionController {
               // Strict sync can fail after rename, leaving this attempt's intent visible.
               enrollmentMayExist = true;
               await this.deps.store.mutate((stored) => {
+                previousEnrollment = stored.enrollment;
                 const previousGrantId = stored.currentGrantId;
                 stored.enrollment = {
                   previousGrantId,
@@ -292,9 +304,7 @@ export class GetTokConnectionController {
               // Cancellation can win while the durable intent is being written. The
               // authorization code is still unused, so remove only this attempt's intent.
               if (attempt.signal.aborted || this.generation !== generation) {
-                await this.deps.store.mutate((stored) => {
-                  if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
-                });
+                await rollbackUnusedEnrollment();
                 return false;
               }
               return true;
@@ -302,6 +312,7 @@ export class GetTokConnectionController {
           );
           if (!mayExchange) return false;
           exchanging = true;
+          exchangeStarted = true;
           const token = await this.deps.client.exchange(
             { code, codeVerifier: input.verifier, redirectUri: callback.redirectUri },
             attempt.signal
@@ -452,6 +463,12 @@ export class GetTokConnectionController {
               if (previous && previous.revision === enrollment.previousRevision)
                 previous.refreshUnknown = true;
             });
+          } else if (!exchangeStarted && enrollmentMayExist) {
+            // A failed intent write can have published before reporting an error.
+            // Restore only its exact predecessor while still owning enrollment.
+            await this.serialize(() =>
+              this.deps.withCredentialLock(rollbackUnusedEnrollment)
+            ).catch(() => undefined);
           }
           throw error;
         }
@@ -488,15 +505,6 @@ export class GetTokConnectionController {
       await this.reconcileRevocation();
       if (!attempt.signal.aborted && this.generation === generation) await this.refresh();
     } catch {
-      if (!exchanging && enrollmentMayExist) {
-        // Exchange never began, so the authorization code remains unused.
-        // Remove only this attempt's possibly-published intent.
-        await this.deps.store
-          .mutate((stored) => {
-            if (stored.enrollment?.attemptId === enrollmentId) delete stored.enrollment;
-          })
-          .catch(() => undefined);
-      }
       if (custodyCommitted) {
         if (this.generation === generation && !this.attempt)
           this.publish({ stale: true, message: 'GetTok cleanup is pending. Refresh to retry.' });

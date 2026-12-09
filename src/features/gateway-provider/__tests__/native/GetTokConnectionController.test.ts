@@ -311,6 +311,56 @@ describe('GetTok native connection custody', () => {
     expect(f.publish.mock.calls.some(([snapshot]) => snapshot.phase === 'connected')).toBe(false);
   });
 
+  it.each(['cancel', 'sync-failure'] as const)(
+    'preserves the earlier unknown enrollment when recovery does not exchange (%s)',
+    async (outcome) => {
+      const f = await setup();
+      const previous = {
+        attemptId: 'previous-unknown',
+        previousGrantId: 'grant-1',
+        previousRevision: 1,
+        phase: 'unknown' as const,
+      };
+      f.secrets.set('grant-1', f.token());
+      await f.store.mutate((local) => {
+        local.currentGrantId = 'grant-1';
+        local.connections['grant-1'] = { accountId: '1', revision: 1 };
+        local.enrollment = previous;
+      });
+      await f.controller.start();
+      const completed = observeCallbackCompletion(f);
+      const persisted = deferred<void>();
+      const release = deferred<void>();
+      const mutate = f.store.mutate.bind(f.store);
+      let paused = false;
+      vi.spyOn(f.store, 'mutate').mockImplementation(async (change, options) => {
+        const result = await mutate(change, options);
+        if (!paused && (await f.store.read()).enrollment?.phase === 'exchanging') {
+          paused = true;
+          persisted.resolve();
+          await release.promise;
+          if (outcome === 'sync-failure') throw new Error('synthetic post-rename failure');
+        }
+        return result;
+      });
+      await f.controller.signIn();
+      f.callbacks[0].resolve('synthetic-unused-recovery-code');
+      try {
+        await persisted.promise;
+        if (outcome === 'cancel') await f.controller.cancelSignIn();
+      } finally {
+        release.resolve();
+        await Promise.all(completed);
+      }
+      expect(f.client.exchange).not.toHaveBeenCalled();
+      expect((await f.store.read()).enrollment).toEqual(previous);
+      expect((await f.store.read()).currentGrantId).toBe('grant-1');
+      await f.controller.refresh();
+      expect(f.controller.snapshot().phase).toBe('reauth_required');
+      await expect(f.controller.current()).rejects.toThrow('Sign in');
+    }
+  );
+
   it('holds managed access after restart with an unknown enrollment and former grant cleanup', async () => {
     const f = await setup();
     f.secrets.set('grant-1', f.token());
