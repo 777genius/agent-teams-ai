@@ -13,7 +13,6 @@ import { createGhTransport } from '../infrastructure/ghTransport';
 import { createGitHubDeviceIssuer } from '../infrastructure/githubOAuth';
 
 import type { MonitorResult } from '../../contracts';
-import type { GitHubTransport } from '@pr-monitor/github';
 import type {
   DeviceIssuer,
   GitHubLoginConfiguration,
@@ -21,6 +20,7 @@ import type {
 } from '../../core/application/deviceAuthorization';
 import type { MonitorAccount } from '../../core/application/projectMonitor';
 import type { createGitHubReaders } from './githubReaders';
+import type { GitHubTransport } from '@pr-monitor/github';
 
 export interface GitHubCredentialStore {
   read(): Promise<OAuthCredential | null>;

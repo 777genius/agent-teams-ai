@@ -32,7 +32,8 @@ export async function qualifyProjectScope(
     await cdp.evaluate(
       `window.__agentTeamsDevStore.getState().openTeamTab(${desktopJsLiteral(team)},${desktopJsLiteral(directory)})`
     );
-    const action = `Array.from(document.querySelectorAll('[data-team-name]')).find((element) => element.getAttribute('data-team-name') === ${desktopJsLiteral(team)})?.querySelector('[aria-label="Open project pull requests"]')`;
+    // The sidebar repeats the team attribute but does not own the header action.
+    const action = `Array.from(document.querySelectorAll('[data-team-name]')).find((element) => element.getAttribute('data-team-name') === ${desktopJsLiteral(team)} && element.querySelector('[aria-label="Open project pull requests"]'))?.querySelector('[aria-label="Open project pull requests"]')`;
     await cdp.waitFor(action, 'registered team project entry');
     await s.click(action);
   };
