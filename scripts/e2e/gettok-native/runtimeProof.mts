@@ -346,7 +346,8 @@ export async function expectManagedNativeRestartHold(
   assert.equal(events[1]!.kind, 'tool_result');
   assert(events[0]!.toolCallId && events[0]!.toolCallId === events[1]!.toolCallId);
   assert.deepEqual(events[1]!.refusal, nativeManagedRestartRefusal);
-  assertManagedNativeRestartRequests(upstream.calls.slice(callsBefore), managedFingerprint);
+  const calls = upstream.calls.slice(callsBefore);
+  assertManagedNativeRestartRequests(calls, managedFingerprint);
   const afterHold = await observe();
   assert.equal(
     upstream.arrivalCount - arrivalsBefore,
