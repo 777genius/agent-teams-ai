@@ -246,8 +246,8 @@ function withHostSelectionLock<T>(root: string, work: () => T): T {
       try {
         writeFileSync(ownerPath, owner, { flag: 'wx', mode: 0o600 });
       } catch (error) {
-        // Never recursively remove the lock path: another process may already own it.
-        removeEmptyLock();
+        // Do not touch the path here: the directory may already have been reclaimed and replaced.
+        // A genuinely empty orphan is reclaimed by the age-checked contender path below.
         throw error;
       }
       break;
