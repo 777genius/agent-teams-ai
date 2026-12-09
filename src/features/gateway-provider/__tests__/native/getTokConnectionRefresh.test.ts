@@ -170,3 +170,73 @@ describe('GetTok background participant cleanup', () => {
     }
   );
 });
+
+describe('GetTok peer enrollment polling', () => {
+  it('resumes a previously connected grant only after the peer intent clears and custody is confirmed', async () => {
+    const f = await setup();
+    await f.connect();
+    const before = f.client.status.mock.calls.length;
+    await f.store.mutate((local) => {
+      local.enrollment = {
+        attemptId: 'peer-enrollment',
+        previousGrantId: 'grant-1',
+        previousRevision: 1,
+        phase: 'exchanging',
+      };
+    });
+    await f.controller.refresh();
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'reauth_required', stale: true });
+    await expect(f.controller.current()).rejects.toThrow('Sign in');
+    await f.controller.refresh();
+    expect(f.client.status).toHaveBeenCalledTimes(before);
+
+    await f.store.mutate((local) => {
+      delete local.enrollment;
+    });
+    f.secrets.delete('grant-1');
+    await f.controller.refresh();
+    expect(f.controller.snapshot().phase).toBe('reauth_required');
+    expect(f.client.status).toHaveBeenCalledTimes(before);
+
+    f.secrets.set('grant-1', f.token());
+    await f.controller.refresh();
+    expect(f.controller.snapshot()).toMatchObject({
+      phase: 'connected',
+      accountId: '1',
+      stale: false,
+    });
+    expect(f.client.status).toHaveBeenCalledTimes(before + 1);
+    await expect(f.controller.current()).resolves.toMatchObject({ grantId: 'grant-1' });
+  });
+
+  it('does not turn an earlier server denial into a recoverable peer hold', async () => {
+    const f = await setup();
+    await f.connect();
+    const native = createNativeClient({
+      baseUrl: 'https://gettok.example',
+      transport: async () =>
+        new Response(JSON.stringify({ code: 401, message: 'Unauthorized' }), { status: 401 }),
+    });
+    f.client.status.mockImplementationOnce(native.status);
+    await f.controller.refresh();
+    expect(f.controller.snapshot().phase).toBe('reauth_required');
+    const denied = f.client.status.mock.calls.length;
+
+    await f.store.mutate((local) => {
+      local.enrollment = {
+        attemptId: 'peer-enrollment-after-denial',
+        previousGrantId: 'grant-1',
+        previousRevision: 1,
+        phase: 'exchanging',
+      };
+    });
+    await f.controller.refresh();
+    await f.store.mutate((local) => {
+      delete local.enrollment;
+    });
+    await f.controller.refresh();
+    expect(f.controller.snapshot().phase).toBe('reauth_required');
+    expect(f.client.status).toHaveBeenCalledTimes(denied);
+    await expect(f.controller.current()).rejects.toThrow('Sign in');
+  });
+});

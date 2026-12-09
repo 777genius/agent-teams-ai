@@ -58,12 +58,29 @@ function retireUnusedInBackground(context: RefreshContext, generation: number): 
 export async function refreshGetTokConnection(context: RefreshContext): Promise<void> {
   await context.reconcileRevocation();
   const local = await context.deps.store.read();
+  const grantId = local.currentGrantId;
+  const current = grantId ? local.connections[grantId] : undefined;
   if (local.enrollment && !context.hasAttempt()) {
+    // A peer can cancel an enrollment before exchange. Preserve the recovery
+    // observation only for a previously connected, healthy selection; a
+    // pre-existing server denial must not become a temporary hold.
+    if (
+      grantId &&
+      current &&
+      !current.revoked &&
+      !current.revocationPending &&
+      !current.refreshUnknown &&
+      context.snapshot().phase === 'connected' &&
+      context.snapshot().accountId === current.accountId
+    )
+      context.setObservedRefresh({
+        grantId,
+        accountId: current.accountId,
+        revision: current.revision,
+      });
     context.publish({ phase: 'reauth_required', stale: true });
     return;
   }
-  const grantId = local.currentGrantId;
-  const current = grantId ? local.connections[grantId] : undefined;
   if (
     current &&
     context.snapshot().accountId !== undefined &&
