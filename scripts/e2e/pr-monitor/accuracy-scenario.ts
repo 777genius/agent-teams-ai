@@ -88,7 +88,7 @@ async function waitForNativeReadsToSettle(s: NativeScenario): Promise<void> {
 }
 
 function outerScrollGeometry(): string {
-  return `(()=>{const outer=${projectSection()},root=${boardRoot()},row=root?.querySelector(${etaPrRowSelector}),scroller=root?.querySelector('.scroller');if(!outer||!root||!row||!scroller)return null;const box=e=>{const r=e.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height};},o=box(outer),b=box(root),r=box(row),v=box(scroller),top=Math.max(0,o.top+outer.clientTop),bottom=Math.min(innerHeight,o.top+outer.clientTop+outer.clientHeight);return{outer:o,board:b,row:r,scroller:v,scrollTop:outer.scrollTop,clipTop:top,clipBottom:bottom,offscreen:r.bottom<=top||r.top>=bottom,insideOwnScroller:r.height>0&&r.width>0&&r.bottom>v.top&&r.top<v.bottom,documentVisible:!document.hidden};})()`;
+  return `(()=>{const outer=document.querySelector('section[aria-label="Pull Requests"]'),root=document.querySelector('.inflight-board'),row=root?.querySelector(${etaPrRowSelector}),scroller=root?.querySelector('.scroller');if(!outer||!root||!row||!scroller)return null;const box=e=>{const r=e.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height};},o=box(outer),b=box(root),r=box(row),v=box(scroller),top=Math.max(0,o.top+outer.clientTop),bottom=Math.min(innerHeight,o.top+outer.clientTop+outer.clientHeight);return{outer:o,board:b,row:r,scroller:v,scrollTop:outer.scrollTop,clipTop:top,clipBottom:bottom,offscreen:r.bottom<=top||r.top>=bottom,insideOwnScroller:r.height>0&&r.width>0&&r.bottom>v.top&&r.top<v.bottom,documentVisible:!document.hidden};})()`;
 }
 
 async function withholdOffscreenForecast(
@@ -102,21 +102,21 @@ async function withholdOffscreenForecast(
     ),
     'ETA execution already has a displayed observation before its visibility test'
   );
-  const inspector = `Array.from((${projectSection()})?.querySelectorAll('button[aria-expanded]')??[]).find(e=>e.textContent?.includes('Detailed PR inspector'))`;
+  const inspector = `Array.from((document.querySelector('section[aria-label="Pull Requests"]'))?.querySelectorAll('button[aria-expanded]')??[]).find(e=>e.textContent?.includes('Detailed PR inspector'))`;
   if ((await s.client().evaluate(`(${inspector})?.getAttribute('aria-expanded')`)) !== 'true')
     await s.click(inspector);
   await s.click(
-    `(${projectSection()})?.querySelector(${etaPrOpenPullRequestSelector})`
+    `(document.querySelector('section[aria-label="Pull Requests"]'))?.querySelector(${etaPrOpenPullRequestSelector})`
   );
   await s
     .client()
     .waitFor(
-      `(${projectSection()})?.querySelector(${etaPrTimelineSelector})`,
+      `(document.querySelector('section[aria-label="Pull Requests"]'))?.querySelector(${etaPrTimelineSelector})`,
       'real selected inspector supplies native outer-scroll content'
     );
   await s
     .client()
-    .evaluate(`(()=>{const outer=${projectSection()};outer.scrollTop=outer.scrollHeight;})()`);
+    .evaluate(`(()=>{const outer=document.querySelector('section[aria-label="Pull Requests"]');outer.scrollTop=outer.scrollHeight;})()`);
   await s
     .client()
     .waitFor(
@@ -131,7 +131,7 @@ async function withholdOffscreenForecast(
   await s
     .client()
     .waitFor(
-      `${boardRoot()}?.querySelector(${etaPrForecastEndSelector}) && (${hostButton('Refresh')})?.disabled===false`,
+      `document.querySelector('.inflight-board')?.querySelector(${etaPrForecastEndSelector}) && (Array.from(document.querySelectorAll('section[aria-label="Pull Requests"] button')).find((button) => button.textContent?.trim() === 'Refresh'))?.disabled===false`,
       'a new running forecast is rendered by the native poll while its outer pane remains scrolled away',
       90_000
     );
@@ -163,7 +163,7 @@ async function withholdOffscreenForecast(
   );
   await s.client().screenshot(path.join(s.output, 'e09-offscreen-forecast.png'));
   const revealedAt = Date.now();
-  await s.client().evaluate(`(${boardRoot()}).scrollIntoView({block:'start',inline:'nearest'})`);
+  await s.client().evaluate(`(document.querySelector('.inflight-board')).scrollIntoView({block:'start',inline:'nearest'})`);
   await s
     .client()
     .waitFor(
@@ -226,7 +226,7 @@ export async function qualifyObservedAccuracy(
   await s
     .client()
     .waitFor(
-      `${boardRoot()}?.querySelector(${etaPrRowSelector}) && !${boardRoot()}?.querySelector('.proj-end')`,
+      `document.querySelector('.inflight-board')?.querySelector(${etaPrRowSelector}) && !document.querySelector('.inflight-board')?.querySelector('.proj-end')`,
       'completed source run has no pending forecast before the visibility test'
     );
   const visibility = await withholdOffscreenForecast(s, directory, matches);
@@ -266,7 +266,7 @@ export async function qualifyObservedAccuracy(
   );
   let board = new VisualBoard(s.client(), boardRoot());
   const forecastTriggerSelector = `[data-pr="${ETA_PR}"] .proj-end`;
-  const forecastTrigger = `${boardRoot()}?.querySelector(${javascriptStringLiteral(forecastTriggerSelector)})`;
+  const forecastTrigger = `document.querySelector('.inflight-board')?.querySelector(${javascriptStringLiteral(forecastTriggerSelector)})`;
   await hoverForecastEnd(board, forecastTrigger);
   const forecastTooltip = await board.tooltipWitness(forecastTriggerSelector);
   assert(
@@ -274,18 +274,18 @@ export async function qualifyObservedAccuracy(
     'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
   );
   await board.neutralPointer();
-  await s.click(`${boardRoot()}?.querySelector(${etaPrGutterTitleSelector})`);
+  await s.click(`document.querySelector('.inflight-board')?.querySelector(${etaPrGutterTitleSelector})`);
   await s
     .client()
     .waitFor(
-      `${boardRoot()}?.querySelector(${etaPrForecastPanelSelector})?.innerText.includes('Checks finish')`,
+      `document.querySelector('.inflight-board')?.querySelector(${etaPrForecastPanelSelector})?.innerText.includes('Checks finish')`,
       'actual forecast step in the detail path'
     );
   assert.equal(
     await s
       .client()
       .evaluate(
-        `(()=>{const e=${boardRoot()}?.querySelector(${etaPrForecastHollowSelector});return e&&getComputedStyle(e).borderTopStyle==='dashed';})()`
+        `(()=>{const e=document.querySelector('.inflight-board')?.querySelector(${etaPrForecastHollowSelector});return e&&getComputedStyle(e).borderTopStyle==='dashed';})()`
       ),
     true,
     'Forecast is not visually distinct from an observed stage'
@@ -294,20 +294,20 @@ export async function qualifyObservedAccuracy(
     await s
       .client()
       .evaluate(
-        `(()=>{const row=${boardRoot()}?.querySelector(${etaPrRowSelector});return ['.pill-done','.pill-rest'].every(selector=>(row?.querySelector(selector)?.getBoundingClientRect().width??0)>0);})()`
+        `(()=>{const row=document.querySelector('.inflight-board')?.querySelector(${etaPrRowSelector});return ['.pill-done','.pill-rest'].every(selector=>(row?.querySelector(selector)?.getBoundingClientRect().width??0)>0);})()`
       ),
     true,
     'Actual elapsed and remaining progress are missing'
   );
   await s.client().screenshot(path.join(s.output, 'e09-displayed-forecast.png'));
   await s.click(
-    `${boardRoot()}?.querySelector(${etaPrCloseSelector})`
+    `document.querySelector('.inflight-board')?.querySelector(${etaPrCloseSelector})`
   );
 
   const completedAt = new Date(Date.now()).toISOString();
   assert(Date.parse(completedAt) >= estimate.displayedAt);
   await s.phase('eta-completed', { etaCompletedAt: completedAt });
-  await refresh(s, `${boardRoot()}?.querySelector('.tb-accuracy')?.innerText.includes('±')`);
+  await refresh(s, `document.querySelector('.inflight-board')?.querySelector('.tb-accuracy')?.innerText.includes('±')`);
   const scored = await waitLedger(directory, (log) => log.scored.some(matches));
   const result = scored.value.scored.find(matches)!;
   assert.equal(scored.file, open.file);
@@ -327,7 +327,7 @@ export async function qualifyObservedAccuracy(
   assert.equal(score.p90AbsSec, score.medianAbsSec);
   assert.equal(score.biasSec, (result.actual - result.predicted) / 1000);
   const accuracyTriggerSelector = '.tb-accuracy';
-  const accuracyTrigger = `${boardRoot()}?.querySelector(${javascriptStringLiteral(accuracyTriggerSelector)})`;
+  const accuracyTrigger = `document.querySelector('.inflight-board')?.querySelector(${javascriptStringLiteral(accuracyTriggerSelector)})`;
   await board.point(accuracyTrigger, 'hover');
   assert(
     (await board.tooltipWitness(accuracyTriggerSelector)).text.includes('1 estimates on 1 PR'),
@@ -357,7 +357,7 @@ export async function qualifyObservedAccuracy(
   await s
     .client()
     .waitFor(
-      `(${hostButton('Refresh')})?.disabled===false`,
+      `(Array.from(document.querySelectorAll('section[aria-label="Pull Requests"] button')).find((button) => button.textContent?.trim() === 'Refresh'))?.disabled===false`,
       'retire the final native board refresh before reading restart preferences'
     );
   await waitForNativeReadsToSettle(s);
@@ -368,7 +368,7 @@ export async function qualifyObservedAccuracy(
   // ETA deliberately contains one PR, so vertical scroll can be zero even when
   // restoration works. Prove the clock-relative horizontal anchor with an actual
   // nonzero, interior scroll position instead of treating zero as a viewport proof.
-  const timelineGeometry = `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');if(!e||!now)return null;return {scrollLeft:e.scrollLeft,nowLeft:parseFloat(now.style.left)};})()`;
+  const timelineGeometry = `(()=>{const root=document.querySelector('.inflight-board');const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');if(!e||!now)return null;return {scrollLeft:e.scrollLeft,nowLeft:parseFloat(now.style.left)};})()`;
   const readViewPrefsEntries = async (): Promise<{ key: string; value: string }[]> => {
     const result: unknown = await s.client().evaluate(`(()=>{const prefix='inflight:view:v1:';const entries=[];for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key?.startsWith(prefix)){const value=localStorage.getItem(key);if(value!==null)entries.push({key,value});}}return entries;})()`);
     assert(Array.isArray(result));
@@ -378,7 +378,7 @@ export async function qualifyObservedAccuracy(
   };
   const expectedPrefsKey = `inflight:view:v1:${encodeURIComponent(JSON.stringify([s.request.contextId, s.request.projectId]))}`;
   const chosenScrollLeft = await s.client().evaluate(
-    `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');if(!e)return null;const max=e.scrollWidth-e.clientWidth;if(max<64)return null;e.scrollLeft=Math.floor(max/2);return e.scrollLeft;})()`
+    `(()=>{const root=document.querySelector('.inflight-board');const e=root?.querySelector('.scroller');if(!e)return null;const max=e.scrollWidth-e.clientWidth;if(max<64)return null;e.scrollLeft=Math.floor(max/2);return e.scrollLeft;})()`
   );
   assert(
     typeof chosenScrollLeft === 'number' && chosenScrollLeft > 0,
@@ -465,30 +465,30 @@ export async function qualifyObservedAccuracy(
   }
   await input.openProject();
   await s.client().waitFor(
-    `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');return Boolean(e&&now&&e.scrollLeft>0&&Number.isFinite(parseFloat(now.style.left)));})()`,
+    `(()=>{const root=document.querySelector('.inflight-board');const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');return Boolean(e&&now&&e.scrollLeft>0&&Number.isFinite(parseFloat(now.style.left)));})()`,
     'same project mounts its restored nonzero timeline viewport'
   );
   const restoredLeftBeforeNowMs = restoredViewPrefs.leftBeforeNowMs as number;
   // Board mount precedes its persisted viewport effect; wait for the exact saved
   // geometry rather than sampling the first nonzero layout frame.
-  try {
-    await s.client().waitFor(
-      `(()=>{const root=${boardRoot()};const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');return Boolean(e&&now&&Math.abs(parseFloat(now.style.left)-e.scrollLeft-${savedAnchorPx})<=2);})()`,
-      'same project restores its saved clock-relative timeline anchor'
-    );
-  } catch (error) {
-    let failureGeometry: unknown;
-    try {
-      failureGeometry = await s.client().evaluate(timelineGeometry);
-    } catch (diagnosticError) {
-      failureGeometry = { error: String(diagnosticError) };
-    }
-    throw new Error(
-      `Timeline viewport did not restore: ${JSON.stringify({ failureGeometry, savedAnchorPx, savedLeftBeforeNowMs, restoredLeftBeforeNowMs, savedPxPerMin })}`,
-      { cause: error }
-    );
+  await s.client().waitFor(
+    `(()=>{const root=document.querySelector('.inflight-board');const e=root?.querySelector('.scroller');const now=root?.querySelector('.now-label');return Boolean(e&&now&&e.scrollLeft>0&&Number.isFinite(parseFloat(now.style.left)));})()`,
+    'same project mounts its restored nonzero timeline viewport'
+  );
+  let restoredGeometry: unknown;
+  const anchorDeadline = Date.now() + 30_000;
+  while (Date.now() < anchorDeadline) {
+    restoredGeometry = await s.client().evaluate(timelineGeometry);
+    if (
+      isRecord(restoredGeometry) &&
+      typeof restoredGeometry.scrollLeft === 'number' &&
+      typeof restoredGeometry.nowLeft === 'number' &&
+      Number.isFinite(restoredGeometry.scrollLeft) &&
+      Number.isFinite(restoredGeometry.nowLeft) &&
+      Math.abs(restoredGeometry.nowLeft - restoredGeometry.scrollLeft - savedAnchorPx) <= 2
+    ) break;
+    await pause(150);
   }
-  const restoredGeometry: unknown = await s.client().evaluate(timelineGeometry);
   assert.equal(
     restoredLeftBeforeNowMs,
     savedLeftBeforeNowMs,
@@ -504,7 +504,7 @@ export async function qualifyObservedAccuracy(
   await s
     .client()
     .waitFor(
-      `${boardRoot()}?.querySelector('.tb-accuracy')?.innerText.includes('±')`,
+      `document.querySelector('.inflight-board')?.querySelector('.tb-accuracy')?.innerText.includes('±')`,
       'same account/project/repository revalidation restores its accuracy'
     );
   await refresh(s);
@@ -561,7 +561,7 @@ export async function qualifyObservedAccuracy(
   await s
     .client()
     .waitFor(
-      `(${hostButton('Disconnect')})?.disabled===false`,
+      `(Array.from(document.querySelectorAll('section[aria-label="Pull Requests"] button')).find((button) => button.textContent?.trim() === 'Disconnect'))?.disabled===false`,
       'restored account remains connected after the native refresh settles'
     );
   await writeFile(
