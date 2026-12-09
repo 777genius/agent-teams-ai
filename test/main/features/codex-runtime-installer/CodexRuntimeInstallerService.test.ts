@@ -263,7 +263,7 @@ describe('CodexRuntimeInstallerService resolver', () => {
   it('rejects prerelease CODEX_CLI_PATH overrides before package-only installation', async () => {
     vi.stubEnv('AGENT_TEAMS_BACKEND', '');
     vi.stubEnv('CODEX_CLI_PATH', '/TEST-codex');
-    execCliMock.mockResolvedValue({ stdout: 'codex-cli 0.162.0-beta.1\\n', stderr: '' });
+    execCliMock.mockResolvedValue({ stdout: 'codex-cli 0.162.0-beta.1\n', stderr: '' });
     const native = {
       getStatus: vi.fn(async () => ({
         installed: true,
@@ -291,7 +291,7 @@ describe('CodexRuntimeInstallerService resolver', () => {
   it('accepts a stable CODEX_CLI_PATH override for package-only readiness', async () => {
     vi.stubEnv('AGENT_TEAMS_BACKEND', '');
     vi.stubEnv('CODEX_CLI_PATH', '/TEST-codex');
-    execCliMock.mockResolvedValue({ stdout: 'codex-cli 0.162.0\\n', stderr: '' });
+    execCliMock.mockResolvedValue({ stdout: 'codex-cli 0.162.0\n', stderr: '' });
     const native = {
       getStatus: vi.fn(async () => ({
         installed: true,
