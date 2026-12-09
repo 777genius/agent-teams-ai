@@ -276,7 +276,8 @@ export function createTeamDeliveryAuthority(options: {
   function isRetainedHumanDirectWithinFence(
     raw: ImmutableDelivery,
     operationRef: string,
-    inboxes: Map<string, JsonValue[]>
+    inboxes: Map<string, JsonValue[]>,
+    inboxIndexes: Map<string, ReadonlyMap<string, readonly JsonValue[]>>
   ): boolean {
     try {
       safeSegment(raw.deliveryId);
@@ -309,11 +310,26 @@ export function createTeamDeliveryAuthority(options: {
         inbox = options.readInbox(member.name);
         inboxes.set(member.name, inbox);
       }
+      let inboxByMessageId = inboxIndexes.get(member.name);
+      if (!inboxByMessageId) {
+        const index = new Map<string, JsonValue[]>();
+        for (const value of inbox) {
+          if (value === null || typeof value !== 'object' || Array.isArray(value)) continue;
+          const messageId = (value as Record<string, JsonValue>).messageId;
+          if (typeof messageId !== 'string') continue;
+          const rows = index.get(messageId) ?? [];
+          rows.push(value);
+          index.set(messageId, rows);
+        }
+        inboxByMessageId = index;
+        inboxIndexes.set(member.name, inboxByMessageId);
+      }
       return verifiedRetainedHumanDirectSource({ intent, receipt, grant,
         // Composition has validated this exact original Runtime lineage before this read.
         // Keep its delivery coordinate local; never replace or authorize the live roster.
         members: [{ ...member, delivery: { ...memberBinding(intent.binding), teamName: options.binding.teamName } }],
         inbox,
+        inboxByMessageId,
       }) !== null;
     } catch (error) {
       if (error instanceof RuntimeOwnerError && error.code === 'hold') throw error;
@@ -322,7 +338,7 @@ export function createTeamDeliveryAuthority(options: {
   }
   function isRetainedHumanDirect(raw: ImmutableDelivery, operationRef: string): boolean {
     return options.store.fenced(() =>
-      isRetainedHumanDirectWithinFence(raw, operationRef, new Map())
+      isRetainedHumanDirectWithinFence(raw, operationRef, new Map(), new Map())
     );
   }
   /** One fresh Team fence and one inbox snapshot per recipient for a whole conversation projection. */
@@ -331,9 +347,10 @@ export function createTeamDeliveryAuthority(options: {
   ): boolean[] {
     return options.store.fenced(() => {
       const inboxes = new Map<string, JsonValue[]>();
+      const inboxIndexes = new Map<string, ReadonlyMap<string, readonly JsonValue[]>>();
       return rows.map(row => {
         try {
-          return isRetainedHumanDirectWithinFence(row.raw, row.operationRef, inboxes);
+          return isRetainedHumanDirectWithinFence(row.raw, row.operationRef, inboxes, inboxIndexes);
         } catch (error) {
           if (error instanceof RuntimeOwnerError && error.code === 'hold') return null;
           return false;
