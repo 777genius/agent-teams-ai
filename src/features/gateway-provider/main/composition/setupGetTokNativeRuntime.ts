@@ -76,10 +76,45 @@ export function setupGetTokNativeRuntime(options: {
     message: 'GetTok is not configured in this build.',
   };
   let releaseAuthOwner: (() => void) | undefined;
-  const publish = options.publishSnapshot;
+  let restored = false;
+  let stopped = false;
+  let published = unavailable;
+  const publish = (snapshot: GetTokSnapshot) => {
+    if (stopped) return;
+    published = { ...snapshot, sequence: published.sequence + 1 };
+    options.publishSnapshot(structuredClone(published));
+  };
   let controller: GetTokConnectionController | undefined;
   let recipients: GetTokRecipientCoordinator | undefined;
-  let ready: Promise<void> = Promise.resolve();
+  let ready: Promise<void> | undefined;
+  const restore = (): Promise<void> => {
+    if (stopped || !controller) return Promise.reject(new Error(unavailable.message!));
+    if (restored) return Promise.resolve();
+    if (ready) return ready;
+    const connection = controller;
+    const work = connection
+      .start()
+      .then(() => {
+        if (stopped) {
+          connection.stop();
+          throw new Error('GetTok has stopped.');
+        }
+        restored = true;
+        publish(connection.snapshot());
+      })
+      .catch(() => {
+        restored = false;
+        unavailable.message =
+          'Could not restore GetTok. Check secure storage and refresh to retry.';
+        publish(unavailable);
+        throw new Error(unavailable.message);
+      })
+      .finally(() => {
+        if (ready === work) ready = undefined;
+      });
+    ready = work;
+    return work;
+  };
   if (options.origin) {
     try {
       const client = createNativeClient({ baseUrl: options.origin });
@@ -103,7 +138,9 @@ export function setupGetTokNativeRuntime(options: {
             preventLiveOwnerTakeover: true,
           }),
         openExternal: options.openExternal,
-        publish,
+        publish: (snapshot) => {
+          if (restored) publish(snapshot);
+        },
         // Status reads can complete while keychain preflight still owns sign-in.
         // Only the controller's terminal attempt event may release that renderer.
         onSignInSettled: () => releaseAuthOwner?.(),
@@ -125,21 +162,14 @@ export function setupGetTokNativeRuntime(options: {
             preventLiveOwnerTakeover: true,
           }),
       });
-      ready = controller.start().catch(() => {
-        unavailable.message = 'Could not restore GetTok. Check secure storage and restart the app.';
-        unavailable.sequence = controller!.snapshot().sequence + 1;
-        controller?.stop();
-        controller = undefined;
-        recipients = undefined;
-        publish(unavailable);
-      });
+      void restore().catch(() => undefined);
     } catch {
       unavailable.message = 'The configured GetTok connection is unavailable.';
     }
   }
   const requireController = async () => {
-    await ready;
-    if (!controller) throw new Error(unavailable.message!);
+    await restore();
+    if (stopped || !restored || !controller) throw new Error(unavailable.message!);
     return controller;
   };
   const assertRenderer = (event: IpcMainInvokeEvent) => {
@@ -159,9 +189,9 @@ export function setupGetTokNativeRuntime(options: {
   };
   options.ipcMain.handle(GETTOK_CHANNELS.snapshot, async (event) => {
     assertRenderer(event);
-    await ready;
+    await ready?.catch(() => undefined);
     assertRenderer(event);
-    return controller?.snapshot() ?? unavailable;
+    return structuredClone(published);
   });
   const ownAttempt = (sender: WebContents) => {
     if (releaseAuthOwner) return releaseAuthOwner;
@@ -243,15 +273,18 @@ export function setupGetTokNativeRuntime(options: {
       return { ...binding, teamName: request.teamName };
     });
   });
-  options.onShutdown(() => {
+  const stop = () => {
+    stopped = true;
+    restored = false;
     releaseAuthOwner?.();
     controller?.stop();
-  });
+  };
+  options.onShutdown(stop);
   return {
     validateBinding: async (...args: Parameters<GetTokConnectionController['validateBinding']>) =>
       (await requireController()).validateBinding(...args),
     readUsage: async (...args: Parameters<GetTokConnectionController['readUsage']>) =>
       (await requireController()).readUsage(...args),
-    stop: () => controller?.stop(),
+    stop,
   };
 }

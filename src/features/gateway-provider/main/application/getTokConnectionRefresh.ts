@@ -22,9 +22,39 @@ interface RefreshContext {
   hasTokenRefresh(grantId: string): boolean;
   snapshot(): GetTokSnapshot;
   getGeneration(): number;
+  getPollingGeneration(): number;
+  getRecipientCleanup(): Promise<void> | undefined;
+  setRecipientCleanup(value: Promise<void> | undefined): void;
   getObservedRefresh(): ObservedRefresh | undefined;
   setObservedRefresh(value: ObservedRefresh | undefined): void;
 }
+
+function retireUnusedInBackground(context: RefreshContext, generation: number): void {
+  const retireUnused = context.deps.onRefresh;
+  if (!retireUnused || context.getRecipientCleanup()) return;
+  const pollingGeneration = context.getPollingGeneration();
+  const accountId = context.snapshot().accountId;
+  const current = () =>
+    generation === context.getGeneration() &&
+    pollingGeneration === context.getPollingGeneration() &&
+    !context.hasAttempt() &&
+    context.snapshot().phase === 'connected' &&
+    context.snapshot().accountId === accountId;
+  const cleanup = Promise.resolve()
+    .then(() => {
+      if (current()) return retireUnused();
+    })
+    .catch(() => {
+      if (current())
+        context.publish({ message: 'GetTok participant cleanup is pending and will be retried.' });
+    })
+    .finally(() => {
+      if (context.getRecipientCleanup() === cleanup) context.setRecipientCleanup(undefined);
+    });
+  context.setRecipientCleanup(cleanup);
+  void cleanup.catch(() => undefined);
+}
+
 export async function refreshGetTokConnection(context: RefreshContext): Promise<void> {
   await context.reconcileRevocation();
   const local = await context.deps.store.read();
@@ -129,10 +159,7 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
           reason: model.reason,
         })),
     });
-    await context.deps.onRefresh?.().catch(() => {
-      if (generation === context.getGeneration() && !context.hasAttempt())
-        context.publish({ message: 'GetTok participant cleanup is pending and will be retried.' });
-    });
+    retireUnusedInBackground(context, generation);
   } catch (error) {
     if (generation === context.getGeneration()) {
       const denied =

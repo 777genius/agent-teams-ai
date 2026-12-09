@@ -110,7 +110,16 @@ async function setup(
     await invoke(GETTOK_CHANNELS.snapshot);
     await f.close();
   });
-  return { ...f, invoke, sender, openExternal, recoverDrafts, withDraftOwner, isAuthorizedRenderer };
+  return {
+    ...f,
+    runtime,
+    invoke,
+    sender,
+    openExternal,
+    recoverDrafts,
+    withDraftOwner,
+    isAuthorizedRenderer,
+  };
 }
 
 describe('GetTok initiating renderer ownership', () => {
@@ -387,13 +396,84 @@ describe('GetTok initiating renderer ownership', () => {
     expect(f.client.ensureRecipient).not.toHaveBeenCalled();
   });
 
-  it('publishes restore failure after the last connected snapshot in the same sequence', async () => {
+  it('keeps failed restore unavailable and coalesces exact-controller retries on Refresh', async () => {
+    const originalStart = GetTokConnectionController.prototype.start;
+    const start = vi.spyOn(GetTokConnectionController.prototype, 'start');
     const f = await setup({ failRefresh: true });
-    const published = f.publish.mock.calls.map(([snapshot]) => snapshot);
-    expect(published[0]).toMatchObject({ phase: 'connected' });
-    expect(published.at(-1)).toMatchObject({ phase: 'unavailable', stale: true });
-    expect(published.at(-1).sequence).toBeGreaterThan(published[0].sequence);
-    expect(await f.invoke(GETTOK_CHANNELS.snapshot)).toEqual(published.at(-1));
+    const failed = await f.invoke(GETTOK_CHANNELS.snapshot);
+    expect(failed).toMatchObject({ phase: 'unavailable', stale: true });
+    expect(f.publish.mock.calls.every(([snapshot]) => snapshot.phase === 'unavailable')).toBe(true);
+    start.mockRejectedValueOnce(new Error('synthetic storage still unavailable'));
+    await expect(f.invoke(GETTOK_CHANNELS.refresh)).rejects.toThrow('refresh to retry');
+    const unavailable = (await f.invoke(GETTOK_CHANNELS.snapshot)) as { sequence: number };
+    expect(unavailable.sequence).toBeGreaterThan((failed as { sequence: number }).sequence);
+
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    start.mockImplementationOnce(async function (this: GetTokConnectionController) {
+      entered.resolve();
+      await release.promise;
+      await originalStart.call(this);
+    });
+    const first = f.invoke(GETTOK_CHANNELS.refresh);
+    const second = f.invoke(GETTOK_CHANNELS.refresh);
+    await entered.promise;
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(f.publish.mock.calls.at(-1)?.[0]).toEqual(unavailable);
+    release.resolve();
+    await Promise.all([first, second]);
+    const recovered = (await f.invoke(GETTOK_CHANNELS.snapshot)) as { sequence: number };
+    expect(recovered).toMatchObject({ phase: 'connected', accountId: '1', stale: false });
+    expect(recovered.sequence).toBeGreaterThan(unavailable.sequence);
+    expect(start.mock.contexts.every((connection) => connection === start.mock.contexts[0])).toBe(
+      true
+    );
+    expect(createNativeClient).toHaveBeenCalledOnce();
+    expect(f.client.begin).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'retains one initiating document through a startup retry (reload=%s)',
+    async (reload) => {
+      const f = await setup({ failRefresh: true });
+      const originalStart = GetTokConnectionController.prototype.start;
+      const entered = deferred<void>();
+      const release = deferred<void>();
+      const start = vi
+        .spyOn(GetTokConnectionController.prototype, 'start')
+        .mockImplementationOnce(async function (this: GetTokConnectionController) {
+          entered.resolve();
+          await release.promise;
+          await originalStart.call(this);
+        });
+      const first = f.invoke(GETTOK_CHANNELS.signIn);
+      const second = f.invoke(GETTOK_CHANNELS.signIn);
+      await entered.promise;
+      if (reload)
+        f.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+      release.resolve();
+      await Promise.all([first, second]);
+      expect(start).toHaveBeenCalledOnce();
+      expect(f.client.begin).toHaveBeenCalledTimes(reload ? 0 : 1);
+      expect(f.openExternal).toHaveBeenCalledTimes(reload ? 0 : 1);
+      expect(f.sender.listenerCount('did-start-navigation')).toBe(reload ? 0 : 1);
+      await f.invoke(GETTOK_CHANNELS.cancel);
+      for (const callback of f.callbacks) callback.reject(new Error('fixture canceled'));
+    }
+  );
+
+  it('does not restart or publish a late startup after the runtime stops', async () => {
+    const release = deferred<void>();
+    const f = await setup({ restore: release.promise });
+    const snapshot = f.invoke(GETTOK_CHANNELS.snapshot);
+    f.runtime.stop();
+    release.resolve();
+    await snapshot;
+    expect(f.publish).not.toHaveBeenCalled();
+    const start = vi.spyOn(GetTokConnectionController.prototype, 'start');
+    await expect(f.invoke(GETTOK_CHANNELS.refresh)).rejects.toThrow('GetTok');
+    expect(start).not.toHaveBeenCalled();
+    expect(f.client.begin).not.toHaveBeenCalled();
   });
 
   it('retains ownership across a status refresh during keychain preflight and cancels on reload', async () => {

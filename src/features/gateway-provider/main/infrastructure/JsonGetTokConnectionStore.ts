@@ -31,6 +31,8 @@ export interface GetTokLocalState {
     previousGrantId?: string;
     previousRevision?: number;
     attemptId?: string;
+    /** Issued custody awaiting withdrawal; its exact grant receipt is already reserved. */
+    issuedGrantId?: string;
     phase: 'exchanging' | 'unknown';
   };
   connections: Record<
@@ -71,9 +73,52 @@ const MAX_STATE_BYTES = 1024 * 1024;
 const WITHDRAWAL_RESERVE_BYTES = 64 * 1024;
 const REFRESH_INTENT_RESERVE_BYTES = 128;
 
+/** Reserve every admitted enrollment outcome before its one-use exchange is dispatched. */
+function enrollmentCompletionBytes(state: GetTokLocalState): number {
+  if (!state.enrollment) return 0;
+  const size = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
+  const longestGrantId = 'g'.repeat(128);
+  let bytes = state.currentGrantId
+    ? Math.max(0, size(longestGrantId) - size(state.currentGrantId))
+    : size({ currentGrantId: longestGrantId }) - 1;
+  if (!state.enrollment.issuedGrantId) {
+    // The vault-failure path records this pointer together with the pending grant.
+    // It consumes this reservation instead of reserving an unrelated second grant.
+    bytes += size({ issuedGrantId: longestGrantId }) - 1;
+    bytes +=
+      size({
+        [longestGrantId]: {
+          accountId: '9'.repeat(64),
+          revision: Number.MAX_SAFE_INTEGER,
+          revocationPending: false,
+          revoked: true,
+        },
+      }) - 1;
+  }
+  for (const [grantId, connection] of Object.entries(state.connections)) {
+    // Unknown exchange publication retains enrollment. Reserve its prior-grant
+    // refusal together with completion flags so that intermediate write also fits.
+    const candidate =
+      grantId === state.enrollment.previousGrantId
+        ? { ...connection, refreshUnknown: true }
+        : connection;
+    const revoked = { ...candidate, revoked: true, revocationPending: false };
+    delete revoked.revocationQueuedForSwitch;
+    const queued =
+      candidate.revoked || candidate.revocationPending
+        ? candidate
+        : { ...candidate, revocationPending: true, revocationQueuedForSwitch: true };
+    bytes += Math.max(0, size(revoked) - size(connection), size(queued) - size(connection));
+  }
+  // Same-account supersession retires old recipients; their receipts remain until pruning.
+  for (const receipt of Object.values(state.recipients))
+    bytes += Math.max(0, size('revoked') - size(receipt.phase));
+  return bytes;
+}
+
 /** Admission reserves the largest valid server completion receipt and usage reference. */
 function requiredStateBytes(state: GetTokLocalState, body: string): number {
-  let bytes = Buffer.byteLength(body);
+  let bytes = Buffer.byteLength(body) + enrollmentCompletionBytes(state);
   for (const receipt of Object.values(state.recipients)) {
     if (receipt.phase !== 'pending') continue;
     const completed = {
@@ -266,7 +311,10 @@ export class JsonGetTokConnectionStore {
             !opaque(state.enrollment.previousGrantId)) ||
           (state.enrollment.previousRevision !== undefined &&
             !revision(state.enrollment.previousRevision)) ||
-          (state.enrollment.attemptId !== undefined && !opaque(state.enrollment.attemptId)))
+          (state.enrollment.attemptId !== undefined && !opaque(state.enrollment.attemptId)) ||
+          (state.enrollment.issuedGrantId !== undefined &&
+            (!opaque(state.enrollment.issuedGrantId) ||
+              !Object.hasOwn(state.connections, state.enrollment.issuedGrantId))))
       )
         throw new Error('Invalid GetTok enrollment receipt.');
       for (const [bindingId, operation] of Object.entries(state.recipients)) {

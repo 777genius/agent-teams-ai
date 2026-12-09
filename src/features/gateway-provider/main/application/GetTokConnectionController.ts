@@ -57,6 +57,7 @@ export class GetTokConnectionController {
   private attemptTimer?: ReturnType<typeof setTimeout>;
   private refreshWork?: Promise<void>;
   private refreshAgain = false;
+  private recipientCleanupWork?: Promise<void>;
   private revocationWork?: Promise<void>;
   private writes: Promise<unknown> = Promise.resolve();
   private tokenRefreshes = new Map<string, Promise<NativeTokenResult>>();
@@ -645,6 +646,11 @@ export class GetTokConnectionController {
       hasTokenRefresh: (grantId) => this.tokenRefreshes.has(grantId),
       snapshot: () => this.view,
       getGeneration: () => this.generation,
+      getPollingGeneration: () => this.pollingGeneration,
+      getRecipientCleanup: () => this.recipientCleanupWork,
+      setRecipientCleanup: (work) => {
+        this.recipientCleanupWork = work;
+      },
       getObservedRefresh: () => this.observedRefresh,
       setObservedRefresh: (value) => {
         this.observedRefresh = value;

@@ -49,6 +49,14 @@ export async function saveGetTokEnrollmentCredentials(
         const existing = state.connections[grantId];
         if (!existing || (existing.accountId === accountId && existing.revision < revision))
           state.connections[grantId] = { accountId, revision, revocationPending: true };
+        const pending = state.connections[grantId];
+        if (
+          state.enrollment?.attemptId === enrollmentId &&
+          pending?.accountId === accountId &&
+          pending.revision === revision &&
+          pending.revocationPending
+        )
+          state.enrollment.issuedGrantId = grantId;
       })
       .catch(() => undefined);
     try {
