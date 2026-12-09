@@ -159,3 +159,57 @@ describe('OpenCode runtime adapter preparation', () => {
     expect(result.launchRequest.limitContext).toBe(true);
   });
 });
+
+describe('managed GetTok lead credential isolation', () => {
+  it.each([false, true])(
+    'inherits only a raw model from a managed teammate when the lead managed binding is %s',
+    async (managedLead) => {
+      const memberRoute = 'gateway-alpha-metered-0123456789ab/gpt-5';
+      const leadRoute = 'gateway-alpha-team-lead-abcdef012345/gpt-5';
+      const request = launchRequest({ model: undefined });
+      const members: TeamCreateRequest['members'] = [
+        { name: 'metered', role: 'Developer', providerId: 'opencode', model: memberRoute },
+        { name: 'ordinary', role: 'Reviewer', providerId: 'opencode' },
+      ];
+      const resolveLeadGatewayModel = vi.fn(async (leadRequest: TeamLaunchRequest) => {
+        expect(leadRequest.model).toBe('gpt-5');
+        return managedLead ? leadRoute : undefined;
+      });
+      const result = await prepareOpenCodeRuntimeAdapterLaunch(
+        { request, members },
+        createPorts({ resolveLeadGatewayModel })
+      );
+      expect(resolveLeadGatewayModel).toHaveBeenCalledOnce();
+      expect(result.runtimeLaunchMembers[0]).toMatchObject({
+        name: 'team-lead',
+        model: managedLead ? leadRoute : 'gpt-5',
+      });
+      expect(result.effectiveMembers[0]).toMatchObject({ name: 'metered', model: memberRoute });
+      expect(result.effectiveMembers[1]).toMatchObject({ name: 'ordinary', model: 'gpt-5' });
+      expect(request.model).toBeUndefined();
+      expect(members[0].model).toBe(memberRoute);
+      expect(members[1].model).toBeUndefined();
+    }
+  );
+  it.each(['', ' ', '\t\n'])(
+    'rebuilds a persisted lead route without inheriting it into an ordinary teammate (padding %j)',
+    async (padding) => {
+      const leadRoute = 'gateway-alpha-team-lead-0123456789ab/gpt-5';
+      const resolveLeadGatewayModel = vi.fn(async () => leadRoute);
+      const result = await prepareOpenCodeRuntimeAdapterLaunch(
+        {
+          request: launchRequest({ model: `${padding}${leadRoute}${padding}` }),
+          members: [
+            { name: 'ordinary', role: 'Developer', providerId: 'opencode' },
+            { name: 'external', role: 'Reviewer', providerId: 'codex', model: 'native-model' },
+          ],
+        },
+        createPorts({ resolveLeadGatewayModel })
+      );
+      expect(resolveLeadGatewayModel).toHaveBeenCalledTimes(1);
+      expect(result.runtimeLaunchMembers[0]).toMatchObject({ name: 'team-lead', model: leadRoute });
+      expect(result.effectiveMembers[0]).toMatchObject({ name: 'ordinary', model: 'gpt-5' });
+      expect(result.effectiveMembers[1]).toMatchObject({ name: 'external', model: 'native-model' });
+    }
+  );
+});

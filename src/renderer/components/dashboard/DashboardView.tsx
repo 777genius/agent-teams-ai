@@ -5,6 +5,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { GetTokSubscriptionCard } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { RecentProjectsSection } from '@features/recent-projects/renderer';
 import { RunningTeamsSection } from '@features/running-teams/renderer';
@@ -145,6 +146,7 @@ export const DashboardView = ({ isActive = true }: DashboardViewProps): React.JS
             </button>
           )}
           <DashboardProviderSummary isActive={isActive} />
+          <GetTokSubscriptionCard />
         </div>
         <TmuxStatusBanner />
 

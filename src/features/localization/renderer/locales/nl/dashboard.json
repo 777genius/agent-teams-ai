@@ -290,6 +290,12 @@
     "viewDetails": "Details bekijken"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Gebruiksbron",
+      "all": "Alle",
+      "other": "Overige",
+      "getTokHistory": "De GetTok-geschiedenis kan veranderen na een vertraagde afrekening. Het beschikbare abonnementstegoed staat op de GetTok-kaart."
+    },
     "title": "Gebruik",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

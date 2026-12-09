@@ -150,8 +150,8 @@ function sameSeedSettings(prior: Seed, desired: Seed, publicCatalog: boolean): v
     const codexHomeOnly =
       prior.provider === 'codex' &&
       desired.provider === 'codex' &&
-      roots.every((key) =>
-        key === 'CODEX_HOME' || prior.environment[key] === desired.environment[key]
+      roots.every(
+        (key) => key === 'CODEX_HOME' || prior.environment[key] === desired.environment[key]
       );
     hold(codexHomeOnly ? 'provider-route' : 'account-roots');
   }
@@ -196,7 +196,12 @@ function appendOriginals<T>(
 
 export interface HostAccountSettingsChange {
   profileId: string;
-  reason: 'account-roots' | 'provider-route' | 'provider-set' | 'runtime-endpoint' | 'runtime-support';
+  reason:
+    | 'account-roots'
+    | 'provider-route'
+    | 'provider-set'
+    | 'runtime-endpoint'
+    | 'runtime-support';
   blocked: boolean;
 }
 function accountChange(
@@ -237,11 +242,7 @@ function mergeHostProfileSeeds(
     hold('namespace');
   const repairedSupportAccounts = new Set<string>();
   const repairedSupportProfiles = new Set<string>();
-  const noteSupportRepair = (
-    before: Seed,
-    after: Seed,
-    profileId?: string
-  ): void => {
+  const noteSupportRepair = (before: Seed, after: Seed, profileId?: string): void => {
     if (
       before.provider === 'opencode' &&
       after.provider === 'opencode' &&
@@ -289,11 +290,7 @@ function mergeHostProfileSeeds(
     }
     // A support receipt change is accepted only after all account roots, routes,
     // and provider settings have matched the original captured account.
-    noteSupportRepair(
-      before,
-      after,
-      'profileId' in before ? before.profileId : undefined
-    );
+    noteSupportRepair(before, after, 'profileId' in before ? before.profileId : undefined);
   };
   // A removed managed account must retain its historical seed, but cannot
   // authorize new operations just because its old captured profile still exists.
@@ -315,7 +312,7 @@ function mergeHostProfileSeeds(
   );
   const management = managementBase.map((row) =>
     repairedSupportProfiles.has(row.profileId)
-      ? desired.management?.find((candidate) => candidate.profileId === row.profileId) ?? row
+      ? (desired.management?.find((candidate) => candidate.profileId === row.profileId) ?? row)
       : row
   );
   const providerTemplateBase = appendOriginals(
@@ -336,9 +333,10 @@ function mergeHostProfileSeeds(
   );
   const providerTemplates = providerTemplateBase.map((row) =>
     repairedSupportAccounts.has(row.accountBinding)
-      ? desired.runtime?.providerTemplates?.find(
-          (candidate) => candidate.provider === row.provider && candidate.accountBinding === row.accountBinding
-        ) ?? row
+      ? (desired.runtime?.providerTemplates?.find(
+          (candidate) =>
+            candidate.provider === row.provider && candidate.accountBinding === row.accountBinding
+        ) ?? row)
       : row
   );
   const desiredAccounts = (desired.runtime?.accountTemplates ?? []).map((row) => {
@@ -372,7 +370,9 @@ function mergeHostProfileSeeds(
   );
   const accountTemplates = accountTemplateBase.map((row) =>
     repairedSupportProfiles.has(row.profileId)
-      ? desired.runtime?.accountTemplates?.find((candidate) => candidate.profileId === row.profileId) ?? row
+      ? (desired.runtime?.accountTemplates?.find(
+          (candidate) => candidate.profileId === row.profileId
+        ) ?? row)
       : row
   );
   const members = appendOriginals(

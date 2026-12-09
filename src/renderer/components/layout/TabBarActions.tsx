@@ -6,6 +6,7 @@
 
 import { useEffect, useId, useMemo, useState } from 'react';
 
+import { GetTokSubscriptionIndicator } from '@features/gateway-provider/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import { useAttentionInbox } from '@features/user-attention/renderer';
 import { isElectronMode } from '@renderer/api';
@@ -38,6 +39,7 @@ export const TabBarActions = (): React.JSX.Element => {
     updateStatus,
     downloadProgress,
     openUpdateDialog,
+    openSettingsTab,
   } = useStore(
     useShallow((s) => ({
       unreadCount: s.unreadCount,
@@ -50,6 +52,7 @@ export const TabBarActions = (): React.JSX.Element => {
       updateStatus: s.updateStatus,
       downloadProgress: s.downloadProgress,
       openUpdateDialog: s.openUpdateDialog,
+      openSettingsTab: s.openSettingsTab,
     }))
   );
 
@@ -145,6 +148,7 @@ export const TabBarActions = (): React.JSX.Element => {
       )}
 
       {/* Notifications bell icon */}
+      <GetTokSubscriptionIndicator onSettings={() => openSettingsTab('providers')} />
       <Tooltip>
         <TooltipTrigger asChild>
           <button

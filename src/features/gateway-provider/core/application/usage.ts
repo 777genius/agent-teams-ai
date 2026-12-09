@@ -1,4 +1,8 @@
+import type { GetTokManagedBinding } from '../../contracts';
+
 export interface GatewayUsageSourceInfo {
+  managed?: GetTokManagedBinding;
+  fundingSource?: 'gettok' | 'other';
   gatewayUsageRef: string;
   canonicalEndpoint: string;
   allowPrivateNetwork: boolean;

@@ -8,6 +8,7 @@ import type {
   TokenUsageEventDto,
   TokenUsageGatewaySourceStateDto,
   TokenUsageRunDto,
+  TokenUsageSnapshotRequest,
 } from '../../../contracts';
 import type {
   TokenUsageBudgetNotificationEvaluatorPort,
@@ -16,6 +17,7 @@ import type {
   TokenUsageLedgerRepositoryPort,
   TokenUsageLedgerSnapshot,
 } from '../ports';
+import type { TokenUsageAnalyticsServiceDeps } from '../TokenUsageAnalyticsService';
 
 const NOW = '2026-06-30T00:05:00.000Z';
 
@@ -215,6 +217,225 @@ describe('TokenUsageAnalyticsService', () => {
     expect(published).toHaveLength(2);
   });
 });
+
+describe('TokenUsageAnalyticsService project-context scope', () => {
+  it.each(['all', 'gettok', 'other'] as const)(
+    'joins retained owned contexts without reallocating a shared source bucket (%s)',
+    async (sourceFilter) => {
+      const fixture = await projectScopeFixture();
+      const before = structuredClone(await fixture.ledger.readSnapshot());
+      const request = {
+        teamIds: ['team:alpha'],
+        teamNames: ['beta'],
+        teamName: 'beta',
+        sourceFilter,
+      };
+      const expected = {
+        all: { tokens: 5_000, cost: 5, runs: ['ordinary-second', 'paid-first', 'paid-second'] },
+        gettok: { tokens: 3_000, cost: 3, runs: ['paid-first', 'paid-second'] },
+        other: { tokens: 2_000, cost: 2, runs: ['ordinary-second'] },
+      }[sourceFilter];
+
+      for (const snapshot of [
+        await fixture.service().getSnapshot(request),
+        await fixture.service().refreshSnapshot(request),
+      ]) {
+        expect(snapshot.summary).toMatchObject({
+          totalTokens: expected.tokens,
+          apiEquivalentCostUsd: expected.cost,
+          runCount: expected.runs.length,
+        });
+        expect(snapshot.recentRuns.map((item) => item.appRunId).sort()).toEqual(expected.runs);
+        expect(snapshot.sessionRuns.map((item) => item.nativeSessionId).sort()).toEqual(
+          expected.runs.map((id) => `${id}:native`)
+        );
+        expect(snapshot.byTeam.map((item) => item.teamName)).not.toContain('beta');
+        expect(snapshot.byTeam.map((item) => item.teamName)).not.toContain(fixture.foreignCopy);
+        if (sourceFilter !== 'other') {
+          expect(snapshot.byTeam.find((item) => item.teamName === 'alpha')?.summary).toMatchObject({
+            apiEquivalentCostUsd: 3,
+            runCount: 0,
+          });
+          expect(
+            snapshot.recentRuns
+              .filter((item) => item.appRunId.startsWith('paid-'))
+              .every((item) => item.summary.apiEquivalentCostUsd === 0)
+          ).toBe(true);
+        }
+        expect(snapshot.degraded).toBe(false);
+      }
+      expect(fixture.resolvedNames.flat()).toEqual(
+        expect.arrayContaining([fixture.firstCopy, fixture.secondCopy, fixture.foreignCopy])
+      );
+      // Recreating the service reads retained identities; no active binding or
+      // latest physical run may take ownership of the logical daily aggregate.
+      expect(await fixture.ledger.readSnapshot()).toEqual(before);
+    }
+  );
+
+  it('preserves physical-only, anonymous and empty canonical filter semantics', async () => {
+    const fixture = await projectScopeFixture();
+    const service = fixture.service();
+    const allRequests: (TokenUsageSnapshotRequest | undefined)[] = [
+      undefined,
+      {},
+      { teamIds: [], teamName: 'alpha', teamNames: ['beta'] },
+      { teamNames: [] },
+      { teamNames: [' ', ''] },
+    ];
+    for (const request of allRequests) {
+      expect((await service.getSnapshot(request)).summary.totalTokens).toBe(14_400);
+    }
+    expect(fixture.resolvedNames).toHaveLength(0);
+    const physical = await service.getSnapshot({ teamIds: [`team:${fixture.secondCopy}`] });
+    expect(physical.summary).toMatchObject({ totalTokens: 2_000, runCount: 2 });
+    expect(physical.recentRuns.map((item) => item.appRunId).sort()).toEqual([
+      'ordinary-second',
+      'paid-second',
+    ]);
+    const anonymous = await service.getSnapshot({ teamIds: ['anonymous'], teamName: 'alpha' });
+    expect(anonymous.summary).toMatchObject({ totalTokens: 400, runCount: 1 });
+    const legacy = await service.getSnapshot({ teamNames: [' alpha ', 'alpha'] });
+    expect(legacy.summary).toMatchObject({ totalTokens: 5_000, runCount: 3 });
+  });
+
+  it.each(['throws', 'unresolved'] as const)(
+    'retains known sums and marks incomplete alias ownership degraded (%s)',
+    async (failure) => {
+      const fixture = await projectScopeFixture();
+      const service = fixture.service(async () => {
+        if (failure === 'throws') throw new Error('Project ownership unavailable');
+        return { aliases: new Map(), unresolvedNames: [fixture.secondCopy] };
+      });
+      const scoped = await service.getSnapshot({ teamName: 'alpha' });
+      expect(scoped.summary.totalTokens).toBe(3_000);
+      expect(scoped.degraded).toBe(true);
+      // An unfiltered read needs no alias inference and retains every fact.
+      const complete = await service.getSnapshot();
+      expect(complete.summary.totalTokens).toBe(14_400);
+      expect(complete.degraded).toBe(false);
+    }
+  );
+});
+
+async function projectScopeFixture() {
+  const firstCopy = `ptc-${'a'.repeat(24)}`;
+  const secondCopy = `ptc-${'b'.repeat(24)}`;
+  const foreignCopy = `ptc-${'c'.repeat(24)}`;
+  const runs = [
+    run({
+      appRunId: 'paid-first',
+      teamName: firstCopy,
+      gatewayUsageRef: 'native-alpha',
+      fundingSource: 'gettok',
+      status: 'completed',
+      endedAt: '2026-06-30T00:02:00.000Z',
+    }),
+    run({
+      appRunId: 'paid-second',
+      teamName: secondCopy,
+      gatewayUsageRef: 'native-alpha',
+      fundingSource: 'gettok',
+      startedAt: '2026-06-30T00:03:00.000Z',
+    }),
+    run({
+      appRunId: 'ordinary-second',
+      teamName: secondCopy,
+      fundingSource: 'other',
+      agentId: `${secondCopy}:ordinary`,
+      agentName: 'ordinary',
+    }),
+    run({
+      appRunId: 'foreign-paid',
+      teamName: foreignCopy,
+      gatewayUsageRef: 'native-beta',
+      fundingSource: 'gettok',
+    }),
+    run({
+      appRunId: 'anonymous',
+      teamName: undefined,
+      agentId: 'anonymous-agent',
+      fundingSource: 'other',
+    }),
+  ];
+  const aggregate = (teamName: string, gatewayUsageRef: string, amount: number) =>
+    event({
+      id: `${gatewayUsageRef}:2026-06-30:model`,
+      appRunId: `gateway:${gatewayUsageRef}:2026-06-30`,
+      teamName,
+      gatewayUsageRef,
+      gatewayDay: '2026-06-30',
+      fundingSource: 'gettok',
+      usageSourceKind: 'gateway_exact',
+      totalTokens: amount * 1_000,
+      billingMode: 'api',
+      cost: {
+        estimatedUsd: amount,
+        billableUsd: amount,
+        apiEquivalentUsd: amount,
+        source: 'gateway',
+        billingMode: 'api',
+      },
+      commandId: undefined,
+      commandInvocationId: undefined,
+      nativeSessionId: undefined,
+    });
+  const events = [
+    aggregate('alpha', 'native-alpha', 3),
+    aggregate('beta', 'native-beta', 9),
+    event({
+      id: 'ordinary-event',
+      appRunId: 'ordinary-second',
+      teamName: secondCopy,
+      agentId: `${secondCopy}:ordinary`,
+      agentName: 'ordinary',
+      fundingSource: 'other',
+      totalTokens: 2_000,
+    }),
+    event({
+      id: 'anonymous-event',
+      appRunId: 'anonymous',
+      teamName: undefined,
+      agentId: 'anonymous-agent',
+      fundingSource: 'other',
+      totalTokens: 400,
+    }),
+    // Already reconciled native runs cannot reintroduce local estimates.
+    event({
+      id: 'superseded-local-native',
+      appRunId: 'paid-first',
+      teamName: firstCopy,
+      fundingSource: 'gettok',
+      totalTokens: 50_000,
+    }),
+  ];
+  const ledger = new MemoryLedgerRepository();
+  await ledger.upsertRuns(runs);
+  await ledger.upsertEvents(events);
+  const resolvedNames: string[][] = [];
+  const aliases: NonNullable<TokenUsageAnalyticsServiceDeps['budgetTeamNameAliases']> = async (
+    names
+  ) => {
+    resolvedNames.push([...names]);
+    return {
+      aliases: new Map([
+        [firstCopy, 'alpha'],
+        [secondCopy, 'alpha'],
+        [foreignCopy, 'beta'],
+      ]),
+      unresolvedNames: [],
+    };
+  };
+  const service = (resolveAliases = aliases) =>
+    new TokenUsageAnalyticsService({
+      ledger,
+      discovery: { discoverAppRuns: async () => runs },
+      importers: [],
+      clock: { now: () => new Date(NOW) },
+      budgetTeamNameAliases: resolveAliases,
+    });
+  return { ledger, service, resolvedNames, firstCopy, secondCopy, foreignCopy };
+}
 
 function run(overrides: Partial<TokenUsageRunDto> = {}): TokenUsageRunDto {
   const appRunId = overrides.appRunId ?? 'run-1';

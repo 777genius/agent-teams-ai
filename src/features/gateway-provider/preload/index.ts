@@ -4,8 +4,11 @@ import {
 } from '@features/gateway-provider/contracts';
 import { ipcRenderer } from 'electron';
 
+import { createGetTokBridge } from './createGetTokBridge';
+
 export function createGatewayProviderBridge(): GatewayProviderApi {
   return {
+    nativeGetTok: createGetTokBridge(),
     listGatewayProfiles: () => ipcRenderer.invoke(GATEWAY_PROVIDER_CHANNELS.listProfiles),
     saveGatewayProfile: (request) =>
       ipcRenderer.invoke(GATEWAY_PROVIDER_CHANNELS.saveProfile, request),
@@ -18,5 +21,10 @@ export function createGatewayProviderBridge(): GatewayProviderApi {
       ipcRenderer.invoke(GATEWAY_PROVIDER_CHANNELS.bindMember, request),
     unbindGatewayMember: (request) =>
       ipcRenderer.invoke(GATEWAY_PROVIDER_CHANNELS.unbindMember, request),
+    reconcileGatewayDraftBindings: (teamName, memberNames) =>
+      ipcRenderer.invoke(GATEWAY_PROVIDER_CHANNELS.reconcileDraftBindings, {
+        teamName,
+        memberNames,
+      }),
   };
 }

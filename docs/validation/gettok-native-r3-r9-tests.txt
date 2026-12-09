@@ -1,0 +1,21 @@
+[WARN] Your node_modules are out of sync with your lockfile. The value of the patchedDependencies setting has changed
+
+ RUN  v3.2.6 /native-gettok-work/desktop
+
+ ✓ src/features/gateway-provider/__tests__/native/GetTokConnectionController.test.ts (16 tests) 826ms
+ ✓ src/features/gateway-provider/__tests__/native/GetTokRecipientCoordinator.test.ts (4 tests) 169ms
+ ✓ src/features/token-usage/main/infrastructure/__tests__/JsonTokenUsageLedgerRepository.test.ts (17 tests) 107ms
+ ✓ src/features/gateway-provider/renderer/hooks/__tests__/useGatewayMemberBindings.lifecycle.test.tsx (17 tests) 77ms
+ ✓ src/features/gateway-provider/__tests__/native/getTokSubscriptionView.test.ts (11 tests) 31ms
+ ✓ src/features/token-usage/core/domain/__tests__/snapshotProjection.test.ts (21 tests) 66ms
+ ✓ src/features/token-usage/main/infrastructure/__tests__/GatewayUsageImporter.test.ts (18 tests) 35ms
+ ✓ src/features/gateway-provider/renderer/hooks/__tests__/useGatewayMemberBindings.test.tsx (4 tests) 31ms
+ ✓ src/features/gateway-provider/renderer/hooks/__tests__/useGetTokModelPicker.test.tsx (4 tests) 32ms
+ ✓ src/features/gateway-provider/renderer/hooks/__tests__/useGetTokConnection.test.tsx (3 tests) 40ms
+ ✓ src/features/gateway-provider/__tests__/native/getTokLoopbackCallback.test.ts (4 tests) 66ms
+
+ Test Files  11 passed (11)
+      Tests  119 passed (119)
+   Start at  04:59:03
+   Duration  9.07s (transform 681ms, setup 514ms, collect 1.16s, tests 1.48s, environment 3.00s, prepare 1.02s)
+

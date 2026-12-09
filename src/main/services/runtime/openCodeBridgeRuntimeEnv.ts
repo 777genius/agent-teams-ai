@@ -83,13 +83,14 @@ export async function ensureOpenCodeBridgeRuntimeBinaryEnv({
   onOverrideRejected,
   onWarning,
 }: EnsureOpenCodeBridgeRuntimeBinaryEnvOptions): Promise<void> {
-  // OpenCode's in-process dependency audit can block its HTTP readiness. Match
-  // the Host policy per child: default off, preserving any explicit casing so
-  // Windows never receives a second spelling beside the user's audit choice.
+  // OpenCode installs runtime dependencies inside its HTTP server process.
+  // Arborist's optional advisory calculation can monopolize that process during
+  // cold installs. Apply this only to bridge children, preserving package integrity checks.
   for (const env of [targetEnv, bridgeEnv]) {
-    if (!Object.keys(env).some((key) => key.toUpperCase() === 'NPM_CONFIG_AUDIT')) {
-      env.npm_config_audit = 'false';
+    for (const key of Object.keys(env)) {
+      if (key.toLowerCase() === 'npm_config_audit') env[key] = 'false';
     }
+    env.NPM_CONFIG_AUDIT = 'false';
   }
   targetEnv[OPENCODE_V2_SUPPORT_ROOT_ENV] = getOpenCodeV2SupportRoot();
   bridgeEnv[OPENCODE_V2_SUPPORT_ROOT_ENV] = targetEnv[OPENCODE_V2_SUPPORT_ROOT_ENV];

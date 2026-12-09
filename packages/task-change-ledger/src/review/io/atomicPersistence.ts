@@ -19,6 +19,8 @@ export interface AtomicWriteOptions {
    * partially-written target.
    */
   beforeCommit?: () => Promise<void>;
+  /** Synchronous ownership check performed in the same turn as rename publication. */
+  beforeCommitSync?: () => void;
   /** Cancellation is checked immediately before synchronous publication; a completed rename is final. */
   signal?: AbortSignal;
 }
@@ -32,15 +34,17 @@ export async function renameWithRetry(
   dest: string,
   beforeAttempt?: () => Promise<void>,
   assertCurrent?: () => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  beforeAttemptSync?: () => void
 ): Promise<void> {
   for (let attempt = 1; attempt <= RENAME_PUBLISH_RETRY.maxAttempts; attempt++) {
     await beforeAttempt?.();
     assertCurrent?.();
-    // No event-loop turn can cancel between this check and synchronous publication.
+    // No event-loop turn can invalidate ownership between this check and publication.
+    beforeAttemptSync?.();
     signal?.throwIfAborted();
     try {
-      if (signal) {
+      if (signal || beforeAttemptSync) {
         fs.renameSync(src, dest);
       } else {
         await fs.promises.rename(src, dest);
@@ -113,7 +117,8 @@ export async function atomicWriteAsync(
               throw new Error('Atomic staging identity changed');
           }
         : undefined,
-      options.signal
+      options.signal,
+      options.beforeCommitSync
     );
     if (options.syncDirectory) {
       await syncDirectory(dir, options.durability === 'strict');

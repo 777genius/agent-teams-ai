@@ -32,12 +32,18 @@ export class GatewayCredentialError extends Error {
 }
 
 export class GatewayCredentialStore {
-  constructor(private readonly apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>) {}
+  constructor(
+    private readonly apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>,
+    private readonly managedKeys?: Pick<ApiKeyService, 'save' | 'readValueById'>
+  ) {}
 
   async readExact(storageRef: string, keyFingerprint: string): Promise<ResolvedGatewayCredential> {
     let value: string | null;
     try {
-      value = await this.apiKeys.readValueById(storageRef);
+      if (storageRef.startsWith('gettok:')) {
+        if (!this.managedKeys) throw new Error('Managed credential storage is unavailable.');
+        value = await this.managedKeys.readValueById(storageRef.slice(7));
+      } else value = await this.apiKeys.readValueById(storageRef);
     } catch {
       throw new GatewayCredentialError(
         'The gateway key record cannot be decrypted. Re-enter the original key.',
@@ -74,6 +80,7 @@ export class GatewayCredentialStore {
     teamName: string;
     memberName: string;
     existingStorageRef?: string;
+    managed?: boolean;
   }): Promise<string> {
     if (input.existingStorageRef) {
       try {
@@ -84,12 +91,14 @@ export class GatewayCredentialStore {
         // same fingerprint so accounting identity (usage ref) does not change.
       }
     }
-    const saved = await this.apiKeys.save({
+    const vault = input.managed ? this.managedKeys : this.apiKeys;
+    if (!vault) throw new Error('Secure GetTok storage is unavailable.');
+    const saved = await vault.save({
       name: `Gateway ${input.teamName}/${input.memberName}`,
       envVarName: `GATEWAY_KEY_${input.keyFingerprint.slice(0, 16).toUpperCase()}`,
       value: input.apiKey,
       scope: 'user',
     });
-    return saved.id;
+    return input.managed ? `gettok:${saved.id}` : saved.id;
   }
 }

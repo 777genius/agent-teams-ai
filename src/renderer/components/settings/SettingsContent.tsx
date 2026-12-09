@@ -205,6 +205,7 @@ export const SettingsContent = ({
                   </div>
                 }
               >
+                <GetTokSubscriptionCard />
                 <CliStatusBanner
                   isDashboardActive={isActive && activeSection === 'providers'}
                   mode="settings"
@@ -281,3 +282,4 @@ export const SettingsContent = ({
     </div>
   );
 };
+import { GetTokSubscriptionCard } from '@features/gateway-provider/renderer';

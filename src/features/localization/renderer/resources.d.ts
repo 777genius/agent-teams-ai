@@ -1548,6 +1548,12 @@ export default interface Resources {
         "output": "Output",
         "reasoning": "Reasoning"
       },
+      "sourceFilter": {
+        "all": "All",
+        "getTokHistory": "GetTok history can change after delayed settlement. Subscription allowance is shown in the GetTok card.",
+        "label": "Usage source",
+        "other": "Other"
+      },
       "sources": {
         "costEstimated": "Cost est.",
         "gatewayExact": "Gateway exact",

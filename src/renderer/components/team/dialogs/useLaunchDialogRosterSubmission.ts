@@ -61,7 +61,7 @@ export function useLaunchDialogRosterSubmission(
     members: ReplaceMembersRequest['members'],
     configuredModel: string,
     replaceMembers: TeamsAPI['replaceMembers'],
-    onMembersSaved?: () => void
+    onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>
   ): Promise<void> {
     const intent = submitted.current
       ? submitted.current.intent
@@ -98,7 +98,11 @@ export function useLaunchDialogRosterSubmission(
           savedSettingsFingerprint: captured.savedSettingsFingerprint,
           command: { commandId, idempotencyKey: commandId },
         };
-        const signature = JSON.stringify({ request: launchRequest, members, intent });
+        const signature = JSON.stringify({
+          request: launchRequest,
+          members,
+          intent,
+        });
         if (submitted.current && submitted.current.signature !== signature)
           throw new Error(
             'The previous launch intent changed. Close and reopen launch before submitting changes.'
@@ -128,9 +132,15 @@ export function useLaunchDialogRosterSubmission(
     }
     if (retained) {
       await props.validateMemberSettings?.();
-      await retained.replaceMembers(teamName, { members, memberSettingsRelaunch: intent });
-      onMembersSaved?.();
+      await retained.replaceMembers(teamName, {
+        members,
+        memberSettingsRelaunch: intent,
+      });
+      await onMembersSaved?.({
+        includeTeamLead: intent?.targetKind === 'lead',
+      });
       await useStore.getState().launchTeam(request, retained.launch);
+      await onMembersSaved?.();
       return;
     }
     let metadata: Metadata | undefined;
@@ -207,9 +217,16 @@ export function useLaunchDialogRosterSubmission(
       else await props.onRelaunch(request, members, intent);
     } else {
       await props.validateMemberSettings?.();
-      await replaceMembers(teamName, { members, memberSettingsRelaunch: intent, ...metadata });
-      onMembersSaved?.();
+      await replaceMembers(teamName, {
+        members,
+        memberSettingsRelaunch: intent,
+        ...metadata,
+      });
+      await onMembersSaved?.({
+        includeTeamLead: metadata?.configuration !== undefined || intent?.targetKind === 'lead',
+      });
       await props.onLaunch(launchRequest);
+      await onMembersSaved?.();
     }
   }
   return { captureSource, submit };

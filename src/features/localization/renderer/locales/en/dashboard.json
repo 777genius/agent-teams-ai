@@ -311,6 +311,12 @@
     "viewDetails": "View details"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Usage source",
+      "all": "All",
+      "other": "Other",
+      "getTokHistory": "GetTok history can change after delayed settlement. Subscription allowance is shown in the GetTok card."
+    },
     "title": "Usage",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

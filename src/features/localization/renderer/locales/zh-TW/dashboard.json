@@ -310,6 +310,12 @@
     "viewDetails": "檢視詳情"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "用量來源",
+      "all": "全部",
+      "other": "其他",
+      "getTokHistory": "延遲結算後，GetTok 歷史記錄可能會變更。訂閱可用額度顯示在 GetTok 卡片中。"
+    },
     "title": "用量",
     "gateway": {
       "dailyGranularity": "閘道用量以 UTC 日為單位彙總。",

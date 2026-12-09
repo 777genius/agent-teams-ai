@@ -203,6 +203,75 @@ describe('atomicWriteAsync', () => {
     expect(mockUnlink).toHaveBeenCalledWith(getTmpPath());
   });
 
+  it('refuses publication when synchronous ownership is lost during asynchronous preparation', async () => {
+    let current = true;
+    const beforeCommit = vi.fn(async () => {
+      current = false;
+    });
+    const beforeCommitSync = vi.fn(() => {
+      if (!current) throw new Error('publication owner changed');
+    });
+
+    await expect(
+      atomicWriteAsync(TARGET_PATH, CONTENT, {
+        beforeCommit,
+        beforeCommitSync,
+      })
+    ).rejects.toThrow('publication owner changed');
+
+    expect(beforeCommitSync).toHaveBeenCalledOnce();
+    expect(mockRenameSync).not.toHaveBeenCalled();
+    expect(mockRename).not.toHaveBeenCalled();
+    expect(mockUnlink).toHaveBeenCalledWith(getTmpPath());
+  });
+
+  it('rechecks synchronous ownership after a transient publish failure', async () => {
+    const beforeCommitSync = vi
+      .fn()
+      .mockImplementationOnce(() => undefined)
+      .mockImplementationOnce(() => {
+        throw new Error('publication owner changed');
+      });
+    mockRenameSync.mockImplementationOnce(() => {
+      throw Object.assign(new Error('Transient EPERM'), { code: 'EPERM' });
+    });
+
+    await expect(atomicWriteAsync(TARGET_PATH, CONTENT, { beforeCommitSync })).rejects.toThrow(
+      'publication owner changed'
+    );
+
+    expect(beforeCommitSync).toHaveBeenCalledTimes(2);
+    expect(mockRenameSync).toHaveBeenCalledOnce();
+    expect(mockRename).not.toHaveBeenCalled();
+    expect(mockUnlink).toHaveBeenCalledWith(getTmpPath());
+  });
+
+  it('completes guarded publication before a later ownership change', async () => {
+    let current = true;
+    const beforeCommitSync = vi.fn(() => {
+      if (!current) throw new Error('publication owner changed');
+      queueMicrotask(() => {
+        current = false;
+      });
+    });
+    mockRenameSync.mockImplementationOnce(() => {
+      expect(current).toBe(true);
+    });
+
+    await expect(
+      atomicWriteAsync(TARGET_PATH, CONTENT, {
+        beforeCommitSync,
+        durability: 'strict',
+      })
+    ).resolves.toBeUndefined();
+
+    expect(current).toBe(false);
+    expect(beforeCommitSync).toHaveBeenCalledOnce();
+    expect(mockRenameSync).toHaveBeenCalledWith(getTmpPath(), TARGET_PATH);
+    expect(mockRename).not.toHaveBeenCalled();
+    expect(mockUnlink).not.toHaveBeenCalled();
+  });
+
   it('does not publish when cancellation arrives during asynchronous preparation', async () => {
     const abort = new AbortController();
     const beforeCommit = vi.fn(async () => abort.abort());
