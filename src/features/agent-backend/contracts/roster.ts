@@ -22,6 +22,8 @@ export interface BackendRosterConfiguration {
     memberId: string;
     name: string;
     removedAt: string;
+    removalCommandId?: string;
+    removalRevision?: string;
     settings: BackendRosterSettings;
   }[];
 }

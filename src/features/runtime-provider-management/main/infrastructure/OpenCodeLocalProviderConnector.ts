@@ -364,10 +364,12 @@ export class OpenCodeLocalProviderConnector implements RuntimeLocalProviderConne
 
   async configureGatewayProvider(
     input: RuntimeLocalProviderConfigureInput,
-    target: OpenCodeGatewayProviderTarget
+    target: OpenCodeGatewayProviderTarget,
+    assertCurrent?: () => void
   ): Promise<{ providerId: string; modelRoute: string }> {
+    assertCurrent?.();
     assertGatewayProviderInput(input, target);
-    const result = await this.configureProvider(input, target);
+    const result = await this.configureProvider(input, target, assertCurrent);
     if (!result.configuration) {
       throw new LocalProviderOperationError(
         result.error?.code ?? 'write-failed',
@@ -394,7 +396,8 @@ export class OpenCodeLocalProviderConnector implements RuntimeLocalProviderConne
 
   private async configureProvider(
     input: RuntimeLocalProviderConfigureInput,
-    gatewayOwner?: OpenCodeGatewayProviderTarget
+    gatewayOwner?: OpenCodeGatewayProviderTarget,
+    assertCurrent?: () => void
   ): Promise<RuntimeLocalProviderConfigureResponse> {
     if (
       input?.runtimeId !== 'opencode' ||
@@ -450,6 +453,7 @@ export class OpenCodeLocalProviderConnector implements RuntimeLocalProviderConne
       const setAsSmallModel = input.setAsSmallModel ?? input.setAsDefault;
 
       const configured = await this.configWriter.writeConfig({
+        assertCurrent,
         gatewayOwner,
         scope: input.scope,
         projectPath: input.projectPath,

@@ -5,7 +5,10 @@ import {
   RUNTIME_PROVIDER_MANAGEMENT_OAUTH_PROGRESS,
   type RuntimeProviderOAuthProgressDto,
 } from '@features/runtime-provider-management/contracts';
-import { createRuntimeProviderManagementFeature } from '@features/runtime-provider-management/main';
+import {
+  assertOpenCodeInlineConfigOverrideSafe,
+  createRuntimeProviderManagementFeature,
+} from '@features/runtime-provider-management/main';
 import { composeGatewayProviderRuntime } from '@main/services/gateway/composeGatewayProviderRuntime';
 import { getOpenCodeRuntimeResolverCacheGeneration } from '@main/services/infrastructure/openCodeRuntimeResolverCache';
 import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
@@ -13,6 +16,7 @@ import { shell } from 'electron';
 
 import {
   captureDesktopAgentBackendHttpScope,
+  captureDesktopAgentBackendOriginalReadScope,
   configureDesktopHostTeamOperations,
   getDesktopProviderManagementPort,
 } from '../ipc/agentBackend';
@@ -35,6 +39,7 @@ export function createDesktopProviderManagementFeatures(
     >['readOpenCodeDiagnosticStatus'];
   }
 ) {
+  const originalHost = captureDesktopAgentBackendOriginalReadScope();
   const {
     gatewayProviderRuntime,
     gatewayProviderConnector,
@@ -45,16 +50,23 @@ export function createDesktopProviderManagementFeatures(
     captureHost:
       deps.captureHost ?? (() => captureHostTeamReads(captureDesktopAgentBackendHttpScope())),
     readHostOperation: async (operation) => {
-      const scope = originalHostScope(operation.contextId);
-      return scope.feature.originalTeamOperations.read(operation, scope);
+      if (!originalHost?.isCurrent()) throw new Error('Original Host backend is unavailable.');
+      return originalHost.feature.originalTeamOperations.read(operation, originalHost);
     },
-    assertHostArtifactOwner: async (operation, configHome) => {
+    assertHostArtifactOwner: async (operation, configHome, providerId) => {
       const scope = originalHostScope(operation.contextId);
-      return scope.feature.originalTeamOperations.assertOpenCodeArtifacts(
+      const owner = await scope.feature.originalTeamOperations.assertOpenCodeArtifacts(
         operation,
         configHome,
         scope
       );
+      const assertCurrent = () => {
+        owner.assertCurrent();
+        for (const environment of owner.environments)
+          assertOpenCodeInlineConfigOverrideSafe(environment, { providerId });
+      };
+      assertCurrent();
+      return assertCurrent;
     },
   });
   if (!gatewayLaunchRuntime.hostOperations)

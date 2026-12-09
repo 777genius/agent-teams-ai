@@ -29,6 +29,11 @@ import {
   record,
   valueOf,
 } from './HostGatewayOperationReceipt';
+import {
+  cleanupHostPreparations,
+  createHostMetadataOperation,
+  publishHostDispatch,
+} from './HostGatewayPreparationCleanup';
 import { createHostGatewayRosterConfiguration } from './HostGatewayRosterConfiguration';
 import {
   createHostGatewayTeamOwnership,
@@ -91,23 +96,15 @@ export function createHostGatewayRuntime(deps: {
   captureHost: CaptureHostTeamReads;
   readOperation(operation: HostTeamOperation): Promise<unknown>;
   configurationOperation<T>(teamName: string, operation: () => Promise<T>): Promise<T>;
-  assertArtifactOwner?(operation: HostTeamOperation): Promise<void> | void;
+  assertArtifactOwner?(
+    operation: HostTeamOperation,
+    providerId: string
+  ): Promise<(() => void) | void> | (() => void) | void;
   onRecoveryFailure?(): void;
 }) {
   const metadata = deps.metadata;
   const preparing = new Map<string, number>();
-  async function metadataOperation<T>(
-    required: boolean,
-    action: () => Promise<T>
-  ): Promise<T | undefined> {
-    try {
-      return await action();
-    } catch (error) {
-      if (required) throw error;
-      deps.onRecoveryFailure?.();
-      return undefined;
-    }
-  }
+  const metadataOperation = createHostMetadataOperation(deps.onRecoveryFailure);
   const operationKey = (
     value: Pick<HostTeamOperation, 'ownerResourceRef' | 'contextId' | 'commandId'>,
     kind: GatewayHostCorrelation['operation']
@@ -500,9 +497,10 @@ export function createHostGatewayRuntime(deps: {
       await metadataOperation(
         prior.some((row) => Boolean(row.gatewayUsageRef)),
         async () => {
+          const rows = await originalRows(operation);
           if (operationKind(operation.method) === 'launch')
-            await observeLaunch(operation, result, prior, true);
-          else await observeHostProbe(metadata, operation, result, prior);
+            await observeLaunch(operation, result, rows, true);
+          else await observeHostProbe(metadata, operation, result, rows);
         }
       );
       return result;
@@ -628,7 +626,9 @@ export function createHostGatewayRuntime(deps: {
             }
             if (member.provider !== 'opencode')
               throw new Error('This GetTok model requires OpenCode.');
-            await deps.assertArtifactOwner?.(operation);
+            const artifactOwner = await deps.assertArtifactOwner?.(operation, route.sourceId);
+            const assertArtifactCurrent =
+              typeof artifactOwner === 'function' ? artifactOwner : undefined;
             selected.current();
             const connection = await deps.feature.resolveMemberConnection(
               selected.teamName,
@@ -647,13 +647,20 @@ export function createHostGatewayRuntime(deps: {
               throw new Error('This participant no longer owns its saved gateway route.');
             await snapshotMember(member, connection);
             await deps.feature.markRuntimeArtifactActive(connection.gatewayUsageRef);
-            await deps.connector.configureGatewayProvider(artifact.input, artifact.target);
-            await deps.assertArtifactOwner?.(operation);
+            await deps.connector.configureGatewayProvider(artifact.input, artifact.target, () => {
+              selected.current();
+              assertArtifactCurrent?.();
+            });
+            assertArtifactCurrent?.();
             selected.current();
           }
         } catch (error) {
-          await Promise.allSettled(
-            ids.map((id) => metadata.abortUnspawnedLaunch(id, 'undispatched-only'))
+          await cleanupHostPreparations(
+            metadata,
+            ids.map((id) => ({ id })),
+            'undispatched-only',
+            deps.onRecoveryFailure,
+            error
           );
           throw error;
         }
@@ -669,14 +676,13 @@ export function createHostGatewayRuntime(deps: {
             ...ids,
             ...retained.filter((row) => !row.endedAt || row.hostNoAllocation).map((row) => row.id),
           ];
-          if (
-            dispatchIds.length &&
-            !(await metadataOperation(managed, async () => {
-              await metadata.markHostDispatched(dispatchIds);
-              return true;
-            }))
-          )
-            ids.length = 0;
+          const dispatched = dispatchIds.length
+            ? await metadataOperation(managed, () =>
+                publishHostDispatch(metadata, dispatchIds, ids, prior, deps.onRecoveryFailure)
+              )
+            : [];
+          if (!dispatched) ids.length = 0;
+          const newDispatches = (dispatched ?? []).filter(({ id }) => ids.includes(id));
           let result;
           try {
             result =
@@ -697,8 +703,12 @@ export function createHostGatewayRuntime(deps: {
               (error instanceof BackendRoutingError || error instanceof HostClientError) &&
               error.outcome === 'not-dispatched'
             )
-              await Promise.allSettled(
-                ids.map((id) => metadata.abortUnspawnedLaunch(id, 'not-dispatched'))
+              await cleanupHostPreparations(
+                metadata,
+                newDispatches,
+                'not-dispatched',
+                deps.onRecoveryFailure,
+                error
               );
             throw error;
           }
@@ -708,8 +718,11 @@ export function createHostGatewayRuntime(deps: {
             result.ok === false &&
             result.outcome === 'not-dispatched'
           )
-            await Promise.allSettled(
-              ids.map((id) => metadata.abortUnspawnedLaunch(id, 'not-dispatched'))
+            await cleanupHostPreparations(
+              metadata,
+              newDispatches,
+              'not-dispatched',
+              deps.onRecoveryFailure
             );
           await metadataOperation(managed, async () => {
             const rows = ids.length ? await originalRows(operation) : [];

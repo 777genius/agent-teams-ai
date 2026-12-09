@@ -74,11 +74,20 @@ export function createGatewayLaunchRuntime(deps: {
       feature: deps.feature,
       metadata,
       connector: {
-        async configureGatewayProvider(input, target) {
+        async configureGatewayProvider(input, target, assertCurrent) {
           // Main's existing readiness origin reads the canonical artifact. The
           // selected Host reads its private config; both reference this same source.
-          const original = await deps.connector.configureGatewayProvider(input, target);
-          const captured = await deps.host!.connector.configureGatewayProvider(input, target);
+          const original = await deps.connector.configureGatewayProvider(
+            input,
+            target,
+            assertCurrent
+          );
+          assertCurrent?.();
+          const captured = await deps.host!.connector.configureGatewayProvider(
+            input,
+            target,
+            assertCurrent
+          );
           if (
             original.providerId !== captured.providerId ||
             original.modelRoute !== captured.modelRoute

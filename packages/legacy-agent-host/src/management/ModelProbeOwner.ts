@@ -4,6 +4,8 @@ import { prepareModelProbeContextual } from './PreparedManagementTargets.js';
 
 import {
   assertManagementTarget,
+  readModelProbeCancellation,
+  retainModelProbeCancellation,
   createProbeReader,
   ManagementCommandError,
   modelProbeIdentitySchema as identity,
@@ -531,6 +533,23 @@ export class ModelProbeOwner {
       return this.snapshot(cancelled);
     }
     return this.snapshot(entry?.saved ?? saved);
+  }
+
+  isPreparationCancelled(commandId: string, context: string): boolean {
+    this.assertAdmission();
+    return readModelProbeCancellation(this.options.store, commandId, context);
+  }
+
+  cancelUnstartedPreparation(commandId: string, context: string): void {
+    this.assertAdmission();
+    if (this.active.has(commandId) || this.debt.has(commandId))
+      throw new ManagementCommandError('held');
+    retainModelProbeCancellation(
+      this.options.store,
+      commandId,
+      context,
+      this.preparing.get(commandId)
+    );
   }
 
   /** Composition cleanup only: the retained context binds the exact original Team selection. */

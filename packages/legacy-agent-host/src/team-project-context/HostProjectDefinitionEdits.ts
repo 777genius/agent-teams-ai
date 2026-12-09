@@ -11,7 +11,7 @@ import { projectDefinitionSettings } from './projectLaunchSettings.js';
 import type { ProjectDefinitionPlan } from './projectDefinitionPlan.js';
 import type { HostProjectTarget } from './HostTeamProjectContexts.js';
 import type { LiveRosterOperation } from '../composition/executeLiveRosterMembership.js';
-import type { LiveRosterResponse } from '../team/liveRosterMembership.js';
+import type { LiveRosterCaptureView, LiveRosterResponse } from '../team/liveRosterMembership.js';
 import type { HostedTeam } from '../composition/MemberEntry.js';
 import type { TeamRegistry } from '../team-registry/TeamRegistry.js';
 import type { TeamStore } from '../team/ports.js';
@@ -80,18 +80,18 @@ export class HostProjectDefinitionEdits {
   }
 
   private validateOriginal(target: HostProjectTarget, plan: ProjectDefinitionPlan, input: LiveRosterOperation): void {
-    const expected = replaceRosterPayloadSchema.parse(input.conversation.phase === 'read'
+    const expected = replaceRosterPayloadSchema.parse(input.method === 'team.roster.lookup'
       ? (input.payload as { expected: unknown }).expected : input.payload);
     if (plan.commandId !== input.commandId || plan.logicalHandleId !== target.handleId ||
         plan.logicalScopeDigest !== digest(target.team.definition.scope) || plan.principalId !== this.options.principalId ||
         digest(plan.payload) !== digest(expected)) throw new TeamOwnerError('conflict');
-    if (this.current(target.team, input.conversation.phase !== 'read').authorityRevision !== plan.authorityRevision) throw new TeamOwnerError('forbidden');
+    if (this.current(target.team, input.method !== 'team.roster.lookup').authorityRevision !== plan.authorityRevision) throw new TeamOwnerError('forbidden');
   }
 
   async execute(target: HostProjectTarget, input: LiveRosterOperation): Promise<LiveRosterResponse | undefined> {
-    const source = this.describe(target, input.conversation.phase !== 'read');
+    const source = this.describe(target, input.method !== 'team.roster.lookup');
     if (!source) return undefined;
-    const original = replaceRosterPayloadSchema.parse(input.conversation.phase === 'read'
+    const original = replaceRosterPayloadSchema.parse(input.method === 'team.roster.lookup'
       ? (input.payload as { expected: unknown }).expected : input.payload);
     let plan = readProjectDefinitionPlan(source.store, input.commandId);
     if (!plan) {
@@ -124,12 +124,51 @@ export class HostProjectDefinitionEdits {
       if (!logicalReceipt) throw new TeamOwnerError('hold');
       return { ok: true, value: logicalReceipt };
     }
-    if (input.conversation.phase === 'read') {
-      for (const captured of plan.children) if (plan.issued.includes(captured.commandId)) {
+    const envelope = (captured: ProjectDefinitionPlan['children'][number], capture: LiveRosterCaptureView) => ({
+      logicalCommandId: plan!.commandId, logicalHandleId: target.handleId,
+      logicalTeamId: target.team.definition.binding.teamId,
+      logicalExpectedRevision: plan!.payload.expectedRevision,
+      logicalRequestDigest: digest({ commandId: plan!.commandId, payload: plan!.payload }),
+      selectionDigest: digest({ handleId: captured.record.binding.handleId,
+        scope: captured.record.binding.scope, payload: captured.payload, liveRosterCapture: capture }),
+    });
+    const terminal = () => {
+      const capture = plan!.rejectedCapture;
+      const child = plan!.children.find(value => value.commandId === capture?.commandId);
+      if (!capture || !child || input.conversation.phase === 'settle' &&
+          input.conversation.captureDigest !== capture.captureDigest) return held();
+      this.child(target, plan!, child);
+      return parseLiveRosterResponse({ ok: false, code: 'hold', outcome: 'rejected',
+        uncontinuedCapture: capture, projectDefinition: envelope(child, capture) });
+    };
+    const rejectedResponse = (captured: ProjectDefinitionPlan['children'][number], response: LiveRosterResponse) => {
+      if (response.ok || response.outcome !== 'rejected' || !response.uncontinuedCapture) return undefined;
+      const capture = response.uncontinuedCapture;
+      if (capture.commandId !== captured.commandId || capture.teamId !== captured.record.teamId ||
+          capture.expectedRevision !== captured.payload.expectedRevision ||
+          capture.requestDigest !== digest({ commandId: captured.commandId, payload: captured.payload }) ||
+          plan!.issued.some(id => id !== captured.commandId && !plan!.completed.includes(id)))
+        return held();
+      plan!.phase = 'rejected'; plan!.rejectedCapture = capture;
+      writeProjectDefinitionPlan(source.store, plan!); this.warm.delete(plan!.commandId);
+      return terminal();
+    };
+    if (plan.phase === 'rejected') return terminal();
+    if (input.conversation.phase === 'read' || input.conversation.phase === 'settle') {
+      if (this.running.has(plan.commandId)) return held();
+      for (const captured of plan.children) if (plan.issued.includes(captured.commandId) &&
+          !plan.completed.includes(captured.commandId)) {
         this.child(target, plan, captured);
-        await this.options.executeLive({ ...input, teamId: captured.record.teamId, commandId: captured.commandId,
+        const response = parseLiveRosterResponse(await this.options.executeLive({
+          ...input, teamId: captured.record.teamId, commandId: captured.commandId,
           binding: { ...input.binding, handleId: captured.record.binding.handleId, scope: captured.record.binding.scope },
-          payload: { expected: captured.payload }, conversation: { phase: 'read' } });
+          payload: { expected: captured.payload }, conversation: input.conversation,
+        }));
+        this.child(target, plan, captured);
+        const rejected = rejectedResponse(captured, response);
+        if (rejected) return rejected;
+        if (response.ok && 'liveRosterCapture' in response)
+          return { ...response, projectDefinition: envelope(captured, response.liveRosterCapture) };
       }
       return held();
     }
@@ -161,13 +200,10 @@ export class HostProjectDefinitionEdits {
           ...(wasIssued && localModelReadinessOrigin ? { localModelReadinessOrigin } : {}) };
         const response = parseLiveRosterResponse(await this.options.executeLive(childInput));
         this.child(target, plan, captured);
-        if (response.ok && 'liveRosterCapture' in response) return { ...response, projectDefinition: {
-          logicalCommandId: input.commandId, logicalHandleId: target.handleId,
-          logicalTeamId: target.team.definition.binding.teamId, logicalExpectedRevision: original.expectedRevision,
-          logicalRequestDigest: digest({ commandId: input.commandId, payload: original }),
-          selectionDigest: digest({ handleId: captured.record.binding.handleId,
-            scope: captured.record.binding.scope, payload: captured.payload, liveRosterCapture: response.liveRosterCapture }),
-        } };
+        if (response.ok && 'liveRosterCapture' in response)
+          return { ...response, projectDefinition: envelope(captured, response.liveRosterCapture) };
+        const rejected = rejectedResponse(captured, response);
+        if (rejected) return rejected;
         if (!response.ok || !('value' in response)) return held();
         if (response.value.commandId !== captured.commandId ||
             child.connection.lookupRoster(captured.commandId, captured.payload)?.revision !== response.value.revision) throw new TeamOwnerError('hold');

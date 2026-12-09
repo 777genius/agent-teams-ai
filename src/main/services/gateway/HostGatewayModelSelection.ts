@@ -22,6 +22,17 @@ export function gatewayModel(model: string | undefined) {
   return route && isManagedOpenCodeGatewayProviderId(route.sourceId) ? route : null;
 }
 
+/** V1 bare overrides retain the provider captured by Host; qualified choices replace it. */
+export function hostLaunchModel(
+  selected: { provider: string; model: string; qualifiedModel?: string } | null,
+  override?: string
+): string | undefined {
+  if (override === undefined) return selected?.qualifiedModel ?? selected?.model;
+  if (selected?.provider !== 'opencode' || override.includes('/')) return override;
+  const captured = parseOpenCodeQualifiedModelRef(selected.qualifiedModel ?? selected.model);
+  return captured ? `${captured.sourceId}/${override}` : override;
+}
+
 /** Provider spelling is user-controlled; retained source ownership identifies GetTok. */
 export function isManagedHostModel(
   model: string | undefined,

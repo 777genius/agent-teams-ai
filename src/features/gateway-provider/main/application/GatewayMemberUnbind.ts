@@ -198,7 +198,10 @@ export async function unbindGatewayMember(input: {
             gatewayUsageRef: binding.gatewayUsageRef,
             boundAt: binding.boundAt,
             ...(savedModel.model ? { model: savedModel.model } : {}),
+            ownershipSelection: binding.ownershipSelection ?? ownershipSelection,
           };
+          binding.ownershipSelection ??= ownershipSelection;
+          if (source) source.ownershipSelection ??= binding.ownershipSelection;
           binding.draftOwner = draftOwner;
           binding.draftChange = { kind: 'detach', previous };
         }, assertCurrent);

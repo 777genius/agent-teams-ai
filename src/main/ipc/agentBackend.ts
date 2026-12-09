@@ -173,6 +173,18 @@ export function captureDesktopAgentBackendHttpScope() {
   });
 }
 
+/** Background receipt reads retain this backend; UI context changes cannot retarget them. */
+export function captureDesktopAgentBackendOriginalReadScope() {
+  const original = active;
+  return (
+    original &&
+    Object.freeze({
+      feature: original.feature,
+      isCurrent: () => active === original,
+    })
+  );
+}
+
 /** Main's existing backup timer only; no renderer/backend/owner selector is accepted. */
 export async function runDesktopHostBackup(mode: 'snapshot' | 'reconcile'): Promise<void> {
   const scope = captureDesktopAgentBackendHttpScope();

@@ -17,7 +17,16 @@ import {
 
 import { createHostGatewaySavedModelReader } from './GatewayDraftOwnershipReaders';
 import { hostGatewayRunId } from './GatewayRunMetadataStore';
-import { configuredHostGatewayMembers, gatewayModel } from './HostGatewayModelSelection';
+import {
+  configuredHostGatewayMembers,
+  gatewayModel,
+  hostLaunchModel,
+} from './HostGatewayModelSelection';
+import {
+  confirmedHostRosterRevision,
+  createHostRosterBindingRetirement,
+} from './HostGatewayRosterRetirement';
+import { settleUncontinuedHostRoster } from './HostGatewayRosterSettlement';
 
 import type {
   GatewayHostCorrelation,
@@ -33,7 +42,6 @@ import type {
   HostTeamOperation,
   HostTeamOperationIntegration,
 } from '@features/agent-backend/main';
-import type { GatewayProviderFeatureFacade } from '@features/gateway-provider/main';
 
 export type HostReads = Pick<
   CapturedHostTeamReads,
@@ -84,7 +92,12 @@ export function createHostGatewayTeamOwnership(
     return matches[0];
   };
 
-  const getMemberModel = createHostGatewaySavedModelReader({ capture, requireReads, find });
+  const getMemberModel = createHostGatewaySavedModelReader({
+    capture,
+    requireReads,
+    find,
+    requiresExplicitSelection: Boolean(isLegacyMemberSaved),
+  });
 
   return {
     getMemberModel,
@@ -175,6 +188,8 @@ export function createHostGatewayTeamOwnership(
           return isLegacyMemberSaved(teamName, memberName);
         return false;
       }
+      if (ownershipSelection === undefined && isLegacyMemberSaved)
+        throw new Error('The original Gateway team ownership is ambiguous. Refresh and retry.');
       if (ownershipSelection && team.selection !== ownershipSelection) return false;
       // Registry members are the immutable creation intent. Only this existing
       // fenced reader knows the current roster after additions and removals.
@@ -192,188 +207,17 @@ export {
   createGatewaySavedModelReader,
 } from './GatewayDraftOwnershipReaders';
 
-/** A mutable launch/roster read is not a receipt for a completed original mutation. */
-export function confirmedHostRosterRevision(
-  result: unknown,
-  commandId: string
-): string | undefined {
-  if (
-    !result ||
-    typeof result !== 'object' ||
-    Array.isArray(result) ||
-    !('ok' in result) ||
-    result.ok !== true ||
-    !('value' in result) ||
-    !result.value ||
-    typeof result.value !== 'object' ||
-    Array.isArray(result.value) ||
-    !('commandId' in result.value) ||
-    result.value.commandId !== commandId ||
-    !('revision' in result.value) ||
-    typeof result.value.revision !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(result.value.revision)
-  )
-    return undefined;
-  return result.value.revision;
-}
+export { confirmedHostRosterRevision } from './HostGatewayRosterRetirement';
 
-/** Retire only the original funding receipt of a confirmed, removed logical roster member. */
 export function withHostRosterBindingRetirement(
   run: HostTeamOperationIntegration,
-  deps: {
-    feature: Pick<
-      GatewayProviderFeatureFacade,
-      'readGatewayRetirementSnapshot' | 'retireMemberGatewayBindings'
-    >;
-    captureHost: CaptureHostTeamReads;
-    configurationOperation<T>(teamName: string, operation: () => Promise<T>): Promise<T>;
-    onRecoveryFailure?(): void;
-  }
+  deps: Omit<Parameters<typeof createHostRosterBindingRetirement>[1], 'resolveTeamName'>
 ): HostTeamOperationIntegration {
-  return async (operation, dispatch) => {
-    const lookup = operation.method === 'team.roster.lookup';
-    if ((!lookup && operation.method !== 'team.roster.replace') || !operation.handle)
-      return run(operation, dispatch);
-    const original = structuredClone(operation);
-    const parsed = replaceRosterPayloadSchema.safeParse(
-      lookup &&
-        original.payload &&
-        typeof original.payload === 'object' &&
-        'expected' in original.payload
-        ? original.payload.expected
-        : original.payload
-    );
-    if (!parsed.success) return run(original, dispatch);
-    const selection = hostTeamSelectionKey(operation.handle.handleId);
-    const nextNames = new Set(parsed.data.members.map((member) => member.name.toLowerCase()));
-    const prepare = async () => {
-      const reads = await deps.captureHost();
-      if (!reads) return;
-      if (reads.contextId !== original.contextId || reads.unavailableOwners.length)
-        throw new Error('Host roster ownership is unavailable.');
-      const connection = reads.connection(selection);
-      if (connection.ownerResourceRef !== original.ownerResourceRef)
-        throw new Error('The original Host roster owner changed.');
-      if (connection.projectContext) return;
-      const saved = await reads.observeSavedConfiguration(selection);
-      if (!lookup && saved.configuration.revision !== parsed.data.expectedRevision) return;
-      const candidates = (
-        lookup ? saved.configuration.removedMembers : saved.configuration.members
-      ).filter(
-        (member) => member.name !== 'team-lead' && !nextNames.has(member.name.toLowerCase())
-      );
-      if (!candidates.length) return;
-      const gatewayCandidates = configuredHostGatewayMembers(
-        saved.configuration.savedSettings!,
-        candidates
-      ).filter(
-        // A removed member can inherit today's lead provider even though its
-        // persisted model route is still the exact managed OpenCode route.
-        // Source ownership below supplies the proof; do not filter by today's
-        // inherited provider before checking that exact route.
-        (member) => gatewayModel(member.model)
-      );
-      // Ordinary provider removals must not depend on Gateway source enumeration.
-      if (!gatewayCandidates.length) return;
-      const owner = await createHostGatewayTeamOwnership(async () => reads).resolveTeamName(
-        selection
-      );
-      const retirementSnapshot = await deps.feature.readGatewayRetirementSnapshot();
-      const sources = retirementSnapshot.sources.filter((source) => {
-        if (
-          source.teamName !== owner.teamName ||
-          !source.hasActiveBinding ||
-          source.managed?.kind !== 'gettok'
-        )
-          return false;
-        const candidate = gatewayCandidates.find((member) => member.name === source.memberName);
-        return Boolean(
-          candidate &&
-          source.managed &&
-          candidate.model ===
-            buildOpenCodeGatewayModelRoute({
-              providerId: toOpenCodeGatewayProviderId(source),
-              defaultModelId: source.managed.modelId,
-            })
-        );
-      });
-      const bindings = sources.length
-        ? retirementSnapshot.bindings.filter((binding) => binding.teamName === owner.teamName)
-        : [];
-      owner.assertCurrent();
-      return async (result: unknown) => {
-        const revision = confirmedHostRosterRevision(result, original.commandId);
-        if (!revision) return;
-        await deps.configurationOperation(owner.teamName, async () => {
-          owner.assertCurrent();
-          const confirmed = await reads.observeSavedConfiguration(selection);
-          const receipts = sources.flatMap((source) => {
-            const candidate = gatewayCandidates.find((member) => member.name === source.memberName);
-            const binding = bindings.find(
-              (item) =>
-                item.teamName === owner.teamName &&
-                item.memberName === source.memberName &&
-                item.gatewayUsageRef === source.gatewayUsageRef
-            );
-            const removed = confirmed.configuration.removedMembers.find(
-              (member) =>
-                member.memberId === candidate?.memberId && member.name === source.memberName
-            );
-            if (
-              !removed ||
-              !candidate ||
-              !binding ||
-              confirmed.configuration.members.some(
-                (member) => member.name.toLowerCase() === source.memberName.toLowerCase()
-              )
-            )
-              return [];
-            // Candidate.model resolves inherited/default member models through the
-            // same Host policy used during preparation. lastBoundAt is wall-clock
-            // chronology; binding.boundAt remains the exact compare-and-delete receipt.
-            if (
-              !source.managed ||
-              candidate.model !==
-                buildOpenCodeGatewayModelRoute({
-                  providerId: toOpenCodeGatewayProviderId(source),
-                  defaultModelId: source.managed.modelId,
-                }) ||
-              !(Date.parse(source.lastBoundAt) < Date.parse(removed.removedAt))
-            )
-              return [];
-            return [
-              {
-                memberName: source.memberName,
-                gatewayUsageRef: source.gatewayUsageRef,
-                boundAt: binding.boundAt,
-              },
-            ];
-          });
-          if (receipts.length)
-            await deps.feature.retireMemberGatewayBindings(
-              owner.teamName,
-              receipts,
-              owner.assertCurrent
-            );
-        });
-      };
-    };
-    const retire = await prepare().catch(() => {
-      // Host roster operations remain authoritative even when Gateway preflight
-      // is temporarily unavailable; a later exact lookup can retry retirement.
-      deps.onRecoveryFailure?.();
-      return undefined;
-    });
-    const result = await run(original, dispatch);
-    try {
-      await retire?.(result);
-    } catch {
-      // The Host receipt is already authoritative. The retained removal tombstone
-      // lets the next lookup/reconciliation retry this exact Gateway retirement.
-      deps.onRecoveryFailure?.();
-    }
-    return result;
-  };
+  return createHostRosterBindingRetirement(run, {
+    ...deps,
+    resolveTeamName: (reads, selection) =>
+      createHostGatewayTeamOwnership(async () => reads).resolveTeamName(selection),
+  });
 }
 
 type RosterLaunchRead = (operation: HostTeamOperation) => Promise<{
@@ -527,9 +371,13 @@ export function createRosterCaptureObserver(
     let required = Boolean(gateway || gatewayModel(member?.model));
     try {
       const rows = await readRows();
-      const row = rows.find(
+      const candidates = rows.filter(
         (item) => item.memberName === capture.target.name && item.hostDispatched && !item.endedAt
       );
+      const row =
+        candidates.find((item) => item.hostHandleId === execution.handleId) ??
+        candidates.find((item) => !item.hostCapturedBinding) ??
+        candidates[0];
       const binding = capture.runtimeBinding;
       // Preparation already classified the exact member route against the existing
       // binding and Usage owners. A custom provider ID can look like GetTok.
@@ -580,12 +428,14 @@ export async function observeHostRosterLaunch(
   rows: readonly RosterSnapshot[],
   deps: {
     captureHost: CaptureHostTeamReads;
-    metadata: Pick<GatewayRunMetadataStore, 'recordHostRuns'>;
+    metadata: Pick<GatewayRunMetadataStore, 'recordHostRuns' | 'abortUnspawnedLaunch'>;
   },
   readLaunch: RosterLaunchRead
 ): Promise<void> {
   const revision = confirmedHostRosterRevision(result, operation.commandId);
-  if (!revision || !operation.handle || !rows.some((row) => row.hostCapturedBinding)) return;
+  const rejected = await settleUncontinuedHostRoster(operation, result, rows, deps);
+  if ((!revision && !rejected) || !operation.handle || !rows.some((row) => row.hostCapturedBinding))
+    return;
   const reads = await deps.captureHost();
   if (!reads || reads.contextId !== operation.contextId || reads.unavailableOwners.length) return;
   const original = reads.connection(hostTeamSelectionKey(operation.handle.handleId));
@@ -704,9 +554,18 @@ export async function selectHostGatewayMembers(
     (member) => member.role === 'lead'
   )?.memberId;
   let savedOnly = false;
+  let assertExecutionCurrent: () => void = () => undefined;
   if (operation.method === 'team.launch.probe.start') {
     const probe = teamModelProbeSelectionSchema.parse(operation.payload);
-    const prior = members.find((member) => member.memberId === probe.memberId);
+    const execution =
+      connection.handle.handleId === logical.handle.handleId
+        ? saved
+        : await reads.observeSavedConfiguration(selection);
+    assertExecutionCurrent = () => execution.assertCurrent();
+    const participant = execution.configuration.members.find(
+      (member) => member.memberId === probe.memberId
+    );
+    const prior = participant && members.find((member) => member.name === participant.name);
     const name = probe.draft
       ? probe.draft.target.kind === 'lead'
         ? 'team-lead'
@@ -750,10 +609,12 @@ export async function selectHostGatewayMembers(
         const choice = choices.find(
           (choice) => record(choice) && choice.memberId === member.memberId
         );
-        const model =
+        const model = hostLaunchModel(
+          member.selected,
           record(choice) && choice.model !== undefined
             ? modelSelectionSchema.parse(choice.model)
-            : (member.selected?.qualifiedModel ?? member.selected?.model);
+            : undefined
+        );
         const binding = captured.launch.members.find(
           (row) => row.memberId === member.memberId
         )?.binding;
@@ -784,6 +645,7 @@ export async function selectHostGatewayMembers(
   const current = () => {
     reads.assertCurrent();
     saved.assertCurrent();
+    assertExecutionCurrent();
     resolved.assertCurrent();
     product.assertCurrent();
   };

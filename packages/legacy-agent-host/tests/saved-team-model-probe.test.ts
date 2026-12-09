@@ -2023,6 +2023,50 @@ test('V1 saved selected-provider overlay reuses the private source and still rej
   assert.throws(recipe, { reason: 'probe-default-recipe' });
 });
 
+for (const effort of [undefined, 'high'] as const)
+  for (const selected of ['TEST-previous', 'TEST-next'] as const)
+    test(`V1 saved discovery overlay rebases ${selected} with ${String(effort)} effort without managed preferences`, async (t) => {
+      const f = await fixture(t);
+      selectProvider(f, 'opencode');
+      const template = f.profile.runtime!.providerTemplates![0]!;
+      assert(template.provider === 'opencode');
+      assert.equal(template.managedPreferences, undefined);
+      template.environment.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+        enabled_providers: ['TEST-local'],
+        provider: {
+          'TEST-previous': { options: { baseURL: 'http://127.0.0.1:43181/v1' } },
+          'TEST-next': { options: { baseURL: 'http://127.0.0.1:43182/v1' } },
+        },
+        testUnrelated: 'TEST-preserved',
+      });
+      const saved = applyLaunchConfiguration(template, { model: 'TEST-previous/TEST-model' });
+      const original = structuredClone(saved);
+      const input: TeamModelProbeSelection = {
+        launchId: 'TEST-launch', rosterRevision: f.team.connection.readRoster().revision,
+        memberId: 'team-lead', model: `${selected}/TEST-model`,
+        ...(effort === undefined ? {} : { effort }),
+        draft: { providerId: 'opencode', target: { kind: 'lead' }, workspace: f.root },
+      };
+      const recipe = () => resolveTeamModelProbeRecipe({
+        runtime: f.profile.runtime, team: f.team, input, saved,
+        readPrivateRecipe: () => ({ recipe: structuredClone(template), processOrigin: undefined }),
+      });
+      const prepared = applyTeamModelProbeSelection(recipe(), input);
+      const nextLaunch = applyLaunchConfiguration(template, {
+        model: input.model, ...(effort === undefined ? {} : { effort }),
+      });
+      assert.deepEqual(prepared.environment, nextLaunch.environment);
+      assert.deepEqual(JSON.parse(prepared.environment.OPENCODE_CONFIG_CONTENT!).enabled_providers,
+        ['TEST-local', selected]);
+      assert.equal(JSON.parse(prepared.environment.OPENCODE_CONFIG_CONTENT!).testUnrelated,
+        'TEST-preserved');
+      assert.equal(prepared.accountBinding, saved.accountBinding);
+      assert.deepEqual(saved, original, 'the original selected recipe remains unchanged');
+      assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), [], 'recipe comparison allocates nothing');
+      template.environment.TEST_SOURCE_DRIFT = 'TEST-changed';
+      assert.throws(recipe, { reason: 'probe-default-recipe' });
+    });
+
 test('V1 saved custom provider overlay normalizes the private source before identity comparison', async (t) => {
   const f = await fixture(t);
   selectProvider(f, 'opencode');

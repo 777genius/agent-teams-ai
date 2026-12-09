@@ -3,6 +3,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
+import {
+  buildBudgetStatus,
+  evaluateTeamBudgetEnforcement,
+} from '@features/token-usage/core/domain';
 import { createTokenUsageFeature } from '@features/token-usage/main';
 import { createHostTeamUsageAliases } from '@main/composition/createHostTeamUsageAliases';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -127,9 +131,15 @@ describe('Host Usage ownership aliases', () => {
       'unresolved-copy',
       unknown,
     ]);
-    expect(legacy).toHaveBeenCalledWith(['project-alpha', 'ordinary-copy', 'unresolved-copy']);
-    expect(result.aliases.get('alpha')).toBe(selection);
-    expect(result.aliases.get('project-alpha')).toBe(selection);
+    expect(legacy).toHaveBeenCalledWith([
+      'alpha',
+      'project-alpha',
+      'ordinary-copy',
+      'unresolved-copy',
+    ]);
+    expect(result.aliases.has('alpha')).toBe(false);
+    expect(result.aliases.get('project-alpha')).toBe('alpha');
+    expect(result.selectionAliases?.get('alpha')).toBe(selection);
     expect(result.aliases.get('ordinary-copy')).toBe('ordinary');
     expect(result.unresolvedNames).toEqual(['unresolved-copy', unknown]);
   });
@@ -146,5 +156,76 @@ describe('Host Usage ownership aliases', () => {
     expect(legacy).toHaveBeenCalledWith(['alpha', 'project-alpha']);
     expect(result.aliases.get('project-alpha')).toBe('alpha');
     expect(result.unresolvedNames).toEqual([selection]);
+  });
+
+  it('preserves logical budget enforcement and expands either Usage selection through project copies once', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'host-logical-budget-'));
+    const resolve = createHostTeamUsageAliases(
+      async () => new Map([['alpha', selection]]),
+      async () => ({ aliases: new Map([['ptc-alpha', 'alpha']]), unresolvedNames: [] })
+    );
+    const feature = createTokenUsageFeature({
+      ledgerPath: path.join(root, 'ledger.json'),
+      teamsBasePath: path.join(root, 'teams'),
+      importers: [],
+      budgetTeamNameAliases: resolve,
+    });
+    fixtures.push({ root, feature });
+    const runs = [
+      run('lead', true),
+      { ...run('copy-lead', true), teamName: 'ptc-alpha' },
+      { ...run('copy-ordinary', false), teamName: 'ptc-alpha' },
+    ];
+    const events = [
+      event('lead', true, 5),
+      { ...event('copy-ordinary', false, 2), teamName: 'ptc-alpha' },
+    ];
+    await feature.recordRuns(runs);
+    await feature.ingestEvents(events);
+    for (const teamNames of [['alpha'], [selection], ['alpha', selection]]) {
+      const snapshot = await feature.getSnapshot({ teamNames, sourceFilter: 'all' });
+      expect(snapshot.degraded).toBe(false);
+      expect(snapshot.summary.billableCostUsd).toBe(7);
+      expect(snapshot.summary.runCount).toBe(3);
+      expect(
+        (await feature.getSnapshot({ teamNames, sourceFilter: 'gettok' })).summary.billableCostUsd
+      ).toBe(5);
+      expect(
+        (await feature.getSnapshot({ teamNames, sourceFilter: 'other' })).summary.billableCostUsd
+      ).toBe(2);
+    }
+    const aliases = await resolve(['alpha', 'ptc-alpha']);
+    const budget = buildBudgetStatus({
+      now: new Date(at),
+      usageUpdatedAt: at,
+      ledger: { runs, events },
+      degraded: false,
+      settings: {
+        teams: {
+          'team:alpha': {
+            monthlyApiEquivalentCostLimitUsd: 6,
+            thresholds: [100],
+            notificationsEnabled: true,
+            onExceeded: 'block_launch',
+          },
+        },
+      },
+      policy: { enabled: true, nativeToasts: false },
+      teamNameAliases: aliases.aliases,
+    });
+    expect(budget.targets).toEqual([
+      expect.objectContaining({
+        scope: 'team',
+        id: 'team:alpha',
+        metrics: [expect.objectContaining({ value: 7, limit: 6 })],
+      }),
+    ]);
+    expect(evaluateTeamBudgetEnforcement(budget, 'alpha')).toEqual({
+      action: 'block_launch',
+      state: 'exceeded',
+    });
+    expect(
+      budget.options.some((option) => option.scope === 'team' && option.id.includes(selection))
+    ).toBe(false);
   });
 });

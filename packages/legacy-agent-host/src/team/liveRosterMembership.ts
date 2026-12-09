@@ -633,7 +633,7 @@ export class TeamLiveRosterMembership {
       next.removedMembers = (next.removedMembers ?? []).filter(
         (member) => member.memberId !== delta.targetId
       );
-      let removedAfter: (TeamMember & { removedAt: string }) | undefined;
+      let removedAfter: NonNullable<OwnerState['removedMembers']>[number] | undefined;
       if (!target) {
         removedAfter = { ...structuredClone(delta.before!), removedAt: new Date().toISOString() };
         next.removedMembers.push(removedAfter);
@@ -654,6 +654,11 @@ export class TeamLiveRosterMembership {
         row.liveMembership.selection = structuredClone(selection);
       }
       next.rosterVersion = (state.rosterVersion ?? 0) + 1;
+      if (removedAfter)
+        Object.assign(removedAfter, {
+          removalCommandId: source.commandId,
+          removalRevision: revision(next),
+        });
       row.liveMembership.publication = {
         beforeRevision: original.revision,
         afterRevision: revision(next),

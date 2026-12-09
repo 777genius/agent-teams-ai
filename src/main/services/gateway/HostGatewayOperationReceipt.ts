@@ -35,7 +35,7 @@ const operationKind = (method: string): GatewayHostCorrelation['operation'] =>
       ? 'member-probe'
       : 'launch';
 
-export { digest, operationKind,record, valueOf };
+export { digest, operationKind, record, valueOf };
 
 export async function observeHostProbe(
   metadata: Pick<GatewayRunMetadataStore, 'confirmLaunchStopped'>,
@@ -55,12 +55,7 @@ export async function observeHostProbe(
     if (!parsed.success || parsed.data.preparationId !== operation.commandId) return;
     for (const row of rows) {
       const probe = parsed.data.probes.find((probe) => probe.memberName === row.memberName);
-      // Host cancellation retires same-context pending preparations before
-      // returning not-started. Ordinary prepare/read can still advance them.
-      const terminal =
-        probe &&
-        (['completed', 'cancelled'].includes(probe.phase) ||
-          (operation.method === 'team.creation.probe.cancel' && probe.phase === 'not-started'));
+      const terminal = probe && ['completed', 'cancelled'].includes(probe.phase);
       if (terminal) await metadata.confirmLaunchStopped(row.id);
     }
     return;

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 
+import { GatewayStorePublicationError } from '../../core/application/ports';
 import {
   GatewayValidationError,
   normalizeGatewayBaseUrl,
@@ -270,8 +271,21 @@ export class GatewayProviderService {
     const teamName = requireName(request.teamName, 'Team name');
     if (draftOwner && this.drafts) this.liveDraftOwners.add(draftOwner);
     let result!: GatewayMemberBindingDto;
-    if (this.drafts) {
-      await this.drafts.configurationOperation(teamName, async () => {
+    try {
+      if (this.drafts) {
+        await this.drafts.configurationOperation(teamName, async () => {
+          result = await bindGatewayMember(
+            this.deps,
+            request,
+            draftOwner,
+            managed,
+            expectedBinding,
+            assertCurrent,
+            expectedManagedEndpoint,
+            ownershipSelection
+          );
+        });
+      } else {
         result = await bindGatewayMember(
           this.deps,
           request,
@@ -282,18 +296,11 @@ export class GatewayProviderService {
           expectedManagedEndpoint,
           ownershipSelection
         );
-      });
-    } else {
-      result = await bindGatewayMember(
-        this.deps,
-        request,
-        draftOwner,
-        managed,
-        expectedBinding,
-        assertCurrent,
-        expectedManagedEndpoint,
-        ownershipSelection
-      );
+      }
+    } catch (error) {
+      // Invalidate observers only; strict store reads keep retirement behind durable publication.
+      if (error instanceof GatewayStorePublicationError) this.onBindingsChanged?.();
+      throw error;
     }
     this.onBindingsChanged?.();
     return result;

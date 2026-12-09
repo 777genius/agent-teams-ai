@@ -83,6 +83,8 @@ export interface TeamRosterConfiguration {
     memberId: string;
     name: string;
     removedAt: string;
+    removalCommandId?: string;
+    removalRevision?: string;
     settings: TeamMemberSettings;
   }[];
 }
@@ -172,6 +174,7 @@ export const liveRosterPrivateInputSchema = z.discriminatedUnion('phase', [
   z.object({ phase: z.literal('capture'), remainingMs }).strict(),
   z.object({ phase: z.literal('continue'), captureDigest: hash, remainingMs }).strict(),
   z.object({ phase: z.literal('read') }).strict(),
+  z.object({ phase: z.literal('settle'), captureDigest: hash }).strict(),
 ]);
 export type LiveRosterPrivateInput = z.infer<typeof liveRosterPrivateInputSchema>;
 
@@ -234,23 +237,23 @@ export const liveRosterPendingViewSchema = z
   .strict();
 export type LiveRosterPendingView = z.infer<typeof liveRosterPendingViewSchema>;
 
+const projectDefinitionCaptureSchema = z
+  .object({
+    logicalCommandId: id,
+    logicalHandleId: id,
+    logicalTeamId: id,
+    logicalExpectedRevision: hash,
+    logicalRequestDigest: hash,
+    selectionDigest: hash,
+  })
+  .strict();
 export const liveRosterResponseSchema = z.union([
   z
     .object({
       ok: z.literal(true),
       liveRosterCapture: liveRosterCaptureViewSchema,
       /** Host-issued projection of the original logical command; never accepted from a renderer. */
-      projectDefinition: z
-        .object({
-          logicalCommandId: id,
-          logicalHandleId: id,
-          logicalTeamId: id,
-          logicalExpectedRevision: hash,
-          logicalRequestDigest: hash,
-          selectionDigest: hash,
-        })
-        .strict()
-        .optional(),
+      projectDefinition: projectDefinitionCaptureSchema.optional(),
     })
     .strict(),
   z.object({ ok: z.literal(true), liveRosterPending: liveRosterPendingViewSchema }).strict(),
@@ -267,8 +270,12 @@ export const liveRosterResponseSchema = z.union([
       ok: z.literal(false),
       code: z.enum(['invalid', 'conflict', 'forbidden', 'hold']),
       outcome: z.enum(['rejected', 'unknown']),
+      uncontinuedCapture: liveRosterCaptureViewSchema.optional(),
+      projectDefinition: projectDefinitionCaptureSchema.optional(),
     })
-    .strict(),
+    .strict()
+    .refine((value) => !value.uncontinuedCapture || value.outcome === 'rejected')
+    .refine((value) => !value.projectDefinition || !!value.uncontinuedCapture),
 ]);
 export type LiveRosterResponse = z.infer<typeof liveRosterResponseSchema>;
 
@@ -281,7 +288,7 @@ export function parseLiveRosterPrivateInput(
   const input = liveRosterPrivateInputSchema.parse(raw);
   if (
     !['team.roster.replace', 'team.roster.lookup'].includes(method) ||
-    (method === 'team.roster.lookup') !== (input.phase === 'read') ||
+    (method === 'team.roster.lookup') !== (input.phase === 'read' || input.phase === 'settle') ||
     (origin !== undefined &&
       (input.phase !== 'continue' || origin.remainingMs !== input.remainingMs))
   )
@@ -313,7 +320,14 @@ export function projectLiveRosterReceipt(
     record.phase === 'completed'
       ? { ok: true, value: { commandId: row.commandId, revision: row.revision } }
       : record.phase === 'rejected'
-        ? { ok: false, code: record.rejection!, outcome: 'rejected' }
+        ? {
+            ok: false,
+            code: record.rejection!,
+            outcome: 'rejected',
+            ...(record.capture && !record.publication
+              ? { uncontinuedCapture: record.capture }
+              : {}),
+          }
         : {
             ok: true,
             liveRosterPending: {

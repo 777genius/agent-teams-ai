@@ -554,7 +554,11 @@ describe('GatewayRunMetadataStore', () => {
       expect.objectContaining({ id, hostDispatched: true }),
     ]);
     // The separate definitive no-dispatch path can still release a receipt.
-    await store.abortUnspawnedLaunch(id, 'not-dispatched');
+    await store.abortUnspawnedLaunch(
+      id,
+      'not-dispatched',
+      (await store.readPendingHostLaunches()).find((row) => row.id === id)?.hostDispatchId
+    );
     expect(await store.readPendingHostLaunches()).toHaveLength(0);
     expect(undispatched).not.toBe(id);
   });

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GatewayRunMetadataStore, hostGatewayRunId } from './GatewayRunMetadataStore';
+import { publishHostDispatch } from './HostGatewayPreparationCleanup';
 
 import type { GatewayHostLaunchInput, GatewayHostRun } from './GatewayRunMetadataStore';
 
@@ -166,7 +167,11 @@ describe('Host source association in the existing gateway run metadata', () => {
     expect(
       await store.readHostBindingOwners('another-owner', 'context-original', [runtime().binding])
     ).toEqual([]);
-    await store.abortUnspawnedLaunch(id, 'not-dispatched');
+    await store.abortUnspawnedLaunch(
+      id,
+      'not-dispatched',
+      (await store.readPendingHostLaunches()).find((row) => row.id === id)?.hostDispatchId
+    );
     expect(await lookup()).toEqual([]);
     const restarted = await store.snapshotHostLaunch(
       intent({
@@ -232,6 +237,99 @@ describe('Host source association in the existing gateway run metadata', () => {
     expect((await store.readPendingHostLaunches())[0].hostDispatchId).toBe(retry.hostDispatchId);
     await store.abortUnspawnedLaunch(id, 'no-allocation', retry.hostDispatchId);
     expect(await store.readPendingHostLaunches()).toEqual([]);
+  });
+
+  it('cleans only markers introduced by a failed publication and preserves pre-existing unknown work', async () => {
+    const { store } = await fixture();
+    const first = await store.snapshotHostLaunch(intent());
+    const [original] = await store.markHostDispatched([first]);
+    const second = await store.snapshotHostLaunch(intent({ memberName: 'bob' }));
+    const prior = await store.readPendingHostLaunches();
+    const originalOpen = fs.open.bind(fs);
+    let injected = false;
+    const open = vi.spyOn(fs, 'open').mockImplementation(async (file, flags, mode) => {
+      if (String(file) === directory && !injected) {
+        injected = true;
+        throw Object.assign(new Error('TEST post-rename EIO'), { code: 'EIO' });
+      }
+      return originalOpen(file, flags, mode);
+    });
+    try {
+      await expect(
+        publishHostDispatch(store, [first, second], [first, second], prior)
+      ).rejects.toThrow('post-rename EIO');
+    } finally {
+      open.mockRestore();
+    }
+    expect(await store.readPendingHostLaunches()).toEqual([
+      expect.objectContaining({ id: first, hostDispatchId: original.dispatchId }),
+    ]);
+  });
+
+  it('does not release a newer dispatch on a stale definitive no-dispatch receipt', async () => {
+    const { store } = await fixture();
+    const request = intent(),
+      id = await store.snapshotHostLaunch(request);
+    const [first] = await store.markHostDispatched([id]);
+    await store.abortUnspawnedLaunch(id, 'not-dispatched');
+    expect(await store.readPendingHostLaunches()).toHaveLength(1);
+    await store.abortUnspawnedLaunch(id, 'not-dispatched', first.dispatchId);
+    await store.snapshotHostLaunch(request);
+    const [second] = await store.markHostDispatched([id]);
+    expect(second.dispatchId).not.toBe(first.dispatchId);
+    await store.abortUnspawnedLaunch(id, 'not-dispatched', first.dispatchId);
+    expect(await store.readPendingHostLaunches()).toEqual([
+      expect.objectContaining({ id, hostDispatchId: second.dispatchId }),
+    ]);
+    await store.abortUnspawnedLaunch(id, 'not-dispatched', second.dispatchId);
+    expect(await store.readPendingHostLaunches()).toEqual([]);
+  });
+
+  it('keeps each project child binding in its original roster source across restart', async () => {
+    const { store, file } = await fixture();
+    const request = intent();
+    request.host.original = {
+      ownerResourceRef: request.host.ownerResourceRef,
+      contextId: request.host.contextId,
+      commandId: request.host.commandId,
+      method: 'team.roster.replace',
+      payload: {},
+      handle: { handleId: 'logical-handle' },
+    };
+    const id = await store.snapshotHostLaunch(request);
+    await store.markHostDispatched([id]);
+    const first = runtime().binding;
+    const second = { ...first, teamId: 'child-two', memberId: 'child-two-alice' };
+    await store.recordHostCapture(id, first, 'child-one-handle');
+    await store.recordHostCapture(id, second, 'child-two-handle');
+    const reloaded = new GatewayRunMetadataStore(file);
+    await reloaded.recordHostCapture(id, second, 'child-two-handle');
+    const rows = await reloaded.readPendingHostLaunches();
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.hostCapturedBinding)).toEqual([first, second]);
+    expect(rows.every((row) => row.gatewayUsageRef === request.gatewayUsageRef)).toBe(true);
+    expect(
+      rows.every((row) => row.host.selectionFingerprint === request.host.selectionFingerprint)
+    ).toBe(true);
+    await expect(
+      reloaded.recordHostCapture(id, { ...second, generation: 'later' }, 'child-two-handle')
+    ).rejects.toThrow('capture changed');
+    for (const row of rows)
+      await reloaded.recordHostRuns(
+        row.id,
+        [{ ...runtime(), binding: row.hostCapturedBinding! }],
+        row.hostHandleId
+      );
+    await reloaded.confirmHostRunsStopped(rows[0].id, [first]);
+    expect(await reloaded.hasUnfinishedRuns('source-original')).toBe(true);
+    const [owner] = await reloaded.readHostBindingOwners(
+      request.host.ownerResourceRef,
+      request.host.contextId,
+      [second]
+    );
+    expect(owner.id).toBe(rows[1].id);
+    await reloaded.confirmHostRunsStopped(rows[1].id, [second]);
+    expect(await reloaded.hasUnfinishedRuns('source-original')).toBe(false);
   });
 
   it('does not let another store recover a live original preparation', async () => {

@@ -35,7 +35,11 @@ export function createHostOpenCodeGatewayConnector(userDataPath: string, fetchIm
     connector: {
       configureGatewayProvider: (
         ...args: Parameters<OpenCodeLocalProviderConnector['configureGatewayProvider']>
-      ) => ensureConnector().configureGatewayProvider(...args),
+      ) => {
+        // This closes over the original Host profile, including its inline config.
+        args[2]?.();
+        return ensureConnector().configureGatewayProvider(...args);
+      },
       retireGatewayProvider: (
         ...args: Parameters<OpenCodeLocalProviderConnector['retireGatewayProvider']>
       ) => ensureConnector().retireGatewayProvider(...args),

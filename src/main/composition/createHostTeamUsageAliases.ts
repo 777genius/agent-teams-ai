@@ -22,22 +22,16 @@ export function createHostTeamUsageAliases(
       return { aliases: new Map(legacy.aliases), unresolvedNames: [...unresolvedNames] };
     }
     const hostSelections = new Set(hostAliases.values());
-    const legacy = await resolveLegacy(
-      names.filter((name) => !isHostTeamSelectionKey(name) && !hostAliases.has(name))
-    );
+    const legacy = await resolveLegacy(names.filter((name) => !isHostTeamSelectionKey(name)));
     const aliases = new Map(legacy.aliases);
-    for (const [physical, logical] of aliases) {
-      const hostSelection = hostAliases.get(logical);
-      if (hostSelection) aliases.set(physical, hostSelection);
-    }
-    for (const name of names) {
-      const hostSelection = hostAliases.get(name);
-      if (hostSelection) aliases.set(name, hostSelection);
-    }
     const unresolvedNames = new Set(legacy.unresolvedNames);
     for (const name of names) {
       if (isHostTeamSelectionKey(name) && !hostSelections.has(name)) unresolvedNames.add(name);
     }
-    return { aliases, unresolvedNames: [...unresolvedNames] };
+    return {
+      aliases,
+      selectionAliases: new Map(hostAliases),
+      unresolvedNames: [...unresolvedNames],
+    };
   };
 }

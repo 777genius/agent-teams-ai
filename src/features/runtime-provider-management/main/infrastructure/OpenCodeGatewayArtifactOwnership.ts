@@ -2,20 +2,19 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 
-import { atomicWriteAsync } from '@main/utils/atomicWrite';
-import { findNodeAtLocation, getNodeValue, type Node as JsoncNode } from 'jsonc-parser';
-
 import {
   deriveSecretFingerprint,
   secretFingerprintsEqual,
 } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+import { atomicWriteAsync } from '@main/utils/atomicWrite';
+import { findNodeAtLocation, getNodeValue, type Node as JsoncNode } from 'jsonc-parser';
 
 import { hasDuplicateObjectProperties } from './openCodeLocalProviderConnectorUtils';
 import { LocalProviderOperationError, readStringNode } from './OpenCodeLocalProviderSupport';
 
 import type { RuntimeLocalProviderConfigureInput } from '../../contracts';
-import type { SecretFingerprintKdf } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import type { LocalProviderConfigWriteInput } from './openCodeLocalProviderConnectorUtils';
+import type { SecretFingerprintKdf } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 
 export interface OpenCodeGatewayProviderTarget {
   readonly teamName: string;
@@ -177,9 +176,13 @@ export async function readGatewayOwnership(
 
 export function writeGatewayOwnership(
   markerPath: string,
-  ownership: OpenCodeGatewayProviderOwnership
+  ownership: OpenCodeGatewayProviderOwnership,
+  assertCurrent?: () => void
 ): Promise<void> {
-  return atomicWriteAsync(markerPath, `${JSON.stringify(ownership)}\n`, { mode: 0o600 });
+  return atomicWriteAsync(markerPath, `${JSON.stringify(ownership)}\n`, {
+    mode: 0o600,
+    beforeCommitSync: assertCurrent,
+  });
 }
 
 export function containsProviderReference(tree: JsoncNode, providerId: string): boolean {
