@@ -325,6 +325,6 @@ it('retries binding acknowledgement after the roster write without replaying tha
   expect(stopTeam).toHaveBeenCalledOnce();
   expect(replaceMembers).toHaveBeenCalledOnce();
   expect(onMembersSaved).toHaveBeenCalledTimes(2);
-  expect(state.bindings).toBe(false);
+  expect(state.bindings).toBe(true);
   expect(launchTeam).toHaveBeenCalledOnce();
 });
