@@ -569,11 +569,16 @@ export class GetTokConnectionController {
     this.cancellation = cancellation;
     cancellation.work = (async () => {
       const current = await this.deps.store.read();
-      if (this.cancellation === cancellation && this.generation === cancellation.generation)
+      if (this.cancellation === cancellation && this.generation === cancellation.generation) {
+        const restored = restoredConnection(current, this.tokenRefreshes, priorReauthGrantId);
         this.publish({
-          ...restoredConnection(current, this.tokenRefreshes, priorReauthGrantId),
+          ...restored,
+          ...(restored.accountId !== this.view.accountId
+            ? { status: null, models: [], stale: true }
+            : {}),
           message: null,
         });
+      }
     })()
       .catch((error: unknown) => {
         if (this.cancellation === cancellation && this.generation === cancellation.generation)

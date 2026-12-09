@@ -157,6 +157,38 @@ describe('GetTok native connection custody', () => {
     );
   });
 
+  it.each([false, true])(
+    'retains subscription status only for the same restored account (peer switch: %s)',
+    async (peerSwitch) => {
+      const f = await setup();
+      await f.connect();
+      const prior = f.controller.snapshot();
+      expect(prior.status?.subscription?.planName).toBe('Synthetic plan');
+      const completed = observeCallbackCompletion(f);
+      await f.controller.signIn();
+      try {
+        if (peerSwitch) {
+          f.secrets.set('grant-2', f.token('2', 'grant-2'));
+          await f.store.mutate((local) => {
+            local.connections['grant-2'] = { accountId: '2', revision: 1 };
+            local.currentGrantId = 'grant-2';
+          });
+        }
+        await f.controller.cancelSignIn();
+        expect(f.controller.snapshot()).toMatchObject(
+          peerSwitch
+            ? { phase: 'connected', accountId: '2', status: null, models: [], stale: true }
+            : { phase: 'connected', accountId: '1', status: prior.status, models: prior.models }
+        );
+      } finally {
+        if (peerSwitch) f.client.status.mockResolvedValue(status('2', 'grant-2'));
+        f.callbacks[0].reject(new Error('synthetic canceled browser callback'));
+        await Promise.all(completed);
+      }
+      expect(f.client.exchange).not.toHaveBeenCalled();
+    }
+  );
+
   it('does not exchange a callback when cancellation wins after the durable enrollment intent', async () => {
     const f = await setup();
     await f.connect();
