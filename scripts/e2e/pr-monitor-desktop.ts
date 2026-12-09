@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { connectFixtureCdp, type FixtureCdp } from './pr-monitor/cdp.ts';
+import { connectFixtureCdp, requestFixtureAppQuit, type FixtureCdp } from './pr-monitor/cdp.ts';
 import { contextFixturePlugin } from './pr-monitor/context-fixture.ts';
 import { applicationFailureDiagnostics, redactDiagnosticLog } from './pr-monitor/diagnostic-log.ts';
 import { observeInitialBoardRead } from './pr-monitor/initial-read.ts';
@@ -626,10 +626,15 @@ async function launchApp() {
 }
 
 async function restartApp() {
-  const previousPid = app?.pid;
-  await client().close();
+  const previousApp = app;
+  assert(previousApp?.pid, 'Restart requires the original owned app process');
+  const previousPid = previousApp.pid;
+  const previousClient = client();
+  const shutdown = await appOwnership.quitNaturally(previousApp, () =>
+    requestFixtureAppQuit(previousClient)
+  );
+  await previousClient.close();
   cdp = undefined;
-  await appOwnership.stop();
   app = undefined;
   registeredApp = false;
   appOwnership = new DefaultProcessLedger();
@@ -639,7 +644,18 @@ async function restartApp() {
     previousPid && nextPid && nextPid !== previousPid,
     'Accuracy restart reused the previous app process'
   );
-  return { previousPid, nextPid, readsBeforeLaunch };
+  return {
+    previousPid,
+    nextPid,
+    readsBeforeLaunch,
+    normalQuit: {
+      request: shutdown.request,
+      exitCode: shutdown.exitCode,
+      signal: shutdown.signal,
+      observedProcesses: shutdown.observed.length,
+      remainingProcesses: shutdown.remaining.length,
+    },
+  };
 }
 
 async function run() {
