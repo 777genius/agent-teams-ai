@@ -515,7 +515,7 @@ test('early peer challenge stays pending only after its matching send has been i
   const seedMessages = [{
     role: 'user',
     content: '<opencode_app_message_delivery>' + seedEnvelope +
-      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>PEER_SEED:alice:bob:' +
+      '</opencode_app_message_delivery>\n<opencode_inbound_app_message>PEER_SEED:alice:bob:' +
       nonce + '</opencode_inbound_app_message>',
   }];
   const issued = result.model({ messages: seedMessages, tools: result.tools });
@@ -535,7 +535,7 @@ test('early peer challenge stays pending only after its matching send has been i
     {
       role: 'user',
       content: '<opencode_app_message_delivery>' + seedEnvelope +
-        '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>PEER_SEED:alice:bob:' +
+        '</opencode_app_message_delivery>\n<opencode_inbound_app_message>PEER_SEED:alice:bob:' +
         nonce + '</opencode_inbound_app_message>',
     },
     {
@@ -587,7 +587,7 @@ test('early peer ACK stays pending until the original ACK sender receipt is comm
     messages: [{
       role: 'user',
       content: '<opencode_app_message_delivery>' + ackEnvelope +
-        '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>ACK:' +
+        '</opencode_app_message_delivery>\n<opencode_inbound_app_message>ACK:' +
         nonce + '</opencode_inbound_app_message>',
     }],
     tools: result.tools,
@@ -647,7 +647,7 @@ test('failed challenge receipt wakes an early peer delivery and refuses it', asy
   const seedMessages = [{
     role: 'user',
     content: '<opencode_app_message_delivery>' + seedEnvelope +
-      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>PEER_SEED:alice:bob:' +
+      '</opencode_app_message_delivery>\n<opencode_inbound_app_message>PEER_SEED:alice:bob:' +
       nonce + '</opencode_inbound_app_message>',
   }];
   const issued = result.model({ messages: seedMessages, tools: result.tools });
@@ -701,7 +701,7 @@ test('failed ACK receipt wakes an early ACK delivery and refuses it', async () =
     messages: [{
       role: 'user',
       content: '<opencode_app_message_delivery>' + ackEnvelope +
-        '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>ACK:' +
+        '</opencode_app_message_delivery>\n<opencode_inbound_app_message>ACK:' +
         nonce + '</opencode_inbound_app_message>',
     }],
     tools: result.tools,
