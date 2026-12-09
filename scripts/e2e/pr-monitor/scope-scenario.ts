@@ -3,10 +3,10 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { TEST_CONTEXT_ID } from './context-fixture.ts';
+import { desktopJsLiteral } from './desktopJsLiteral.ts';
 import { qualifyPendingRevocation } from './revocation-scenario.ts';
 import { boardRoot, hostButton, projectSection } from './scenario.ts';
 import { isRecord, VisualBoard } from './visual-driver.ts';
-import { desktopJsLiteral } from './desktopJsLiteral.ts';
 
 import type { LocalEvidenceFixture } from './local-evidence-fixture.ts';
 import type { NativeScenario } from './scenario.ts';

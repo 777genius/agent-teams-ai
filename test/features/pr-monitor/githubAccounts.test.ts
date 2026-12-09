@@ -99,12 +99,44 @@ function deviceFixture(override: Partial<OAuthCredential> = {}) {
             path: '/repos/test/fixture/pulls?state=open&per_page=30&page=1',
             headers: {},
           }),
+        readPath: (requestPath: string) => transport({ path: requestPath, headers: {} }),
+        readGraphql: (request: Parameters<NonNullable<typeof transport.graphql>>[0]) => {
+          const graphql = transport.graphql;
+          if (!graphql) throw new Error('TEST GraphQL transport missing');
+          return graphql(request);
+        },
       };
     },
   };
 }
 
 describe('native GitHub account lifecycle', () => {
+  it('does not request deployment or private workflow-definition reads through Device Flow', async () => {
+    const f = deviceFixture();
+    const connection = await f.connection();
+    expect(f.readers.get.mock.lastCall?.[3]).toBe(false);
+    f.fetcher.mockClear();
+    await expect(
+      connection.readPath('/repos/test/fixture/contents/.github/workflows/ci.yml?ref=main')
+    ).resolves.toMatchObject({ status: 404 });
+    await expect(
+      connection.readGraphql({
+        operation: 'repository-board-workflow-files',
+        variables: { ids: ['TEST_WFR_fixture_40'] },
+      })
+    ).resolves.toMatchObject({
+      status: 200,
+      body: { data: { nodes: [null] } },
+    });
+    expect(f.fetcher).not.toHaveBeenCalled();
+
+    // Other explicitly allowlisted GraphQL reads remain available.
+    await connection.readGraphql({
+      operation: 'repository-board-inventory',
+      variables: { owner: 'test', name: 'fixture', first: 100, states: ['OPEN'], after: null },
+    });
+    expect(f.fetcher).toHaveBeenCalledOnce();
+  });
   it('does not overwrite a renewed credential with a slower cold-start vault read', async () => {
     const f = deviceFixture({ expiresAt: 100_001 });
     const previous = await f.store.read();

@@ -108,7 +108,14 @@ export function prepareRuntimeOpenCodeMember(
     (entry.profile.provider !== 'opencode' || entry.profile.nativeGeneration !== 'v2');
   if (needsLauncher && !sourceOriginal) throw new RuntimeOwnerError('hold');
   const originalRequest = structuredClone(request),
+    originalBaseProfile = structuredClone(entry.baseProfile),
     originalProfile = structuredClone(entry.profile),
+    originalBinding = structuredClone(entry.binding),
+    originalConfig = structuredClone(entry.config),
+    baseProfileIdentity = entry.baseProfileIdentity,
+    profileIdentity = entry.profileIdentity,
+    readProfilePairs = entry.readProfilePairs,
+    readProfileOriginal = entry.readProfileOriginal,
     originalPairs = readMemberProfilePairs(entry);
   const team = entry.team,
     owner = team.owner;
@@ -140,15 +147,25 @@ export function prepareRuntimeOpenCodeMember(
         ![...options.entries.values()].includes(entry) ||
         entry.team !== team ||
         team.owner !== owner ||
+        entry.baseProfileIdentity !== baseProfileIdentity ||
+        entry.profileIdentity !== profileIdentity ||
+        entry.readProfilePairs !== readProfilePairs ||
+        entry.readProfileOriginal !== readProfileOriginal ||
+        !isDeepStrictEqual(entry.baseProfile, originalBaseProfile) ||
         !isDeepStrictEqual(entry.profile, originalProfile) ||
-        !isDeepStrictEqual(request, originalRequest) ||
-        !isDeepStrictEqual(readMemberProfilePairs(entry), originalPairs)
+        !isDeepStrictEqual(entry.binding, originalBinding) ||
+        !isDeepStrictEqual(entry.config, originalConfig) ||
+        !isDeepStrictEqual(request, originalRequest)
       )
         throw new RuntimeOwnerError('hold');
-      // Inside one synchronous observation `observe` has just proved this exact Team authority and
-      // proves it again right after; nested source checks must not re-enter its file fence for every
-      // read. The fence is a point-in-time probe, not a held lock.
-      if (!observing) authority.assertCurrent();
+      // One read-only observation checks the actual profile originals and Team authority at both
+      // boundaries. Nested source checks still validate every live in-memory input above and their
+      // own credential/configuration files; they cannot reuse a result beyond this synchronous read.
+      if (!observing) {
+        if (!isDeepStrictEqual(readMemberProfilePairs(entry), originalPairs))
+          throw new RuntimeOwnerError('hold');
+        authority.assertCurrent();
+      }
     } catch (error) {
       lost = true;
       throw error;
@@ -162,9 +179,8 @@ export function prepareRuntimeOpenCodeMember(
       return false;
     }
   };
-  /** The prepared account, credential and file sources call `current` for each nested read.
-   * A synchronous observation proves Team authority once before and once after them instead:
-   * no other Host code can run in between, and every effect still checks again outside it. */
+  /** Account, credential and file sources call `current` for each nested read. Full physical
+   * profile/Team checks bracket this read-only scope; effects and asynchronous work are outside it. */
   const observe = <T>(read: () => T): T => {
     assertCurrent();
     let result: T;

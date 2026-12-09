@@ -79,6 +79,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
       : snapshot;
   }, [props.board]);
   const installationUrl = props.repository?.login?.installationUrl;
+  const deploymentsRequireCli = props.repository?.accountKind === 'device';
   return (
     <section
       aria-label="Pull Requests"
@@ -128,11 +129,18 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
         >
           <Checkbox
             id={deploymentsId}
-            aria-label="Read GitHub deployment reports for this project"
-            checked={props.includeDeployments === true}
+            aria-label={
+              deploymentsRequireCli
+                ? 'Read GitHub deployment reports for this project (requires GitHub CLI sign-in)'
+                : 'Read GitHub deployment reports for this project (this session only)'
+            }
+            checked={!deploymentsRequireCli && props.includeDeployments === true}
+            disabled={deploymentsRequireCli}
             onCheckedChange={(checked) => props.onIncludeDeploymentsChange?.(checked === true)}
           />
-          Read GitHub deployment reports for this project (this session only)
+          {deploymentsRequireCli
+            ? 'Read GitHub deployment reports for this project (requires GitHub CLI sign-in)'
+            : 'Read GitHub deployment reports for this project (this session only)'}
         </label>
       )}
       {props.native && props.repository?.connected && props.onIncludeLocalSessionsChange && (

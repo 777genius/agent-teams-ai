@@ -37,12 +37,18 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install frozen workspace on the repository runtime
+        run: node scripts/ci/install-dependencies-with-retry.mjs
+      - name: Restore the exact Host runtime for the original proof
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
           node-version: 24.21.0
           package-manager-cache: false
-      - name: Frozen workspace and exact original Host build
+      - name: Build the exact original Host
         run: |
           set -euo pipefail
-          node scripts/ci/install-dependencies-with-retry.mjs
           pnpm --filter @agent-teams/legacy-agent-host build
           pnpm --filter @agent-teams/legacy-agent-host typecheck:test
       - name: Prove candidate after SDK result before durable settlement, same-native identity, no stale turn
