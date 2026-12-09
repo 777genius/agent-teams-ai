@@ -6,6 +6,40 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ### Current checkpoint: fresh strict output, remaining failures
 
+Latest continuation after the `fabf4257` publication:
+
+- Fresh strict ledger → Host build on clean `fabf4257`: PASS, 216 ledger and
+  1454 Host JS/declaration outputs, no missing/extra outputs, full source hashes
+  unchanged. Evidence: `fresh-host-strict-fabf4257-result.json` and full manifests.
+- One plain original C10 run on that same complete closure: **0 PASS / 2 CANCELLED**,
+  zero failures/skips. `revoke=false` took 32182.135 ms and `revoke=true` 31010.164 ms
+  under the unchanged 30000 ms watchdog. No profiler, observer, timeout change or
+  automatic retry. Evidence: `c10-plain-fabf4257-n7u6kngm/result.json` and raw log.
+- One Create case62 run with the reviewed test-only durable-write observer:
+  **FAIL**, 325.433 s wall, zero skips/cancellations. At the original helper timeout,
+  both provider events and successful matching Runtime opening-write observations
+  were empty. No timely/late claim conclusion follows from absent timestamps.
+  Original deadlines, all assertions and source/dist hashes were unchanged. Child
+  CPU accounting was 284.106 s user + 39.387 s system; this does not identify the
+  source of the delay. Session collection resumed after a user interruption;
+  the original process was not restarted. Evidence:
+  `host-create62-claim-observer-fabf4257-{result,observations,interruption-note}.json`.
+- The Create run reached current C probe, fresh roster/capture and returned original
+  start/deadline assertions. Exact `[C,C]`, Start replay, old partial-Create refusal,
+  final two opens, unchanged B bytes and final registry checks were not reached.
+  Cleanup removed the TEST fixture; final attempt/rejection details were not saved.
+  No production correction or weaker helper assertion is justified by this run.
+- Scoped strict typechecking of the whole changed Create test and its imports
+  passed under a temporary config extending the unchanged original test config,
+  with no compiler-option overrides. Scoped fast lint had zero errors and one
+  pre-existing warning. The temporary config was removed. This does not replace
+  the still-unqualified complete Host test/root type gates.
+- Incoming `d74b5baa` / `4e1fc561` / `10865648` were independently reviewed:
+  zero blocking findings in physical Stop cleanup acknowledgement, protected MCP
+  intent replay/lifetime, and disposable opaque V1 coordination bindings. These
+  source changes require a new strict build and original focused/actual E2E gates;
+  earlier `fabf4257` execution is not relabelled as qualification of the new head.
+
 These results qualify only their recorded source and fixture snapshots. The
 measured `6d090fe3` runs retain an explicit working-diff hash and match the fresh
 strict `8207233` Host/ledger output. They do not qualify a later combined head.

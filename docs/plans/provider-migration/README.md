@@ -3,7 +3,7 @@
 ## Текущая приёмка — 9 декабря 2026
 
 Продолжение выполняется в той же ветке #982, `feat/provider-migration-stage-1`.
-Свежая полная strict Host build на `8207233` — **PASS**: source и вся compiled
+Свежая полная strict Host build на `fabf4257` — **PASS**: source и вся compiled
 Host/ledger closure проверены manifests, missing/extra outputs отсутствуют.
 Полная root типизация снова завершилась SIGKILL/137 без TypeScript diagnostics и
 остаётся **UNQUALIFIED**. Исправленный fallback fixture прошёл **48/48** вместе с
@@ -18,11 +18,19 @@ cohort повторно прошёл **48/48** после интеграции `
 business assertions после строгого deadline helper не достигнуты. Это наблюдения
 TEST callbacks, не доказательство момента actual native allocation.
 
-C10 остаётся незакрытым по исходному 30-секундному watchdog. На свежей strict
-closure выполнена только CPU-диагностика: полный case CANCELLED, отдельный producer
-дошёл до предусмотренного `exit 86`; это не PASS cold recovery. Реальный Desktop
-остаётся **INCOMPLETE** после resource correction `8eda56c6`. Нужны исходные
-journeys на свежем combined source; deadlines и guards не ослабляются.
+C10 на чистом `fabf4257` повторно проверен без profiler/observer: оба исходных
+сценария CANCELLED по неизменённому 30000 ms watchdog, **0 PASS / 2 CANCELLED**.
+Дополнительное измерение Create на этом source с test-only observer тоже FAIL:
+к исходному timeout helper не зарегистрированы успешные opening writes или
+provider callbacks. Оно не доказывает своевременный либо поздний claim; финальные
+source/replay assertions не достигнуты, production fix по этим данным не заявлен.
+
+Входящие `d74b5baa` → `4e1fc561` → `10865648` сохраняют физическое подтверждение
+Stop cleanup, защищают новые MCP intents и вводят одноразовую V1 coordination
+identity. Независимые source reviews не нашли blockers; execution qualification
+этого нового source ещё требуется. Реальный Desktop остаётся **INCOMPLETE** после
+resource correction `8eda56c6`. Нужны исходные journeys на свежем combined source;
+deadlines и guards не ослабляются.
 
 Точные источники и границы текущих проверок описаны
 в [продолжении recovery ledger](e2e-recovery-2026-12-04.md#qualification-continuation--9-december-2026).

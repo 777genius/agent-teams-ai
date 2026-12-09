@@ -23,6 +23,7 @@ import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesyste
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { FileTeamRegistryStore } from '../dist/adapters/team-registry/FileTeamRegistryStore.js';
+import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { admitRegistryTeamNamespace } from '../dist/adapters/team-registry/admitRegistryTeamNamespace.js';
 import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
@@ -55,7 +56,7 @@ import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { HostedTeam } from '../dist/composition/MemberEntry.js';
 import type { CreateTeamLaunchPreparationInput } from '../dist/team-registry/createLaunchContracts.js';
 import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
-import type { RuntimeSessionRecord } from '../dist/runtime/contracts.js';
+import type { RuntimeBinding, RuntimeSessionRecord, RuntimeTransaction } from '../dist/runtime/contracts.js';
 import type { Session } from '@agent-teams/provider-session-contracts';
 import type { ProviderManagementProfile } from '../dist/management/profile.js';
 import type { LocalModelReadinessPreparation, ReadinessSourceReference, ManagementTarget } from '../dist/management/commandRecords.js';
@@ -748,7 +749,35 @@ test('legacy seed probe receipts remain cancellable after the first source publi
 
 test('an interrupted published Create preserves B and permits an explicit proved fresh Launch on C', async (t) => {
   const f = await fixture(true);
+  const runtimeDirectory = join(f.root, 'runtime-sessions');
+  const runtimeOpeningWrites = new Map<string, {
+    binding: RuntimeBinding; writeEnteredAtMs: number; writeCompletedAtMs: number;
+  }>();
+  let restoreRuntimeStoreObservation: (() => void) | undefined;
   try {
+    const originalFenced = FileRuntimeStore.prototype.fenced;
+    // Case-only synchronous observation; no retained mock call history or additional store reads.
+    FileRuntimeStore.prototype.fenced = function <T>(
+      this: FileRuntimeStore, binding: RuntimeBinding, action: (transaction: RuntimeTransaction) => T
+    ): T {
+      const directory: unknown = Object.getOwnPropertyDescriptor(this, 'directory')?.value;
+      if (directory !== runtimeDirectory) return (originalFenced<T>).call(this, binding, action);
+      return (originalFenced<T>).call(this, binding, transaction => action({
+        ...transaction,
+        put(record, purpose) {
+          if (record.phase !== 'opening' || record.custody !== 'unknown' || !record.openFingerprint)
+            return transaction.put(record, purpose);
+          const key = JSON.stringify([binding.backendId, binding.teamId, binding.runId, binding.memberId, binding.generation]);
+          if (runtimeOpeningWrites.has(key)) return transaction.put(record, purpose);
+          const writeEnteredAtMs = Date.now();
+          const result = transaction.put(record, purpose);
+          const writeCompletedAtMs = Date.now();
+          runtimeOpeningWrites.set(key, { binding: { ...record.binding }, writeEnteredAtMs, writeCompletedAtMs });
+          return result;
+        },
+      }));
+    };
+    restoreRuntimeStoreObservation = () => { FileRuntimeStore.prototype.fenced = originalFenced; };
     await f.sources!.publish('TEST-source-B');
     await f.coordinator.prepare('start', f.input);
     await f.green();
@@ -820,7 +849,8 @@ test('an interrupted published Create preserves B and permits an explicit proved
       return { memberId: member.memberId, attempt: { deadlineMs: member.attempt.deadlineMs } };
     });
     try { await f.waitForOriginalAllocation(members); }
-    finally { t.diagnostic(JSON.stringify({ originalMembers: members, events: f.originalAllocationTimes() })); }
+    finally { t.diagnostic(JSON.stringify({ originalMembers: members, events: f.originalAllocationTimes(),
+      runtimeOpeningWrites: [...runtimeOpeningWrites.values()] })); }
     assert.deepEqual(f.openedExecutables, [selectedC.executable.path, selectedC.executable.path]);
     await f.runtime.executeLaunch(teamId, 'start', 'TEST-fresh-start', nextScope);
     // The original partial Create cannot regain editable custody while the fresh Launch runs.
@@ -831,7 +861,10 @@ test('an interrupted published Create preserves B and permits an explicit proved
     assert.equal(f.opens(), 2);
     assert.deepEqual(readFileSync(oldPath), oldBytes);
     assert.equal(f.registry.list('TEST-context').teams.length, 1);
-  } finally { await f.close(); }
+  } finally {
+    try { restoreRuntimeStoreObservation?.(); }
+    finally { await f.close(); }
+  }
 });
 
 // Unauthorized or unsupported input becoming a Team, probe spend or captured session makes this red.
