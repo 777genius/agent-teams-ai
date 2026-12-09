@@ -69,3 +69,26 @@ export async function isGatewayMemberSaved(
   if (!metadata) throw new Error('Cannot recover gateway drafts from invalid team metadata.');
   return !metadata.deletedAt;
 }
+/** A config-only lead is committed as managed only when its exact route was saved. */
+export async function isGatewayManagedModelSaved(
+  teamsBasePath: string,
+  teamName: string,
+  memberName: string,
+  modelRoute: string
+): Promise<boolean> {
+  if (!teamName || teamName === '.' || teamName === '..' || /[\\/\0]/.test(teamName))
+    throw new Error('Invalid gateway team name.');
+  if (memberName.trim().toLowerCase() !== 'team-lead' || !modelRoute) return false;
+  const metaStore = new TeamMetaStore();
+  if (!(await metaStore.metadataFileExists(teamName, teamsBasePath))) return false;
+  const metadata = await metaStore.getMeta(teamName, teamsBasePath, {
+    requireCompleteFields: true,
+  });
+  if (!metadata) throw new Error('Cannot recover gateway drafts from invalid team metadata.');
+  return (
+    !metadata.deletedAt &&
+    metadata.providerId === 'opencode' &&
+    metadata.model === modelRoute
+  );
+}
+
