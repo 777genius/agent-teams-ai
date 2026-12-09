@@ -582,7 +582,7 @@ export class TeamOwner {
   /** Batch historical display proofs under one fresh Team fence and recipient inbox snapshot. */
   isRetainedHumanDirectDeliveries(
     rows: readonly { raw: ImmutableDelivery; operationRef: string }[]
-  ): boolean[] {
+  ): (boolean | null)[] {
     return this.deliveryAuthority.isRetainedHumanDirectBatch(rows);
   }
   /** Changes when a Team ACK/recovery updates any retained delivery receipt. */
