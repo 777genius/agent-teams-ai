@@ -751,7 +751,11 @@ export function createHostGatewayRuntime(deps: {
               const sources = await deps.feature.listGatewayUsageSources();
               selected.current();
               if (
-                bindings.some((binding) => binding.memberName === member.name && binding.managed) ||
+                bindings.some(
+                  (binding) =>
+                    binding.managed?.kind === 'gettok' &&
+                    gatewayModel(binding.managedModelRoute)?.sourceId === route.sourceId
+                ) ||
                 sources.some(
                   (source) =>
                     (source.managed?.kind === 'gettok' || source.fundingSource === 'gettok') &&

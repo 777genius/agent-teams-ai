@@ -350,6 +350,40 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
   });
 
+  it.each(['ordinary', 'another-managed'] as const)(
+    'classifies an explicit Host probe by its selected source, not the existing member binding (%s)',
+    async (kind) => {
+      const f = await fixture();
+      f.expire();
+      f.validate.mockClear();
+      f.keys.readValueById.mockClear();
+      const request: HostTeamOperation = {
+        ...f.operation('team.launch.probe.start'),
+        handle: f.team.connection.handle,
+        payload: {
+          memberId: 'alice',
+          model:
+            kind === 'ordinary' ? 'gateway-acme-tools-0123456789ab/gpt-5' : f.models['team-lead'],
+        },
+      };
+      const dispatch = vi.fn(async () => ({ ok: true, value: {} }));
+      if (kind === 'ordinary') {
+        await expect(f.runtime.operations(request, dispatch)).resolves.toEqual({
+          ok: true,
+          value: {},
+        });
+        expect(dispatch).toHaveBeenCalledOnce();
+      } else {
+        await expect(f.runtime.operations(request, dispatch)).rejects.toThrow('saved gateway route');
+        expect(dispatch).not.toHaveBeenCalled();
+      }
+      expect(f.validate).not.toHaveBeenCalled();
+      expect(f.keys.readValueById).not.toHaveBeenCalled();
+      expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+      expect(await f.metadata.readPendingHostLaunches()).toEqual([]);
+    }
+  );
+
   it('keeps team.roster.lookup observational and does not prepare a replacement', async () => {
     const f = await fixture();
     const current = f.team.human.readRoster();
