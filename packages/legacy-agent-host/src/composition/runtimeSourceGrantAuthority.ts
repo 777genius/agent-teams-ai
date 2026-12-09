@@ -418,8 +418,8 @@ export function captureRuntimeSourceRecipeOriginalInput(
         })
       : undefined;
   const qualified = () => {
-    metadataCurrent();
-    if (record) (material ?? held()).assertCurrent();
+    if (material) material.assertRecipeCurrent();
+    else metadataCurrent();
   };
   const original: ConstructorParameters<typeof RuntimeSourceRecipeOriginal>[2] = {
     selection,

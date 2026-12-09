@@ -3541,6 +3541,99 @@ test('management material legacy receipt keeps its original full guard path and 
   assert.equal(f.nativeChecks(), 0);
 });
 
+async function legacyRecipeObservationFixture(t: TestContext, protectedSeed = true) {
+  const f = selectedFixture(t);
+  if (!protectedSeed) f.legacy();
+  const owner = f.open();
+  try {
+    const commandId = protectedSeed ? 'TEST-runtime-seed-material' : 'TEST-legacy';
+    if (protectedSeed) await f.publish(owner, commandId);
+    const receipt = f.commands().read(commandId);
+    assert.ok(receipt?.kind === 'runtime.source');
+    assert.equal(Object.hasOwn(receipt, 'sourceIdentity'), false);
+    assert.equal(receipt.selectionFingerprintKdf !== undefined, protectedSeed);
+    const original = owner.captureRecipeSelection(f.selection);
+    const flight = owner.prepareRecipeSelection(original, () => {});
+    const prepared = await flight.result;
+    assert.deepEqual(await flight.settlement, { confirmed: true });
+    return { ...f, receipt, owner, original, prepared };
+  } catch (error) { await owner.close(); throw error; }
+}
+
+for (const protectedSeed of [false, true])
+test(`runtime legacy material ${protectedSeed ? 'seed-KDF' : 'markerless'} observation brackets each read with two actual journal observations`, async t => {
+  const f = await legacyRecipeObservationFixture(t, protectedSeed), before = f.files();
+  const list = FileManagementCommandStore.prototype.list;
+  const derive = t.mock.method(crypto, 'scrypt', crypto.scrypt);
+  syncBuiltinESMExports();
+  let reads = 0;
+  t.mock.method(FileManagementCommandStore.prototype, 'list', function (this: FileManagementCommandStore) {
+    reads++;
+    return list.call(this);
+  });
+  try {
+    for (let observation = 0; observation < 2; observation++) {
+      reads = 0;
+      f.prepared.assertCurrent();
+      assert.equal(reads, 2, 'the actual retained journal is read before and after the pure material observation');
+      await Promise.resolve();
+    }
+    assert.deepEqual(f.files(), before);
+    assert.equal(existsSync(f.headerPath), protectedSeed);
+    assert.equal(derive.mock.callCount(), 0, 'currentness reuses the actual completed seed proof');
+    assert.equal(f.nativeChecks(), 0);
+  } finally { derive.mock.restore(); syncBuiltinESMExports(); await f.owner.close(); }
+});
+
+test('runtime legacy material observation retains loss after the original journal becomes held', async t => {
+  const f = await legacyRecipeObservationFixture(t), commands = f.commands();
+  try {
+    f.prepared.assertCurrent();
+    commands.write({ ...f.receipt, phase: 'held', reason: 'source-changed' });
+    assert.throws(() => f.prepared.assertCurrent(), { code: 'held' });
+    commands.write(f.receipt);
+    assert.throws(() => f.prepared.assertCurrent(), { code: 'held' },
+      'restoring the recorded phase cannot revive an original that observed custody loss');
+    assert.deepEqual(commands.read(f.receipt.commandId), f.receipt);
+    assert.equal(existsSync(f.headerPath), true);
+    assert.equal(f.nativeChecks(), 0);
+  } finally { await f.owner.close(); }
+});
+
+test('runtime legacy material observation leaves the source current after an ordinary recipe mismatch', async t => {
+  const f = await legacyRecipeObservationFixture(t);
+  try {
+    assert.throws(() => f.owner.resolvePreparedRecipe(f.original,
+      { ...f.recipe, model: 'TEST-other-requested-model' }), { code: 'held' });
+    f.prepared.assertCurrent();
+    assert.deepEqual(f.owner.resolvePreparedRecipe(f.original, f.recipe), f.recipe);
+    assert.equal(existsSync(f.headerPath), true);
+    assert.equal(f.nativeChecks(), 0);
+  } finally { await f.owner.close(); }
+});
+
+test('runtime legacy material remembers owner loss observed through its public material reader', async t => {
+  const f = fixture(t), legacy = f.legacy(), before = f.files();
+  const unavailable = Error('TEST original source owner is unavailable');
+  let current = true, reads = 0;
+  const material = captureOriginalRuntimeSourceMaterial({
+    receipt: legacy.receipt, grant: legacy.record.grant, candidate: legacy.record.candidate,
+    seed: f.profile.management![0]!, proofs: new PreparedRuntimeSourceSeeds(),
+    assertOriginal() { reads++; f.assertWriter(); if (!current) throw unavailable; },
+  });
+  await material.prepare(() => {});
+  material.assertRecipeCurrent();
+  current = false;
+  assert.throws(() => material.assertCurrent(), error => error === unavailable);
+  current = true;
+  reads = 0; material.assertCurrent();
+  assert.equal(reads, 4, 'the generic legacy reader retains its existing full guard behavior');
+  assert.throws(() => material.assertRecipeCurrent(), { code: 'held' });
+  assert.deepEqual(f.files(), before);
+  assert.equal(existsSync(f.headerPath), false);
+  assert.equal(f.nativeChecks(), 0);
+});
+
 function appendProtectedPublication(
   f: Awaited<ReturnType<typeof mixedSourceMetadataFixture>>,
   commandId: string,

@@ -6,7 +6,7 @@ import {
   storedRuntimeSourceCommandSchema,
 } from '../management/commandRecords.js';
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, types } from 'node:util';
 import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
 import { deriveProtectedMaterialFingerprint } from '../management/deriveProtectedMaterialFingerprint.js';
 import { managementValuesEqual } from '../management/identity.js';
@@ -622,25 +622,42 @@ export function captureOriginalRuntimeSourceMaterial(options: {
   let candidateProof: PreparedRuntimeSourceCandidate | undefined;
   let candidateFlight: Promise<PreparedRuntimeSourceCandidate> | undefined;
   const waiters = new Set<() => void>();
-  const assertCapturedInputs = () => {
-    assertRuntimeSourcePlainData(options.receipt, options.grant, options.candidate, options.seed);
+  const assertCapturedInputs = (raw: {
+    receipt: unknown; grant: unknown; candidate: unknown; seed: unknown;
+  } = options) => {
+    assertRuntimeSourcePlainData(raw.receipt, raw.grant, raw.candidate, raw.seed);
     if (
-      !isDeepStrictEqual(options.receipt, receipt) ||
-      !isDeepStrictEqual(options.grant, grant) ||
-      JSON.stringify(options.grant) !== JSON.stringify(grant) ||
-      !isDeepStrictEqual(options.candidate, candidate) ||
-      !isDeepStrictEqual(options.seed, seed)
+      !isDeepStrictEqual(raw.receipt, receipt) ||
+      !isDeepStrictEqual(raw.grant, grant) ||
+      JSON.stringify(raw.grant) !== JSON.stringify(grant) ||
+      !isDeepStrictEqual(raw.candidate, candidate) ||
+      !isDeepStrictEqual(raw.seed, seed)
     )
       held();
   };
-  const stable = () => {
-    checkVoid(options.assertOriginal);
+  const recipeParent = options.assertOriginal;
+  const stable = (read?: OriginalProofRead) => {
+    if (read !== undefined) {
+      if (types.isProxy(options)) held();
+      const fields = Object.getOwnPropertyDescriptors(options);
+      for (const key of ['receipt', 'grant', 'candidate', 'seed', 'assertOriginal'])
+        if (!fields[key] || !Object.hasOwn(fields[key], 'value')) held();
+      if (fields.assertOriginal!.value !== recipeParent) held();
+      const raw = { receipt: fields.receipt!.value, grant: fields.grant!.value,
+        candidate: fields.candidate!.value, seed: fields.seed!.value };
+      checkOriginal(recipeParent, read);
+      assertCapturedInputs(raw);
+      checkOriginal(recipeParent, read);
+      assertCapturedInputs(raw);
+      return;
+    }
+    checkOriginal(options.assertOriginal, read);
     assertCapturedInputs();
-    checkVoid(options.assertOriginal);
+    checkOriginal(options.assertOriginal, read);
     // The final owner callback is allowed to reenter; recheck raw inputs after it returns.
     assertCapturedInputs();
   };
-  const assertCurrent = () => {
+  const assertCurrent = (read?: OriginalProofRead) => {
     if ('sourceIdentity' in receipt) {
       const actual = readActualSeedMaterialIdentity.call(seedProof ?? held(), candidateProof ?? held(),
         protectedRuntimeSourceGrantSchema.parse(grant), candidate, stable);
@@ -648,13 +665,39 @@ export function captureOriginalRuntimeSourceMaterial(options: {
           !isDeepStrictEqual(actual.sourceIdentity, receipt.sourceIdentity)) held();
       return;
     }
-    stable();
+    stable(read);
     const selected =
       receipt.selectionFingerprintKdf === undefined
         ? runtimeDigest({ grant, seed })
-        : (seedProof ?? held()).selectionDigest(grant);
+        : read === undefined
+          ? (seedProof ?? held()).selectionDigest(grant)
+          : readActualSeedSelection.call(seedProof ?? held(), grant, read);
     if (selected !== receipt.selectionDigest) held();
-    stable();
+    stable(read);
+  };
+  let recipeLost = false;
+  const assertRecipeCurrent = () => {
+    if (Object.hasOwn(receipt, 'sourceIdentity') ||
+        (Object.hasOwn(receipt, 'selectionFingerprintKdf') && receipt.selectionFingerprintKdf === undefined)) {
+      checkVoid(options.assertOriginal);
+      assertCurrent();
+      return;
+    }
+    if (recipeLost) held();
+    try {
+      const parent = recipeParent;
+      checkVoid(parent);
+      const read = new OriginalProofRead(new Set([parent, stable]));
+      try { assertCurrent(read); }
+      finally { read.close(); checkVoid(parent); }
+      // The closing owner may reenter a public read. It receives no scoped token;
+      // retain its observed loss and recheck every raw alias after it returns.
+      const finalRead = new OriginalProofRead(new Set([parent, stable]));
+      try {
+        if (recipeLost) held();
+        assertCurrent(finalRead);
+      } finally { finalRead.close(); }
+    } catch (error) { recipeLost = true; throw error; }
   };
   const preparing = () => {
     stable();
@@ -671,7 +714,11 @@ export function captureOriginalRuntimeSourceMaterial(options: {
     stable();
   };
   return Object.freeze({
-    assertCurrent,
+    assertCurrent: () => {
+      try { assertCurrent(); }
+      catch (error) { recipeLost = true; throw error; }
+    },
+    assertRecipeCurrent,
     async prepare(assertOperation: () => void) {
       let lost = false;
       const waiter = () => {
