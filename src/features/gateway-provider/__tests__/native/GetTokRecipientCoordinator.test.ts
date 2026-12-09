@@ -153,6 +153,77 @@ async function setup(
   return { ...f, gateway, ordinary, managed, coordinator, receipts, ensure, canRetireSource };
 }
 describe('native recipient lifecycle through the gateway owner', () => {
+  it.each([1, 2])(
+    'dispatches with the credential confirmed under the shared fence after revision %s rotation',
+    async (revision) => {
+      const f = await setup();
+      const catalog = await f.client.models(f.token().accessToken);
+      const entered = deferred<void>();
+      const release = deferred<typeof catalog>();
+      f.client.models.mockImplementationOnce(() => {
+        entered.resolve();
+        return release.promise;
+      });
+      const pending = f.coordinator.ensure(request);
+      await entered.promise;
+      const rotated = {
+        ...f.token(),
+        accessToken: 'fixture-rotated-access',
+        refreshToken: 'fixture-rotated-refresh',
+        connection: { ...f.token().connection, revision },
+      };
+      await f.withCredentialLock(async () => {
+        await f.credentials.save(rotated);
+        await f.store.mutate((local) => {
+          local.connections['grant-1'].revision = revision;
+        });
+      });
+      release.resolve(catalog);
+      const binding = await pending;
+      expect(f.client.ensureRecipient).toHaveBeenCalledWith(
+        rotated.accessToken,
+        binding.managed?.bindingId,
+        expect.objectContaining({ modelId: request.modelId })
+      );
+      expect(f.client.ensureRecipient).not.toHaveBeenCalledWith(
+        f.token().accessToken,
+        expect.anything(),
+        expect.anything()
+      );
+    }
+  );
+
+  it.each(['missing', 'older-revision', 'different-installation', 'expired'] as const)(
+    'refuses recipient dispatch before publishing uncertainty when custody is %s',
+    async (custody) => {
+      const f = await setup();
+      const catalog = await f.client.models(f.token().accessToken);
+      f.client.models.mockImplementationOnce(async () => {
+        await f.withCredentialLock(async () => {
+          if (custody === 'missing') f.secrets.delete('grant-1');
+          if (custody === 'older-revision')
+            await f.store.mutate((local) => {
+              local.connections['grant-1'].revision = 2;
+            });
+          if (custody === 'different-installation')
+            f.secrets.set('grant-1', {
+              ...f.token(),
+              connection: { ...f.token().connection, installationId: 'another-installation' },
+            });
+          if (custody === 'expired')
+            f.secrets.set('grant-1', { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' });
+        });
+        return catalog;
+      });
+      await expect(f.coordinator.ensure(request)).rejects.toThrow(
+        /credential changed|incompatible/
+      );
+      expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+      expect((await f.store.read()).recipients).toEqual({});
+      expect(await f.gateway.listGatewayBindings(request.teamName)).toEqual([]);
+    }
+  );
+
   it('requires an exact receipt and the team configuration fence for managed unbind', async () => {
     const f = await setup(true);
     const binding = await f.coordinator.ensure(request);

@@ -1,3 +1,4 @@
+import { assertToken } from './getTokConnectionState';
 import { refreshGetTokToken } from './getTokTokenRefresh';
 
 import type { GetTokManagedBinding, GetTokSnapshot } from '../../contracts';
@@ -100,7 +101,7 @@ export function createGetTokConnectionAccess(options: Options) {
     grantId: string,
     accountId: string,
     generation: number,
-    work: () => Promise<T>
+    work: (credential: NativeTokenResult) => Promise<T>
   ): Promise<T> =>
     options.serialize(() =>
       options.deps.withCredentialLock(async () => {
@@ -119,7 +120,19 @@ export function createGetTokConnectionAccess(options: Options) {
           connection.refreshUnknown
         )
           throw new Error('GetTok account changed during setup.');
-        return work();
+        const credential = await options.deps.credentials.read(grantId);
+        if (
+          !credential ||
+          credential.connection.grantId !== grantId ||
+          credential.connection.accountId !== accountId ||
+          credential.connection.revision !== connection.revision ||
+          Date.parse(credential.expiresAt) <= options.now() + 30_000
+        )
+          throw new Error('GetTok credential changed during setup. Retry the participant setup.');
+        assertToken(credential, local.installationId);
+        // Cancellation can advance the generation while the secure read is awaiting IO.
+        assertGeneration(accountId, generation);
+        return work(credential);
       })
     );
   const validateBinding = async (binding: GetTokManagedBinding): Promise<void> => {

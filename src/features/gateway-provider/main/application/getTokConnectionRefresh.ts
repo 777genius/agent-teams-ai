@@ -1,5 +1,7 @@
 import { NativeClientError } from '@get-tok/native-client';
 
+import { getTokWithdrawalMessage } from './reconcileGetTokRevocations';
+
 import type { GetTokSnapshot } from '../../contracts';
 import type { JsonGetTokConnectionStore } from '../infrastructure/JsonGetTokConnectionStore';
 import type { createNativeClient, NativeTokenResult } from '@get-tok/native-client';
@@ -8,7 +10,14 @@ interface ObservedRefresh {
   accountId: string;
   revision: number;
 }
+export interface GetTokRefreshState {
+  observedRefresh?: ObservedRefresh;
+  enrollmentHeld?: boolean;
+  deniedGrant?: ObservedRefresh;
+  withdrawalNeedsAction?: boolean;
+}
 interface RefreshContext {
+  state: GetTokRefreshState;
   deps: {
     store: JsonGetTokConnectionStore;
     client: Pick<ReturnType<typeof createNativeClient>, 'status' | 'models'>;
@@ -25,8 +34,6 @@ interface RefreshContext {
   getPollingGeneration(): number;
   getRecipientCleanup(): Promise<void> | undefined;
   setRecipientCleanup(value: Promise<void> | undefined): void;
-  getObservedRefresh(): ObservedRefresh | undefined;
-  setObservedRefresh(value: ObservedRefresh | undefined): void;
 }
 
 function retireUnusedInBackground(context: RefreshContext, generation: number): void {
@@ -45,7 +52,7 @@ function retireUnusedInBackground(context: RefreshContext, generation: number): 
       if (current()) return retireUnused();
     })
     .catch(() => {
-      if (current())
+      if (current() && !context.state.withdrawalNeedsAction)
         context.publish({ message: 'GetTok participant cleanup is pending and will be retried.' });
     })
     .finally(() => {
@@ -59,6 +66,7 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
   await context.reconcileRevocation();
   const local = await context.deps.store.read();
   if (local.enrollment && !context.hasAttempt()) {
+    context.state.enrollmentHeld = true;
     context.publish({ phase: 'reauth_required', stale: true });
     return;
   }
@@ -85,33 +93,39 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
   ) {
     // A different Desktop owner may still be rotating its one-use token.
     // Remember only this temporary refusal, not a server-required sign-in.
-    if (
-      !local.enrollment &&
-      !current.revoked &&
-      !current.revocationPending &&
-      (context.snapshot().phase === 'connected' ||
-        context.snapshot().phase === 'disconnected' ||
-        context.getObservedRefresh()?.grantId === grantId)
-    )
-      context.setObservedRefresh({
+    if (!local.enrollment && !current.revoked && !current.revocationPending)
+      context.state.observedRefresh = {
         grantId,
         accountId: current.accountId,
         revision: current.revision,
-      });
+      };
     context.publish({ phase: 'reauth_required', stale: true });
     return;
   }
-  const observed = context.getObservedRefresh();
+  const observed = context.state.observedRefresh;
+  const denied = context.state.deniedGrant;
+  const stillDenied =
+    denied &&
+    grantId === denied.grantId &&
+    current?.accountId === denied.accountId &&
+    current.revision <= denied.revision;
   const recovered =
-    observed &&
-    grantId === observed.grantId &&
     current &&
-    current.accountId === observed.accountId &&
-    current.revision >= observed.revision &&
     !current.refreshUnknown &&
     !current.revoked &&
     !current.revocationPending &&
-    !local.enrollment;
+    !local.enrollment &&
+    !stillDenied &&
+    (context.state.enrollmentHeld ||
+      denied ||
+      (observed &&
+        (grantId !== observed.grantId ||
+          current.accountId !== observed.accountId ||
+          current.revision >= observed.revision)));
+  if (stillDenied && !context.hasAttempt()) {
+    context.publish({ phase: 'reauth_required', stale: true });
+    return;
+  }
   if (
     !grantId ||
     context.snapshot().phase === 'authorizing' ||
@@ -121,9 +135,15 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
   // Keep the refusal published until token() confirms exact durable custody
   // and the server confirms the same grant. Never replay an uncertain token.
   const generation = context.getGeneration();
+  let requestedGrant: ObservedRefresh | undefined;
   context.publish({ refreshing: true });
   try {
     const token = await context.token(grantId);
+    requestedGrant = {
+      grantId,
+      accountId: token.connection.accountId,
+      revision: token.connection.revision,
+    };
     const [status, models] = await Promise.all([
       context.deps.client.status(token.accessToken),
       context.deps.client.models(token.accessToken),
@@ -131,13 +151,15 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
     await context.assertCurrent(grantId, generation);
     if (status.accountId !== token.connection.accountId || status.grantId !== grantId)
       throw new Error('GetTok status ownership changed.');
-    context.setObservedRefresh(undefined);
+    context.state.observedRefresh = undefined;
+    context.state.enrollmentHeld = false;
+    context.state.deniedGrant = undefined;
     context.publish({
       phase: 'connected',
       accountId: status.accountId,
       stale: false,
       message: Object.values(local.connections).some((item) => item.revocationPending)
-        ? 'The previous GetTok account is still disconnecting. Its saved history is retained; cleanup will retry automatically.'
+        ? getTokWithdrawalMessage(context.state.withdrawalNeedsAction)
         : null,
       status: {
         observedAt: status.observedAt,
@@ -169,13 +191,18 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
     if (generation === context.getGeneration()) {
       const denied =
         error instanceof NativeClientError && (error.status === 401 || error.status === 403);
-      if (denied) context.setObservedRefresh(undefined);
+      if (denied && requestedGrant) {
+        context.state.deniedGrant = requestedGrant;
+        context.state.observedRefresh = undefined;
+      }
       context.publish({
         ...(denied ? { phase: 'reauth_required' as const } : {}),
         stale: true,
-        message: context.snapshot().status
-          ? 'Could not update GetTok. The last known status is shown.'
-          : 'Could not load GetTok status. Refresh to retry.',
+        message: context.state.withdrawalNeedsAction
+          ? getTokWithdrawalMessage(true)
+          : context.snapshot().status
+            ? 'Could not update GetTok. The last known status is shown.'
+            : 'Could not load GetTok status. Refresh to retry.',
       });
     }
   } finally {

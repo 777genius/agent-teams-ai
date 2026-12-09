@@ -2,8 +2,8 @@ import { gatewayBindingKey, GatewayValidationError } from '../../core/domain/ind
 
 import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
 import {
-  rememberGatewayBindingReceipt,
   removeUnreferencedGatewayCredentials,
+  retainGatewayCredentialCleanup,
   retireGatewayUsageSource,
 } from './GatewayProviderStateHelpers';
 
@@ -120,9 +120,7 @@ export async function unbindGatewayMember(input: {
               !sourceToRetire.hasRuntimeArtifact &&
               !history.get(ref)
             ) {
-              rememberGatewayBindingReceipt(state, sourceToRetire);
-              state.sources = state.sources.filter((entry) => entry !== sourceToRetire);
-              removedStorageRefs.push(sourceToRetire.secretStorageRef);
+              removedStorageRefs.push(retainGatewayCredentialCleanup(state, sourceToRetire));
             } else {
               delete sourceToRetire.draftOnly;
               delete sourceToRetire.draftOwner;
@@ -240,9 +238,7 @@ export async function unbindGatewayMember(input: {
         (entry) => entry.gatewayUsageRef === removed.gatewayUsageRef
       );
       if (source?.draftOnly && !source.hasRuntimeArtifact && !saved && !used) {
-        rememberGatewayBindingReceipt(state, source);
-        state.sources = state.sources.filter((entry) => entry !== source);
-        removedStorageRefs.push(source.secretStorageRef);
+        removedStorageRefs.push(retainGatewayCredentialCleanup(state, source));
       }
     }, assertCurrent);
   };

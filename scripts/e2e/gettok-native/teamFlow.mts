@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import {
+  assertNativeGatewayDetachRetained,
+  assertNativeGatewayReceiptRestored,
+  captureNativeGatewayReceipt,
+  observeNativeGatewayDetachCommit,
+  readNativeGatewayStore,
+  type NativeGatewayDetach,
+} from './gatewayDraftProof.mts';
 import { captureNativeLaunchDiagnostics } from './launchDiagnostics.mts';
 import {
   invoke,
@@ -120,17 +128,22 @@ async function chooseGetTok(
  * Its stage callback localizes joined E2E failures without logging prompts, credentials or raw errors.
  */
 async function selectOrdinary(
-  page: Page,
+  desktop: DesktopFixture,
   row: Locator,
   fixture: NativeFixture,
   team: string,
   member: string,
   onStage?: (stage: string) => void
-): Promise<void> {
+): Promise<NativeGatewayDetach> {
+  const page = desktop.page;
   const previous = (await bindings(page, team)).find((binding) => binding.memberName === member);
   assert(
     previous?.managed?.kind === 'gettok',
     'The participant must have managed funding before switching'
+  );
+  const before = captureNativeGatewayReceipt(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    previous
   );
   onStage?.('open-model-selector');
   await openModel(row);
@@ -149,13 +162,15 @@ async function selectOrdinary(
     .getByRole('button', { name: 'Use OpenCode', exact: true })
     .click({ timeout: 60_000 });
   onStage?.('verify-retained-receipt');
-  const staged = (await bindings(page, team)).find((binding) => binding.memberName === member);
-  assert.equal(
-    staged?.gatewayUsageRef,
-    previous.gatewayUsageRef,
-    'The saved funding receipt must remain until the ordinary roster choice is saved'
+  const draftBindings = await poll('ordinary choice in the editor draft view', async () => {
+    const current = await bindings(page, team);
+    return current.some((binding) => binding.memberName === member) ? false : current;
+  });
+  const staged = assertNativeGatewayDetachRetained(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    before,
+    draftBindings
   );
-  assert.equal(staged?.boundAt, previous.boundAt);
   onStage?.('find-ordinary-model');
   const model = row.locator(
     `[data-testid="team-model-selector-model-option"][data-model-id=${JSON.stringify(`${ordinaryProvider}/${fixture.modelId}`)}]`
@@ -170,7 +185,28 @@ async function selectOrdinary(
   );
   onStage?.('select-ordinary-model');
   await model.click();
+  return { before, staged };
 }
+
+async function waitForSavedGatewayDetach(
+  desktop: DesktopFixture,
+  team: string,
+  detach: NativeGatewayDetach
+): Promise<void> {
+  await poll(
+    'Save commits the exact retained Gateway detach',
+    async () => {
+      const draftBindings = await bindings(desktop.page, team);
+      return observeNativeGatewayDetachCommit(
+        await readNativeGatewayStore(desktop.dirs['user-data']),
+        detach,
+        draftBindings
+      );
+    },
+    10_000
+  );
+}
+
 export async function prepareTeamThroughUi(
   desktop: DesktopFixture,
   fixture: NativeFixture,
@@ -287,20 +323,32 @@ export async function prepareTeamThroughUi(
   assert.notEqual(exhaustionBinding.gatewayUsageRef, member.gatewayUsageRef);
   reportStage?.('ordinary-teammate-managed-enrollment');
   await chooseGetTok(page, ordinary, fixture, team, ordinaryMember);
-  await selectOrdinary(page, ordinary, fixture, team, ordinaryMember, (stage) =>
-    reportStage?.(`detach-ordinary-teammate-${stage}`)
+  const ordinaryDetach = await selectOrdinary(
+    desktop,
+    ordinary,
+    fixture,
+    team,
+    ordinaryMember,
+    (stage) => reportStage?.(`detach-ordinary-teammate-${stage}`)
   );
   reportStage?.('verify-staged-ordinary-teammate-bindings');
   const stagedBindings = await bindings(page, team);
   assert.deepEqual(
     stagedBindings.map((binding) => binding.memberName).sort(),
-    ['team-lead', managedMember, ordinaryMember, exhaustionMember].sort(),
-    'The draft ordinary choice must not detach funding before Create succeeds'
+    ['team-lead', managedMember, exhaustionMember].sort(),
+    'The editor draft must select ordinary funding without discarding the retained receipt'
   );
-  const retainedBeforeSave = stagedBindings.filter(
-    (binding) => binding.memberName !== ordinaryMember
+  const retainedBeforeSave = stagedBindings;
+  assertNativeGatewayDetachRetained(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    ordinaryDetach.before,
+    stagedBindings,
+    ordinaryDetach.staged.binding.draftOwner
   );
-  await desktop.evidence('ui-distinct-managed-recipients.json', stagedBindings);
+  await desktop.evidence('ui-distinct-managed-recipients.json', [
+    ...stagedBindings,
+    { ...ordinaryDetach.before.receipt, managedDraftChange: 'detach' },
+  ]);
   await page.screenshot({
     path: path.join(desktop.dirs.evidence, 'ui-lead-member-ordinary.png'),
     fullPage: true,
@@ -316,6 +364,7 @@ export async function prepareTeamThroughUi(
   const savedMember = saved?.members.find((item) => item.name === managedMember);
   const savedExhaustionMember = saved?.members.find((item) => item.name === exhaustionMember);
   const savedBindings = await bindings(page, selection);
+  await waitForSavedGatewayDetach(desktop, selection, ordinaryDetach);
   const savedFunding = retainedBeforeSave.map((expected) => {
     const actual = savedBindings.find((binding) => binding.memberName === expected.memberName);
     return {
@@ -796,17 +845,31 @@ export async function detachPaidMemberThroughUi(
   const page = desktop.page;
   onStage?.('cancel-saved-edit');
   const canceled = await openSavedMemberEditor(desktop, team, managedMember);
-  await selectOrdinary(page, canceled.target, fixture, team, managedMember);
-  const beforeCancel = (await bindings(page, team)).find(
-    (binding) => binding.memberName === managedMember
+  const canceledDetach = await selectOrdinary(
+    desktop,
+    canceled.target,
+    fixture,
+    team,
+    managedMember
   );
-  assert(beforeCancel, 'The saved funding receipt remains while the edit is only a draft');
+  assertNativeGatewayDetachRetained(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    canceledDetach.before,
+    await bindings(page, team),
+    canceledDetach.staged.binding.draftOwner
+  );
+  const beforeCancel = canceledDetach.before.receipt;
   await canceled.dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await canceled.dialog.waitFor({ state: 'hidden' });
-  const afterCancel = (await bindings(page, team)).find(
-    (binding) => binding.memberName === managedMember
+  const afterCancel = await poll('Cancel restores the original saved funding receipt', async () =>
+    (await bindings(page, team)).find((binding) => binding.memberName === managedMember)
   );
   assert.equal(afterCancel?.gatewayUsageRef, beforeCancel.gatewayUsageRef);
+  assert.equal(afterCancel?.boundAt, beforeCancel.boundAt);
+  assertNativeGatewayReceiptRestored(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    canceledDetach.before
+  );
   const canceledSaved = await invokeBounded<TeamCreateRequest | null>(
     page,
     'teams',
@@ -821,12 +884,16 @@ export async function detachPaidMemberThroughUi(
 
   onStage?.('open-saved-editor');
   const { dialog, target } = await openSavedMemberEditor(desktop, team, managedMember);
-  await selectOrdinary(page, target, fixture, team, managedMember, onStage);
+  const savedDetach = await selectOrdinary(desktop, target, fixture, team, managedMember, onStage);
   onStage?.('save-editor');
-  const beforeSave = (await bindings(page, team)).find(
-    (binding) => binding.memberName === managedMember
+  assertNativeGatewayDetachRetained(
+    await readNativeGatewayStore(desktop.dirs['user-data']),
+    savedDetach.before,
+    await bindings(page, team),
+    savedDetach.staged.binding.draftOwner
   );
-  assert.equal(beforeSave?.gatewayUsageRef, beforeCancel.gatewayUsageRef);
+  assert.equal(savedDetach.before.receipt.gatewayUsageRef, beforeCancel.gatewayUsageRef);
+  assert.equal(savedDetach.before.receipt.boundAt, beforeCancel.boundAt);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   onStage?.('wait-editor-close');
   await dialog.waitFor({ state: 'hidden' });
@@ -837,6 +904,7 @@ export async function detachPaidMemberThroughUi(
     'getSavedRequest',
     team
   );
+  await waitForSavedGatewayDetach(desktop, team, savedDetach);
   assert(
     !(await bindings(page, team)).some((binding) => binding.memberName === managedMember),
     'The saved ordinary model and funding detach must commit together'

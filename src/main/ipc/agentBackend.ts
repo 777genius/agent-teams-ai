@@ -46,6 +46,11 @@ import { createAvailableHostBackupCallbacks } from '../composition/createAvailab
 import { createDesktopHostSchedules } from '../composition/createDesktopHostSchedules';
 import { createDesktopProviderStatusPort } from '../composition/createDesktopProviderStatusPort';
 import { createDesktopStoppedTeamOperations } from '../composition/createDesktopStoppedTeamOperations';
+import {
+  clearDesktopHostTeamOperations,
+  requireDesktopHostTeamOperations,
+} from '../composition/DesktopHostTeamOperations';
+export { configureDesktopHostTeamOperations } from '../composition/DesktopHostTeamOperations';
 import { createLegacySourceWriteAdmissionPolicy } from '../composition/legacySourceWriteAdmission';
 import { configureCapturedExtensionCommandRunner } from '../services/extensions/runtime/CapturedExtensionCommandLedger';
 import { CapturedNativeExtensions } from '../services/extensions/runtime/CapturedNativeExtensions';
@@ -69,7 +74,6 @@ import type {
   CapturedReviewWatch,
   CapturedRuntimeSources,
   CapturedTeamModelRequest,
-  HostTeamOperationIntegration,
 } from '@features/agent-backend/main';
 import type { ApplicationCommandRunner } from '@features/application-command-ledger';
 import type { CodexAccountAuthMode } from '@features/codex-account/contracts';
@@ -138,13 +142,6 @@ function createCapturedSenderGuard(
 const stoppedTeams = createDesktopStoppedTeamOperations(() => active);
 export const configureDesktopStoppedImportOwners = stoppedTeams.configure;
 let desktopCommandRunner: ApplicationCommandRunner | null = null;
-let desktopTeamOperations: HostTeamOperationIntegration | undefined;
-
-export function configureDesktopHostTeamOperations(
-  integration: HostTeamOperationIntegration
-): void {
-  desktopTeamOperations = integration;
-}
 
 /** HTTP startup captures this shell/context once; replacement never silently selects a new owner. */
 export function captureDesktopAgentBackendHttpScope() {
@@ -633,7 +630,7 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
       options.userDataPath
     ),
     commandRunner: () => desktopCommandRunner,
-    teamOperations: () => desktopTeamOperations,
+    teamOperations: requireDesktopHostTeamOperations,
     nativeNextPromptProviders: options.nativeNextPromptProviders ?? [],
     onNativePromptSuggestion(candidate) {
       const current = options.captureActiveSelection();
@@ -795,5 +792,5 @@ export function removeDesktopAgentBackendHandlers(): void {
   active = undefined;
   stoppedTeams.clearOwners();
   desktopCommandRunner = null;
-  desktopTeamOperations = undefined;
+  clearDesktopHostTeamOperations();
 }

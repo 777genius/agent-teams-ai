@@ -206,7 +206,6 @@ export {
   createGatewayManagedModelMembershipReader,
   createGatewaySavedModelReader,
 } from './GatewayDraftOwnershipReaders';
-
 export { confirmedHostRosterRevision } from './HostGatewayRosterRetirement';
 
 export function withHostRosterBindingRetirement(
@@ -517,13 +516,8 @@ export async function selectHostGatewayMembers(
         settings: member.memberSettings,
       }))
     );
-    const hasGatewayRoute = members.some((member) => gatewayModel(member.model) !== null);
     const reads = await deps.captureHost();
-    if (
-      !reads ||
-      reads.contextId !== operation.contextId ||
-      (hasGatewayRoute && reads.unavailableOwners.length)
-    )
+    if (!reads || reads.contextId !== operation.contextId)
       throw new Error('Host creation ownership is unavailable.');
     return {
       teamName: input.draft.teamName,
@@ -531,6 +525,11 @@ export async function selectHostGatewayMembers(
       members,
       current: () => reads.assertCurrent(),
       savedOnly: false,
+      assertManagedOwner: async () => {
+        reads.assertCurrent();
+        if (reads.unavailableOwners.length)
+          throw new Error('Host creation ownership is unavailable.');
+      },
     };
   }
   const reads = await deps.captureHost();
@@ -632,21 +631,13 @@ export async function selectHostGatewayMembers(
         };
       });
   }
-  const hasGatewayRoute = members.some((member) => gatewayModel(member.model) !== null);
-  if (hasGatewayRoute && reads.unavailableOwners.length)
-    throw new Error('Host team ownership is unavailable.');
-  const resolved = hasGatewayRoute
-    ? await createHostGatewayTeamOwnership(async () => reads).resolveTeamName(selection)
-    : {
-        teamName: product.data.teamName,
-        assertCurrent: () => product.assertCurrent(),
-      };
-  const teamName = resolved.teamName;
+  const teamName = product.data.teamName;
+  let managedCurrent: (() => void) | undefined;
   const current = () => {
     reads.assertCurrent();
     saved.assertCurrent();
     assertExecutionCurrent();
-    resolved.assertCurrent();
+    managedCurrent?.();
     product.assertCurrent();
   };
   current();
@@ -656,5 +647,13 @@ export async function selectHostGatewayMembers(
     current,
     savedOnly,
     ownershipSelection: hostTeamSelectionKey(logical.handle.handleId),
+    async assertManagedOwner() {
+      const resolved = await createHostGatewayTeamOwnership(async () => reads).resolveTeamName(
+        selection
+      );
+      if (resolved.teamName !== teamName) throw new Error('The original Host team owner changed.');
+      managedCurrent = resolved.assertCurrent;
+      current();
+    },
   };
 }

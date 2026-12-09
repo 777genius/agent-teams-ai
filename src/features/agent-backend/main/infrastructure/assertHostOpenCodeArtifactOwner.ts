@@ -92,15 +92,49 @@ export function assertHostOpenCodeArtifactOwner(
     const profile = teamHostProfileSchema.parse(original.profile.value);
     if (!operation.handle && !profile.creation?.contextIds.includes(operation.contextId))
       return held();
-    const templates = profile.runtime?.providerTemplates?.filter(
+    let templates = profile.runtime?.providerTemplates?.filter(
       (row) => row.provider === 'opencode'
     );
-    const management = profile.management?.filter((row) => row.provider === 'opencode');
-    if (templates?.length !== 1 || !management?.length) return held();
+    const payload = operation.payload;
+    const profileId =
+      payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? payload.managementProfileId
+        : undefined;
+    if (profileId !== undefined) {
+      if (operation.handle || typeof profileId !== 'string') return held();
+      const accounts = profile.runtime?.accountTemplates ?? [];
+      if (accounts.length) {
+        const selectedAccount = accounts.filter((row) => row.profileId === profileId);
+        if (selectedAccount.length !== 1) return held();
+        templates = [selectedAccount[0].template];
+      }
+    }
+    if (templates?.length !== 1) return held();
+    // A management seed is an account, not a competing destination for every
+    // operation. Only the selected template's exact account can own this write.
+    const management = profile.management?.filter(
+      (row) => row.provider === 'opencode' && row.accountBinding === templates[0].accountBinding
+    );
+    if (
+      management?.length !== 1 ||
+      (profileId !== undefined && management[0].profileId !== profileId)
+    )
+      return held();
+    // A saved source may retain an account-template slot. Its opaque handle
+    // alone does not prove that it selected the current default account.
+    if (
+      operation.handle &&
+      profile.runtime?.accountTemplates?.some(
+        (row) => row.template.accountBinding !== templates[0].accountBinding
+      )
+    )
+      return held();
     for (const native of [
       ...templates,
       ...management,
-      ...(profile.runtime?.members.filter((row) => row.provider === 'opencode') ?? []),
+      ...(profile.runtime?.members.filter(
+        (row) => row.provider === 'opencode' && row.accountBinding === templates[0].accountBinding
+      ) ?? []),
     ]) {
       assertNativeArtifactDirectory(native, expectedConfigHome);
       environments.push(Object.freeze({ ...native.environment }));

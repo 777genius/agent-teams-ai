@@ -98,7 +98,30 @@ export function rememberGatewayBindingReceipt(
   state.bindingWatermarks[source.keyFingerprint] = receipt;
 }
 
-/** Remove only a vault record whose durable binding/source publication is absent. */
+/** Release the editor only after its unused source is authorized for cleanup. */
+export function retainGatewayCredentialCleanup(
+  state: GatewayProviderState,
+  source: GatewayUsageSource
+): string {
+  rememberGatewayBindingReceipt(state, source);
+  if (source.hasActiveBinding) return source.secretStorageRef;
+  delete source.draftOwner;
+  delete source.legacyDraftObservation;
+  return source.secretStorageRef;
+}
+
+/** A released retired source retains the credential cleanup obligation across restart. */
+export function isGatewayCredentialCleanupPending(source: GatewayUsageSource): boolean {
+  return Boolean(
+    source.draftOnly &&
+    source.draftOwner === undefined &&
+    !source.hasActiveBinding &&
+    !source.hasRuntimeArtifact &&
+    source.lastUnboundAt
+  );
+}
+
+/** Delete custody before dropping its last retired source, under the existing writer lock. */
 export async function removeUnreferencedGatewayCredentials(
   store: GatewayProviderStorePort,
   credentials: Pick<GatewayCredentialStore, 'remove'> | undefined,
@@ -106,14 +129,19 @@ export async function removeUnreferencedGatewayCredentials(
 ): Promise<void> {
   if (!credentials) return;
   for (const ref of new Set(storageRefs)) {
-    const current = await store.read();
-    if (
-      !current.sources.some((source) => source.secretStorageRef === ref) &&
-      !current.bindings.some(
-        (binding) => binding.apiKeyRef === ref || binding.draftChange?.previous?.apiKeyRef === ref
+    await store.mutate(async (current) => {
+      const sources = current.sources.filter((source) => source.secretStorageRef === ref);
+      if (
+        sources.some((source) => !isGatewayCredentialCleanupPending(source)) ||
+        current.bindings.some(
+          (binding) => binding.apiKeyRef === ref || binding.draftChange?.previous?.apiKeyRef === ref
+        )
       )
-    )
+        return;
       await credentials.remove(ref);
+      for (const source of sources) rememberGatewayBindingReceipt(current, source);
+      current.sources = current.sources.filter((source) => source.secretStorageRef !== ref);
+    });
   }
 }
 

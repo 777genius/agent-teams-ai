@@ -13,6 +13,7 @@ import { executeUnconfiguredSkip, executeObservedMemberSkip } from './executeUnc
 import { readMemberActionView } from './readMemberActions.js';
 import { captureNativeMemberActionAdmission } from './nativeMemberActionAdmission.js';
 import { assertNativeMemberAllocationAllowed } from './assertNativeMemberAllocationAllowed.js';
+import type { NativeMemberAllocationGuard } from './assertNativeMemberAllocationAllowed.js';
 import {
   prepareMemberModelReadiness,
   assertMemberModelReadinessFileHandoffsAvailable,
@@ -89,13 +90,21 @@ export async function executeNativeMemberAction(
     return row;
   };
   let entry: MemberEntry | undefined;
+  let nativeAdmission: NativeMemberAllocationGuard | undefined;
+  const captureNativeAdmission = (profile: MemberEntry['profile']) => {
+    nativeAdmission ??= assertNativeMemberAllocationAllowed(profile);
+    nativeAdmission(profile);
+  };
   const target = () => {
     if (!entry) throw new RuntimeOwnerError('hold');
     return admission.captureTarget(entry);
   };
   const retryAuthority: NativeLaunchRetryAuthority = {
     ...admission.journalAuthority,
-    assertCurrent: () => admission.assertWorkCurrent(entry),
+    assertCurrent: () => {
+      admission.assertWorkCurrent(entry);
+      if (entry) nativeAdmission?.(entry.profile);
+    },
     captureTarget(memberId) {
       if (memberId !== parsed.memberId) throw new RuntimeOwnerError('forbidden');
       return target();
@@ -181,7 +190,7 @@ export async function executeNativeMemberAction(
         const target = entries.find((row) =>
           runtimeDigest(row.binding) === runtimeDigest(selected.binding));
         if (!target) throw new RuntimeOwnerError('hold');
-        if (!originalRetry()) assertNativeMemberAllocationAllowed(target.profile);
+        if (!originalRetry()) captureNativeAdmission(target.profile);
       },
     });
     preparing();
@@ -218,7 +227,7 @@ export async function executeNativeMemberAction(
   admission.assertCurrent();
   assertCapturedRosterCurrent(entry?.team ?? team, source.team.principalId);
   if (entry && 'action' in parsed && parsed.action === 'restart')
-    assertNativeMemberAllocationAllowed(entry.profile);
+    captureNativeAdmission(entry.profile);
   if (operation === 'retry') {
     if (actions.lookup(commandId)) throw new RuntimeOwnerError('conflict');
     const retry = parsed as {
@@ -228,11 +237,15 @@ export async function executeNativeMemberAction(
       attemptId: string;
     };
     if (!entry) throw new RuntimeOwnerError('hold');
+    if (!originalRetry()) captureNativeAdmission(entry.profile);
     admission.assertWorkCurrent(entry);
     await assertRuntimeWorktree(entry);
     admission.assertWorkCurrent(entry);
     const retryEntry = entry;
-    const assertCurrent = () => admission.assertWorkCurrent(retryEntry);
+    const assertCurrent = () => {
+      admission.assertWorkCurrent(retryEntry);
+      nativeAdmission?.(retryEntry.profile);
+    };
     const isCurrent = () => {
       try {
         assertCurrent();
@@ -242,7 +255,7 @@ export async function executeNativeMemberAction(
       }
     };
     const prior = originalRetry();
-    if (!prior) assertNativeMemberAllocationAllowed(retryEntry.profile);
+    if (!prior) captureNativeAdmission(retryEntry.profile);
     let handoff: ReturnType<typeof installMemberModelReadinessFileKey> = undefined;
     try {
       if (!prior && retryEntry.profile.provider === 'opencode') {
@@ -347,7 +360,10 @@ export async function executeNativeMemberAction(
           admission,
           assertWriter: options.assertCurrent,
           isSealed: options.isSealed,
-          assertNewWorkAllowed: () => admission.assertWorkCurrent(entry),
+          assertNewWorkAllowed: () => {
+            admission.assertWorkCurrent(entry);
+            if (entry) nativeAdmission?.(entry.profile);
+          },
           verifyNewWorkAllowed: assertRuntimeWorktree,
           rekey(before, selected) {
             options.entries.delete(runtimeDigest(before));

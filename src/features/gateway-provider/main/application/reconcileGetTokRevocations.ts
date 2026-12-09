@@ -13,19 +13,30 @@ type Dependencies = Pick<
   'client' | 'store' | 'credentials' | 'withCredentialLock'
 >;
 
+export function getTokWithdrawalMessage(needsAction?: boolean): string {
+  if (needsAction === undefined)
+    return 'A previous GetTok disconnect is pending. Its secure credential is being checked.';
+  return needsAction
+    ? 'A previous GetTok disconnect needs your help. Unlock your system keychain and retry. If the credential cannot be recovered, sign in to the same GetTok account or revoke this installation in GetTok.'
+    : 'The previous GetTok account is still disconnecting. Its saved history is retained; cleanup will retry automatically.';
+}
+
 export async function reconcileGetTokRevocations(
   deps: Dependencies,
   serialize: <T>(action: () => Promise<T>) => Promise<T>,
   publish: (update: Partial<GetTokSnapshot>) => void,
-  hasAttempt: () => boolean
+  hasAttempt: () => boolean,
+  reportCustody: (needsAction: boolean) => void
 ): Promise<void> {
   const local = await deps.store.read();
+  const confirmedCustody = new Map<string, { accountId: string; revision: number }>();
   for (const [grantId, candidate] of Object.entries(local.connections)) {
     if (!candidate.revoked && !candidate.revocationPending) continue;
     try {
       const token = await serialize(() =>
         deps.withCredentialLock(async () => {
-          const current = (await deps.store.read()).connections[grantId];
+          const state = await deps.store.read();
+          const current = state.connections[grantId];
           if (current?.revoked) {
             await deps.credentials.clear(grantId);
             return;
@@ -35,9 +46,15 @@ export async function reconcileGetTokRevocations(
           if (
             !credential ||
             credential.connection.grantId !== grantId ||
-            credential.connection.accountId !== current.accountId
+            credential.connection.accountId !== current.accountId ||
+            credential.connection.revision !== current.revision ||
+            credential.connection.installationId !== state.installationId
           )
             return;
+          confirmedCustody.set(grantId, {
+            accountId: current.accountId,
+            revision: current.revision,
+          });
           if (current.revocationQueuedForSwitch)
             await deps.store.mutate(
               (stored) => {
@@ -60,6 +77,11 @@ export async function reconcileGetTokRevocations(
               current.revocationPending = false;
               delete current.revocationQueuedForSwitch;
               if (stored.currentGrantId === grantId) delete stored.currentGrantId;
+              if (
+                stored.enrollment?.issuedGrantId === grantId &&
+                stored.enrollment.phase === 'unknown'
+              )
+                delete stored.enrollment;
               for (const recipient of Object.values(stored.recipients))
                 if (recipient.grantId === grantId) recipient.phase = 'revoked';
             },
@@ -73,11 +95,17 @@ export async function reconcileGetTokRevocations(
     }
   }
   const latest = await deps.store.read();
-  if (
-    !hasAttempt() &&
-    !latest.currentGrantId &&
-    Object.values(latest.connections).some((item) => item.revocationPending)
-  )
+  const pending = Object.entries(latest.connections).filter(([, item]) => item.revocationPending);
+  const needsAction = pending.some(([grantId, item]) => {
+    const confirmed = confirmedCustody.get(grantId);
+    return (
+      !confirmed || confirmed.accountId !== item.accountId || confirmed.revision !== item.revision
+    );
+  });
+  reportCustody(needsAction);
+  if (!hasAttempt() && latest.currentGrantId && needsAction)
+    publish({ message: getTokWithdrawalMessage(true) });
+  if (!hasAttempt() && !latest.currentGrantId && pending.length)
     publish({
       phase: 'revocation_pending',
       accountId: undefined,
@@ -85,8 +113,7 @@ export async function reconcileGetTokRevocations(
       models: [],
       stale: true,
       refreshing: false,
-      message:
-        'GetTok disconnect is pending. Retry after reconnecting, or sign in to the same GetTok account to recover secure custody and finish the disconnect.',
+      message: getTokWithdrawalMessage(needsAction),
     });
   if (!hasAttempt() && !latest.currentGrantId && latest.enrollment)
     publish({
@@ -96,15 +123,11 @@ export async function reconcileGetTokRevocations(
       models: [],
       stale: true,
       refreshing: false,
-      message:
-        'An earlier sign-in result is unknown. Sign in again to recover it, or revoke this installation in GetTok.',
+      message: needsAction
+        ? getTokWithdrawalMessage(true)
+        : 'An earlier sign-in result is unknown. Sign in again to recover it, or revoke this installation in GetTok.',
     });
-  if (
-    !hasAttempt() &&
-    !latest.currentGrantId &&
-    !latest.enrollment &&
-    !Object.values(latest.connections).some((item) => item.revocationPending)
-  )
+  if (!hasAttempt() && !latest.currentGrantId && !latest.enrollment && !pending.length)
     publish({
       phase: 'disconnected',
       accountId: undefined,

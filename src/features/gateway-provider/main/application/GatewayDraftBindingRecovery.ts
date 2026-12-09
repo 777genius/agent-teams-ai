@@ -4,8 +4,9 @@ import { readGatewayLegacyDraftObservation } from '../../core/domain';
 
 import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
 import {
-  rememberGatewayBindingReceipt,
+  isGatewayCredentialCleanupPending,
   removeUnreferencedGatewayCredentials,
+  retainGatewayCredentialCleanup,
   retireGatewayUsageSource,
 } from './GatewayProviderStateHelpers';
 
@@ -250,11 +251,7 @@ export async function recoverGatewayDraftBindings(input: {
         } else {
           state.bindings.splice(index, 1);
           retireGatewayUsageSource(state, receipt.gatewayUsageRef, clock.now().toISOString());
-          if (source?.draftOnly) {
-            rememberGatewayBindingReceipt(state, source);
-            state.sources = state.sources.filter((entry) => entry !== source);
-            return source.secretStorageRef;
-          }
+          if (source?.draftOnly) return retainGatewayCredentialCleanup(state, source);
         }
       });
       if (removedStorageRef)
@@ -264,19 +261,22 @@ export async function recoverGatewayDraftBindings(input: {
   for (const receipt of snapshot.sources.filter(
     (source) =>
       source.draftOnly &&
-      eligible(
-        source.draftOwner,
-        source.gatewayUsageRef,
-        source.lastBoundAt,
-        source.legacyDraftObservation
-      )
+      (isGatewayCredentialCleanupPending(source) ||
+        eligible(
+          source.draftOwner,
+          source.gatewayUsageRef,
+          source.lastBoundAt,
+          source.legacyDraftObservation
+        ))
   )) {
     await attempt(receipt.teamName, async () => {
-      const saved = await drafts.isMemberSaved(
-        receipt.teamName,
-        receipt.memberName,
-        receipt.ownershipSelection
-      );
+      const saved = isGatewayCredentialCleanupPending(receipt)
+        ? false
+        : await drafts.isMemberSaved(
+            receipt.teamName,
+            receipt.memberName,
+            receipt.ownershipSelection
+          );
       const used = await drafts.hasSourceHistory(receipt.gatewayUsageRef);
       const removedStorageRef = await store.mutate((state) => {
         const source = state.sources.find(
@@ -289,12 +289,13 @@ export async function recoverGatewayDraftBindings(input: {
         if (
           !source ||
           !source.draftOnly ||
-          !eligible(
-            source.draftOwner,
-            source.gatewayUsageRef,
-            source.lastBoundAt,
-            source.legacyDraftObservation
-          )
+          (!isGatewayCredentialCleanupPending(source) &&
+            !eligible(
+              source.draftOwner,
+              source.gatewayUsageRef,
+              source.lastBoundAt,
+              source.legacyDraftObservation
+            ))
         )
           return;
         if (saved || used || source.hasRuntimeArtifact) {
@@ -308,9 +309,8 @@ export async function recoverGatewayDraftBindings(input: {
               binding.draftChange?.previous?.gatewayUsageRef === source.gatewayUsageRef
           )
         ) {
-          rememberGatewayBindingReceipt(state, source);
-          state.sources = state.sources.filter((entry) => entry !== source);
-          return source.secretStorageRef;
+          retireGatewayUsageSource(state, source.gatewayUsageRef, clock.now().toISOString());
+          return retainGatewayCredentialCleanup(state, source);
         }
       });
       if (removedStorageRef)

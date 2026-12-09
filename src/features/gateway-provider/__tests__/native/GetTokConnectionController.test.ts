@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { NativeClientError } from '@get-tok/native-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { JsonGetTokConnectionStore } from '../../main/infrastructure/JsonGetTokConnectionStore';
@@ -673,6 +674,110 @@ describe('GetTok native connection custody', () => {
         expect(local.enrollment?.phase).toBe('unknown');
         await expect(f.controller.current()).rejects.toThrow('Sign in');
       }
+    }
+  );
+
+  it('retains secure custody for withdrawal after one failed save and an uncertain revoke', async () => {
+    const f = await setup();
+    await f.controller.start();
+    const completed = observeCallbackCompletion(f);
+    vi.mocked(f.credentials.save).mockRejectedValueOnce(new Error('synthetic keychain failure'));
+    f.client.revoke.mockRejectedValueOnce(new Error('synthetic transport loss'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-code');
+    await Promise.all(completed);
+
+    expect(f.credentials.save).toHaveBeenCalledTimes(2);
+    expect(f.secrets.get('grant-1')).toEqual(f.token());
+    expect((await f.store.read()).connections['grant-1']).toMatchObject({
+      accountId: '1',
+      revision: 1,
+      revocationPending: true,
+    });
+    expect((await f.store.read()).enrollment).toMatchObject({
+      issuedGrantId: 'grant-1',
+      phase: 'unknown',
+    });
+    expect(f.controller.snapshot().phase).toBe('reauth_required');
+
+    await f.controller.refresh();
+    expect(f.client.revoke).toHaveBeenCalledTimes(2);
+    expect((await f.store.read()).connections['grant-1']).toMatchObject({
+      revoked: true,
+      revocationPending: false,
+    });
+    expect((await f.store.read()).enrollment).toBeUndefined();
+    expect(f.secrets.has('grant-1')).toBe(false);
+    expect(f.client.exchange).toHaveBeenCalledOnce();
+    expect(f.controller.snapshot().phase).toBe('disconnected');
+  });
+
+  it('keeps missing withdrawal custody actionable across restart and recovers by same-account sign-in', async () => {
+    const f = await setup();
+    await f.controller.start();
+    const completed = observeCallbackCompletion(f);
+    const save = vi.mocked(f.credentials.save).getMockImplementation()!;
+    vi.mocked(f.credentials.save).mockRejectedValue(new Error('synthetic unavailable keychain'));
+    f.client.revoke.mockRejectedValue(new Error('synthetic transport loss'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-code');
+    await Promise.all(completed);
+    const pending = await f.store.read();
+    expect(f.credentials.save).toHaveBeenCalledTimes(2);
+    expect(f.secrets.size).toBe(0);
+    expect(pending.connections['grant-1']).toMatchObject({ revocationPending: true });
+    expect(JSON.stringify(pending)).not.toContain('fixture-access');
+    expect(JSON.stringify(pending)).not.toContain('fixture-refresh');
+
+    f.client.revoke.mockResolvedValue({ revoked: true, cleanupPending: false });
+    await f.controller.refresh();
+    expect(f.client.revoke).toHaveBeenCalledOnce();
+    expect(f.controller.snapshot().message).toContain('same GetTok account');
+    expect(f.controller.snapshot().message).toContain('revoke this installation');
+    expect(f.controller.snapshot().message).not.toContain('automatically');
+
+    const restarted = f.createController();
+    try {
+      await restarted.start();
+      await restarted.refresh();
+      expect(restarted.snapshot().message).toContain('same GetTok account');
+      expect((await f.store.read()).connections['grant-1'].revocationPending).toBe(true);
+      expect(f.client.revoke).toHaveBeenCalledOnce();
+
+      vi.mocked(f.credentials.save).mockImplementation(save);
+      f.client.exchange.mockResolvedValue(f.token('1', 'grant-recovery'));
+      await restarted.signIn();
+      f.callbacks[1].resolve('synthetic-same-account-recovery');
+      await vi.waitFor(async () => {
+        const recovered = await f.store.read();
+        expect(recovered.connections['grant-1'].revoked).toBe(true);
+        expect(recovered.connections['grant-recovery']?.revoked).toBe(true);
+        expect(recovered.enrollment).toBeUndefined();
+        expect(restarted.snapshot().phase).toBe('disconnected');
+      });
+      expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-recovery');
+      expect(f.client.exchange).toHaveBeenCalledTimes(2);
+    } finally {
+      restarted.stop();
+    }
+  });
+
+  it.each(['missing', 'older-revision'] as const)(
+    'does not promise automatic withdrawal with %s custody beside a healthy selected account',
+    async (custody) => {
+      const f = await setup();
+      await f.store.mutate((local) => {
+        local.connections['grant-1'] = { accountId: '1', revision: 2, revocationPending: true };
+      });
+      if (custody === 'older-revision') f.secrets.set('grant-1', f.token());
+      f.client.status.mockResolvedValue(status('2', 'grant-2'));
+      await f.connect(f.token('2', 'grant-2'));
+      await f.controller.refresh();
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
+      expect(f.controller.snapshot().message).toContain('same GetTok account');
+      expect(f.controller.snapshot().message).not.toContain('automatically');
+      expect((await f.store.read()).connections['grant-1'].revocationPending).toBe(true);
+      expect(f.client.revoke).not.toHaveBeenCalled();
     }
   );
 
@@ -2025,6 +2130,97 @@ describe('GetTok native connection custody', () => {
 });
 
 describe('joined Desktop connection guards', () => {
+  it.each([false, true])(
+    'resumes validation after a peer removes an unused enrollment intent (transient failure=%s)',
+    async (transientFailure) => {
+      const f = await setup();
+      await f.connect();
+      await f.store.mutate((local) => {
+        local.enrollment = {
+          attemptId: 'peer-unused-attempt',
+          previousGrantId: 'grant-1',
+          phase: 'exchanging',
+        };
+      });
+      f.client.status.mockClear();
+      await f.controller.refresh();
+      expect(f.controller.snapshot().phase).toBe('reauth_required');
+      expect(f.client.status).not.toHaveBeenCalled();
+      await expect(f.controller.current()).rejects.toThrow('Sign in');
+
+      await f.store.mutate((local) => {
+        delete local.enrollment;
+      });
+      if (transientFailure) {
+        f.client.status.mockRejectedValueOnce(new Error('synthetic temporary network failure'));
+        await f.controller.refresh();
+        expect(f.controller.snapshot().phase).toBe('reauth_required');
+      }
+      await f.controller.refresh();
+      expect(f.controller.snapshot()).toMatchObject({
+        phase: 'connected',
+        accountId: '1',
+        stale: false,
+      });
+      expect(f.client.status).toHaveBeenCalledWith(f.token().accessToken);
+      expect((await f.controller.current()).grantId).toBe('grant-1');
+    }
+  );
+
+  it.each([
+    [401, 'grant-2'],
+    [403, 'grant-2'],
+    [401, 'grant-1'],
+  ] as const)(
+    'keeps denial %s scoped to its grant and revision while validating successor %s',
+    async (denialStatus, successorGrantId) => {
+      const f = await setup();
+      await f.connect();
+      f.client.status.mockRejectedValueOnce(
+        new NativeClientError('NATIVE_UNAUTHORIZED', denialStatus)
+      );
+      await f.controller.refresh();
+      expect(f.controller.snapshot().phase).toBe('reauth_required');
+      f.client.status.mockClear();
+      await f.store.mutate((local) => {
+        local.enrollment = { previousGrantId: 'grant-1', phase: 'exchanging' };
+      });
+      await f.controller.refresh();
+      await f.store.mutate((local) => {
+        delete local.enrollment;
+        local.connections['grant-1'].refreshUnknown = true;
+      });
+      await f.controller.refresh();
+      await f.store.mutate((local) => {
+        delete local.connections['grant-1'].refreshUnknown;
+      });
+      await f.controller.refresh();
+      expect(f.controller.snapshot().phase).toBe('reauth_required');
+      expect(f.client.status).not.toHaveBeenCalled();
+
+      const successor = f.token('1', successorGrantId);
+      if (successorGrantId === 'grant-1') successor.connection.revision = 2;
+      await f.withCredentialLock(async () => {
+        await f.credentials.save(successor);
+        await f.store.mutate((local) => {
+          local.connections[successorGrantId] = {
+            accountId: '1',
+            revision: successor.connection.revision,
+          };
+          local.currentGrantId = successorGrantId;
+        });
+      });
+      f.client.status.mockResolvedValue(status('1', successorGrantId));
+      await f.controller.refresh();
+      expect(f.client.status).toHaveBeenCalledExactlyOnceWith(successor.accessToken);
+      expect(f.controller.snapshot()).toMatchObject({
+        phase: 'connected',
+        accountId: '1',
+        stale: false,
+      });
+    }
+  );
+
   it('reconciles reauthentication after another Desktop completes a different healthy sign-in', async () => {
     const f = await setup();
     await f.connect();

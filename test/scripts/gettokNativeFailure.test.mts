@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { registerHooks } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runInNewContext } from 'node:vm';
+import { constants, runInNewContext } from 'node:vm';
 
 import { stopTeamWithEvidence } from '../../scripts/e2e/gettok-native/teamStop.mts';
+import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import type { DesktopFixture } from '../../scripts/e2e/gettok-native/support.mts';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -43,23 +46,75 @@ await test('actual native harness startup failure does not print private fixture
 
 function stopFixture(stop: (name: string) => Promise<void>) {
   const receipts: { name: string; value: unknown }[] = [];
+  const imports: string[] = [];
+  let legacyCalls = 0;
   let transferred: unknown;
   const desktop = {
     page: {
       evaluate: async (expression: string) => {
-        const result = await runInNewContext(expression, {
-          window: { electronAPI: { teams: { stop } } },
+        const key = `native-stop-public-api-${randomUUID()}`;
+        const globals = globalThis as unknown as Record<symbol, unknown>;
+        globals[Symbol.for(key)] = { teams: { stop } };
+        const hooks = registerHooks({
+          resolve(specifier, context, nextResolve) {
+            if (specifier !== '/api/index.ts') return nextResolve(specifier, context);
+            imports.push(specifier);
+            return {
+              url: `data:text/javascript,${encodeURIComponent(`export const api = globalThis[Symbol.for(${JSON.stringify(key)})];`)}`,
+              shortCircuit: true,
+            };
+          },
         });
-        transferred = JSON.parse(JSON.stringify(result));
-        return transferred;
+        try {
+          const result = await runInNewContext(
+            expression,
+            {
+              window: {
+                electronAPI: {
+                  teams: {
+                    stop: async () => {
+                      legacyCalls++;
+                      assert.fail('A captured Host Stop must not reach the legacy preload handler');
+                    },
+                  },
+                },
+              },
+            },
+            { importModuleDynamically: constants.USE_MAIN_CONTEXT_DEFAULT_LOADER }
+          );
+          transferred = JSON.parse(JSON.stringify(result));
+          return transferred;
+        } finally {
+          hooks.deregister();
+          delete globals[Symbol.for(key)];
+        }
       },
     },
     evidence: async (name: string, value: unknown) => {
       receipts.push({ name, value });
     },
   } as unknown as Pick<DesktopFixture, 'page' | 'evidence'>;
-  return { desktop, receipts, transferred: () => transferred };
+  return {
+    desktop,
+    receipts,
+    imports,
+    legacyCalls: () => legacyCalls,
+    transferred: () => transferred,
+  };
 }
+
+await test('native Stop uses the public Host-aware adapter with the exact captured selection', async () => {
+  const original = hostTeamSelectionKey('original-host-owner');
+  const calls: string[] = [];
+  const fixture = stopFixture(async (selection) => {
+    calls.push(selection);
+  });
+  await stopTeamWithEvidence(fixture.desktop, original, 'host-stop.json');
+  assert.deepEqual(calls, [original]);
+  assert.deepEqual(fixture.imports, ['/api/index.ts']);
+  assert.equal(fixture.legacyCalls(), 0);
+  assert.deepEqual(fixture.receipts, [{ name: 'host-stop.json', value: { acknowledged: true } }]);
+});
 
 await test('rejected Stop retains closed cause before CDP and still fails once', async () => {
   const secret = 'PRIVATE_STOP_SENTINEL';

@@ -1,7 +1,3 @@
-import {
-  createTeamLaunchCaptureResultSchema,
-  createTeamLaunchPreparationInputSchema,
-} from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
 import {
   BackendRoutingError,
@@ -16,11 +12,8 @@ import {
 import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
 import { hostGatewayRunId } from './GatewayRunMetadataStore';
-import {
-  configuredHostGatewayMembers as configuredMembers,
-  gatewayModel,
-  isManagedHostModel,
-} from './HostGatewayModelSelection';
+import { createHostCreationCaptureObserver } from './HostGatewayCreationCapture';
+import { gatewayModel, isManagedHostModel } from './HostGatewayModelSelection';
 import {
   createHostLaunchObserver,
   digest,
@@ -48,9 +41,9 @@ import type {
   GatewayHostCorrelation,
   GatewayHostLaunchInput,
   GatewayLaunchSnapshot,
-  GatewayRunMetadataStore,
 } from './GatewayRunMetadataStore';
 import type { HostGatewayMember as Member } from './HostGatewayModelSelection';
+import type { HostGatewayMetadata } from './HostGatewayRuntime.types';
 import type {
   CaptureHostTeamReads,
   HostTeamOperation,
@@ -60,21 +53,6 @@ import type { GatewayProviderFeatureFacade } from '@features/gateway-provider/ma
 import type { OpenCodeLocalProviderConnector } from '@features/runtime-provider-management/main';
 
 type Snapshot = GatewayLaunchSnapshot & { host: GatewayHostCorrelation };
-type Metadata = Pick<
-  GatewayRunMetadataStore,
-  | 'snapshotHostLaunch'
-  | 'markHostDispatched'
-  | 'readHostOperation'
-  | 'readHostBindingOwners'
-  | 'readPendingHostLaunches'
-  | 'withHostPreparation'
-  | 'recoverHostOperation'
-  | 'recordHostRuns'
-  | 'recordHostCapture'
-  | 'confirmHostRunsStopped'
-  | 'confirmLaunchStopped'
-  | 'abortUnspawnedLaunch'
->;
 /** App-shell translation only. Existing Host owners admit, launch, replay and stop native work. */
 export function createHostGatewayRuntime(deps: {
   feature: Pick<
@@ -92,7 +70,7 @@ export function createHostGatewayRuntime(deps: {
     | 'readGatewayRetirementSnapshot'
   >;
   connector: Pick<OpenCodeLocalProviderConnector, 'configureGatewayProvider'>;
-  metadata: Metadata;
+  metadata: HostGatewayMetadata;
   captureHost: CaptureHostTeamReads;
   readOperation(operation: HostTeamOperation): Promise<unknown>;
   configurationOperation<T>(teamName: string, operation: () => Promise<T>): Promise<T>;
@@ -103,7 +81,13 @@ export function createHostGatewayRuntime(deps: {
   onRecoveryFailure?(): void;
 }) {
   const metadata = deps.metadata;
-  const preparing = new Map<string, number>();
+  const preparing = new Map<
+    string,
+    {
+      count: number;
+      classification?: { fingerprint: string; required: boolean; current(): void };
+    }
+  >();
   const metadataOperation = createHostMetadataOperation(deps.onRecoveryFailure);
   const operationKey = (
     value: Pick<HostTeamOperation, 'ownerResourceRef' | 'contextId' | 'commandId'>,
@@ -123,50 +107,33 @@ export function createHostGatewayRuntime(deps: {
     return members.some((member) => isManagedHostModel(member.model, sources));
   };
 
+  const observeCreationCapture = createHostCreationCaptureObserver({
+    metadata,
+    metadataOperation,
+    originalRows,
+    required: async (operation, members) => {
+      const classified = preparing.get(operationKey(operation, 'launch'))?.classification;
+      if (!classified) return requiresManagedSource(members);
+      if (
+        classified.fingerprint !==
+        digest({
+          handle: operation.handle,
+          method: 'team.creation.submit',
+          payload: operation.payload,
+        })
+      )
+        throw new Error('The original Host creation classification changed.');
+      classified.current();
+      return classified.required;
+    },
+  });
+
   const observeLaunch = createHostLaunchObserver(
     metadata,
     readConfiguration,
     (operation, result, rows) =>
       observeHostRosterLaunch(operation, result, rows, deps, readConfiguration)
   );
-
-  async function observeCreationCapture(operation: HostTeamOperation, result: unknown) {
-    const capture = createTeamLaunchCaptureResultSchema.parse(result);
-    const original = createTeamLaunchPreparationInputSchema.parse(operation.payload);
-    if (
-      capture.creation.commandId !== operation.commandId ||
-      capture.creation.record.contextId !== operation.contextId ||
-      capture.creation.record.teamName !== original.draft.teamName
-    )
-      throw new Error('The original Host creation capture changed.');
-    const execution = capture.execution ?? capture.creation.record;
-    const required = await requiresManagedSource(
-      configuredMembers(
-        original.draft.savedSettings,
-        original.draft.members.map((member) => ({
-          name: member.name,
-          settings: member.memberSettings,
-        }))
-      )
-    );
-    await metadataOperation(required, async () => {
-      for (const row of await originalRows(operation)) {
-        if (row.endedAt) continue;
-        const memberId = execution.members.find(
-          (member) => member.label === row.memberName
-        )?.memberId;
-        const member = capture.launch.members.find((member) => member.memberId === memberId);
-        if (!member?.binding) continue;
-        if (
-          member.binding.memberId !== memberId ||
-          member.binding.teamId !== execution.teamId ||
-          member.binding.runId !== capture.launch.launchId
-        )
-          throw new Error('The original Host capture participant changed.');
-        await metadata.recordHostCapture(row.id, member.binding, execution.binding.handleId);
-      }
-    });
-  }
 
   async function settleBindings(row: Snapshot, original: HostTeamOperation) {
     const handleId = row.hostHandleId ?? original.handle?.handleId;
@@ -460,10 +427,23 @@ export function createHostGatewayRuntime(deps: {
       prior = await originalRows(operation);
     } catch (error) {
       const ordinary = await selectHostGatewayMembers(operation, deps, readConfiguration);
-      if (await requiresManagedSource(ordinary.members)) throw error;
-      ordinary.current();
-      deps.onRecoveryFailure?.();
-      return dispatch();
+      return deps.configurationOperation(ordinary.teamName, async () => {
+        if (await requiresManagedSource(ordinary.members)) throw error;
+        ordinary.current();
+        const key = operationKey(operation, operationKind(operation.method));
+        const preparation = preparing.get(key) ?? { count: 0 };
+        if (preparation.classification && preparation.classification.fingerprint !== fingerprint)
+          throw new Error('The original Host source classification changed.');
+        preparation.count++;
+        preparation.classification = { fingerprint, required: false, current: ordinary.current };
+        preparing.set(key, preparation);
+        try {
+          deps.onRecoveryFailure?.();
+          return await dispatch();
+        } finally {
+          if (--preparation.count === 0) preparing.delete(key);
+        }
+      });
     }
     if (prior.some((row) => row.host.selectionFingerprint !== fingerprint))
       throw new Error('The original Host command has a different model selection.');
@@ -516,14 +496,18 @@ export function createHostGatewayRuntime(deps: {
           current: () => undefined,
           savedOnly: true,
           ownershipSelection: undefined,
+          assertManagedOwner: async () => undefined,
         }
       : await selectHostGatewayMembers(operation, deps, readConfiguration);
-    let managed =
-      prior.some((row) => Boolean(row.gatewayUsageRef)) ||
-      (await requiresManagedSource(selected.members));
+    let managed = prior.some((row) => Boolean(row.gatewayUsageRef));
+    let routeSnapshot:
+      | Awaited<ReturnType<typeof deps.feature.readGatewayRetirementSnapshot>>
+      | undefined;
     let retained: Snapshot[] = [];
     const key = operationKey(operation, operationKind(operation.method));
-    preparing.set(key, (preparing.get(key) ?? 0) + 1);
+    const preparation = preparing.get(key) ?? { count: 0 };
+    preparation.count++;
+    preparing.set(key, preparation);
     try {
       const execute = async () => {
         // A queued retry may now own an already-dispatched original command.
@@ -602,7 +586,9 @@ export function createHostGatewayRuntime(deps: {
             // Provider IDs are user-controlled OpenCode configuration. The
             // reserved-looking ID shape alone is not proof of GetTok ownership:
             // require the exact saved member route receipt before treating it as paid.
-            const { bindings, sources } = await deps.feature.readGatewayRetirementSnapshot();
+            if (!routeSnapshot)
+              throw new Error('The original Gateway source observation is unavailable.');
+            const { bindings, sources } = routeSnapshot;
             selected.current();
             const managedSource = isManagedHostModel(member.model, sources);
             managed ||= managedSource;
@@ -767,6 +753,19 @@ export function createHostGatewayRuntime(deps: {
         return withRetainedPreparation(0);
       };
       return await deps.configurationOperation(selected.teamName, async () => {
+        // Classify under the existing configuration fence, once for the whole
+        // original dispatch. A later capture must not reinterpret an ordinary route.
+        if (!replayOnly && selected.members.some((member) => gatewayModel(member.model))) {
+          routeSnapshot = await deps.feature.readGatewayRetirementSnapshot();
+          managed ||= selected.members.some((member) =>
+            isManagedHostModel(member.model, routeSnapshot!.sources)
+          );
+        }
+        if (managed && !replayOnly) await selected.assertManagedOwner();
+        selected.current();
+        if (preparation.classification && preparation.classification.fingerprint !== fingerprint)
+          throw new Error('The original Host source classification changed.');
+        preparation.classification = { fingerprint, required: managed, current: selected.current };
         let entered = false;
         try {
           return await metadata.withHostPreparation(key, () => {
@@ -783,9 +782,7 @@ export function createHostGatewayRuntime(deps: {
         }
       });
     } finally {
-      const remaining = preparing.get(key)! - 1;
-      if (remaining) preparing.set(key, remaining);
-      else preparing.delete(key);
+      if (--preparation.count === 0) preparing.delete(key);
     }
   };
   return {

@@ -59,8 +59,10 @@ export async function saveGetTokEnrollmentCredentials(
           state.enrollment.issuedGrantId = grantId;
       })
       .catch(() => undefined);
+    let withdrawalConfirmed = false;
     try {
       await deps.client.revoke(token.accessToken);
+      withdrawalConfirmed = true;
       const recorded = await deps.store.mutate(
         (state) => {
           const existing = state.connections[grantId];
@@ -90,6 +92,27 @@ export async function saveGetTokEnrollmentCredentials(
     } catch {
       // Preserve the enrollment/withdrawal obligation when remote custody or
       // local durability cannot be confirmed. Never retry the exchange code.
+      if (!withdrawalConfirmed) {
+        try {
+          const pending = (await deps.store.read()).connections[grantId];
+          const latest = await deps.credentials.read(grantId);
+          if (
+            pending?.revocationPending &&
+            pending.accountId === accountId &&
+            pending.revision === revision &&
+            (latest === null ||
+              (latest.connection.grantId === grantId &&
+                latest.connection.accountId === accountId &&
+                latest.connection.installationId === installationId &&
+                latest.connection.revision < revision))
+          )
+            // One bounded secure-store retry can retain withdrawal custody.
+            // A possibly dispatched revoke never becomes a successful sign-in.
+            await deps.credentials.save(token);
+        } catch {
+          // The existing pending receipt is the restart-visible user-action obligation.
+        }
+      }
     }
     throw new Error('Secure GetTok credential storage failed.');
   }

@@ -1,7 +1,15 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { withTeamCreationOperations } from '../../../src/features/agent-backend/main/application/HostTeamOperations';
+import {
+  runHostTeamOperation,
+  withTeamCreationOperations,
+} from '../../../src/features/agent-backend/main/application/HostTeamOperations';
+import {
+  clearDesktopHostTeamOperations,
+  configureDesktopHostTeamOperations,
+  requireDesktopHostTeamOperations,
+} from '../../../src/main/composition/DesktopHostTeamOperations';
 
 import type {
   HostTeamOperation,
@@ -9,6 +17,8 @@ import type {
 } from '../../../src/features/agent-backend/main';
 import type { CapturedTeamCreationPort } from '../../../src/features/agent-backend/main/application/createdHostTeam';
 import type { CreateTeamLaunchPreparationInput } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
+
+afterEach(clearDesktopHostTeamOperations);
 
 function fixture() {
   const owner = { contextId: 'TEST-context', ownerResourceRef: 'TEST-owner' };
@@ -48,6 +58,49 @@ function fixture() {
 }
 
 describe('Host app-shell operation boundary', () => {
+  it('holds creation and saved dispatch during composition, then preserves the configured ordinary path', async () => {
+    const f = fixture();
+    const port = withTeamCreationOperations(
+      () => f.target,
+      f.owner,
+      requireDesktopHostTeamOperations
+    );
+    const saved: HostTeamOperation = {
+      ...f.owner,
+      commandId: 'TEST-saved-command',
+      method: 'runtime.open',
+      handle: { handleId: 'TEST-saved-handle' },
+      payload: { memberId: 'TEST-member' },
+    };
+    const dispatch = vi.fn(async () => 'TEST-original-result');
+    expect(() => port.prepare('prepare', f.input)).toThrow('Backend routing: hold');
+    expect(() => port.submit('TEST-submit', f.input)).toThrow('Backend routing: hold');
+    expect(() => runHostTeamOperation(requireDesktopHostTeamOperations(), saved, dispatch)).toThrow(
+      'Backend routing: hold'
+    );
+    expect(f.target.prepare).not.toHaveBeenCalled();
+    expect(f.target.submit).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+    const seen: HostTeamOperation[] = [];
+    configureDesktopHostTeamOperations(async (operation, run) => {
+      seen.push(operation);
+      return run();
+    });
+    f.input.draft.savedSettings.model = 'ordinary/provider-model';
+    await port.prepare('prepare', f.input);
+    await expect(
+      runHostTeamOperation(requireDesktopHostTeamOperations(), saved, dispatch)
+    ).resolves.toBe('TEST-original-result');
+    expect(f.target.prepare).toHaveBeenCalledExactlyOnceWith('prepare', f.input, undefined);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(seen.map((operation) => operation.method)).toEqual([
+      'team.creation.prepare',
+      'runtime.open',
+    ]);
+    clearDesktopHostTeamOperations();
+    expect(() => requireDesktopHostTeamOperations()).toThrow('Backend routing: hold');
+  });
+
   it('prepares existing artifacts before capture and preserves the original input through an await', async () => {
     const f = fixture();
     const original = structuredClone(f.input);
