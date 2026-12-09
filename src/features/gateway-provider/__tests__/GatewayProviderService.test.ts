@@ -426,7 +426,8 @@ describe('GatewayProviderService', () => {
           return { saved, ...(savedModel ? { model: savedModel } : {}) };
         },
         hasSourceHistory: async () => false,
-        configurationOperation: async (_team: string, operation: () => Promise<void>) => operation(),
+        configurationOperation: async (_team: string, operation: () => Promise<void>) =>
+          operation(),
       };
       const service = new GatewayProviderService({
         store,
