@@ -188,7 +188,13 @@ export function assertOpenCodeRuntimeStopEffective(input: {
         : ' (no live host process available for verification)';
     throw new OpenCodeRuntimeStopUnconfirmedError(
       `${input.message}${suffix}${alive}`,
-      input.result?.diagnostics,
+      [
+        ...stringList(input.result?.diagnostics),
+        ...stringList(input.result?.warnings),
+        ...Object.values(input.result?.members ?? {}).flatMap((member) =>
+          member?.stopped === false ? stringList(member.diagnostics) : []
+        ),
+      ],
       input.result?.causalFailure
     );
   }

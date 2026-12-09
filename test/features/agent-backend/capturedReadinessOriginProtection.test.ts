@@ -1,8 +1,8 @@
 // @vitest-environment node
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, promises as fs, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { captureOpenCodeReadinessOrigin } from '../../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeReadinessOrigin.js';
 import { PreparedOpenCodeReadinessOrigin, readinessOriginSources } from '../../../packages/legacy-agent-host/dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
@@ -75,3 +75,32 @@ for (const change of ['bytes', 'identity', 'owner'] as const)
     resume(); await refused;
     expect(f.crypto.materials).toHaveLength(1);
   });
+
+it('closes the original Main source handle when authority retires during open', async () => {
+  const f = fixture();
+  const originalOpen = fs.open.bind(fs);
+  const handles: Awaited<ReturnType<typeof fs.open>>[] = [];
+  const refusal = new Error('TEST original owner changed');
+  let current = true;
+  const spy = vi.spyOn(fs, 'open').mockImplementationOnce(async (path, flags, mode) => {
+    const handle = await originalOpen(path, flags, mode);
+    handles.push(handle);
+    current = false;
+    return handle;
+  });
+  try {
+    await expect(
+      captureReadinessSource(f.path, f.cwd, 1024 * 1024, () => {
+        if (!current) throw refusal;
+      })
+    ).rejects.toBe(refusal);
+    expect(handles).toHaveLength(1);
+    expect(handles[0]?.fd).toBe(-1);
+    expect(f.crypto.materials).toHaveLength(0);
+  } finally {
+    spy.mockRestore();
+    for (const handle of handles) {
+      if (handle.fd !== -1) await handle.close();
+    }
+  }
+});

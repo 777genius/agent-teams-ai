@@ -62,11 +62,17 @@ The final combined local regression batch passed **655/655 tests in 37 files, wi
 
 ## Release origin input
 
-Set the repository Actions variable `AGENT_TEAMS_GETTOK_ORIGIN` to the operator-approved canonical HTTPS service origin before producing a GetTok-enabled installer. Both `release.yml` and `build-linux-windows-draft.yml` pass this variable to the packaging build. `electron.vite.config.ts` embeds it as the Main-only `__GETTOK_ORIGIN__` value, so a normal installed application does not depend on the end user's shell environment.
+The owner-approved production origin is `https://gettok.org`, stored without a trailing slash. `electron.vite.config.ts` embeds this default as the Main-only `__GETTOK_ORIGIN__` value, so a normal installed application works without a repository variable or the end user's shell environment. The existing repository Actions variable `AGENT_TEAMS_GETTOK_ORIGIN` remains an optional nonempty override; both `release.yml` and `build-linux-windows-draft.yml` pass it to the packaging build.
 
-For a local build, provide the same build environment variable or its existing Vite `.env` input. At runtime, a nonempty `AGENT_TEAMS_GETTOK_ORIGIN` takes precedence, preserving the isolated native E2E fixture. The resolver does not add a provider URL, bypass native origin validation, or choose another origin for existing secure credentials. An unset value leaves GetTok unconfigured and does not introduce a new release-build failure gate. Promoting an already-built draft retains the origin compiled into those assets; it does not rebuild them from a later variable value.
+For a local build, the same build environment variable or its existing Vite `.env` input can override the default. At runtime, a nonempty `AGENT_TEAMS_GETTOK_ORIGIN` takes precedence, preserving the isolated native E2E fixture. Empty or whitespace-only values retain the build origin or the approved default. The native client's origin validation and existing credential-origin checks still apply. Promoting an already-built draft retains the origin compiled into those assets; it does not rebuild them from a later variable value.
 
-**Remaining release input:** the actual production origin has not been supplied or qualified here. The repository variable must be populated with that approved value; no production hostname is inferred from a test fixture or third-party package.
+The owner supplied this production origin explicitly. That approval establishes the build default; it is not a claim that the production service or a new installer has passed the native qualification journey.
+
+## Original Host config namespace
+
+The generated native Host retains its original `agent-backend/host/opencode-config` XDG directory. The existing local-provider writer receives this one explicit directory from Host composition; ordinary connectors still require their canonical `HOME/.config` layout and refuse unrelated environment overrides. Gateway credentials and ownership markers remain in the existing `opencode-home/.config` namespace, with the exact config path included in their ownership identity. The writer checks the owned config directory before both publication and retirement and refuses a replacement symbolic link.
+
+This compatibility fix preserves the saved profile and its captured environment. It assumes the historically generated namespace from the parent branch; it does not migrate or dynamically select the temporary `opencode-home/.config` candidate introduced by this unreleased PR. Focused regression coverage uses a persisted original profile, the real writer and native configuration reader, and exact artifact retirement. That coverage does not replace the joined native qualification for the current revision.
 
 ## Original candidate requirements and proof matrix
 

@@ -7,7 +7,7 @@ import { refreshGetTokConnection } from './getTokConnectionRefresh';
 import { assertToken, restoredConnection } from './getTokConnectionState';
 import { saveGetTokEnrollmentCredentials } from './getTokEnrollmentCustody';
 import { mapGetTokUsageRows } from './getTokUsageRows';
-import { reconcileGetTokRevocations } from './reconcileGetTokRevocations';
+import { getTokWithdrawalMessage, reconcileGetTokRevocations } from './reconcileGetTokRevocations';
 
 import type { GetTokManagedBinding, GetTokSnapshot } from '../../contracts';
 import type { GetTokCredentialStore } from '../infrastructure/getTokCredentialStore';
@@ -15,6 +15,7 @@ import type {
   GetTokLocalState,
   JsonGetTokConnectionStore,
 } from '../infrastructure/JsonGetTokConnectionStore';
+import type { GetTokRefreshState } from './getTokConnectionRefresh';
 import type { createNativeClient, NativeTokenResult } from '@get-tok/native-client';
 
 interface Dependencies {
@@ -64,7 +65,7 @@ export class GetTokConnectionController {
   private revocationWork?: Promise<void>;
   private writes: Promise<unknown> = Promise.resolve();
   private tokenRefreshes = new Map<string, Promise<NativeTokenResult>>();
-  private observedRefresh?: { grantId: string; accountId: string; revision: number };
+  private refreshState: GetTokRefreshState = {};
   private timer?: ReturnType<typeof setInterval>;
   private pollingGeneration = 0;
   private generation = 0;
@@ -76,7 +77,7 @@ export class GetTokConnectionController {
       snapshot: () => this.view,
       publish: (update) => this.publish(update),
       observeRefresh: (value) => {
-        this.observedRefresh = value;
+        this.refreshState.observedRefresh = value;
       },
       now: () => this.now(),
       serialize: (action) => this.serialize(action),
@@ -127,17 +128,17 @@ export class GetTokConnectionController {
       !current.revoked &&
       !current.revocationPending
     )
-      this.observedRefresh = { grantId, accountId: current.accountId, revision: current.revision };
+      this.refreshState.observedRefresh = {
+        grantId,
+        accountId: current.accountId,
+        revision: current.revision,
+      };
     const pendingWithdrawal = Object.values(local.connections).some(
       (item) => item.revocationPending
     );
     this.publish({
       ...restored,
-      message: pendingWithdrawal
-        ? restored.phase === 'connected'
-          ? 'The previous GetTok account is still disconnecting. Its saved history is retained; cleanup will retry automatically.'
-          : 'Finishing the previous disconnect'
-        : null,
+      message: pendingWithdrawal ? getTokWithdrawalMessage() : null,
     });
     await this.refresh({ backgroundRevocation: true });
     if (pollingGeneration !== this.pollingGeneration) return;
@@ -439,7 +440,7 @@ export class GetTokConnectionController {
               // Selection is durably complete. Cleanup of a former account must not
               // retain the browser attempt or prevent withdrawal of this new account.
               this.settleAttempt(attempt);
-              this.observedRefresh = undefined;
+              this.refreshState = {};
               this.publish({
                 phase: recoveringRevocation ? 'revocation_pending' : 'connected',
                 accountId: recoveringRevocation ? undefined : token.connection.accountId,
@@ -521,7 +522,7 @@ export class GetTokConnectionController {
             stale: true,
             message:
               exchanging && current.enrollment?.attemptId === enrollmentId
-                ? 'The sign-in result could not be confirmed. Sign in again to recover it.'
+                ? 'The sign-in result could not be confirmed. Sign in to the same GetTok account to recover it, or revoke this installation in GetTok.'
                 : 'Sign-in did not finish. Please try again.',
           });
       }
@@ -618,7 +619,7 @@ export class GetTokConnectionController {
     grantId: string,
     accountId: string,
     generation: number,
-    work: () => Promise<T>
+    work: (credential: NativeTokenResult) => Promise<T>
   ): Promise<T> {
     return this.access.withCurrentGrant(grantId, accountId, generation, work);
   }
@@ -640,6 +641,7 @@ export class GetTokConnectionController {
   private refreshCurrent(options?: { backgroundRevocation?: boolean }): Promise<void> {
     return refreshGetTokConnection({
       deps: this.deps,
+      state: this.refreshState,
       reconcileRevocation: () => {
         const cleanup = this.reconcileRevocation();
         if (!options?.backgroundRevocation) return cleanup;
@@ -658,10 +660,6 @@ export class GetTokConnectionController {
       getRecipientCleanup: () => this.recipientCleanupWork,
       setRecipientCleanup: (work) => {
         this.recipientCleanupWork = work;
-      },
-      getObservedRefresh: () => this.observedRefresh,
-      setObservedRefresh: (value) => {
-        this.observedRefresh = value;
       },
     });
   }
@@ -708,7 +706,7 @@ export class GetTokConnectionController {
       throw new Error('The selected GetTok connection is unavailable.');
     await this.cancelSignIn();
     ++this.generation;
-    this.observedRefresh = undefined;
+    this.refreshState = {};
     let addedWithdrawal = false;
     await this.serialize(async () => {
       await this.deps.withCredentialLock(() =>
@@ -757,7 +755,10 @@ export class GetTokConnectionController {
       this.deps,
       (action) => this.serialize(action),
       (update) => this.publish(update),
-      () => Boolean(this.attempt)
+      () => Boolean(this.attempt),
+      (needsAction) => {
+        this.refreshState.withdrawalNeedsAction = needsAction;
+      }
     ).finally(() => {
       this.revocationWork = undefined;
     });

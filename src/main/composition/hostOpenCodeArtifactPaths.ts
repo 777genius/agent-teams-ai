@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
-/** The default local Host and its existing gateway writer share one generated config namespace. */
+/** Keep the original generated Host namespace; saved profiles retain this exact XDG directory. */
 export function hostOpenCodeArtifactPaths(userDataPath: string) {
-  const homePath = join(userDataPath, 'agent-backend', 'host', 'opencode-home');
-  return { homePath, configHome: join(homePath, '.config') };
+  const root = join(userDataPath, 'agent-backend', 'host');
+  return { homePath: join(root, 'opencode-home'), configHome: join(root, 'opencode-config') };
 }

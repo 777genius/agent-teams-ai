@@ -32,7 +32,13 @@ Critical real-project safety:
 - Use only new sandbox/test projects or explicitly test-only existing projects for verification.
 - Real projects such as `~/dev/projects/ai/claude-runtime` must not be used even for opening a runtime/terminal without fresh direct user permission.
 
-Live team smoke runtime:
+## PR #982 migration scope (while completing the cutover)
+
+Read [the owner-approved Stage 1 §0 and Definition of Done](docs/plans/provider-migration/stage-1-legacy-host.md#0-финальная-граница-982--указание-владельца-от-10-декабря-2026) before changing the provider-migration branch or its dependent fixes. This is the controlling scope for #982: compare supported observable behavior against main, not its implementation; keep working new code; fix only reproduced migration regressions or demonstrated critical cutover defects; complete normal Host-default Desktop execution without the old fork fallback. No new product capabilities or Stage 2 work. Existing safety, security and CI requirements still apply.
+
+The legacy orchestrator smoke instructions below apply only to explicit old-path baseline/reproduction or other tasks intentionally targeting the legacy backend. They are **not** the startup instructions for new-Host acceptance in #982; a forced old launcher is not proof of cutover. Use normal Desktop startup with the candidate's Host default and isolated TEST projects. After cutover, do not restore the old launcher as the default.
+
+Live team smoke runtime (legacy baseline only in #982):
 
 - Use the orchestrator source launcher by default for live/dev smoke loops: `/Users/belief/dev/projects/claude/agent_teams_orchestrator/cli-source`
 - The source launcher runs `src/entrypoints/cli.tsx` through Bun, so it reflects local orchestrator source edits immediately and cannot accidentally test stale `dist` output.

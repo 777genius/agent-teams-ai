@@ -10,6 +10,8 @@ import type { TestContext } from 'node:test';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { captureOpenCodeReadinessOrigin } from '../dist/adapters/providers/OpenCodeReadinessOrigin.js';
+import { PreparedOpenCodeReadinessOrigin, bindPreparedReadinessOrigin, protectRetainedReadinessOrigin } from '../dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
 import { captureLegacyCreateTeamProbeIdentity } from '../dist/composition/savedTeamModelProbe.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
@@ -151,7 +153,13 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
     },
   });
   const probes = new ModelProbeOwner({ store, fence: new ManagementResourceFence(store.list()),
-    assertWriter: assertCurrent, select, prepare: native, readinessOriginCurrent: () => true });
+    assertWriter: assertCurrent, select, prepare: native,
+    readinessOriginCurrent(origin, input, isCurrent, prepared) {
+      const selected = profiles.get(input.profileId);
+      assert.ok(selected?.provider === 'opencode');
+      return captureOpenCodeReadinessOrigin(origin, selected, input.providerId,
+        isCurrent ?? (() => true), prepared).isCurrent();
+    } });
   const admit = (value: ProviderManagementProfile) => {
     parent.admitTeamProbeProfile(value); profiles.set(value.profileId, structuredClone(value));
   };
@@ -172,13 +180,17 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
     async prepareTeamProbeAdmission(value, request, assertOperation, source, purpose, origin) {
       await management.prepareProfileTarget(value, assertOperation);
       const original = structuredClone({ request, source, purpose, origin });
+      const readiness = origin && value.provider === 'opencode'
+        ? await PreparedOpenCodeReadinessOrigin.prepare(origin, value, request.providerId,
+            () => { try { assertOperation(); return true; } catch { return false; } }, assertOperation)
+        : undefined;
       const prepare: ModelProbePreparation = (next, isCurrent, nextPurpose, nextOrigin) => {
         assert.equal(managementValuesEqual(original,
           { request: next, source, purpose: nextPurpose, origin: nextOrigin }), true);
         return native(next, isCurrent, nextPurpose, nextOrigin);
       };
       // Only the native adapter is controlled. Header, target, journal and owner are real.
-      return { prepare, account: undefined };
+      return { prepare: bindPreparedReadinessOrigin(prepare, readiness), account: undefined };
     },
   };
   let registryEffects = 0;
@@ -221,8 +233,8 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
     revoke: () => { current = false; },
     afterTarget: (action: (() => Promise<void>) | undefined) => { afterTarget = action; },
     seedLegacyTarget: (target: ManagementTarget | undefined) => { legacyTarget = target; },
-    origin(remainingMs = 90000): LocalModelReadinessPreparation {
-      return { remainingMs, origin: { schemaVersion: 1, kind: 'create',
+    async origin(remainingMs = 90000): Promise<LocalModelReadinessPreparation> {
+      const origin: LocalModelReadinessPreparation['origin'] = { schemaVersion: 1, kind: 'create',
         ownerDigest: digest(profile.owner), contextId: input.draft.contextId,
         commandId: input.preparationId, selectionDigest: digest(input),
         workspaces: [{ path: cwd, project: { selectedPath: configPath, invalid: false,
@@ -231,7 +243,8 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
           providers: [{ providerId: 'test-provider', baseUrl: 'https://example.test/v1',
             preset: 'custom', hasConfiguredApiKey: true }] },
           global: { notConsulted: 'project-precedence' } }],
-        approval: { notConsulted: 'no-private-target' } } };
+        approval: { notConsulted: 'no-private-target' } };
+      return { remainingMs, origin: await protectRetainedReadinessOrigin(origin, assertCurrent) };
     },
   };
 }
@@ -414,7 +427,9 @@ test('pending Create cancellation refuses a changed draft and settles the same o
 });
 
 test('the first Create cutoff survives identical retries with a shorter remaining budget', options, async t => {
-  const baseline = await fixture(t, 'opencode'), f = await fixture(t, 'opencode'), admittedAt = Date.now();
+  const baseline = await fixture(t, 'opencode'), f = await fixture(t, 'opencode');
+  const baselineOrigin = await baseline.origin(90000), originalOrigin = await f.origin(90000);
+  const admittedAt = Date.now();
   let now = admittedAt;
   t.mock.method(Date, 'now', () => now);
   let entered = Promise.withResolvers<void>();
@@ -425,16 +440,16 @@ test('the first Create cutoff survives identical retries with a shorter remainin
   });
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  await baseline.coordinator.prepare('start', baseline.input, baseline.origin(90000));
+  await baseline.coordinator.prepare('start', baseline.input, baselineOrigin);
   const singlePreparationCalls = cryptoCalls;
   assert.ok(singlePreparationCalls > 0, 'the baseline exercises protected material preparation');
   await baseline.coordinator.prepare('cancel', baseline.input);
   cryptoCalls = 0;
   entered = Promise.withResolvers<void>();
-  const first = f.coordinator.prepare('start', f.input, f.origin(90000));
+  const first = f.coordinator.prepare('start', f.input, originalOrigin);
   void first.catch(() => {});
   await Promise.race([entered.promise, first.then(() => assert.fail('TEST expected crypto preparation'))]);
-  const second = f.coordinator.prepare('start', f.input, f.origin(40000));
+  const second = f.coordinator.prepare('start', f.input, { ...originalOrigin, remainingMs: 40000 });
   void second.catch(() => {});
   now = admittedAt + 60000;
   const [left, right] = await Promise.all([first, second]);
@@ -450,10 +465,11 @@ test('the first Create cutoff survives identical retries with a shorter remainin
 });
 
 test('an original cutoff expiring during KDF prevents further preparation and any owner claim', options, async t => {
-  const f = await fixture(t, 'opencode'), boundary = cryptoBoundary(t), admittedAt = Date.now();
+  const f = await fixture(t, 'opencode'), originalOrigin = await f.origin(90000);
+  const boundary = cryptoBoundary(t), admittedAt = Date.now();
   let now = admittedAt;
   t.mock.method(Date, 'now', () => now);
-  const pending = boundary.track(f.coordinator.prepare('start', f.input, f.origin(90000)));
+  const pending = boundary.track(f.coordinator.prepare('start', f.input, originalOrigin));
   await Promise.race([boundary.entered, pending.then(() => assert.fail('TEST expected crypto preparation'))]);
   now = admittedAt + 90001;
   boundary.finish();

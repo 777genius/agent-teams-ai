@@ -46,7 +46,8 @@ export class OpenCodeLocalProviderConfigWriter {
 
   constructor(
     private readonly homePath: string,
-    private readonly getEnvironment: () => NodeJS.ProcessEnv
+    private readonly getEnvironment: () => NodeJS.ProcessEnv,
+    private readonly ownedGlobalConfigHome?: string
   ) {}
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
@@ -66,6 +67,7 @@ export class OpenCodeLocalProviderConfigWriter {
         projectPath: input.projectPath,
         homePath: this.homePath,
         getEnvironment: this.getEnvironment,
+        ownedGlobalConfigHome: this.ownedGlobalConfigHome,
         ensureGlobalDirectory: true,
         inlineContext: input,
       });
@@ -86,6 +88,7 @@ export class OpenCodeLocalProviderConfigWriter {
         scope: 'global',
         homePath: this.homePath,
         getEnvironment: this.getEnvironment,
+        ownedGlobalConfigHome: this.ownedGlobalConfigHome,
         inlineContext: { providerId: target.providerId },
       });
       return withFileLock(
@@ -95,6 +98,7 @@ export class OpenCodeLocalProviderConfigWriter {
             scope: 'global',
             homePath: this.homePath,
             getEnvironment: this.getEnvironment,
+            ownedGlobalConfigHome: this.ownedGlobalConfigHome,
             inlineContext: { providerId: target.providerId },
           });
           if (config.configPath !== selected.configPath) throw ownershipConflict();
@@ -169,6 +173,7 @@ export class OpenCodeLocalProviderConfigWriter {
       projectPath: input.projectPath,
       homePath: this.homePath,
       getEnvironment: this.getEnvironment,
+      ownedGlobalConfigHome: this.ownedGlobalConfigHome,
       ensureGlobalDirectory: true,
       inlineContext: input,
     });

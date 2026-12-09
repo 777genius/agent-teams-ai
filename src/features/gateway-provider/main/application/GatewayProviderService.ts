@@ -531,10 +531,6 @@ export class GatewayProviderService {
       )
         throw new Error('The submitted GetTok lead route changed. Select its model again.');
     }
-    const profile = state.profiles.find((candidate) => candidate.id === binding.profileId);
-    if (!profile) {
-      throw new GatewayValidationError('Gateway profile for this teammate was not found.');
-    }
     const source = state.sources.find(
       (candidate) => candidate.gatewayUsageRef === binding.gatewayUsageRef
     );
@@ -543,6 +539,27 @@ export class GatewayProviderService {
     }
     // Native lead preparation must not read unrelated ordinary gateway secrets.
     if (options?.managedOnly && !source.managed) return null;
+    // An editor's first choice (or its retained provisional predecessor) is not
+    // funding authority for an ordinary launch. Only an exact saved route is.
+    if (source.managed && storedBinding?.draftChange && !options?.submittedManagedRoute) {
+      if (!this.drafts?.getMemberModel)
+        throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
+      const ownershipSelection = options?.ownershipSelection ?? storedBinding.ownershipSelection;
+      const saved = await this.drafts.getMemberModel(teamName, memberName, {
+        requireModel: false,
+        ...(ownershipSelection === undefined ? {} : { ownershipSelection }),
+      });
+      if (
+        !saved.saved ||
+        saved.model !== getManagedModelRoute(source) ||
+        (saved.providerId !== undefined && saved.providerId !== 'opencode')
+      )
+        return null;
+    }
+    const profile = state.profiles.find((candidate) => candidate.id === binding.profileId);
+    if (!profile) {
+      throw new GatewayValidationError('Gateway profile for this teammate was not found.');
+    }
     if (
       options?.submittedManagedRoute &&
       getManagedModelRoute(source) !== options.submittedManagedRoute

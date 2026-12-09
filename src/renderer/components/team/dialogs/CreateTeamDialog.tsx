@@ -2505,7 +2505,7 @@ export const CreateTeamDialog = ({
   const createActionLabel = isSubmitting
     ? t('create.actions.creating')
     : finishConfig
-      ? 'Finish team setup'
+      ? t('create.actions.finishSetup')
       : queuedCreate.queued
         ? t('create.actions.queued')
         : launchTeam && canSkipPreflight()

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { executeRuntimeMemberAction } from '../dist/composition/executeRuntimeMemberAction.js';
 import { executeNativeMemberAction } from '../dist/composition/executeNativeMemberAction.js';
@@ -10,6 +12,7 @@ import { NativeManagedModelAdmissionHold } from '../dist/team/contracts.js';
 import { createRuntimeNativeMemberCreation } from '../dist/composition/createRuntimeNativeMemberCreation.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
+import { gatewayOwnershipLocation } from '../dist/adapters/providers/OpenCodeGatewayArtifactOwnership.js';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import { fixture } from './native-member-actions-fixture.ts';
@@ -283,6 +286,43 @@ test('native managed no-allocation Retry holds before readiness and leaves the o
   );
   assert.deepEqual(f.opened, ['L:1', 'B:1']);
 });
+
+for (const changed of [false, true]) {
+  test(`ordinary Gateway-shaped Retry retains its source across the existing worktree await (changed=${changed})`, async (t) => {
+    const f = await fixture(t, false, undefined, (original, root) => {
+      const selected = managed('A')(original, root);
+      if (selected.provider === 'opencode') selected.environment.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+        provider: { [managedProvider]: { npm: '@ai-sdk/openai-compatible',
+          options: { apiKey: 'TEST-ordinary-native-key', baseURL: 'https://ordinary.example/v1' },
+          models: { 'TEST-model': {} } } },
+      });
+      return selected;
+    });
+    const entry = [...f.entries.values()].find((row) => row.binding.memberId === 'A')!;
+    entry.config = { ...entry.config, generation: -1 };
+    await f.launch.startMember('A');
+    entry.config = { ...entry.config, generation: 1 };
+    const original = f.launch.read();
+    assert.equal(original.members.find((row) => row.memberId === 'A')!.attempt.noAllocation, true);
+    const reachedReadiness = new Error('TEST-original-ordinary-readiness-reached');
+    const readiness = t.mock.method(f.launch, 'readModelReadiness', () => { throw reachedReadiness; });
+    const pending = f.call('retry', 'TEST-ordinary-lookalike-retry', {
+      launchId: 'TEST-run', rosterRevision: original.rosterRevision,
+      memberId: 'A', attemptId: 'TEST-ordinary-lookalike-attempt',
+    });
+    if (changed) {
+      const marker = gatewayOwnershipLocation(f.root, join(f.root, '.config', 'opencode', 'opencode.json'), managedProvider);
+      mkdirSync(marker.directory, { recursive: true });
+      writeFileSync(marker.markerPath, JSON.stringify({ schemaVersion: 1, owner: 'agent-teams-gateway' }));
+    }
+    await assert.rejects(pending, changed ? held : (error: unknown) => error === reachedReadiness);
+    assert.equal(readiness.mock.callCount(), changed ? 0 : 1);
+    assert.deepEqual(f.launch.memberActions().read('A').retries, []);
+    assert.equal(f.launch.read().members.find((row) => row.memberId === 'A')!.attempt.attemptId,
+      original.members.find((row) => row.memberId === 'A')!.attempt.attemptId);
+    assert.deepEqual(f.opened, ['L:1', 'B:1']);
+  });
+}
 
 test('native Skip still closes its managed target without preparing another allocation', async (t) => {
   const f = await fixture(t, true, undefined, managed('A'));

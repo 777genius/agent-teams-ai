@@ -8,6 +8,7 @@ import type { PreparedModelReadinessReference } from './prepareTeamModelReadines
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { assertNativeMemberAllocationAllowed } from './assertNativeMemberAllocationAllowed.js';
+import type { NativeMemberAllocationGuard } from './assertNativeMemberAllocationAllowed.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { TeamOwnerError } from '../team/contracts.js';
@@ -114,10 +115,12 @@ export function createRuntimeNativeMemberCreation(options: {
         )
           throw new TeamOwnerError('hold');
         const owner = team.owner.nativeRoster.nativeCreation();
+        let nativeAdmission: NativeMemberAllocationGuard | undefined;
         const current = () => {
           options.assertCurrent();
           source.assertCurrent();
           if (!capturedMcpSourceCurrent(sourceEntry.profile)) throw new TeamOwnerError('hold');
+          nativeAdmission?.();
         };
         const leadProvider = sourceEntry.profile.provider === 'claude'
           ? 'anthropic' : sourceEntry.profile.provider;
@@ -131,9 +134,8 @@ export function createRuntimeNativeMemberCreation(options: {
                 options.profile.runtime, team.definition.binding.teamId,
                 expected.memberId, input.member.providerId
               );
-              // This pure projection only refuses a capability. The original preparation
-              // below still qualifies the template and captures the actual native profile.
-              assertNativeMemberAllocationAllowed(compileRuntimeMemberProfile(
+              // Read-only source admission precedes roster publication; the same guard survives preparation.
+              nativeAdmission = assertNativeMemberAllocationAllowed(compileRuntimeMemberProfile(
                 selected.recipe, intent, intent.member, leadProvider, intent.launchId
               ));
             },
@@ -326,7 +328,7 @@ export function createRuntimeNativeMemberCreation(options: {
                 recipeIdentity: structuredClone(recipeIdentity.identity),
               };
               const compiledProfile = compileNativeMemberProfile(team, capture, selectedRecipe);
-              assertNativeMemberAllocationAllowed(compiledProfile);
+              const compiledAdmission = assertNativeMemberAllocationAllowed(compiledProfile);
               const compiledIdentity = await PreparedRuntimeProfileIdentity.prepareDerived({
                 profile: compiledProfile,
                 previous: recipeIdentity,
@@ -384,12 +386,19 @@ export function createRuntimeNativeMemberCreation(options: {
                 return undefined;
               };
               preparing();
+              const assertNativeAdmissionCurrent = () => {
+                nativeAdmission?.();
+                compiledAdmission(entry.profile);
+              };
+              assertNativeAdmissionCurrent();
               return {
                 ...compiled,
                 targetTeam,
                 entry,
+                assertNativeAdmissionCurrent,
                 publishOriginal() {
                   current();
+                  assertNativeAdmissionCurrent();
                   const row = readNativeRuntimeCaptureOriginal(
                     options.profile,
                     retained.team,
@@ -415,6 +424,7 @@ export function createRuntimeNativeMemberCreation(options: {
               };
             },
             expected(captured, authorized) {
+              captured.assertNativeAdmissionCurrent();
               const { capture, input, profile, selection } = captured;
               const pairs = readMemberProfilePairs(captured.entry);
               retained.launch.appendExpectedNativeMember(
@@ -449,6 +459,7 @@ export function createRuntimeNativeMemberCreation(options: {
             async install(captured, assertAllocationCurrent) {
               const guard = () => {
                 current();
+                captured.assertNativeAdmissionCurrent();
                 assertAllocationCurrent();
                 owner.withConfigured(captured.source, captured.input, () => {});
               };

@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "创建",
+      "finishSetup": "完成团队设置",
       "creating": "正在创建…",
       "openExisting": "打开现有团队",
       "skipPreflightAndCreate": "跳过预检并创建",

@@ -506,6 +506,58 @@ describe('MemberDraftRow', () => {
     act(() => root.unmount());
   });
 
+  it.each([
+    ['anthropic', 'sonnet', undefined, false],
+    ['opencode', 'other/fixture-model', undefined, false],
+    ['opencode', 'gettok/fixture-model', undefined, true],
+    ['opencode', 'gettok/fixture-model', 'detach', false],
+  ] as const)(
+    'labels a renamed member only for its active GetTok route (%s, %s, %s)',
+    (providerId, model, managedDraftChange, expected) => {
+      const { host, root } = renderMemberDraftRow({
+        member: createMemberDraft({
+          id: 'member-1',
+          name: 'bob',
+          originalName: 'alice',
+          providerId,
+          model,
+        }),
+        gatewayBindings: {
+          teamName: 'alpha',
+          bindings: [
+            {
+              teamName: 'alpha',
+              memberName: 'alice',
+              profileId: 'gettok',
+              profileDisplayName: 'GetTok',
+              gatewayUsageRef: 'usage-alice',
+              boundAt: '2026-12-06T00:00:00Z',
+              credentialStatus: 'ready',
+              managedModelRoute: 'gettok/fixture-model',
+              managedDraftChange,
+              managed: {
+                kind: 'gettok',
+                accountId: '1',
+                grantId: 'grant-1',
+                bindingId: 'binding-alice',
+                keyId: '100',
+                revision: 1,
+                runtimeId: 'opencode',
+                modelId: 'fixture-model',
+              },
+            },
+          ],
+          boundMemberNames: new Set(['alice']),
+          pending: false,
+          error: null,
+          refresh: async () => undefined,
+        },
+      });
+      expect(Boolean(host.querySelector('button[aria-label^="GetTok · "]'))).toBe(expected);
+      act(() => root.unmount());
+    }
+  );
+
   it('does not show the sync tooltip copy when model controls are unlocked', () => {
     const { host, root } = renderMemberDraftRow({
       lockProviderModel: false,

@@ -340,10 +340,9 @@ describe('GatewayCredentialStore secure storage', () => {
       ).resolves.toBe(outcome === 'missing' ? 'credential_missing' : 'credential_changed');
       await expect(credentials.ensure(input)).resolves.toBe('TEST-replacement-record');
       expect(save).toHaveBeenCalledTimes(1);
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({ value: input.apiKey }),
-        { requireSecureBackend: true }
-      );
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ value: input.apiKey }), {
+        requireSecureBackend: true,
+      });
     }
   );
 });

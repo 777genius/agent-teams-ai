@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "Utwórz",
+      "finishSetup": "Zakończ konfigurację zespołu",
       "creating": "Tworzenie...",
       "openExisting": "Otwórz istniejący zespół",
       "skipPreflightAndCreate": "Pomiń sprawdzenie wstępne i utwórz",

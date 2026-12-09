@@ -1581,6 +1581,8 @@ async function renderGatewayEdit(existingBinding = false) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
+  const onClose = vi.fn();
+  const onSaved = vi.fn(async () => {});
   await act(async () => {
     root.render(
       React.createElement(EditTeamDialog, {
@@ -1592,13 +1594,13 @@ async function renderGatewayEdit(existingBinding = false) {
         currentMembers: [
           { name: 'alice', role: 'Reviewer', providerId: 'anthropic', model: 'sonnet' },
         ] as React.ComponentProps<typeof EditTeamDialog>['currentMembers'],
-        onClose: vi.fn(),
+        onClose,
         onChangeLeadRuntime: vi.fn(),
-        onSaved: vi.fn(async () => {}),
+        onSaved,
       })
     );
   });
-  return { host, root };
+  return { host, root, onClose, onSaved };
 }
 
 it.each([false, true])(
@@ -1647,6 +1649,56 @@ it.each(['rename-existing-member', 'remove-existing-member'])(
           boundAt: draftReceipt.boundAt,
         },
       });
+    } finally {
+      await act(async () => root.unmount());
+    }
+  }
+);
+
+it.each([false, true])(
+  'retries funding acknowledgement without repeating accepted Edit Team writes (roster=%s)',
+  async (rosterChanged) => {
+    const { host, root, onClose, onSaved } = await renderGatewayEdit();
+    const updateConfig = vi.mocked(api.teams.updateConfig);
+    const replaceMembers = vi.mocked(api.teams.replaceMembers);
+    updateConfig.mockClear();
+    replaceMembers.mockClear();
+    try {
+      if (rosterChanged) {
+        await act(async () => {
+          host.querySelector<HTMLButtonElement>('[data-testid="change-member-runtime"]')!.click();
+        });
+      }
+      vi.mocked(api.gatewayProvider.listGatewayBindings).mockRejectedValueOnce(
+        new Error('funding acknowledgement unavailable')
+      );
+      const save = () =>
+        Array.from(host.querySelectorAll('button'))
+          .find((button) => button.textContent === 'Save')!
+          .click();
+      await act(async () => save());
+      expect(updateConfig).toHaveBeenCalledTimes(1);
+      expect(replaceMembers).toHaveBeenCalledTimes(rosterChanged ? 1 : 0);
+      expect(host.textContent).toContain('funding acknowledgement unavailable');
+      expect(host.textContent).not.toContain('member changes failed');
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+
+      // Simulate a catalog normalization callback, which can fire despite inert.
+      const committedDraft = vi.mocked(MembersEditorSection).mock.lastCall![0];
+      await act(async () => {
+        committedDraft.onChange(committedDraft.members.map((member) => ({ ...member, model: '' })));
+      });
+      expect(vi.mocked(MembersEditorSection).mock.lastCall![0].members).toEqual(
+        committedDraft.members
+      );
+      expect(host.textContent).toContain('funding acknowledgement unavailable');
+
+      await act(async () => save());
+      expect(updateConfig).toHaveBeenCalledTimes(1);
+      expect(replaceMembers).toHaveBeenCalledTimes(rosterChanged ? 1 : 0);
+      expect(onSaved).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
     } finally {
       await act(async () => root.unmount());
     }

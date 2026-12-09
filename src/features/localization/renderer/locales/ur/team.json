@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "بنائیں",
+      "finishSetup": "ٹیم کا سیٹ اپ مکمل کریں",
       "creating": "بنائیں...",
       "openExisting": "کھلا ہوا ٹیم",
       "skipPreflightAndCreate": "اسکیپ پریپٹ اور تخلیق",

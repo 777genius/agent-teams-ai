@@ -356,6 +356,127 @@ async function fixture(options: { savedDrafts?: boolean } = {}) {
 }
 
 describe('Host GetTok source lifecycle in the existing owners', () => {
+  it.each(['ordinary', 'managed', 'stale-managed'] as const)(
+    'applies partial-catalog refusal only after source provenance (%s)',
+    async (kind) => {
+      const f = await fixture();
+      const originalRead = f.feature.readGatewayRetirementSnapshot.bind(f.feature);
+      if (kind === 'stale-managed')
+        vi.spyOn(f.feature, 'readGatewayRetirementSnapshot').mockImplementation(async () => ({
+          ...(await originalRead()),
+          bindings: [],
+        }));
+      const complete = f.host.snapshot();
+      f.host.setSnapshot({
+        ...complete,
+        unavailableOwners: [
+          {
+            kind: 'owner',
+            ownerResourceRef: 'TEST-unrelated-unavailable',
+            code: 'unavailable',
+            outcome: 'unknown',
+          },
+        ],
+      });
+      const request: HostTeamOperation = {
+        ...f.operation('team.launch.probe.start'),
+        handle: f.team.connection.handle,
+        payload: {
+          memberId: 'alice',
+          launchId: 'TEST-launch',
+          rosterRevision: f.team.human.readRoster().revision,
+          model: kind === 'ordinary' ? 'gateway-acme-tools-0123456789ab/gpt-5' : f.models.alice,
+        },
+      };
+      const dispatch = vi.fn(async () => ({ ok: true, value: {} }));
+      if (kind === 'ordinary') {
+        await expect(f.runtime.operations(request, dispatch)).resolves.toEqual({
+          ok: true,
+          value: {},
+        });
+        expect(dispatch).toHaveBeenCalledOnce();
+      } else {
+        await expect(f.runtime.operations(request, dispatch)).rejects.toThrow(
+          'ownership is unavailable'
+        );
+        expect(dispatch).not.toHaveBeenCalled();
+      }
+      expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([false, true])(
+    'carries an ordinary source classification through durable Create without a second Gateway read (tracking unavailable=%s)',
+    async (trackingUnavailable) => {
+      const f = await fixture();
+      const request = f.operation();
+      request.payload = {
+        preparationId: 'TEST-preparation',
+        draft: {
+          ...f.draft,
+          savedSettings: {
+            cwd: f.host.root,
+            providerId: 'opencode',
+            model: 'gateway-acme-tools-0123456789ab/gpt-5',
+          },
+          members: [f.draft.members[1]],
+        },
+      };
+      if (trackingUnavailable)
+        vi.spyOn(f.metadata, 'readHostOperation').mockRejectedValue(
+          new Error('TEST metadata unavailable')
+        );
+      const originalRead = f.feature.readGatewayRetirementSnapshot.bind(f.feature);
+      let unavailable = false;
+      const read = vi
+        .spyOn(f.feature, 'readGatewayRetirementSnapshot')
+        .mockImplementation(async () => {
+          if (unavailable) throw new Error('TEST Gateway read unavailable after capture');
+          return originalRead();
+        });
+      const dispatch = vi.fn(async () => {
+        unavailable = true;
+        const capture = f.creation();
+        const { admission: _admission, ...launch } = capture.launch;
+        await f.runtime.operations({ ...request, method: 'team.creation.capture' }, async () => ({
+          ...capture,
+          partialCreated: true,
+          launch: {
+            ...launch,
+            startedAtMs: null,
+            ready: 0,
+            status: 'pending',
+            members: launch.members.map((member) => ({
+              ...member,
+              attempt: {
+                ...member.attempt,
+                claimed: false,
+                status: 'not-started',
+                nativeReady: false,
+                contextApplied: false,
+                everReady: false,
+                usable: false,
+                controlAvailable: false,
+                noAllocation: true,
+              },
+            })),
+          },
+        }));
+        return f.creation();
+      });
+      await expect(f.runtime.operations(request, dispatch)).resolves.toEqual(f.creation());
+      expect(dispatch).toHaveBeenCalledOnce();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+      // Without an original classification, an unreadable store is still unknown.
+      const unknown = vi.fn(async () => f.creation());
+      await expect(
+        f.runtime.operations({ ...request, commandId: 'TEST-unknown' }, unknown)
+      ).rejects.toThrow('Gateway read unavailable');
+      expect(unknown).not.toHaveBeenCalled();
+    }
+  );
+
   it.each(['team-lead', 'alice'] as const)(
     'launches saved funding A while %s has a live provisional choice B',
     async (memberName) => {

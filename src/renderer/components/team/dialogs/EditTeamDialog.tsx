@@ -44,6 +44,7 @@ import {
   applyRemovedMembersToSnapshot,
   buildEditTeamMemberRosterSnapshot,
   buildEditTeamSourceSnapshot,
+  buildEditTeamSubmittedSourceSnapshot,
   getEditTeamConfiguredMember,
   getLiveRosterIdentityChanges,
   getMembersRequiringRuntimeRestart,
@@ -142,6 +143,10 @@ export const EditTeamDialog = ({
     mode: 'roster',
   });
   const [saving, setSaving] = useState(false);
+  const [pendingSave, setPendingSave] = useState<{
+    phase: 'funding' | 'refresh';
+    rosterChanged: boolean;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saveOutcomeError, setSaveOutcomeError] = useState<string | null>(null);
   const [projectContextRefused, setProjectContextRefused] = useState(false);
@@ -218,6 +223,8 @@ export const EditTeamDialog = ({
         setError(null);
         setSaveOutcomeError(null);
         setProjectContextRefused(false);
+        setPendingSave(null);
+        setSaving(false);
         initializedTeamNameRef.current = teamName;
         baselineSourceSnapshotRef.current = buildEditTeamSourceSnapshot({
           name: currentName,
@@ -240,6 +247,7 @@ export const EditTeamDialog = ({
       }
     } else if (wasOpen) {
       hostSubmissionRef.current = null;
+      setPendingSave(null);
       initializedTeamNameRef.current = null;
       baselineSourceSnapshotRef.current = null;
       pendingCommittedSourceSnapshotRef.current = null;
@@ -386,126 +394,134 @@ export const EditTeamDialog = ({
   }, [liveRuntimeRefreshMemberNames, members, t]);
 
   const handleSave = (): void => {
-    if (gatewayBindings.pending) return;
+    if (saving || gatewayBindings.pending) return;
     setProjectContextRefused(false);
-    if (!name.trim()) {
-      setError(t('editTeam.errors.teamNameEmpty'));
-      return;
-    }
-    if (invalidMemberNamesError) {
-      setError(invalidMemberNamesError);
-      return;
-    }
-    if (hasDuplicateMembers) {
-      setError(t('editTeam.errors.memberNamesUnique'));
-      return;
-    }
-    const latestSourceSnapshot = buildEditTeamSourceSnapshot({
-      name: currentName,
-      description: currentDescription,
-      color: currentColor,
-      members: currentMembers,
-    });
-    const allowedSourceSnapshots = new Set(
-      [baselineSourceSnapshotRef.current, pendingCommittedSourceSnapshotRef.current].filter(
-        (value): value is string => value !== null
-      )
-    );
-    if (allowedSourceSnapshots.size > 0 && !allowedSourceSnapshots.has(latestSourceSnapshot)) {
-      setError(t('editTeam.errors.settingsChanged'));
-      return;
-    }
-    if (hasBlockedLiveIdentityChanges) {
-      setError(
-        t('editTeam.errors.liveRenameBlocked', {
-          names: liveIdentityChanges.renamed.join(', '),
-        })
+    if (!pendingSave) {
+      if (!name.trim()) {
+        setError(t('editTeam.errors.teamNameEmpty'));
+        return;
+      }
+      if (invalidMemberNamesError) {
+        setError(invalidMemberNamesError);
+        return;
+      }
+      if (hasDuplicateMembers) {
+        setError(t('editTeam.errors.memberNamesUnique'));
+        return;
+      }
+      const latestSourceSnapshot = buildEditTeamSourceSnapshot({
+        name: currentName,
+        description: currentDescription,
+        color: currentColor,
+        members: currentMembers,
+      });
+      const allowedSourceSnapshots = new Set(
+        [baselineSourceSnapshotRef.current, pendingCommittedSourceSnapshotRef.current].filter(
+          (value): value is string => value !== null
+        )
       );
-      return;
-    }
-    if (isTeamProvisioning) {
-      setError(t('editTeam.errors.provisioning'));
-      return;
-    }
-    if (hasNewLiveTeammates) {
-      setError(t('editTeam.errors.newLiveTeammates'));
-      return;
-    }
-    if (unsupportedLiveMixedPrimaryMutationNames.length > 0) {
-      setError(
-        t('editTeam.errors.unsupportedMixedPrimaryMutation', {
-          names: unsupportedLiveMixedPrimaryMutationNames.join(', '),
-        })
-      );
-      return;
+      if (allowedSourceSnapshots.size > 0 && !allowedSourceSnapshots.has(latestSourceSnapshot)) {
+        setError(t('editTeam.errors.settingsChanged'));
+        return;
+      }
+      if (hasBlockedLiveIdentityChanges) {
+        setError(
+          t('editTeam.errors.liveRenameBlocked', {
+            names: liveIdentityChanges.renamed.join(', '),
+          })
+        );
+        return;
+      }
+      if (isTeamProvisioning) {
+        setError(t('editTeam.errors.provisioning'));
+        return;
+      }
+      if (hasNewLiveTeammates) {
+        setError(t('editTeam.errors.newLiveTeammates'));
+        return;
+      }
+      if (unsupportedLiveMixedPrimaryMutationNames.length > 0) {
+        setError(
+          t('editTeam.errors.unsupportedMixedPrimaryMutation', {
+            names: unsupportedLiveMixedPrimaryMutationNames.join(', '),
+          })
+        );
+        return;
+      }
     }
     setSaving(true);
     setError(null);
     setSaveOutcomeError(null);
-    void gatewayBindings.run(async () => {
+    const submission = isHostTeamSelectionKey(teamName) ? hostSubmissionRef.current : null;
+    const ownsDialog = () =>
+      !submission || (dialogActiveRef.current && hostSubmissionRef.current === submission);
+    const completeSave = async (): Promise<void> => {
       let configSaved = false;
-      let membersSaved = false;
-      let refreshAfterSaveAttempted = false;
+      let membersSaved = pendingSave?.rosterChanged ?? false;
+      let committed = pendingSave !== null;
       let committedMembersForSnapshot: ResolvedTeamMember[] = currentMembers;
       try {
-        if (isHostTeamSelectionKey(teamName)) {
-          const submission = hostSubmissionRef.current;
-          if (!submission) throw new Error('Saved team configuration unavailable.');
-          // Live props may acknowledge a save before its reply; retries retain the draft.
-          const prompt = currentLeadPrompt !== undefined ? leadPrompt.trim() : undefined;
-          await submission.submit({ name, description, color, members: builtMembers, prompt });
-          configSaved = true;
-          membersSaved = true;
-          gatewayBindings.markSaved(builtMembers.map((member) => member.name));
-          refreshAfterSaveAttempted = true;
-          await Promise.resolve(onSaved());
-          onClose();
-          return;
+        if (isHostTeamSelectionKey(teamName) && !submission)
+          throw new Error('Saved team configuration unavailable.');
+        submission?.assertCurrent();
+        if (pendingSave?.phase !== 'refresh') {
+          // Retain the accepted write checkpoint if its final funding reconciliation fails.
+          await gatewayBindings.run(async () => {
+            if (committed) return;
+            if (submission) {
+              const prompt = currentLeadPrompt !== undefined ? leadPrompt.trim() : undefined;
+              await submission.submit({ name, description, color, members: builtMembers, prompt });
+              configSaved = true;
+              membersSaved = true;
+            } else {
+              await api.teams.updateConfig(teamName, {
+                name: name.trim(),
+                description: description.trim(),
+                color,
+                // Only a changed prompt is written, so a prompt edited elsewhere is never overwritten.
+                ...(leadPromptChanged ? { prompt: leadPrompt.trim() } : {}),
+              });
+              configSaved = true;
+              if (hasMemberRosterChanges) {
+                for (const removedMemberName of liveRemovedExistingMembers) {
+                  await api.teams.removeMember(teamName, removedMemberName);
+                  committedMembersForSnapshot = applyRemovedMembersToSnapshot(
+                    committedMembersForSnapshot,
+                    [removedMemberName]
+                  );
+                }
+                await api.teams.replaceMembers(teamName, { members: builtMembers });
+                membersSaved = true;
+              }
+            }
+            pendingCommittedSourceSnapshotRef.current = buildEditTeamSubmittedSourceSnapshot({
+              name,
+              description,
+              color,
+              members: builtMembers,
+            });
+            committed = true;
+            setPendingSave({ phase: 'funding', rosterChanged: membersSaved });
+          });
+          submission?.assertCurrent();
+          setPendingSave({ phase: 'refresh', rosterChanged: membersSaved });
         }
-        await api.teams.updateConfig(teamName, {
-          name: name.trim(),
-          description: description.trim(),
-          color,
-          // Only a changed prompt is written, so a prompt edited elsewhere is never overwritten.
-          ...(leadPromptChanged ? { prompt: leadPrompt.trim() } : {}),
-        });
-        configSaved = true;
-        if (hasMemberRosterChanges) {
-          for (const removedMemberName of liveRemovedExistingMembers) {
-            await api.teams.removeMember(teamName, removedMemberName);
-            committedMembersForSnapshot = applyRemovedMembersToSnapshot(
-              committedMembersForSnapshot,
-              [removedMemberName]
-            );
-          }
-          await api.teams.replaceMembers(teamName, { members: builtMembers });
-          membersSaved = true;
-        }
-        await gatewayBindings.markSaved(builtMembers.map((member) => member.name));
-        pendingCommittedSourceSnapshotRef.current = buildEditTeamSourceSnapshot({
-          name: name.trim(),
-          description: description.trim(),
-          color: color.trim(),
-          members: builtMembers.map((member) => ({
-            name: member.name,
-            role: member.role,
-            workflow: member.workflow,
-            providerId: member.providerId,
-            model: member.model,
-            effort: member.effort,
-            isolation: member.isolation,
-            mcpPolicy: member.mcpPolicy,
-          })) as ResolvedTeamMember[],
-        });
-
-        refreshAfterSaveAttempted = true;
         await Promise.resolve(onSaved());
+        submission?.assertCurrent();
         onClose();
       } catch (e) {
+        if (!ownsDialog()) return;
         setProjectContextRefused(isProjectContextRecoveryError(e));
         const message = e instanceof Error ? e.message : t('editTeam.errors.saveFailed');
-        if (membersSaved) {
-          setSaveOutcomeError(t('editTeam.errors.changesSavedRefreshFailed', { message }));
+        if (committed) {
+          setSaveOutcomeError(
+            t(
+              membersSaved
+                ? 'editTeam.errors.changesSavedRefreshFailed'
+                : 'editTeam.errors.settingsSavedRefreshFailed',
+              { message }
+            )
+          );
         } else if (configSaved) {
           pendingCommittedSourceSnapshotRef.current = buildEditTeamSourceSnapshot({
             name: name.trim(),
@@ -513,10 +529,6 @@ export const EditTeamDialog = ({
             color: color.trim(),
             members: committedMembersForSnapshot,
           });
-          if (refreshAfterSaveAttempted) {
-            setSaveOutcomeError(t('editTeam.errors.settingsSavedRefreshFailed', { message }));
-            return;
-          }
           let refreshErrorDetail: string | null = null;
           try {
             await Promise.resolve(onSaved());
@@ -536,9 +548,10 @@ export const EditTeamDialog = ({
           setError(message);
         }
       } finally {
-        setSaving(false);
+        if (ownsDialog()) setSaving(false);
       }
-    }, []);
+    };
+    void completeSave();
   };
 
   return (
@@ -549,7 +562,7 @@ export const EditTeamDialog = ({
           <DialogDescription>{t('editTeam.description')}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3">
+        <div className="space-y-3" inert={saving || pendingSave !== null}>
           <div>
             <label htmlFor="edit-team-name" className="mb-1 block text-xs font-medium text-text">
               {t('editTeam.fields.name')}
@@ -621,6 +634,7 @@ export const EditTeamDialog = ({
             <MembersEditorSection
               members={members}
               onChange={(nextMembers) => {
+                if (saving || pendingSave) return;
                 clearTransientErrors();
                 setMembers(nextMembers);
               }}
@@ -748,12 +762,12 @@ export const EditTeamDialog = ({
               })}
             </div>
           </div>
-          {(error || saveOutcomeError || gatewayBindings.error) && (
-            <p className="text-xs text-red-400">
-              {error ?? saveOutcomeError ?? gatewayBindings.error}
-            </p>
-          )}
         </div>
+        {(error || saveOutcomeError || gatewayBindings.error) && (
+          <p className="text-xs text-red-400">
+            {error ?? saveOutcomeError ?? gatewayBindings.error}
+          </p>
+        )}
 
         {projectContextRefused && (
           <ProjectContextRecoveryNotice teamName={teamName} onNavigate={onClose} />
@@ -768,11 +782,12 @@ export const EditTeamDialog = ({
             disabled={
               saving ||
               gatewayBindings.pending ||
-              isTeamProvisioning ||
-              !name.trim() ||
-              hasDuplicateMembers ||
-              Boolean(invalidMemberNamesError) ||
-              unsupportedLiveMixedPrimaryMutationNames.length > 0
+              (!pendingSave &&
+                (isTeamProvisioning ||
+                  !name.trim() ||
+                  hasDuplicateMembers ||
+                  Boolean(invalidMemberNamesError) ||
+                  unsupportedLiveMixedPrimaryMutationNames.length > 0))
             }
           >
             {saving && <Loader2 size={14} className="mr-1.5 animate-spin" />}

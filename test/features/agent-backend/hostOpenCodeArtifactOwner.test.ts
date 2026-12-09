@@ -157,6 +157,41 @@ it('qualifies the original creation and saved-team owner without starting a Host
   expect(f.start).not.toHaveBeenCalled();
 });
 
+it('keeps an unrelated OpenCode account out of the selected native artifact destination', async () => {
+  const f = await fixture((profile) => {
+    const native = profile.runtime!.providerTemplates!.find((row) => row.provider === 'opencode')!;
+    const management = profile.management!.find((row) => row.provider === 'opencode')!;
+    const other = {
+      ...structuredClone(native),
+      accountBinding: 'TEST-unrelated-account',
+      environment: { ...native.environment, XDG_CONFIG_HOME: '/TEST/unrelated-config' },
+    };
+    profile.management!.push({
+      ...structuredClone(management),
+      profileId: 'TEST-unrelated-management',
+      accountBinding: other.accountBinding,
+      environment: other.environment,
+    });
+    profile.runtime!.accountTemplates = [
+      { profileId: management.profileId, template: structuredClone(native) },
+      { profileId: 'TEST-unrelated-management', template: other },
+    ];
+  });
+  f.assert();
+  const profile = teamHostProfileSchema.parse(JSON.parse(await readFile(f.profilePath, 'utf8')));
+  const nativeProfileId = profile.management!.find((row) => row.provider === 'opencode')!.profileId;
+  f.assert({ ...f.operation, payload: { managementProfileId: nativeProfileId } });
+  for (const managementProfileId of ['TEST-unrelated-management', 'TEST-unknown-management'])
+    expect(() => f.assert({ ...f.operation, payload: { managementProfileId } })).toThrow(
+      'Backend routing: hold'
+    );
+  // An opaque saved handle must not silently select the default over a captured account slot.
+  expect(() => f.assert({ ...f.operation, handle: { handleId: f.definition.handleId } })).toThrow(
+    'Backend routing: hold'
+  );
+  expect(f.start).not.toHaveBeenCalled();
+});
+
 it('retains actual inline environments and the original profile guard for later artifact publication', async () => {
   const inline = JSON.stringify({
     provider: { 'gateway-test': { options: { baseURL: 'https://captured.example' } } },

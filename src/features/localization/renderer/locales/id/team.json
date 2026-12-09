@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "Buat",
+      "finishSetup": "Selesaikan penyiapan tim",
       "creating": "Membuat...",
       "openExisting": "Buka Tim Yang Telah Ada",
       "skipPreflightAndCreate": "Lewati sebelum penerbangan dan buat",

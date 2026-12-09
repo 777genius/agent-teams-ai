@@ -229,3 +229,19 @@ export function applyRemovedMembersToSnapshot(
     removedKeys.has(member.name.trim().toLowerCase()) ? { ...member, removedAt } : member
   );
 }
+
+/** Capture the same configured member projection as the accepted Edit write. */
+export function buildEditTeamSubmittedSourceSnapshot(params: {
+  name: string;
+  description: string;
+  color: string;
+  members: readonly TeamProvisioningMemberInput[];
+}): string {
+  const members = JSON.parse(buildEditTeamMemberRosterSnapshot(params.members)) as unknown;
+  return JSON.stringify({
+    name: params.name.trim(),
+    description: params.description.trim(),
+    color: params.color.trim(),
+    members,
+  });
+}

@@ -39,6 +39,10 @@
       "types": "./dist/management/secretFingerprint.d.ts",
       "import": "./dist/management/secretFingerprint.js"
     },
+    "./providers/opencode-gateway-ownership": {
+      "types": "./dist/adapters/providers/OpenCodeGatewayArtifactOwnership.d.ts",
+      "import": "./dist/adapters/providers/OpenCodeGatewayArtifactOwnership.js"
+    },
     "./cli": "./dist/cli.js",
     "./team": {
       "types": "./dist/team/TeamOwner.d.ts",

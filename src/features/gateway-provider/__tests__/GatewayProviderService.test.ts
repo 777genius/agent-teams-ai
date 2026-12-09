@@ -1056,6 +1056,18 @@ describe('GatewayProviderService', () => {
 
       expect(binding.managedDraftChange).toBe('replacement');
       expect(binding.managedModelRoute).toBeTruthy();
+      const readManagedCredential = vi.spyOn(managedKeys, 'readValueById');
+      for (const ordinaryModel of [managed.modelId, 'different-ordinary-model']) {
+        expect(
+          await service.resolveMemberConnection('new-team', 'team-lead', ordinaryModel)
+        ).toBeNull();
+      }
+      expect(readManagedCredential).not.toHaveBeenCalled();
+      expect((await store.read()).bindings[0]).toMatchObject({
+        gatewayUsageRef: binding.gatewayUsageRef,
+        draftOwner: 'new-team-renderer',
+        draftChange: { kind: 'replacement' },
+      });
       if (initiallySaved) {
         await expect(
           service.resolveMemberConnection('new-team', 'team-lead', managed.modelId, {
@@ -1068,9 +1080,7 @@ describe('GatewayProviderService', () => {
         'new-team',
         'team-lead',
         managed.modelId,
-        initiallySaved
-          ? { managedOnly: true, submittedManagedRoute: binding.managedModelRoute }
-          : undefined
+        { managedOnly: true, submittedManagedRoute: binding.managedModelRoute }
       );
       expect(resolved?.gatewayUsageRef).toBe(binding.gatewayUsageRef);
       expect((await service.listBindings('new-team'))[0]).toMatchObject({
@@ -1095,6 +1105,10 @@ describe('GatewayProviderService', () => {
         managedSaved: true,
       });
       expect((await service.listBindings('new-team'))[0]?.managedDraftChange).toBeUndefined();
+      expect(
+        (await service.resolveMemberConnection('new-team', 'team-lead', managed.modelId))
+          ?.gatewayUsageRef
+      ).toBe(binding.gatewayUsageRef);
     }
   );
 

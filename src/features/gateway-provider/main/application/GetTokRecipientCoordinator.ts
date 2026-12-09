@@ -136,7 +136,7 @@ export class GetTokRecipientCoordinator {
         grantId,
         token.connection.accountId,
         generation,
-        async () => {
+        async (credential) => {
           const operation = await this.deps.store.mutate((stored) => {
             assertCurrent?.();
             const active = stored.connections[grantId];
@@ -219,7 +219,7 @@ export class GetTokRecipientCoordinator {
           }
           // No await occurs between the post-publication owner check and dispatch.
           const response = this.deps.client.ensureRecipient(
-            token.accessToken,
+            credential.accessToken,
             operation.bindingId,
             {
               operationId: operation.operationId,
@@ -398,13 +398,14 @@ export class GetTokRecipientCoordinator {
     const admission = needsReplay ? await this.deps.connection.current() : undefined;
     if (admission && admission.grantId !== operation.grantId)
       throw new Error('GetTok account changed during setup.');
-    const token = admission?.token ?? (await this.deps.connection.token(operation.grantId));
+    let token = admission?.token ?? (await this.deps.connection.token(operation.grantId));
     if (admission) {
       const { response } = await this.deps.connection.withCurrentGrant(
         operation.grantId,
         operation.accountId,
         admission.generation,
-        async () => {
+        async (credential) => {
+          token = credential;
           const response = this.deps.client.ensureRecipient(
             token.accessToken,
             operation.bindingId,

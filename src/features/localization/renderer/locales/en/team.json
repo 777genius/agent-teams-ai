@@ -142,6 +142,7 @@
   "create": {
     "actions": {
       "create": "Create",
+      "finishSetup": "Finish team setup",
       "creating": "Creating...",
       "openExisting": "Open Existing Team",
       "skipPreflightAndCreate": "Skip preflight and create",

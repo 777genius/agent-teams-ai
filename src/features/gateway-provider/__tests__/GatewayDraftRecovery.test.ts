@@ -160,6 +160,74 @@ async function saveConfigOnlyDraft(dir: string): Promise<void> {
 }
 
 describe('gateway draft recovery', () => {
+  it.each(['binding', 'source-only'] as const)(
+    'retries failed vault cleanup from the retained unused source after restart (%s)',
+    async (kind) => {
+      const f = await fixture();
+      const owner = `${process.pid}-closed-renderer`;
+      try {
+        await f.bind(f.service, 'alice', owner);
+        const source = (await f.store.read()).sources[0];
+        if (kind === 'source-only')
+          await f.store.mutate((state) => {
+            state.bindings = [];
+          });
+        const deletion = vi
+          .spyOn(f.apiKeys, 'delete')
+          .mockRejectedValueOnce(
+            Object.assign(new Error('synthetic vault deletion failure'), { code: 'EIO' })
+          );
+
+        await f.service.recoverDraftBindings(owner);
+
+        const pending = await f.store.read();
+        expect(pending.bindings).toEqual([]);
+        expect(pending.sources).toContainEqual(
+          expect.objectContaining({
+            gatewayUsageRef: source.gatewayUsageRef,
+            secretStorageRef: source.secretStorageRef,
+            hasActiveBinding: false,
+            draftOnly: true,
+            lastUnboundAt: expect.any(String),
+          })
+        );
+        expect(await f.apiKeys.readValueById(source.secretStorageRef)).toBe('alice');
+        expect(pending.sources[0].draftOwner).toBeUndefined();
+        expect(deletion).toHaveBeenCalledTimes(1);
+
+        await f.restart().service.recoverDraftBindings();
+
+        expect((await f.store.read()).sources).toEqual([]);
+        expect(await f.apiKeys.readValueById(source.secretStorageRef)).toBeNull();
+        expect(deletion).toHaveBeenCalledTimes(2);
+      } finally {
+        await rm(f.dir, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('keeps a credential rebound before a pending cleanup retry', async () => {
+    const f = await fixture();
+    const owner = `${process.pid}-closed-renderer`;
+    try {
+      await f.bind(f.service, 'alice', owner);
+      const source = (await f.store.read()).sources[0];
+      const deletion = vi
+        .spyOn(f.apiKeys, 'delete')
+        .mockRejectedValueOnce(new Error('synthetic vault deletion failure'));
+      await f.service.recoverDraftBindings(owner);
+      const rebound = await f.bind(f.service, 'alice', 'new-live-document');
+
+      await f.restart().service.recoverDraftBindings();
+
+      expect((await f.service.listBindings('sandbox'))[0]).toEqual(rebound);
+      expect(await f.apiKeys.readValueById(source.secretStorageRef)).toBe('alice');
+      expect(deletion).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(f.dir, { recursive: true, force: true });
+    }
+  });
+
   it('does not treat an ordinary config-only lead as a committed managed funding choice', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-draft-'));
     try {

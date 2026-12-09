@@ -1,8 +1,8 @@
 import {
   getManagedModelRoute,
   issueGatewayBindingReceipt,
-  rememberGatewayBindingReceipt,
   removeUnreferencedGatewayCredentials,
+  retainGatewayCredentialCleanup,
   retireGatewayUsageSource,
 } from './GatewayProviderStateHelpers';
 
@@ -168,9 +168,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
         !source.hasRuntimeArtifact &&
         !history.get(ref)
       ) {
-        rememberGatewayBindingReceipt(state, source);
-        state.sources = state.sources.filter((entry) => entry !== source);
-        removedStorageRefs.push(source.secretStorageRef);
+        removedStorageRefs.push(retainGatewayCredentialCleanup(state, source));
       } else {
         delete source.draftOnly;
         delete source.draftOwner;

@@ -345,6 +345,62 @@ describe('resolveOpenCodeRuntimeStopOutcome', () => {
 });
 
 describe('assertOpenCodeRuntimeStopEffective', () => {
+  it('preserves finite failed-member causes through the escalated Stop boundary', () => {
+    let rejected: unknown;
+    try {
+      assertOpenCodeRuntimeStopEffective({
+        result: {
+          stopped: false,
+          diagnostics: [],
+          warnings: ['opencode_stop_deadline', 'private warning TEST_SECRET_WARNING'],
+          members: {
+            worker: {
+              stopped: false,
+              diagnostics: [
+                'error:opencode_stop_abort_rejected:private detail TEST_SECRET_MEMBER',
+                'error:opencode_stop_deadline:duplicate',
+                'unrecognized private detail TEST_SECRET_UNKNOWN',
+              ],
+            },
+            stoppedWorker: {
+              stopped: true,
+              diagnostics: ['error:opencode_stop_identity_changed:historical diagnostic'],
+            },
+          },
+        },
+        laneId: 'lane-a',
+        previousLaunchState: snapshot({ Worker: { laneId: 'lane-a', runtimePid: 101 } }),
+        message: 'OpenCode secondary lane lane-a did not confirm stop',
+        logWarning: vi.fn(),
+        isRuntimeProcessAlive: () => true,
+      });
+    } catch (error) {
+      rejected = error;
+    }
+    expect(rejected).toBeInstanceOf(OpenCodeRuntimeStopUnconfirmedError);
+    const failure = rejected as OpenCodeRuntimeStopUnconfirmedError;
+    expect(failure.diagnosticCodes).toEqual([
+      'opencode_stop_deadline',
+      'opencode_stop_abort_rejected',
+    ]);
+    const escalation = () =>
+      assertEscalatedStopConfirmed({
+        stopOutcome: 'stop_failed',
+        cleanupOutcome: 'completed',
+        killedRuntimePids: [],
+        clearedPendingDeliveries: 0,
+        diagnostics: failure.diagnosticCodes.map((code) => `stop_failure_code:${code}`),
+      });
+    expect(escalation).toThrow(
+      'team_stop_unconfirmed:stop_failed:opencode_stop_deadline,opencode_stop_abort_rejected'
+    );
+    try {
+      escalation();
+    } catch (error) {
+      expect((error as Error).message).not.toContain('TEST_SECRET');
+    }
+  });
+
   it('returns quietly for a confirmed stop', () => {
     const logWarning = vi.fn();
 
