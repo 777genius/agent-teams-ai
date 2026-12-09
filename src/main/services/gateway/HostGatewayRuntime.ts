@@ -14,6 +14,7 @@ import {
 import {
   buildOpenCodeGatewayArtifactConfigureInput,
   buildOpenCodeGatewayModelRoute,
+  toOpenCodeGatewayProviderId,
 } from '@features/gateway-provider/main';
 import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
@@ -736,7 +737,16 @@ export function createHostGatewayRuntime(deps: {
                 binding.memberName === member.name && binding.managedModelRoute === member.model
             );
             if (!exactManagedBinding) {
-              if (bindings.some((binding) => binding.memberName === member.name && binding.managed))
+              const sources = await deps.feature.listGatewayUsageSources();
+              selected.current();
+              if (
+                bindings.some((binding) => binding.memberName === member.name && binding.managed) ||
+                sources.some(
+                  (source) =>
+                    (source.managed?.kind === 'gettok' || source.fundingSource === 'gettok') &&
+                    toOpenCodeGatewayProviderId(source) === route.sourceId
+                )
+              )
                 throw new Error('This participant no longer owns its saved gateway route.');
               await snapshotMember(member);
               continue;

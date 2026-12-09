@@ -543,6 +543,37 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(await f.metadata.hasUnfinishedRuns(f.lead.gatewayUsageRef)).toBe(true);
   });
 
+  it('refuses a detached GetTok route even while its runtime artifact is retained', async () => {
+    const f = await fixture();
+    await f.feature.markRuntimeArtifactActive(f.lead.gatewayUsageRef);
+    await f.feature.unbindGatewayMember({
+      teamName: 'sandbox',
+      memberName: 'team-lead',
+      expectedBinding: {
+        gatewayUsageRef: f.lead.gatewayUsageRef,
+        boundAt: f.lead.boundAt,
+      },
+    });
+    expect(await f.feature.listGatewayUsageSources()).toContainEqual(
+      expect.objectContaining({
+        gatewayUsageRef: f.lead.gatewayUsageRef,
+        hasActiveBinding: false,
+        hasRuntimeArtifact: true,
+      })
+    );
+    f.validate.mockClear();
+    f.keys.readValueById.mockClear();
+    const dispatch = vi.fn(async () => f.creation());
+    await expect(f.runtime.operations(f.operation(), dispatch)).rejects.toThrow(
+      'This participant no longer owns its saved gateway route.'
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(f.validate).not.toHaveBeenCalled();
+    expect(f.keys.readValueById).not.toHaveBeenCalled();
+    expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+    expect(await f.metadata.reconcileRuns([])).toEqual([]);
+  });
+
   it('records ordinary Host bindings without gateway credentials or subscription validation', async () => {
     const f = await fixture(),
       request = f.operation();

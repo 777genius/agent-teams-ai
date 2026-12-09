@@ -5,8 +5,8 @@ import {
   preparePurgeRetirement,
 } from '../main/application/gatewayBindingRetirement';
 
-import type { GatewayProviderStorePort } from '../main/core/application/ports';
-import type { GatewayProviderState } from '../main/core/domain';
+import type { GatewayProviderStorePort } from '../core/application/ports';
+import type { GatewayProviderState } from '../core/domain';
 
 describe('Gateway purge retirement identity', () => {
   it('does not let a delayed completion for an old owner retire a reused command ID', async () => {
