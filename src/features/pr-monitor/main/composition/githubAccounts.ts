@@ -171,7 +171,7 @@ export function createGitHubAccounts(options: {
         // still show the run using its Actions metadata.
         const transport: GitHubTransport = Object.assign(
           async (request: Parameters<GitHubTransport>[0]) => {
-            if (/\\/contents\\/\\.github\\/workflows(?:\\/|$)/.test(request.path))
+            if (/\/contents\/\.github\/workflows(?:\/|$)/.test(request.path))
               return { status: 404, headers: {}, body: null };
             return baseTransport(request);
           },
