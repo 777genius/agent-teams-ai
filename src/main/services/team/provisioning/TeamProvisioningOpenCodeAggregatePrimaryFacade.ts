@@ -7,11 +7,11 @@ import { type TeamLaunchStateStore } from '../TeamLaunchStateStore';
 import {
   advanceOpenCodePrimaryIncarnation,
   captureRetainedSecondaryDelivery,
-  createAggregatePrimaryRestartFailure,
+  clearStoppedAggregatePrimaryPublication,
   createAggregatePrimaryRestoredRestartFailure,
   hasRetainablePrimaryLead,
   isAggregateRuntimeOwnerAlive,
-  retainSecondaryAggregateOwnership,
+  publishAggregatePrimaryRestartFailure,
 } from './OpenCodeAggregatePrimaryIncarnation';
 import {
   assertUnstartedOpenCodePrimaryAdmission,
@@ -322,6 +322,11 @@ export abstract class TeamProvisioningOpenCodeAggregatePrimaryFacade extends Tea
 
     const incarnationPorts = {
       isCurrent: () => !restartNoLongerCurrent(),
+      assertCurrent: assertRestartCurrent,
+      clearPublication: (runId: string, onCleared: () => void) =>
+        this.clearPersistedLaunchState(teamName, { expectedRunId: runId, onCleared }),
+      publishFailed: (message: string, error: unknown, retained?: true) =>
+        this.aggregatePrimaryProgress.publishFailed(run, message, error, retained),
       runs: this.runs,
       provisioningRunByTeam: this.provisioningRunByTeam,
       getRuntimeOwner: (name: string) => this.runtimeAdapterRunByTeam.get(name),
@@ -350,6 +355,7 @@ export abstract class TeamProvisioningOpenCodeAggregatePrimaryFacade extends Tea
     assertPrimaryRuntimeOwnerCurrent();
     await this.stopOpenCodeRuntimeAdapterTeam(teamName, run.runId);
     assertRestartCurrent();
+    await clearStoppedAggregatePrimaryPublication(run, restartLease, incarnationPorts);
     advancePrimaryIncarnation();
 
     run.effectiveMembers = run.effectiveMembers.filter(
@@ -381,7 +387,6 @@ export abstract class TeamProvisioningOpenCodeAggregatePrimaryFacade extends Tea
     this.invalidateRuntimeSnapshotCaches(teamName);
     this.resetRuntimeToolActivity(run, memberName);
     this.clearMemberSpawnToolTracking(run, memberName);
-
     let primaryRelaunchResult: TeamRuntimeLaunchResult | null;
     try {
       await assertSpawnAllowed();
@@ -498,17 +503,12 @@ export abstract class TeamProvisioningOpenCodeAggregatePrimaryFacade extends Tea
             [null, run.runId].includes(this.runTracking.getAliveRunId(teamName)),
         });
         assertRestartCurrent();
-        retainSecondaryAggregateOwnership(run, restartLease, incarnationPorts);
-        const restartFailure = createAggregatePrimaryRestartFailure(
+        const restartFailure = publishAggregatePrimaryRestartFailure(
           run,
           restartLease,
           incarnationPorts,
-          `OpenCode member restart failed: ${restartMessage}. Primary rollback failed: ${rollbackMessage}`
-        );
-        this.aggregatePrimaryProgress.publishFailed(
-          run,
-          'OpenCode member restart and primary rollback failed',
-          restartFailure
+          `OpenCode member restart failed: ${restartMessage}. Primary rollback failed: ${rollbackMessage}`,
+          'OpenCode member restart and primary rollback failed'
         );
         this.writeLaunchFailureArtifactPackBestEffort(run, {
           reason: 'opencode_primary_restart_and_rollback_failed',

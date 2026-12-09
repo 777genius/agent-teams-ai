@@ -11,6 +11,8 @@ export interface LaunchStateWriteResult {
 
 export interface LaunchStateClearOptions {
   expectedRunId?: string;
+  /** Called only after the physical clear and original authority are both confirmed. */
+  onCleared?(): void;
   /** The original cancellation may retire its publication after every owned Stop settles. */
   retiredRun?: {
     runId: string;
@@ -191,15 +193,7 @@ export class TeamProvisioningLaunchStateStoreBoundary {
       return retiredRun === undefined;
     }
     const trackedRunId = this.ports.getTrackedRunId(teamName);
-    if (
-      trackedRunId !== expectedRunId &&
-      !(
-        allowUntracked &&
-        trackedRunId == null &&
-        (this.observedTrackedRunIdByTeam.get(teamName) !== expectedRunId ||
-          retiredRun !== undefined)
-      )
-    ) {
+    if (trackedRunId !== expectedRunId && !(allowUntracked && trackedRunId == null)) {
       return false;
     }
     const lastWrittenRunId = this.writtenRunIdByTeam.get(teamName);
@@ -213,10 +207,12 @@ export class TeamProvisioningLaunchStateStoreBoundary {
     teamName: string,
     options?: LaunchStateClearOptions
   ): Promise<void> {
-    // Reopened and confirmed retired runs need a physical identity check inside
-    // publication serialization, even if their memory owner disappears during Stop.
+    // Reopened and just-stopped teams may have no tracked run. Their identity is checked
+    // by the store inside publication serialization, never by an unscoped clear.
     const persistedRunId =
-      options?.retiredRun !== undefined || this.ports.getTrackedRunId(teamName) == null
+      options?.retiredRun !== undefined ||
+      options?.onCleared !== undefined ||
+      this.ports.getTrackedRunId(teamName) == null
         ? options?.expectedRunId
         : undefined;
     const canClear = (): boolean =>
@@ -233,13 +229,13 @@ export class TeamProvisioningLaunchStateStoreBoundary {
       return;
     }
     const writtenRunIdBeforeClear = this.writtenRunIdByTeam.get(teamName);
-    if (options?.retiredRun) {
+    if (persistedRunId !== undefined || options?.onCleared) {
       let cleared = false;
       await this.ports.launchStateStore.clear(teamName, canClear, persistedRunId, () => {
         cleared = true;
       });
       // A resolved clear can be a refusal. Retain the original writer unless
-      // physical cleanup is confirmed and the captured retirement is still current.
+      // physical cleanup is confirmed and the original authority is still current.
       if (!cleared || !canClear()) return;
     } else {
       await this.ports.launchStateStore.clear(teamName, canClear, persistedRunId);
@@ -253,6 +249,7 @@ export class TeamProvisioningLaunchStateStoreBoundary {
       await this.ports.clearBootstrapState(teamName);
     }
     this.ports.invalidateRuntimeSnapshotCaches(teamName);
+    options?.onCleared?.();
   }
 
   async writeLaunchStateSnapshot(

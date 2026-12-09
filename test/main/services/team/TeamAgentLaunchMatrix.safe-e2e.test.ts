@@ -72,8 +72,8 @@ import {
   OPENCODE_RUNTIME_STORE_DESCRIPTORS,
   RuntimeStoreBatchWriter,
 } from '../../../../src/main/services/team/opencode/store/RuntimeStoreManifest';
-import { createOpenCodePromptDeliveryLedger } from '../../../../src/main/services/team/provisioning/OpenCodePromptDeliveryQueries';
 import * as aggregatePrimaryRestartPolicy from '../../../../src/main/services/team/provisioning/OpenCodeAggregatePrimaryRestartPolicy';
+import { createOpenCodePromptDeliveryLedger } from '../../../../src/main/services/team/provisioning/OpenCodePromptDeliveryQueries';
 import { claimTeamForThisProfile } from '../../../../src/main/services/team/provisioning/TeamProvisioningProfileOwnership';
 import {
   cancelRuntimeAdapterProvisioning,
@@ -134,6 +134,7 @@ import type {
 import type { TeamMemberWorktreeManager } from '../../../../src/main/services/team/TeamMemberWorktreeManager';
 import type {
   InboxMessage,
+  PersistedTeamLaunchSnapshot,
   TaskRef,
   TeamProvisioningProgress,
   ToolApprovalEvent,
@@ -480,7 +481,10 @@ describe(
           await settleLaunchOperationsWithin([creating, stopping], 5_000, 'Stop handshake');
         } catch (drainError) {
           assertionFailure = assertionFailed
-            ? new AggregateError([assertionFailure, drainError], 'Stop handshake assertion and drain failed')
+            ? new AggregateError(
+                [assertionFailure, drainError],
+                'Stop handshake assertion and drain failed'
+              )
             : drainError;
           assertionFailed = true;
         }
@@ -602,7 +606,11 @@ describe(
         () => {
           abortPrimaryWait();
           releaseSecondary();
-          return settleLaunchOperationsWithin([creating, stopping], 5_000, 'secondary Stop cleanup');
+          return settleLaunchOperationsWithin(
+            [creating, stopping],
+            5_000,
+            'secondary Stop cleanup'
+          );
         }
       );
       await creating;
@@ -2123,11 +2131,12 @@ describe(
           () => undefined
         );
         admit.mockClear();
-        const preflight: NonNullable<TeamLaunchRuntimeAdapter['preflightLocalModels']> =
-          async () => {
-            if (boundary === 'preflight') exceeded = true;
-            return { ok: true, warnings: [], diagnostics: [] };
-          };
+        const preflight: NonNullable<
+          TeamLaunchRuntimeAdapter['preflightLocalModels']
+        > = async () => {
+          if (boundary === 'preflight') exceeded = true;
+          return { ok: true, warnings: [], diagnostics: [] };
+        };
         Object.assign(adapter, { preflightLocalModels: preflight });
         if (boundary === 'stop') {
           const originalStop = adapter.stop.bind(adapter);
@@ -2168,15 +2177,23 @@ describe(
           if (boundary !== 'preflight') {
             // Post-stop restart/rollback failure diagnostics are written asynchronously. Confirm the final
             // atomic pointer before afterEach removes the isolated team directory.
-            await vi.waitFor(async () => {
-              const latest = JSON.parse(
-                await fs.readFile(
-                  path.join(getTeamsBasePath(), teamName, 'launch-failure-artifacts', 'latest.json'),
-                  'utf8'
-                )
-              ) as { teamName?: string };
-              expect(latest.teamName).toBe(teamName);
-            }, { timeout: 10_000 });
+            await vi.waitFor(
+              async () => {
+                const latest = JSON.parse(
+                  await fs.readFile(
+                    path.join(
+                      getTeamsBasePath(),
+                      teamName,
+                      'launch-failure-artifacts',
+                      'latest.json'
+                    ),
+                    'utf8'
+                  )
+                ) as { teamName?: string };
+                expect(latest.teamName).toBe(teamName);
+              },
+              { timeout: 10_000 }
+            );
           }
         }
       }
@@ -2739,12 +2756,7 @@ describe(
 
       const launchCountBeforeRestart = adapter.launchInputs.length;
       await svc.restartMember(teamName, 'bob');
-      expect(adapter.stopInputs).toEqual([
-        expect.objectContaining({
-          laneId: 'secondary:opencode:bob',
-          teamName,
-        }),
-      ]);
+      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs).toHaveLength(launchCountBeforeRestart + 1);
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
@@ -8021,7 +8033,7 @@ describe(
         'secondary:opencode:bob',
         'secondary:opencode:tom',
       ]);
-      expect(snapshot).toMatchObject({
+      const expectedFinalSnapshot = {
         teamName,
         launchPhase: 'finished',
         teamLaunchState: 'clean_success',
@@ -8029,6 +8041,26 @@ describe(
           bob: { launchState: 'confirmed_alive', bootstrapConfirmed: true },
           tom: { launchState: 'confirmed_alive', bootstrapConfirmed: true },
         },
+        summary: { confirmedCount: 3, pendingCount: 0, failedCount: 0 },
+      };
+      expect(snapshot).toMatchObject(expectedFinalSnapshot);
+      await waitForLaunchStateQueueIdle(svc, teamName);
+      const persistedSnapshot = JSON.parse(
+        await fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-state.json'), 'utf8')
+      ) as PersistedTeamLaunchSnapshot;
+      expect(persistedSnapshot).toMatchObject(expectedFinalSnapshot);
+      const persistedSummary = JSON.parse(
+        await fs.readFile(path.join(getTeamsBasePath(), teamName, 'launch-summary.json'), 'utf8')
+      ) as Record<string, unknown>;
+      expect(persistedSummary).toMatchObject({
+        version: 1,
+        teamName,
+        publicationRunId: persistedSnapshot.publicationRunId,
+        updatedAt: persistedSnapshot.updatedAt,
+        launchUpdatedAt: persistedSnapshot.updatedAt,
+        launchPhase: persistedSnapshot.launchPhase,
+        teamLaunchState: persistedSnapshot.teamLaunchState,
+        ...persistedSnapshot.summary,
       });
       // Mixed native session bindings remain authoritative for later execution-log reads.
       const persisted: unknown = JSON.parse(
@@ -19780,11 +19812,7 @@ describe(
       await svc.restartMember(teamName, 'bob');
 
       await waitForCondition(() => adapter.launchInputs.length === 3);
-      expect(adapter.stopInputs).toHaveLength(1);
-      expect(adapter.stopInputs[0]).toMatchObject({
-        laneId: 'secondary:opencode:bob',
-        reason: 'relaunch',
-      });
+      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
         expectedMembers: [expect.objectContaining({ name: 'bob', providerId: 'opencode' })],
@@ -19832,11 +19860,7 @@ describe(
       await svc.restartMember(teamName, 'bob');
 
       await waitForCondition(() => adapter.launchInputs.length === 3);
-      expect(adapter.stopInputs).toHaveLength(1);
-      expect(adapter.stopInputs[0]).toMatchObject({
-        laneId: 'secondary:opencode:bob',
-        reason: 'relaunch',
-      });
+      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
         expectedMembers: [expect.objectContaining({ name: 'bob', providerId: 'opencode' })],
@@ -19912,12 +19936,7 @@ describe(
       await svc.restartMember(secondTeamName, 'bob');
 
       await waitForCondition(() => adapter.launchInputs.length === 5);
-      expect(adapter.stopInputs).toHaveLength(1);
-      expect(adapter.stopInputs[0]).toMatchObject({
-        teamName: secondTeamName,
-        laneId: 'secondary:opencode:bob',
-        reason: 'relaunch',
-      });
+      expectOnlyControlledOpenCodeLaneStops(adapter, secondTeamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         teamName: secondTeamName,
         laneId: 'secondary:opencode:bob',
@@ -20282,11 +20301,7 @@ describe(
       await svc.reattachOpenCodeOwnedMemberLane(teamName, 'bob', { reason: 'member_updated' });
 
       await waitForCondition(() => adapter.launchInputs.length === 3);
-      expect(adapter.stopInputs).toHaveLength(1);
-      expect(adapter.stopInputs[0]).toMatchObject({
-        laneId: 'secondary:opencode:bob',
-        reason: 'relaunch',
-      });
+      expectOnlyControlledOpenCodeLaneStops(adapter, teamName, 'secondary:opencode:bob');
       expect(adapter.launchInputs.at(-1)).toMatchObject({
         laneId: 'secondary:opencode:bob',
         expectedMembers: [expect.objectContaining({ name: 'bob', providerId: 'opencode' })],
@@ -22850,6 +22865,29 @@ function createStaleWatermarkStopAdapterFixture(input: {
     stopExpectedWatermarks,
     stoppedRunIds,
   };
+}
+
+function expectOnlyControlledOpenCodeLaneStops(
+  adapter: FakeOpenCodeRuntimeAdapter,
+  teamName: string,
+  laneId: string
+): void {
+  const previousLaunch = adapter.launchInputs.find(
+    (input) => input.teamName === teamName && input.laneId === laneId
+  );
+  expect(previousLaunch).toBeDefined();
+  // Relaunch also checks the old persisted host; both stops must retain its exact identity.
+  expect(adapter.stopInputs).toEqual(
+    ['relaunch', 'cleanup'].map((reason) =>
+      expect.objectContaining({
+        teamName,
+        laneId,
+        runId: previousLaunch?.runId,
+        cwd: previousLaunch?.cwd,
+        reason,
+      })
+    )
+  );
 }
 
 class FakeOpenCodeRuntimeAdapter implements TeamLaunchRuntimeAdapter {
