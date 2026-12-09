@@ -636,11 +636,11 @@ await test(
         keyboard: { press: async () => undefined },
       },
     } as unknown as DesktopFixture;
-    // The inner nativeSnapshot poll owns the five-second read deadline; leave the outer
-    // success poll longer so its diagnostic is deterministic and failure cleanup runs.
+    // Both the success poll and its nested snapshot read have finite deadlines.
+    // Either deadline may win the same-time race; both must enter failure cleanup.
     await assert.rejects(
       assertSharedStatus(desktop),
-      /Timed out: bounded native snapshot for shared status evidence/
+      /Timed out: (?:bounded native snapshot for shared status evidence|shared status success evidence)/
     );
     assert.deepEqual(evidence, [{ name: 'shared-status-failure.json', value: { observed: false } }]);
   }
