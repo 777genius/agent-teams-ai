@@ -17,6 +17,8 @@ interface PackageJson {
   name: string;
   version: string;
   files?: string[];
+  os?: string[];
+  cpu?: string[];
   dependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
@@ -39,6 +41,12 @@ const inside = (root: string, target: string) => {
   const path = relative(root, target);
   return path === '' || (!isAbsolute(path) && path !== '..' && !path.startsWith(`..${sep}`));
 };
+function supportsTarget(values: string[] | undefined, target: string): boolean {
+  if (!values || values.length === 0) return true;
+  if (values.includes(`!${target}`)) return false;
+  const allowed = values.filter((value) => !value.startsWith('!'));
+  return allowed.length === 0 || allowed.includes('any') || allowed.includes(target);
+}
 /** Node's actual installed resolution, including pnpm peer-specific instances. No sibling fallback. */
 async function dependencyRoot(parent: string, name: string): Promise<string | null> {
   if (!/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/iu.test(name))
@@ -95,8 +103,12 @@ async function copyPackage(source: string, destination: string, publishedRoots: 
 /** Materialize only the Host's installed runtime dependency graph. All links stay relative inside output. */
 export async function stageCandidateClosure(
   repository: string,
-  destination: string
+  destination: string,
+  target = `${process.platform}-${process.arch}`
 ): Promise<CandidatePackage[]> {
+  const tuple = /^(darwin|linux|win32)-(x64|arm64)$/u.exec(target);
+  if (!tuple) throw new Error(`Unsupported Host dependency target: ${target}`);
+  const [, targetPlatform, targetArch] = tuple;
   const repo = await realpath(repository),
     root = await realpath(join(repo, 'packages/legacy-agent-host'));
   const queued = [root],
@@ -125,16 +137,31 @@ export async function stageCandidateClosure(
     const required = { ...manifest.peerDependencies, ...manifest.dependencies };
     const all = { ...required, ...manifest.optionalDependencies };
     for (const name of Object.keys(all).sort()) {
+      const optional =
+        manifest.optionalDependencies?.[name] || manifest.peerDependenciesMeta?.[name]?.optional;
       const child = await dependencyRoot(source, name);
       if (!child) {
-        if (
-          manifest.optionalDependencies?.[name] ||
-          manifest.peerDependenciesMeta?.[name]?.optional
-        ) {
+        if (optional) {
           missingOptional.push(name);
           continue;
         }
         throw new Error(`Missing installed dependency: ${manifest.name} -> ${name}`);
+      }
+      if (!inside(repo, child))
+        throw new Error('Host dependency escapes installed repository closure');
+      const childManifest = JSON.parse(
+        await readFile(join(child, 'package.json'), 'utf8')
+      ) as PackageJson;
+      // pnpm may install several target variants for cross-builds. Select before hashing the closure.
+      if (
+        !supportsTarget(childManifest.os, targetPlatform!) ||
+        !supportsTarget(childManifest.cpu, targetArch!)
+      ) {
+        if (optional) {
+          missingOptional.push(name);
+          continue;
+        }
+        throw new Error(`Incompatible required dependency for ${target}: ${manifest.name} -> ${name}`);
       }
       if (!indices.has(child)) {
         indices.set(child, String(queued.length).padStart(4, '0'));

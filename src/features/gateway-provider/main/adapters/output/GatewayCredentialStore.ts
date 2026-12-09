@@ -85,14 +85,22 @@ export class GatewayCredentialStore {
         'credential_missing'
       );
     }
-    if (!keyFingerprintKdf) {
+    if (keyFingerprintKdf === undefined && !storageRef.startsWith('gettok:')) {
       throw new GatewayCredentialError(
         'This gateway binding uses a legacy key fingerprint. Re-enter the original key to migrate it.',
         'credential_changed'
       );
     }
-    const derived = await deriveSecretFingerprint(value, keyFingerprintKdf);
-    if (!secretFingerprintsEqual(derived.fingerprint, keyFingerprint)) {
+    // Existing GetTok bindings already require their dedicated secure vault. Keep
+    // their original fingerprint read-only until an explicit managed rebind.
+    const matches =
+      keyFingerprintKdf === undefined
+        ? matchesLegacyFingerprint(value, keyFingerprint)
+        : secretFingerprintsEqual(
+            (await deriveSecretFingerprint(value, keyFingerprintKdf)).fingerprint,
+            keyFingerprint
+          );
+    if (!matches) {
       throw new GatewayCredentialError(
         'The gateway key was changed outside this binding. Re-enter the original key.',
         'credential_changed'

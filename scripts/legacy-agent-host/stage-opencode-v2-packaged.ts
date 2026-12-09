@@ -28,7 +28,7 @@ assert.equal(process.env.OPENCODE_V2_EMBEDDED_PRODUCT_ADMITTED, '1', 'packaged p
 const resourceRoot = await realpath(join(repo, 'resources/legacy-agent-host'));
 const hostRoot = join(resourceRoot, 'host');
 await assert.rejects(lstat(hostRoot), { code: 'ENOENT' });
-const packages = await stageCandidateClosure(repo, hostRoot);
+const packages = await stageCandidateClosure(repo, hostRoot, platform);
 const host = packages.find(row => row.name === '@agent-teams/legacy-agent-host');
 assert.ok(host && host.files.some(file => file.path === 'dist/cli.js'));
 const node = await stageNode(platform, resourceRoot, join(repo, '.legacy-host-download'));

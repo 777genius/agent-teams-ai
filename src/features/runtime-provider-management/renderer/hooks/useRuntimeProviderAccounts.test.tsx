@@ -14,13 +14,11 @@ vi.mock('@renderer/api', () => ({
 }));
 const choices: RuntimeProviderAccountChoiceDto[] = [
   {
-    profileId: 'managed',
     label: 'Saved in Agent Teams',
     connectionContextToken: 'TEST-managed',
     connected: true,
   },
   {
-    profileId: 'native',
     label: 'OpenCode on this computer',
     connectionContextToken: 'TEST-native',
     connected: true,
@@ -180,5 +178,4 @@ describe('transient OpenCode account selection', () => {
     expect(observed.connectionContextToken).toBe('TEST-managed');
     expect(observed.error).toBe('Original account changed');
   });
-
 });

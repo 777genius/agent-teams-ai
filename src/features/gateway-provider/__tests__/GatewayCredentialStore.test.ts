@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -151,6 +152,95 @@ describe('GatewayCredentialStore secure storage', () => {
       await expect(
         credentials.readExact(storageRef, proof.fingerprint, proof.fingerprintKdf)
       ).rejects.toThrow('cannot be decrypted');
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('reads retained managed fingerprints only through the secure vault without rewriting them', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'TEST-gateway-managed-legacy-'));
+    try {
+      vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+      vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
+      vi.mocked(safeStorage.encryptString).mockImplementation((secret) =>
+        Buffer.from(`TEST-sealed:${secret}`)
+      );
+      vi.mocked(safeStorage.decryptString).mockImplementation((secret) =>
+        secret.toString().slice('TEST-sealed:'.length)
+      );
+      const managedDirectory = path.join(directory, 'managed');
+      const value = 'TEST-synthetic-retained-managed-key';
+      const original = await new ApiKeyService(managedDirectory, {
+        requireSecureBackend: true,
+      }).save({ name: 'TEST managed', envVarName: 'TEST_MANAGED_KEY', value, scope: 'user' });
+      const fingerprint = createHash('sha256').update(value, 'utf8').digest('hex');
+      const storageRef = `gettok:${original.id}`;
+      const storePath = path.join(managedDirectory, 'api-keys.json');
+      const retained = await fs.readFile(storePath, 'utf8');
+      const apiKeys = new ApiKeyService(path.join(directory, 'ordinary'));
+      const ordinaryRead = vi.spyOn(apiKeys, 'readValueById');
+      const managedKeys = new ApiKeyService(managedDirectory, { requireSecureBackend: true });
+      const managedRead = vi.spyOn(managedKeys, 'readValueById');
+      const managedSave = vi.spyOn(managedKeys, 'save');
+      const credentials = new GatewayCredentialStore(apiKeys, managedKeys);
+
+      await expect(credentials.status(storageRef, fingerprint)).resolves.toBe('ready');
+      await expect(credentials.readExact(storageRef, fingerprint)).resolves.toEqual({
+        storageRef,
+        value,
+        status: 'ready',
+      });
+      expect(managedRead).toHaveBeenCalledWith(original.id, { requireSecureBackend: true });
+      for (const malformed of [
+        'null',
+        'false',
+        JSON.stringify({ version: 2, salt: '0'.repeat(32) }),
+      ]) {
+        await expect(
+          credentials.readExact(storageRef, fingerprint, JSON.parse(malformed))
+        ).rejects.toThrow('Secret fingerprint invalid');
+      }
+      await expect(credentials.readExact(storageRef, '0'.repeat(64))).rejects.toThrow(
+        'changed outside this binding'
+      );
+      await expect(credentials.readExact(storageRef, 'invalid-legacy-proof')).rejects.toThrow(
+        'changed outside this binding'
+      );
+      await expect(
+        new GatewayCredentialStore(apiKeys).readExact(storageRef, fingerprint)
+      ).rejects.toThrow('cannot be decrypted');
+      vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(false);
+      await expect(credentials.readExact(storageRef, fingerprint)).rejects.toThrow(
+        'cannot be decrypted'
+      );
+      expect(ordinaryRead).not.toHaveBeenCalled();
+      expect(managedSave).not.toHaveBeenCalled();
+      expect(await fs.readFile(storePath, 'utf8')).toBe(retained);
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a legacy managed fingerprint backed by fallback storage', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'TEST-gateway-managed-fallback-'));
+    try {
+      const value = 'TEST-synthetic-fallback-managed-key';
+      const original = await new ApiKeyService(directory).save({
+        name: 'TEST fallback',
+        envVarName: 'TEST_FALLBACK_KEY',
+        value,
+        scope: 'user',
+      });
+      const retained = await fs.readFile(path.join(directory, 'api-keys.json'), 'utf8');
+      const credentials = new GatewayCredentialStore(
+        new ApiKeyService(path.join(directory, 'ordinary')),
+        new ApiKeyService(directory, { requireSecureBackend: true })
+      );
+      const fingerprint = createHash('sha256').update(value, 'utf8').digest('hex');
+      await expect(credentials.readExact(`gettok:${original.id}`, fingerprint)).rejects.toThrow(
+        'cannot be decrypted'
+      );
+      expect(await fs.readFile(path.join(directory, 'api-keys.json'), 'utf8')).toBe(retained);
     } finally {
       await fs.rm(directory, { recursive: true, force: true });
     }

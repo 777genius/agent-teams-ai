@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -88,4 +88,143 @@ test('payload links cannot import configuration outside the selected package', a
   await writeFile(privateFixture, 'TEST-private-bytes');
   await symlink(privateFixture, join(f.host, 'dist/settings.json'));
   await assert.rejects(stageCandidateClosure(f.repo, f.output), /payload symlink/);
+});
+
+const nativeTargets = [
+  ['darwin', 'arm64'],
+  ['darwin', 'x64'],
+  ['linux', 'arm64'],
+  ['linux', 'x64'],
+  ['win32', 'arm64'],
+  ['win32', 'x64'],
+] as const;
+for (const [platform, arch] of nativeTargets) {
+  test(`stages a relocatable ${platform}-${arch} closure without other installed native targets`, async (t) => {
+    const f = await fixture(t);
+    const sdkName = '@anthropic-ai/claude-agent-sdk';
+    const selectedName = `${sdkName}-${platform}-${arch}`;
+    const optionalNames = nativeTargets.flatMap(([os, cpu]) => {
+      const name = `${sdkName}-${os}-${cpu}`;
+      return os === 'linux' ? [name, `${name}-musl`] : [name];
+    });
+    await f.pkg(f.host, '@agent-teams/legacy-agent-host', { [sdkName]: '1' });
+    const sdk = join(f.repo, 'node_modules', sdkName);
+    await f.pkg(
+      sdk,
+      sdkName,
+      {},
+      {
+        optionalDependencies: Object.fromEntries(
+          [...optionalNames, 'portable'].map((name) => [name, '1'])
+        ),
+      }
+    );
+    await f.pkg(join(f.repo, 'node_modules/portable'), 'portable');
+    for (const [os, cpu] of nativeTargets) {
+      const suffixes = os === 'linux' ? ['', '-musl'] : [''];
+      for (const suffix of suffixes) {
+        const name = `${sdkName}-${os}-${cpu}${suffix}`;
+        const folder = join(f.repo, 'node_modules', name);
+        await f.pkg(folder, name, {}, { os: [os], cpu: [cpu] });
+        await writeFile(join(folder, os === 'win32' ? 'claude.exe' : 'claude'), name);
+      }
+    }
+    await writeFile(join(sdk, 'dist/index.js'), `export { value } from '${selectedName}';`);
+    await writeFile(join(f.host, 'dist/index.js'), `export { value } from '${sdkName}';`);
+    const rows = await stageCandidateClosure(f.repo, f.output, `${platform}-${arch}`);
+    const selectedNames =
+      platform === 'linux' ? [selectedName, `${selectedName}-musl`] : [selectedName];
+    assert.deepEqual(
+      rows
+        .filter((row) => optionalNames.includes(row.name))
+        .map((row) => row.name)
+        .sort(),
+      selectedNames.sort()
+    );
+    const sdkRow = rows.find((row) => row.name === sdkName)!;
+    assert.deepEqual(
+      Object.keys(sdkRow.dependencies).sort(),
+      [...selectedNames, 'portable'].sort()
+    );
+    assert.deepEqual(
+      sdkRow.missingOptional,
+      optionalNames.filter((name) => !selectedNames.includes(name)).sort()
+    );
+    assert.equal((await readdir(join(f.output, 'packages'))).length, selectedNames.length + 3);
+    for (const name of selectedNames) {
+      const row = rows.find((candidate) => candidate.name === name)!;
+      assert.equal(
+        await readFile(
+          join(f.output, row.path, platform === 'win32' ? 'claude.exe' : 'claude'),
+          'utf8'
+        ),
+        name
+      );
+    }
+    await rm(f.repo, { recursive: true });
+    assert.equal(
+      (await import(pathToFileURL(join(f.output, rows[0]!.path, 'dist/index.js')).href)).value,
+      selectedName
+    );
+  });
+}
+
+test('optional target selection honors platform exclusions and unrestricted packages', async (t) => {
+  const f = await fixture(t);
+  await f.pkg(
+    f.host,
+    '@agent-teams/legacy-agent-host',
+    {},
+    {
+      optionalDependencies: { 'not-linux': '1', 'not-arm64': '1', any: '1', excluded: '1' },
+    }
+  );
+  await f.pkg(join(f.repo, 'node_modules/not-linux'), 'not-linux', {}, { os: ['!linux'] });
+  await f.pkg(join(f.repo, 'node_modules/not-arm64'), 'not-arm64', {}, { cpu: ['!arm64'] });
+  await f.pkg(join(f.repo, 'node_modules/any'), 'any', {}, { os: ['any'], cpu: [] });
+  await f.pkg(join(f.repo, 'node_modules/excluded'), 'excluded', {}, { cpu: ['x64', '!x64'] });
+  const rows = await stageCandidateClosure(f.repo, f.output, 'linux-x64');
+  assert.deepEqual(
+    rows.map((row) => row.name),
+    ['@agent-teams/legacy-agent-host', 'any', 'not-arm64']
+  );
+  assert.deepEqual(rows[0]!.missingOptional, ['excluded', 'not-linux']);
+});
+
+test('required dependencies for another target fail instead of silently disappearing', async (t) => {
+  const f = await fixture(t);
+  await f.pkg(f.host, '@agent-teams/legacy-agent-host', { native: '1' });
+  await f.pkg(join(f.repo, 'node_modules/native'), 'native', {}, { os: ['linux'], cpu: ['x64'] });
+  await assert.rejects(
+    stageCandidateClosure(f.repo, f.output, 'win32-x64'),
+    /Incompatible required dependency for win32-x64/
+  );
+});
+
+test('foreign optional targets cannot hide dependencies escaping the repository', async (t) => {
+  const f = await fixture(t);
+  await f.pkg(
+    f.host,
+    '@agent-teams/legacy-agent-host',
+    {},
+    { optionalDependencies: { native: '1' } }
+  );
+  const sibling = join(f.root, 'sibling');
+  await f.pkg(sibling, 'native', {}, { os: ['darwin'], cpu: ['arm64'] });
+  await mkdir(join(f.repo, 'node_modules'));
+  await symlink(sibling, join(f.repo, 'node_modules/native'), 'dir');
+  await assert.rejects(
+    stageCandidateClosure(f.repo, f.output, 'win32-x64'),
+    /escapes installed repository closure/
+  );
+});
+
+test('rejects an incomplete target before staging files', async (t) => {
+  const f = await fixture(t);
+  await f.pkg(f.host, '@agent-teams/legacy-agent-host');
+  await assert.rejects(
+    stageCandidateClosure(f.repo, f.output, 'darwin'),
+    /Unsupported Host dependency target/
+  );
+  await assert.rejects(readdir(f.output), { code: 'ENOENT' });
 });

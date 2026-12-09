@@ -865,10 +865,11 @@ export class OpenCodeRuntimeInstallerService {
           const receiptStat = await fsp.lstat(path.join(versionDir, '.agent-teams-install.json'));
           const binaryStat = await fsp.lstat(binaryPath);
           if (
-            !directory.isDirectory() || directory.isSymbolicLink() ||
-            !receiptStat.isFile() || receiptStat.isSymbolicLink() ||
-            !binaryStat.isFile() || binaryStat.isSymbolicLink()
-          ) return false;
+            !directory.isDirectory() ||
+            [receiptStat, binaryStat].some((entry) => !entry.isFile()) ||
+            [directory, receiptStat, binaryStat].some((entry) => entry.isSymbolicLink())
+          )
+            return false;
           const receipt = JSON.parse(
             await fsp.readFile(path.join(versionDir, '.agent-teams-install.json'), 'utf8')
           );

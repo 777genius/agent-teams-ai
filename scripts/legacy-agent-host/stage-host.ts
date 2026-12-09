@@ -30,7 +30,7 @@ export function assertCrossArchitectureClaudeSdk(
 /**
  * Product build staging: the pinned Node and the compiled Host with its installed runtime dependency
  * closure, both under resources/legacy-agent-host (already shipped by electron-builder extraResources).
- * The Host JavaScript is platform independent; only the Node binary follows the target platform.
+ * The Host JavaScript is platform independent; Node and optional native dependencies follow the target.
  */
 export async function stageHost(platform = `${process.platform}-${process.arch}`): Promise<void> {
   const repository = await realpath(fileURLToPath(new URL('../../', import.meta.url)));
@@ -44,7 +44,7 @@ export async function stageHost(platform = `${process.platform}-${process.arch}`
   if (!candidateStaged) {
     // Generated output only: always rebuilt from the current compiled Host.
     await rm(hostRoot, { recursive: true, force: true });
-    const packages = await stageCandidateClosure(repository, hostRoot);
+    const packages = await stageCandidateClosure(repository, hostRoot, platform);
     assertCrossArchitectureClaudeSdk(packages, platform, process.platform, process.arch);
     const host = packages.find((row) => row.name === '@agent-teams/legacy-agent-host');
     assert.ok(host && host.path === 'packages/0000', 'Host must be the closure root');

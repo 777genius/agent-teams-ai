@@ -12,7 +12,6 @@ it.each([false, true])(
   async (unavailable) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const choice: RuntimeProviderAccountChoiceDto = {
-      profileId: 'TEST-managed',
       label: 'Saved in Agent Teams',
       connectionContextToken: 'TEST-managed-token',
       connected: true,

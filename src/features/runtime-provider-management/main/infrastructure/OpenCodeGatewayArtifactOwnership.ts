@@ -5,7 +5,10 @@ import * as path from 'node:path';
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { findNodeAtLocation, getNodeValue, type Node as JsoncNode } from 'jsonc-parser';
 
-import { deriveSecretFingerprint } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+import {
+  deriveSecretFingerprint,
+  secretFingerprintsEqual,
+} from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 
 import { hasDuplicateObjectProperties } from './openCodeLocalProviderConnectorUtils';
 import { LocalProviderOperationError, readStringNode } from './OpenCodeLocalProviderSupport';
@@ -32,7 +35,7 @@ export interface OpenCodeGatewayProviderOwnership extends OpenCodeGatewayProvide
   readonly providerDigest: string;
   readonly previousProviderDigest?: string;
   readonly inputDigest: string;
-  /** Missing only on legacy markers, which may be retired but not silently reused. */
+  /** Missing only on original legacy markers; reads never migrate their fingerprint. */
   readonly inputFingerprintKdf?: SecretFingerprintKdf;
 }
 
@@ -78,6 +81,20 @@ export function gatewayProviderInputDigest(
   kdf?: SecretFingerprintKdf
 ) {
   return deriveSecretFingerprint([input.baseUrl, input.apiKey], kdf);
+}
+
+/** Verify an already validated original marker without rewriting its retained proof. */
+export async function gatewayProviderInputMatches(
+  input: LocalProviderConfigWriteInput,
+  ownership: OpenCodeGatewayProviderOwnership
+): Promise<boolean> {
+  // The fast recipe is comparison-only for pre-KDF markers. New markers always
+  // use gatewayProviderInputDigest and persist its fresh per-record descriptor.
+  const fingerprint =
+    ownership.inputFingerprintKdf === undefined
+      ? digest([input.baseUrl, input.apiKey])
+      : (await gatewayProviderInputDigest(input, ownership.inputFingerprintKdf)).fingerprint;
+  return secretFingerprintsEqual(fingerprint, ownership.inputDigest);
 }
 
 export function gatewayProviderDigest(tree: JsoncNode, providerId: string): string {

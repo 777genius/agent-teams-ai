@@ -630,7 +630,9 @@ describe('OpenCode runtime install IPC', () => {
     await expect(f.invokeInstall({ ...options, projectPath: 'relative' })).resolves.toMatchObject({
       success: false,
     });
-    await expect(f.invokeInstall({ ...options, connectionContextToken: '' })).resolves.toMatchObject({
+    await expect(
+      f.invokeInstall({ ...options, connectionContextToken: '' })
+    ).resolves.toMatchObject({
       success: false,
     });
     expect(selected.installationCaptures).not.toHaveBeenCalled();

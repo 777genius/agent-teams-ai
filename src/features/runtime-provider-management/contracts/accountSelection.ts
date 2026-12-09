@@ -1,6 +1,5 @@
-/** Non-secret choices for a transient selection, never a persisted team setting. */
+/** Opaque transient choices. Original Host profile identifiers stay in Main. */
 export interface RuntimeProviderAccountChoiceDto {
-  profileId: string;
   label: string;
   connectionContextToken: string;
   connected: boolean;

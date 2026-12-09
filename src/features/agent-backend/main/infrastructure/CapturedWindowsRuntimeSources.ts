@@ -113,6 +113,7 @@ interface PublicationRecipe {
   kind: 'publication';
   original: ReturnType<typeof captureRuntimeSourcePublicationOriginal>;
   waiters: Set<() => void>;
+  pending: boolean;
   result: Promise<
     Awaited<ReturnType<ReturnType<typeof captureRuntimeSourcePublicationOriginal>['prepare']>>
   >;
@@ -183,6 +184,7 @@ export class CapturedWindowsRuntimeSources {
   private readonly pending = new Map<string, PendingSource>();
   private readonly sourceProofs = new PreparedRuntimeSourceSeeds();
   private readonly recipes = new Map<string, SourceRecipe | PublicationRecipe>();
+  private readonly preparedPublications = new Set<PublicationRecipe>();
   private preparationsSealed = false;
 
   constructor(
@@ -298,15 +300,21 @@ export class CapturedWindowsRuntimeSources {
       }
     );
     const key = JSON.stringify(['publication', grant.targetId, request.commandId ?? null]);
-    let cell = this.recipes.get(key);
+    let cell =
+      this.recipes.get(key) ??
+      [...this.preparedPublications].find((value) =>
+        isDeepStrictEqual(value.original.snapshot, original.snapshot)
+      );
     if (cell) {
       if (
         cell.kind !== 'publication' ||
         !isDeepStrictEqual(cell.original.snapshot, original.snapshot)
       )
         unavailable();
-      cell.original.assertCurrent();
-      cell.waiters.add(waiter);
+      if (cell.pending) {
+        cell.original.assertCurrent();
+        cell.waiters.add(waiter);
+      }
     } else {
       const result = Promise.withResolvers<Awaited<ReturnType<typeof original.prepare>>>();
       const settlement = Promise.withResolvers<HostCustodySettlement>();
@@ -314,6 +322,7 @@ export class CapturedWindowsRuntimeSources {
         kind: 'publication',
         original,
         waiters: new Set([waiter]),
+        pending: true,
         result: result.promise,
         settlement: settlement.promise,
       };
@@ -342,6 +351,7 @@ export class CapturedWindowsRuntimeSources {
         );
       });
       const finish = () => {
+        selected.pending = false;
         selected.waiters.clear();
         let originalCurrent = false;
         try {
@@ -355,6 +365,8 @@ export class CapturedWindowsRuntimeSources {
       };
       void work.then(
         (value) => {
+          // Retain issued material, while allowing the Host's publication history to advance.
+          if (original.requiresIdentity) this.preparedPublications.add(selected);
           finish();
           result.resolve(value);
         },
@@ -371,6 +383,7 @@ export class CapturedWindowsRuntimeSources {
     await cell.settlement;
     waiter();
     value.assertCurrent();
+    if (this.preparationsSealed) unavailable();
     const selected = value.publication;
     return selected
       ? this.prepare(selected.grant, selected, () => {

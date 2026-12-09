@@ -104,7 +104,8 @@ export function useAccountOpenCodeRuntimeStatus(input: {
     });
     try {
       const status = await readAccountStatus(scope, { projectPath, connectionContextToken });
-      if (current()) publishStatus(scope, { scope, status, loading: false, error: status.error ?? null });
+      if (current())
+        publishStatus(scope, { scope, status, loading: false, error: status.error ?? null });
     } catch (error) {
       if (current()) {
         const message =

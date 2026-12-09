@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 
-import { mkdtemp } from 'fs/promises';
+import { mkdtemp, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { GatewayCredentialStore } from '../main/adapters/output/GatewayCredentialStore';
+import {
+  GatewayCredentialStore,
+  hashGatewayUsageRef,
+} from '../main/adapters/output/GatewayCredentialStore';
 import { GatewayProviderService } from '../main/application/GatewayProviderService';
 import { JsonGatewayProviderStore } from '../main/infrastructure/JsonGatewayProviderStore';
 
@@ -329,6 +332,107 @@ describe('GatewayProviderService', () => {
       hasActiveBinding: true,
       keyFingerprintKdf: { version: 1 },
     });
+  });
+
+  it('keeps saved legacy GetTok routes usable after restart and migrates only on explicit rebind', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'TEST-gateway-managed-legacy-cold-'));
+    try {
+      const storePath = join(dir, 'store.json');
+      const store = new JsonGatewayProviderStore(storePath);
+      const apiKeys = new FakeApiKeys();
+      const ordinaryRead = vi.spyOn(apiKeys, 'readValueById');
+      const ordinarySave = vi.spyOn(apiKeys, 'save');
+      const managedKeys = new FakeApiKeys();
+      const managed = {
+        kind: 'gettok' as const,
+        accountId: 'TEST-account',
+        grantId: 'TEST-grant',
+        bindingId: 'TEST-binding',
+        keyId: 'TEST-key',
+        revision: 1,
+        runtimeId: 'opencode' as const,
+        modelId: 'TEST-model',
+      };
+      const validateManagedBinding = vi.fn(async () => undefined);
+      const create = () =>
+        new GatewayProviderService({
+          store: new JsonGatewayProviderStore(storePath),
+          credentials: new GatewayCredentialStore(apiKeys, managedKeys),
+          clock: { now: () => new Date('2026-12-09T12:00:00.000Z') },
+          validateManagedBinding,
+        });
+      const service = create();
+      const profile = await service.saveProfile({
+        displayName: 'TEST GetTok',
+        baseUrl: 'https://gettok.example',
+      });
+      const request = {
+        teamName: 'TEST-team',
+        memberName: 'team-lead',
+        profileId: profile.id,
+        apiKey: 'TEST-synthetic-cold-managed-key',
+      };
+      await service.bindMember(request, undefined, managed);
+      const fingerprint = createHash('sha256').update(request.apiKey, 'utf8').digest('hex');
+      const legacyUsageRef = hashGatewayUsageRef(profile.baseUrl, fingerprint);
+      await store.mutate((state) => {
+        state.sources[0].keyFingerprint = fingerprint;
+        delete state.sources[0].keyFingerprintKdf;
+        state.sources[0].gatewayUsageRef = legacyUsageRef;
+        state.sources[0].hasRuntimeArtifact = true;
+        state.bindings[0].gatewayUsageRef = legacyUsageRef;
+      });
+      const retainedBytes = await readFile(storePath, 'utf8');
+      const retainedSource = (await store.read()).sources[0];
+      const cold = create();
+      const binding = (await cold.listBindings(request.teamName))[0];
+      expect(binding).toMatchObject({
+        credentialStatus: 'ready',
+        gatewayUsageRef: legacyUsageRef,
+        managedSaved: true,
+        managed,
+      });
+      await expect(
+        cold.resolveMemberConnection(request.teamName, request.memberName, managed.modelId, {
+          managedOnly: true,
+          submittedManagedRoute: binding.managedModelRoute,
+        })
+      ).resolves.toMatchObject({
+        apiKey: request.apiKey,
+        gatewayUsageRef: legacyUsageRef,
+        fundingSource: 'gettok',
+        managed,
+      });
+      expect(validateManagedBinding).toHaveBeenLastCalledWith(managed);
+      expect(await readFile(storePath, 'utf8')).toBe(retainedBytes);
+      managedKeys.records.set('key-1', 'TEST-synthetic-wrong-managed-key');
+      expect((await cold.listBindings(request.teamName))[0].credentialStatus).toBe(
+        'credential_changed'
+      );
+      await expect(
+        cold.resolveMemberConnection(request.teamName, request.memberName, managed.modelId)
+      ).rejects.toThrow('changed outside this binding');
+      expect(await readFile(storePath, 'utf8')).toBe(retainedBytes);
+      managedKeys.records.set('key-1', request.apiKey);
+
+      const rebound = await cold.bindMember(request, undefined, managed, binding);
+      expect(rebound.gatewayUsageRef).toBe(legacyUsageRef);
+      expect(rebound.managedModelRoute).toBe(binding.managedModelRoute);
+      const migrated = await store.read();
+      expect(migrated.sources).toHaveLength(1);
+      expect(migrated.sources[0]).toMatchObject({
+        ...retainedSource,
+        keyFingerprint: expect.any(String),
+        keyFingerprintKdf: { version: 1 },
+        lastBoundAt: rebound.boundAt,
+      });
+      expect(migrated.sources[0].keyFingerprint).not.toBe(fingerprint);
+      expect(managedKeys.records.size).toBe(1);
+      expect(ordinaryRead).not.toHaveBeenCalled();
+      expect(ordinarySave).not.toHaveBeenCalled();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('verifies large binding lists without exhausting the fingerprint KDF queue', async () => {

@@ -22,6 +22,23 @@ it('keeps ambiguous accounts separate and tokens bound to the original context',
   expect((await accounts.select('local', null, guard)).row.profileId).toBe('TEST-1');
   rows[0]!.hasSavedConnections = true;
   const choices = await accounts.list('local', null, guard);
+  expect(
+    choices.map((choice) => ({ ...choice, connectionContextToken: 'TEST-opaque-token' }))
+  ).toEqual([
+    {
+      label: 'OpenCode on this computer',
+      connectionContextToken: 'TEST-opaque-token',
+      connected: true,
+    },
+    {
+      label: 'OpenCode on this computer',
+      connectionContextToken: 'TEST-opaque-token',
+      connected: true,
+    },
+  ]);
+  expect(new Set(choices.map((choice) => choice.connectionContextToken)).size).toBe(2);
+  expect(await accounts.list('local', null, guard)).toEqual(choices);
+  for (const row of rows) expect(JSON.stringify(choices)).not.toContain(row.profileId);
   await expect(accounts.select('local', null, guard)).rejects.toMatchObject({
     code: 'binding-conflict',
   });

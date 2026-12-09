@@ -210,6 +210,62 @@ it('persists the original target before native start; opens privately and restor
   expect(f.openExternal).toHaveBeenCalledTimes(1);
 });
 
+it('completes the active original code flow without using completed-only cold restoration', async () => {
+  const f = await fixture();
+  f.deps.restore.mockRejectedValue(
+    new Error('TEST cold restoration requires a completed original')
+  );
+  const pending = f.oauth.connect(f.target, f.input).catch((error: unknown) => error);
+  try {
+    await vi.waitFor(() => expect(f.openExternal).toHaveBeenCalledTimes(1));
+    await expect(
+      f.oauth.submitCode({ operationId: f.input.operationId, code: 'TEST-private-code' })
+    ).resolves.toEqual({ ok: true });
+    expect(f.deps.restore).not.toHaveBeenCalled();
+    expect(await pending).toBeUndefined();
+    expect(f.calls.filter((call) => call.operation === 'oauth.start')).toHaveLength(1);
+    expect(f.calls.filter((call) => call.operation === 'oauth.complete')).toHaveLength(1);
+  } finally {
+    f.stale();
+    await pending;
+    await rm(f.directory, { recursive: true, force: true });
+  }
+});
+
+it.each(['intent', 'foreground', 'cancelled'] as const)(
+  'refuses an active code after its %s changes without forwarding the code',
+  async (changed) => {
+    const f = await fixture();
+    f.deps.restore.mockRejectedValue(
+      new Error('TEST cold restoration requires a completed original')
+    );
+    const pending = f.oauth.connect(f.target, f.input).catch((error: unknown) => error);
+    try {
+      await vi.waitFor(() => expect(f.openExternal).toHaveBeenCalledTimes(1));
+      if (changed === 'intent') {
+        const intent = await f.store.read(f.input.operationId);
+        await writeFile(
+          join(
+            f.directory,
+            createHash('sha256').update(f.input.operationId).digest('hex') + '.json'
+          ),
+          JSON.stringify({ ...intent, fingerprint: 'b'.repeat(64) }),
+          { mode: 0o600 }
+        );
+      } else if (changed === 'foreground') f.stale();
+      else await f.oauth.cancel({ operationId: f.input.operationId });
+      await expect(
+        f.oauth.submitCode({ operationId: f.input.operationId, code: 'TEST-private-code' })
+      ).resolves.toMatchObject({ ok: false });
+      expect(f.calls.filter((call) => call.operation === 'oauth.complete')).toEqual([]);
+    } finally {
+      f.stale();
+      await pending;
+      await rm(f.directory, { recursive: true, force: true });
+    }
+  }
+);
+
 it('auto completion submits once and duplicate completed operation reads without a second authorize/browser effect', async () => {
   const f = await fixture('auto');
   await f.oauth.connect(f.target, f.input);

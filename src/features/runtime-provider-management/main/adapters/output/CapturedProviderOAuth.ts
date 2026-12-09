@@ -25,6 +25,7 @@ import {
 } from '../../infrastructure/FileProviderOAuthIntentStore';
 
 import { managementValue } from './capturedManagementCatalog';
+import { submitOriginalOAuthCode } from './submitOriginalOAuthCode';
 
 import type * as Dto from '../../../contracts';
 import type {
@@ -686,25 +687,16 @@ export class CapturedProviderOAuth {
     input: Dto.RuntimeProviderManagementSubmitOAuthCodeInput
   ): Promise<Dto.RuntimeProviderManagementOAuthControlResponse> {
     const { operationId, code } = input;
-    try {
-      if (typeof code !== 'string' || !code.trim() || code.length > 16384) return failed();
-      const intent = await this.deps.intents.read(operationId);
-      if (!intent) return failed();
-      const target = await this.deps.restore(intent);
-      if (!target.isCurrent()) return failed();
-      const result = this.snapshot(
-        await target.request('oauth.complete', {
-          operationId,
-          commandId: `${operationId}:code`,
-          code,
-        }),
-        intent,
-        target
-      );
-      return ['completing', 'completed'].includes(result.phase) ? { ok: true } : failed();
-    } catch {
-      return failed();
-    }
+    const pending = this.active.get(operationId);
+    return submitOriginalOAuthCode(
+      { operationId, code },
+      {
+        intents: this.deps.intents,
+        restore: (intent) => this.deps.restore(intent),
+        pending,
+        isOriginal: () => this.active.get(operationId) === pending,
+      }
+    );
   }
 
   async cancel(

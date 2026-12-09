@@ -1,7 +1,6 @@
 import { promises as fs } from 'node:fs';
 
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
-import { secretFingerprintsEqual } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import { findNodeAtLocation, type ParseError, parseTree } from 'jsonc-parser';
 
 import { buildRuntimeLocalProviderModelRoute } from '../../core/domain';
@@ -13,6 +12,7 @@ import {
   gatewayOwnershipMatches,
   gatewayProviderDigest,
   gatewayProviderInputDigest,
+  gatewayProviderInputMatches,
   gatewayProviderUnchanged,
   type OpenCodeGatewayProviderRetireTarget,
   ownershipConflict,
@@ -172,14 +172,10 @@ export class OpenCodeLocalProviderConfigWriter {
       if (ownership && !gatewayOwnershipMatches(ownership, target, configPath))
         throw ownershipConflict();
       if (existingProvider) {
-        const inputFingerprint = ownership?.inputFingerprintKdf
-          ? await gatewayProviderInputDigest(input, ownership.inputFingerprintKdf)
-          : null;
         if (
           !ownership ||
-          !inputFingerprint ||
           !gatewayProviderUnchanged(configTree, ownership) ||
-          !secretFingerprintsEqual(inputFingerprint.fingerprint, ownership.inputDigest)
+          !(await gatewayProviderInputMatches(input, ownership))
         )
           throw ownershipConflict();
         // A source's endpoint/key are immutable; later runs may select another model.

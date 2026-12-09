@@ -74,7 +74,6 @@ export class CapturedManagementAccounts {
         (entry) => entry.profileId === row.profileId
       );
       return {
-        profileId: row.profileId,
         label: row.accountLabel ?? 'OpenCode on this computer',
         connectionContextToken: token,
         connected: !change?.blocked && (row.hasSavedConnections ?? true),
