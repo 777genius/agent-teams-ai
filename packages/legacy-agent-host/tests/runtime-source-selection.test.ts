@@ -75,6 +75,48 @@ import type { TeamRosterConfiguration } from '../dist/team/rosterContracts.js';
 import type { StoredRuntimeSourceCommand } from '../dist/management/commandRecords.js';
 import type { TestContext } from 'node:test';
 
+test('legacy desktop owner preimage is accepted only when the old profile bytes still match the snapshot digest', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-legacy-owner-preimage-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const snapshots = join(root, 'snapshots');
+  mkdirSync(snapshots, { recursive: true });
+  const profileBytes = JSON.stringify({ schemaVersion: 1, owner: 'TEST-owner' });
+  const profileSha = createHash('sha256').update(profileBytes).digest('hex');
+  const snapshotPath = join(snapshots, `profile-${profileSha}.json`);
+  const legacyPath = join(root, 'host-profile.json');
+  writeFileSync(snapshotPath, profileBytes);
+  writeFileSync(legacyPath, profileBytes);
+  const owner = {
+    ownerId: 'TEST-owner',
+    revision: 'TEST-revision',
+    storageRoot: root,
+    profile: {
+      profileId: 'TEST-profile',
+      nodeExecutable: join(root, 'node'),
+      nodeVersion: 'v24.21.0',
+      nodeSha256: 'a'.repeat(64),
+      hostEntry: join(root, 'host.js'),
+      hostEntrySha256: 'b'.repeat(64),
+      expectedBuildId: 'TEST-build',
+      cwd: root,
+      env: {
+        LEGACY_AGENT_HOST_PROFILE_PATH: snapshotPath,
+        LEGACY_AGENT_HOST_PROFILE_SHA256: profileSha,
+      },
+      startupTimeoutMs: 60_000,
+      requestTimeoutMs: 180_000,
+      writeTimeoutMs: 5_000,
+      shutdownTimeoutMs: 10_000,
+    },
+  } as Parameters<typeof sourceAuthority.historicalDesktopOwnerPreimage>[0];
+  assert.equal(
+    sourceAuthority.historicalDesktopOwnerPreimage(owner)?.profile.env.LEGACY_AGENT_HOST_PROFILE_PATH,
+    legacyPath
+  );
+  writeFileSync(legacyPath, profileBytes + 'changed');
+  assert.equal(sourceAuthority.historicalDesktopOwnerPreimage(owner), undefined);
+});
+
 function fixture(provider: 'claude' | 'codex' = 'claude') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-runtime-source-')));
   mkdirSync(join(root, '.claude'), { mode: 0o700 });
