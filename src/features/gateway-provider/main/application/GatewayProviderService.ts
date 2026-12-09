@@ -603,6 +603,15 @@ export class GatewayProviderService {
       if (!this.drafts?.getMemberModel)
         throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
       const liveDraft = Boolean(draft.draftOwner && this.liveDraftOwners.has(draft.draftOwner));
+      // A managed-only lead lookup is part of launch preparation. An explicit
+      // detach draft means this launch is using ordinary funding; do not interpret
+      // the still-saved GetTok model as cancellation of that user intent.
+      if (
+        options?.managedOnly &&
+        memberName === 'team-lead' &&
+        draft.draftChange.kind === 'detach'
+      )
+        return null;
       const submittedRoute =
         options?.managedOnly && memberName === 'team-lead' && liveDraft
           ? options.submittedManagedRoute
