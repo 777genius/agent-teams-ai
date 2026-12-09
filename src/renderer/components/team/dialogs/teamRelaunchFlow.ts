@@ -16,6 +16,10 @@ interface ExecuteTeamRelaunchOptions {
   stopTeam: (teamName: string) => Promise<void>;
   replaceMembers: (teamName: string, request: ReplaceMembersRequest) => Promise<void>;
   launchTeam: (request: TeamLaunchRequest) => Promise<unknown>;
+  alreadyReplaced?: boolean;
+  bindingsCommitted?: boolean;
+  onMembersReplaced?: () => void;
+  onBindingsCommitted?: () => void;
   onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>;
 }
 
@@ -30,21 +34,29 @@ export async function executeTeamRelaunch({
   stopTeam,
   replaceMembers,
   launchTeam,
+  alreadyReplaced = false,
+  bindingsCommitted = false,
+  onMembersReplaced,
+  onBindingsCommitted,
   onMembersSaved,
 }: ExecuteTeamRelaunchOptions): Promise<void> {
-  await validateBeforeReplace?.();
-  if (isTeamAlive) {
-    await stopTeam(teamName);
+  if (!rosterReadOnly && !alreadyReplaced) {
     await validateBeforeReplace?.();
-  }
-  if (!rosterReadOnly) {
+    if (isTeamAlive) {
+      await stopTeam(teamName);
+      await validateBeforeReplace?.();
+    }
     await replaceMembers(teamName, {
       members,
       ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
     });
+    onMembersReplaced?.();
+  }
+  if (!rosterReadOnly && !bindingsCommitted) {
     await Promise.resolve(
       onMembersSaved?.({ includeTeamLead: memberSettingsRelaunch?.targetKind === 'lead' })
     );
+    onBindingsCommitted?.();
   }
   await launchTeam(request);
 }
