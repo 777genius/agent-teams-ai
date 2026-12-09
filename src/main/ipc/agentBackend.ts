@@ -153,7 +153,9 @@ export const configureDesktopStoppedImportOwners = stoppedTeams.configure;
 let desktopCommandRunner: ApplicationCommandRunner | null = null;
 let desktopTeamOperations: HostTeamOperationIntegration | undefined;
 
-export function configureDesktopHostTeamOperations(integration: HostTeamOperationIntegration): void {
+export function configureDesktopHostTeamOperations(
+  integration: HostTeamOperationIntegration
+): void {
   desktopTeamOperations = integration;
 }
 

@@ -364,12 +364,22 @@ describe('GatewayRunMetadataStore', () => {
     const id = await store.snapshotHostLaunch(snapshot);
     await store.markHostDispatched([id]);
     await store.abortUnspawnedLaunch(id, 'undispatched-only');
-    const [retained] = await store.readHostOperation('TEST-owner', 'TEST-context', 'launch', 'TEST-dispatched');
+    const [retained] = await store.readHostOperation(
+      'TEST-owner',
+      'TEST-context',
+      'launch',
+      'TEST-dispatched'
+    );
     expect(retained.endedAt).toBeUndefined();
     expect(retained.hostDispatched).toBe(true);
     expect(retained.hostDispatchId).toBeDefined();
     await store.abortUnspawnedLaunch(id, 'no-allocation', retained.hostDispatchId);
-    const [settled] = await store.readHostOperation('TEST-owner', 'TEST-context', 'launch', 'TEST-dispatched');
+    const [settled] = await store.readHostOperation(
+      'TEST-owner',
+      'TEST-context',
+      'launch',
+      'TEST-dispatched'
+    );
     expect(settled.endedAt).toBeDefined();
   });
 
@@ -400,12 +410,23 @@ describe('GatewayRunMetadataStore', () => {
     await store.recordHostCapture(id, binding, 'TEST-execution');
     await store.markHostDispatched([id]);
     await store.confirmHostRunsStopped(id, [binding]);
-    await store.recordHostRuns(id, [{
-      binding,
-      startedAt: '2026-12-06T12:00:00.000Z',
-      running: false,
-    }], 'TEST-execution');
-    const [settled] = await store.readHostOperation('TEST-owner', 'TEST-context', 'launch', 'TEST-late-start');
+    await store.recordHostRuns(
+      id,
+      [
+        {
+          binding,
+          startedAt: '2026-12-06T12:00:00.000Z',
+          running: false,
+        },
+      ],
+      'TEST-execution'
+    );
+    const [settled] = await store.readHostOperation(
+      'TEST-owner',
+      'TEST-context',
+      'launch',
+      'TEST-late-start'
+    );
     expect(settled.runs).toHaveLength(1);
     expect(settled.runs[0]?.appRunId).toMatch(/^gateway-host:/);
     expect(settled.runs[0]).toMatchObject({
@@ -414,11 +435,19 @@ describe('GatewayRunMetadataStore', () => {
       terminationConfirmed: true,
     });
     const wrong = { ...binding, generation: 'later-generation' };
-    await expect(store.recordHostRuns(id, [{
-      binding: wrong,
-      startedAt: '2026-12-06T12:00:01.000Z',
-      running: true,
-    }], 'TEST-execution')).rejects.toThrow('completed Host gateway launch');
+    await expect(
+      store.recordHostRuns(
+        id,
+        [
+          {
+            binding: wrong,
+            startedAt: '2026-12-06T12:00:01.000Z',
+            running: true,
+          },
+        ],
+        'TEST-execution'
+      )
+    ).rejects.toThrow('completed Host gateway launch');
   });
 
   it('settles only an exact dispatched capture after a lost run observation', async () => {
@@ -462,9 +491,11 @@ describe('GatewayRunMetadataStore', () => {
     const reloaded = new GatewayRunMetadataStore(filePath);
     const laterBinding = { ...binding, generation: 'later-generation' };
     await expect(
-      reloaded.recordHostRuns(id, [
-        { binding: laterBinding, startedAt: '2026-12-06T12:00:00.000Z', running: true },
-      ], 'TEST-execution')
+      reloaded.recordHostRuns(
+        id,
+        [{ binding: laterBinding, startedAt: '2026-12-06T12:00:00.000Z', running: true }],
+        'TEST-execution'
+      )
     ).rejects.toThrow('The original Host captured generation changed.');
     await reloaded.confirmHostRunsStopped(id, [laterBinding]);
     expect(await reloaded.hasUnfinishedRuns('original-source')).toBe(true);

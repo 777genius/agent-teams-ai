@@ -906,7 +906,12 @@ describe('gateway member runtime selection', () => {
   it('composes same-commit provider updates from concurrent participant restores', () => {
     const { host, onChange } = renderMembersEditor({
       members: [
-        createMemberDraft({ id: 'alice-id', name: 'alice', providerId: 'anthropic', model: 'old-a' }),
+        createMemberDraft({
+          id: 'alice-id',
+          name: 'alice',
+          providerId: 'anthropic',
+          model: 'old-a',
+        }),
         createMemberDraft({ id: 'bob-id', name: 'bob', providerId: 'anthropic', model: 'old-b' }),
       ],
     });

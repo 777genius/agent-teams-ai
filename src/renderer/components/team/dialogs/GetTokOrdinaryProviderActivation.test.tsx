@@ -60,11 +60,7 @@ describe('explicit ordinary provider activation after GetTok inspection', () => 
       expect(container.querySelector('button')).toBeNull();
       act(() =>
         root.render(
-          <GetTokOrdinaryProviderActivation
-            provider="codex"
-            disabled
-            onActivate={activate}
-          />
+          <GetTokOrdinaryProviderActivation provider="codex" disabled onActivate={activate} />
         )
       );
       const button = container.querySelector('button');

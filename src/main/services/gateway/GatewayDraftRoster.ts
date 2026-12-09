@@ -97,14 +97,12 @@ export async function isGatewayManagedModelSaved(
     { requireCompleteMembers: true },
     teamsBasePath
   );
-  if (!members)
-    throw new Error('Cannot recover gateway drafts from unavailable member metadata.');
+  if (!members) throw new Error('Cannot recover gateway drafts from unavailable member metadata.');
   const member = members.members.find((entry) => entry.name.toLowerCase() === memberKey);
   return Boolean(
     member &&
-      member.removedAt == null &&
-      (member.providerId ?? metadata.providerId) === 'opencode' &&
-      member.model === modelRoute
+    member.removedAt == null &&
+    (member.providerId ?? metadata.providerId) === 'opencode' &&
+    member.model === modelRoute
   );
 }
-

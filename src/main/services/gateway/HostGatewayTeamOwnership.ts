@@ -227,14 +227,12 @@ export function createGatewayManagedModelMembershipReader(
 
 /** Preserve the exact Host selection through the production Gateway draft-membership adapter. */
 export function createGatewayDraftMembershipReader(
-  hostOwnership: Pick<ReturnType<typeof createHostGatewayTeamOwnership>, 'isMemberSaved'> | undefined,
+  hostOwnership:
+    | Pick<ReturnType<typeof createHostGatewayTeamOwnership>, 'isMemberSaved'>
+    | undefined,
   isLegacyMemberSaved: (teamName: string, memberName: string) => Promise<boolean>
 ) {
-  return (
-    teamName: string,
-    memberName: string,
-    ownershipSelection?: string
-  ): Promise<boolean> =>
+  return (teamName: string, memberName: string, ownershipSelection?: string): Promise<boolean> =>
     hostOwnership
       ? hostOwnership.isMemberSaved(teamName, memberName, ownershipSelection)
       : isLegacyMemberSaved(teamName, memberName);
@@ -307,7 +305,9 @@ export function withHostRosterBindingRetirement(
       if (!lookup && saved.configuration.revision !== parsed.data.expectedRevision) return;
       const candidates = (
         lookup ? saved.configuration.removedMembers : saved.configuration.members
-      ).filter((member) => member.name !== 'team-lead' && !nextNames.has(member.name.toLowerCase()));
+      ).filter(
+        (member) => member.name !== 'team-lead' && !nextNames.has(member.name.toLowerCase())
+      );
       if (!candidates.length) return;
       const gatewayCandidates = configuredHostGatewayMembers(
         saved.configuration.savedSettings!,
@@ -335,12 +335,12 @@ export function withHostRosterBindingRetirement(
         const candidate = gatewayCandidates.find((member) => member.name === source.memberName);
         return Boolean(
           candidate &&
-            source.managed &&
-            candidate.model ===
-              buildOpenCodeGatewayModelRoute({
-                providerId: toOpenCodeGatewayProviderId(source),
-                defaultModelId: source.managed.modelId,
-              })
+          source.managed &&
+          candidate.model ===
+            buildOpenCodeGatewayModelRoute({
+              providerId: toOpenCodeGatewayProviderId(source),
+              defaultModelId: source.managed.modelId,
+            })
         );
       });
       const bindings = sources.length
@@ -362,7 +362,8 @@ export function withHostRosterBindingRetirement(
                 item.gatewayUsageRef === source.gatewayUsageRef
             );
             const removed = confirmed.configuration.removedMembers.find(
-              (member) => member.memberId === candidate?.memberId && member.name === source.memberName
+              (member) =>
+                member.memberId === candidate?.memberId && member.name === source.memberName
             );
             if (
               !removed ||
@@ -386,11 +387,13 @@ export function withHostRosterBindingRetirement(
               !(Date.parse(source.lastBoundAt) < Date.parse(removed.removedAt))
             )
               return [];
-            return [{
-              memberName: source.memberName,
-              gatewayUsageRef: source.gatewayUsageRef,
-              boundAt: binding.boundAt,
-            }];
+            return [
+              {
+                memberName: source.memberName,
+                gatewayUsageRef: source.gatewayUsageRef,
+                boundAt: binding.boundAt,
+              },
+            ];
           });
           if (receipts.length)
             await deps.feature.retireMemberGatewayBindings(
@@ -430,7 +433,9 @@ const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Read the original Host launch; no implicit execution fallback. */
-export function readHostLaunchConfiguration(readOperation: OriginalOperationRead): RosterLaunchRead {
+export function readHostLaunchConfiguration(
+  readOperation: OriginalOperationRead
+): RosterLaunchRead {
   return async (operation) => {
     if (!operation.handle) throw new Error('The original Host team handle is unavailable.');
     const payload = record(operation.payload) ? operation.payload : {};
@@ -622,7 +627,9 @@ export async function observeHostRosterLaunch(
   if (!reads || reads.contextId !== operation.contextId || reads.unavailableOwners.length) return;
   const original = reads.connection(hostTeamSelectionKey(operation.handle.handleId));
   if (original.ownerResourceRef !== operation.ownerResourceRef) return;
-  const saved = await reads.observeSavedConfiguration(hostTeamSelectionKey(original.handle.handleId));
+  const saved = await reads.observeSavedConfiguration(
+    hostTeamSelectionKey(original.handle.handleId)
+  );
   for (const row of rows) {
     const expected = row.hostCapturedBinding;
     if (

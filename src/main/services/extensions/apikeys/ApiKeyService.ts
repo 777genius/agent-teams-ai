@@ -479,8 +479,7 @@ export class ApiKeyService {
     await fs.mkdir(directory, { recursive: true, mode: 0o700 });
     // The shared GetTok vault may itself be a newly-created child directory
     // under userData. Sync its parent before any credential receipt is committed.
-    if (this.policy.sharedDurableStore)
-      await syncDirectoryDurably(path.dirname(directory));
+    if (this.policy.sharedDurableStore) await syncDirectoryDurably(path.dirname(directory));
     return withFileLock(this.filePath, operation, { preventLiveOwnerTakeover: true });
   }
 

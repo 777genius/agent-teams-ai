@@ -117,7 +117,9 @@ export async function resolveMemberGatewayRuntimeArgs(
     input.providerId === 'opencode' && isManagedOpenCodeGatewayProviderId(providerEntry)
       ? model
       : undefined;
-  const inheritableModel = savedGatewayRoute ? getInheritableGatewayModel(savedGatewayRoute) : model;
+  const inheritableModel = savedGatewayRoute
+    ? getInheritableGatewayModel(savedGatewayRoute)
+    : model;
   const connection = await input.seams.resolveMemberConnection(
     teamName,
     input.memberName,

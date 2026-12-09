@@ -22,13 +22,7 @@ export function GetTokOrdinaryProviderActivation({
       <p className="mb-2 text-text-muted">
         Inspecting {name} does not remove GetTok funding. Confirm to switch providers.
       </p>
-      <Button
-        type="button"
-        size="sm"
-        variant="secondary"
-        disabled={disabled}
-        onClick={onActivate}
-      >
+      <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={onActivate}>
         Use {name}
       </Button>
     </div>

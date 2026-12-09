@@ -466,7 +466,11 @@ describe('native GetTok recipient runtime', () => {
 
     await expect(
       resolveOpenCodeGatewayLeadModel(
-        { teamName: 'team-a', providerId: 'opencode', model: 'gateway-alpha-team-lead-0123456789ab/gpt-5' },
+        {
+          teamName: 'team-a',
+          providerId: 'opencode',
+          model: 'gateway-alpha-team-lead-0123456789ab/gpt-5',
+        },
         seams
       )
     ).resolves.toBeUndefined();

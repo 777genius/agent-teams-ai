@@ -1010,7 +1010,9 @@ export class TeamProvisioningMemberLifecycleController {
       if (process.platform === 'win32') {
         const owned = (input.run.directMemberProcesses ??= new Set());
         owned.add(child);
-        child.once('close', () => { owned.delete(child); });
+        child.once('close', () => {
+          owned.delete(child);
+        });
       }
       const processPaneId = `process:${runtimePid}`;
       const runtimeEventSource = `TeamProvisioningService.direct_process_${operation}`;
@@ -1105,7 +1107,9 @@ export class TeamProvisioningMemberLifecycleController {
           bootstrapExpectedAfter,
           backendType: 'process',
           runtimePid,
-          ...(isOwnedWindowsTeamRuntimeWrapperProcess(child) ? { runtimePidRole: 'wrapper' as const } : {}),
+          ...(isOwnedWindowsTeamRuntimeWrapperProcess(child)
+            ? { runtimePidRole: 'wrapper' as const }
+            : {}),
           bootstrapRuntimeEventsPath: runtimePaths.eventsPath,
           bootstrapProofToken,
           bootstrapRunId: input.run.runId,

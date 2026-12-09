@@ -16,8 +16,12 @@ describe('TeamProvisioningMemberSpecs', () => {
   });
 
   it('matches an explicit anthropic member to the implicit anthropic lead provider', () => {
-    expect(buildEffectiveTeamMemberSpec({ name: 'member', providerId: 'anthropic' },
-      { model: 'sonnet', syncModelsWithLead: true }).model).toBe('sonnet');
+    expect(
+      buildEffectiveTeamMemberSpec(
+        { name: 'member', providerId: 'anthropic' },
+        { model: 'sonnet', syncModelsWithLead: true }
+      ).model
+    ).toBe('sonnet');
   });
 
   it('keeps legacy lead-model inheritance when the sync preference is absent', () => {

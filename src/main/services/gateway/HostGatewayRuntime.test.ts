@@ -289,8 +289,9 @@ async function fixture() {
     ),
   };
   const create = (
-    configurationOperation: Parameters<typeof createHostGatewayRuntime>[0]['configurationOperation'] =
-      async (_team, action) => action()
+    configurationOperation: Parameters<
+      typeof createHostGatewayRuntime
+    >[0]['configurationOperation'] = async (_team, action) => action()
   ) =>
     createHostGatewayRuntime({
       feature,
@@ -349,7 +350,6 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
   });
 
- 
   it('keeps team.roster.lookup observational and does not prepare a replacement', async () => {
     const f = await fixture();
     const current = f.team.human.readRoster();
@@ -379,7 +379,6 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       expect.objectContaining({ method: 'team.launch.configuration.read' })
     );
   });
-
 
   it.each(['readHostOperation', 'snapshotHostLaunch', 'markHostDispatched'] as const)(
     'preserves ordinary dispatch through %s failure while refusing mixed paid dispatch',
@@ -495,9 +494,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       },
     });
     f.readOperation.mockImplementation((operation) =>
-      operation.method === 'team.creation.submit'
-        ? Promise.resolve(recovered)
-        : original(operation)
+      operation.method === 'team.creation.submit' ? Promise.resolve(recovered) : original(operation)
     );
     f.expire();
     await f.create().reconcile();
@@ -598,7 +595,10 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           ...response.value,
           members: response.value.members.map((member) =>
             member.memberId === 'ordinary'
-              ? { ...member, selected: { ...member.selected, provider: 'opencode', model: customRoute } }
+              ? {
+                  ...member,
+                  selected: { ...member.selected, provider: 'opencode', model: customRoute },
+                }
               : member
           ),
         },
@@ -680,9 +680,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       payload: { expectedRevision: 'a'.repeat(64) },
     };
     const refusal = { ok: false, code: 'hold', outcome: 'not-dispatched' };
-    await expect(
-      f.runtime.operations(request, async () => refusal)
-    ).resolves.toEqual(refusal);
+    await expect(f.runtime.operations(request, async () => refusal)).resolves.toEqual(refusal);
     expect(await f.feature.listPendingTeamPurgeRetirements()).toEqual([]);
     expect(await f.feature.listGatewayBindings('sandbox')).toHaveLength(2);
 
@@ -693,9 +691,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     ).rejects.toThrow();
     const pending = await f.feature.listPendingTeamPurgeRetirements();
     expect(pending).toHaveLength(1);
-    await expect(
-      f.runtime.operations(request, async () => refusal)
-    ).resolves.toEqual(refusal);
+    await expect(f.runtime.operations(request, async () => refusal)).resolves.toEqual(refusal);
     expect(await f.feature.listPendingTeamPurgeRetirements()).toEqual(pending);
     expect(await f.feature.listGatewayBindings('sandbox')).toHaveLength(2);
   });
@@ -879,20 +875,26 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       probes: [snapshot('running').probes[0], snapshot('not-started').probes[1]],
     };
     await f.runtime.operations(preparation, async () => preparing);
-    await f.runtime.operations({ ...preparation, method: 'team.creation.probe.read' }, async () =>
-      preparing
+    await f.runtime.operations(
+      { ...preparation, method: 'team.creation.probe.read' },
+      async () => preparing
     );
-    expect((await f.metadata.readPendingHostLaunches()).filter(
-      (row) => row.host.operation === 'creation-probe'
-    )).toHaveLength(2);
+    expect(
+      (await f.metadata.readPendingHostLaunches()).filter(
+        (row) => row.host.operation === 'creation-probe'
+      )
+    ).toHaveLength(2);
     await f.runtime.operations(f.operation(), async () => f.creation());
     f.expire();
     const checks = f.validate.mock.calls.length,
       writes = f.connector.configureGatewayProvider.mock.calls.length;
-    await f.runtime.operations({ ...preparation, method: 'team.creation.probe.cancel' }, async () => ({
-      ...snapshot('cancelled'),
-      probes: [snapshot('cancelled').probes[0], snapshot('not-started').probes[1]],
-    }));
+    await f.runtime.operations(
+      { ...preparation, method: 'team.creation.probe.cancel' },
+      async () => ({
+        ...snapshot('cancelled'),
+        probes: [snapshot('cancelled').probes[0], snapshot('not-started').probes[1]],
+      })
+    );
     const rows = await f.metadata.readPendingHostLaunches();
     expect(rows).toHaveLength(3);
     expect(rows.every((row) => row.host.operation === 'launch')).toBe(true);
@@ -906,7 +908,8 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       const f = await fixture(),
         bob = await f.bind('bob');
       f.expire();
-      if (mode === 'never-launched') f.readOperation.mockResolvedValueOnce({ ok: true, value: null });
+      if (mode === 'never-launched')
+        f.readOperation.mockResolvedValueOnce({ ok: true, value: null });
       else if (mode === 'stopped') f.stopped.add('lead');
       else {
         const original = f.readOperation.getMockImplementation()!;
@@ -960,11 +963,9 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         },
         async () => ({ ok: true, value: {} })
       );
-      expect(f.connector.configureGatewayProvider.mock.calls.map(([input]) => input.apiKey)).toEqual([
-        'TEST-secret-team-lead',
-        'TEST-secret-alice',
-        'TEST-secret-bob',
-      ]);
+      expect(
+        f.connector.configureGatewayProvider.mock.calls.map(([input]) => input.apiKey)
+      ).toEqual(['TEST-secret-team-lead', 'TEST-secret-alice', 'TEST-secret-bob']);
       expect(
         (await f.feature.listGatewayBindings('sandbox')).find(
           (binding) => binding.memberName === 'bob'
@@ -981,9 +982,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       f.expire();
       const replacement = {
         expectedRevision: f.team.human.readRoster().revision,
-        members: [
-          { name: 'ordinary', providerId: 'anthropic' as const, model: f.models.ordinary },
-        ],
+        members: [{ name: 'ordinary', providerId: 'anthropic' as const, model: f.models.ordinary }],
       };
       const request: HostTeamOperation = {
         ...f.operation(),
@@ -1214,8 +1213,9 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           expect.objectContaining({ apiKey: 'TEST-secret-bob' }),
           expect.anything()
         );
-        const memberId = child.human.readRoster().members.find((member) => member.name === 'bob')!
-          .memberId;
+        const memberId = child.human
+          .readRoster()
+          .members.find((member) => member.name === 'bob')!.memberId;
         const modelProviderId = bob.managedModelRoute!.split('/')[0];
         capturedBinding = {
           ...f.binding(memberId, 'TEST-live-original-generation'),
@@ -1260,7 +1260,9 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           binding: {
             ...capturedBinding,
             generation:
-              mode === 'different-generation' ? 'TEST-later-generation' : capturedBinding.generation,
+              mode === 'different-generation'
+                ? 'TEST-later-generation'
+                : capturedBinding.generation,
           },
         });
         childLaunch.ready++;
@@ -1591,14 +1593,13 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     await firstDispatch;
     const dispatch = vi.fn(async () => f.creation());
     const second = runtime.operations(request, dispatch);
-    const [[initial], [replay]] = await Promise.all([
-      firstOutcome,
-      Promise.allSettled([second]),
-    ]);
+    const [[initial], [replay]] = await Promise.all([firstOutcome, Promise.allSettled([second])]);
     expect(initial.status).toBe('rejected');
     expect(replay).toMatchObject({
       status: 'rejected',
-      reason: expect.objectContaining({ message: 'The original Host dispatch is no longer retained.' }),
+      reason: expect.objectContaining({
+        message: 'The original Host dispatch is no longer retained.',
+      }),
     });
     expect(dispatch).not.toHaveBeenCalled();
     expect(await f.metadata.readPendingHostLaunches()).toHaveLength(0);
@@ -2002,8 +2003,18 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         expect(result).toEqual(recovered);
         expect(client.captureCreation).toHaveBeenCalledOnce();
         expect(client.lookupCreation).toHaveBeenCalledTimes(2);
-        expect(client.lookupCreation).toHaveBeenNthCalledWith(1, request.commandId, original, guard);
-        expect(client.lookupCreation).toHaveBeenNthCalledWith(2, request.commandId, original, guard);
+        expect(client.lookupCreation).toHaveBeenNthCalledWith(
+          1,
+          request.commandId,
+          original,
+          guard
+        );
+        expect(client.lookupCreation).toHaveBeenNthCalledWith(
+          2,
+          request.commandId,
+          original,
+          guard
+        );
         expect(client.submitCreation).not.toHaveBeenCalled();
         expect(register).toHaveBeenCalledExactlyOnceWith(recovered.creation.record);
         const rows = await f.metadata.readPendingHostLaunches();
@@ -2113,5 +2124,4 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(rows).toHaveLength(3);
     expect(rows.every((row) => row.hostCapturedBinding && row.runs.length === 0)).toBe(true);
   });
-
 });

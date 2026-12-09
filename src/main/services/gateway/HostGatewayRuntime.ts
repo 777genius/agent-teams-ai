@@ -23,7 +23,13 @@ import {
   configuredHostGatewayMembers as configuredMembers,
   gatewayModel,
 } from './HostGatewayModelSelection';
-import { digest, observeHostProbe, operationKind, record, valueOf } from './HostGatewayOperationReceipt';
+import {
+  digest,
+  observeHostProbe,
+  operationKind,
+  record,
+  valueOf,
+} from './HostGatewayOperationReceipt';
 import {
   createHostGatewayTeamOwnership,
   createRosterCaptureObserver,
@@ -237,7 +243,10 @@ export function createHostGatewayRuntime(deps: {
       )
         continue;
       if (selectedGeneration && binding.generation !== selectedGeneration) continue;
-      if (row.hostCapturedBinding && hostGatewayRunId(row.hostCapturedBinding) !== hostGatewayRunId(binding))
+      if (
+        row.hostCapturedBinding &&
+        hostGatewayRunId(row.hostCapturedBinding) !== hostGatewayRunId(binding)
+      )
         continue;
       if (
         expected &&
@@ -676,9 +685,11 @@ export function createHostGatewayRuntime(deps: {
           : [];
         const retainedBindings = new Set(
           retained.flatMap((row) =>
-            [...(row.hostBindings ?? []), row.hostCapturedBinding, row.host.expectedBinding].flatMap(
-              (binding) => (binding ? [hostGatewayRunId(binding)] : [])
-            )
+            [
+              ...(row.hostBindings ?? []),
+              row.hostCapturedBinding,
+              row.host.expectedBinding,
+            ].flatMap((binding) => (binding ? [hostGatewayRunId(binding)] : []))
           )
         );
         const ids: string[] = [],

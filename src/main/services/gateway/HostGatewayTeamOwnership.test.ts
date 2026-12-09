@@ -34,9 +34,9 @@ describe('confirmed Host roster receipt', () => {
   const revision = 'a'.repeat(64);
   const commandId = 'TEST-roster';
   it('accepts only the original command and its valid revision', () => {
-    expect(confirmedHostRosterRevision({ ok: true, value: { commandId, revision } }, commandId)).toBe(
-      revision
-    );
+    expect(
+      confirmedHostRosterRevision({ ok: true, value: { commandId, revision } }, commandId)
+    ).toBe(revision);
   });
   it.each([
     null,
@@ -141,11 +141,9 @@ describe('gateway ownership through the existing captured Host readers', () => {
       teamName: 'ordinary-gateway-team',
       selection: 'ordinary-gateway-team',
     });
-    expect(await f.gateway.isMemberSaved(
-      'ordinary-gateway-team',
-      'alice',
-      selected.selection
-    )).toBe(false);
+    expect(
+      await f.gateway.isMemberSaved('ordinary-gateway-team', 'alice', selected.selection)
+    ).toBe(false);
     expect(f.legacyMemberSaved).toHaveBeenCalledWith('ordinary-gateway-team', 'alice');
   });
 

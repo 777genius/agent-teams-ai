@@ -815,7 +815,12 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
     onOrdinaryValueChangeRef.current('');
   };
   const onValueChange = (nextModel: string): void => {
-    void getTok.navigate('ordinary', () => onOrdinaryValueChangeRef.current(nextModel), true, selectedProviderId);
+    void getTok.navigate(
+      'ordinary',
+      () => onOrdinaryValueChangeRef.current(nextModel),
+      true,
+      selectedProviderId
+    );
   };
   const creationPageActive = useContext(CreateTeamPageActivityContext);
   const multimodelEnabled = useStore((s) => s.appConfig?.general?.multimodelEnabled ?? true);
@@ -2396,7 +2401,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   ),
                   message: t('modelSelector.openCodeStatus.readyMessage'),
                   reason: null,
-                  actionLabel: getTok.managed ? null : t('modelSelector.openCodeStatus.useOpenCode'),
+                  actionLabel: getTok.managed
+                    ? null
+                    : t('modelSelector.openCodeStatus.useOpenCode'),
                 }
               : null;
   const activeProviderNotice = providerNoticeById?.[effectiveProviderId] ?? null;
@@ -3144,10 +3151,15 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       Boolean(selectionDisabledReason)
                     }
                     onActivate={() =>
-                      void getTok.navigate(effectiveProviderId, () => {
-                        setInspectedProviderId(null);
-                        activateOrdinaryProvider(effectiveProviderId);
-                      }, true, effectiveProviderId)
+                      void getTok.navigate(
+                        effectiveProviderId,
+                        () => {
+                          setInspectedProviderId(null);
+                          activateOrdinaryProvider(effectiveProviderId);
+                        },
+                        true,
+                        effectiveProviderId
+                      )
                     }
                   />
                   {activeProviderStatusPanel ? (
@@ -3160,10 +3172,15 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                           return;
                         }
                         if (!isProviderSelectable('opencode')) return;
-                        void getTok.navigate('opencode', () => {
-                          setInspectedProviderId(null);
-                          activateOrdinaryProvider('opencode');
-                        }, true, 'opencode')
+                        void getTok.navigate(
+                          'opencode',
+                          () => {
+                            setInspectedProviderId(null);
+                            activateOrdinaryProvider('opencode');
+                          },
+                          true,
+                          'opencode'
+                        );
                       }}
                     />
                   ) : null}
