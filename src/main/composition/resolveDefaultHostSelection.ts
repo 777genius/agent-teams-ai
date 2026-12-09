@@ -90,24 +90,32 @@ async function retainedOpenCodeBinary(userDataPath: string): Promise<{ path: str
   }
 }
 
+/** Extract only the previously captured app-managed route definitions; never native credentials. */
+export function retainedManagedOpenCodeProviderDefinitions(
+  profile: { management?: readonly { provider: string; credentialSource?: string; environment: Record<string, string> }[] }
+): Record<string, unknown> {
+  const providers: Record<string, unknown> = {};
+  for (const seed of profile.management ?? []) {
+    if (seed.provider !== 'opencode' || seed.credentialSource !== 'app-managed') continue;
+    const raw = seed.environment.OPENCODE_CONFIG_CONTENT;
+    if (typeof raw !== 'string') continue;
+    const config: unknown = JSON.parse(raw);
+    if (!config || typeof config !== 'object' || Array.isArray(config)) continue;
+    const definitions = (config as Record<string, unknown>).provider;
+    if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions)) continue;
+    for (const [id, definition] of Object.entries(definitions))
+      if (!Object.hasOwn(providers, id)) providers[id] = definition;
+  }
+  return providers;
+}
+
 /** Reuse verified captured managed routes when the public model catalog is unavailable. */
 function retainedManagedOpenCodeProviders(userDataPath: string): Record<string, unknown> {
   try {
     const previous = loadPreviousHostSelection(join(userDataPath, 'agent-backend', 'host'));
     if (!previous) return {};
     previous.assertCurrent();
-    const providers: Record<string, unknown> = {};
-    for (const seed of previous.profile.management ?? []) {
-      if (seed.provider !== 'opencode' || seed.credentialSource !== 'app-managed') continue;
-      const raw = seed.environment.OPENCODE_CONFIG_CONTENT;
-      if (typeof raw !== 'string') continue;
-      const config: unknown = JSON.parse(raw);
-      if (!config || typeof config !== 'object' || Array.isArray(config)) continue;
-      const definitions = (config as Record<string, unknown>).provider;
-      if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions)) continue;
-      for (const [id, definition] of Object.entries(definitions))
-        if (!Object.hasOwn(providers, id)) providers[id] = definition;
-    }
+    const providers = retainedManagedOpenCodeProviderDefinitions(previous.profile);
     previous.assertCurrent();
     return providers;
   } catch {
