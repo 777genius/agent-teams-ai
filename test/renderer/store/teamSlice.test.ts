@@ -8906,6 +8906,75 @@ describe('teamSlice actions', () => {
       vi.useRealTimers();
     });
 
+    it.each([
+      ['createTeam', false],
+      ['createTeam', true],
+      ['launchTeam', false],
+      ['launchTeam', true],
+    ] as const)(
+      '%s does not publish an older successful response (newer settled: %s)',
+      async (operation, newerSettled) => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-09-05T02:45:00.000Z'));
+        const store = createSliceStore();
+        const oldResponse = createDeferredPromise<{ runId: string }>();
+        const newResponse = createDeferredPromise<{ runId: string }>();
+        hoisted[operation]
+          .mockImplementationOnce(() => oldResponse.promise)
+          .mockImplementationOnce(() => newResponse.promise);
+        const request = {
+          teamName: 'my-team',
+          cwd: '/tmp/project',
+          members: [],
+          providerId: 'anthropic' as const,
+        };
+
+        const oldLaunch = store.getState()[operation]({ ...request, model: 'sonnet' });
+        await Promise.resolve();
+        const newLaunch = store.getState()[operation]({ ...request, model: 'haiku' });
+        await Promise.resolve();
+        expect(hoisted[operation]).toHaveBeenCalledTimes(2);
+        const newFloor = store.getState().provisioningStartedAtFloorByTeam['my-team']!;
+        hoisted.getProvisioningStatus.mockResolvedValue({
+          runId: 'run-new',
+          teamName: 'my-team',
+          state: 'ready',
+          message: 'Ready',
+          startedAt: newFloor,
+          updatedAt: newFloor,
+        });
+
+        if (newerSettled) {
+          newResponse.resolve({ runId: 'run-new' });
+          await newLaunch;
+        }
+        const before = store.getState();
+        const statusCalls = hoisted.getProvisioningStatus.mock.calls.length;
+        const storedParams = window.localStorage.getItem('team:launchParams:my-team');
+        oldResponse.resolve({ runId: 'run-old' });
+        expect(await oldLaunch).toEqual(
+          operation === 'createTeam' ? { runId: 'run-old' } : 'run-old'
+        );
+
+        const after = store.getState();
+        expect(after.currentProvisioningRunIdByTeam).toEqual(
+          before.currentProvisioningRunIdByTeam
+        );
+        expect(after.currentRuntimeRunIdByTeam).toEqual(before.currentRuntimeRunIdByTeam);
+        expect(after.provisioningRuns).toEqual(before.provisioningRuns);
+        expect(after.launchParamsByTeam['my-team']?.model).toBe('haiku');
+        expect(window.localStorage.getItem('team:launchParams:my-team')).toBe(storedParams);
+        expect(hoisted.getProvisioningStatus).toHaveBeenCalledTimes(statusCalls);
+
+        if (!newerSettled) {
+          newResponse.resolve({ runId: 'run-new' });
+          await newLaunch;
+        }
+        expect(store.getState().currentProvisioningRunIdByTeam['my-team']).toBe('run-new');
+        expect(store.getState().currentRuntimeRunIdByTeam['my-team']).toBe('run-new');
+      }
+    );
+
     it.each(['createTeam', 'launchTeam'] as const)(
       '%s clears cleanup busy pending state and waits for an explicit retry',
       async (operation) => {

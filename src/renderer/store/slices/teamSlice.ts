@@ -4233,7 +4233,10 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       }
       const response = await unwrapIpc('team:create', () => api.teams.createTeam(request));
       responseRunId = response.runId;
-      if (!isContextRequestScopeCurrent(get, requestScope)) {
+      if (
+        !isContextRequestScopeCurrent(get, requestScope) ||
+        !teamProvisioningAttemptTracker.isCurrent(request.teamName, attemptId)
+      ) {
         teamProvisioningAttemptTracker.finish(request.teamName, attemptId);
         return response;
       }
@@ -4257,9 +4260,6 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         const realProgressAlreadyExists = response.runId in nextRuns;
         if (pendingRun) {
           delete nextRuns[pendingRunId];
-          // Only use pending data as fallback if real progress events haven't arrived yet.
-          // This prevents overwriting real progress (e.g. 'assembling') with stale pending data ('spawning')
-          // when the invoke response arrives before IPC progress events.
           if (!realProgressAlreadyExists) {
             nextRuns[response.runId] = { ...pendingRun, runId: response.runId };
           }
@@ -4425,7 +4425,10 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
           'Team saved. Launch was not confirmed. Check this team before launching again.'
         );
       responseRunId = response.runId;
-      if (!isContextRequestScopeCurrent(get, requestScope)) {
+      if (
+        !isContextRequestScopeCurrent(get, requestScope) ||
+        !teamProvisioningAttemptTracker.isCurrent(request.teamName, attemptId)
+      ) {
         teamProvisioningAttemptTracker.finish(request.teamName, attemptId);
         return response.runId;
       }
@@ -4443,9 +4446,6 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         const realProgressAlreadyExists = response.runId in nextRuns;
         if (pendingRun) {
           delete nextRuns[pendingRunId];
-          // Only use pending data as fallback if real progress events haven't arrived yet.
-          // This prevents overwriting real progress (e.g. 'assembling') with stale pending data ('spawning')
-          // when the invoke response arrives before IPC progress events.
           if (!realProgressAlreadyExists) {
             nextRuns[response.runId] = { ...pendingRun, runId: response.runId };
           }

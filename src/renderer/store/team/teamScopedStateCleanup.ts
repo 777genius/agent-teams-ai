@@ -83,6 +83,9 @@ export const teamProvisioningAttemptTracker = {
     currentProvisioningAttemptIdByTeam.set(teamName, attemptId);
     return attemptId;
   },
+  isCurrent(teamName: string, attemptId: string): boolean {
+    return currentProvisioningAttemptIdByTeam.get(teamName) === attemptId;
+  },
   finish(teamName: string, attemptId: string): boolean {
     if (currentProvisioningAttemptIdByTeam.get(teamName) !== attemptId) return false;
     currentProvisioningAttemptIdByTeam.delete(teamName);
