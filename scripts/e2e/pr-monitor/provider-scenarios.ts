@@ -279,7 +279,10 @@ export async function qualifyInventory(s: NativeScenario): Promise<string[]> {
   ];
 }
 
-export async function qualifyQueueAndHistory(s: NativeScenario): Promise<string[]> {
+export async function qualifyQueueAndHistory(
+  s: NativeScenario,
+  options: { workflowDefinitions: boolean }
+): Promise<string[]> {
   const transitions: unknown[] = [];
   const advance = async (phase: FixturePhase, visible?: string) => {
     await closeDetail(s);
@@ -357,17 +360,29 @@ export async function qualifyQueueAndHistory(s: NativeScenario): Promise<string[
     (span) => span.kind === 'queue' && span.current === true
   );
   assert(queueSpan && queueSpan.outcome === 'running' && queueSpan.lanes?.length === 2);
-  assert.equal(running.pr.ci?.queue?.runs[0]?.definition?.blobSha, DEFINITION_BLOB);
-  assert.equal(
-    queueSpan.stageHistory?.sampleCount,
-    3,
-    'Comparable successful source runs did not feed stage history'
-  );
-  assert(
-    queueSpan.calibration && queueSpan.calibration.sampleCount > 0,
-    'Comparable completed jobs did not feed original replay calibration'
-  );
-  assert(queueSpan.calibration.errorBandSeconds !== null);
+  const definition = running.pr.ci?.queue?.runs[0]?.definition;
+  if (options.workflowDefinitions) {
+    assert.equal(definition?.blobSha, DEFINITION_BLOB);
+    assert.equal(
+      queueSpan.stageHistory?.sampleCount,
+      3,
+      'Comparable successful source runs did not feed stage history'
+    );
+    assert(
+      queueSpan.calibration && queueSpan.calibration.sampleCount > 0,
+      'Comparable completed jobs did not feed original replay calibration'
+    );
+    assert(queueSpan.calibration.errorBandSeconds !== null);
+  } else {
+    assert.equal(definition, undefined, 'Device Flow acquired a private workflow definition');
+    assert.equal(queueSpan.workflow, null);
+    assert.equal(queueSpan.historyKey, null);
+    assert.equal(queueSpan.stageHistory, undefined);
+    assert.equal(queueSpan.calibration?.state, 'uncalibrated');
+    assert.equal(queueSpan.calibration.sampleCount, 0);
+    assert.equal(queueSpan.calibration.factor, 1);
+    assert.equal(queueSpan.calibration.errorBandSeconds, null);
+  }
   // The provider reports #3 at position 2 with no observed position 1 and no
   // shipping history. The engine's queue rule then must not infer a predecessor
   // or merge time; calibrated forecast tooltips are witnessed in E09.
@@ -392,7 +407,17 @@ export async function qualifyQueueAndHistory(s: NativeScenario): Promise<string[
     .client()
     .waitFor(
       `${boardRoot()}?.querySelector('[aria-label="Run graph"]')?.innerText.includes('TEST gate') && ${boardRoot()}.querySelector('[aria-label="Run graph"]').innerText.includes('TEST verify')`,
-      'actual proven workflow declaration and both raw job nodes'
+      'actual merge-group execution and both raw job nodes'
+    );
+  if (!options.workflowDefinitions)
+    assert.equal(
+      await s
+        .client()
+        .evaluate(
+          `Boolean(${boardRoot()}?.querySelector('[aria-label="Run graph"] svg.edges path'))`
+        ),
+      false,
+      'Observed job timing fabricated a workflow dependency edge'
     );
   await s.client().screenshot(path.join(s.output, 'e08-merge-group-graph.png'));
   await s.click(`${boardRoot()}?.querySelector('[aria-label="Close run graph"]')`);
@@ -465,15 +490,19 @@ export async function qualifyQueueAndHistory(s: NativeScenario): Promise<string[
         transitions,
         stageHistory: running.snapshot.stageHistory,
         calibration: queueSpan.calibration,
-        definitionBlob: DEFINITION_BLOB,
-        definitionSource: running.pr.ci?.queue?.runs[0]?.definition?.commitSha,
+        workflowDefinitionsAvailable: options.workflowDefinitions,
+        definitionBlob: definition?.blobSha ?? null,
+        definitionSource: definition?.commitSha ?? null,
       },
       null,
       2
     )
   );
   return [
-    'E08/E09 history: actual raw ready/queued/merge-group/cancelled/ejected/requeued/merged transitions, exact provider queue commit and attempts, retained cancelled interval, same-repo stack with native parent-link activation and fork exclusion; pinned comparable successful workflow history drives nonzero original replay calibration and the native graph, while an unobserved queue predecessor yields no inferred merge forecast',
+    'E08/E09 history: actual raw ready/queued/merge-group/cancelled/ejected/requeued/merged transitions, exact provider queue commit and attempts, retained cancelled interval, same-repo stack with native parent-link activation and fork exclusion; an unobserved queue predecessor yields no inferred merge forecast',
+    options.workflowDefinitions
+      ? 'CLI queue history: pinned comparable successful workflow history drives nonzero original replay calibration and the native graph'
+      : 'Device queue history: actual run/job metadata remains visible without private workflow definitions, dependency edges or fabricated replay calibration',
   ];
 }
 

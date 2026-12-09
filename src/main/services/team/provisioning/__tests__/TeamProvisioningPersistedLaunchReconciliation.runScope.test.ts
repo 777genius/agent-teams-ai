@@ -262,14 +262,19 @@ describe('persisted launch reconcile run scope', () => {
 });
 
 describe('untracked persisted launch cleanup with the real publication store', () => {
-  it.each([
-    'unchanged',
-    'successor',
-    'admitted-successor',
-    'queued-successor',
-    'freshness-successor',
-    'unreadable-freshness',
-  ])('clears only the observed publication: %s', async (transition) => {
+  it.each(
+    [
+      'unchanged',
+      'successor',
+      'admitted-successor',
+      'queued-successor',
+      'freshness-successor',
+      'unreadable-freshness',
+    ].flatMap((transition) =>
+      [false, true].map((previouslyTracked) => ({ transition, previouslyTracked }))
+    )
+  )('$transition with previouslyTracked=$previouslyTracked', async (input) => {
+    const { transition, previouslyTracked } = input;
     const temp = await mkdtemp(path.join(tmpdir(), 'untracked-launch-clear-'));
     setClaudeBasePathOverride(temp);
     let release: (() => void) | undefined;
@@ -283,12 +288,17 @@ describe('untracked persisted launch cleanup with the real publication store', (
       let store = new TeamLaunchStateStore();
       await store.beginLaunch('demo', 'persisted-run', ['Builder'], () => true);
       await store.write('demo', original, { runId: 'persisted-run' });
-      store = new TeamLaunchStateStore(); // Simulate restart with no in-memory run tracking.
-      const { boundary, clearBootstrapState } = createBoundary({
-        trackedRunId: null,
+      store = new TeamLaunchStateStore();
+      const boundaryInput = {
+        trackedRunId: previouslyTracked ? 'persisted-run' : null,
         stored: null,
         store,
-      });
+      };
+      const { boundary, clearBootstrapState } = createBoundary(boundaryInput);
+      if (previouslyTracked) {
+        await boundary.writeLaunchStateSnapshot('demo', original, { runId: 'persisted-run' });
+        boundaryInput.trackedRunId = null;
+      }
       const successor = { ...original, publicationRunId: 'successor-run' };
       const ports = createReconcilePorts({
         getTrackedRunId: () => null,

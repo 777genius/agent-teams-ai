@@ -193,6 +193,7 @@ export async function qualifyObservedAccuracy(
   input: {
     userData: string;
     headSha: string;
+    workflowDefinitions: boolean;
     local: LocalRestartInput;
     openProject(): Promise<void>;
     restart(): Promise<{ previousPid: number; nextPid: number; readsBeforeLaunch: number }>;
@@ -224,24 +225,36 @@ export async function qualifyObservedAccuracy(
     estimate.displayedAt >= visibility.revealedAt,
     'The forecast was recorded before it returned onscreen'
   );
-  const running = await readBoard(s, 'calibrated-pr-forecast');
+  const running = await readBoard(s, 'observed-pr-forecast');
   const run = running.pullRequests
     .find((pull) => pull.number === ETA_PR)
     ?.ci?.runs.find((item) => item.id === 90);
-  assert(run?.definition);
-  assert.equal(run.definition.blobSha, PR_DEFINITION_BLOB);
-  assert.equal(run.definition.commitSha, workflowDefinitionCommit('fixture', 90));
-  assert.equal(run.definition.runBinding?.headSha, input.headSha);
+  assert(run && run.id === 90 && run.attempt === 1 && run.headSha === input.headSha);
   const span = projectRepositoryBoardToInflight(running)
     .prs.find((pull) => pull.number === ETA_PR)
     ?.spans.find((item) => item.kind === 'checks' && item.current === true);
   assert(span);
-  assert.equal(span.stageHistory?.sampleCount, 2);
-  assert(
-    span.calibration &&
-      span.calibration.sampleCount > 0 &&
-      span.calibration.errorBandSeconds !== null
-  );
+  if (input.workflowDefinitions) {
+    assert(run.definition);
+    assert.equal(run.definition.blobSha, PR_DEFINITION_BLOB);
+    assert.equal(run.definition.commitSha, workflowDefinitionCommit('fixture', 90));
+    assert.equal(run.definition.runBinding?.headSha, input.headSha);
+    assert.equal(span.stageHistory?.sampleCount, 2);
+    assert(
+      span.calibration &&
+        span.calibration.sampleCount > 0 &&
+        span.calibration.errorBandSeconds !== null
+    );
+  } else {
+    assert.equal(run.definition, undefined, 'Device Flow acquired a private workflow definition');
+    assert.equal(span.workflow, null);
+    assert.equal(span.historyKey, null);
+    assert.equal(span.stageHistory, undefined);
+    assert.equal(span.calibration?.state, 'uncalibrated');
+    assert.equal(span.calibration.sampleCount, 0);
+    assert.equal(span.calibration.factor, 1);
+    assert.equal(span.calibration.errorBandSeconds, null);
+  }
   assert.equal(open.value.open.filter(matches).length, 1);
   assert.equal(open.value.scored.filter(matches).length, 0);
   assert(estimate.generation.length > 0 && estimate.algorithm.length > 0);
@@ -255,10 +268,18 @@ export async function qualifyObservedAccuracy(
   const forecastTrigger = `${boardRoot()}?.querySelector(${JSON.stringify(forecastTriggerSelector)})`;
   await hoverForecastEnd(board, forecastTrigger);
   const forecastTooltip = await board.tooltipWitness(forecastTriggerSelector);
-  assert(
-    forecastTooltip.text.includes('replay samples') && !forecastTooltip.text.includes('No comparable'),
-    'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
-  );
+  if (input.workflowDefinitions)
+    assert(
+      forecastTooltip.text.includes('replay samples') &&
+        !forecastTooltip.text.includes('No comparable'),
+      'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
+    );
+  else
+    assert(
+      forecastTooltip.text.includes('No comparable replay samples') &&
+        forecastTooltip.text.includes('fallback estimate'),
+      'Definition-free forecast hid its lack of comparable replay calibration'
+    );
   await board.neutralPointer();
   await s.click(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .gutter .title')`);
   await s
@@ -335,9 +356,11 @@ export async function qualifyObservedAccuracy(
   // taking the last persisted layout. A final poll can change the snapshot-relative
   // horizontal anchor between a storage read and process shutdown.
   assert.equal(
-    await s.client().evaluate(
-      "(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));return document.hidden;})()"
-    ),
+    await s
+      .client()
+      .evaluate(
+        "(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));return document.hidden;})()"
+      ),
     true
   );
   await s
@@ -402,9 +425,7 @@ export async function qualifyObservedAccuracy(
     );
   }
   const horizontalDriftCssPx =
-    (Math.abs(restoredViewPrefs.leftBeforeNowMs - saved.leftBeforeNowMs) *
-      saved.pxPerMin) /
-    60_000;
+    (Math.abs(restoredViewPrefs.leftBeforeNowMs - saved.leftBeforeNowMs) * saved.pxPerMin) / 60_000;
   assert(
     Number.isFinite(horizontalDriftCssPx) && horizontalDriftCssPx <= 1,
     `Scoped timeline anchor drifted ${horizontalDriftCssPx.toFixed(3)} CSS px across restart`
@@ -485,7 +506,8 @@ export async function qualifyObservedAccuracy(
         restoredScore: restored.projection?.accuracy.checks,
         recoveredScore: recovered.projection?.accuracy.checks,
         ledger: scored.file,
-        workflowDefinition: run.definition,
+        workflowDefinitionsAvailable: input.workflowDefinitions,
+        workflowDefinition: run.definition ?? null,
         stageHistory: span.stageHistory,
         calibration: span.calibration,
         outerScrollVisibility: {

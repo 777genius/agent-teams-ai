@@ -83,13 +83,20 @@ export class OpenCodeAggregatePrimaryProgressPublisher {
     );
   }
 
-  publishFailed(run: ProvisioningRun, message: string, error: unknown): void {
+  publishFailed(
+    run: ProvisioningRun,
+    message: string,
+    error: unknown,
+    confirmedRetainedSecondaryRuntime?: true
+  ): void {
     const errorMessage = getErrorMessage(error);
     run.progress = this.publish(run, {
       ...run.progress,
       state: 'failed',
       retainedSecondaryRuntime:
-        error instanceof OpenCodeRetainedPrimaryRestartError && error.outcome === 'failed_retained'
+        confirmedRetainedSecondaryRuntime === true ||
+        (error instanceof OpenCodeRetainedPrimaryRestartError &&
+          error.outcome === 'failed_retained')
           ? true
           : undefined,
       message,
