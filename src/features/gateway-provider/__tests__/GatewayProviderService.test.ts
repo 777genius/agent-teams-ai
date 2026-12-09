@@ -206,6 +206,35 @@ describe('GatewayProviderService', () => {
     expect(restored.sources[0].secretStorageRef).toBe('key-2');
   });
 
+  it('migrates a legacy fast fingerprint only after exact re-entry of the stored key', async () => {
+    const { service, store } = await createService();
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    const owner = {
+      teamName: 'team',
+      memberName: 'alice',
+      profileId: profile.id,
+      apiKey: 'gw-key-alice',
+    };
+    const original = await service.bindMember(owner);
+    await store.mutate(async (state) => {
+      delete state.sources[0].keyFingerprintKdf;
+    });
+
+    expect((await service.listBindings())[0].credentialStatus).toBe('credential_changed');
+    const migrated = await service.bindMember(owner);
+    const state = await store.read();
+    expect(migrated.gatewayUsageRef).toBe(original.gatewayUsageRef);
+    expect(state.sources).toHaveLength(1);
+    expect(state.sources[0].keyFingerprintKdf).toMatchObject({ version: 1 });
+    expect(await service.resolveMemberConnection('team', 'alice')).toMatchObject({
+      gatewayUsageRef: original.gatewayUsageRef,
+      apiKey: 'gw-key-alice',
+    });
+  });
+
   it('rejects another owner and a different endpoint before probing', async () => {
     const { service } = await createService();
     const profile = await service.saveProfile({
