@@ -27,6 +27,24 @@ export type AnthropicApiKeyVerifier = (
   baseUrl?: string | null
 ) => Promise<AnthropicApiKeyVerificationResult>;
 
+export function normalizeAnthropicApiKeyVerificationMessage(
+  result: AnthropicApiKeyVerificationResult
+): string {
+  if (result.errorMessage?.trim()) {
+    return result.errorMessage.trim();
+  }
+
+  if (result.errorType?.trim()) {
+    return result.errorType.trim();
+  }
+
+  if (typeof result.status === 'number') {
+    return `HTTP ${result.status}`;
+  }
+
+  return 'unknown verification error';
+}
+
 function buildAnthropicModelsUrl(baseUrl?: string | null): string {
   const url = new URL(baseUrl?.trim() || ANTHROPIC_DEFAULT_API_BASE_URL);
   let pathname = url.pathname;

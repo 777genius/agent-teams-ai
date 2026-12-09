@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 
+import { deriveSecretFingerprint } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+
 import {
   gatewayBindingKey,
   GatewayValidationError,
@@ -9,8 +11,8 @@ import {
 } from '../../core/domain/index';
 import {
   GatewayCredentialError,
-  hashGatewayLiteral,
   hashGatewayUsageRef,
+  matchesSourceCredential,
 } from '../adapters/output/GatewayCredentialStore';
 import { probeGatewayModels, readGatewayUsageDay } from '../adapters/output/HttpGatewayClient';
 
@@ -24,6 +26,7 @@ import {
   getManagedModelRoute,
   retireGatewayUsageSource,
   retireOrRetainPreviousGatewaySource as retainPreviousSource,
+  sourceToUsageInfo,
 } from './GatewayProviderStateHelpers';
 
 import type {
@@ -45,6 +48,8 @@ import type {
   GatewayUsageSource,
 } from '../../core/domain/index';
 import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
+
+export { sourceToUsageInfo } from './GatewayProviderStateHelpers';
 
 export interface ResolvedMemberGatewayConnection {
   fundingSource?: 'gettok' | 'other';
@@ -207,32 +212,36 @@ export class GatewayProviderService {
         (!teamName || binding.teamName === teamName) &&
         !(draftOwner && binding.draftOwner === draftOwner && binding.draftChange?.kind === 'detach')
     );
-    return Promise.all(
-      bindings.map(async (binding) => {
-        const profile = state.profiles.find((candidate) => candidate.id === binding.profileId);
-        const source = state.sources.find(
-          (candidate) => candidate.gatewayUsageRef === binding.gatewayUsageRef
-        );
-        const credentialStatus = source
-          ? await this.credentials.status(source.secretStorageRef, source.keyFingerprint)
-          : 'credential_missing';
-        return {
-          teamName: binding.teamName,
-          memberName: binding.memberName,
-          profileId: binding.profileId,
-          profileDisplayName: profile?.displayName ?? 'Deleted profile',
-          gatewayUsageRef: binding.gatewayUsageRef,
-          boundAt: binding.boundAt,
-          credentialStatus,
-          managed: source?.managed,
-          managedModelRoute: getManagedModelRoute(source),
-          ...(source?.managed && !binding.draftOwner && !source.draftOnly
-            ? { managedSaved: true as const }
-            : {}),
-          ...(binding.draftChange ? { managedDraftChange: binding.draftChange.kind } : {}),
-        };
-      })
-    );
+    const result: GatewayMemberBindingDto[] = [];
+    for (const binding of bindings) {
+      const profile = state.profiles.find((candidate) => candidate.id === binding.profileId);
+      const source = state.sources.find(
+        (candidate) => candidate.gatewayUsageRef === binding.gatewayUsageRef
+      );
+      const credentialStatus = source
+        ? await this.credentials.status(
+            source.secretStorageRef,
+            source.keyFingerprint,
+            source.keyFingerprintKdf
+          )
+        : 'credential_missing';
+      result.push({
+        teamName: binding.teamName,
+        memberName: binding.memberName,
+        profileId: binding.profileId,
+        profileDisplayName: profile?.displayName ?? 'Deleted profile',
+        gatewayUsageRef: binding.gatewayUsageRef,
+        boundAt: binding.boundAt,
+        credentialStatus,
+        managed: source?.managed,
+        managedModelRoute: getManagedModelRoute(source),
+        ...(source?.managed && !binding.draftOwner && !source.draftOnly
+          ? { managedSaved: true as const }
+          : {}),
+        ...(binding.draftChange ? { managedDraftChange: binding.draftChange.kind } : {}),
+      });
+    }
+    return result;
   }
 
   async probeModels(request: GatewayProbeModelsRequest): Promise<string[]> {
@@ -245,7 +254,7 @@ export class GatewayProviderService {
       baseUrl: profile.baseUrl,
       allowPrivateNetwork: profile.allowPrivateNetwork,
     });
-    this.assertKeyAvailableForEndpoint(state, apiKey, baseUrl);
+    await this.assertKeyAvailableForEndpoint(state, apiKey, baseUrl);
     return this.probeModelsImpl({ baseUrl, apiKey });
   }
 
@@ -333,7 +342,6 @@ export class GatewayProviderService {
         })
       : undefined;
     assertCurrent?.();
-    const fingerprint = hashGatewayLiteral(apiKey);
     const now = this.clock.now();
     const nowIso = now.toISOString();
 
@@ -364,7 +372,17 @@ export class GatewayProviderService {
       if (managed && expectedManagedEndpoint !== undefined && baseUrl !== expectedManagedEndpoint)
         throw new GatewayValidationError('GetTok gateway endpoint changed during setup.');
 
-      let source = state.sources.find((candidate) => candidate.keyFingerprint === fingerprint);
+      let source: GatewayUsageSource | undefined;
+      let legacySource = false;
+      for (const candidate of state.sources) {
+        const matches = await matchesSourceCredential(apiKey, candidate);
+        assertCurrent?.();
+        if (matches) {
+          source = candidate;
+          legacySource = !candidate.keyFingerprintKdf;
+          break;
+        }
+      }
       if (source && source.canonicalEndpoint !== baseUrl) {
         throw new GatewayValidationError(
           'This key is already bound to another gateway endpoint. Use a new key for this profile.'
@@ -382,13 +400,23 @@ export class GatewayProviderService {
       )
         throw new GatewayValidationError('The credential already has a different managed owner.');
 
+      const fingerprint = source?.keyFingerprintKdf
+        ? await deriveSecretFingerprint(apiKey, source.keyFingerprintKdf)
+        : await deriveSecretFingerprint(apiKey);
+      assertCurrent?.();
+      if (source && legacySource) {
+        source.keyFingerprint = fingerprint.fingerprint;
+        source.keyFingerprintKdf = fingerprint.fingerprintKdf;
+      }
       const storageRef = await this.credentials.ensure({
         apiKey,
-        keyFingerprint: fingerprint,
+        keyFingerprint: fingerprint.fingerprint,
+        keyFingerprintKdf: fingerprint.fingerprintKdf,
         teamName,
         memberName,
         existingStorageRef: source?.secretStorageRef,
         managed: managed !== undefined,
+        assertCurrent,
       });
       assertCurrent?.();
       if (managed) {
@@ -398,14 +426,15 @@ export class GatewayProviderService {
       assertCurrent?.();
 
       if (!source) {
-        const gatewayUsageRef = hashGatewayUsageRef(baseUrl, fingerprint);
+        const gatewayUsageRef = hashGatewayUsageRef(baseUrl, fingerprint.fingerprint);
         source = {
           gatewayUsageRef,
           fundingSource: managed ? 'gettok' : 'other',
           managed,
           canonicalEndpoint: baseUrl,
           allowPrivateNetwork: profile.allowPrivateNetwork,
-          keyFingerprint: fingerprint,
+          keyFingerprint: fingerprint.fingerprint,
+          keyFingerprintKdf: fingerprint.fingerprintKdf,
           secretStorageRef: storageRef,
           teamName,
           memberName,
@@ -421,6 +450,8 @@ export class GatewayProviderService {
         state.sources.push(source);
       } else {
         source.agentId ??= `${teamName}:${memberName}`;
+        source.keyFingerprint = fingerprint.fingerprint;
+        source.keyFingerprintKdf = fingerprint.fingerprintKdf;
         source.secretStorageRef = storageRef;
         source.hasActiveBinding = true;
         source.lastBoundAt = nowIso;
@@ -682,7 +713,8 @@ export class GatewayProviderService {
     }
     const credential = await this.credentials.readExact(
       source.secretStorageRef,
-      source.keyFingerprint
+      source.keyFingerprint,
+      source.keyFingerprintKdf
     );
     return {
       spec: resolveGatewayConnectionSpec({
@@ -744,41 +776,24 @@ export class GatewayProviderService {
     }
     const credential = await this.credentials.readExact(
       source.secretStorageRef,
-      source.keyFingerprint
+      source.keyFingerprint,
+      source.keyFingerprintKdf
     );
     return this.readUsageDayImpl({ baseUrl, apiKey: credential.value, day: normalizedDay });
   }
 
-  private assertKeyAvailableForEndpoint(
+  private async assertKeyAvailableForEndpoint(
     state: GatewayProviderState,
     apiKey: string,
     baseUrl: string
-  ): void {
-    const fingerprint = hashGatewayLiteral(apiKey);
-    const source = state.sources.find((candidate) => candidate.keyFingerprint === fingerprint);
-    if (source && source.canonicalEndpoint !== baseUrl) {
-      throw new GatewayValidationError(
-        'This key is already bound to another gateway endpoint. Use a new key for this profile.'
-      );
+  ): Promise<void> {
+    for (const source of state.sources) {
+      const matches = await matchesSourceCredential(apiKey, source);
+      if (matches && source.canonicalEndpoint !== baseUrl) {
+        throw new GatewayValidationError(
+          'This key is already bound to another gateway endpoint. Use a new key for this profile.'
+        );
+      }
     }
   }
-}
-
-export function sourceToUsageInfo(source: GatewayUsageSource): GatewayUsageSourceInfo {
-  return {
-    managed: source.managed,
-    fundingSource: source.fundingSource,
-    gatewayUsageRef: source.gatewayUsageRef,
-    canonicalEndpoint: source.canonicalEndpoint,
-    allowPrivateNetwork: source.allowPrivateNetwork,
-    teamName: source.teamName,
-    memberName: source.memberName,
-    agentId: source.agentId ?? `${source.teamName}:${source.memberName}`,
-    firstUsageDay: source.firstUsageDay,
-    hasActiveBinding: source.hasActiveBinding,
-    lastBoundAt: source.lastBoundAt,
-    lastUnboundAt: source.lastUnboundAt,
-    hasRuntimeArtifact: source.hasRuntimeArtifact,
-    runtimeArtifactRetiredAt: source.runtimeArtifactRetiredAt,
-  };
 }

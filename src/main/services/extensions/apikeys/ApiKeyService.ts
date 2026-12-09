@@ -34,6 +34,10 @@ const ENV_KEY_RE = /^[A-Z_][A-Z0-9_]{0,100}$/i;
 /** How the value was encrypted on disk */
 type EncryptionMethod = 'safeStorage' | 'aes-local' | 'base64';
 
+interface ApiKeyStoragePolicy {
+  requireSecureBackend?: boolean;
+}
+
 interface StoredApiKey {
   id: string;
   name: string;
@@ -65,7 +69,7 @@ export class ApiKeyService {
 
   constructor(
     claudeDir?: string,
-    private readonly policy: { requireSecureBackend?: boolean } = {}
+    private readonly policy: ApiKeyStoragePolicy = {}
   ) {
     const baseDir = claudeDir ?? path.join(os.homedir(), '.claude');
     this.filePath = path.join(baseDir, 'api-keys.json');
@@ -86,8 +90,15 @@ export class ApiKeyService {
     }));
   }
 
-  async save(request: ApiKeySaveRequest): Promise<ApiKeyEntry> {
-    return this.serialize(() => this.withFreshStore((keys) => this.saveSnapshot(request, keys)));
+  /** Main-only policy can strengthen this operation without changing the shared vault. */
+  async save(request: ApiKeySaveRequest, policy: ApiKeyStoragePolicy = {}): Promise<ApiKeyEntry> {
+    return this.serialize(() =>
+      this.withFreshStore(
+        (keys) => this.saveSnapshot(request, keys, policy),
+        false,
+        policy.requireSecureBackend === true
+      )
+    );
   }
 
   /** Main-only replacement of a feature's singleton credential, in one atomic snapshot. */
@@ -113,7 +124,7 @@ export class ApiKeyService {
   private async saveSnapshot(
     request: ApiKeySaveRequest,
     keys: StoredApiKey[],
-    options: Pick<AtomicWriteOptions, 'signal' | 'durability'> = {}
+    options: Pick<AtomicWriteOptions, 'signal' | 'durability'> & ApiKeyStoragePolicy = {}
   ): Promise<ApiKeyEntry> {
     if (!request.name?.trim()) throw new Error('Key name is required');
     if (!request.envVarName?.trim()) throw new Error('Environment variable name is required');
@@ -128,7 +139,7 @@ export class ApiKeyService {
     }
 
     const now = new Date().toISOString();
-    const { method, value } = this.encrypt(request.value);
+    const { method, value } = this.encrypt(request.value, options.requireSecureBackend);
 
     if (request.id) {
       const idx = keys.findIndex((k) => k.id === request.id);
@@ -157,7 +168,7 @@ export class ApiKeyService {
       });
     }
 
-    await this.writeStore(keys, options);
+    await this.writeStore(keys, { signal: options.signal, durability: options.durability });
     const saved = keys[request.id ? keys.findIndex((k) => k.id === request.id) : keys.length - 1];
     return {
       id: saved.id,
@@ -244,11 +255,11 @@ export class ApiKeyService {
    * Main-only exact read for feature-owned credentials.
    * Returns null when the record is gone; throws when it cannot be decrypted.
    */
-  async readValueById(id: string): Promise<string | null> {
-    const keys = await this.readStoreFresh();
+  async readValueById(id: string, policy: ApiKeyStoragePolicy = {}): Promise<string | null> {
+    const keys = await this.readStoreFresh(policy);
     const stored = keys.find((key) => key.id === id);
     if (!stored) return null;
-    return this.decryptStored(stored);
+    return this.decryptStored(stored, policy.requireSecureBackend);
   }
 
   async getStorageStatus(): Promise<ApiKeyStorageStatus> {
@@ -300,14 +311,17 @@ export class ApiKeyService {
     }
   }
 
-  private encrypt(value: string): { method: EncryptionMethod; value: string } {
+  private encrypt(
+    value: string,
+    requireSecureBackend = false
+  ): { method: EncryptionMethod; value: string } {
     // Try OS keychain first
     if (this.isSecureBackend()) {
       try {
         const buf = safeStorage.encryptString(value);
         return { method: 'safeStorage', value: buf.toString('base64') };
       } catch (err) {
-        if (this.policy.requireSecureBackend)
+        if (this.policy.requireSecureBackend || requireSecureBackend)
           throw new Error(
             'Secure system credential storage failed. Unlock your keychain and try again.'
           );
@@ -315,7 +329,7 @@ export class ApiKeyService {
       }
     }
 
-    if (this.policy.requireSecureBackend)
+    if (this.policy.requireSecureBackend || requireSecureBackend)
       throw new Error(
         'Secure system credential storage is unavailable. Unlock your keychain and try again.'
       );
@@ -332,9 +346,12 @@ export class ApiKeyService {
     }
   }
 
-  private decryptStored(stored: StoredApiKey): string {
+  private decryptStored(stored: StoredApiKey, requireSecureBackend = false): string {
     const method = this.resolveMethod(stored);
-    if (this.policy.requireSecureBackend && (method !== 'safeStorage' || !this.isSecureBackend()))
+    if (
+      (this.policy.requireSecureBackend || requireSecureBackend) &&
+      (method !== 'safeStorage' || !this.isSecureBackend())
+    )
       throw new Error(
         'Secure system credential storage is unavailable. Unlock your keychain and sign in again.'
       );
@@ -471,37 +488,50 @@ export class ApiKeyService {
   // ── Storage I/O ─────────────────────────────────────────────────────────
 
   /** Read a fresh snapshot while excluding writers in other Desktop processes. */
-  private async readStoreFresh(): Promise<StoredApiKey[]> {
-    return this.withFreshStore(async (keys) => keys, !this.policy.requireSecureBackend);
+  private async readStoreFresh(policy: ApiKeyStoragePolicy = {}): Promise<StoredApiKey[]> {
+    return this.withFreshStore(
+      async (keys) => keys,
+      !(this.policy.requireSecureBackend || policy.requireSecureBackend),
+      policy.requireSecureBackend === true
+    );
   }
 
   /** Every cross-process read-modify-write uses the same lock and disk snapshot. */
   private async withFreshStore<T>(
     operation: (keys: StoredApiKey[]) => Promise<T> | T,
-    allowReadFallback = false
+    allowReadFallback = false,
+    preserveLegacyRecords = false
   ): Promise<T> {
     return withFileLock(
       this.filePath,
       async () => {
         this.cache = null;
         this.initialRead = undefined;
-        const keys = [...(await this.readStore(allowReadFallback))];
+        const keys = [...(await this.readStore(allowReadFallback, preserveLegacyRecords))];
         return operation(keys);
       },
       { preventLiveOwnerTakeover: true }
     );
   }
 
-  private readStore(allowReadFallback: boolean): Promise<StoredApiKey[]> {
+  private readStore(
+    allowReadFallback: boolean,
+    preserveLegacyRecords: boolean
+  ): Promise<StoredApiKey[]> {
     if (this.cache) return Promise.resolve(this.cache);
-    this.initialRead ??= this.loadStore(allowReadFallback).catch((error: unknown) => {
-      this.initialRead = undefined;
-      throw error;
-    });
+    this.initialRead ??= this.loadStore(allowReadFallback, preserveLegacyRecords).catch(
+      (error: unknown) => {
+        this.initialRead = undefined;
+        throw error;
+      }
+    );
     return this.initialRead;
   }
 
-  private async loadStore(allowReadFallback: boolean): Promise<StoredApiKey[]> {
+  private async loadStore(
+    allowReadFallback: boolean,
+    preserveLegacyRecords: boolean
+  ): Promise<StoredApiKey[]> {
     try {
       const raw = await fs.readFile(this.filePath, 'utf-8');
       const data: unknown = JSON.parse(raw);
@@ -511,8 +541,9 @@ export class ApiKeyService {
       // Fix file permissions if insecure
       await this.ensureFilePermissions();
 
-      // Migrate legacy entries (base64 → current method)
-      const migrated = this.migrateKeys(keys);
+      // A strict feature operation requires explicit key re-entry; reading its
+      // snapshot must not silently rewrite a legacy record through the shared fallback.
+      const migrated = !preserveLegacyRecords && this.migrateKeys(keys);
       if (migrated) {
         await this.writeStore(keys);
       }

@@ -225,7 +225,10 @@ export async function readReadinessProbeReceipts(
   selectedModel: string
 ) {
   assert(
-    path.basename(testRoot).startsWith('TEST-oc-') &&
+    (path.basename(testRoot).startsWith('TEST-oc-') ||
+      /^opencode-local-provider-app-launch-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(
+        path.basename(testRoot)
+      )) &&
       dataRoot === path.join(testRoot, 'runtime-data')
   );
   const unavailable = () => ({

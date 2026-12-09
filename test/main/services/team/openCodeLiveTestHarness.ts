@@ -77,6 +77,8 @@ export async function createOpenCodeLiveHarness(input: {
   runtimeAdapterOptions?: OpenCodeTeamRuntimeAdapterOptions;
   timeoutMs?: number;
   launchTimeoutMs?: number;
+  /** Use this case's synthetic runtime state on every platform. */
+  isolateRuntimeData?: boolean;
   configureServices?: (
     svc: TeamProvisioningService
   ) => Partial<HttpServices> | Promise<Partial<HttpServices> | void> | void;
@@ -106,6 +108,9 @@ export async function createOpenCodeLiveHarness(input: {
       CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ARGS_JSON: JSON.stringify(mcpLaunchSpec.args),
       CLAUDE_MULTIMODEL_AGENT_TEAMS_MCP_ENV_JSON: JSON.stringify(mcpLaunchSpec.env ?? {}),
     };
+    if (input.isolateRuntimeData) {
+      bridgeEnv.CLAUDE_MULTIMODEL_DATA_HOME = path.join(input.tempDir, 'runtime-data');
+    }
     const turnSettledEnv = await buildMemberWorkSyncRuntimeTurnSettledEnvironment({
       teamsBasePath: getTeamsBasePath(),
       provider: 'opencode',

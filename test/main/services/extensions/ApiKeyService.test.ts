@@ -238,6 +238,170 @@ describe('ApiKeyService', () => {
       consoleWarn.mockRestore();
     }
   });
+
+  const testKey = {
+    name: 'TEST feature credential',
+    envVarName: 'TEST_FEATURE_KEY',
+    value: 'TEST-synthetic-feature-value',
+    scope: 'user' as const,
+  };
+
+  it('refuses a strict operation without changing the shared vault fallback or mutation queue', async () => {
+    await expect(service.save(testKey, { requireSecureBackend: true })).rejects.toThrow(
+      'Secure system credential storage is unavailable'
+    );
+    await expect(fs.access(path.join(tempDir, 'api-keys.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+
+    const saved = await service.save(testKey);
+    await expect(service.readValueById(saved.id)).resolves.toBe(testKey.value);
+    const stored = JSON.parse(await fs.readFile(path.join(tempDir, 'api-keys.json'), 'utf8'));
+    expect(stored).toEqual([
+      expect.objectContaining({ id: saved.id, encryptionMethod: 'aes-local' }),
+    ]);
+  });
+
+  it('rejects the Linux basic_text backend for a strict operation', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
+    try {
+      vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+      vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('basic_text');
+      await expect(service.save(testKey, { requireSecureBackend: true })).rejects.toThrow(
+        'Secure system credential storage is unavailable'
+      );
+      expect(safeStorage.encryptString).not.toHaveBeenCalled();
+      await expect(fs.access(path.join(tempDir, 'api-keys.json'))).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
+  it('does not fall back when the secure backend fails during a strict save', async () => {
+    vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+    vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
+    vi.mocked(safeStorage.encryptString).mockImplementation(() => {
+      throw new Error('TEST keychain locked');
+    });
+    await expect(service.save(testKey, { requireSecureBackend: true })).rejects.toThrow(
+      'Secure system credential storage failed'
+    );
+    await expect(fs.access(path.join(tempDir, 'api-keys.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  it('distinguishes retained fallback records without rewriting them during strict reads', async () => {
+    const saved = await service.save(testKey);
+    const before = await fs.readFile(path.join(tempDir, 'api-keys.json'), 'utf8');
+    await expect(service.readValueById(saved.id, { requireSecureBackend: true })).rejects.toThrow(
+      'Secure system credential storage is unavailable'
+    );
+    await expect(service.readValueById(saved.id)).resolves.toBe(testKey.value);
+    expect(await fs.readFile(path.join(tempDir, 'api-keys.json'), 'utf8')).toBe(before);
+  });
+
+  it('does not substitute an empty-store fallback for a strict operation read', async () => {
+    const filePath = path.join(tempDir, 'api-keys.json');
+    await fs.writeFile(filePath, '{TEST-invalid-json');
+    await expect(service.readValueById('TEST-missing')).resolves.toBeNull();
+    await expect(
+      service.readValueById('TEST-missing', { requireSecureBackend: true })
+    ).rejects.toThrow();
+    expect(await fs.readFile(filePath, 'utf8')).toBe('{TEST-invalid-json');
+  });
+
+  it('preserves legacy base64 records until explicit secure re-entry', async () => {
+    const filePath = path.join(tempDir, 'api-keys.json');
+    const legacy = {
+      id: 'TEST-legacy-record',
+      name: testKey.name,
+      envVarName: testKey.envVarName,
+      encryptedValue: Buffer.from(testKey.value).toString('base64'),
+      encrypted: false,
+      scope: 'user',
+      createdAt: '2026-12-09T00:00:00.000Z',
+    };
+    const original = JSON.stringify([legacy]);
+    await fs.writeFile(filePath, original, { mode: 0o600 });
+
+    await expect(service.readValueById(legacy.id, { requireSecureBackend: true })).rejects.toThrow(
+      'Secure system credential storage is unavailable'
+    );
+    await expect(service.save(testKey, { requireSecureBackend: true })).rejects.toThrow(
+      'Secure system credential storage is unavailable'
+    );
+    expect(await fs.readFile(filePath, 'utf8')).toBe(original);
+
+    vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+    vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
+    vi.mocked(safeStorage.encryptString).mockImplementation((value) =>
+      Buffer.from(`TEST-sealed:${value}`)
+    );
+    vi.mocked(safeStorage.decryptString).mockImplementation((value) =>
+      value.toString().slice('TEST-sealed:'.length)
+    );
+    await expect(service.readValueById(legacy.id, { requireSecureBackend: true })).rejects.toThrow(
+      'Secure system credential storage is unavailable'
+    );
+    expect(await fs.readFile(filePath, 'utf8')).toBe(original);
+
+    const restored = await service.save(testKey, { requireSecureBackend: true });
+    const stored = JSON.parse(await fs.readFile(filePath, 'utf8'));
+    expect(stored).toEqual([
+      legacy,
+      expect.objectContaining({ id: restored.id, encryptionMethod: 'safeStorage' }),
+    ]);
+    await expect(service.readValueById(restored.id, { requireSecureBackend: true })).resolves.toBe(
+      testKey.value
+    );
+  });
+
+  it('cannot weaken the constructor policy with an operation override', async () => {
+    const retained = await service.save(testKey);
+    const strict = new ApiKeyService(tempDir, { requireSecureBackend: true });
+    await expect(strict.save(testKey, { requireSecureBackend: false })).rejects.toThrow(
+      'Secure system credential storage is unavailable'
+    );
+    await expect(
+      strict.readValueById(retained.id, { requireSecureBackend: false })
+    ).rejects.toThrow('Secure system credential storage is unavailable');
+  });
+
+  it('uses one serialized store for strict and ordinary saves and reads the secure record', async () => {
+    vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+    vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
+    vi.mocked(safeStorage.encryptString).mockImplementation((value) =>
+      Buffer.from(`TEST-sealed:${value}`)
+    );
+    vi.mocked(safeStorage.decryptString).mockImplementation((value) =>
+      value.toString().slice('TEST-sealed:'.length)
+    );
+
+    const [ordinary, strict] = await Promise.all([
+      service.save({ ...testKey, name: 'TEST ordinary key' }),
+      service.save({ ...testKey, name: 'TEST strict key' }, { requireSecureBackend: true }),
+    ]);
+    expect(ordinary.id).not.toBe(strict.id);
+    const stored = JSON.parse(await fs.readFile(path.join(tempDir, 'api-keys.json'), 'utf8'));
+    expect(stored.map((record: { id: string }) => record.id)).toEqual([ordinary.id, strict.id]);
+    expect(
+      stored.every(
+        (record: { encryptionMethod: string }) => record.encryptionMethod === 'safeStorage'
+      )
+    ).toBe(true);
+    await expect(service.readValueById(strict.id, { requireSecureBackend: true })).resolves.toBe(
+      testKey.value
+    );
+    vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(false);
+    await expect(service.readValueById(strict.id, { requireSecureBackend: true })).rejects.toThrow(
+      'Secure system credential storage is unavailable'
+    );
+  });
+
   it('merges concurrent credential writes from independent Desktop vault owners', async () => {
     const otherOwner = new ApiKeyService(tempDir);
     await Promise.all([

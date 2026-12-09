@@ -3,6 +3,7 @@ import {
   toOpenCodeGatewayProviderId,
 } from '../adapters/output/GatewayRuntimeMappings';
 
+import type { GatewayUsageSourceInfo } from '../../core/application/usage';
 import type { GatewayProviderState, GatewayUsageSource } from '../../core/domain';
 
 /** Project the runtime's source-owned team/member/usageRef/model identity without its secret. */
@@ -49,4 +50,23 @@ export function retireOrRetainPreviousGatewaySource(
     return;
   }
   retireGatewayUsageSource(state, previous.gatewayUsageRef, nowIso);
+}
+
+export function sourceToUsageInfo(source: GatewayUsageSource): GatewayUsageSourceInfo {
+  return {
+    managed: source.managed,
+    fundingSource: source.fundingSource,
+    gatewayUsageRef: source.gatewayUsageRef,
+    canonicalEndpoint: source.canonicalEndpoint,
+    allowPrivateNetwork: source.allowPrivateNetwork,
+    teamName: source.teamName,
+    memberName: source.memberName,
+    agentId: source.agentId ?? `${source.teamName}:${source.memberName}`,
+    firstUsageDay: source.firstUsageDay,
+    hasActiveBinding: source.hasActiveBinding,
+    lastBoundAt: source.lastBoundAt,
+    lastUnboundAt: source.lastUnboundAt,
+    hasRuntimeArtifact: source.hasRuntimeArtifact,
+    runtimeArtifactRetiredAt: source.runtimeArtifactRetiredAt,
+  };
 }

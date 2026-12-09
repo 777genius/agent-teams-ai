@@ -2,6 +2,24 @@ import assert from 'node:assert/strict';
 import type { FixtureCdp } from './cdp.ts';
 
 export const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const JAVASCRIPT_STRING_LITERAL_ESCAPES: Readonly<Record<string, string>> = {
+  '<': '\\u003c',
+  '>': '\\u003e',
+  '&': '\\u0026',
+  '/': '\\u002f',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029',
+};
+
+/** Encode untrusted data as one complete JavaScript string literal for CDP expressions. */
+export function javascriptStringLiteral(value: string): string {
+  const encoded = JSON.stringify(value);
+  if (encoded === undefined) throw new TypeError('Unable to encode JavaScript string literal.');
+  return encoded.replace(/[<>&\/\u2028\u2029]/g, (character) =>
+    JAVASCRIPT_STRING_LITERAL_ESCAPES[character] ?? character
+  );
+}
 export interface Box {
   x: number;
   y: number;
@@ -296,10 +314,10 @@ export class VisualBoard {
     return result as unknown as TooltipBaseline;
   }
   element(selector: string): string {
-    return `${this.root}.querySelector(${JSON.stringify(selector)})`;
+    return `${this.root}.querySelector(${javascriptStringLiteral(selector)})`;
   }
   button(label: string): string {
-    return `Array.from(${this.root}.querySelectorAll('button')).find(e=>e.textContent?.trim()===${JSON.stringify(label)})`;
+    return `Array.from(${this.root}.querySelectorAll('button')).find(e=>e.textContent?.trim()===${javascriptStringLiteral(label)})`;
   }
   async ready(): Promise<void> {
     await this.cdp.waitFor(
@@ -647,15 +665,15 @@ export class VisualBoard {
   async choose(label: 'Grouping' | 'Ordering', choice: string): Promise<void> {
     if (!(await this.cdp.evaluate(`Boolean(document.querySelector('.display-pop'))`)))
       await this.click(this.button('Display'));
-    const row = `Array.from(document.querySelectorAll('.display-row')).find(e=>e.querySelector('[data-slot="label"],label')?.textContent?.trim()===${JSON.stringify(label)})?.querySelector('button')`;
+    const row = `Array.from(document.querySelectorAll('.display-row')).find(e=>e.querySelector('[data-slot="label"],label')?.textContent?.trim()===${javascriptStringLiteral(label)})?.querySelector('button')`;
     await this.click(row);
-    const menu = `document.querySelector('[role="menu"][aria-label="${label}"]')`;
+    const menu = `document.querySelector(${javascriptStringLiteral(`[role="menu"][aria-label="${label}"]`)})`;
     await this.cdp.waitFor(menu, label + ' choice menu');
     await this.click(
-      `Array.from(${menu}.querySelectorAll('[role^="menuitem"]')).find(e=>e.textContent?.trim()===${JSON.stringify(choice)})`
+      `Array.from(${menu}.querySelectorAll('[role^="menuitem"]')).find(e=>e.textContent?.trim()===${javascriptStringLiteral(choice)})`
     );
     await this.cdp.waitFor(
-      `(${row})?.textContent?.trim()===${JSON.stringify(choice)}`,
+      `(${row})?.textContent?.trim()===${javascriptStringLiteral(choice)}`,
       'applied ' + choice
     );
     await this.key('Escape');

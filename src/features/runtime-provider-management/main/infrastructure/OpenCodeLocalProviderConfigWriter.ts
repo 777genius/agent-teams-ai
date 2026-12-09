@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
+import { secretFingerprintsEqual } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import { findNodeAtLocation, type ParseError, parseTree } from 'jsonc-parser';
 
 import { buildRuntimeLocalProviderModelRoute } from '../../core/domain';
@@ -171,10 +172,14 @@ export class OpenCodeLocalProviderConfigWriter {
       if (ownership && !gatewayOwnershipMatches(ownership, target, configPath))
         throw ownershipConflict();
       if (existingProvider) {
+        const inputFingerprint = ownership?.inputFingerprintKdf
+          ? await gatewayProviderInputDigest(input, ownership.inputFingerprintKdf)
+          : null;
         if (
           !ownership ||
+          !inputFingerprint ||
           !gatewayProviderUnchanged(configTree, ownership) ||
-          ownership.inputDigest !== gatewayProviderInputDigest(input)
+          !secretFingerprintsEqual(inputFingerprint.fingerprint, ownership.inputDigest)
         )
           throw ownershipConflict();
         // A source's endpoint/key are immutable; later runs may select another model.
@@ -312,6 +317,7 @@ export class OpenCodeLocalProviderConfigWriter {
         ? {
             beforeConfigCommit: async (contents: string, credentialReference: string) => {
               const tree = parseTree(contents)!;
+              const inputFingerprint = await gatewayProviderInputDigest(input);
               await writeGatewayOwnership(location!.markerPath, {
                 schemaVersion: 1,
                 owner: 'agent-teams-gateway',
@@ -320,7 +326,8 @@ export class OpenCodeLocalProviderConfigWriter {
                 configPath,
                 credentialReference,
                 providerDigest: gatewayProviderDigest(tree, input.providerId),
-                inputDigest: gatewayProviderInputDigest(input),
+                inputDigest: inputFingerprint.fingerprint,
+                inputFingerprintKdf: inputFingerprint.fingerprintKdf,
               });
             },
           }

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { mkdtemp } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -7,6 +9,7 @@ import { GatewayCredentialStore } from '../main/adapters/output/GatewayCredentia
 import { GatewayProviderService } from '../main/application/GatewayProviderService';
 import { JsonGatewayProviderStore } from '../main/infrastructure/JsonGatewayProviderStore';
 
+import type { GatewayProviderStorePort } from '../core/application/ports';
 import type { ApiKeyEntry } from '@shared/types/extensions/apikey';
 
 class FakeApiKeys {
@@ -50,6 +53,53 @@ async function createService(): Promise<{
 }
 
 describe('GatewayProviderService', () => {
+  it('rechecks binding authority after deriving the fingerprint and before writing the credential', async () => {
+    const { service, store, apiKeys } = await createService();
+    const profile = await service.saveProfile({
+      displayName: 'TEST delayed binding',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    const state = await store.read();
+    const capturedStore: GatewayProviderStorePort = {
+      async read() {
+        return structuredClone(state);
+      },
+      async mutate(mutator, assertCurrent) {
+        assertCurrent?.();
+        const draft = structuredClone(state);
+        const result = await mutator(draft);
+        assertCurrent?.();
+        Object.assign(state, draft);
+        return result;
+      },
+    };
+    const captured = new GatewayProviderService({
+      store: capturedStore,
+      credentials: new GatewayCredentialStore(apiKeys),
+      clock: { now: () => new Date('2026-12-09T00:00:00.000Z') },
+    });
+    let current = true;
+    const binding = captured.bindMember(
+      {
+        teamName: 'TEST-team',
+        memberName: 'TEST-member',
+        profileId: profile.id,
+        apiKey: 'TEST-synthetic-delayed-binding-key',
+      },
+      undefined,
+      undefined,
+      undefined,
+      () => {
+        if (!current) throw new Error('TEST binding authority expired');
+      }
+    );
+    current = false;
+    await expect(binding).rejects.toThrow('TEST binding authority expired');
+    expect(apiKeys.records.size).toBe(0);
+    expect(state.bindings).toEqual([]);
+    expect(state.sources).toEqual([]);
+  });
+
   it('retires all deleted-team bindings while retaining history, credentials and other teams', async () => {
     const { service, store, apiKeys } = await createService();
     const profile = await service.saveProfile({
@@ -205,6 +255,101 @@ describe('GatewayProviderService', () => {
     expect(restored.sources).toHaveLength(1);
     expect(restored.sources[0].secretStorageRef).toBe('key-2');
   });
+
+  it('migrates a legacy fast fingerprint only after exact re-entry of the stored key', async () => {
+    const { service, store } = await createService();
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    const owner = {
+      teamName: 'team',
+      memberName: 'alice',
+      profileId: profile.id,
+      apiKey: 'gw-key-alice',
+    };
+    const original = await service.bindMember(owner);
+    await store.mutate(async (state) => {
+      const source = state.sources[0];
+      if (!source) throw new Error('TEST legacy gateway source missing');
+      source.keyFingerprint = createHash('sha256').update(owner.apiKey, 'utf8').digest('hex');
+      delete source.keyFingerprintKdf;
+    });
+
+    expect((await service.listBindings())[0].credentialStatus).toBe('credential_changed');
+    const migrated = await service.bindMember(owner);
+    const state = await store.read();
+    expect(migrated.gatewayUsageRef).toBe(original.gatewayUsageRef);
+    expect(state.sources).toHaveLength(1);
+    expect(state.sources[0]?.keyFingerprintKdf).toMatchObject({ version: 1 });
+    expect(await service.resolveMemberConnection('team', 'alice')).toMatchObject({
+      gatewayUsageRef: original.gatewayUsageRef,
+      apiKey: 'gw-key-alice',
+    });
+  });
+
+  it('does not migrate a legacy usage source when its stored secret was edited', async () => {
+    const { service, store, apiKeys } = await createService();
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    const owner = {
+      teamName: 'team',
+      memberName: 'alice',
+      profileId: profile.id,
+      apiKey: 'gw-key-original',
+    };
+    const original = await service.bindMember(owner);
+    const originalFingerprint = createHash('sha256').update(owner.apiKey, 'utf8').digest('hex');
+    await store.mutate(async (state) => {
+      const source = state.sources[0];
+      if (!source) throw new Error('TEST original gateway source missing');
+      source.keyFingerprint = originalFingerprint;
+      delete source.keyFingerprintKdf;
+    });
+    // Simulate a user editing the shared API-key record outside the gateway binding.
+    apiKeys.records.set('key-1', 'gw-key-replacement');
+
+    const replacement = await service.bindMember({ ...owner, apiKey: 'gw-key-replacement' });
+    const state = await store.read();
+    expect(replacement.gatewayUsageRef).not.toBe(original.gatewayUsageRef);
+    expect(state.sources).toHaveLength(2);
+    expect(
+      state.sources.find((source) => source.gatewayUsageRef === original.gatewayUsageRef)
+    ).toMatchObject({
+      keyFingerprint: originalFingerprint,
+      secretStorageRef: 'key-1',
+      hasActiveBinding: false,
+    });
+    expect(
+      state.sources.find((source) => source.gatewayUsageRef === replacement.gatewayUsageRef)
+    ).toMatchObject({
+      secretStorageRef: 'key-2',
+      hasActiveBinding: true,
+      keyFingerprintKdf: { version: 1 },
+    });
+  });
+
+  it('verifies large binding lists without exhausting the fingerprint KDF queue', async () => {
+    const { service } = await createService();
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    for (let index = 0; index < 9; index += 1) {
+      await service.bindMember({
+        teamName: 'team',
+        memberName: `member-${index}`,
+        profileId: profile.id,
+        apiKey: `gw-key-${index}`,
+      });
+    }
+
+    const bindings = await service.listBindings();
+    expect(bindings).toHaveLength(9);
+    expect(bindings.every((binding) => binding.credentialStatus === 'ready')).toBe(true);
+  }, 30_000);
 
   it('rejects another owner and a different endpoint before probing', async () => {
     const { service } = await createService();
