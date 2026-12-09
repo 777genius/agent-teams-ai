@@ -49,6 +49,7 @@ import {
 import { setAppDataBasePath } from '@main/utils/pathDecoder';
 
 import { CapturedCodexRuntimeInstaller } from '../../../../src/features/codex-runtime-installer/main/application/CapturedCodexRuntimeInstaller';
+import { PackageOnlyCodexRuntimeInstaller } from '../../../../src/features/codex-runtime-installer/main/application/PackageOnlyCodexRuntimeInstaller';
 import { captureCodexNativeSelection } from '../../../../src/features/codex-runtime-installer/main/infrastructure/captureCodexNativeSelection';
 import {
   captureAppManagedCodexRuntime,
@@ -258,6 +259,57 @@ describe('CodexRuntimeInstallerService resolver', () => {
     };
     return { kind: 'package-only' as const, resolver };
   }
+
+  it('rejects prerelease CODEX_CLI_PATH overrides before package-only installation', async () => {
+    vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+    vi.stubEnv('CODEX_CLI_PATH', '/TEST-codex');
+    execCliMock.mockResolvedValue({ stdout: 'codex-cli 0.162.0-beta.1\\n', stderr: '' });
+    const native = {
+      getStatus: vi.fn(async () => ({
+        installed: true,
+        version: '0.162.0',
+        latestVersion: '0.162.0',
+        updateAvailable: false,
+        source: 'app-managed' as const,
+        state: 'ready' as const,
+      })),
+      installCaptured: vi.fn(),
+      publishCapturedStatus: vi.fn(),
+      invalidateStatusCache: vi.fn(),
+    };
+    const installer = new PackageOnlyCodexRuntimeInstaller(native);
+    const request = packageOnlyRequest();
+    await expect(installer.getStatus(request)).resolves.toMatchObject({
+      state: 'failed',
+      needsRestart: false,
+      error: expect.stringContaining('unsupported Codex version'),
+    });
+    await expect(installer.install(request)).rejects.toThrow('unsupported Codex version');
+    expect(native.installCaptured).not.toHaveBeenCalled();
+  });
+
+  it('accepts a stable CODEX_CLI_PATH override for package-only readiness', async () => {
+    vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+    vi.stubEnv('CODEX_CLI_PATH', '/TEST-codex');
+    execCliMock.mockResolvedValue({ stdout: 'codex-cli 0.162.0\\n', stderr: '' });
+    const native = {
+      getStatus: vi.fn(async () => ({
+        installed: true,
+        version: '0.162.0',
+        latestVersion: '0.162.0',
+        updateAvailable: false,
+        source: 'app-managed' as const,
+        state: 'ready' as const,
+      })),
+      installCaptured: vi.fn(),
+      publishCapturedStatus: vi.fn(),
+      invalidateStatusCache: vi.fn(),
+    };
+    const result = await new PackageOnlyCodexRuntimeInstaller(native).getStatus(packageOnlyRequest());
+    expect(result).toMatchObject({ state: 'failed', needsRestart: true });
+    expect(result.error).toContain('Restart the app');
+    expect(native.installCaptured).not.toHaveBeenCalled();
+  });
 
   it('stages a qualified package without publishing a source and keeps restart required on status refresh', async () => {
     vi.stubEnv('AGENT_TEAMS_BACKEND', '');
