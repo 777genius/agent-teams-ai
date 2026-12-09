@@ -3,6 +3,7 @@ import { settledRuntimeInput } from '../runtime/settledRuntimeInput.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import { memberBinding } from '../team/DeliveryRecovery.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeLaunchMembers } from './runtimeLaunchMembers.js';
 import type { RuntimeMemberBinding, TeamMember } from '../team/contracts.js';
@@ -126,8 +127,14 @@ export function readCreatedLaunchAdmission(options: {
     ? options.readObservations(selected.team.definition.binding.teamId,
       selected.team.launchId ?? selected.team.definition.scope.runId)
     : selected.entries ?? options.entries.filter(entry => entry.team === selected.team);
-  assertRosterEditable({ members: runtimeLaunchMembers(selected.team, entries), entries,
-    launch: selected.launch, runtime, action: 'read' });
+  const members = runtimeLaunchMembers(selected.team, entries);
+  try {
+    assertRosterEditable({ members, entries, launch: selected.launch, runtime, action: 'read' });
+  } catch (error) {
+    if (error instanceof RuntimeOwnerError && error.code === 'hold')
+      throw new TeamLaunchError('hold', 'creation-launch-unresolved');
+    throw error;
+  }
   return { launch, partialCreated: true as const };
 }
 

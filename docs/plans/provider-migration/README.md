@@ -2,6 +2,33 @@
 
 ## Текущая приёмка — 9 декабря 2026
 
+На опубликованном `f8f1a867` исходная пара C10 прошла **2/2** с прежним
+30000 ms watchdog: 29144 / 26179 ms, без отмен и пропусков. Исходный Create62
+впервые завершил обе allocation-проверки до их deadlines, `[C,C]` и повторный
+Start, затем упал на причине отказа старого Create: Runtime `hold` не имел
+ожидаемого `creation-launch-unresolved`. Последующие финальные assertions
+этой попытки не достигнуты; весь Create62 остаётся FAIL.
+
+Узкое исправление в `readCreatedLaunchAdmission` сохраняет полную проверку
+custody и переводит только типизированный Runtime `hold` в существующую
+Create-причину. Новый regression проверяет семь остальных видов ошибок по
+идентичности объекта, исходный partial result и нулевые opens. Он прошёл вместе
+с existing custody-debt/foreign-owner cases, полной Host test типизацией,
+strict ledger/Host build, scoped lint и source cap. Неправильно подготовленная
+первая версия нового fixture сохранена как FAIL; исправленный fixture включает
+существующий source port и проходит. Исходный Create62 не ослаблен.
+
+Дополнительный исходный admitted-source replay на том же working snapshot
+завершился FAIL: readiness первого member пришла на 4355 ms после его deadline.
+Из этого результата не следует исправление latency; повтор обоих исходных
+сценариев на объединённом source ещё требуется. Новая входящая интеграция
+`fef05b44` квалифицируется отдельно от этих результатов.
+
+Actual Team UI на чистом `f8f1a867` остаётся INCOMPLETE: Host prebuild прошёл,
+Vite SSR получил SIGKILL до renderer/CDP/screenshot. Причина сигнала не доказана.
+Отдельный обнаруженный Node staging prerequisite теперь прошёл штатный download,
+проверку locked SHA-256, версии 24.21.0 и бинарника. Это ещё не UI PASS.
+
 На зафиксированном `59cc68ef` изменённые Stop/cleanup и reconciliation
 проверки прошли **91/91**, выбор Host и сохранение profile seeds — **48/48**.
 Все пять suites завершены исходным runner, без failures/skips/cancellations;

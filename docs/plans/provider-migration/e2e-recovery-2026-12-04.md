@@ -4,6 +4,62 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 9 December 2026
 
+### Published f8 C10 result and the Create recovery error contract
+
+The original plain C10 pair passed **2/2** on clean published `f8f1a867`:
+29144.287 ms / 26178.881 ms under the unchanged 30000 ms case watchdogs.
+Full source/dist/HEAD manifests matched the fresh strict build before and after;
+there were no failures, cancellations, skips, profiler or added observer.
+
+The original Create62 on that same source failed later than earlier runs. Both
+successful Runtime opening writes and both fixture readiness callbacks preceded
+their captured deadlines (readiness margins 2593 / 8055 ms). The original
+allocation wait, exact `[C,C]` assertion and repeated fresh Start completed.
+Old Create correctly refused, but `RuntimeOwner.assertMemberReleased` exposed
+`RuntimeOwnerError('hold')` without the expected Create reason. Final opens,
+immutable B bytes and registry-count assertions after that rejection were not
+reached. No failure-path allocation snapshot was emitted because allocation passed.
+
+The correction wraps only the existing `assertRosterEditable` call inside
+`readCreatedLaunchAdmission`: typed Runtime `hold` becomes the existing
+`TeamLaunchError('hold', 'creation-launch-unresolved')`; every other error is
+rethrown unchanged. Original capture/observation/member selection and admitted
+replay remain outside the catch. All custody checks and original deadlines remain.
+Estimated scope: 9–12 production LOC and 45–55 regression LOC; complexity 3,
+reliability 9, confidence 9 (1–10). Two independent reviews accepted the narrow
+mapping. Independent review caught a missing source-port option in the initial
+new fixture; its failed execution and separate owned cleanup are retained.
+
+On the corrected two-file working snapshot (diff SHA-256
+`b0fbabe51e38dae794fb62f1a948a72e876ee64f08ea6f9775d80d308b23993f`), fresh
+strict ledger/Host build, full Host test typing, the new error-identity table,
+existing custody-debt and foreign-owner cases, scoped fast lint and source-size
+guard passed. Lint retains one pre-existing unsafe-finally warning. The additional
+original admitted-source replay failed its unchanged allocation assertion:
+first-member readiness was 4355 ms late (factory 4026 ms / provider 3682 ms late).
+Its CPU/phase cause is not established. The helper stopped there, so the corrected
+Create62 had not run in that invocation. Do not convert these scoped results into
+an original-flow or complete Host PASS. Incoming `fef05b44` changes require their
+own combined-source execution; they are not an inferred latency remedy.
+
+The clean-f8 actual TeamUI run completed Host prebuild, then Vite SSR received
+SIGKILL in 28.764 s, before renderer readiness. Original verifier refused; no PNG
+or user-control proof exists. Source/dist and owned cleanup were verified. The
+separate missing Node prerequisite is repaired through unchanged `stage-node.ts`
+under existing outer transport: locked official archive SHA-256
+`6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e88dc5ff`, Node 24.21.0
+and binary SHA-256 `7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c`
+verified. The closed app environment, original runtime pin and startup budget
+were unchanged. Fresh actual UI and resource attribution remain outstanding.
+
+Evidence: `c10-plain-f8f1a867-stl3l78p`,
+`host-create62-plain-f8f1a867-b2cadfjh`,
+`create-recovery-fix-f8f1a867-{ux01qcic,dif1nw1m}`,
+`create-fix-fast-gates-y25m5mr9`, `desktop-team-f8f1a867-9fbm7utn`, and
+`stage-node-f8f1a867-1cb1eajt`. Each keeps its actual source/fixture snapshot and
+distinct PASS/FAIL/INCOMPLETE outcome. PR #982 stays unmerged; release and default
+activation remain outside this continuation.
+
 ### Current checkpoint: Gateway, Stop and complete type-scope accounting
 
 The `fa4bbae1` Gateway cohort has 201 applicable functional PASS: 200 existing
