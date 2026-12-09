@@ -806,34 +806,117 @@ describe('TeamLaunchStateStore', () => {
     }
   );
 
-  it.each([
-    { stoppedRunId: 'retired-run', summaryExists: false, acknowledged: true },
-    { stoppedRunId: 'retired-run', summaryExists: true, acknowledged: false },
-    { stoppedRunId: 'successor-run', summaryExists: false, acknowledged: false },
-  ])(
-    'acknowledges an already cleared original Stop only when both files are absent (%j)',
-    async ({ stoppedRunId, summaryExists, acknowledged }) => {
+  it.each(
+    (['launch', 'stop'] as const).flatMap((kind) =>
+      [
+        { runId: 'retired-run', summaryExists: false, unreadableState: false, acknowledged: true },
+        { runId: 'retired-run', summaryExists: true, unreadableState: false, acknowledged: false },
+        {
+          runId: 'successor-run',
+          summaryExists: false,
+          unreadableState: false,
+          acknowledged: false,
+        },
+        { runId: 'retired-run', summaryExists: false, unreadableState: true, acknowledged: false },
+      ].map((row) => ({ ...row, kind }))
+    )
+  )(
+    'acknowledges already cleared original $kind only when both files are absent (%j)',
+    async ({ kind, runId, summaryExists, unreadableState, acknowledged }) => {
       const statePath = getTeamLaunchStatePath('demo');
       const summaryPath = getTeamLaunchSummaryPath('demo');
       const freshnessPath = getTeamLaunchFreshnessPath('demo');
       const freshness = JSON.stringify({
         version: 1,
         teamName: 'demo',
-        kind: 'stop',
-        stopId: 'stop-1',
-        stoppedRunId,
+        ...(kind === 'launch' ? { kind, runId } : { kind, stopId: 'stop-1', stoppedRunId: runId }),
       });
       fs.writeFileSync(freshnessPath, freshness);
       if (summaryExists) fs.writeFileSync(summaryPath, 'retained-summary');
+      if (unreadableState) fs.writeFileSync(statePath, '{ not json');
       const onCleared = vi.fn();
+      const remove = vi.spyOn(fs.promises, 'rm');
 
-      await new TeamLaunchStateStore().clear('demo', () => true, 'retired-run', onCleared);
+      try {
+        await new TeamLaunchStateStore().clear('demo', () => true, 'retired-run', onCleared);
 
-      expect(onCleared).toHaveBeenCalledTimes(acknowledged ? 1 : 0);
-      expect(fs.existsSync(statePath)).toBe(false);
-      expect(fs.existsSync(summaryPath)).toBe(summaryExists);
-      if (summaryExists) expect(fs.readFileSync(summaryPath, 'utf8')).toBe('retained-summary');
-      expect(fs.readFileSync(freshnessPath, 'utf8')).toBe(freshness);
+        expect(onCleared).toHaveBeenCalledTimes(acknowledged ? 1 : 0);
+        expect(remove).not.toHaveBeenCalled();
+        expect(fs.existsSync(statePath)).toBe(unreadableState);
+        expect(fs.existsSync(summaryPath)).toBe(summaryExists);
+        if (unreadableState) expect(fs.readFileSync(statePath, 'utf8')).toBe('{ not json');
+        if (summaryExists) expect(fs.readFileSync(summaryPath, 'utf8')).toBe('retained-summary');
+        expect(fs.readFileSync(freshnessPath, 'utf8')).toBe(freshness);
+      } finally {
+        remove.mockRestore();
+      }
+    }
+  );
+
+  it.each(
+    (['launch', 'stop'] as const).flatMap((kind) =>
+      (['authority', 'freshness', 'unreadable'] as const).map((change) => ({ kind, change }))
+    )
+  )(
+    'refuses an absent $kind acknowledgement after $change changes during inspection',
+    async ({ kind, change }) => {
+      const freshnessPath = getTeamLaunchFreshnessPath('demo');
+      const freshness = {
+        version: 1,
+        teamName: 'demo',
+        ...(kind === 'launch'
+          ? { kind, runId: 'retired-run' }
+          : { kind, stopId: 'stop-1', stoppedRunId: 'retired-run' }),
+      };
+      fs.writeFileSync(freshnessPath, JSON.stringify(freshness));
+      let current = true;
+      const onCleared = vi.fn();
+      const remove = vi.spyOn(fs.promises, 'rm');
+      const inspect = vi.spyOn(fs.promises, 'lstat').mockImplementation(async (target) => {
+        await Promise.resolve();
+        if (String(target) === getTeamLaunchSummaryPath('demo')) {
+          if (change === 'authority') current = false;
+          if (change === 'freshness')
+            fs.writeFileSync(
+              freshnessPath,
+              JSON.stringify({
+                ...freshness,
+                ...(kind === 'launch' ? { runId: 'successor-run' } : { stopId: 'stop-2' }),
+              })
+            );
+        }
+        throw Object.assign(new Error('TEST publication inspection'), {
+          code: change === 'unreadable' ? 'EACCES' : 'ENOENT',
+        });
+      });
+      try {
+        await new TeamLaunchStateStore().clear('demo', () => current, 'retired-run', onCleared);
+        expect(inspect).toHaveBeenCalledTimes(2);
+        expect(onCleared).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+      } finally {
+        inspect.mockRestore();
+        remove.mockRestore();
+      }
+    }
+  );
+
+  it.each(['missing freshness', 'missing authority'] as const)(
+    'refuses an absent launch acknowledgement with %s',
+    async (missing) => {
+      if (missing !== 'missing freshness')
+        fs.writeFileSync(
+          getTeamLaunchFreshnessPath('demo'),
+          JSON.stringify({ version: 1, teamName: 'demo', kind: 'launch', runId: 'retired-run' })
+        );
+      const onCleared = vi.fn();
+      await new TeamLaunchStateStore().clear(
+        'demo',
+        missing === 'missing authority' ? undefined : () => true,
+        'retired-run',
+        onCleared
+      );
+      expect(onCleared).not.toHaveBeenCalled();
     }
   );
 
