@@ -31,7 +31,7 @@ export async function qualifyProjectScope(
     await cdp.evaluate(
       `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(directory)})`
     );
-    const action = `document.querySelector('[data-team-name="${team}"] [aria-label="Open project pull requests"]')`;
+    const action = `Array.from(document.querySelectorAll('[data-team-name]')).find((element)=>element.getAttribute('data-team-name')===${JSON.stringify(team)})?.querySelector('[aria-label="Open project pull requests"]')`;
     await cdp.waitFor(action, 'registered team project entry');
     await s.click(action);
   };
@@ -48,7 +48,7 @@ export async function qualifyProjectScope(
     let diagnostics: unknown;
     try {
       diagnostics = await cdp.evaluate(
-        `(async()=>{const s=window.__agentTeamsDevStore.getState();const groups=await window.electronAPI.getRepositoryGroups();return {firstTab:${JSON.stringify(firstTab)},worktreeId:${JSON.stringify(worktreeId)},activeTabId:s.activeTabId,selectedProjectId:s.selectedProjectId,tabs:s.getAllPaneTabs().filter(t=>t.type==='pr-monitor').map(t=>({id:t.id,contextId:t.contextId,projectId:t.projectId})),teamHeader:document.querySelector('[data-team-name="${primary.worktreeTeamName}"]')?.innerText??null,worktreeEntries:groups.flatMap(g=>g.worktrees).filter(w=>w.path===${JSON.stringify(primary.otherWorktree)}).map(w=>({id:w.id,path:w.path}))};})()`
+        `(async()=>{const s=window.__agentTeamsDevStore.getState();const groups=await window.electronAPI.getRepositoryGroups();return {firstTab:${JSON.stringify(firstTab)},worktreeId:${JSON.stringify(worktreeId)},activeTabId:s.activeTabId,selectedProjectId:s.selectedProjectId,tabs:s.getAllPaneTabs().filter(t=>t.type==='pr-monitor').map(t=>({id:t.id,contextId:t.contextId,projectId:t.projectId})),teamHeader:Array.from(document.querySelectorAll('[data-team-name]')).find((element)=>element.getAttribute('data-team-name')===${JSON.stringify(primary.worktreeTeamName)})?.innerText??null,worktreeEntries:groups.flatMap(g=>g.worktrees).filter(w=>w.path===${JSON.stringify(primary.otherWorktree)}).map(w=>({id:w.id,path:w.path}))};})()`
       );
     } catch {
       diagnostics = { unavailable: 'CDP diagnostics unavailable' };
