@@ -383,7 +383,7 @@ describe('members editor editable input filtering', () => {
       const options = { inheritedProviderId, gatewayBindings: nativeMemberBindings() };
 
       expect(buildMembersFromDrafts(drafts, options)).toEqual([
-        { name: 'alice', role: undefined, providerId: 'opencode', model: 'gpt-5.1' },
+        { name: 'alice', role: undefined, providerId: 'opencode', model: 'gateway-native-alice/gpt-5.1' },
         { name: 'bob', role: undefined, providerId: 'opencode' },
       ]);
       expect(drafts[0].model).toBe('gpt-5.1');

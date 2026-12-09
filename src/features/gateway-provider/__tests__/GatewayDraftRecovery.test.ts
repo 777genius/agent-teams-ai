@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { isGatewayMemberSaved } from '@main/services/gateway/GatewayDraftRoster';
+import { isGatewayManagedModelSaved, isGatewayMemberSaved } from '@main/services/gateway/GatewayDraftRoster';
 import { GatewayRunMetadataStore } from '@main/services/gateway/GatewayRunMetadataStore';
 import { createDraftTeamConfig } from '@main/services/team/createDraftTeamConfig';
 import { TeamDataService } from '@main/services/team/TeamDataService';

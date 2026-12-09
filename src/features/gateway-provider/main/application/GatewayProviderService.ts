@@ -579,9 +579,6 @@ export class GatewayProviderService {
           state.bindingWatermarks ??= {};
           state.bindingWatermarks[source.keyFingerprint] =
             source.lastIssuedBoundAt ?? receipt.boundAt;
-          state.bindingWatermarks ??= {};
-          state.bindingWatermarks[source.keyFingerprint] =
-            source.lastIssuedBoundAt ?? receipt.lastBoundAt;
           state.sources = state.sources.filter((entry) => entry !== source);
           return source.secretStorageRef;
         });

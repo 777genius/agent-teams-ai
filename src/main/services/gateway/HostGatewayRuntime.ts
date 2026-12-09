@@ -519,7 +519,7 @@ export function createHostGatewayRuntime(deps: {
           if (record(result) && result.ok === false) {
             if (result.outcome === 'not-dispatched' && !existingIntent) {
               try {
-                await deps.feature.cancelTeamPurgeRetirement(operation.commandId);
+                await deps.feature.cancelTeamPurgeRetirement(purgeIntent);
               } catch {
                 deps.onRecoveryFailure?.();
               }

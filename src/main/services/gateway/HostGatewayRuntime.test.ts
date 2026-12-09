@@ -641,6 +641,36 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(await f.metadata.hasUnfinishedRuns(f.alice.gatewayUsageRef)).toBe(true);
   });
 
+  it('cancels only a newly prepared purge on a returned no-dispatch refusal', async () => {
+    const f = await fixture();
+    const request: HostTeamOperation = {
+      ...f.operation(),
+      method: 'team.lifecycle.purge',
+      commandId: 'TEST-refused-purge',
+      handle: f.team.connection.handle,
+      payload: { expectedRevision: 'a'.repeat(64) },
+    };
+    const refusal = { ok: false, code: 'hold', outcome: 'not-dispatched' };
+    await expect(
+      f.runtime.operations(request, async () => refusal)
+    ).resolves.toEqual(refusal);
+    expect(await f.feature.listPendingTeamPurgeRetirements()).toEqual([]);
+    expect(await f.feature.listGatewayBindings('sandbox')).toHaveLength(2);
+
+    await expect(
+      f.runtime.operations(request, async () => {
+        throw new BackendRoutingError('unavailable', 'unknown');
+      })
+    ).rejects.toThrow();
+    const pending = await f.feature.listPendingTeamPurgeRetirements();
+    expect(pending).toHaveLength(1);
+    await expect(
+      f.runtime.operations(request, async () => refusal)
+    ).resolves.toEqual(refusal);
+    expect(await f.feature.listPendingTeamPurgeRetirements()).toEqual(pending);
+    expect(await f.feature.listGatewayBindings('sandbox')).toHaveLength(2);
+  });
+
   it('recovers a lost runtime.open acknowledgement with its persisted exact generation', async () => {
     const f = await fixture();
     const request: HostTeamOperation = {

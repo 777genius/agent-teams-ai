@@ -4,7 +4,7 @@ import { NativeClientError } from '@get-tok/native-client';
 
 import { getTokLoopbackCallback } from '../infrastructure/getTokLoopbackCallback';
 
-import { restoredConnection } from './getTokConnectionState';
+import { assertToken, restoredConnection } from './getTokConnectionState';
 import { createGetTokConnectionAccess } from './getTokConnectionAccess';
 import { reconcileGetTokRevocations } from './reconcileGetTokRevocations';
 
