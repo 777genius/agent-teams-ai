@@ -174,6 +174,15 @@ export class DesktopBackendManagementTargets {
       (rows?.some((entry) => entry.projectPath !== null)
         ? undefined
         : rows?.find((entry) => entry.projectPath === null));
+    if (!selected) throw new BackendRoutingError('unavailable');
+    // A changed captured CLI remains pinned for historical sessions, but cannot admit new
+    // management work until its account settings have been restored and recaptured.
+    if (
+      this.context.options?.accountSettingsChanged?.some(
+        (change) => change.profileId === selected.profileId && change.blocked
+      )
+    )
+      throw new BackendRoutingError('hold');
     return this.captureCurrentManagementTarget(selected, guard);
   }
 
