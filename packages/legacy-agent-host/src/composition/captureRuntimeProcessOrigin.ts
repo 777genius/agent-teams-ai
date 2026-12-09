@@ -765,8 +765,9 @@ export function captureManagementRuntimeSourceLauncherSelection(
           : undefined;
         const originalOrigin = structuredClone(processOrigin);
         const assertCurrent = () => {
-          stable();
-          material?.assertCurrent();
+          // Material already brackets its pure read with this original's stable guard.
+          if (material) material.assertCurrent();
+          else stable();
           if (
             !isDeepStrictEqual(profile, originalProfile) ||
             !isDeepStrictEqual(processOrigin, originalOrigin)
