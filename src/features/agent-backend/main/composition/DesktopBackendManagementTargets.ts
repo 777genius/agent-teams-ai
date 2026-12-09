@@ -138,6 +138,12 @@ export class DesktopBackendManagementTargets {
     });
   }
 
+  private accountIsBlocked(selected: { profileId: string } | undefined): boolean {
+    return !!selected && this.context.options?.accountSettingsChanged?.some(
+      (change) => change.profileId === selected.profileId && change.blocked
+    ) === true;
+  }
+
   async captureSelectedManagement(
     contextId: string,
     projectPath: string | null,
@@ -175,14 +181,6 @@ export class DesktopBackendManagementTargets {
         ? undefined
         : rows?.find((entry) => entry.projectPath === null));
     if (!selected) throw new BackendRoutingError('unavailable');
-    // A changed captured CLI remains pinned for historical sessions, but cannot admit new
-    // management work until its account settings have been restored and recaptured.
-    if (
-      this.context.options?.accountSettingsChanged?.some(
-        (change) => change.profileId === selected.profileId && change.blocked
-      )
-    )
-      throw new BackendRoutingError('hold');
     return this.captureCurrentManagementTarget(selected, guard);
   }
 
@@ -453,6 +451,7 @@ export class DesktopBackendManagementTargets {
     selected: NonNullable<DesktopBackendDescriptor['management']>[number] | undefined,
     guard?: BackendRequestGuard
   ): Promise<CapturedProviderManagement> {
+    if (this.accountIsBlocked(selected)) throw new BackendRoutingError('hold');
     const sources = await this.captureSourceTarget(selected, guard);
     return this.captureManagementTarget(
       selected,
@@ -667,6 +666,7 @@ export class DesktopBackendManagementTargets {
         entry.contextId === contextId &&
         entry.projectPath === (projectPath === null ? null : resolve(projectPath))
     );
+    if (this.accountIsBlocked(selected)) throw new BackendRoutingError('hold');
     const target = await this.captureSourceTarget(selected, guard);
     if (!target) throw new BackendRoutingError('unavailable');
     return target;
@@ -688,13 +688,17 @@ export class DesktopBackendManagementTargets {
         (entry) => entry.contextId === contextId && entry.projectPath === projectPath
       ) ?? [];
     const byRuntime = (runtime: 'claude' | 'codex') => {
-      const matches = selected.filter((entry) => entry.runtimeId === runtime);
+      const matches = selected.filter((entry) =>
+        entry.runtimeId === runtime && !this.accountIsBlocked(entry)
+      );
       if (matches.length > 1) throw new BackendRoutingError('invalid-binding');
       return matches[0];
     };
     const claude = byRuntime('claude');
     const codex = byRuntime('codex');
-    const openCodeRows = selected.filter((entry) => entry.runtimeId === 'opencode');
+    const openCodeRows = selected.filter((entry) =>
+      entry.runtimeId === 'opencode' && !this.accountIsBlocked(entry)
+    );
     const defaultOpenCode = (): (typeof openCodeRows)[number] | undefined => {
       if (openCodeRows.length === 1) return openCodeRows[0];
       const descriptor = this.context.descriptor;
