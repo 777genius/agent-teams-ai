@@ -2,7 +2,28 @@
 
 This document records the candidate implementation, its original validation map and subsequent integration checkpoints. Release qualification applies only to the revisions actually executed.
 
-## Qualified native checkpoint — 2026-12-09
+## Qualified final integration checkpoint — 2026-12-09
+
+The production follow-up in [Desktop PR 1385](https://github.com/777genius/agent-teams-ai/pull/1385) is merged at `40ae6f77a25ba4220ba4e871cc6931e10bbb24db`. It fixes cleanup of a successfully stopped run after in-memory tracking was released, and retirement of the stopped primary publication before restart/rollback. Cleanup failure preserves the original error and independently owned secondary delivery; successor publications remain protected.
+
+[Native subscription qualification run 48375162848](https://github.com/get-tok/get-tok/actions/runs/48375162848), **attempt 1, SUCCESS**, executed the final production revision pair:
+
+- Desktop: `40ae6f77a25ba4220ba4e871cc6931e10bbb24db`.
+- GetTok: `9d27e3899ab5715b09a574471c552dc73558edd1`.
+
+The actual `TestNativeSubscriptionDesktopJourney` passed in **1160.29 seconds**, completing at 2026-12-09 19:06:04 UTC. All **nine joined phases**, **52/52 harness tests with no skips**, canonical full-workspace Desktop typechecking and the Desktop build passed. The independently read artifact contains `passed: true` and all nine completed phases; all three Stop receipts (`before-detach`, `after-cancellation`, `after-exhaustion`) contain `acknowledged: true`. Its source receipts match both revisions above.
+
+Actual Electron and OpenCode 1.19.5 ran with `os-keychain` / `gnome_libsecret`, secure files and real secure restart. Native metering replaced the same cumulative bucket from USD 3 to USD 5. Exhaustion retained the original paid period, `2026-12-01T00:00:00Z` through `2027-01-01T00:00:00Z`, with USD 10 used and USD 0 remaining. The next lead message failed with `USAGE_LIMIT_EXCEEDED`; upstream calls stayed **36 → 36** through refusal and team stop. These are observations from the new artifact, not values copied from the earlier checkpoint.
+
+[Artifact 16325260158](https://github.com/get-tok/get-tok/actions/runs/48375162848/artifacts/16325260158) is **1050451 bytes**, with independently computed ZIP SHA-256 `c6b036624c251591688b4cadfeb0576ee2c9b363438ffba69855a1a9975691a9`, matching the upload log and GitHub metadata. The installed request profile remains 262144 maximum input bytes and 32000 output tokens through `max_completion_tokens`.
+
+The reproduced correction batch passed **1061/1061 tests in 25 files**. After final cleanup-failure hardening, the **432/432 tests in the four affected suites** passed again, with no skips. Changed-file formatting, changed-source fast ESLint, source-size and Team Provisioning architecture guards passed; independent engineering review approved the final code. These local batches are separate from the canonical full Desktop CI.
+
+All **eight jobs** in [GetTok CI run 48375162730](https://github.com/get-tok/get-tok/actions/runs/48375162730) passed, as did [Shared Identity E2E 48375162903](https://github.com/get-tok/get-tok/actions/runs/48375162903). At **2026-12-09 19:07:28 UTC**, [Desktop Full qualification 48375104446](https://github.com/777genius/agent-teams-ai/actions/runs/48375104446) remained queued; [Team history Electron E2E 48375104345](https://github.com/777genius/agent-teams-ai/actions/runs/48375104345) had its Ubuntu job running and Windows/macOS queued. Those separate checks are not recorded as PASS.
+
+This checkpoint qualifies the final integrated Native scenario on the exact pair above. Synthetic users, payments and upstream remain the accepted qualification boundary; real Paddle sandbox collection and the actual DeepInfra route are outside it. The earlier unknown Stop failure remains historical and is not assigned a cause by these successful runs.
+
+## Historical qualified native checkpoint — 2026-12-09
 
 Desktop PR 1362, child PR 1374 and follow-up PRs 1381 and 1383, together with GetTok PR 16, are merged. [Native subscription qualification run 48353437003](https://github.com/get-tok/get-tok/actions/runs/48353437003), attempt 1, passed on this exact revision pair:
 
