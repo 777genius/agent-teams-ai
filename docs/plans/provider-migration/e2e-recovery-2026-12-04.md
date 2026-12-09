@@ -4,6 +4,48 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 9 December 2026
 
+### Current checkpoint: fresh strict output, remaining failures
+
+These results qualify only their recorded source and fixture snapshots. The
+measured `6d090fe3` runs retain an explicit working-diff hash and match the fresh
+strict `8207233` Host/ledger output. They do not qualify a later combined head.
+
+After the incoming `d8081e0c` merge of `44b75f59` main, the two corrected root
+fixtures were rerun: 48/48 PASS on Node 26.12.1 with real Host Node 24.21.0.
+Scoped fast lint returned zero errors and one unchanged `no-unsafe-finally`
+warning. Frozen dependency installation passed the original supply-chain checks;
+offline installation had first refused missing registry policy metadata. Evidence:
+`test-patch-gates-d808-result.json` and `dependencies-d808-frozen-online.log`.
+The merge changes ledger atomic publication; its previous compiled output must
+be rebuilt before qualifying runtime/atomic behavior on this combined source.
+
+| Gate | Current observed result |
+| --- | --- |
+| Fresh strict Host build on `8207233` | PASS, including ledger prebuild. Full source/output manifests cover 108 ledger and 727 Host source modules, with matching JS and declaration outputs and no missing/extra closure files. |
+| Complete root types on `8207233` | UNQUALIFIED: SIGKILL (shell exit 137; runner signal -9), with no TypeScript diagnostics. A successful Host build does not replace this gate. |
+| Corrected fallback/profile-seed fixtures on `6d090fe3` plus recorded fixture diff | 48/48 PASS in two root Vitest files, root Node 26.12.1 with actual supported Host Node 24.21.0. The preceding 47 PASS / 1 FAIL is preserved; this is the corrected focused run, not a full Host or Desktop result. |
+| Measured interrupted Create B → fresh Launch C | FAIL, 332.765 s test body, zero skips/cancellations. First member: `createProvider` +7132 ms, fixture factory open +7518 ms, readiness +7899 ms relative to its original deadline. Second member: -742 / -368 / -362 ms respectively. The strict original deadline assertion remains intact. |
+| Original C10 | Still unqualified under its unchanged 30000 ms watchdog. On fresh strict `8207233` output, the complete CPU-profiled case was CANCELLED; the separate profiled producer reached its intended crash boundary with exit 86 in 29.664 s. Neither is a plain complete-case PASS. |
+| Actual Desktop | INCOMPLETE after the `8eda56c6` resource correction. A fresh combined build and the original Desktop/native receipts remain required; focused harness checks do not close this gate. |
+
+The measured Create fixture does not observe the durable Runtime claim timestamp;
+its factory does not invoke `context.canAllocate`, and no native process allocation
+was observed. Business assertions after the strict allocation helper were not
+reached. The callback timestamps do not establish the claim/native-allocation
+boundary or prove its cause. C10 profiles likewise contain multi-second sampling
+gaps; they do not establish a removable pure-computation bottleneck. No deadline,
+physical-authority check or KDF was weakened, and no performance fix is claimed.
+
+Local evidence: `fresh-host-strict-8207233-result.json` and its full before/after
+manifests; `full-root-types-8207233-result.json`;
+`host-selection-fixture-gates-6d090fe3-result.json` and its Vitest log;
+`host-create62-measured-6d090fe3-{result,timings}.json`
+and its TAP log; `c10-cpu-82072331-G2VtXt` and
+`c10-producer-cpu-82072331-83a4p51n`. Earlier cohorts below retain their own original
+scope and are not summed or relabelled as current combined-source qualification.
+
+### Earlier scoped continuation
+
 The recovered branch was `e840727ea811419e0f64fe86b10f11089b45c764`.
 Stop correction `4449cfd74d3f0fbae1d851f1f2297899b081e8ce` is published to the
 same PR branch. The Git Data publication was verified against the locally tested

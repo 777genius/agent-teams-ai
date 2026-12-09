@@ -303,6 +303,9 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
   const captureTemplates = () => templates;
   const openedExecutables: string[] = [], probeProfiles: string[] = [];
   const allocatedMembers = new Map<string, number>();
+  const allocationTimings = new Map<string, {
+    providerCreatedAtMs: number; factoryOpenedAtMs?: number; readinessObservedAtMs?: number;
+  }>();
   let resolveAllocated!: () => void;
   const allocated = new Promise<void>(resolve => { resolveAllocated = resolve; });
   const teams = new Map<string, HostedTeam>();
@@ -361,6 +364,10 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
       teams,
       assertWriter: assertCurrent,
       createProvider: (context) => {
+        const timing: { providerCreatedAtMs: number; factoryOpenedAtMs?: number; readinessObservedAtMs?: number } = {
+          providerCreatedAtMs: Date.now(),
+        };
+        allocationTimings.set(context.profile.memberId, timing);
         opens++;
         openedExecutables.push(context.profile.executable.path);
         let ended!: () => void;
@@ -380,8 +387,10 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
           }),
           interrupt: async () => ({ ok: false, code: 'unsupported' }),
           checkReadiness: async () => {
-            if (!allocatedMembers.has(context.profile.memberId))
-              allocatedMembers.set(context.profile.memberId, Date.now());
+            if (!allocatedMembers.has(context.profile.memberId)) {
+              timing.readinessObservedAtMs = Date.now();
+              allocatedMembers.set(context.profile.memberId, timing.readinessObservedAtMs);
+            }
             if (allocatedMembers.size === 2) resolveAllocated();
             return { ok: true, value: undefined };
           },
@@ -393,10 +402,10 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
         };
         return {
           factory: {
-            open: async () => ({
-              driver,
-              capabilities: [...context.request.requiredCapabilities],
-            }),
+            open: async () => {
+              timing.factoryOpenedAtMs ??= Date.now();
+              return { driver, capabilities: [...context.request.requiredCapabilities] };
+            },
           },
           isReady: () => false,
           seal() {},
@@ -586,7 +595,9 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
     },
     opens: () => opens,
     spends: () => spends,
-    originalAllocationTimes: () => [...allocatedMembers].map(([memberId, allocatedAtMs]) => ({ memberId, allocatedAtMs })),
+    originalAllocationTimes: () => [...allocationTimings].map(([memberId, timing]) => ({
+      memberId, ...timing, allocatedAtMs: allocatedMembers.get(memberId),
+    })),
     async waitForOriginalAllocation(members: { memberId: string; attempt: { deadlineMs: number } }[]) {
       const expected = members.map(({ memberId, attempt }) => ({ memberId, deadline: attempt.deadlineMs }));
       assert.equal(expected.length, 2);
@@ -600,8 +611,14 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
             Math.max(0, cutoff - Date.now()));
         })]);
         assert.deepEqual([...allocatedMembers.keys()].sort(), expected.map(row => row.memberId).sort());
-        for (const { memberId, deadline } of expected)
-          assert.ok(allocatedMembers.get(memberId)! < deadline, 'allocation must precede its own original deadline');
+        for (const { memberId, deadline } of expected) {
+          const observedAtMs = allocatedMembers.get(memberId)!, timing = allocationTimings.get(memberId);
+          assert.ok(observedAtMs < deadline, 'allocation must precede its own original deadline: ' + JSON.stringify({
+            memberId, deadlineMs: deadline, ...timing, observedAtMs, readinessDeltaMs: observedAtMs - deadline,
+            ...(timing?.factoryOpenedAtMs === undefined ? {} : { factoryDeltaMs: timing.factoryOpenedAtMs - deadline }),
+            ...(timing === undefined ? {} : { providerDeltaMs: timing.providerCreatedAtMs - deadline }),
+          }));
+        }
       } finally {
         if (timer !== undefined) clearTimeout(timer);
       }
@@ -729,7 +746,7 @@ test('legacy seed probe receipts remain cancellable after the first source publi
   } finally { await f.close(); }
 });
 
-test('an interrupted published Create preserves B and permits an explicit proved fresh Launch on C', async () => {
+test('an interrupted published Create preserves B and permits an explicit proved fresh Launch on C', async (t) => {
   const f = await fixture(true);
   try {
     await f.sources!.publish('TEST-source-B');
@@ -802,7 +819,8 @@ test('an interrupted published Create preserves B and permits an explicit proved
         && 'deadlineMs' in member.attempt && typeof member.attempt.deadlineMs === 'number');
       return { memberId: member.memberId, attempt: { deadlineMs: member.attempt.deadlineMs } };
     });
-    await f.waitForOriginalAllocation(members);
+    try { await f.waitForOriginalAllocation(members); }
+    finally { t.diagnostic(JSON.stringify({ originalMembers: members, events: f.originalAllocationTimes() })); }
     assert.deepEqual(f.openedExecutables, [selectedC.executable.path, selectedC.executable.path]);
     await f.runtime.executeLaunch(teamId, 'start', 'TEST-fresh-start', nextScope);
     // The original partial Create cannot regain editable custody while the fresh Launch runs.
