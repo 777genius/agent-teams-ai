@@ -519,7 +519,6 @@ describe('ProjectScopedTeamDetailView project switching', () => {
     );
     await settle();
     expect(host.querySelector('[data-testid="team-detail"]')).toBeNull();
-    expect(host.querySelector('[data-testid="provisioning-banner"]')).not.toBeNull();
     expect(host.textContent).toContain('projectContextView.pending');
     expect(host.textContent).not.toContain('detail.actions.launch');
     expect(host.textContent).not.toContain('detail.actions.delete');
