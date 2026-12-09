@@ -134,8 +134,12 @@ interface ProviderStatusEnrichmentOptions {
   hydrateModelCatalog?: boolean;
 }
 
+// Cache identity is process-local: a fresh random HMAC key prevents a persisted
+// or diagnostic digest from becoming an offline oracle for provider credentials.
+const credentialCacheHmacKey = crypto.randomBytes(32);
+
 function hashCredentialForCache(value: string): string {
-  return crypto.createHash('sha256').update(value).digest('hex');
+  return crypto.createHmac('sha256', credentialCacheHmacKey).update(value).digest('hex');
 }
 
 function normalizeAnthropicApiKeyVerificationMessage(
