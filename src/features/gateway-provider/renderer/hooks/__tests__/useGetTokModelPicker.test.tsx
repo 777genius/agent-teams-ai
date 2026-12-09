@@ -554,6 +554,30 @@ describe('GetTok source selection within the existing picker', () => {
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
     expect(unbindGatewayMember).not.toHaveBeenCalled();
   });
+  it('retains a staged detach when reselecting the same GetTok model fails', async () => {
+    vi.mocked(listGatewayBindings).mockResolvedValue([receipt]);
+    savedModel = receipt.managedModelRoute;
+    await renderOwned();
+    await act(() =>
+      latest.navigate('opencode', () => {
+        savedModel = 'ordinary/model';
+      })
+    );
+    await renderOwned();
+    expect(ownedBindings.isDetachStaged?.(receipt)).toBe(true);
+
+    mocks.ensureRecipient.mockRejectedValueOnce(new Error('TEST enrollment failed'));
+    await act(() => latest.choose(model));
+    expect(ownedBindings.isDetachStaged?.(receipt)).toBe(true);
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+
+    await act(() => latest.choose(model));
+    expect(ownedBindings.isDetachStaged?.(receipt)).toBe(false);
+    expect(selectRuntime).toHaveBeenCalledWith('opencode', receipt.managedModelRoute);
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+  });
+
   it('reconciles the authored model from Main after a cold managed replacement reopen', async () => {
     savedModel = 'gateway-old/first-model';
     const replaced: GatewayMemberBindingDto = {

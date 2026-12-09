@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { isGatewayManagedModelSaved, isGatewayMemberSaved } from '@main/services/gateway/GatewayDraftRoster';
+import {
+  isGatewayManagedModelSaved,
+  isGatewayMemberSaved,
+} from '@main/services/gateway/GatewayDraftRoster';
 import { GatewayRunMetadataStore } from '@main/services/gateway/GatewayRunMetadataStore';
 import { createDraftTeamConfig } from '@main/services/team/createDraftTeamConfig';
 import { TeamDataService } from '@main/services/team/TeamDataService';
@@ -343,6 +346,31 @@ describe('gateway draft recovery', () => {
       apiKey: 'restore-key',
     });
     expect((await restored.store.read()).bindings[0].draftOwner).toBeUndefined();
+  });
+
+  it('preserves the exact receipt watermark when recovering a legacy draft source', async () => {
+    const { service, bind, store, dir } = await fixture();
+    try {
+      const original = await bind(service, 'alice', 'old-document');
+      await store.mutate((state) => {
+        delete state.sources[0].lastIssuedBoundAt;
+        state.bindingWatermarks = {};
+      });
+      await service.recoverDraftBindings('old-document');
+      expect(await service.listBindings()).toEqual([]);
+      expect(await service.listUsageSources()).toEqual([]);
+      const replacement = await bind(service, 'alice', 'new-document');
+      expect(replacement.boundAt).not.toBe(original.boundAt);
+      expect(Date.parse(replacement.boundAt)).toBeGreaterThan(Date.parse(original.boundAt));
+      await service.unbindMember({
+        teamName: 'sandbox',
+        memberName: 'alice',
+        expectedBinding: original,
+      });
+      expect(await service.listBindings()).toHaveLength(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('scopes renderer recovery and stale receipts to the allocating document', async () => {

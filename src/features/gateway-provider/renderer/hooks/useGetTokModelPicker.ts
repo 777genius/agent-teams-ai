@@ -74,6 +74,7 @@ export function useGetTokModelPicker(input: {
     receipt: GatewayMemberBindingDto;
     route: string;
     discard?: () => Promise<void>;
+    cancelDetach?: () => void;
   } | null>(null);
   const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
   const contextEpoch = useRef({ context, value: 0 });
@@ -111,7 +112,10 @@ export function useGetTokModelPicker(input: {
       // that does not match the exact receipt the user selected.
       if (pending?.context === context && !matchesPending) return;
       if (input.selectedModel === ownedRoute) {
-        if (matchesPending) pendingManaged.current = null;
+        if (matchesPending) {
+          pending.cancelDetach?.();
+          pendingManaged.current = null;
+        }
         appliedReconciliation.current = null;
         return;
       }
@@ -122,6 +126,7 @@ export function useGetTokModelPicker(input: {
         if (matchesPending) pendingManaged.current = null;
         appliedReconciliation.current = identity;
         input.onSelectionChange('opencode', ownedRoute);
+        if (matchesPending) pending.cancelDetach?.();
       }
     } else if (input.selectedModel === ownedRoute) {
       appliedReconciliation.current = null;
@@ -281,8 +286,10 @@ export function useGetTokModelPicker(input: {
       setError('GetTok model setup needs recovery. Refresh participant funding first.');
       return;
     }
-    if (binding?.managed?.kind === 'gettok' && binding.managed.modelId === model.id)
-      target?.bindings.cancelStagedDetach?.(binding);
+    const cancelDetach =
+      binding && target?.bindings.isDetachStaged?.(binding)
+        ? () => target.bindings.cancelStagedDetach?.(binding)
+        : undefined;
     const detachedChoice = pendingOrdinary.current;
     if (
       detachedChoice?.context === context &&
@@ -339,6 +346,7 @@ export function useGetTokModelPicker(input: {
         receipt: ensured,
         route: ensured.managedModelRoute,
         discard,
+        cancelDetach,
       };
       let eligibilityLost = false;
       let fresh: readonly GatewayMemberBindingDto[] | void;
@@ -383,6 +391,7 @@ export function useGetTokModelPicker(input: {
       }
       pendingManaged.current = null;
       inputRef.current.onSelectionChange?.('opencode', ensured.managedModelRoute);
+      cancelDetach?.();
       setInspected(true);
     });
   };
@@ -417,6 +426,7 @@ export function useGetTokModelPicker(input: {
           ) {
             pendingManaged.current = null;
             inputRef.current.onSelectionChange('opencode', managedChoice.route);
+            managedChoice.cancelDetach?.();
             setInspected(true);
           }
         }
