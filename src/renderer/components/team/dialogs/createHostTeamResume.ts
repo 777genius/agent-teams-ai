@@ -383,7 +383,9 @@ export function createHostTeamResume(input: {
       });
     }
     if (!members.length) throw new Error('No original member checkpoints available.');
-    await assertSource(source);
+    // The initial query is the original owner's restoration ledger. Pass it through so
+    // a later read can validate already-restored generations against their exact receipt.
+    await assertSource(source, source.restorations);
     return source;
   }
   async function submit(source: HostTeamResumeSource, selections: Record<string, string>) {
