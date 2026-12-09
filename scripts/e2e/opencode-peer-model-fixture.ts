@@ -316,9 +316,11 @@ export function createPeerModelFixture(options: {
           // Hold the original inbox delivery until the exact ACK receipt settles.
           return waitForAckReceipt(nonce).then(() => {
             const completed = options.actions.get('ack:' + nonce);
+            const current = issuedAcks.get(nonce);
             return matchesCompleted(completed, 'ack', nonce,
               candidate.to, candidate.from, 'ACK:' + nonce) &&
-              completed.messageId === relay ? done() : reject();
+              current?.active === issued.active &&
+              current.relay === relay ? done() : reject();
           });
         }
         options.actions.set('ack:' + nonce, {
