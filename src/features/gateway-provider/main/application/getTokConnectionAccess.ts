@@ -73,10 +73,14 @@ export function createGetTokConnectionAccess(options: Options) {
   };
   const assertCurrent = async (grantId: string, generation: number) => {
     const local = await options.deps.store.read();
-    if (generation !== options.generation() || local.currentGrantId !== grantId)
+    if (
+      generation !== options.generation() ||
+      local.currentGrantId !== grantId ||
+      local.enrollment
+    )
       throw new Error('GetTok account changed during setup.');
     const connection = local.connections[grantId];
-    if (connection?.refreshUnknown && !local.enrollment) {
+    if (connection?.refreshUnknown) {
       options.observeRefresh({
         grantId,
         accountId: connection.accountId,
