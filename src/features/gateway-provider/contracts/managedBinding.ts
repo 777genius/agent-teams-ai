@@ -11,7 +11,7 @@ export function readGetTokManagedBinding(value: unknown): GetTokManagedBinding |
   if (typeof v.revision !== 'number' || !Number.isSafeInteger(v.revision) || v.revision < 1)
     throw new Error('Invalid GetTok revision.');
   for (const key of ['accountId', 'grantId', 'bindingId', 'keyId', 'modelId'])
-    if (typeof v[key] !== 'string' || !v[key] || (v[key] as string).length > 512)
+    if (typeof v[key] !== 'string' || !v[key] || v[key].length > 512)
       throw new Error('Invalid GetTok ownership receipt.');
   return {
     kind: 'gettok',

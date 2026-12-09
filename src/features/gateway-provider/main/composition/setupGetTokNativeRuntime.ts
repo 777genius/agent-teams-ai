@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
-import { withFileLock } from '@main/services/team/fileLock';
 import { createNativeClient } from '@get-tok/native-client';
+import { withFileLock } from '@main/services/team/fileLock';
 
 import { GETTOK_CHANNELS } from '../../contracts';
 import { GetTokConnectionController } from '../application/GetTokConnectionController';

@@ -245,7 +245,7 @@ describe('gateway draft recovery', () => {
       members: { name: string; model?: string }[];
     };
     expect(previous.managedModelRoute).toBeTruthy();
-    roster.members[0]!.model = previous.managedModelRoute!;
+    roster.members[0].model = previous.managedModelRoute!;
     await writeFile(rosterPath, JSON.stringify(roster));
     await service.reconcileGatewayDraftBindings('sandbox', ['metered']);
 

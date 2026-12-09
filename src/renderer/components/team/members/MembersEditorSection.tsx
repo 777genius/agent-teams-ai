@@ -28,6 +28,7 @@ import {
   buildMemberDraftColorMap,
   buildMemberDraftSuggestions,
   createMemberDraft,
+  forceActiveMembersToAgentTeamsMcp,
 } from './membersEditorUtils';
 
 import type { MemberDraft } from './membersEditorTypes';
@@ -47,12 +48,6 @@ function cloneMcpPolicy(policy: MemberDraft['mcpPolicy']): MemberDraft['mcpPolic
     ...(normalized.scopes ? { scopes: { ...normalized.scopes } } : {}),
     ...(normalized.serverNames ? { serverNames: [...normalized.serverNames] } : {}),
   };
-}
-
-function forceActiveMembersToAgentTeamsMcp(drafts: MemberDraft[]): MemberDraft[] {
-  return drafts.map((member) =>
-    member.removedAt ? member : { ...member, mcpPolicy: { mode: 'appOnly' as const } }
-  );
 }
 
 export interface MembersEditorSectionProps {
