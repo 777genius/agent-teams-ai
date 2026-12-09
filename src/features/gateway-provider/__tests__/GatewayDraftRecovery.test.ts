@@ -129,6 +129,28 @@ describe('gateway draft recovery', () => {
     }
   });
 
+  it('recognizes only the exact saved managed teammate route before materialization', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-member-'));
+    try {
+      await saveConfigOnlyDraft(dir);
+      const route = 'gateway-sandbox-metered-0123456789ab/gpt-5.1';
+      const rosterPath = join(dir, 'sandbox', 'members.meta.json');
+      const roster = JSON.parse(await readFile(rosterPath, 'utf8')) as {
+        members: Record<string, unknown>[];
+      };
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', route)).toBe(false);
+      roster.members[0].model = route;
+      await writeFile(rosterPath, JSON.stringify(roster));
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', route)).toBe(true);
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', 'other/model')).toBe(false);
+      roster.members[0].removedAt = 2;
+      await writeFile(rosterPath, JSON.stringify(roster));
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', route)).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it.each(['document-close', 'restart'] as const)(
     'retains the implicit lead of a committed config-only draft after %s',
     async (transition) => {

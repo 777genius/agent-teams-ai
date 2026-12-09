@@ -138,8 +138,11 @@ export function createHostGatewayTeamOwnership(
       modelRoute: string,
       ownershipSelection?: string
     ): Promise<boolean> {
-      if (!isHostTeamSelectionKey(ownershipSelection ?? teamName)) return false;
+      if (ownershipSelection !== undefined && !isHostTeamSelectionKey(ownershipSelection))
+        return false;
       const captured = await capture();
+      if (!captured && ownershipSelection === undefined && !isHostTeamSelectionKey(teamName))
+        return false;
       const reads = requireReads(captured);
       const team = await find(reads, teamName.trim());
       if (!team || (ownershipSelection && team.selection !== ownershipSelection)) return false;
@@ -200,15 +203,26 @@ export function createGatewayManagedModelMembershipReader(
     modelRoute: string
   ) => Promise<boolean>
 ) {
-  return (
+  return async (
     teamName: string,
     memberName: string,
     modelRoute: string,
     ownershipSelection?: string
-  ): Promise<boolean> =>
-    hostOwnership && isHostTeamSelectionKey(ownershipSelection ?? teamName)
-      ? hostOwnership.isMemberModelSaved(teamName, memberName, modelRoute, ownershipSelection)
-      : isLegacyManagedModelSaved(teamName, memberName, modelRoute);
+  ): Promise<boolean> => {
+    if (isHostTeamSelectionKey(ownershipSelection ?? teamName)) {
+      if (!hostOwnership) throw new Error('Host team ownership is unavailable. Refresh and retry.');
+      return hostOwnership.isMemberModelSaved(teamName, memberName, modelRoute, ownershipSelection);
+    }
+    // Cold recovery can recover the unique logical owner from the existing
+    // catalog and exact saved route. Uncertain ownership must not delete custody.
+    if (
+      ownershipSelection === undefined &&
+      hostOwnership &&
+      (await hostOwnership.isMemberModelSaved(teamName, memberName, modelRoute))
+    )
+      return true;
+    return isLegacyManagedModelSaved(teamName, memberName, modelRoute);
+  };
 }
 
 /** Preserve the exact Host selection through the production Gateway draft-membership adapter. */

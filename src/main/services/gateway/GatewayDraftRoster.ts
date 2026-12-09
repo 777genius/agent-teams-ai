@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { TeamMembersMetaStore } from '@main/services/team/TeamMembersMetaStore';
 import { TeamMetaStore } from '@main/services/team/TeamMetaStore';
 
 /** Destructive draft recovery must distinguish a missing roster from an unreadable one. */
@@ -69,7 +70,7 @@ export async function isGatewayMemberSaved(
   if (!metadata) throw new Error('Cannot recover gateway drafts from invalid team metadata.');
   return !metadata.deletedAt;
 }
-/** A config-only lead is committed as managed only when its exact route was saved. */
+/** A config-only participant is committed as managed only when its exact route was saved. */
 export async function isGatewayManagedModelSaved(
   teamsBasePath: string,
   teamName: string,
@@ -78,17 +79,32 @@ export async function isGatewayManagedModelSaved(
 ): Promise<boolean> {
   if (!teamName || teamName === '.' || teamName === '..' || /[\\/\0]/.test(teamName))
     throw new Error('Invalid gateway team name.');
-  if (memberName.trim().toLowerCase() !== 'team-lead' || !modelRoute) return false;
+  if (!modelRoute || !(await isGatewayMemberSaved(teamsBasePath, teamName, memberName)))
+    return false;
   const metaStore = new TeamMetaStore();
   if (!(await metaStore.metadataFileExists(teamName, teamsBasePath))) return false;
   const metadata = await metaStore.getMeta(teamName, teamsBasePath, {
     requireCompleteFields: true,
   });
   if (!metadata) throw new Error('Cannot recover gateway drafts from invalid team metadata.');
-  return (
-    !metadata.deletedAt &&
-    metadata.providerId === 'opencode' &&
-    metadata.model === modelRoute
+  if (metadata.deletedAt) return false;
+  const memberKey = memberName.trim().toLowerCase();
+  if (memberKey === 'team-lead')
+    return metadata.providerId === 'opencode' && metadata.model === modelRoute;
+
+  const members = await new TeamMembersMetaStore().getMeta(
+    teamName,
+    { requireCompleteMembers: true },
+    teamsBasePath
+  );
+  if (!members)
+    throw new Error('Cannot recover gateway drafts from unavailable member metadata.');
+  const member = members.members.find((entry) => entry.name.toLowerCase() === memberKey);
+  return Boolean(
+    member &&
+      member.removedAt == null &&
+      (member.providerId ?? metadata.providerId) === 'opencode' &&
+      member.model === modelRoute
   );
 }
 

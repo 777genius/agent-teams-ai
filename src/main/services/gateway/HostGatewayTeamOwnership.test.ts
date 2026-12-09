@@ -8,6 +8,7 @@ import { capturedHostTeamReadsFixture } from '../../../../test/features/agent-ba
 import {
   confirmedHostRosterRevision,
   createGatewayDraftMembershipReader,
+  createGatewayManagedModelMembershipReader,
   createHostGatewayTeamOwnership,
 } from './HostGatewayTeamOwnership';
 
@@ -60,6 +61,24 @@ describe('gateway ownership through the existing captured Host readers', () => {
       'host-team:original-handle'
     );
     expect(legacy).not.toHaveBeenCalled();
+  });
+
+  it('recovers a stopped Host draft by its unique logical owner and exact saved model', async () => {
+    const f = fixture();
+    const route = 'gateway-sandbox-team-lead-0123456789ab/gpt-5.1';
+    const team = f.addTeam({
+      name: 'sandbox',
+      savedSettings: { cwd: f.root, providerId: 'opencode', model: route },
+    });
+    const legacy = vi.fn(async () => false);
+    const read = createGatewayManagedModelMembershipReader(f.gateway, legacy);
+    await expect(read('sandbox', 'team-lead', route)).resolves.toBe(true);
+    expect(legacy).not.toHaveBeenCalled();
+    await expect(read('sandbox', 'team-lead', 'other/model')).resolves.toBe(false);
+    await expect(read('sandbox', 'team-lead', route, 'legacy-name')).resolves.toBe(false);
+    await expect(read('sandbox', 'team-lead', route, team.key)).resolves.toBe(true);
+    f.revokeContext();
+    await expect(read('sandbox', 'team-lead', route)).rejects.toThrow('context changed');
   });
 
   it('keeps a new draft name and its original context without inventing a handle or runtime', async () => {
