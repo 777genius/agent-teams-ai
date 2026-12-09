@@ -29,7 +29,12 @@ function currentOwner(): string | null {
 export async function submitRetainedCreate<
   TRequest extends TeamCreateRequest | TeamCreateConfigRequest,
   T,
->(kind: 'launch' | 'config', raw: TRequest, create: (request: TRequest) => Promise<T>): Promise<T> {
+>(
+  kind: 'launch' | 'config',
+  raw: TRequest,
+  create: (request: TRequest) => Promise<T>,
+  selectionIdentity?: string
+): Promise<T> {
   const owner = currentOwner();
   if (owner === null) throw new Error('Team context is switching. Wait before retrying Create.');
   const request = structuredClone(raw);
@@ -37,6 +42,7 @@ export async function submitRetainedCreate<
   const signature = JSON.stringify([
     owner,
     kind,
+    selectionIdentity ?? null,
     createdTeamSelectionSignature(request as TeamCreateRequest),
   ]);
   if (submitted && submitted.signature !== signature)
