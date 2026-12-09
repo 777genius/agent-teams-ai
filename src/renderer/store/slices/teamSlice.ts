@@ -4328,8 +4328,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
   },
 
   launchTeam: async (request: TeamLaunchRequest, dispatch?: typeof api.teams.launchTeam) => {
-    // Do not compare API wrapper functions by identity: createHostTeamsApi
-    // returns a fresh launchTeam closure on each property access.
+    // Host API property access returns a fresh launchTeam closure.
     const isDefaultDispatcher = dispatch === undefined;
     const launch = dispatch ?? api.teams.launchTeam;
     const analyticsStartedAtMs = Date.now();
@@ -4339,7 +4338,6 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       existingTeamData,
       analyticsStartedAtMs
     );
-    // Ensure provisioning progress subscription is active (defensive).
     get().subscribeProvisioningProgress();
     invalidateTeamLocalStateEpoch(request.teamName);
     clearPendingReplyRefreshTimer(request.teamName);
@@ -4355,13 +4353,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         [request.teamName]: floor,
       },
     }));
-    // Clear stale provisioning runs for this team so the banner starts fresh
     set((state) => ({
       ...collectStartedProvisioningAttemptCleanup(state, request.teamName),
       ...collectTeamScopedVisibleLoadingResets(state, request.teamName),
     }));
 
-    // Optimistic progress entry: ensures banner shows even if IPC progress is delayed/missed.
     const pendingRunId = `pending:${request.teamName}:${attemptId}`;
     set((state) => ({
       provisioningRuns: {
@@ -4400,15 +4396,16 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     set((state) => projectToolApprovalSettings(state, request.teamName, launchSettings));
     let responseRunId: string | null = null;
     try {
-      // The runtime is addressed by a verified physical alias, even when UI
-      // launch/progress uses the logical team. Reset its persisted policy before
-      // native launch; otherwise an old "allow all" selection survives relaunch.
+      // Reset the verified physical runtime policy before native launch.
       const context =
         isDefaultDispatcher
           ? await api.teams.getProjectContextView(request.teamName, request.cwd)
           : null;
-      if (!isContextRequestScopeCurrent(get, requestScope)) {
-        throw new Error('The project context changed before the team could launch. Try again.');
+      if (
+        !isContextRequestScopeCurrent(get, requestScope) ||
+        !teamProvisioningAttemptTracker.isCurrent(request.teamName, attemptId)
+      ) {
+        throw new Error('The project context changed or the launch was superseded. Try again.');
       }
       if (context?.mode === 'per_project' && context.state === 'ready') {
         set((state) =>
@@ -4416,8 +4413,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         );
         await persistAndAwaitToolApprovalSettingsSync(context.executionTeamName, launchSettings);
       }
-      if (!isContextRequestScopeCurrent(get, requestScope)) {
-        throw new Error('The project context changed before the team could launch. Try again.');
+      if (
+        !isContextRequestScopeCurrent(get, requestScope) ||
+        !teamProvisioningAttemptTracker.isCurrent(request.teamName, attemptId)
+      ) {
+        throw new Error('The project context changed or the launch was superseded. Try again.');
       }
       const response = await unwrapIpc('team:launch', () => launch(request));
       if (response.launchStatus === 'unconfirmed')
