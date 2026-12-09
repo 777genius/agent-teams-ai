@@ -129,8 +129,18 @@ describe('preserveHostProfileSeeds V2 support repair', () => {
       ...changedFacts.opencode!.environment,
       XDG_DATA_HOME: nativePath('/tmp/TEST-preserve/foreign-data'),
     };
-    expect(() => preserveHostProfileSeedsWithAccountSettings(original, profile(changedFacts)))
-      .toThrow(HostProfileSettingsChanged);
+    const desired = profile(changedFacts);
+    expect(() => preserveHostProfileSeeds(original, desired)).toThrow(HostProfileSettingsChanged);
+
+    const retained = preserveHostProfileSeedsWithAccountSettings(original, desired);
+    const originalAccount = original.management!.find((row) => row.provider === 'opencode');
+    expect(originalAccount).toBeDefined();
+    expect(retained.accountSettingsChanged).toEqual([
+      { profileId: originalAccount!.profileId, reason: 'account-roots', blocked: true },
+    ]);
+    expect(retained.profile.management).toEqual(original.management);
+    expect(retained.profile.runtime).toEqual(original.runtime);
+    expect(teamHostProfileSchema.safeParse(retained.profile).success).toBe(true);
   });
 });
 
