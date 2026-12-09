@@ -57,7 +57,7 @@ async function retainedOpenCodeBinary(userDataPath: string): Promise<{ path: str
     const previous = loadPreviousHostSelection(join(userDataPath, 'agent-backend', 'host'));
     if (!previous) return null;
     previous.assertCurrent();
-    const defaultTemplate = previous.profile.runtime?.providerTemplates.find(
+    const defaultTemplate = previous.profile.runtime?.providerTemplates?.find(
       (row) => row.provider === 'opencode'
     );
     if (!defaultTemplate || defaultTemplate.provider !== 'opencode') return null;
