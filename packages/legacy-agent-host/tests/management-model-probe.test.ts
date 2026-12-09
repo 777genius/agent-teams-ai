@@ -23,7 +23,7 @@ import { ProviderManagementCoordinator } from '../dist/composition/ProviderManag
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import type { ManagementCommandStore, NativeLocalReadinessEvidence } from '../src/management/commandRecords.ts';
 import type { OpenCodeManagementProfile } from '../src/management/profile.ts';
-import type { ModelProbePreparation } from '../src/management/ModelProbeOwner.ts';
+import type { ModelProbePreparation } from '../dist/management/ModelProbeOwner.js';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
