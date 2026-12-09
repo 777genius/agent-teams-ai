@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -217,6 +217,37 @@ test('disk capture reads the separate probe binding and refuses a symlinked name
     );
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('local-provider capture requires the exact synthetic case root and its own runtime data', async () => {
+  const parent = await realpath(await mkdtemp(path.join(os.tmpdir(), 'TEST-oc-local-root-')));
+  const root = path.join(parent, `opencode-local-provider-app-launch-${randomUUID()}`);
+  const dataRoot = path.join(root, 'runtime-data');
+  const probeDir = path.join(dataRoot, 'opencode/v2/execution-probes', sourceKey);
+  try {
+    await mkdir(probeDir, { recursive: true });
+    await writeFile(
+      path.join(probeDir, 'probe.json'),
+      JSON.stringify({
+        ...probe,
+        submitted: false,
+        retired: true,
+        failure: 'native_owner_not_started',
+      })
+    );
+    const captured = await readReadinessProbeReceipts(root, dataRoot, model);
+    assert.equal(captured.receipts[0]?.failure, 'native_owner_not_started');
+    assert.equal(captured.receipts[0]?.authority, 'observation_only');
+    await assert.rejects(
+      readReadinessProbeReceipts(root, path.join(parent, 'runtime-data'), model)
+    );
+    const otherRoot = path.join(parent, 'local-provider-project');
+    await assert.rejects(
+      readReadinessProbeReceipts(otherRoot, path.join(otherRoot, 'runtime-data'), model)
+    );
+  } finally {
+    await rm(parent, { recursive: true, force: true });
   }
 });
 

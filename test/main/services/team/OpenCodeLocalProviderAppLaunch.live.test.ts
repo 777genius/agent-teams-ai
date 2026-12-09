@@ -10,6 +10,7 @@ import {
   type LocalProviderOwnerTarget,
   readLocalProviderOwnerReceipt,
   readLocalProviderOwnerTarget,
+  readReadinessProbeReceipts,
 } from '../../../../scripts/e2e/opencode-diagnostics/readiness-probe-receipt';
 import {
   inspectOpenCodeLocalModelRuntimeReadiness,
@@ -49,7 +50,10 @@ liveDescribe('OpenCode local provider app launch live e2e', () => {
   beforeEach(async () => {
     const owned = enterLocalProviderLiveCase(
       cases,
-      path.join(os.tmpdir(), `opencode-local-provider-app-launch-${randomUUID()}`)
+      path.join(
+        await fs.realpath(os.tmpdir()),
+        `opencode-local-provider-app-launch-${randomUUID()}`
+      )
     );
     await runLiveCaseStage(
       owned,
@@ -1004,6 +1008,98 @@ describe('OpenCode local provider fixture', () => {
     }
   );
 
+  it('retains isolated readiness state and closed model request counts across cleanup', async () => {
+    const root = path.join(
+      await fs.realpath(os.tmpdir()),
+      `opencode-local-provider-app-launch-${randomUUID()}`
+    );
+    const owned = createLocalProviderLiveCase(root);
+    owned.teamName = 'opencode-local-provider-restart-1795955512320';
+    const dataRoot = path.join(root, 'runtime-data');
+    const sourceKey = 'a'.repeat(64);
+    const nonce = 'b'.repeat(32);
+    const binding = {
+      teamId: `TEST-execution-probe-${nonce}`,
+      runId: nonce,
+      ownerId: randomUUID(),
+      controllerInstanceId: randomUUID(),
+    };
+    const probeDir = path.join(dataRoot, 'opencode/v2/execution-probes', sourceKey);
+    const runKey = createHash('sha256')
+      .update(JSON.stringify({ runId: binding.runId, teamId: binding.teamId }))
+      .digest('hex')
+      .slice(0, 32);
+    const runDir = path.join(dataRoot, 'opencode/v2/runs', runKey);
+    const state = {
+      binding,
+      state: 'active',
+      members: [{ memberId: 'probe', originalSessionId: 'ses_TEST', selectedModel: LOCAL_MODEL }],
+    };
+    try {
+      await fs.mkdir(probeDir, { recursive: true });
+      await fs.mkdir(runDir, { recursive: true });
+      await fs.writeFile(
+        path.join(probeDir, 'probe.json'),
+        JSON.stringify({
+          sourceKey,
+          binding,
+          sessionID: 'ses_TEST',
+          submitted: true,
+          retired: false,
+          proof: null,
+          failure: null,
+          intent: { text: 'DO_NOT_COPY_SYNTHETIC_PROMPT' },
+        })
+      );
+      await fs.writeFile(path.join(runDir, 'state.json'), JSON.stringify(state));
+      owned.fakeServer = {
+        close: async () => undefined,
+        requests: ['GET /v1/models', 'POST /v1/chat/completions', 'GET /TEST-other-route'],
+      };
+      owned.harness = {
+        runtimeDataDirectory: dataRoot,
+        selectedModel: LOCAL_MODEL,
+        dispose: async () => undefined,
+        svc: {
+          stopTeam: async () => {
+            const before = JSON.parse(
+              await fs.readFile(path.join(root, 'readiness-before-cleanup.json'), 'utf8')
+            );
+            expect(before.receipts[0]).toMatchObject({
+              submitted: true,
+              runState: 'active',
+              proofPresent: false,
+            });
+            await fs.writeFile(
+              path.join(runDir, 'state.json'),
+              JSON.stringify({ ...state, state: 'stopped' })
+            );
+            throw new Error('TEST original Stop failure');
+          },
+        },
+      };
+      await expect(cleanupLocalProviderLiveCase(owned, () => false)).rejects.toThrow(
+        'TEST original Stop failure'
+      );
+      const afterText = await fs.readFile(path.join(root, 'readiness-after-cleanup.json'), 'utf8');
+      const after = JSON.parse(afterText);
+      expect(after).toMatchObject({
+        authority: 'observation_only',
+        observation: 'read',
+        modelServer: { catalogRequests: 1, completionRequests: 1 },
+      });
+      expect(after.receipts[0]).toMatchObject({
+        authority: 'observation_only',
+        runState: 'stopped',
+        proofPresent: false,
+      });
+      expect(afterText).not.toContain('DO_NOT_COPY_SYNTHETIC_PROMPT');
+      expect(afterText).not.toContain('GET /TEST-other-route');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('keeps both warning spies intact when Stop finishes after a spy replacement', async () => {
     const teamsBasePath = await fs.mkdtemp(path.join(os.tmpdir(), 'TEST-stop-warning-owner-'));
     const teamName = 'TEST-warning-owner';
@@ -1351,8 +1447,12 @@ interface LocalProviderLiveCase {
     svc: Pick<OpenCodeLiveHarness['svc'], 'stopTeam'>;
     dispose: () => Promise<void>;
     runtimeDataDirectory?: string;
+    selectedModel?: string;
   } | null;
-  fakeServer: Pick<FakeOpenAiCompatibleServer, 'close'> | null;
+  fakeServer:
+    | (Pick<FakeOpenAiCompatibleServer, 'close'> &
+        Partial<Pick<FakeOpenAiCompatibleServer, 'requests'>>)
+    | null;
   teamName: string | null;
   closed: boolean;
   cleanupFinished: boolean;
@@ -1587,6 +1687,7 @@ async function prepareLocalProviderLiveCase(
     async () => {
       const created = await createOpenCodeLiveHarness({
         tempDir: owned.tempDir,
+        isolateRuntimeData: true,
         selectedModel,
         projectPath,
         runtimeAdapterOptions: {
@@ -1610,6 +1711,12 @@ function cleanupLocalProviderLiveCase(
   owned.cleanupPromise = (async () => {
     const ownerHarness = owned.harness;
     const dataRoot = ownerHarness?.runtimeDataDirectory;
+    const probeDiagnostic = {
+      caseDirectory: owned.tempDir,
+      dataRoot,
+      selectedModel: ownerHarness?.selectedModel,
+      requests: owned.fakeServer?.requests ?? [],
+    };
     const ownerTarget =
       typeof dataRoot === 'string' && path.isAbsolute(dataRoot) && owned.teamName
         ? await readLocalProviderOwnerTarget(owned.teamsBasePath, owned.teamName).catch(() => null)
@@ -1621,6 +1728,7 @@ function cleanupLocalProviderLiveCase(
         ownerTarget,
         'before-cleanup'
       );
+    if (ownerHarness) await captureLocalProviderProbeDiagnostic(probeDiagnostic, 'before-cleanup');
     const errors: unknown[] = [];
     const attempt = async (stage: string, operation: () => Promise<unknown>, timeoutMs: number) => {
       try {
@@ -1709,6 +1817,7 @@ function cleanupLocalProviderLiveCase(
         ownerTarget,
         'after-cleanup'
       );
+    if (ownerHarness) await captureLocalProviderProbeDiagnostic(probeDiagnostic, 'after-cleanup');
     if (owned.pending.size === 0) {
       if (isCurrentCase() && getTeamsBasePath() === owned.teamsBasePath) {
         setClaudeBasePathOverride(null);
@@ -1765,6 +1874,46 @@ async function captureLocalProviderOwnerDiagnostic(
     );
   } catch {
     // A replaced diagnostic logger must not interrupt cleanup either.
+  }
+}
+
+async function captureLocalProviderProbeDiagnostic(
+  input: {
+    caseDirectory: string;
+    dataRoot: string | undefined;
+    selectedModel: string | undefined;
+    requests: string[];
+  },
+  phase: 'before-cleanup' | 'after-cleanup'
+): Promise<void> {
+  try {
+    const receipt =
+      input.dataRoot === path.join(input.caseDirectory, 'runtime-data') && input.selectedModel
+        ? await readReadinessProbeReceipts(input.caseDirectory, input.dataRoot, input.selectedModel)
+        : { observation: 'isolated_probe_root_unavailable' };
+    await fs.writeFile(
+      path.join(input.caseDirectory, `readiness-${phase}.json`),
+      `${JSON.stringify(
+        {
+          phase,
+          authority: 'observation_only',
+          ...receipt,
+          // Count only closed synthetic routes. Never retain prompts or request headers.
+          modelServer: {
+            catalogRequests: input.requests.filter((request) => request === 'GET /v1/models')
+              .length,
+            completionRequests: input.requests.filter(
+              (request) => request === 'POST /v1/chat/completions'
+            ).length,
+          },
+        },
+        null,
+        2
+      )}\n`,
+      { flag: 'wx', mode: 0o600 }
+    );
+  } catch {
+    // Probe diagnostics never replace the original failure or prevent owned cleanup.
   }
 }
 
