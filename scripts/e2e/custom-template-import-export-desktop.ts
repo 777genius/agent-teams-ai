@@ -16,6 +16,9 @@ import { fileURLToPath } from 'node:url';
 // @ts-expect-error Existing JavaScript CDP helper has no declaration file.
 import { CdpClient } from './comment-notification/cdp.mjs';
 
+import type { BackendConnectionSnapshot } from '../../src/features/agent-backend/contracts/connections';
+import type { BackendRosterConfiguration } from '../../src/features/agent-backend/contracts/roster';
+
 interface Cdp {
   evaluate(expression: string): Promise<unknown>;
   send(method: string, params?: Record<string, unknown>): Promise<unknown>;
@@ -722,13 +725,50 @@ try {
     'sandbox project and config-only creation'
   );
   await click(button('Create'));
+  // Create persists a Host definition; the raw preload Teams list contains legacy teams only.
+  const createdBindingsExpression = `window.electronAPI.agentBackend.getConnections().then(snapshot =>
+    (snapshot.state === 'ready' || snapshot.state === 'unconfigured')
+      ? snapshot.bindings.filter(binding => binding.label === ${JSON.stringify(newTeam)})
+      : [])`;
   await until(
-    `window.electronAPI.teams.list().then(rows => rows.some(t => t.teamName === ${JSON.stringify(newTeam)}))`,
+    `(${createdBindingsExpression}).then(bindings => bindings.length === 1)`,
     'config-only team persisted from imported template',
     60_000
   );
+  const createdBindings = await evaluate<BackendConnectionSnapshot['bindings']>(
+    createdBindingsExpression
+  );
+  assert.equal(createdBindings.length, 1, 'Exactly one persisted Host team has the created name');
+  const createdHandle = createdBindings[0]!.handle;
+  const persisted = await evaluate<{ ok: boolean; value?: BackendRosterConfiguration }>(
+    `window.electronAPI.agentBackend.invoke({
+      handle: ${JSON.stringify(createdHandle)}, commandId: crypto.randomUUID(),
+      operation: 'team.roster.read', payload: {}
+    })`
+  );
+  assert.equal(
+    persisted.ok,
+    true,
+    'The original bound Host team must expose its saved configuration'
+  );
+  assert.ok(persisted.value, 'The saved configuration must be present');
+  assert.match(persisted.value.revision, /^[a-f0-9]{64}$/);
+  assert.equal(persisted.value.savedSettings?.cwd, project);
+  assert.equal(persisted.value.savedSettings?.prompt, portable.teamPrompt);
+  assert.deepEqual(
+    persisted.value.members
+      .filter((member) => member.role === 'member')
+      .map((member) => ({
+        name: member.name,
+        role: member.settings.role,
+        workflow: member.settings.workflow,
+      })),
+    portable.members,
+    'The original Host configuration must persist the imported member role and workflow'
+  );
+  receipt.createdHostTeam = { handle: createdHandle, revision: persisted.value.revision };
   await screenshot('14-created-team-from-template');
-  checks.push('Config-only creation from imported template persists through the real Teams API.');
+  checks.push('Config-only creation from imported template persists through the real Host API.');
 
   // Save the newly created real team back into the same library. This proves
   // the original A1 preview/confirm action and completes a user-visible cycle.
