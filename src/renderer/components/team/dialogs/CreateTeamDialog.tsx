@@ -1909,16 +1909,16 @@ export const CreateTeamDialog = ({
   const hostVerifiedSelection = launchTeam && hostBackendSelected;
   const hasCreateFormErrors =
     (launchTeam && createdReadiness.blocksSubmission) ||
-    gatewayBindings.pending ||
+    (launchTeam && gatewayBindings.pending) ||
     !!teamNameInlineError ||
     isNameTakenByExistingTeam ||
     isNameProvisioning ||
     !requestValidation.valid ||
-    (!runtimeSelectionUnresolved && !!modelValidationError && !hostVerifiedSelection) ||
+    (launchTeam && !runtimeSelectionUnresolved && !!modelValidationError && !hostVerifiedSelection) ||
     (launchTeam && runtimeSelectionUnresolved) ||
     (launchAuthorityBlocked && !launchPreflightCanResolveBlockers && !canSkipPreflight()) ||
-    teammateRuntimeCompatibility.blocksSubmission ||
-    worktreeGitBlocksSubmission ||
+    (launchTeam && teammateRuntimeCompatibility.blocksSubmission) ||
+    (launchTeam && worktreeGitBlocksSubmission) ||
     (launchTeam && customProjectFolder.blocksSubmit);
   const internalArgs = useMemo(() => {
     const args: string[] = [];
@@ -2090,7 +2090,7 @@ export const CreateTeamDialog = ({
   }, [conflictingTeam?.teamName, effectiveCwd]);
 
   const handleSubmit = (): void => {
-    if (gatewayBindings.pending) return;
+    if (launchTeam && gatewayBindings.pending) return;
     if (!canCreate || !draftLoaded) return;
     if (organizationPlacementEnabled && !selectedOrganizationPlacement) {
       setLocalError(t('create.organizationPlacement.invalidSelection'));
@@ -2115,7 +2115,7 @@ export const CreateTeamDialog = ({
       setLocalError(messages.join(' · ') || t('create.validation.checkFormFields'));
       return;
     }
-    if (modelValidationError && !runtimeSelectionUnresolved && !hostVerifiedSelection) {
+    if (launchTeam && modelValidationError && !runtimeSelectionUnresolved && !hostVerifiedSelection) {
       setLocalError(modelValidationError);
       return;
     }
@@ -2140,11 +2140,11 @@ export const CreateTeamDialog = ({
       setLocalError(effectivePrepare.message ?? t('launch.prepare.failed'));
       return;
     }
-    if (teammateRuntimeCompatibility.blocksSubmission) {
+    if (launchTeam && teammateRuntimeCompatibility.blocksSubmission) {
       setLocalError(teammateRuntimeCompatibility.message);
       return;
     }
-    if (worktreeGitBlockingMessage) {
+    if (launchTeam && worktreeGitBlockingMessage) {
       setLocalError(worktreeGitBlockingMessage);
       return;
     }
