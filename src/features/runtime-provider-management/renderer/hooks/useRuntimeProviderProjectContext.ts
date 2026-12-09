@@ -6,6 +6,7 @@ interface ProjectContextSnapshot {
   path: string | null;
   runtimeId: RuntimeProviderManagementRuntimeId;
   runtimeRevision: string | null;
+  connectionContextToken?: string;
   generation: number;
   runtimeGeneration: number;
 }
@@ -14,22 +15,27 @@ interface ProjectContextSnapshot {
 export function useRuntimeProviderProjectContext(
   path: string | null,
   runtimeId: RuntimeProviderManagementRuntimeId,
-  runtimeRevision: string | null = null
+  runtimeRevision: string | null = null,
+  connectionContextToken?: string
 ) {
   const current = useRef<ProjectContextSnapshot>({
     path,
     runtimeId,
     runtimeRevision,
+    connectionContextToken,
     generation: 0,
     runtimeGeneration: 0,
   });
   const runtimeChanged =
-    current.current.runtimeId !== runtimeId || current.current.runtimeRevision !== runtimeRevision;
+    current.current.runtimeId !== runtimeId ||
+    current.current.runtimeRevision !== runtimeRevision ||
+    current.current.connectionContextToken !== connectionContextToken;
   if (current.current.path !== path || runtimeChanged) {
     current.current = {
       path,
       runtimeId,
       runtimeRevision,
+      connectionContextToken,
       generation: current.current.generation + 1,
       runtimeGeneration: current.current.runtimeGeneration + Number(runtimeChanged),
     };

@@ -1,19 +1,25 @@
 import { GetCodexRuntimeStatusUseCase } from '../../core/application/use-cases/GetCodexRuntimeStatusUseCase';
 import { InstallCodexRuntimeUseCase } from '../../core/application/use-cases/InstallCodexRuntimeUseCase';
 import { CapturedCodexRuntimeInstaller } from '../application/CapturedCodexRuntimeInstaller';
+import { PackageOnlyCodexRuntimeInstaller } from '../application/PackageOnlyCodexRuntimeInstaller';
 import {
   CodexRuntimeInstallerService,
   type CodexRuntimeInstallerServiceDependencies,
 } from '../infrastructure/CodexRuntimeInstallerService';
 
 import type { CapturedCodexInstallRequest } from '../application/CapturedCodexRuntimeInstaller';
+import type { PackageOnlyCodexInstallRequest } from '../application/PackageOnlyCodexRuntimeInstaller';
 import type { CodexRuntimeStatus } from '@features/codex-runtime-installer/contracts';
 import type { BrowserWindow } from 'electron';
 
+export type CodexRuntimeInstallRequest =
+  | CapturedCodexInstallRequest
+  | PackageOnlyCodexInstallRequest;
+
 export interface CodexRuntimeInstallerFeatureFacade {
-  getStatus: (captured?: CapturedCodexInstallRequest) => Promise<CodexRuntimeStatus>;
-  install: (captured?: CapturedCodexInstallRequest) => Promise<CodexRuntimeStatus>;
-  invalidateStatus: (captured?: CapturedCodexInstallRequest) => void | Promise<void>;
+  getStatus: (captured?: CodexRuntimeInstallRequest) => Promise<CodexRuntimeStatus>;
+  install: (captured?: CodexRuntimeInstallRequest) => Promise<CodexRuntimeStatus>;
+  invalidateStatus: (captured?: CodexRuntimeInstallRequest) => void | Promise<void>;
   setMainWindow: (window: BrowserWindow | null) => void;
 }
 
@@ -32,17 +38,30 @@ export function createCodexRuntimeInstallerFeature(
   const getStatusUseCase = new GetCodexRuntimeStatusUseCase(service);
   const installUseCase = new InstallCodexRuntimeUseCase(service);
   const capturedInstaller = new CapturedCodexRuntimeInstaller(service);
+  const packageOnlyInstaller = new PackageOnlyCodexRuntimeInstaller(service);
 
   return {
     getStatus: (captured) =>
       captured
-        ? capturedResult(() => capturedInstaller.getStatus(captured))
+        ? capturedResult(() =>
+            'sources' in captured
+              ? capturedInstaller.getStatus(captured)
+              : packageOnlyInstaller.getStatus(captured)
+          )
         : getStatusUseCase.execute(),
     install: (captured) =>
       captured
-        ? capturedResult(() => capturedInstaller.install(captured))
+        ? capturedResult(() =>
+            'sources' in captured
+              ? capturedInstaller.install(captured)
+              : packageOnlyInstaller.install(captured)
+          )
         : installUseCase.execute(),
     invalidateStatus: (captured) => {
+      if (captured && !('sources' in captured)) {
+        packageOnlyInstaller.invalidateStatus(captured);
+        return;
+      }
       if (captured)
         return capturedResult(() => capturedInstaller.selectInstalled(captured)).then(
           () => undefined

@@ -39,7 +39,6 @@ import {
   validateMemberNameInline,
 } from '@renderer/components/team/members/MembersEditorSection';
 import { TeamRosterEditorSection } from '@renderer/components/team/members/TeamRosterEditorSection';
-import { Combobox } from '@renderer/components/ui/combobox';
 import {
   Dialog,
   DialogContent,
@@ -50,7 +49,6 @@ import {
 } from '@renderer/components/ui/dialog';
 import { Label } from '@renderer/components/ui/label';
 import { MentionableTextarea } from '@renderer/components/ui/MentionableTextarea';
-import { getTeamColorSet } from '@renderer/constants/teamColors';
 import { useChipDraftPersistence } from '@renderer/hooks/useChipDraftPersistence';
 import { useFileListCacheWarmer } from '@renderer/hooks/useFileListCacheWarmer';
 import { useProviderReadinessRevalidation } from '@renderer/hooks/useProviderReadinessRevalidation';
@@ -67,7 +65,6 @@ import { resolveAnthropicProviderRuntimeSelection } from '@renderer/utils/anthro
 import { isGeminiUiFrozen } from '@renderer/utils/geminiUiFreeze';
 import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
 import { normalizePath } from '@renderer/utils/pathNormalize';
-import { nameColorSet } from '@renderer/utils/projectColor';
 import { getAvailableTeamEffortValue } from '@renderer/utils/teamEffortOptions';
 import { normalizeExplicitTeamModelForUi } from '@renderer/utils/teamModelAvailability';
 import { isTeamProviderRuntimeStatusLoading } from '@renderer/utils/teamProviderRuntimeStatusLoading';
@@ -76,7 +73,7 @@ import { getAnthropicRuntimeDefaultLaunchModel } from '@shared/utils/providerDef
 import { supportsScheduleExecutionLimits } from '@shared/utils/scheduleLimits';
 import { isTeamProviderId, normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 import { bindTeamProvisioningContext } from '@shared/utils/teamProvisioningContext';
-import { AlertTriangle, Check, Info, X } from 'lucide-react';
+import { AlertTriangle, Info } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { HistoricalPromptReview } from '../schedule/HistoricalPromptReview';
@@ -110,6 +107,7 @@ import {
   buildLaunchRuntimeChangeNotes,
 } from './launchDialogPresentation';
 import { migrateLegacyLaunchDialogStorage } from './launchDialogStorageMigration';
+import { LaunchScheduleTeamSelector } from './LaunchScheduleTeamSelector';
 import {
   getLaunchDialogActionLabels,
   getLocalTimezone,
@@ -161,6 +159,7 @@ import {
   updateProviderCheck,
 } from './ProvisioningProviderStatusList';
 import { readLaunchPrepareModelIssues } from './readLaunchPrepareModelIssues';
+import { TeamLaunchConflictNotice } from './TeamLaunchConflictNotice';
 import {
   analyzeTeammateRuntimeCompatibility,
   useTmuxRuntimeReadiness,
@@ -172,6 +171,7 @@ import {
   OPENCODE_ONE_SHOT_DISABLED_REASON,
   TeamModelSelector,
 } from './TeamModelSelector';
+import { TeamRelaunchNotice } from './TeamRelaunchNotice';
 import { useCapturedTeamLaunchReadiness } from './useCapturedTeamLaunchReadiness';
 import { useCustomProjectFolder } from './useCustomProjectFolder';
 import { useDialogMemberModelScope } from './useDialogMemberModelScope';
@@ -266,18 +266,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     }))
   );
   const openTeamTab = useStore((s) => s.openTeamTab);
-  const teamOptions = useMemo(
-    () =>
-      Object.values(teamByName)
-        .sort((a, b) => a.teamName.localeCompare(b.teamName))
-        .map((team) => ({
-          value: team.teamName,
-          label: team.displayName || team.teamName,
-          description: team.description || undefined,
-          meta: { color: team.color },
-        })),
-    [teamByName]
-  );
   const effectiveTeamName = propsTeamName || selectedTeamName;
   const hydrationSourceRevision = useRef<string | undefined>(undefined);
   const projectPermissionTeamName =
@@ -323,14 +311,6 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     open,
     submissionFence.preparationId
   );
-
-  const resumeSource = useHostTeamResume({
-    open,
-    enabled: isLaunchMode,
-    teamName: effectiveTeamName,
-    mode: continuationMode,
-    onModeChange: setContinuationMode,
-  });
   const [selectedProviderId, setSelectedProviderIdRaw] = useState<TeamProviderId>(() =>
     isLaunchMode
       ? normalizeLeadProviderForMode(getStoredTeamProvider(), multimodelEnabled)
@@ -473,6 +453,14 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       ? ''
       : selectedProjectPath.trim();
   const effectiveCwd = cwdMode === 'project' ? selectedProjectCwd : customCwd.trim();
+  const resumeSource = useHostTeamResume({
+    open,
+    enabled: isLaunchMode,
+    teamName: effectiveTeamName,
+    projectPath: effectiveCwd,
+    mode: continuationMode,
+    onModeChange: setContinuationMode,
+  });
   const launchPreflightSelectionReady = isLaunchPreflightProjectSelectionReady({
     draftLoaded:
       !isLaunchMode || (!ownerHydrationPending && launchHydratedTeamName === savedLaunchSource.key),
@@ -2559,57 +2547,18 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
             <DialogTitle className="text-sm">{dialogTitle}</DialogTitle>
             <DialogDescription className="text-xs">{dialogDescription}</DialogDescription>
           </DialogHeader>
-          {isRelaunch ? (
-            <div
-              className="rounded-md border p-3 text-xs"
-              style={{
-                backgroundColor: 'var(--warning-bg)',
-                borderColor: 'var(--warning-border)',
-                color: 'var(--warning-text)',
-              }}
-            >
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="font-medium">{t('launch.relaunchWarning.title')}</p>
-                  <p className="opacity-80">{t('launch.relaunchWarning.description')}</p>
-                </div>
-              </div>
-            </div>
-          ) : null}
+          {isRelaunch ? <TeamRelaunchNotice /> : null}
           <HostTeamResumeSection controls={resume.controls} />
 
           {/* Launch-only: Conflict warning */}
           {isLaunchMode && conflictingTeam && !conflictDismissed ? (
-            <div
-              className="rounded-md border p-3 text-xs"
-              style={{
-                backgroundColor: 'var(--warning-bg)',
-                borderColor: 'var(--warning-border)',
-                color: 'var(--warning-text)',
-              }}
-            >
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="font-medium">
-                    {t('launch.conflict.title', { team: conflictingTeam.displayName })}
-                  </p>
-                  <p className="opacity-80">{t('launch.conflict.description')}</p>
-                  <p className="text-[11px] opacity-70">
-                    {t('launch.conflict.workingDirectory')}{' '}
-                    <span className="font-mono">{effectiveCwd}</span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="shrink-0 rounded p-0.5 opacity-60 transition-colors hover:opacity-100"
-                  onClick={() => setConflictDismissed(true)}
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-            </div>
+            <TeamLaunchConflictNotice
+              title={t('launch.conflict.title', { team: conflictingTeam.displayName })}
+              description={t('launch.conflict.description')}
+              workingDirectoryLabel={t('launch.conflict.workingDirectory')}
+              workingDirectory={effectiveCwd}
+              onDismiss={() => setConflictDismissed(true)}
+            />
           ) : null}
           <fieldset
             disabled={ownerHydrationPending}
@@ -2617,62 +2566,15 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
             className="space-y-4"
           >
             {needsTeamSelector ? (
-              <div className="space-y-1.5">
-                <Label className="text-xs">{t('launch.schedule.team')}</Label>
-                <Combobox
-                  options={teamOptions}
-                  value={selectedTeamName}
-                  onValueChange={(name) => {
-                    setSelectedTeamName(name);
-                    setScheduleFormTouched(true);
-                    setLocalError(null);
-                  }}
-                  placeholder={t('launch.schedule.selectTeam')}
-                  searchPlaceholder={t('launch.schedule.searchTeams')}
-                  emptyMessage={
-                    teamOptions.length === 0
-                      ? t('launch.schedule.noTeams')
-                      : t('launch.schedule.noMatches')
-                  }
-                  disabled={teamOptions.length === 0}
-                  renderOption={(option, isSelected) => {
-                    const colorName = option.meta?.color as string | undefined;
-                    const colorSet = colorName
-                      ? getTeamColorSet(colorName)
-                      : nameColorSet(option.label);
-                    return (
-                      <>
-                        {isSelected ? (
-                          <Check className="mr-2 size-3.5 shrink-0 text-[var(--color-text)]" />
-                        ) : (
-                          <span
-                            className="mr-2 size-3.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: colorSet.text }}
-                          />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            {isSelected ? (
-                              <span
-                                className="size-2 shrink-0 rounded-full"
-                                style={{ backgroundColor: colorSet.text }}
-                              />
-                            ) : null}
-                            <p className="truncate font-medium text-[var(--color-text)]">
-                              {option.label}
-                            </p>
-                          </div>
-                          {option.description ? (
-                            <p className="truncate text-[var(--color-text-muted)]">
-                              {option.description}
-                            </p>
-                          ) : null}
-                        </div>
-                      </>
-                    );
-                  }}
-                />
-              </div>
+              <LaunchScheduleTeamSelector
+                teamByName={teamByName}
+                selectedTeamName={selectedTeamName}
+                onValueChange={(name) => {
+                  setSelectedTeamName(name);
+                  setScheduleFormTouched(true);
+                  setLocalError(null);
+                }}
+              />
             ) : null}
 
             {isSchedule ? (

@@ -1,24 +1,28 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { isQualifiedCodexVersion } from '@agent-teams/legacy-agent-host/runtime-sources';
+
+import {
+  captureDefaultHostOpenCode,
+  DefaultHostOpenCodeSupportUnavailable,
+} from './captureDefaultHostOpenCode';
+import { loadSavedOpenCodeProviderDefinitions } from './openCodeHostAccounts';
 import { prepareHostSelection } from './prepareHostSelection';
+import { loadPreviousHostSelection } from './loadPreviousHostSelection';
+import { HostProfileSettingsChanged } from './preserveHostProfileSeeds';
 
-import type { HostSelectionInputs } from './prepareHostSelection';
-
-/** Codex protocol revisions the Host profile schema accepts; any other CLI is left out of the Host. */
-const SUPPORTED_CODEX_VERSIONS = new Set(['0.162.0', '0.169.0']);
-/** OpenCode V1 revisions the Host profile schema accepts; other generations stay on the legacy path. */
-const SUPPORTED_OPENCODE_VERSIONS = new Set(['1.18.35', '1.19.4']);
+import type { HostSelectionInputs, PreparedHostSelection } from './prepareHostSelection';
+import type { HostUnavailableReason } from '@features/agent-backend/contracts';
 
 export type HostSelectionUnavailableReason =
   | 'disabled'
-  | 'node-missing'
-  | 'host-entry-missing'
-  | 'claude-unavailable'
-  | 'selection-failed';
+  | Exclude<HostUnavailableReason, 'initialization-failed'>;
 
 export type DefaultHostSelection =
-  | { selected: { path: string; sha256: string } }
+  | { selected: PreparedHostSelection }
   | { selected: null; reason: HostSelectionUnavailableReason };
 
 export interface DefaultHostSelectionInput {
@@ -36,7 +40,7 @@ export interface DefaultHostSelectionInput {
   codexVersion(path: string): Promise<string | null>;
   /** Optional: the app's verified OpenCode binary and its exact version. */
   resolveOpenCode?(): Promise<{ path: string; version: string } | null>;
-  prepare?: (input: HostSelectionInputs) => { path: string; sha256: string };
+  prepare?: (input: HostSelectionInputs) => PreparedHostSelection;
 }
 
 /**
@@ -47,6 +51,83 @@ const PACKAGED_HOST_ENTRY = ['host', 'packages', '0000', 'dist', 'cli.js'] as co
 
 /** `AGENT_TEAMS_BACKEND=legacy` keeps the legacy execution path for this run. */
 export const BACKEND_SELECTION_ENV = 'AGENT_TEAMS_BACKEND';
+
+async function retainedOpenCodeBinary(userDataPath: string): Promise<{ path: string; version: string } | null> {
+  try {
+    const previous = loadPreviousHostSelection(join(userDataPath, 'agent-backend', 'host'));
+    if (!previous) return null;
+    previous.assertCurrent();
+    const defaultTemplate = previous.profile.runtime?.providerTemplates?.find(
+      (row) => row.provider === 'opencode'
+    );
+    if (!defaultTemplate || defaultTemplate.provider !== 'opencode') return null;
+    const account = previous.profile.runtime?.accountTemplates?.find(
+      (row) => row.template.accountBinding === defaultTemplate.accountBinding
+    );
+    const profileId = account?.profileId;
+    const descriptorRow = previous.descriptor.management?.find(
+      (row) =>
+        row.runtimeId === 'opencode' &&
+        row.profileId === (profileId ??
+          previous.profile.management?.find(
+            (seed) => seed.provider === 'opencode' && seed.accountBinding === defaultTemplate.accountBinding
+          )?.profileId)
+    );
+    const selected = previous.profile.management?.find(
+      (row) =>
+        row.provider === 'opencode' &&
+        row.accountBinding === defaultTemplate.accountBinding &&
+        row.profileId === descriptorRow?.profileId
+    );
+    if (!descriptorRow || !selected || selected.executable.path.length === 0) return null;
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(selected.executable.path)) hash.update(chunk);
+    previous.assertCurrent();
+    if (hash.digest('hex') !== selected.executable.sha256) return null;
+    return { path: selected.executable.path, version: defaultTemplate.protocolRevision };
+  } catch {
+    return null;
+  }
+}
+
+/** Extract only the previously captured app-managed route definitions; never native credentials. */
+export function retainedManagedOpenCodeProviderDefinitions(
+  profile: { management?: readonly { provider: string; credentialSource?: string; environment: Record<string, string> }[] }
+): Record<string, unknown> {
+  const providers: Record<string, unknown> = {};
+  for (const seed of profile.management ?? []) {
+    if (seed.provider !== 'opencode' || seed.credentialSource !== 'app-managed') continue;
+    const raw = seed.environment.OPENCODE_CONFIG_CONTENT;
+    if (typeof raw !== 'string') continue;
+    let config: unknown;
+    try {
+      config = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    if (!config || typeof config !== 'object' || Array.isArray(config)) continue;
+    const definitions = (config as Record<string, unknown>).provider;
+    if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions)) continue;
+    for (const [id, definition] of Object.entries(definitions))
+      if (!Object.hasOwn(providers, id)) providers[id] = definition;
+  }
+  return providers;
+}
+
+/** Reuse verified captured managed routes when the public model catalog is unavailable. */
+function retainedManagedOpenCodeProviders(userDataPath: string): Record<string, unknown> {
+  try {
+    const previous = loadPreviousHostSelection(join(userDataPath, 'agent-backend', 'host'));
+    if (!previous) return {};
+    previous.assertCurrent();
+    const providers = retainedManagedOpenCodeProviderDefinitions(previous.profile);
+    previous.assertCurrent();
+    return providers;
+  } catch {
+    // A corrupt or no-longer-current snapshot is never used as route evidence.
+    return {};
+  }
+}
 
 function stagedNode(resourceRoot: string, platform: NodeJS.Platform, arch: string): string | null {
   const root = join(resourceRoot, 'legacy-agent-host', 'node');
@@ -70,7 +151,7 @@ function stagedNode(resourceRoot: string, platform: NodeJS.Platform, arch: strin
 /**
  * Resolves the Host's inputs from what the app already ships and resolves (staged Node, built Host entry,
  * the user's Claude/Codex CLIs) and writes its private profile and descriptor. Never throws: any missing
- * input leaves the app on the legacy path for this whole session, so a team is never owned by both.
+ * input leaves the selected Host unavailable for this session; it never selects a replacement runtime.
  */
 export async function resolveDefaultHostSelection(
   input: DefaultHostSelectionInput
@@ -84,32 +165,69 @@ export async function resolveDefaultHostSelection(
     : join(input.appRoot, 'packages', 'legacy-agent-host', 'dist', 'cli.js');
   if (!existsSync(hostEntryPath)) return { selected: null, reason: 'host-entry-missing' };
   const claudePath = await input.resolveClaude().catch(() => null);
-  if (!claudePath) return { selected: null, reason: 'claude-unavailable' };
   const codexPath = await input.resolveCodex().catch(() => null);
   const codexVersion = codexPath ? await input.codexVersion(codexPath).catch(() => null) : null;
   const codex =
-    codexPath && codexVersion && SUPPORTED_CODEX_VERSIONS.has(codexVersion)
-      ? { codexPath, codexProtocolRevision: codexVersion as '0.162.0' | '0.169.0' }
+    codexPath && codexVersion && isQualifiedCodexVersion(codexVersion, input.platform, input.arch)
+      ? { codexPath, codexProtocolRevision: codexVersion }
       : {};
-  const openCodeBinary = await input.resolveOpenCode?.().catch(() => null);
-  const opencode =
-    openCodeBinary && SUPPORTED_OPENCODE_VERSIONS.has(openCodeBinary.version)
-      ? {
-          opencodePath: openCodeBinary.path,
-          opencodeProtocolRevision: openCodeBinary.version as '1.18.35' | '1.19.4',
-        }
-      : {};
+  const resolvedOpenCodeBinary = await input.resolveOpenCode?.().catch(() => null);
+  const retainedBinary = await retainedOpenCodeBinary(input.userDataPath);
+  const openCodeCandidates = [resolvedOpenCodeBinary, retainedBinary].filter(
+    (candidate, index, candidates): candidate is { path: string; version: string } =>
+      candidate !== null &&
+      candidate !== undefined &&
+      candidates.findIndex((other) => other?.path === candidate.path) === index
+  );
   try {
+    let supportMissing = false;
+    let opencode: Awaited<ReturnType<typeof captureDefaultHostOpenCode>> = {};
+    for (const candidate of openCodeCandidates) {
+      let candidateSupportMissing = false;
+      const selected = await captureDefaultHostOpenCode(candidate, input.platform, input.arch).catch(
+        (error): Awaited<ReturnType<typeof captureDefaultHostOpenCode>> => {
+          if (!(error instanceof DefaultHostOpenCodeSupportUnavailable)) throw error;
+          candidateSupportMissing = true;
+          return {};
+        }
+      );
+      if (selected.opencodePath) {
+        opencode = selected;
+        supportMissing = false;
+        break;
+      }
+      supportMissing ||= candidateSupportMissing;
+    }
+    if (!claudePath && !('codexPath' in codex) && !opencode.opencodePath)
+      return {
+        selected: null,
+        reason: supportMissing ? 'opencode-support-missing' : 'providers-unavailable',
+      };
+    const openCodePublicProviders =
+      !input.prepare && opencode.opencodePath
+        ? {
+            ...(await loadSavedOpenCodeProviderDefinitions(homedir(), { allowNetwork: false }).catch(() => ({}))),
+            ...retainedManagedOpenCodeProviders(input.userDataPath),
+          }
+        : undefined;
     const selected = (input.prepare ?? prepareHostSelection)({
       userDataPath: input.userDataPath,
       nodePath,
       hostEntryPath,
-      claudePath,
+      ...(claudePath ? { claudePath } : {}),
       ...codex,
       ...opencode,
+      ...(openCodePublicProviders !== undefined ? { openCodePublicProviders } : {}),
+      ...(supportMissing ? { opencodeSupportMissing: true } : {}),
     });
     return { selected };
-  } catch {
-    return { selected: null, reason: 'selection-failed' };
+  } catch (error) {
+    return {
+      selected: null,
+      reason:
+        error instanceof HostProfileSettingsChanged
+          ? 'account-settings-changed'
+          : 'selection-failed',
+    };
   }
 }

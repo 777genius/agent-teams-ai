@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { hasUnopenedLaunchQueue } from './launchRetry.js';
 import type { TeamLaunchOptions, RuntimeLaunchObservation } from './contracts.js';
 import type { LaunchOpening } from './launchPreparation.js';
-import { runtimeDigest } from '../runtime/identity.js';
+import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { validateMemberActions } from './memberActions.js';
 import { liveRosterSelectionEdges, validateLiveRosterLaunch } from './liveRosterMembership.js';
 import { TeamLaunchError } from './contracts.js';
@@ -205,7 +205,7 @@ export function projectLaunchRecord(
     attempt.controlAvailable = false;
     let observation: RuntimeLaunchObservation;
     try {
-      observation = this.options.runtime.read(member.memberId);
+      observation = this.options.runtime.read(member.memberId, definition.binding);
     } catch {
       attempt.status = 'unknown';
       attempt.reason = 'observation-unavailable';
@@ -231,11 +231,19 @@ export function projectLaunchRecord(
     attempt.noAllocation = false;
     if (source.phase === 'closed' && source.custody === 'released') {
       attempt.status = 'failed';
-      attempt.reason = 'stopped';
+      // The Runtime records explicit intent only while the original allocated
+      // session is healthy. Its confirmed close does not depend on whether a
+      // Team refresh has already persisted context/readiness for that attempt.
+      // In particular, Cancel before context confirmation is not a spawn failure.
+      attempt.reason = source.explicitStop?.bindingDigest === runtimeDigest(normalizeBinding(definition.binding)) &&
+        source.closeClaimed === true &&
+        runtimeDigest(normalizeBinding(source.binding)) === runtimeDigest(normalizeBinding(definition.binding)) &&
+        source.config?.configRevision === definition.configRevision
+        ? 'explicit-stop' : 'stopped';
       continue;
     }
     if (
-      runtimeDigest(source.binding) !== runtimeDigest(definition.binding) ||
+      runtimeDigest(normalizeBinding(source.binding)) !== runtimeDigest(normalizeBinding(definition.binding)) ||
       source.config?.configRevision !== definition.configRevision
     ) {
       attempt.status = 'unknown';

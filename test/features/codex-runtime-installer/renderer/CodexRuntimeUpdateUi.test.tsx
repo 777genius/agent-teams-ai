@@ -124,6 +124,49 @@ describe('Codex runtime update UI', () => {
     await act(async () => root.unmount());
   });
 
+  it('offers restart instead of retry after package-only staging', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const onInstall = vi.fn();
+    const onRestart = vi.fn();
+    try {
+      await act(async () => {
+        root.render(
+          <CodexRuntimeUpdateDialog
+            open
+            onOpenChange={() => undefined}
+            status={{
+              ...staleStatus,
+              state: 'failed',
+              needsRestart: true,
+              updateAvailable: false,
+              error: 'Restart the app to make Codex available for teams.',
+              progress: { phase: 'failed', detail: 'Restart the app to make Codex available for teams.' },
+            }}
+            loading={false}
+            onInstall={onInstall}
+            onRestart={onRestart}
+          />
+        );
+      });
+      const dialog = document.body.querySelector('[role="dialog"]');
+      expect(dialog?.textContent).toContain('Restart app');
+      expect(dialog?.textContent).toContain('Restart the app to make Codex available for teams.');
+      const action = Array.from(dialog?.querySelectorAll('button') ?? []).find(button =>
+        button.textContent?.includes('Restart app')
+      );
+      await act(async () => {
+        action?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(onRestart).toHaveBeenCalledOnce();
+      expect(onInstall).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   it('shows determinate download progress', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');

@@ -646,7 +646,7 @@ export function captureCreatedTeamConversation(options: {
   contextId: string;
   guard: NonNullable<BoundBackendCommand['guard']>;
   requestTimeoutMs: number;
-  refreshSources(cwd: string): Promise<void>;
+  refreshSources(cwd: string, managementProfileId?: string): Promise<void>;
   register(record: TeamRegistryRecord): Promise<void>;
 }) {
   let preparedSources: Promise<void> | undefined;
@@ -687,7 +687,10 @@ export function captureCreatedTeamConversation(options: {
         captureOrigin ??= capturedCreateReadiness(options.router, options.owner, () =>
           assertBackendRequestGuard(options.guard)
         );
-        preparedSources ??= options.refreshSources(captured.draft.savedSettings.cwd);
+        preparedSources ??= options.refreshSources(
+          captured.draft.savedSettings.cwd,
+          captured.managementProfileId
+        );
         await preparedSources;
         origin = createReadinessPreparation(await captureOrigin(captured, budget), budget);
       }

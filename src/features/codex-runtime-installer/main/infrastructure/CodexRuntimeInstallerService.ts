@@ -19,6 +19,11 @@ import { gunzipSync } from 'zlib';
 
 import { captureCodexManagedManifest } from './captureCodexNativeSelection';
 import {
+  codexRuntimeInstallVersion,
+  fetchCodexPackageMetadata,
+  resolveLatestCodexVersion,
+} from './codexRuntimePackageMetadata';
+import {
   codexRuntimeFailedStatus,
   codexRuntimeInstalledStatus,
   codexRuntimeMissingStatus,
@@ -44,29 +49,15 @@ import type { BrowserWindow } from 'electron';
 const logger = createLogger('CodexRuntimeInstallerService');
 
 const CHANNEL = CODEX_RUNTIME_PROGRESS;
-const ROOT_PACKAGE_NAME = '@openai/codex';
-const NPM_REGISTRY_BASE_URL = 'https://registry.npmjs.org';
 const CURRENT_MANIFEST_SCHEMA_VERSION = 1;
 // Codex 0.164.0 Windows x64 is 172,854,349 compressed bytes. Keep a finite
 // allowance above that package while retaining streaming and unpacked limits.
 const MAX_TARBALL_BYTES = 192 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 650 * 1024 * 1024;
-const METADATA_FETCH_TIMEOUT_MS = 60_000;
 // The platform package can approach MAX_TARBALL_BYTES. A one-minute wall-clock
 // deadline aborts healthy downloads on ordinary slower connections, so package
 // downloads time out only after a full minute without network progress.
 const PACKAGE_DOWNLOAD_IDLE_TIMEOUT_MS = 60_000;
-const LATEST_VERSION_TIMEOUT_MS = 8_000;
-
-interface NpmPackageMetadata {
-  name?: string;
-  version?: string;
-  dist?: {
-    tarball?: string;
-    integrity?: string;
-  };
-  optionalDependencies?: Record<string, string>;
-}
 
 interface CodexRuntimeManifest {
   schemaVersion: 1;
@@ -265,43 +256,6 @@ export function getCodexRuntimePlatformCandidates(
     }
   }
   throw new Error(`Codex app install is not supported on ${platform}/${arch}`);
-}
-
-async function fetchText(url: string, timeoutMs = METADATA_FETCH_TIMEOUT_MS): Promise<string> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status} from ${url}`);
-    }
-    return await response.text();
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function fetchPackageMetadata(
-  packageName: string,
-  version = 'latest',
-  timeoutMs = METADATA_FETCH_TIMEOUT_MS
-): Promise<NpmPackageMetadata> {
-  const url = `${NPM_REGISTRY_BASE_URL}/${encodeURIComponent(packageName)}/${encodeURIComponent(version)}`;
-  const raw = await fetchText(url, timeoutMs);
-  const parsed = JSON.parse(raw) as NpmPackageMetadata;
-  if (!parsed.version || !parsed.dist?.tarball || !parsed.dist.integrity) {
-    throw new Error(`Invalid npm metadata for ${packageName}@${version}`);
-  }
-  return parsed;
-}
-
-async function resolveLatestCodexVersion(): Promise<string | null> {
-  const metadata = await fetchPackageMetadata(
-    ROOT_PACKAGE_NAME,
-    'latest',
-    LATEST_VERSION_TIMEOUT_MS
-  );
-  return metadata.version ? normalizeVersion(metadata.version) : null;
 }
 
 export interface CodexRuntimeInstallerServiceDependencies {
@@ -682,8 +636,9 @@ export class CodexRuntimeInstallerService implements CodexRuntimeInstallerPort {
     let tempDir: string | null = null;
     const previousStatus = this.latestStatus?.installed ? this.latestStatus : null;
     try {
-      progress({ phase: 'checking', detail: 'Resolving latest Codex package...' });
-      const rootMetadata = await checked(() => fetchPackageMetadata(ROOT_PACKAGE_NAME));
+      const requestedVersion = codexRuntimeInstallVersion();
+      progress({ phase: 'checking', detail: 'Resolving Codex package...' });
+      const rootMetadata = await checked(() => fetchCodexPackageMetadata(requestedVersion));
       const candidates = getCodexRuntimePlatformCandidates();
       const optionalDependencies = rootMetadata.optionalDependencies ?? {};
       const selected =
@@ -699,9 +654,7 @@ export class CodexRuntimeInstallerService implements CodexRuntimeInstallerPort {
         optionalDependencies[selected.optionalDependencyName],
         fallbackPlatformVersion
       );
-      const platformMetadata = await checked(() =>
-        fetchPackageMetadata(ROOT_PACKAGE_NAME, platformVersion)
-      );
+      const platformMetadata = await checked(() => fetchCodexPackageMetadata(platformVersion));
 
       progress({
         phase: 'downloading',
@@ -738,6 +691,9 @@ export class CodexRuntimeInstallerService implements CodexRuntimeInstallerPort {
           windowsHide: true,
         })
       );
+
+      if (requestedVersion !== 'latest' && normalizeVersion(stdout) !== rootMetadata.version)
+        throw new Error('The installed Codex version does not match its qualified package.');
 
       await checked(() => fsp.mkdir(path.dirname(versionDir), { recursive: true }));
       captured?.assertCurrent();

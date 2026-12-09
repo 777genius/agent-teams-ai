@@ -25,6 +25,14 @@ const mocks = vi.hoisted(() => ({
   }>,
 }));
 
+vi.mock('@renderer/api', () => ({
+  api: {
+    runtimeProviderManagement: {
+      loadView: async () => ({ schemaVersion: 1, runtimeId: 'opencode' }),
+    },
+  },
+}));
+
 vi.mock('@renderer/components/team/dialogs/projectPathProjects', () => ({
   loadProjectPathProjects: mocks.loadProjectPathProjects,
 }));
@@ -72,7 +80,10 @@ vi.mock(
     OpenCodeProviderCompatibilityScope: ({
       generation,
       children,
-    }: { generation: 'v1' | 'v2' | null; children: React.ReactNode }) => {
+    }: {
+      generation: 'v1' | 'v2' | null;
+      children: React.ReactNode;
+    }) => {
       mocks.generationProps.push(generation);
       return children;
     },
@@ -125,11 +136,13 @@ describe('RuntimeProviderManagementPanel', () => {
     const root = createRoot(host);
 
     await act(async () => {
-      root.render(React.createElement(RuntimeProviderManagementPanel, {
-        runtimeId: 'opencode',
-        open: true,
-        projectPath: null,
-      }));
+      root.render(
+        React.createElement(RuntimeProviderManagementPanel, {
+          runtimeId: 'opencode',
+          open: true,
+          projectPath: null,
+        })
+      );
       await Promise.resolve();
     });
 
@@ -168,22 +181,26 @@ describe('RuntimeProviderManagementPanel', () => {
     document.body.appendChild(host);
     const root = createRoot(host);
     await act(async () => {
-      root.render(React.createElement(RuntimeProviderManagementPanel, {
-        runtimeId: 'opencode',
-        open: true,
-        projectPath: '/tmp/project-b',
-      }));
+      root.render(
+        React.createElement(RuntimeProviderManagementPanel, {
+          runtimeId: 'opencode',
+          open: true,
+          projectPath: '/tmp/project-b',
+        })
+      );
       await Promise.resolve();
     });
-    const snapshot = (mocks.viewProps.at(-1) as unknown as {
-      state: {
-        view: unknown;
-        providers: unknown[];
-        directoryEntries: unknown[];
-        selectedProviderId: string | null;
-        apiKeyValue: string;
-      };
-    }).state;
+    const snapshot = (
+      mocks.viewProps.at(-1) as unknown as {
+        state: {
+          view: unknown;
+          providers: unknown[];
+          directoryEntries: unknown[];
+          selectedProviderId: string | null;
+          apiKeyValue: string;
+        };
+      }
+    ).state;
     expect(snapshot.view).toBeNull();
     expect(snapshot.providers).toEqual([]);
     expect(snapshot.directoryEntries).toEqual([]);
@@ -209,9 +226,13 @@ describe('RuntimeProviderManagementPanel', () => {
     document.body.appendChild(host);
     const root = createRoot(host);
     const render = (projectPath: string) =>
-      root.render(React.createElement(RuntimeProviderManagementPanel, {
-        runtimeId: 'opencode', open: true, projectPath,
-      }));
+      root.render(
+        React.createElement(RuntimeProviderManagementPanel, {
+          runtimeId: 'opencode',
+          open: true,
+          projectPath,
+        })
+      );
     await act(async () => render('/tmp/project-a'));
     expect(mocks.viewProps.at(-1)?.projectPath).toBe('/tmp/project-a');
 
@@ -221,10 +242,14 @@ describe('RuntimeProviderManagementPanel', () => {
     await act(async () => render('/tmp/project-b'));
 
     expect(mocks.viewProps.length).toBeGreaterThan(0);
-    expect(mocks.viewProps.every((props) => props.disabled && props.projectPath === null)).toBe(true);
-    expect(mocks.useRuntimeProviderManagement.mock.calls.every(
-      ([options]) => !options.enabled && options.projectPath === null
-    )).toBe(true);
+    expect(mocks.viewProps.every((props) => props.disabled && props.projectPath === null)).toBe(
+      true
+    );
+    expect(
+      mocks.useRuntimeProviderManagement.mock.calls.every(
+        ([options]) => !options.enabled && options.projectPath === null
+      )
+    ).toBe(true);
     await act(async () => root.unmount());
   });
 
@@ -240,11 +265,13 @@ describe('RuntimeProviderManagementPanel', () => {
     const root = createRoot(host);
 
     await act(async () => {
-      root.render(React.createElement(RuntimeProviderManagementPanel, {
-        runtimeId: 'opencode',
-        open: true,
-        projectPath: '/tmp/project-a',
-      }));
+      root.render(
+        React.createElement(RuntimeProviderManagementPanel, {
+          runtimeId: 'opencode',
+          open: true,
+          projectPath: '/tmp/project-a',
+        })
+      );
       await Promise.resolve();
     });
     expect(mocks.useRuntimeProviderManagement.mock.calls.at(-1)?.[0]).toMatchObject({
@@ -254,14 +281,16 @@ describe('RuntimeProviderManagementPanel', () => {
     expect(mocks.viewProps.at(-1)?.disabled).toBe(true);
 
     await act(async () => {
-      resolveProjects?.([{
-        id: 'project-a',
-        path: '/tmp/project-a',
-        name: 'Project A',
-        sessions: [],
-        totalSessions: 0,
-        createdAt: 0,
-      }]);
+      resolveProjects?.([
+        {
+          id: 'project-a',
+          path: '/tmp/project-a',
+          name: 'Project A',
+          sessions: [],
+          totalSessions: 0,
+          createdAt: 0,
+        },
+      ]);
       await Promise.resolve();
     });
     expect(mocks.useRuntimeProviderManagement.mock.calls.at(-1)?.[0]).toMatchObject({
@@ -312,13 +341,15 @@ describe('RuntimeProviderManagementPanel', () => {
     document.body.appendChild(host);
     const root = createRoot(host);
     const render = async (status: string | OpenCodeRuntimeStatus, open = true) => {
-      mocks.nativeRuntimeStatus = typeof status === 'string'
-        ? { installed: true, version: status, state: 'ready' }
-        : status;
+      mocks.nativeRuntimeStatus =
+        typeof status === 'string' ? { installed: true, version: status, state: 'ready' } : status;
       await act(async () => {
-        root.render(React.createElement(RuntimeProviderManagementPanel, {
-          runtimeId: 'opencode', open,
-        }));
+        root.render(
+          React.createElement(RuntimeProviderManagementPanel, {
+            runtimeId: 'opencode',
+            open,
+          })
+        );
         await Promise.resolve();
       });
     };
@@ -387,11 +418,13 @@ describe('RuntimeProviderManagementPanel', () => {
         directorySummary: false,
         directoryRefreshing: false,
         providers: [{ providerId: 'xai', connectedAuthHint: providerAuthHint }],
-        directoryEntries: [{
-          providerId: 'xai',
-          authMethods,
-          connectedAuthHint,
-        }],
+        directoryEntries: [
+          {
+            providerId: 'xai',
+            authMethods,
+            connectedAuthHint,
+          },
+        ],
       },
       actions,
     ]);
@@ -399,13 +432,15 @@ describe('RuntimeProviderManagementPanel', () => {
     document.body.appendChild(host);
     const root = createRoot(host);
     const render = async (version: string | null) => {
-      mocks.nativeRuntimeStatus = version === null
-        ? null
-        : { installed: true, version, state: 'ready' };
+      mocks.nativeRuntimeStatus =
+        version === null ? null : { installed: true, version, state: 'ready' };
       await act(async () => {
-        root.render(React.createElement(RuntimeProviderManagementPanel, {
-          runtimeId: 'opencode', open: true,
-        }));
+        root.render(
+          React.createElement(RuntimeProviderManagementPanel, {
+            runtimeId: 'opencode',
+            open: true,
+          })
+        );
         await Promise.resolve();
       });
       const actions = mocks.viewProps.at(-1)?.actions;
@@ -593,8 +628,9 @@ describe('RuntimeProviderManagementPanel', () => {
     await act(async () => {
       await vi.waitFor(() => expect(hydrateDirectory).toHaveBeenCalledTimes(2));
     });
-    expect(mocks.useRuntimeProviderManagement.mock.calls.at(-1)?.[0]?.runtimeRevision)
-      .toContain('1.19.4');
+    expect(mocks.useRuntimeProviderManagement.mock.calls.at(-1)?.[0]?.runtimeRevision).toContain(
+      '1.19.4'
+    );
     await act(async () => root.unmount());
   });
 

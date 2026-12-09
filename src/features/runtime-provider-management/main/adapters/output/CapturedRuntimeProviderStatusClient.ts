@@ -32,6 +32,7 @@ import type {
   CliProviderId,
   CliProviderStatus,
   OpenCodeRuntimeStatus,
+  OpenCodeRuntimeStatusRequestOptions,
 } from '@shared/types';
 
 const providers: CliProviderId[] = ['anthropic', 'codex', 'opencode'];
@@ -47,11 +48,14 @@ export interface CapturedRuntimeProviderStatusDependencies {
   readHealth(): Promise<{ buildId: string }>;
   capture(
     projectPath: string | null,
-    isCurrent?: () => boolean
+    isCurrent?: () => boolean,
+    connectionContextToken?: string
   ): Promise<CapturedProviderManagement>;
   captureCodex?: CaptureCodexMetadata;
   captureClaude?: CaptureClaudeMetadata;
-  captureSources?(): Promise<Pick<CapturedRuntimeSources, 'current'>>;
+  captureSources?(
+    options?: OpenCodeRuntimeStatusRequestOptions
+  ): Promise<Pick<CapturedRuntimeSources, 'current'>>;
   readonly resolveLatestOpenCodeVersion?: (cliVersion: string) => Promise<string>;
   readonly qualifiedOpenCodeV2Version?: string | null;
   now?(): number;
@@ -177,10 +181,13 @@ export function createCapturedRuntimeProviderStatusClient(
     };
   };
   const port: RuntimeProviderStatusPort = {
-    async readOpenCodeRuntimeStatus() {
+    async readOpenCodeRuntimeStatus(options = {}) {
       const current = deps.captureGuard?.() ?? (() => true);
-      const sources = await deps.captureSources?.();
-      const target = await deps.capture(null);
+      const sources = await deps.captureSources?.(options);
+      const projectPath = options.projectPath ?? null;
+      const target = await (options.connectionContextToken
+        ? deps.capture(projectPath, current, options.connectionContextToken)
+        : deps.capture(projectPath));
       // The original capture may publish its first configuration before selecting the target.
       const selection = await sources?.current();
       const runtime = parseManagementRuntime(await target.request('catalog', {}), target);
@@ -223,8 +230,23 @@ export function createCapturedRuntimeProviderStatusClient(
           ? await withLatestOpenCodeVersion(status, () => resolveLatest(cliVersion))
           : status;
       // Registry metadata is optional; it cannot make a replaced source current again.
-      if (selection && (await sources!.current()).revision !== selection.revision)
-        throw new Error('Native runtime selection changed');
+      if (selection) {
+        const identity = (value: typeof selection) =>
+          JSON.stringify([
+            value.sourceId,
+            value.revision,
+            value.profileId,
+            value.configRevision,
+            value.sourceKind,
+            value.nativeGeneration,
+            value.cliVersion,
+            value.engineVersion,
+            value.configurationCurrent,
+            value.preferencesDigest,
+          ]);
+        if (identity(await sources!.current()) !== identity(selection))
+          throw new Error('Native runtime selection changed');
+      }
       if (!target.isCurrent() || !current()) throw new Error('Native status context changed');
       return result;
     },
@@ -278,6 +300,7 @@ export function createCapturedRuntimeProviderStatusClient(
             authenticated: authMethod !== null,
             authMethod,
             statusCheckOutcome: authMethod === null ? 'model_only' : 'authoritative',
+            statusCheckErrorCode: undefined,
             verificationState: authMethod === null ? 'unknown' : 'verified',
             modelCatalogRefreshState: 'ready',
             models: catalog.models.map((model) => model.id),

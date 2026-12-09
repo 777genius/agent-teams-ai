@@ -2172,6 +2172,7 @@ export const CliStatusBanner = ({
           loading={codexRuntimeStatusLoading}
           error={codexRuntimeError}
           onInstall={() => void installCodexRuntime()}
+          onRestart={() => void api.windowControls.relaunch()}
         />
         {manageDialogOpen && (
           <Suspense fallback={null}>

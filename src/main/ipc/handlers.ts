@@ -140,6 +140,7 @@ import type { CrossTeamService } from '../services/team/CrossTeamService';
 import type { LaunchIoGovernor } from '../services/team/LaunchIoGovernor';
 import type { TeamBackupService } from '../services/team/TeamBackupService';
 import type { ResolveOpenCodeInputDeclaration } from '@features/agent-attachments';
+import type { HostUnavailableReason } from '@features/agent-backend/contracts';
 import type {
   NativeNextPromptCandidate,
   NativeNextPromptProvider,
@@ -156,6 +157,7 @@ export function initializeAgentBackendConnection(
     publishHttpNativePromptSuggestion?: (candidate: NativeNextPromptCandidate) => void;
     nativeNextPromptProviders?: readonly NativeNextPromptProvider[];
     hostSelection?: { path: string; sha256: string } | null;
+    hostUnavailableReason?: HostUnavailableReason;
   }
 ): void {
   registerDesktopAgentBackend({

@@ -1,0 +1,94 @@
+import {
+  captureDefaultHostOpenCode,
+  DefaultHostOpenCodeSupportUnavailable,
+} from '@main/composition/captureDefaultHostOpenCode';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+
+import { getOpenCodeV2EngineVersion } from '@features/opencode-compatibility';
+import { describe, expect, it, vi } from 'vitest';
+
+const delivery = {
+  version: '2.1.4',
+  directory: resolve(tmpdir(), 'TEST-v2-support'),
+  manifestSha256: 'a'.repeat(64),
+  platform: 'darwin',
+  arch: 'arm64',
+} as const;
+
+describe('captureDefaultHostOpenCode', () => {
+  const supportsAmbientV2 = Boolean(getOpenCodeV2EngineVersion('2.1.4'));
+  it.skipIf(!supportsAmbientV2)('captures the qualified engine through the full installed-delivery verification API', async () => {
+    const captureInstalled = vi.fn(async () => delivery);
+    expect(
+      await captureDefaultHostOpenCode(
+        { path: '/native/opencode', version: '2.1.4' },
+        'darwin',
+        'arm64',
+        { captureInstalled }
+      )
+    ).toEqual({
+      opencodePath: '/native/opencode',
+      opencodeProtocolRevision: '2.1.4',
+      opencodeV2: { ...delivery, externalDirectory: 'deny' },
+    });
+    expect(captureInstalled).toHaveBeenCalledExactlyOnceWith('2.1.4', '2.1.4');
+  });
+
+  it.skipIf(!supportsAmbientV2).each(['missing', 'corrupt'])(
+    'refuses %s delivery without replacing the selected native generation',
+    async (failure) => {
+      const captureInstalled = vi.fn(async () => {
+        throw new Error(failure);
+      });
+      await expect(
+        captureDefaultHostOpenCode(
+          { path: '/native/opencode', version: '2.1.4' },
+          'darwin',
+          'arm64',
+          { captureInstalled }
+        )
+      ).rejects.toBeInstanceOf(DefaultHostOpenCodeSupportUnavailable);
+    }
+  );
+
+  it('skips an unqualified V2 binary on unsupported platforms without holding other providers', async () => {
+    const captureInstalled = vi.fn(async () => delivery);
+    await expect(
+      captureDefaultHostOpenCode({ path: '/native/opencode', version: '2.1.4' }, 'linux', 'arm64', {
+        captureInstalled,
+      })
+    ).resolves.toEqual({});
+    expect(captureInstalled).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(!supportsAmbientV2)('rejects a support instance from another platform', async () => {
+    await expect(
+      captureDefaultHostOpenCode(
+        { path: '/native/opencode', version: '2.1.4' },
+        'darwin',
+        'arm64',
+        { captureInstalled: async () => ({ ...delivery, platform: 'linux' as const }) }
+      )
+    ).rejects.toThrow('does not match');
+  });
+
+  it('preserves exact V1 qualification without reading V2 delivery', async () => {
+    const captureInstalled = vi.fn(async () => delivery);
+    for (const version of ['1.18.35', '1.19.4'])
+      expect(
+        await captureDefaultHostOpenCode({ path: '/native/opencode', version }, 'darwin', 'arm64', {
+          captureInstalled,
+        })
+      ).toEqual({ opencodePath: '/native/opencode', opencodeProtocolRevision: version });
+    expect(
+      await captureDefaultHostOpenCode(
+        { path: '/native/opencode', version: '1.19.6' },
+        'darwin',
+        'arm64',
+        { captureInstalled }
+      )
+    ).toEqual({});
+    expect(captureInstalled).not.toHaveBeenCalled();
+  });
+});

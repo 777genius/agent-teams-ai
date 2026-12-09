@@ -2,7 +2,6 @@ import { isAbsolute, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { crossTeamTeamResourceRef } from '@agent-teams/legacy-agent-host/cross-team';
-import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
 
 import {
   assertBackendRequestGuard,
@@ -11,7 +10,6 @@ import {
 } from '../application/backendBinding';
 import { BackendOwnerRouter } from '../application/BackendOwnerRouter';
 import { createCapturedHostBackup } from '../application/createCapturedHostBackup';
-import { prepareCreatedHostTeam } from '../application/createdHostTeam';
 import { ForegroundModelChecks } from '../application/ForegroundModelChecks';
 import { prepareCapturedTeamModels } from '../application/prepareCapturedTeamModels';
 import { refreshCapturedRuntimeConfiguration } from '../application/refreshCapturedRuntimeConfiguration';
@@ -41,6 +39,7 @@ import { CapturedStoppedTeamImport } from '../infrastructure/stopped-import/Capt
 import { captureHostPromptSuggestions } from './captureHostPromptSuggestions';
 import { createDesktopBackendFacade } from './createDesktopBackendFacade';
 import { DesktopBackendManagementTargets } from './DesktopBackendManagementTargets';
+import { createAccountTeamPreparation } from './prepareCreatedAccountTeam';
 
 import type { BackendHandle } from '../../contracts';
 import type { BackendConnectionSnapshot } from '../../contracts/connections';
@@ -62,12 +61,12 @@ import type {
   CreateTeamRegistryPayload,
   TeamRegistryRecord,
 } from '@agent-teams/legacy-agent-host/team-registry/contracts';
-import type { TeamCreateRequest } from '@shared/types/team';
 
 export type { DesktopBackendFeatureOptions } from './DesktopBackendOptions';
 
 export class DesktopBackendFeature {
   readonly facade: BackendOperationsFacade;
+  readonly prepareCreatedTeam: ReturnType<typeof createAccountTeamPreparation>;
   private readonly store: HandleBindingStore;
   private router?: BackendOwnerRouter;
   private descriptor?: DesktopBackendDescriptor;
@@ -75,6 +74,7 @@ export class DesktopBackendFeature {
   private initializePromise?: Promise<void>;
   private sealed = false;
   private state: BackendConnectionSnapshot['state'] = 'unconfigured';
+  private unavailableReason: BackendConnectionSnapshot['unavailableReason'];
   private readonly clients = new Map<string, CapturedBackendOwner>();
   private readonly dynamicHandles = new Map<string, DesktopBackendDescriptor['handles'][number]>();
   private readonly retiredHandles = new Set<string>();
@@ -96,6 +96,8 @@ export class DesktopBackendFeature {
       ...options,
       descriptor: options.descriptor ? Object.freeze({ ...options.descriptor }) : null,
     };
+    this.unavailableReason = this.options.unavailableReason;
+    if (this.unavailableReason) this.state = 'hold';
     const promptOptions = captureHostPromptSuggestions({
       definitions: () => this.handleDefinitions(),
       currentClient: (key) => this.clients.get(key)?.client,
@@ -142,6 +144,11 @@ export class DesktopBackendFeature {
         this.authorizeHandle(contextId, handle),
     };
     this.managementTargets = new DesktopBackendManagementTargets(context);
+    this.prepareCreatedTeam = createAccountTeamPreparation({
+      checks: this.creationChecks,
+      accounts: this.managementTargets.creationAccounts,
+      capture: (contextId, guard) => this.captureTeamCreation(contextId, guard),
+    });
     this.facade = createDesktopBackendFacade(context);
   }
 
@@ -235,7 +242,10 @@ export class DesktopBackendFeature {
       this.descriptor = descriptor;
       this.state = 'ready';
     } catch (error) {
-      if (!this.sealed) this.state = 'hold';
+      if (!this.sealed) {
+        this.state = 'hold';
+        this.unavailableReason = 'initialization-failed';
+      }
       try {
         this.options.onInitializationFailure?.(
           phase,
@@ -499,15 +509,19 @@ export class DesktopBackendFeature {
     const target = await this.registry(contextId, guard);
     const captured = this.clients.get(ownerKey(target.owner));
     if (!this.router || !captured) throw new BackendRoutingError('unavailable');
-    return captureCreatedTeamConversation({
-      ...target,
-      router: this.router,
+    return this.managementTargets.creationAccounts.wrap(
       contextId,
-      guard,
-      requestTimeoutMs: captured.client.profile.requestTimeoutMs,
-      refreshSources: (cwd) => this.refreshLaunchConfiguration(contextId, cwd, guard),
-      register: (record) => this.registerDynamic(record, target.owner, contextId, guard),
-    });
+      captureCreatedTeamConversation({
+        ...target,
+        router: this.router,
+        contextId,
+        guard,
+        requestTimeoutMs: captured.client.profile.requestTimeoutMs,
+        refreshSources: (cwd, profileId) =>
+          this.refreshLaunchConfiguration(contextId, cwd, guard, undefined, profileId),
+        register: (record) => this.registerDynamic(record, target.owner, contextId, guard),
+      })
+    );
   }
 
   prepareCapturedModels(
@@ -528,31 +542,6 @@ export class DesktopBackendFeature {
             readiness
           ),
       },
-    });
-  }
-
-  prepareCreatedTeam(
-    contextId: string,
-    preparationId: string,
-    draft: TeamCreateRequest,
-    guard: BackendRequestGuard
-  ) {
-    const captured = structuredClone(draft);
-    const identity = JSON.stringify([
-      contextId,
-      preparationId,
-      createdTeamSelectionSignature(captured),
-    ]);
-    return this.creationChecks.run(identity, async (isLatest) => {
-      const current = { isCurrent: () => isLatest() && guard.isCurrent() };
-      const target = await this.captureTeamCreation(contextId, current);
-      return prepareCreatedHostTeam({
-        target,
-        contextId,
-        preparationId,
-        draft: captured,
-        guard: current,
-      });
     });
   }
 
@@ -616,6 +605,9 @@ export class DesktopBackendFeature {
     const router = this.router;
     return {
       state: this.sealed ? 'shutting-down' : this.state,
+      ...(!this.sealed && this.state === 'hold' && this.unavailableReason
+        ? { unavailableReason: this.unavailableReason }
+        : {}),
       bindings:
         this.state !== 'ready' || this.sealed || !router
           ? []
@@ -655,6 +647,15 @@ export class DesktopBackendFeature {
     );
   }
 
+  /** Package acquisition grants no Host publication or launch authority. */
+  async runtimeInstallationMode(
+    contextId: string,
+    runtimeId: 'opencode' | 'codex',
+    guard: BackendRequestGuard
+  ): ReturnType<DesktopBackendManagementTargets['runtimeInstallationMode']> {
+    return this.managementTargets.runtimeInstallationMode(contextId, runtimeId, guard);
+  }
+
   /** Native Host health, independent of provider authentication and any fork installation. */
   async readRuntimeHealth(
     contextId: string,
@@ -682,13 +683,15 @@ export class DesktopBackendFeature {
     contextId: string,
     projectPath: string | null,
     guard?: BackendRequestGuard,
-    runtimeId: 'opencode' | 'codex' | 'claude' = 'opencode'
+    runtimeId: 'opencode' | 'codex' | 'claude' = 'opencode',
+    connectionContextToken?: string
   ): Promise<CapturedProviderManagement> {
     return this.managementTargets.captureSelectedManagement(
       contextId,
       projectPath,
       guard,
-      runtimeId
+      runtimeId,
+      connectionContextToken
     );
   }
 
@@ -703,9 +706,16 @@ export class DesktopBackendFeature {
     contextId: string,
     projectPath: string | null,
     runtimeId: 'opencode' | 'codex' | 'claude',
-    guard?: BackendRequestGuard
+    guard?: BackendRequestGuard,
+    connectionContextToken?: string
   ) {
-    return this.managementTargets.captureRuntimeSources(contextId, projectPath, runtimeId, guard);
+    return this.managementTargets.captureRuntimeSources(
+      contextId,
+      projectPath,
+      runtimeId,
+      guard,
+      connectionContextToken
+    );
   }
 
   /** New preflight only; retained read/cancel/submit keep their original source revision. */
@@ -713,7 +723,8 @@ export class DesktopBackendFeature {
     contextId: string,
     projectPath: string,
     guard: BackendRequestGuard,
-    handle?: BackendHandle
+    handle?: BackendHandle,
+    managementProfileId?: string
   ): Promise<void> {
     if (!isAbsolute(projectPath) || projectPath.includes('\0'))
       throw new BackendRoutingError('invalid-binding');
@@ -733,9 +744,12 @@ export class DesktopBackendFeature {
           row.runtimeId === 'opencode' &&
           ownerKey(row.owner) === ownerKey(owner)
       ) ?? [];
-    const selected =
-      available.find((row) => row.projectPath === resolve(projectPath)) ??
-      available.find((row) => row.projectPath === null);
+    const exact = available.filter((row) => row.projectPath === resolve(projectPath));
+    const matches = (
+      exact.length ? exact : available.filter((row) => row.projectPath === null)
+    ).filter((row) => !managementProfileId || row.profileId === managementProfileId);
+    // Existing captured Teams retain their original recipes; an ambiguous current catalog is no selector.
+    const selected = matches.length === 1 ? matches[0] : undefined;
     if (!selected) return;
     const sources = await this.managementTargets.captureSourceTarget(selected, guard);
     if (sources) await refreshCapturedRuntimeConfiguration(sources, selected);

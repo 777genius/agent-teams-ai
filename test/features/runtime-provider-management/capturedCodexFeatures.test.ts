@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sanitizeProviderStatusAuthority } from '@main/services/runtime/providerStatusCheckContract';
 import { expect, it, vi } from 'vitest';
 
 import { createCapturedRuntimeProviderStatusClient } from '../../../src/features/runtime-provider-management/main/adapters/output/CapturedRuntimeProviderStatusClient';
@@ -204,12 +205,20 @@ it('Codex status reports the signed-in account as authoritative authentication b
     captureCodex: f.capture,
     readHealth: async () => ({ buildId: 'TEST-host' }),
   });
-  expect(await status.getProviderStatus('codex')).toMatchObject({
+  expect(sanitizeProviderStatusAuthority(await status.getProviderStatus('codex'))).toMatchObject({
     providerId: 'codex',
     authenticated: true,
     authMethod: 'chatgpt',
     statusCheckOutcome: 'authoritative',
+    statusCheckErrorCode: undefined,
     verificationState: 'verified',
+    capabilities: { teamLaunch: false },
+  });
+  f.request.mockRejectedValueOnce(new Error('TEST metadata unavailable'));
+  expect(sanitizeProviderStatusAuthority(await status.getProviderStatus('codex'))).toMatchObject({
+    authenticated: false,
+    statusCheckOutcome: 'transient_error',
+    statusCheckErrorCode: 'unavailable',
     capabilities: { teamLaunch: false },
   });
 });

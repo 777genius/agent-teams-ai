@@ -757,6 +757,7 @@ export type MemberLaunchState =
   | 'runtime_pending_bootstrap'
   | 'runtime_pending_permission'
   | 'confirmed_alive'
+  | 'stopped'
   | 'failed_to_start'
   | 'skipped_for_launch';
 export type TeamLaunchAggregateState =
@@ -1430,7 +1431,7 @@ export type TeamProvisioningPrepareContext =
       selectedModelChecks?: TeamProvisioningModelCheckRequest[];
       preparationId?: string;
     }
-  | { kind: 'create'; preparationId?: string; draft?: TeamCreateDraft };
+  | import('./teamCreateProvisioningContext').TeamCreateProvisioningContext;
 
 export type TeamCreateDraft = Omit<
   TeamCreateRequest,

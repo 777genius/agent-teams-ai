@@ -109,8 +109,9 @@ export class ClaudeManagementHost {
     signal: AbortSignal,
     options?: Pick<ClaudeModelProbeConfig, 'effort' | 'context'>
   ): Promise<boolean> {
-    return this.run('probe', () =>
-      probeClaudeModel(
+    return this.run('probe', async () => {
+      this.diagnostic('host-probe-entry', new Error('claude.probe.started'));
+      const result = await probeClaudeModel(
         {
           cwd: this.profile.cwd,
           executablePath: this.profile.executable.path,
@@ -125,11 +126,21 @@ export class ClaudeManagementHost {
           ...(options?.context === undefined ? {} : { context: options.context }),
           launch: this.custody.launch,
           confirmStopped: () => this.close(),
-          canSubmit: () => this.current(),
+          observeRefusal: reason => this.diagnostic('host-probe-result',
+            new Error(`claude.probe.refused.${reason}`)),
+          canSubmit: () => {
+            const current = this.current();
+            if (!current)
+              this.diagnostic('host-probe-current', new ManagementCommandError('held'));
+            return current;
+          },
         },
         AbortSignal.any([this.abort.signal, signal])
-      )
-    );
+      );
+      this.diagnostic('host-probe-result',
+        new Error(result ? 'claude.probe.confirmed' : 'claude.probe.refused'));
+      return result;
+    });
   }
 
   private async run<T>(stage: 'metadata' | 'probe', action: () => Promise<T>): Promise<T> {

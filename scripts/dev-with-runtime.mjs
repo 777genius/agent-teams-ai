@@ -30,6 +30,7 @@ import {
 import { spawnSyncWithWindowsShell } from './lib/windows-shell-spawn.mjs';
 import { resolveElectronViteArgs } from './lib/dev-remote-debugging.ts';
 import { stageLinuxNodeExec } from './build/buildLinuxNodeExec.mjs';
+import { stageNode } from './legacy-agent-host/stage-node.ts';
 
 const runAndCapture = createRuntimeCommandCapture(spawnSyncWithWindowsShell);
 
@@ -680,7 +681,9 @@ async function main() {
     return;
   }
 
-  const resolvedRuntime = candidate ? null : await resolveRuntimeCli();
+  // The fork is an explicit diagnostic lane; ordinary desktop dev uses the Host.
+  const legacy = !candidate && (shouldPrintRuntimePath || process.env.AGENT_TEAMS_BACKEND === 'legacy');
+  const resolvedRuntime = legacy ? await resolveRuntimeCli() : null;
 
   if (shouldPrintRuntimePath) {
     if (!resolvedRuntime) throw new Error('Host candidate has no fork executable');
@@ -698,6 +701,24 @@ async function main() {
     );
   }
 
+  const uiPackageManager = readPackageManagerCommand(uiRepoRoot);
+  if (!candidate && !legacy) {
+    // Development uses the workspace Host; packaged closure staging belongs to the product build.
+    runOrExit(uiPackageManager, ['--filter', '@agent-teams/legacy-agent-host', 'build'], {
+      cwd: uiRepoRoot,
+      env: process.env,
+    });
+    try {
+      await stageNode();
+    } catch (error) {
+      // Keep Electron available so the Host recovery notice can explain node-missing.
+      // Successful staging still requires the exact pinned archive and binary checks.
+      console.error(
+        'Host Node staging is unavailable; opening the desktop with Host held:',
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+  }
   stageLinuxNodeExec();
 
   const uiEnv = {
@@ -709,7 +730,7 @@ async function main() {
   };
   normalizeDesktopDevNodeOptions(uiEnv, ensureMinimumNodeOldSpaceEnv);
   delete uiEnv.CLAUDE_CLI_PATH;
-  const uiPackageManager = readPackageManagerCommand(uiRepoRoot);
+  if (!legacy) delete uiEnv.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH;
   const resolvedElectronViteArgs = await resolveElectronViteArgs(electronViteArgs);
 
   runOrExit(process.execPath, [path.join(scriptDir, 'ensure-electron-install.cjs'), '--strict'], {

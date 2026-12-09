@@ -532,6 +532,8 @@ for (const action of ['timer', 'cancel', 'close', 'blocked-close'] as const) {
   });
 }
 
+
+
 for (const phase of ['waiting-for-code', 'completed', 'cancelling', 'cancelled'] as const) {
   for (const committed of [false, true]) {
     test(`G1c ${phase} write failure preserves actual bytes: committed=${committed}`, async (t) => {

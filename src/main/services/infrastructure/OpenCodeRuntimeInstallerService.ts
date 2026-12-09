@@ -39,7 +39,7 @@ import {
   getUnsupportedAgentTeamsOpenCodeVersionMessage,
   isAgentTeamsOpenCodeVersionSupported,
 } from '@shared/utils/version';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { promises as fsp, readdirSync, readFileSync } from 'fs';
 import path from 'path';
 
@@ -57,6 +57,9 @@ import {
   matchesOpenCodeRuntimeGeneration,
   resolveOpenCodeStatusWithOverride,
 } from './openCodeRuntimeOverrideStatus';
+import { getOpenCodeRuntimePlatformCandidates } from './openCodeRuntimePlatform';
+export type { PlatformCandidate } from './openCodeRuntimePlatform';
+export { getOpenCodeRuntimePlatformCandidates } from './openCodeRuntimePlatform';
 import { fetchOpenCodePackageMetadata } from './openCodeRuntimePackageMetadata';
 import {
   clearOpenCodeRuntimeResolverCache,
@@ -74,6 +77,7 @@ import {
   versionProbeCache,
   versionProbeInFlight,
 } from './openCodeRuntimeResolverCache';
+import { repairDesktopOpenCodeSupport } from './openCodeSupportRepair';
 import { collectWindowsNativeOpenCodeBinaryCandidates } from './openCodeWindowsNpmBinaryDiscovery';
 
 import type { VerifiedOpenCodeBinaryProbe } from './openCodeRuntimeResolverCache';
@@ -89,7 +93,6 @@ export {
   resolveCachedVerifiedOpenCodeRuntimeBinaryPath,
 } from './openCodeRuntimeResolverCache';
 export { verifyOpenCodeRuntimePackageIntegrity } from '@features/opencode-runtime-installer/main';
-
 const logger = createLogger('OpenCodeRuntimeInstallerService');
 
 const CHANNEL = 'openCodeRuntime:progress';
@@ -116,15 +119,9 @@ interface OpenCodeRuntimeManifest {
   installedAt: string;
 }
 
-export interface PlatformCandidate {
-  packageName: string;
-  reason: string;
-}
-
 function getRuntimeRootPath(): string {
   return path.join(getAppDataPath(), 'runtimes', 'opencode');
 }
-
 function getCurrentManifestPath(): string {
   return path.join(getRuntimeRootPath(), 'current.json');
 }
@@ -185,7 +182,6 @@ export async function isSupportedOpenCodeRuntimeBinaryPath(
   }
   return matchesOpenCodeRuntimeGeneration(binaryPath, version.version, generation);
 }
-
 function getExecutableName(): string {
   return process.platform === 'win32' ? 'opencode.exe' : 'opencode';
 }
@@ -240,7 +236,6 @@ function collectNvmOpenCodeBinaryCandidates(): string[] {
     'bin'
   );
 }
-
 function collectVersionedOpenCodeBinaryCandidates(rootPath: string, binSegment = ''): string[] {
   let versions: string[];
   try {
@@ -278,7 +273,6 @@ async function probeOpenCodeBinaryVersionCached(
   if (cached && Date.now() - cached.cachedAt < cached.ttlMs) {
     return cached.result;
   }
-
   const inFlight = versionProbeInFlight.get(cacheKey);
   if (inFlight) {
     return inFlight;
@@ -353,7 +347,6 @@ interface OpenCodeRuntimeBinaryResolveOptions {
   shellEnvTimeoutMs?: number;
   includeShellEnv?: boolean;
 }
-
 function getPathProbeCacheKey(options: OpenCodeRuntimeBinaryResolveOptions = {}): string {
   if (options.includeShellEnv === false) {
     return 'no-shell-env';
@@ -392,7 +385,6 @@ async function probeFirstWorkingPathOpenCodeBinary(
   const selected = found ?? search.firstUnqualified;
   return selected ? { ok: true, ...selected } : { ok: false, firstFailure: search.firstFailure };
 }
-
 async function probeShellEnvOpenCodeBinaryCandidates(
   options: OpenCodeRuntimeBinaryResolveOptions,
   search: OpenCodeBinaryCandidateSearch
@@ -463,7 +455,6 @@ export async function resolveVerifiedOpenCodeRuntimeBinaryPath(
   if (cached && Date.now() - cached.cachedAt < cached.ttlMs) {
     return cached.binaryPath;
   }
-
   const inFlight = runtimeBinaryResolveInFlight.get(cacheKey);
   if (inFlight) {
     return inFlight;
@@ -492,74 +483,6 @@ export async function resolveVerifiedOpenCodeRuntimeBinaryPath(
   return request;
 }
 
-function isLinuxMuslRuntime(): boolean {
-  if (process.platform !== 'linux') {
-    return false;
-  }
-  const report =
-    typeof process.report?.getReport === 'function'
-      ? (process.report.getReport() as { header?: { glibcVersionRuntime?: string } })
-      : null;
-  const header = report?.header;
-  return !header?.glibcVersionRuntime;
-}
-
-export function getOpenCodeRuntimePlatformCandidates(
-  platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch,
-  musl: boolean = isLinuxMuslRuntime()
-): PlatformCandidate[] {
-  if (platform === 'darwin') {
-    if (arch === 'arm64') return [{ packageName: 'opencode-darwin-arm64', reason: 'macOS arm64' }];
-    if (arch === 'x64') {
-      return [
-        { packageName: 'opencode-darwin-x64', reason: 'macOS x64' },
-        { packageName: 'opencode-darwin-x64-baseline', reason: 'macOS x64 baseline fallback' },
-      ];
-    }
-  }
-  if (platform === 'linux') {
-    if (arch === 'arm64') {
-      return musl
-        ? [
-            { packageName: 'opencode-linux-arm64-musl', reason: 'Linux arm64 musl' },
-            { packageName: 'opencode-linux-arm64', reason: 'Linux arm64 glibc fallback' },
-          ]
-        : [
-            { packageName: 'opencode-linux-arm64', reason: 'Linux arm64 glibc' },
-            { packageName: 'opencode-linux-arm64-musl', reason: 'Linux arm64 musl fallback' },
-          ];
-    }
-    if (arch === 'x64') {
-      return musl
-        ? [
-            { packageName: 'opencode-linux-x64-musl', reason: 'Linux x64 musl' },
-            {
-              packageName: 'opencode-linux-x64-baseline-musl',
-              reason: 'Linux x64 musl baseline fallback',
-            },
-            { packageName: 'opencode-linux-x64', reason: 'Linux x64 glibc fallback' },
-          ]
-        : [
-            { packageName: 'opencode-linux-x64', reason: 'Linux x64 glibc' },
-            { packageName: 'opencode-linux-x64-baseline', reason: 'Linux x64 baseline fallback' },
-            { packageName: 'opencode-linux-x64-musl', reason: 'Linux x64 musl fallback' },
-          ];
-    }
-  }
-  if (platform === 'win32') {
-    if (arch === 'arm64')
-      return [{ packageName: 'opencode-windows-arm64', reason: 'Windows arm64' }];
-    if (arch === 'x64') {
-      return [
-        { packageName: 'opencode-windows-x64', reason: 'Windows x64' },
-        { packageName: 'opencode-windows-x64-baseline', reason: 'Windows x64 baseline fallback' },
-      ];
-    }
-  }
-  throw new Error(`OpenCode app install is not supported on ${platform}/${arch}`);
-}
-
 export function extractOpenCodeRuntimeBinaryFromTarball(tarball: Buffer): Buffer {
   return extractOpenCodePackage(tarball, getExecutableName()).binary;
 }
@@ -581,7 +504,6 @@ export class OpenCodeRuntimeInstallerService {
   private latestStatusAt = 0;
   private statusPromise: Promise<OpenCodeRuntimeStatus> | null = null;
   private statusCacheGeneration = 0;
-
   constructor(
     private readonly v2Support: Pick<
       OpenCodeV2SupportInstaller,
@@ -612,7 +534,6 @@ export class OpenCodeRuntimeInstallerService {
     if (this.installPromise) {
       return this.installPromise;
     }
-
     if (this.latestStatus && Date.now() - this.latestStatusAt < this.getStatusCacheTtlMs()) {
       return this.latestStatus;
     }
@@ -654,7 +575,6 @@ export class OpenCodeRuntimeInstallerService {
     this.rememberStatusIfCurrent(versionAwareStatus, statusCacheGeneration);
     return versionAwareStatus;
   }
-
   private async resolveInstalledStatus(): Promise<OpenCodeRuntimeStatus> {
     const status = await resolveOpenCodeStatusWithOverride(
       process.env,
@@ -684,6 +604,15 @@ export class OpenCodeRuntimeInstallerService {
     target: OpenCodeInstallTarget = 'legacy-runtime'
   ): Promise<OpenCodeRuntimeStatus> {
     const validated = parseOpenCodeInstallOptions(options);
+    if (target === 'desktop-bootstrap' && validated.supportOnly)
+      throw new Error(
+        'Use support-only repair to install support for the selected OpenCode V2 CLI.'
+      );
+    if (
+      target === 'desktop-support' &&
+      (validated.supportOnly !== true || validated.generation !== 'v2')
+    )
+      throw new Error('Only OpenCode V2 support repair is available before team startup');
     const intent = JSON.stringify([target, validated]);
     if (this.installPromise) {
       if (intent !== this.installGeneration)
@@ -703,7 +632,6 @@ export class OpenCodeRuntimeInstallerService {
     this.rememberStatus(status);
     safeSendToRenderer(this.mainWindow, CHANNEL, status);
   }
-
   private rememberStatusIfCurrent(
     status: OpenCodeRuntimeStatus,
     statusCacheGeneration: number
@@ -794,12 +722,15 @@ export class OpenCodeRuntimeInstallerService {
       diagnostics: result.firstFailure.diagnostics,
     };
   }
-
   private async installInternal(
     options: OpenCodeRuntimeInstallOptions,
     target: OpenCodeInstallTarget
   ): Promise<OpenCodeRuntimeStatus> {
     // Cold PATH discovery and overrides use the same selected native identity as launch.
+    if (target === 'desktop-bootstrap' && readOpenCodeBinaryOverride(process.env))
+      throw new Error(
+        'An explicit OpenCode override is selected. Remove it before installing the default team runtime.'
+      );
     clearOpenCodeRuntimeResolverCache();
     const selectedBeforeInstall = await this.resolveInstalledStatus();
     const previousStatus =
@@ -809,11 +740,35 @@ export class OpenCodeRuntimeInstallerService {
     const previousOverride = JSON.stringify(readOpenCodeBinaryOverride(process.env));
     this.rememberStatus(previousStatus);
     try {
+      const selectedNative = classifyNativeVersion(previousStatus.version ?? '');
       if (
-        options.supportOnly ||
-        (options.generation !== 'v1' &&
-          previousStatus.installed &&
-          previousStatus.v2Support === 'required')
+        target === 'desktop-bootstrap' &&
+        previousStatus.installed &&
+        selectedNative.kind === 'recognized' &&
+        selectedNative.generation === 'v2'
+      )
+        throw new Error(
+          'OpenCode V2 is already selected. Install its support files instead of replacing the native CLI.'
+        );
+      if (target === 'desktop-support') {
+        const status = await repairDesktopOpenCodeSupport(
+          async () => {
+            clearOpenCodeRuntimeResolverCache();
+            return this.resolveInstalledStatus();
+          },
+          async () =>
+            JSON.stringify([await readCurrentManifest(), readOpenCodeBinaryOverride(process.env)]),
+          (version) => this.v2Support.install(version, (progress) => this.publishProgress(progress))
+        );
+        this.publish(status);
+        return status;
+      }
+      if (
+        target !== 'desktop-bootstrap' &&
+        (options.supportOnly ||
+          (options.generation !== 'v1' &&
+            previousStatus.installed &&
+            previousStatus.v2Support === 'required'))
       ) {
         if (target !== 'captured-host') {
           const compatible = await projectLegacyOpenCodeRuntimeStatus(selectedBeforeInstall);
@@ -837,11 +792,14 @@ export class OpenCodeRuntimeInstallerService {
         process.platform,
         process.arch
       );
-      const generation = chooseOpenCodeInstallGeneration(
-        options.generation,
-        previousStatus?.version,
-        compatibleV2Version
-      );
+      const generation =
+        target === 'desktop-bootstrap'
+          ? (options.generation ?? 'v1')
+          : chooseOpenCodeInstallGeneration(
+              options.generation,
+              previousStatus?.version,
+              compatibleV2Version
+            );
       const selected = await selectOpenCodeInstallPackage(
         generation,
         compatibleV2Version,
@@ -853,6 +811,7 @@ export class OpenCodeRuntimeInstallerService {
       const previousVersion = classifyNativeVersion(previousStatus.version ?? '');
       if (
         previousStatus.installed &&
+        !(target === 'desktop-bootstrap' && generation === 'v1') &&
         previousVersion.kind === 'recognized' &&
         previousVersion.generation === generation &&
         semverLt(parseOpenCodeSemver(platformMetadata.version)!, previousVersion.version)
@@ -880,7 +839,7 @@ export class OpenCodeRuntimeInstallerService {
       );
       const binary = extracted.binary;
       const compatibilityError = legacyOpenCodeRuntimeBinarySizeError(binary.byteLength);
-      if (target !== 'captured-host' && compatibilityError) throw new Error(compatibilityError);
+      if (target === 'legacy-runtime' && compatibilityError) throw new Error(compatibilityError);
       const runtimeRoot = getRuntimeRootPath();
       const tempDir = path.join(runtimeRoot, `installing-${process.pid}-${randomUUID()}`);
       const versionDir = path.join(
@@ -893,6 +852,36 @@ export class OpenCodeRuntimeInstallerService {
       const relativeBinaryPath =
         generation === 'v2' ? path.join('bin', getExecutableName()) : getExecutableName();
       const binaryPath = path.join(versionDir, relativeBinaryPath);
+      const installReceipt = {
+        schemaVersion: 1,
+        packageName: selected.packageName,
+        version: platformMetadata.version,
+        integrity: platformMetadata.dist!.integrity!,
+        binarySha256: createHash('sha256').update(binary).digest('hex'),
+      };
+      const canReuseUnpublishedV1 = async (): Promise<boolean> => {
+        try {
+          const directory = await fsp.lstat(versionDir);
+          const receiptStat = await fsp.lstat(path.join(versionDir, '.agent-teams-install.json'));
+          const binaryStat = await fsp.lstat(binaryPath);
+          if (
+            !directory.isDirectory() || directory.isSymbolicLink() ||
+            !receiptStat.isFile() || receiptStat.isSymbolicLink() ||
+            !binaryStat.isFile() || binaryStat.isSymbolicLink()
+          ) return false;
+          const receipt = JSON.parse(
+            await fsp.readFile(path.join(versionDir, '.agent-teams-install.json'), 'utf8')
+          );
+          if (JSON.stringify(receipt) !== JSON.stringify(installReceipt)) return false;
+          const installed = await fsp.readFile(binaryPath);
+          if (createHash('sha256').update(installed).digest('hex') !== installReceipt.binarySha256)
+            return false;
+          const probe = await probeOpenCodeBinaryVersion(binaryPath);
+          return probe.ok && probe.version === platformMetadata.version;
+        } catch {
+          return false;
+        }
+      };
 
       try {
         await fsp.rm(tempDir, { recursive: true, force: true });
@@ -911,6 +900,12 @@ export class OpenCodeRuntimeInstallerService {
         this.publishProgress({ phase: 'installing', detail: 'Verifying OpenCode binary...' });
         const versionProbe = await probeOpenCodeBinaryVersion(tempBinaryPath);
         if (!versionProbe.ok) throw new Error(versionProbe.error);
+        if (generation === 'v1')
+          await fsp.writeFile(
+            path.join(tempDir, '.agent-teams-install.json'),
+            JSON.stringify(installReceipt),
+            { flag: 'wx', mode: 0o600 }
+          );
         const verified = classifyNativeVersion(versionProbe.version ?? '');
         if (
           verified.kind !== 'recognized' ||
@@ -918,7 +913,6 @@ export class OpenCodeRuntimeInstallerService {
           verified.version !== platformMetadata.version
         )
           throw new Error('Downloaded OpenCode binary version does not match its package');
-
         const currentManifest = await readCurrentManifest();
         const canReuseExistingRuntime =
           currentManifest?.platformPackage === selected.packageName &&
@@ -936,18 +930,30 @@ export class OpenCodeRuntimeInstallerService {
                 throw error;
               }
             );
-            if (exists)
-              throw new Error(
-                'Existing OpenCode V1 installation differs from the selected package; keeping its original bytes'
+            if (exists) {
+              if (!(await canReuseUnpublishedV1()))
+                throw new Error(
+                  'Existing OpenCode V1 installation differs from the selected package; keeping its original bytes'
+                );
+            } else {
+              await fsp.mkdir(path.dirname(versionDir), { recursive: true });
+              await retryOnTransientFsError(
+                () => fsp.rename(tempDir, versionDir),
+                process.platform === 'win32'
+                  ? WINDOWS_OPENCODE_INSTALL_PUBLISH_RETRY
+                  : RENAME_PUBLISH_RETRY
               );
-          } else await fsp.rm(versionDir, { recursive: true, force: true });
-          await fsp.mkdir(path.dirname(versionDir), { recursive: true });
-          await retryOnTransientFsError(
-            () => fsp.rename(tempDir, versionDir),
-            process.platform === 'win32'
-              ? WINDOWS_OPENCODE_INSTALL_PUBLISH_RETRY
-              : RENAME_PUBLISH_RETRY
-          );
+            }
+          } else {
+            await fsp.rm(versionDir, { recursive: true, force: true });
+            await fsp.mkdir(path.dirname(versionDir), { recursive: true });
+            await retryOnTransientFsError(
+              () => fsp.rename(tempDir, versionDir),
+              process.platform === 'win32'
+                ? WINDOWS_OPENCODE_INSTALL_PUBLISH_RETRY
+                : RENAME_PUBLISH_RETRY
+            );
+          }
         }
       } finally {
         await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
@@ -965,7 +971,7 @@ export class OpenCodeRuntimeInstallerService {
           this.publishProgress(progress)
         );
       const beforeCommit =
-        generation === 'v2'
+        generation === 'v2' || target === 'desktop-bootstrap'
           ? async (): Promise<void> => {
               clearOpenCodeRuntimeResolverCache();
               const selected = await this.resolveInstalledStatus();

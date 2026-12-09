@@ -141,6 +141,8 @@ export interface TeamPolicyPort {
     flags: Record<string, unknown>
   ): { messageId: string; message: JsonValue };
   readInbox(member: string): JsonValue[];
+  /** Strict retained-history provenance read; missing files are unavailable, not empty. */
+  readInboxStrict?(member: string): JsonValue[];
   /** Trusted paired-source provenance has already been verified by TeamOwner. */
   sendGroupMessage?(flags: Record<string, unknown>): { messageId: string; message: JsonValue };
   sendCrossTeamMessage?(flags: Record<string, unknown>): { messageId: string; message: JsonValue };
@@ -209,6 +211,8 @@ export interface TeamStore {
   read<T>(name: string, decode?: (text: string) => T): T | undefined;
   write(name: string, value: unknown): void;
   list<T>(directory: string): T[];
+  /** Bounded directory change token for metadata-only conversation polling. */
+  metadata?(directory: string): { size: number; modifiedAtMs: number; changedAtMs: number } | undefined;
   /** Pure decoding of every freshly enumerated/read JSON file; missing enumerated files fail closed. */
   listDecoded?<T>(directory: string, decode: (bytes: Uint8Array) => T): T[];
   productFingerprint(teamName: string): string;

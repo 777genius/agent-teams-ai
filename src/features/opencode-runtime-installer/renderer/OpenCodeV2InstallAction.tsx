@@ -91,10 +91,16 @@ export const OpenCodeV2InstallAction = ({
     );
   }
 
-  // Unselected fresh installations still show V1; only original V2 evidence offers this download.
+  // Offer an explicit fresh choice only when no captured native selection exists.
+  const freshV2 =
+    !status.installed &&
+    status.source === 'missing' &&
+    !status.sourceRevision &&
+    !status.engineVersion &&
+    Boolean(status.compatibleV2Version);
   if (
     maintenance?.kind !== 'missing' &&
-    ((!status.installed && status.source !== 'override') ||
+    ((!status.installed && !freshV2 && status.source !== 'override') ||
       (status.installed && (status.version?.startsWith('1.') || status.version?.startsWith('2.'))))
   )
     return null;
@@ -114,6 +120,7 @@ export const OpenCodeV2InstallAction = ({
   }
   return (
     <Button
+      type="button"
       variant="outline"
       size="sm"
       disabled={busy}

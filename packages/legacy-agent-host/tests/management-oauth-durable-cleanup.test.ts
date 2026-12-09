@@ -127,6 +127,20 @@ test('OAuth cancel cannot replace durable record changed while native close is p
   await assert.rejects(f.owner.close(), { code: 'held' });
 });
 
+test('OAuth owner close cannot overwrite a durable record changed while native close is pending', async t => {
+  const f = fixture(); t.after(() => f.cleanup());
+  await f.waiting();
+  const closing = assert.rejects(f.owner.close(), { code: 'held' });
+  await until(() => f.closeCalls === 1);
+  f.store.write({ ...f.store.read(input.operationId)!, providerId: 'TEST-close-replacement' });
+  const bytes = f.bytes();
+  f.close.resolve(true);
+  await closing;
+  assert.equal(f.bytes(), bytes);
+  assert.equal(f.closeCalls, 1);
+  assert.equal(f.completeCalls, 0);
+});
+
 test('late native OAuth completion cannot overwrite an externally replaced receipt', async t => {
   const f = fixture(); t.after(() => f.cleanup());
   await f.waiting();

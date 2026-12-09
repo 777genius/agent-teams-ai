@@ -5,6 +5,7 @@ import {
   hasMixedLaunchMetadata,
 } from './TeamProvisioningLaunchStateProjection';
 import {
+  type LaunchStateClearOptions,
   type LaunchStateWriteOptions,
   type LaunchStateWriteResult,
   type TeamProvisioningLaunchStateStoreBoundary,
@@ -100,7 +101,7 @@ export class TeamProvisioningPersistenceReconcileFacade<
 
   async clearPersistedLaunchState(
     teamName: string,
-    options?: { expectedRunId?: string }
+    options?: LaunchStateClearOptions
   ): Promise<void> {
     await this.ports.launchStateStoreBoundary.clearPersistedLaunchState(teamName, options);
   }
@@ -114,7 +115,7 @@ export class TeamProvisioningPersistenceReconcileFacade<
 
   async clearPersistedLaunchStateNow(
     teamName: string,
-    options?: { expectedRunId?: string }
+    options?: LaunchStateClearOptions
   ): Promise<void> {
     await this.ports.launchStateStoreBoundary.clearPersistedLaunchStateNow(teamName, options);
   }

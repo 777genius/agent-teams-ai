@@ -4,9 +4,28 @@ import type { TeamReadUnavailable } from '@shared/types/team';
 export const AGENT_BACKEND_CONNECTIONS_CHANNEL = 'agentBackend:connections';
 export const AGENT_BACKEND_CONNECTIONS_ROUTE = '/api/agent-backend/connections';
 
+/** Safe startup diagnostics; no local paths or provider credentials cross the transport. */
+export type HostUnavailableReason =
+  | 'node-missing'
+  | 'host-entry-missing'
+  | 'providers-unavailable'
+  | 'opencode-support-missing'
+  | 'account-settings-changed'
+  | 'selection-failed'
+  | 'initialization-failed';
+
+/** Safe diagnostics for one existing account; never replacement authority. */
+export interface HostAccountSettingsChange {
+  profileId: string;
+  reason: 'account-roots' | 'provider-route' | 'provider-set' | 'runtime-endpoint' | 'runtime-support' | 'runtime-unavailable';
+  blocked: boolean;
+}
+
 export interface BackendConnectionSnapshot {
   /** Descriptor/handle availability only; never native session/member readiness. */
   state: 'unconfigured' | 'ready' | 'hold' | 'shutting-down';
+  /** Host remains selected while unavailable; consumers must not select a legacy runtime. */
+  unavailableReason?: HostUnavailableReason;
   /** Incomplete original owner enumeration; opaque display metadata, never dispatch authority. */
   unavailableOwners?: Extract<TeamReadUnavailable, { kind: 'owner' }>[];
   bindings: {

@@ -1,3 +1,8 @@
+import {
+  captureRuntimeAccountTemplateView,
+  runtimeAccountTemplateProfileIdForRecipe,
+  selectedRuntimeAccountTemplateView,
+} from './runtimeAccountTemplateView.js';
 import { assertRuntimeRosterReleased } from './runtimeControlAuthority.js';
 import { z } from 'zod';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
@@ -76,7 +81,6 @@ export class RuntimeTeamCaptures {
   private prepared = false;
   private readonly originals: RuntimeOriginalInventory[] = [];
   constructor(private readonly options: RuntimeTeamCaptureOptions) {}
-
   /** Startup retains actual original inventory without a template, source or material derivation. */
   initializeMetadata(): void {
     if (this.prepared) return;
@@ -156,7 +160,6 @@ export class RuntimeTeamCaptures {
     });
     for (const close of closing) close();
   }
-
   readOriginalRuntimeBindings() {
     return readOriginalBindings(this.options);
   }
@@ -231,7 +234,6 @@ export class RuntimeTeamCaptures {
   assertAvailable(teamId: string): void {
     if (!this.available(teamId)) throw new RuntimeOwnerError('hold');
   }
-
   restore(): void {
     this.initializeMetadata();
     for (const original of this.originals) {
@@ -289,6 +291,28 @@ export class RuntimeTeamCaptures {
     excludeOpening?: Promise<unknown>
   ): Promise<string> {
     const admittedAt = Date.now();
+    const defaultOpenCodeTemplate = this.options.profile.runtime?.providerTemplates?.find(
+      (row) => row.provider === 'opencode'
+    );
+    const defaultAccountProfileId =
+      defaultOpenCodeTemplate?.provider === 'opencode'
+        ? runtimeAccountTemplateProfileIdForRecipe(this.options.profile, defaultOpenCodeTemplate)
+        : undefined;
+    const selectedAccountProfileId =
+      readiness && 'kind' in readiness && readiness.kind === 'create'
+        ? readiness.input.managementProfileId ?? defaultAccountProfileId
+        : defaultAccountProfileId;
+    const accountView = selectedAccountProfileId
+      ? selectedRuntimeAccountTemplateView(
+          captureRuntimeAccountTemplateView(this.options.profile, selectedAccountProfileId).profile
+        )
+      : undefined;
+    accountView?.assertCurrent();
+    const captureProfile = accountView?.profile ?? this.options.profile;
+    const captureOptions = { ...this.options, profile: captureProfile,
+      ...(accountView && this.options.prepareTemplates ? { prepareTemplates:
+        ((providers, current, descriptor) => this.options.prepareTemplates!(providers, current, descriptor, accountView)) as NonNullable<typeof this.options.prepareTemplates> } : {}),
+    };
     id.parse(commandId);
     const input = captureTeamRuntimeSchema.parse(raw),
       team = this.options.teams.get(teamId);
@@ -393,6 +417,7 @@ export class RuntimeTeamCaptures {
       owner = team.owner;
     const stable = () => {
       this.options.assertOriginal();
+      accountView?.assertCurrent();
       if (team.owner !== owner || !managementValuesEqual(team.definition.scope, capturedScope))
         throw new TeamLaunchError('hold', 'capture-owner-changed');
       readRecord.assertSources(store, team);
@@ -431,7 +456,7 @@ export class RuntimeTeamCaptures {
       );
     };
     let prepared = await prepareRuntimeCaptureProfiles({
-      ...this.options,
+      ...captureOptions,
       team,
       source: seed,
       mode: 'model-preflight',
@@ -520,14 +545,14 @@ export class RuntimeTeamCaptures {
         ? { sources: prepared.sources, scope: team.definition.scope }
         : undefined;
       const baseRecipes = runtimeCaptureBaseRecipes(
-        this.options.profile,
+        captureProfile,
         teamId,
         material,
         selection,
         templates
       );
       const selectedRecipes = runtimeCaptureRecipeCandidates(
-        this.options.profile,
+        captureProfile,
         teamId,
         { ...material, mcpCaptureVersion: 1 },
         selection,
@@ -554,7 +579,7 @@ export class RuntimeTeamCaptures {
       });
       assertCurrent();
       const final = await prepareRuntimeCaptureProfiles({
-        ...this.options,
+        ...captureOptions,
         team,
         source: { ...material, mcpCaptureVersion: 1, mcpRecipeReferences },
         templates,
@@ -588,7 +613,7 @@ export class RuntimeTeamCaptures {
         });
         assertCurrent();
         prepared = await prepareRuntimeCaptureProfiles({
-          ...this.options,
+          ...captureOptions,
           team,
           source: { ...intent, worktrees },
           templates: prepared.templates,
@@ -617,7 +642,7 @@ export class RuntimeTeamCaptures {
           throw new TeamLaunchError('hold', 'capture-worktree-finalization');
         const source = runtimeCaptureSourceSchema.parse(original.definition.capture);
         final = await prepareRuntimeCaptureProfiles({
-          ...this.options,
+          ...captureOptions,
           team,
           source,
           readOriginal: () =>
@@ -628,7 +653,7 @@ export class RuntimeTeamCaptures {
         });
       } else {
         await materializeRuntimeWorktrees({
-          profile: this.options.profile,
+          profile: captureProfile,
           team,
           source: intent,
           store,
@@ -650,7 +675,7 @@ export class RuntimeTeamCaptures {
       }
     } else if (original) {
       final = await prepareRuntimeCaptureProfiles({
-        ...this.options,
+        ...captureOptions,
         team,
         source: runtimeCaptureSourceSchema.parse(original.definition.capture),
         previous: prepared.profileProofs,
@@ -712,7 +737,6 @@ export class RuntimeTeamCaptures {
       { createNamespace: false }
     );
   }
-
   private source(
     team: HostedTeam,
     registration: TeamRuntimeCapture,

@@ -1,3 +1,4 @@
+import { runtimeAccountTemplateViewForCapture } from './runtimeAccountTemplateView.js';
 import { isDeepStrictEqual } from 'node:util';
 import { managementValuesEqual } from '../management/identity.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
@@ -59,14 +60,12 @@ import type { DeliveryBinding } from '../team/contracts.js';
 import type { TeamStore } from '../team/ports.js';
 import type { RuntimeTeamCaptures } from './RuntimeTeamCaptures.js';
 import type { TeamHostProfile } from './TeamHost.js';
-
 /** One original restoration. Pending proofs never enter runnable maps or become missing history. */
 export class RuntimeTeamInitialization {
   private readonly profile: TeamHostProfile;
   private prepared = false;
   private complete = false;
   private pending: Promise<void> | undefined;
-
   constructor(
     private readonly options: {
       profile: TeamHostProfile;
@@ -80,7 +79,6 @@ export class RuntimeTeamInitialization {
   ) {
     this.profile = structuredClone(options.profile);
   }
-
   get ready(): boolean {
     return this.complete;
   }
@@ -434,6 +432,9 @@ export function createCapturedRuntimePreparation(options: {
   const source = options.readSource(),
     member = source.members.find((row) => row.memberId === memberId);
   const selected = registration.members.find((row) => row.memberId === memberId);
+  const accountView = runtimeAccountTemplateViewForCapture(options.profile,
+    source.recipeSources?.filter(row => row.memberId === memberId), options.sources, team.definition.binding.teamId);
+  if (accountView) options = { ...options, profile: accountView.profile };
   if (!member || !selected) throw new RuntimeOwnerError('hold');
   const scope = structuredClone(team.definition.scope),
     capture = structuredClone(team.capture),
@@ -454,6 +455,7 @@ export function createCapturedRuntimePreparation(options: {
   });
   const structural = () => {
     options.assertCurrent();
+    accountView?.assertCurrent();
     if (
       team.owner !== owner ||
       !managementValuesEqual(team.definition.scope, scope) ||
@@ -693,9 +695,7 @@ export function createCapturedRuntimePreparation(options: {
     },
   };
 }
-
 export type { RuntimeOriginalInventory } from './MemberEntry.js';
-
 export interface RuntimeTeamCaptureOptions {
   profile: TeamHostProfile;
   hostIncarnation: string;

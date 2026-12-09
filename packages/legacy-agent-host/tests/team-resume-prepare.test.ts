@@ -285,3 +285,99 @@ test('composition records normalized refusal only after released-source proof an
   settleLaunchResumeRefusal(entry, released, f.owner, request, new RuntimeOwnerError('hold'));
   assert.equal(f.cold().readRestorations().preparations[0]!.members[0]!.refused, 'hold');
 });
+
+test('cold Resume preparation verifies original observations without runnable entries and preserves source fences', async () => {
+  const { executeRuntimeLaunch } = await import('../dist/composition/executeRuntimeLaunch.js');
+  const { runtimeDigest } = await import('../dist/runtime/identity.js');
+  for (const fault of ['none', 'generation', 'checkpoint', 'original'] as const) {
+    const f = fixture();
+    const team = {
+      definition: {
+        binding: { teamId: 'TEST-team' },
+        scope: { runId: 'TEST-launch' },
+        grants: [],
+        members: [],
+      },
+      owner: { matchesCapturedRoster: () => true },
+    } as unknown as import('../dist/composition/MemberEntry.js').HostedTeam;
+    let originalChecks = 0;
+    const observations = f.state().definition.members.map((member) => ({
+      profile: { memberId: member.memberId, generation: 1 },
+      binding: {
+        ...member.binding!,
+        ...(fault === 'generation' ? { generation: 'TEST-other' } : {}),
+      },
+      team,
+      config: { generation: 1 },
+      assertOriginal() {
+        originalChecks++;
+        if (fault === 'original') throw new TeamLaunchError('hold', 'TEST-original-changed');
+      },
+    })) as import('../dist/composition/MemberEntry.js').RuntimeMemberObservation[];
+    let observationReads = 0;
+    const options = {
+      isSealed: () => false,
+      assertCurrent() {},
+      profile: { principalId: 'TEST-principal' },
+      capturedTeams: new Map([['TEST-team', team]]),
+      launches: new Map([['TEST-team', f.cold()]]),
+      retainedLaunches: new Map([
+        [
+          runtimeDigest({ teamId: 'TEST-team', launchId: 'TEST-launch' }),
+          {
+            team,
+            entries: [],
+            launch: f.cold(),
+          },
+        ],
+      ]),
+      entries: new Map(),
+      readObservations(teamId: string, launchId: string) {
+        assert.equal(teamId, 'TEST-team');
+        assert.equal(launchId, 'TEST-launch');
+        observationReads++;
+        return observations;
+      },
+      runtime: {
+        readSession: () => ({ attached: false }),
+        readCheckpoints(binding: { memberId: string; generation: string }) {
+          const choice = f.request.members.find((row) => row.memberId === binding.memberId)!;
+          return {
+            sourceGeneration: binding.generation,
+            status: 'owner-eligible',
+            nativeBacking: 'unverified',
+            reason: 'native-backing-unverified',
+            checkpoints:
+              fault === 'checkpoint'
+                ? []
+                : [
+                    {
+                      checkpointId: 'TEST-checkpoint',
+                      reference: choice.reference,
+                      status: 'owner-eligible',
+                      reason: 'native-backing-unverified',
+                    },
+                  ],
+          };
+        },
+      },
+    } as unknown as Parameters<typeof executeRuntimeLaunch>[0];
+    const prepare = () =>
+      executeRuntimeLaunch(options, 'TEST-team', 'resume.prepare', 'TEST-resume', f.request);
+    if (fault === 'none') {
+      assert.deepEqual(prepare(), {
+        resumeId: f.request.resumeId,
+        rosterRevision: f.request.rosterRevision,
+        members: f.request.members.map((row) => ({ ...row, requested: false })),
+      });
+      const writes = f.writes();
+      prepare();
+      assert.equal(f.writes(), writes);
+      assert.equal(observationReads, 1, 'replay must not reacquire observations');
+      assert.equal(originalChecks, observations.length * 2);
+    } else {
+      assert.throws(prepare, code(fault === 'generation' ? 'conflict' : 'hold'));
+      assert.equal(f.state().resumePreparations?.length ?? 0, 0);
+    }
+  }
+});

@@ -120,6 +120,113 @@ function setMemberState(
 }
 
 describe('captured Host member spawn observations', () => {
+  it('projects a completely explicitly stopped team offline without failed-spawn retry', () => {
+    const view = configuration();
+    for (const member of view.launch.members)
+      Object.assign(member, {
+        status: 'failed',
+        reason: 'explicit-stop',
+        usable: false,
+        nativeReady: false,
+        controlAvailable: false,
+      });
+    view.launch.ready = 0;
+    view.launch.status = 'failed';
+    const original = {
+      members: view.members,
+      launch: {
+        ...view.launch,
+        members: view.launch.members.map(({ memberId, generation, ...attempt }) => ({
+          memberId,
+          binding: { memberId, generation },
+          attempt,
+        })),
+      },
+    };
+    const projected = projectLaunchConfiguration(original);
+    const snapshot = projectHostMemberSpawnStatuses(handleId, projected);
+    expect(snapshot.statuses.bob).toMatchObject({ status: 'offline', bootstrapConfirmed: false });
+    expect(snapshot.statuses.carol).toMatchObject({ status: 'offline' });
+    expect(snapshot.statuses.bob!.launchState).toBe('stopped');
+    const progress = projectHostProvisioningProgress(handleId, projected);
+    expect(progress).toMatchObject({ state: 'disconnected', message: 'Team launch stopped.' });
+    expect(progress).not.toHaveProperty('error');
+    expect(progress.launchDiagnostics?.every((row) => row.severity === 'info')).toBe(true);
+    expect(snapshot.statuses.bob).not.toHaveProperty('hostFailedMemberRetry');
+    expect(snapshot.statuses.bob).not.toHaveProperty('error');
+    expect(
+      getLaunchJoinMilestonesFromMembers({
+        members: joinMembers(projected),
+        memberSpawnStatuses: snapshot.statuses,
+        memberSpawnSnapshot: snapshot,
+      })
+    ).toMatchObject({ failedSpawnCount: 0, heartbeatConfirmedCount: 0 });
+    original.launch.members[0]!.attempt.reason = 'explicit-stop-unknown';
+    expect(() => projectLaunchConfiguration(original)).toThrow('Invalid launch');
+  });
+
+  it.each(['ready-peer', 'crash', 'unknown-close', 'no-allocation'])(
+    'retains individual stop and failure presentation for %s without claiming a complete Stop',
+    (variant) => {
+      const view = configuration();
+      for (const member of view.launch.members)
+        Object.assign(member, {
+          status: 'failed',
+          reason: 'explicit-stop',
+          usable: false,
+          nativeReady: false,
+          controlAvailable: false,
+        });
+      view.launch.ready = 0;
+      view.launch.status = 'failed';
+      if (variant === 'ready-peer') {
+        Object.assign(view.launch.members[0]!, {
+          status: 'ready',
+          reason: 'context-applied',
+          usable: true,
+          nativeReady: true,
+          controlAvailable: true,
+        });
+        view.launch.ready = 1;
+        view.launch.status = 'partial';
+      } else if (variant === 'crash') view.launch.members[1]!.reason = 'stopped';
+      else if (variant === 'unknown-close') {
+        view.launch.members[0]!.status = 'unknown';
+        view.launch.members[0]!.reason = 'custody-unresolved';
+      } else view.launch.members[1]!.noAllocation = true;
+      expect(projectHostProvisioningProgress(handleId, view).message).not.toBe(
+        'Team launch stopped.'
+      );
+      const snapshot = projectHostMemberSpawnStatuses(handleId, view);
+      expect(snapshot.statuses.carol).toMatchObject({ status: 'offline', launchState: 'stopped' });
+      expect(snapshot.statuses.carol).not.toHaveProperty('hostFailedMemberRetry');
+      if (variant === 'ready-peer' || variant === 'unknown-close') {
+        expect(snapshot.statuses.bob).toMatchObject({ status: 'offline', launchState: 'stopped' });
+        expect(snapshot.statuses.bob).not.toHaveProperty('hostFailedMemberRetry');
+      } else {
+        expect(snapshot.statuses.bob).toMatchObject({ status: 'error', launchState: 'failed_to_start' });
+      }
+    }
+  );
+
+  it('keeps a ready peer online when another member is explicitly stopped', () => {
+    const view = configuration();
+    Object.assign(view.launch.members[1]!, {
+      status: 'failed', reason: 'explicit-stop', usable: false, nativeReady: false,
+      controlAvailable: false,
+    });
+    view.launch.ready = 2;
+    view.launch.status = 'partial';
+    const snapshot = projectHostMemberSpawnStatuses(handleId, view);
+    expect(snapshot.statuses.bob).toMatchObject({ status: 'offline', launchState: 'stopped' });
+    expect(snapshot.statuses.bob).not.toHaveProperty('hostFailedMemberRetry');
+    expect(snapshot.statuses.carol).toMatchObject({ status: 'online', launchState: 'confirmed_alive' });
+    const progress = projectHostProvisioningProgress(handleId, view);
+    expect(progress).toMatchObject({ state: 'disconnected', message: 'Some team members were stopped.' });
+    expect(progress).not.toHaveProperty('error');
+    expect(progress.launchDiagnostics?.find((row) => row.memberName === 'bob')?.severity).toBe('info');
+  });
+
   it('connects the existing facade and actual shared readiness presentation without native process claims', async () => {
     const f = fixture();
     // Exercise the actual Main allowlist projector before the renderer adapter.

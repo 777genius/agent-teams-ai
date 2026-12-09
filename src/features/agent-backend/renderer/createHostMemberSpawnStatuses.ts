@@ -3,6 +3,7 @@ import { hostTeamSelectionKey, parseHostTeamSelectionKey } from '../contracts/te
 
 import { captureHostProjectFamily } from './hostProjectBindings';
 import { hostProjectProgressOwners } from './hostProjectProvisioningOwner';
+import { isExplicitlyStoppedHostMember } from './isExplicitlyStoppedHostLaunch';
 import { readHostLaunchConfiguration } from './readHostLaunchConfiguration';
 
 import type { BackendLaunchConfigurationView } from '../contracts/launch';
@@ -162,6 +163,8 @@ export function projectHostMemberSpawnStatuses(
   )
     throw new Error('Invalid Host aggregate readiness');
   const teammates = members.filter((member) => member.role === 'member');
+  // An individual exact Stop is offline even when a peer remains ready or failed.
+  // Uncertain closes remain errors and no presentation grants a new allocation.
   const statuses = Object.fromEntries(
     launch.members
       .filter((member) => configured.get(member.memberId)!.role === 'member')
@@ -181,6 +184,10 @@ export function projectHostMemberSpawnStatuses(
             entry = { ...base, status: 'waiting', launchState: 'runtime_pending_permission' };
             break;
           case 'failed':
+            if (isExplicitlyStoppedHostMember(member)) {
+              entry = { ...base, status: 'offline', launchState: 'stopped' };
+              break;
+            }
             entry = {
               ...base,
               status: 'error',

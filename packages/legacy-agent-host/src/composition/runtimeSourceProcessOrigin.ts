@@ -24,7 +24,7 @@ export const hostLauncherSourceSelectionSchema = z.discriminatedUnion('kind', [
       kind: z.literal('runtime-source'),
       sourceId: hash,
       revision: hash,
-      role: z.enum(['member', 'template']),
+      role: z.enum(['member', 'template', 'account-template']),
       index: z.number().int().min(0).max(255),
       memberId: id,
       scope,

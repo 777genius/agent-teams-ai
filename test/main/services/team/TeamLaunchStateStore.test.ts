@@ -767,6 +767,83 @@ describe('TeamLaunchStateStore', () => {
     expect(await new TeamLaunchStateStore().isStopped('demo')).toBe(true);
   });
 
+  it.each([
+    { publication: 'retired-run', freshness: 'retired-run', clears: true },
+    { publication: 'successor-run', freshness: 'retired-run', clears: false },
+    { publication: 'retired-run', freshness: 'successor-run', clears: false },
+    { publication: 'retired-run', freshness: 'stopped', clears: false },
+  ])(
+    'checks the physical publication $publication and freshness $freshness before retiring a run',
+    async ({ publication, freshness, clears }) => {
+      const statePath = getTeamLaunchStatePath('demo');
+      const summaryPath = getTeamLaunchSummaryPath('demo');
+      const state = JSON.stringify({ ...snapshot(), publicationRunId: publication });
+      const summary = JSON.stringify({ publicationRunId: publication });
+      fs.writeFileSync(statePath, state);
+      fs.writeFileSync(summaryPath, summary);
+      fs.writeFileSync(
+        getTeamLaunchFreshnessPath('demo'),
+        JSON.stringify({
+          version: 1,
+          teamName: 'demo',
+          ...(freshness === 'stopped'
+            ? { kind: 'stop', stopId: 'later-stop', stoppedRunId: 'retired-run' }
+            : { kind: 'launch', runId: freshness }),
+        })
+      );
+
+      await new TeamLaunchStateStore().clear('demo', () => true, 'retired-run');
+
+      if (clears) {
+        expect(fs.existsSync(statePath)).toBe(false);
+        expect(fs.existsSync(summaryPath)).toBe(false);
+      } else {
+        expect(fs.readFileSync(statePath, 'utf8')).toBe(state);
+        expect(fs.readFileSync(summaryPath, 'utf8')).toBe(summary);
+      }
+    }
+  );
+
+  it('rechecks retirement authority after awaiting the persisted run identity', async () => {
+    const statePath = getTeamLaunchStatePath('demo');
+    const summaryPath = getTeamLaunchSummaryPath('demo');
+    const state = JSON.stringify({ ...snapshot(), publicationRunId: 'retired-run' });
+    const summary = JSON.stringify({ publicationRunId: 'retired-run' });
+    fs.writeFileSync(statePath, state);
+    fs.writeFileSync(summaryPath, summary);
+    const store = new TeamLaunchStateStore();
+    const originalRead = store.read.bind(store);
+    let releaseRead!: () => void;
+    let markReadStarted!: () => void;
+    const readGate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    const readStarted = new Promise<void>((resolve) => {
+      markReadStarted = resolve;
+    });
+    const read = vi.spyOn(store, 'read').mockImplementation(async (teamName) => {
+      const persisted = await originalRead(teamName);
+      markReadStarted();
+      await readGate;
+      return persisted;
+    });
+    let retirementIsCurrent = true;
+    const clearing = store.clear('demo', () => retirementIsCurrent, 'retired-run');
+    try {
+      await readStarted;
+      retirementIsCurrent = false;
+      releaseRead();
+      await clearing;
+
+      expect(fs.readFileSync(statePath, 'utf8')).toBe(state);
+      expect(fs.readFileSync(summaryPath, 'utf8')).toBe(summary);
+    } finally {
+      releaseRead();
+      await clearing;
+      read.mockRestore();
+    }
+  });
+
   it('still revokes both publications for a team that was never marked stopped', async () => {
     const remove = vi.spyOn(fs.promises, 'rm').mockResolvedValue(undefined);
 

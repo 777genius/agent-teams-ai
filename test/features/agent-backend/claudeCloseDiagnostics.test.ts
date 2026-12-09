@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { Script } from 'node:vm';
 
 import { it as test } from 'vitest';
 
-import { createClaudeCloseDiagnostic, createClaudeManagementDiagnostic, createOpenCodeMetadataDiagnostic, createOpenCodeProbeCloseDiagnostic, createOpenCodeProbeDiagnostic } from '../../../packages/legacy-agent-host/src/adapters/providers/createClaudeCloseDiagnostic';
+import { createClaudeCloseDiagnostic, createClaudeManagementDiagnostic, createOpenCodeMetadataDiagnostic, createOpenCodeProbeCloseDiagnostic, createOpenCodeProbeDiagnostic, projectOpenCodeNativeFailure } from '../../../packages/legacy-agent-host/src/adapters/providers/createClaudeCloseDiagnostic';
 import { createCapturedHostDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/createCapturedHostDiagnostics';
 import { decodeClaudeCloseDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics';
 import { addLogSink } from '../../../src/shared/utils/logger';
@@ -85,6 +88,62 @@ test('management diagnostics retain only finite failure stages/codes and capture
   const failedSink = decodeClaudeCloseDiagnostics(() => {}, () => { calls++; return Promise.reject(new Error(secret)); });
   assert.doesNotThrow(() => failedSink(Buffer.from(lines.join(''))));
   await new Promise<void>(resolve => setImmediate(resolve)); assert.equal(calls, 4);
+});
+
+test('native probe entry, authority loss and boolean outcomes survive existing Host-to-Main logging', () => {
+  const entries: { namespace: string; args: readonly unknown[] }[] = [];
+  const remove = addLogSink(entry => { entries.push(entry); });
+  const secret = 'TEST-private-probe-account-path';
+  const decode = createCapturedHostDiagnostics(() => 731);
+  try {
+    const observe = createClaudeManagementDiagnostic({ profileId: secret, configRevision: secret,
+      environment: { HOME: secret } }, undefined, line => decode(Buffer.from(line)));
+    observe('host-probe-entry', new Error('claude.probe.started'));
+    observe('host-probe-current', new Error(secret));
+    observe('host-probe-result', new Error('claude.probe.refused'));
+    observe('host-probe-result', new Error('claude.probe.confirmed'));
+    assert.deepEqual(entries.map(entry => [entry.namespace, entry.args[0],
+      (entry.args[1] as { stage: string }).stage, (entry.args[1] as { code: string }).code]), [
+      ['Host:ClaudeManagement', 'Claude management stage', 'host-probe-entry', 'claude.probe.started'],
+      ['Host:ClaudeManagement', 'Claude management stage', 'host-probe-current', 'unavailable'],
+      ['Host:ClaudeManagement', 'Claude management stage', 'host-probe-result', 'claude.probe.refused'],
+      ['Host:ClaudeManagement', 'Claude management stage', 'host-probe-result', 'claude.probe.confirmed'],
+    ]);
+    assert.equal(JSON.stringify(entries).includes(secret), false);
+  } finally { remove(); }
+});
+
+test('finite Claude refusal predicates reach Main while unknown provider text stays unavailable', () => {
+  const reasons = ['eof', 'initialization-invalid', 'assistant-invalid', 'result-invalid', 'forbidden-event', 'authority-lost'];
+  const values: { code: string }[] = [];
+  const decode = decodeClaudeCloseDiagnostics(() => {}, value => { values.push(value); });
+  for (const reason of [...reasons, 'TEST-private-provider-error']) {
+    const observe = createClaudeManagementDiagnostic({ profileId: 'TEST-profile', configRevision: 'TEST-revision', environment: {} },
+      undefined, line => decode(Buffer.from(line)));
+    observe('host-probe-result', new Error(`claude.probe.refused.${reason}`));
+  }
+  assert.deepEqual(values.map(value => value.code), [...reasons.map(reason => `claude.probe.refused.${reason}`), 'unavailable']);
+  assert.equal(JSON.stringify(values).includes('TEST-private-provider-error'), false);
+});
+
+test('detailed Claude refusals cannot exhaust the bounded terminal cleanup diagnostics', () => {
+  const values: { stage: string; code: string }[] = [];
+  const decode = decodeClaudeCloseDiagnostics(() => {}, value => { values.push(value); });
+  const observe = createClaudeManagementDiagnostic({ profileId: 'TEST-profile', configRevision: 'TEST-revision', environment: {} },
+    undefined, line => decode(Buffer.from(line)));
+  observe('host-probe-entry', new Error('claude.probe.started'));
+  for (const reason of ['assistant-session', 'assistant-model', 'assistant-invalid'])
+    observe('host-probe-result', new Error(`claude.probe.refused.${reason}`));
+  observe('host-probe-result', new Error('claude.probe.refused'));
+  observe('host-probe', new Error('claude.probe.cleanup-unconfirmed'));
+  observe('host-cleanup', new Error('cleanup-unconfirmed'));
+  observe('host-cleanup', new Error('TEST-private'));
+  assert.equal(values.length, 6);
+  assert.deepEqual(values.slice(-2).map(({ stage, code }) => ({ stage, code })), [
+    { stage: 'host-probe', code: 'claude.probe.cleanup-unconfirmed' },
+    { stage: 'host-cleanup', code: 'cleanup-unconfirmed' },
+  ]);
+  assert.equal(JSON.stringify(values).includes('TEST-private'), false);
 });
 
 test('retains original auth cleanup refusal through existing bounded management framing', () => {
@@ -694,4 +753,134 @@ test('catalog repeat decoder accepts exactly the optional missing-selection pair
   }
   assert.deepEqual(values, [base, valid, { ...valid, catalogModelPresent: false },
     { ...valid, catalogProviderPresent: true, catalogModelPresent: false }]);
+});
+
+
+test('original V1 native catch retains finite cause before normalization without invoking error getters', async () => {
+  const source = readFileSync('packages/legacy-agent-host/src/adapters/providers/OpenCodeManagementHost.ts', 'utf8');
+  const begin = source.indexOf('  private async runNative<T>(');
+  const end = source.indexOf('\n  close(): Promise<boolean>', begin);
+  assert.ok(begin > 0 && end > begin);
+  const openBegin = source.indexOf('  private async open(): Promise<void>');
+  const openEnd = source.indexOf('\n  async run<T>(', openBegin);
+  assert.ok(openBegin > 0 && openEnd > openBegin);
+  const original = new Script(stripTypeScriptTypes(`class Subject { ${source.slice(openBegin, openEnd)} ${source.slice(begin, end)} }; new Subject()`));
+  class ManagementError extends Error { constructor(readonly code: string) { super('normalized'); } }
+  const values: Record<string, unknown>[] = [], lines: string[] = [];
+  const decode = decodeClaudeCloseDiagnostics(() => {}, undefined, value => { values.push({ ...value }); });
+  const subject = (failure?: unknown, sinkThrows = false) => {
+    let elapsed = 0;
+    const host = original.runInNewContext({
+      OpenCodeManagementError: ManagementError, projectOpenCodeNativeFailure,
+      performance: { now: () => elapsed }, AbortSignal, URL, delay: async (ms: number) => { elapsed += ms; },
+      createOpenCodeMetadataDiagnostic: (profile: { profileId: string; configRevision: string }) =>
+        createOpenCodeMetadataDiagnostic(profile, undefined, line => {
+          if (sinkThrows) throw Error('TEST-private-sink');
+          lines.push(line); decode(Buffer.from(line));
+        }),
+    }) as { runNative(action: () => Promise<unknown>, options: object): Promise<unknown> };
+    Object.assign(host, { profile: { profileId: 'TEST-profile', configRevision: 'TEST-revision', timeoutMs: 1000 },
+      start: async () => { if (failure) throw failure; }, assertCurrent() {}, ready: true,
+      factory: { create: () => ({}) }, verifyConfig: async () => {}, abort: new AbortController() });
+    return host;
+  };
+  const failure = Object.assign(new Error('TEST-private-message'), { code: 'ECONNREFUSED', status: 503 });
+  Object.defineProperty(failure, 'stack', { value: 'TEST-private-message\n    at read (/TEST-private-path/readOpenCodeCatalog.js:42:7)' });
+  await assert.rejects(subject().runNative(async () => { throw failure; }, {}),
+    error => error instanceof ManagementError && error.code === 'unavailable');
+  assert.deepEqual(values.map(({ phase, code, status, source, line, column }) => ({ phase, code, status, source, line, column })),
+    [{ phase: 'catalog-action', code: 'ECONNREFUSED', status: 503, source: 'readOpenCodeCatalog', line: 42, column: 7 }]);
+  const nativeError = new Error('TEST-native-stack');
+  nativeError.stack = 'Error: TEST-native-stack\n    at run (/TEST/OpenCodeManagementHost.js:77:8)';
+  assert.deepEqual(
+    projectOpenCodeNativeFailure('catalog-action', nativeError),
+    {
+      phase: 'catalog-action',
+      code: null,
+      status: null,
+      source: 'OpenCodeManagementHost',
+      line: 77,
+      column: 8,
+    }
+  );
+  let getterReads = 0;
+  const poisoned = Object.defineProperties({}, Object.fromEntries(['code', 'status', 'stack'].map(key =>
+    [key, { get() { getterReads++; throw Error('TEST-private-getter'); } }])));
+  const proxy = new Proxy({}, { getOwnPropertyDescriptor() { getterReads++; throw Error('TEST-private-proxy'); } });
+  for (const error of [poisoned, proxy]) {
+    await assert.rejects(subject(error).runNative(async () => true, {}), ManagementError);
+  }
+  assert.equal(getterReads, 0);
+  assert.equal(projectOpenCodeNativeFailure('config-poll', { cause: { code: 'ECONNREFUSED' } }).code, 'ECONNREFUSED');
+  assert.equal(projectOpenCodeNativeFailure('config-poll', { cause: poisoned }).code, null);
+  assert.equal(projectOpenCodeNativeFailure('config-poll', { cause: proxy }).code, null);
+  assert.equal(getterReads, 0);
+  assert.deepEqual(values.slice(1).map(({ phase, code, status, source }) => ({ phase, code, status, source })),
+    Array.from({ length: 2 }, () => ({ phase: 'start-admission', code: null, status: null, source: null })));
+  assert.equal(lines.join('').includes('TEST-private'), false);
+  await assert.rejects(subject(undefined, true).runNative(async () => { throw failure; }, {}), ManagementError);
+  const valid = values[0]!;
+  for (const invalid of [{ ...valid, phase: 'TEST-private' }, { ...valid, code: 'TEST-private' },
+    { ...valid, status: 999 }, { ...valid, source: '/TEST-private-path' }, { ...valid, line: -1 },
+    { ...valid, column: null }, { ...valid, extra: 'TEST-private' }]) {
+    decode(Buffer.from('legacy-agent-host: opencode-metadata ' + JSON.stringify(invalid) + '\n'));
+  }
+  assert.equal(values.length, 3);
+  const startup = subject() as ReturnType<typeof subject> & { open(): Promise<void> };
+  Object.assign(startup, {
+    profile: { profileId: 'TEST-profile', configRevision: 'TEST-revision', timeoutMs: 1000,
+      endpoint: 'http://127.0.0.1:1', executable: { path: 'TEST-not-executed' } },
+    authority: { canAllocate: () => true, isCurrent: () => true }, verifyDirectories() {},
+    custody: { launch: () => ({ stdout: { resume() {} } }) },
+    factory: { create: () => ({ getConfig: async () => { throw failure; } }) },
+    start: () => startup.open(), close: async () => true,
+  });
+  await assert.rejects(startup.runNative(async () => true, {}), ManagementError);
+  assert.equal(values.at(-1)!.phase, 'config-deadline');
+  assert.equal(values.at(-1)!.code, 'ECONNREFUSED', 'startup normalization retains the original final poll cause');
+});
+
+
+test('pinned V1 SDK plain errors cross native diagnostics only as finite causes', () => {
+  const lines: string[] = [], values: Record<string, unknown>[] = [];
+  const decode = decodeClaudeCloseDiagnostics(() => {}, undefined, value => { values.push({ ...value }); });
+  const diagnostic = createOpenCodeMetadataDiagnostic({ profileId: 'TEST-profile', configRevision: 'TEST-revision' },
+    undefined, line => { lines.push(line); decode(Buffer.from(line)); });
+  const cases: [string, string, number | null][] = [
+    ['OpenCode request timed out after 15000ms for /provider', 'request_timeout', null],
+    ['OpenCode request timed out after 0ms for /config/providers', 'request_timeout', null],
+    ['OpenCode request timed out after 123ms for /provider/auth', 'request_timeout', null],
+    ['OpenCode request timed out after 1000ms for /config', 'request_timeout', null],
+    ['OpenCode request failed (429 TEST-private-status-text)', 'http_failure', 429],
+    ['OpenCode request failed (503 )', 'http_failure', 503],
+    ['V1 terminal operation deadline expired', 'operation_deadline', null],
+    ['V1 terminal body byte budget exceeded', 'body_byte_limit', null],
+    ['V1 terminal JSON depth/token budget exceeded', 'json_depth_token_limit', null],
+    ['V1 terminal list count budget exceeded', 'json_list_limit', null],
+  ];
+  for (const [message, code, status] of cases) {
+    const summary = projectOpenCodeNativeFailure('catalog-action', new Error(message));
+    diagnostic.nativeFailed(summary);
+    assert.equal(values.at(-1)!.code, code); assert.equal(values.at(-1)!.status, status);
+  }
+  assert.equal(values.length, cases.length);
+  assert.equal(lines.join('').includes('TEST-private'), false);
+  for (const [message] of cases) {
+    for (const unknown of [message + ' TEST-private', 'TEST-private ' + message])
+      assert.equal(projectOpenCodeNativeFailure('catalog-action', new Error(unknown)).code, null);
+  }
+  for (const message of ['TEST-private-token', 'OpenCode request timed out after 5ms for /auth/TEST-private',
+    'OpenCode request failed (999 TEST-private)', 'OpenCode request failed (401 TEST-private\nstatus)',
+    'V1 terminal body byte budget exceeded\nTEST-private',
+    'OpenCode request timed out after 15000ms for /provider\n',
+    'OpenCode request failed (503 Service Unavailable)\n']) {
+    assert.equal(projectOpenCodeNativeFailure('catalog-action', new Error(message)).code, null);
+  }
+  let reads = 0;
+  const poisoned = Object.defineProperty({}, 'message', { get() { reads++; throw Error('TEST-private'); } });
+  assert.equal(projectOpenCodeNativeFailure('catalog-action', poisoned).code, null);
+  assert.equal(projectOpenCodeNativeFailure('catalog-action', Object.create({ message: cases[0]![0] })).code, null);
+  assert.equal(reads, 0);
+  assert.equal(projectOpenCodeNativeFailure('catalog-action', { code: 'ECONNRESET', message: cases[0]![0] }).code,
+    'ECONNRESET', 'existing explicit finite codes retain priority');
 });

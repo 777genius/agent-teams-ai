@@ -422,9 +422,11 @@ export async function prepareOriginalRuntimeSource(
       held();
   };
   assertOriginal();
+  let assertSeedOriginal: (() => void) | undefined;
   if (receipt.selectionFingerprintKdf !== undefined) {
     const identity = state.identity(receipt.selectionFingerprintKdf);
     const stable = state.seedCurrent(grant, seed, identity);
+    assertSeedOriginal = stable;
     const proof = await state.proofs.prepare(
       seed,
       receipt.selectionFingerprintKdf,
@@ -453,7 +455,7 @@ export async function prepareOriginalRuntimeSource(
   assertOriginal();
   if (
     receipt.selectionDigest !==
-    originalRuntimeSourceSelectionDigest(receipt, grant, seed, state.proofs)
+    originalRuntimeSourceSelectionDigest(receipt, grant, seed, state.proofs, assertSeedOriginal)
   )
     throw new RuntimeSourceUnavailable();
 }
@@ -571,9 +573,11 @@ export function readPreparedLegacyRuntimeSourceSeed(
   const seed = state.seed(record.grant, true),
     receipt = state.commands.read(record.commandId);
   if (!receipt || receipt.kind !== 'runtime.source') return held();
+  const assertSeedOriginal = receipt.selectionFingerprintKdf === undefined ? undefined
+    : state.seedCurrent(record.grant, seed, state.identity(receipt.selectionFingerprintKdf));
   if (
     receipt.selectionDigest !==
-    originalRuntimeSourceSelectionDigest(receipt, record.grant, seed, state.preparation.proofs)
+    originalRuntimeSourceSelectionDigest(receipt, record.grant, seed, state.preparation.proofs, assertSeedOriginal)
   )
     throw new RuntimeSourceUnavailable();
   assertRuntimeSourceQualification(seed, record.candidate);
@@ -641,9 +645,11 @@ export async function readRetainedRuntimeSources(
         );
         let material = row.entry.sourceMaterial;
         if (!material) {
+          const identity = state.identity(input.sourceIdentity.fingerprintKdf);
           const proof = state.preparation.proofs.current(
             selectedSeed,
-            input.sourceIdentity.fingerprintKdf
+            input.sourceIdentity.fingerprintKdf,
+            state.seedCurrent(row.record.grant, selectedSeed, identity)
           );
           if (proof.selectionDigest(input.grant) !== input.sourceIdentity.selectionDigest)
             throw new RuntimeSourceUnavailable();

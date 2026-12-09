@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
 import { api, isElectronMode } from '@renderer/api';
@@ -12,6 +12,10 @@ import {
   withCatalogProviderContext,
 } from './catalogFailure';
 import { loadOpenCodeScopedCatalog } from './loadOpenCodeScopedCatalog';
+import {
+  RuntimeProviderAccountContext,
+  useAccountScopedRuntimeProviderManagement,
+} from './runtimeProviderAccountContext';
 import { mapCatalogModel } from './useOpenCodeProviderModelCatalog';
 
 import type { RuntimeProviderDirectoryEntryDto, RuntimeProviderModelDto } from '../../contracts';
@@ -71,14 +75,15 @@ export function useOpenCodeConnectedModelCatalog(input: {
   onCatalogRecovery?: (receipt: { projectPath: string | null; freshUntil: string | null }) => void;
 }) {
   const retained = useRetainedLegacyLaunch();
-  const management = retained?.management;
+  const management = useAccountScopedRuntimeProviderManagement(undefined, retained?.management);
   const [revision, setRevision] = useState(0);
   const lastRefresh = useRef({
     revision,
     external: input.refreshRevision,
     recovery: input.onCatalogRecovery,
   });
-  const scope = JSON.stringify([retained?.choice.scopeId, input.projectPath]);
+  const accountScope = useContext(RuntimeProviderAccountContext);
+  const scope = JSON.stringify([retained?.choice.scopeId ?? accountScope, input.projectPath]);
   const [state, setState] = useState<CatalogState>({
     scope: '',
     loading: false,

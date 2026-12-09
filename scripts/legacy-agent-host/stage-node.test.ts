@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { zipFixture } from '../lib/runtime-zip.test-fixture.mts';
 import { extractNodeArchiveMember } from './stage-node.ts';
+import { assertCrossArchitectureClaudeSdk } from './stage-host.ts';
 
 test('Node staging extracts only the selected member from a real local archive without a PATH ZIP fallback', async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "TEST Node archive [x] 'тест'-")));
@@ -48,4 +53,108 @@ test('Node staging extracts only the selected member from a real local archive w
   await mkdir(refused);
   assert.throws(() => extract(refused, `${prefix}/missing`));
   assert.deepEqual(await readdir(refused), [], 'a missing member cannot fall back to extracting the tree');
+});
+
+test('a concurrent Node staging winner must match the binary from the pinned archive', async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-node-publish-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const windows = process.platform === 'win32';
+  const platform = windows ? 'win32-TEST' : 'linux-TEST';
+  const version = '0.0.0';
+  const executable = windows ? 'node.exe' : 'node';
+  const prefix = 'node-vTEST';
+  const member = `${prefix}/${windows ? executable : 'bin/node'}`;
+  const archiveName = `${prefix}.${windows ? 'zip' : 'tar.gz'}`;
+  const scripts = join(root, 'scripts', 'legacy-agent-host');
+  const cache = join(root, 'cache');
+  const archive = join(cache, archiveName);
+  const selected = 'TEST archive binary';
+  const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
+  await mkdir(scripts, { recursive: true });
+  await mkdir(cache);
+  // Use the actual staging implementation with a test-local lock and archive;
+  // the deliberately non-native tuple never executes the synthetic binary.
+  const modulePath = join(scripts, 'stage-node.ts');
+  await fs.copyFile(new URL('./stage-node.ts', import.meta.url), modulePath);
+  if (windows) {
+    await writeFile(archive, zipFixture([{ name: member, data: selected }]));
+  } else {
+    const payload = join(root, 'payload');
+    await mkdir(join(payload, prefix, 'bin'), { recursive: true });
+    await writeFile(join(payload, member), selected);
+    execFileSync('tar', ['-czf', archive, '-C', payload, prefix], {
+      timeout: 5000,
+      stdio: 'pipe',
+    });
+  }
+  const archiveSha256 = digest(await readFile(archive));
+  await writeFile(
+    join(root, 'legacy-host.lock.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      nodeVersion: version,
+      platforms: { [platform]: { archive: archiveName, sha256: archiveSha256 } },
+    })
+  );
+  const { stageNode } = (await import(pathToFileURL(modulePath).href)) as typeof import('./stage-node.ts');
+  const originalRename = fs.rename;
+  for (const winner of [selected, 'TEST different binary']) {
+    const resources = join(root, digest(winner));
+    const destination = join(resources, 'node', `v${version}`, platform);
+    const collision = t.mock.method(fs, 'rename', async (from: Parameters<typeof fs.rename>[0], to: Parameters<typeof fs.rename>[1]) => {
+      if (to !== destination) return originalRename(from, to);
+      await mkdir(destination);
+      await writeFile(join(destination, executable), winner);
+      await writeFile(
+        join(destination, 'manifest.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          platform,
+          version,
+          archiveSha256,
+          binarySha256: digest(winner),
+          executable,
+          source: 'TEST concurrent publication',
+        })
+      );
+      throw Object.assign(new Error('TEST concurrent publication'), { code: 'EEXIST' });
+    });
+    syncBuiltinESMExports();
+    try {
+      if (winner === selected) {
+        assert.equal((await stageNode(platform, resources, cache)).binarySha256, digest(selected));
+      } else {
+        await assert.rejects(stageNode(platform, resources, cache), /differs from selected profile/);
+      }
+      assert.equal(await readFile(join(destination, executable), 'utf8'), winner);
+      assert.deepEqual(await readdir(join(resources, 'node', `v${version}`)), [platform]);
+    } finally {
+      collision.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+});
+
+test('cross-architecture macOS Host staging requires the target Claude SDK payload', () => {
+  const nativeName = '@anthropic-ai/claude-agent-sdk-darwin-x64';
+  const sdk = {
+    name: '@anthropic-ai/claude-agent-sdk', version: '0.3.305', path: 'packages/0001',
+    files: [], dependencies: {}, missingOptional: [nativeName],
+  };
+  assert.throws(
+    () => assertCrossArchitectureClaudeSdk([sdk], 'darwin-x64', 'darwin', 'arm64'),
+    /missing @anthropic-ai\/claude-agent-sdk-darwin-x64/u
+  );
+  const native = { name: nativeName, version: '0.3.305', path: 'packages/0002',
+    files: [], dependencies: {}, missingOptional: [] };
+  assert.throws(
+    () => assertCrossArchitectureClaudeSdk([sdk, native], 'darwin-x64', 'darwin', 'arm64'),
+    /missing @anthropic-ai\/claude-agent-sdk-darwin-x64/u
+  );
+  assert.doesNotThrow(() => assertCrossArchitectureClaudeSdk([
+    { ...sdk, dependencies: { [nativeName]: '0002' }, missingOptional: [] }, native,
+  ], 'darwin-x64', 'darwin', 'arm64'));
+  assert.doesNotThrow(() => assertCrossArchitectureClaudeSdk(
+    [sdk], 'darwin-arm64', 'darwin', 'arm64'
+  ));
 });

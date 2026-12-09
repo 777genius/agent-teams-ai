@@ -16,6 +16,9 @@ export interface RuntimeActivitySource extends Pick<MemberEntry, 'binding' | 'te
 }
 type Launches = ReadonlyMap<string, RetainedNativeLaunch>;
 export type RuntimeActivityEntry = MemberEntry | RuntimeMemberObservation;
+const MAX_TEAM_ACTIVITY_ENTRIES = 256;
+const MAX_ACTIVITY_SOURCES_PER_ENTRY = 128;
+const MAX_TEAM_ACTIVITY_SOURCES = MAX_TEAM_ACTIVITY_ENTRIES * MAX_ACTIVITY_SOURCES_PER_ENTRY;
 function fail(): never { throw new RuntimeOwnerError('hold'); }
 
 /** Project only selections already validated by the original launch owner; no runnable entries. */
@@ -93,7 +96,7 @@ export function readEntryActivitySources(
     const next = reverse.at(-1)!, edge = predecessors.get(runtimeDigest(next.binding))!;
     if (currentSessionOnly && !edge.resume) break;
     const key = runtimeDigest(edge.source);
-    if (seen.has(key) || reverse.length > 128) fail();
+    if (seen.has(key) || reverse.length > MAX_ACTIVITY_SOURCES_PER_ENTRY) fail();
     seen.add(key); next.resumed = edge.resume;
     reverse.push({ binding: edge.source, resumed: false,
       ...(edge.sameProvider && next.provider ? { provider: next.provider } : {}) });
@@ -114,7 +117,7 @@ export function readRuntimeActivitySources(
   entries: readonly RuntimeActivityEntry[], launches: Launches, teamId: string
 ): RuntimeActivitySource[] {
   entries = entries.filter(entry => entry.binding.teamId === teamId);
-  if (entries.length > 256) fail();
+  if (entries.length > MAX_TEAM_ACTIVITY_ENTRIES) fail();
   const sources = new Map<string, RuntimeActivitySource>();
   for (const entry of entries) for (const source of readEntryActivitySources(entry, launches)) {
     const key = runtimeDigest(source.binding), prior = sources.get(key);
@@ -123,7 +126,7 @@ export function readRuntimeActivitySources(
     const provider = source.provider ?? prior?.provider;
     sources.set(key, { ...source, ...(provider ? { provider } : {}),
       ...(prior?.recordRequired ? { recordRequired: true } : {}) });
-    if (sources.size > 256) fail();
+    if (sources.size > MAX_TEAM_ACTIVITY_SOURCES) fail();
   }
   return [...sources.values()];
 }

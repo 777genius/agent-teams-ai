@@ -208,6 +208,7 @@ export async function runOpenCodeWorktreeRootAggregateLaunch(
     }
     run.cancelRequested = true;
     run.processKilled = true;
+    const runtimeOwnerBeforeRollback = ports.getRuntimeAdapterRun(teamName);
     const rollbackComplete = await stopAndRollbackOpenCodeAggregateRuntimeLanes(
       run,
       {
@@ -221,7 +222,29 @@ export async function runOpenCodeWorktreeRootAggregateLaunch(
     );
     if (rollbackComplete) {
       await ports
-        .clearPersistedLaunchState(teamName, { expectedRunId: runId })
+        .clearPersistedLaunchState(teamName, {
+          expectedRunId: runId,
+          retiredRun: {
+            runId,
+            isCurrent: () => {
+              const currentRun = ports.getRun(runId);
+              const provisioningOwner = ports.getProvisioningRun(teamName);
+              const runtimeOwner = ports.getRuntimeAdapterRun(teamName);
+              return (
+                run.runId === runId &&
+                run.teamName === teamName &&
+                run.cancelRequested &&
+                run.processKilled &&
+                (currentRun === undefined || currentRun === run) &&
+                (provisioningOwner === undefined || provisioningOwner === runId) &&
+                (runtimeOwner === undefined ||
+                  (runtimeOwner === runtimeOwnerBeforeRollback &&
+                    runtimeOwner.providerId === 'opencode' &&
+                    runtimeOwner.runId === runId))
+              );
+            },
+          },
+        })
         .catch(() => undefined);
       run.progress = ports.setRuntimeAdapterProgress(
         {

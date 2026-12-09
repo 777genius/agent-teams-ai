@@ -12,11 +12,24 @@ vi.mock('@shared/utils/logger', async (importOriginal) => {
 });
 
 import { createHash } from 'crypto';
-import { link, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, truncate, writeFile } from 'fs/promises';
+import {
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  truncate,
+  writeFile,
+} from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gzipSync } from 'zlib';
+
+const qualifiedV2Available = Boolean(getLatestQualifiedOpenCodeV2Version(process.platform, process.arch));
 
 const execCliMock = vi.hoisted(() => vi.fn());
 const buildMergedCliPathMock = vi.hoisted(() => vi.fn());
@@ -76,7 +89,11 @@ function createNativeOnlyInstaller(): OpenCodeRuntimeInstallerService {
 async function getCapturedNativeUpdateStatus(service = createNativeOnlyInstaller()) {
   const status = await service.getReadinessStatus('captured-host');
   return withLatestOpenCodeVersion(status, () =>
-    resolveLatestOpenCodeVersion(status.version, getOpenCodeRuntimePlatformCandidates(), 'captured-host')
+    resolveLatestOpenCodeVersion(
+      status.version,
+      getOpenCodeRuntimePlatformCandidates(),
+      'captured-host'
+    )
   );
 }
 
@@ -305,9 +322,12 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
       vi.fn(async (input: string | URL | Request) =>
         Response.json({
           name: String(input).endsWith('/opencode-ai/latest')
-            ? 'opencode-ai' : getOpenCodeRuntimePlatformCandidates()[0]!.packageName,
+            ? 'opencode-ai'
+            : getOpenCodeRuntimePlatformCandidates()[0]!.packageName,
           version: '1.18.3',
-          optionalDependencies: { [getOpenCodeRuntimePlatformCandidates()[0]!.packageName]: '1.18.3' },
+          optionalDependencies: {
+            [getOpenCodeRuntimePlatformCandidates()[0]!.packageName]: '1.18.3',
+          },
           dist: { tarball: 'https://example.test/opencode.tgz', integrity: 'sha512-test' },
         })
       )
@@ -1164,22 +1184,43 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     const dist = { tarball: 'https://example.test/native.tgz', integrity: 'sha512-test' };
     const fetchMetadata = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
-      if (url === `${rootUrl}/latest`) return Response.json({ name: 'opencode-ai', version: '1.20.10', dist });
-      if (url === rootUrl) return Response.json({ name: 'opencode-ai', versions: {
-        '1.20.10': { name: 'opencode-ai', version: '1.20.10', optionalDependencies: { [packageName]: '1.20.10' } },
-        '1.20.2': { name: 'opencode-ai', version: '1.20.2', optionalDependencies: { [packageName]: '1.20.2' } },
-      } });
-      if (url === nativeUrl) return Response.json({ name: packageName, versions: {
-        '1.20.2': { name: packageName, version: '1.20.2', dist },
-      } });
+      if (url === `${rootUrl}/latest`)
+        return Response.json({ name: 'opencode-ai', version: '1.20.10', dist });
+      if (url === rootUrl)
+        return Response.json({
+          name: 'opencode-ai',
+          versions: {
+            '1.20.10': {
+              name: 'opencode-ai',
+              version: '1.20.10',
+              optionalDependencies: { [packageName]: '1.20.10' },
+            },
+            '1.20.2': {
+              name: 'opencode-ai',
+              version: '1.20.2',
+              optionalDependencies: { [packageName]: '1.20.2' },
+            },
+          },
+        });
+      if (url === nativeUrl)
+        return Response.json({
+          name: packageName,
+          versions: {
+            '1.20.2': { name: packageName, version: '1.20.2', dist },
+          },
+        });
       throw new Error(`Unexpected metadata request: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMetadata);
     await expect(createNativeOnlyInstaller().getStatus()).resolves.toMatchObject({
-      version: '1.17.18', latestVersion: '1.20.2', updateAvailable: true,
+      version: '1.17.18',
+      latestVersion: '1.20.2',
+      updateAvailable: true,
     });
     expect(fetchMetadata.mock.calls.map(([url]) => String(url))).toEqual([
-      `${rootUrl}/latest`, rootUrl, nativeUrl,
+      `${rootUrl}/latest`,
+      rootUrl,
+      nativeUrl,
     ]);
   });
 
@@ -2066,164 +2107,239 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
   });
 
   for (const generation of ['v1', 'v2'] as const) {
-    it.skipIf(generation === 'v2' && getLatestQualifiedOpenCodeV2Version(process.platform, process.arch) === null).each([
-      'older-tag', 'older-after-404', 'native-http-500', 'native-identity-mismatch',
-    ])(`preserves verified ${generation} bytes and binding before download on %s`, async scenario => {
-      const major = generation === 'v1' ? 1 : 2;
-      const previousVersion = `${major}.20.9`, older = `${major}.20.2`, latest = `${major}.20.10`;
-      const rootName = generation === 'v1' ? 'opencode-ai' : '@opencode/cli';
-      const candidate = getOpenCodeRuntimePlatformCandidates()[0]!.packageName;
-      const packageName = generation === 'v1' ? candidate : candidate.replace(/^opencode-/, '@opencode/cli-');
-      const executable = getTestNativeOpenCodeBinaryName();
-      const runtimeRoot = path.join(tempRoot!, 'data', 'runtimes', 'opencode');
-      const packageRoot = path.join(runtimeRoot, 'versions', previousVersion, packageName,
-        ...(generation === 'v2' ? ['11111111-1111-4111-8111-111111111111'] : []));
-      const binaryPath = path.join(packageRoot, ...(generation === 'v2' ? ['bin'] : []), executable);
-      const manifestPath = path.join(runtimeRoot, 'current.json');
-      const binaryBytes = Buffer.concat([Buffer.from(process.platform === 'darwin' ? 'cffaedfe'
-        : process.platform === 'win32' ? '4d5a0000' : '7f454c46', 'hex'), Buffer.from('TEST retained native bytes')]);
-      await mkdir(path.dirname(binaryPath), { recursive: true });
-      await writeFile(binaryPath, binaryBytes, { mode: 0o755 });
-      if (generation === 'v2') await writeOpenCodeNpmPackage(packageRoot, { name: packageName, version: previousVersion });
-      const manifestBytes = JSON.stringify({ schemaVersion: 1, version: previousVersion, platformPackage: packageName,
-        binaryPath, integrity: 'sha512-TEST-retained', installedAt: '2026-05-12T00:00:00.000Z' });
-      await writeFile(manifestPath, manifestBytes);
-      mockOpenCodeVersions({ [binaryPath]: previousVersion });
-      const before = await lstat(binaryPath);
-      const entriesBefore = await readdir(runtimeRoot);
-      const heldBridgeEnv: NodeJS.ProcessEnv = {};
-      await ensureOpenCodeBridgeRuntimeBinaryEnv({ targetEnv: heldBridgeEnv,
-        resolveVerifiedOpenCodeRuntimeBinaryPath: resolveVerifiedAppManagedOpenCodeRuntimeBinaryPath,
-        isSupportedOpenCodeRuntimeBinaryPath });
-      const bindingBefore = { ...heldBridgeEnv };
-      expect(Object.values(heldBridgeEnv)).toContain(binaryPath);
-      const dist = { tarball: 'https://example.test/must-not-download.tgz', integrity: 'sha512-test' };
-      const root = (version: string) => ({ name: rootName, version, dist,
-        optionalDependencies: { [packageName]: version } });
-      const rootUrl = `https://registry.npmjs.org/${encodeURIComponent(rootName)}`;
-      const nativeUrl = `https://registry.npmjs.org/${encodeURIComponent(packageName)}`;
-      const fetchMetadata = vi.fn(async (input: string | URL | Request) => {
-        const url = String(input);
-        if (url === `${rootUrl}/latest`) return Response.json(root(scenario === 'older-tag' ? older : latest));
-        if (url === rootUrl) return Response.json({ name: rootName,
-          versions: { [latest]: root(latest), [older]: root(older) } });
-        if (url === nativeUrl) return Response.json({ name: packageName,
-          versions: { [older]: { name: packageName, version: older, dist } } });
-        if (url === `${nativeUrl}/${latest}` || url === `${nativeUrl}/${older}`) {
-          if (scenario === 'older-after-404') return new Response('TEST not published', { status: 404 });
-          if (scenario === 'native-http-500') return new Response('TEST unavailable', { status: 500 });
-          return Response.json({ name: scenario === 'native-identity-mismatch' ? 'foreign-native' : packageName,
-            version: scenario === 'older-tag' ? older : latest, dist });
-        }
-        throw new Error(`Unexpected download or metadata request: ${url}`);
-      });
-      vi.stubGlobal('fetch', fetchMetadata);
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      const result = await createNativeOnlyInstaller().install({ generation }, 'captured-host');
-      expect(result).toMatchObject({ installed: true, source: 'app-managed', state: 'failed',
-        version: previousVersion, binaryPath });
-      expect(result.error).toMatch(scenario.startsWith('older-') ? /would downgrade/
-        : scenario === 'native-http-500' ? /HTTP 500/ : /identity mismatch/);
-      expect(fetchMetadata).toHaveBeenCalledTimes(scenario === 'older-after-404' ? 4 : 2);
-      expect(fetchMetadata.mock.calls.some(([url]) => String(url) === dist.tarball)).toBe(false);
-      expect(await readFile(manifestPath, 'utf8')).toBe(manifestBytes);
-      expect(await readFile(binaryPath)).toEqual(binaryBytes);
-      expect((await lstat(binaryPath)).ino).toBe(before.ino);
-      expect(await readdir(runtimeRoot)).toEqual(entriesBefore);
-      expect(heldBridgeEnv).toEqual(bindingBefore);
-      expect(await resolveVerifiedAppManagedOpenCodeRuntimeBinaryPath()).toBe(binaryPath);
-      expect(consoleError).toHaveBeenCalledTimes(1);
-    });
+    it
+      .skipIf(
+        generation === 'v2' &&
+          getLatestQualifiedOpenCodeV2Version(process.platform, process.arch) === null
+      )
+      .each(['older-tag', 'older-after-404', 'native-http-500', 'native-identity-mismatch'])(
+      `preserves verified ${generation} bytes and binding before download on %s`,
+      async (scenario) => {
+        const major = generation === 'v1' ? 1 : 2;
+        const previousVersion = `${major}.20.9`,
+          older = `${major}.20.2`,
+          latest = `${major}.20.10`;
+        const rootName = generation === 'v1' ? 'opencode-ai' : '@opencode/cli';
+        const candidate = getOpenCodeRuntimePlatformCandidates()[0]!.packageName;
+        const packageName =
+          generation === 'v1' ? candidate : candidate.replace(/^opencode-/, '@opencode/cli-');
+        const executable = getTestNativeOpenCodeBinaryName();
+        const runtimeRoot = path.join(tempRoot!, 'data', 'runtimes', 'opencode');
+        const packageRoot = path.join(
+          runtimeRoot,
+          'versions',
+          previousVersion,
+          packageName,
+          ...(generation === 'v2' ? ['11111111-1111-4111-8111-111111111111'] : [])
+        );
+        const binaryPath = path.join(
+          packageRoot,
+          ...(generation === 'v2' ? ['bin'] : []),
+          executable
+        );
+        const manifestPath = path.join(runtimeRoot, 'current.json');
+        const binaryBytes = Buffer.concat([
+          Buffer.from(
+            process.platform === 'darwin'
+              ? 'cffaedfe'
+              : process.platform === 'win32'
+                ? '4d5a0000'
+                : '7f454c46',
+            'hex'
+          ),
+          Buffer.from('TEST retained native bytes'),
+        ]);
+        await mkdir(path.dirname(binaryPath), { recursive: true });
+        await writeFile(binaryPath, binaryBytes, { mode: 0o755 });
+        if (generation === 'v2')
+          await writeOpenCodeNpmPackage(packageRoot, {
+            name: packageName,
+            version: previousVersion,
+          });
+        const manifestBytes = JSON.stringify({
+          schemaVersion: 1,
+          version: previousVersion,
+          platformPackage: packageName,
+          binaryPath,
+          integrity: 'sha512-TEST-retained',
+          installedAt: '2026-05-12T00:00:00.000Z',
+        });
+        await writeFile(manifestPath, manifestBytes);
+        mockOpenCodeVersions({ [binaryPath]: previousVersion });
+        const before = await lstat(binaryPath);
+        const entriesBefore = await readdir(runtimeRoot);
+        const heldBridgeEnv: NodeJS.ProcessEnv = {};
+        await ensureOpenCodeBridgeRuntimeBinaryEnv({
+          targetEnv: heldBridgeEnv,
+          resolveVerifiedOpenCodeRuntimeBinaryPath:
+            resolveVerifiedAppManagedOpenCodeRuntimeBinaryPath,
+          isSupportedOpenCodeRuntimeBinaryPath,
+        });
+        const bindingBefore = { ...heldBridgeEnv };
+        expect(Object.values(heldBridgeEnv)).toContain(binaryPath);
+        const dist = {
+          tarball: 'https://example.test/must-not-download.tgz',
+          integrity: 'sha512-test',
+        };
+        const root = (version: string) => ({
+          name: rootName,
+          version,
+          dist,
+          optionalDependencies: { [packageName]: version },
+        });
+        const rootUrl = `https://registry.npmjs.org/${encodeURIComponent(rootName)}`;
+        const nativeUrl = `https://registry.npmjs.org/${encodeURIComponent(packageName)}`;
+        const fetchMetadata = vi.fn(async (input: string | URL | Request) => {
+          const url = String(input);
+          if (url === `${rootUrl}/latest`)
+            return Response.json(root(scenario === 'older-tag' ? older : latest));
+          if (url === rootUrl)
+            return Response.json({
+              name: rootName,
+              versions: { [latest]: root(latest), [older]: root(older) },
+            });
+          if (url === nativeUrl)
+            return Response.json({
+              name: packageName,
+              versions: { [older]: { name: packageName, version: older, dist } },
+            });
+          if (url === `${nativeUrl}/${latest}` || url === `${nativeUrl}/${older}`) {
+            if (scenario === 'older-after-404')
+              return new Response('TEST not published', { status: 404 });
+            if (scenario === 'native-http-500')
+              return new Response('TEST unavailable', { status: 500 });
+            return Response.json({
+              name: scenario === 'native-identity-mismatch' ? 'foreign-native' : packageName,
+              version: scenario === 'older-tag' ? older : latest,
+              dist,
+            });
+          }
+          throw new Error(`Unexpected download or metadata request: ${url}`);
+        });
+        vi.stubGlobal('fetch', fetchMetadata);
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const result = await createNativeOnlyInstaller().install({ generation }, 'captured-host');
+        expect(result).toMatchObject({
+          installed: true,
+          source: 'app-managed',
+          state: 'failed',
+          version: previousVersion,
+          binaryPath,
+        });
+        expect(result.error).toMatch(
+          scenario.startsWith('older-')
+            ? /would downgrade/
+            : scenario === 'native-http-500'
+              ? /HTTP 500/
+              : /identity mismatch/
+        );
+        expect(fetchMetadata).toHaveBeenCalledTimes(scenario === 'older-after-404' ? 4 : 2);
+        expect(fetchMetadata.mock.calls.some(([url]) => String(url) === dist.tarball)).toBe(false);
+        expect(await readFile(manifestPath, 'utf8')).toBe(manifestBytes);
+        expect(await readFile(binaryPath)).toEqual(binaryBytes);
+        expect((await lstat(binaryPath)).ino).toBe(before.ino);
+        expect(await readdir(runtimeRoot)).toEqual(entriesBefore);
+        expect(heldBridgeEnv).toEqual(bindingBefore);
+        expect(await resolveVerifiedAppManagedOpenCodeRuntimeBinaryPath()).toBe(binaryPath);
+        expect(consoleError).toHaveBeenCalledTimes(1);
+      }
+    );
   }
 
-  it.each([false, true])('preserves verified V1 runtime bytes during reinstall (changed integrity=%s)', async changedIntegrity => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const platformPackage = getOpenCodeRuntimePlatformCandidates()[0]!.packageName;
-    const executableName = process.platform === 'win32' ? 'opencode.exe' : 'opencode';
-    const binaryPath = path.join(
-      tempRoot!,
-      'data',
-      'runtimes',
-      'opencode',
-      'versions',
-      '1.18.3',
-      platformPackage,
-      executableName
-    );
-    const manifestPath = path.join(tempRoot!, 'data', 'runtimes', 'opencode', 'current.json');
-    const tarball = createTarball([
-      { name: `package/bin/${executableName}`, data: 'downloaded replacement' },
-    ]);
-    const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
-    await mkdir(path.dirname(binaryPath), { recursive: true });
-    await writeFile(binaryPath, 'existing working runtime', { mode: 0o755 });
-    await writeFile(
-      manifestPath,
-      `${JSON.stringify({
-        schemaVersion: 1,
-        version: '1.18.3',
+  it.each([false, true])(
+    'preserves verified V1 runtime bytes during reinstall (changed integrity=%s)',
+    async (changedIntegrity) => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const platformPackage = getOpenCodeRuntimePlatformCandidates()[0]!.packageName;
+      const executableName = process.platform === 'win32' ? 'opencode.exe' : 'opencode';
+      const binaryPath = path.join(
+        tempRoot!,
+        'data',
+        'runtimes',
+        'opencode',
+        'versions',
+        '1.18.3',
         platformPackage,
+        executableName
+      );
+      const manifestPath = path.join(tempRoot!, 'data', 'runtimes', 'opencode', 'current.json');
+      const tarball = createTarball([
+        { name: `package/bin/${executableName}`, data: 'downloaded replacement' },
+      ]);
+      const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
+      await mkdir(path.dirname(binaryPath), { recursive: true });
+      await writeFile(binaryPath, 'existing working runtime', { mode: 0o755 });
+      await writeFile(
+        manifestPath,
+        `${JSON.stringify({
+          schemaVersion: 1,
+          version: '1.18.3',
+          platformPackage,
+          binaryPath,
+          integrity: changedIntegrity ? 'sha512-previous-verified-package' : integrity,
+          installedAt: '2026-05-12T00:00:00.000Z',
+        })}\n`,
+        'utf8'
+      );
+      const before = await lstat(binaryPath);
+      const manifestBefore = await readFile(manifestPath, 'utf8');
+      const heldBridgeEnv: NodeJS.ProcessEnv = {};
+      await ensureOpenCodeBridgeRuntimeBinaryEnv({
+        targetEnv: heldBridgeEnv,
+        resolveVerifiedOpenCodeRuntimeBinaryPath:
+          resolveVerifiedAppManagedOpenCodeRuntimeBinaryPath,
+        isSupportedOpenCodeRuntimeBinaryPath,
+      });
+      const bindingBefore = { ...heldBridgeEnv };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string | URL | Request): Promise<Response> => {
+          const url = String(input);
+          if (url.endsWith('/opencode-ai/latest')) {
+            return Response.json({
+              name: 'opencode-ai',
+              version: '1.18.3',
+              dist: { tarball: 'https://example.test/root.tgz', integrity },
+              optionalDependencies: { [platformPackage]: '1.18.3' },
+            });
+          }
+          if (url.includes(`/${platformPackage}/1.18.3`)) {
+            return Response.json({
+              name: platformPackage,
+              version: '1.18.3',
+              dist: { tarball: 'https://example.test/platform.tgz', integrity },
+            });
+          }
+          if (url === 'https://example.test/platform.tgz') {
+            return new Response(new Uint8Array(tarball), {
+              headers: { 'content-length': String(tarball.length) },
+            });
+          }
+          throw new Error(`Unexpected fetch: ${url}`);
+        })
+      );
+
+      const result = await createNativeOnlyInstaller().install({ generation: 'v1' });
+      expect(result).toMatchObject({
+        installed: true,
+        source: 'app-managed',
+        state: changedIntegrity ? 'failed' : 'ready',
         binaryPath,
-        integrity: changedIntegrity ? 'sha512-previous-verified-package' : integrity,
-        installedAt: '2026-05-12T00:00:00.000Z',
-      })}\n`,
-      'utf8'
-    );
-    const before = await lstat(binaryPath);
-    const manifestBefore = await readFile(manifestPath, 'utf8');
-    const heldBridgeEnv: NodeJS.ProcessEnv = {};
-    await ensureOpenCodeBridgeRuntimeBinaryEnv({ targetEnv: heldBridgeEnv,
-      resolveVerifiedOpenCodeRuntimeBinaryPath: resolveVerifiedAppManagedOpenCodeRuntimeBinaryPath,
-      isSupportedOpenCodeRuntimeBinaryPath });
-    const bindingBefore = { ...heldBridgeEnv };
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: string | URL | Request): Promise<Response> => {
-        const url = String(input);
-        if (url.endsWith('/opencode-ai/latest')) {
-          return Response.json({
-            name: 'opencode-ai',
-            version: '1.18.3',
-            dist: { tarball: 'https://example.test/root.tgz', integrity },
-            optionalDependencies: { [platformPackage]: '1.18.3' },
-          });
-        }
-        if (url.includes(`/${platformPackage}/1.18.3`)) {
-          return Response.json({
-            name: platformPackage,
-            version: '1.18.3',
-            dist: { tarball: 'https://example.test/platform.tgz', integrity },
-          });
-        }
-        if (url === 'https://example.test/platform.tgz') {
-          return new Response(new Uint8Array(tarball), {
-            headers: { 'content-length': String(tarball.length) },
-          });
-        }
-        throw new Error(`Unexpected fetch: ${url}`);
-      })
-    );
+      });
+      await expect(readFile(binaryPath, 'utf8')).resolves.toBe('existing working runtime');
+      expect((await lstat(binaryPath)).ino).toBe(before.ino);
+      expect(heldBridgeEnv).toEqual(bindingBefore);
+      if (changedIntegrity) {
+        expect(result.error).toContain('Existing OpenCode V1 installation differs');
+        expect(await readFile(manifestPath, 'utf8')).toBe(manifestBefore);
+        expect(consoleError).toHaveBeenCalledTimes(1);
+      } else expect(consoleError).not.toHaveBeenCalled();
 
-    const result = await createNativeOnlyInstaller().install({ generation: 'v1' });
-    expect(result).toMatchObject({
-      installed: true,
-      source: 'app-managed',
-      state: changedIntegrity ? 'failed' : 'ready',
-      binaryPath,
-    });
-    await expect(readFile(binaryPath, 'utf8')).resolves.toBe('existing working runtime');
-    expect((await lstat(binaryPath)).ino).toBe(before.ino);
-    expect(heldBridgeEnv).toEqual(bindingBefore);
-    if (changedIntegrity) {
-      expect(result.error).toContain('Existing OpenCode V1 installation differs');
-      expect(await readFile(manifestPath, 'utf8')).toBe(manifestBefore);
-      expect(consoleError).toHaveBeenCalledTimes(1);
-    } else expect(consoleError).not.toHaveBeenCalled();
-
-    const runtimeRoot = path.join(tempRoot!, 'data', 'runtimes', 'opencode');
-    const entries = await readdir(runtimeRoot);
-    expect(entries.filter((entry) => entry.startsWith('installing-'))).toEqual([]);
-  });
+      const runtimeRoot = path.join(tempRoot!, 'data', 'runtimes', 'opencode');
+      const entries = await readdir(runtimeRoot);
+      expect(entries.filter((entry) => entry.startsWith('installing-'))).toEqual([]);
+    }
+  );
 
   it('installs a Darwin binary whose version verification completes after 45 seconds', async () => {
     const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
@@ -2367,6 +2483,154 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     );
   });
 
+  it('repairs default Host V2 support without downloading or replacing the selected CLI', async () => {
+    const binaryPath = path.join(
+      tempRoot!,
+      'TEST-v2-support-only',
+      getTestNativeOpenCodeBinaryName()
+    );
+    await mkdir(path.dirname(binaryPath), { recursive: true });
+    await writeFile(binaryPath, 'TEST selected native V2 bytes', { mode: 0o755 });
+    process.env.PATH = path.dirname(binaryPath);
+    execCliMock.mockResolvedValue({ stdout: '2.1.4\n', stderr: '' });
+    let ready = false;
+    const support = {
+      withStatus: vi.fn(async (status: import('@shared/types').OpenCodeRuntimeStatus) => ({
+        ...status,
+        v2Support: ready ? ('ready' as const) : ('required' as const),
+        state: ready ? ('ready' as const) : ('idle' as const),
+      })),
+      install: vi.fn(async () => {
+        ready = true;
+      }),
+    };
+    const service = new OpenCodeRuntimeInstallerService(support);
+    const status = await service.install(
+      { generation: 'v2', supportOnly: true },
+      'desktop-support'
+    );
+    expect(status).toMatchObject({
+      installed: true,
+      version: '2.1.4',
+      binaryPath,
+      v2Support: 'ready',
+    });
+    expect(support.install).toHaveBeenCalledWith('2.1.4', expect.any(Function));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await readFile(binaryPath, 'utf8')).toBe('TEST selected native V2 bytes');
+    expect(resolveAppManagedOpenCodeRuntimeBinaryPath()).toBeNull();
+  });
+
+  it('rejects native install intent on the default support-only target before effect', async () => {
+    const service = createNativeOnlyInstaller();
+    await expect(service.install({ generation: 'v2' }, 'desktop-support')).rejects.toThrow(
+      'Only OpenCode V2 support repair'
+    );
+    await expect(service.install({ supportOnly: true }, 'desktop-support')).rejects.toThrow(
+      'Only OpenCode V2 support repair'
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('never silently downgrades an installed V2 CLI through default package-only bootstrap', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const binaryPath = path.join(tempRoot!, 'TEST-preserve-v2', getTestNativeOpenCodeBinaryName());
+    await mkdir(path.dirname(binaryPath), { recursive: true });
+    await writeFile(binaryPath, 'TEST preserve selected native V2 bytes', { mode: 0o755 });
+    process.env.PATH = path.dirname(binaryPath);
+    execCliMock.mockResolvedValue({ stdout: '2.1.4\n', stderr: '' });
+    expect(await createNativeOnlyInstaller().install(undefined, 'desktop-bootstrap')).toMatchObject(
+      {
+        installed: true,
+        version: '2.1.4',
+        state: 'failed',
+        error: expect.stringContaining('instead of replacing'),
+      }
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await readFile(binaryPath, 'utf8')).toBe('TEST preserve selected native V2 bytes');
+    expect(resolveAppManagedOpenCodeRuntimeBinaryPath()).toBeNull();
+    expect(consoleError.mock.calls).toEqual([
+      [
+        '[OpenCodeRuntimeInstallerService]',
+        'Failed to install OpenCode runtime:',
+        'OpenCode V2 is already selected. Install its support files instead of replacing the native CLI.',
+      ],
+    ]);
+    consoleError.mockClear();
+  });
+
+  it('bootstraps qualified managed V1 ahead of a newer PATH CLI without modifying its bytes', async () => {
+    const external = path.join(tempRoot!, 'TEST-external', getTestNativeOpenCodeBinaryName());
+    await mkdir(path.dirname(external), { recursive: true });
+    await writeFile(external, 'TEST external 1.19.6 bytes', { mode: 0o755 });
+    process.env.PATH = path.dirname(external);
+    const platformPackage = getOpenCodeRuntimePlatformCandidates()[0]!.packageName;
+    const executableName = process.platform === 'win32' ? 'opencode.exe' : 'opencode';
+    const tarball = createTarball([
+      { name: `package/bin/${executableName}`, data: 'TEST qualified native bytes' },
+    ]);
+    const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith('/opencode-ai/1.19.4'))
+        return Response.json({
+          name: 'opencode-ai',
+          version: '1.19.4',
+          optionalDependencies: { [platformPackage]: '1.19.4' },
+          dist: { tarball: 'https://example.test/root.tgz', integrity },
+        });
+      if (url.includes(`/${platformPackage}/1.19.4`))
+        return Response.json({
+          name: platformPackage,
+          version: '1.19.4',
+          dist: { tarball: 'https://example.test/qualified.tgz', integrity },
+        });
+      if (url === 'https://example.test/qualified.tgz')
+        return new Response(new Uint8Array(tarball));
+      throw new Error(`Unexpected test request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    execCliMock.mockImplementation(async (binary: string) => ({
+      stdout: binary === external ? '1.19.6\n' : '1.19.4\n',
+      stderr: '',
+    }));
+    const service = createNativeOnlyInstaller();
+    const installed = await service.install(undefined, 'desktop-bootstrap');
+    expect(installed).toMatchObject({
+      installed: true,
+      state: 'ready',
+      version: '1.19.4',
+      source: 'app-managed',
+    });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/latest'))).toBe(false);
+    expect(await readFile(external, 'utf8')).toBe('TEST external 1.19.6 bytes');
+    clearOpenCodeRuntimeBinaryResolverCache();
+    expect(await resolveVerifiedOpenCodeRuntimeBinaryPath()).toBe(installed.binaryPath);
+    expect(await service.getReadinessStatus('captured-host')).toMatchObject({
+      installed: true,
+      version: '1.19.4',
+      source: 'app-managed',
+    });
+  });
+
+  it('refuses bootstrap with an explicit override before downloading or changing its bytes', async () => {
+    const override = path.join(tempRoot!, 'TEST-explicit-override');
+    await writeFile(override, 'TEST explicit selection');
+    const saved = process.env.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH;
+    process.env.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH = override;
+    try {
+      await expect(
+        createNativeOnlyInstaller().install(undefined, 'desktop-bootstrap')
+      ).rejects.toThrow('explicit OpenCode override');
+      expect(fetch).not.toHaveBeenCalled();
+      expect(await readFile(override, 'utf8')).toBe('TEST explicit selection');
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH;
+      else process.env.CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH = saved;
+    }
+  });
+
   it('filters cached verified generation and never marks the app console wrapper as native V2', async () => {
     const native = path.join(tempRoot!, 'user-selected.exe');
     const wrapper = path.join(tempRoot!, 'runtime', 'opencode-console', 'opencode.exe');
@@ -2486,7 +2750,37 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     return { packageName, version };
   }
 
-  it('keeps legacy V2 install and update discovery on the bundled runtime qualification', async () => {
+  it.skipIf(!qualifiedV2Available)('bootstraps an explicitly chosen fresh V2 CLI and its qualified support files', async () => {
+    const { packageName, version } = await mockV2Download();
+    const support = {
+      withStatus: vi.fn(async (status: import('@shared/types').OpenCodeRuntimeStatus) =>
+        status.installed && status.version?.startsWith('2.')
+          ? { ...status, v2Support: 'ready' as const }
+          : status
+      ),
+      install: vi.fn(async () => undefined),
+    };
+    const installed = await new OpenCodeRuntimeInstallerService(support).install(
+      { generation: 'v2', supportOnly: false },
+      'desktop-bootstrap'
+    );
+    expect(installed).toMatchObject({
+      installed: true,
+      source: 'app-managed',
+      state: 'ready',
+      version,
+      v2Support: 'ready',
+    });
+    expect(support.install).toHaveBeenCalledWith(version, expect.any(Function));
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toEqual([
+      `https://registry.npmjs.org/${encodeURIComponent('@opencode/cli')}/${version}`,
+      `https://registry.npmjs.org/${encodeURIComponent(packageName)}/${version}`,
+      'https://example.test/native.tgz',
+    ]);
+    expect(resolveAppManagedOpenCodeRuntimeBinaryPath()).toBe(installed.binaryPath);
+  });
+
+  it.skipIf(!qualifiedV2Available)('keeps legacy V2 install and update discovery on the bundled runtime qualification', async () => {
     const { packageName, version } = await mockV2Download();
     const service = createNativeOnlyInstaller();
     const installed = await service.install({ generation: 'v2' });
@@ -2494,18 +2788,24 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     const rootUrl = `https://registry.npmjs.org/${encodeURIComponent('@opencode/cli')}/${version}`;
     const nativeUrl = `https://registry.npmjs.org/${encodeURIComponent(packageName)}/${version}`;
     expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toEqual([
-      rootUrl, nativeUrl, 'https://example.test/native.tgz',
+      rootUrl,
+      nativeUrl,
+      'https://example.test/native.tgz',
     ]);
     vi.mocked(fetch).mockClear();
     service.invalidateStatusCache();
     await expect(service.getStatus()).resolves.toMatchObject({
-      installed: true, state: 'ready', version, latestVersion: version, updateAvailable: false,
+      installed: true,
+      state: 'ready',
+      version,
+      latestVersion: version,
+      updateAvailable: false,
       binaryPath: installed.binaryPath,
     });
     expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toEqual([rootUrl, nativeUrl]);
   });
 
-  it('rejects an oversized existing native CLI for legacy use while preserving Host selection and bytes', async () => {
+  it.skipIf(!qualifiedV2Available)('rejects an oversized existing native CLI for legacy use while preserving Host selection and bytes', async () => {
     const { version } = await mockV2Download({ cliVersion: '2.4.2' });
     const service = createNativeOnlyInstaller();
     const installed = await service.install({ generation: 'v2' }, 'captured-host');
@@ -2520,27 +2820,39 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     execCliMock.mockResolvedValue({ stdout: `opencode v${version}\n`, stderr: '' });
     const unchanged = { installed: true, version, binaryPath, source: 'app-managed' };
     await expect(service.getReadinessStatus('captured-host')).resolves.toMatchObject({
-      ...unchanged, state: 'ready',
+      ...unchanged,
+      state: 'ready',
     });
-    const rejected = { ...unchanged, state: 'failed', updateAvailable: false,
-      error: expect.stringContaining('exceeds the size supported by the bundled runtime') };
+    const rejected = {
+      ...unchanged,
+      state: 'failed',
+      updateAvailable: false,
+      error: expect.stringContaining('exceeds the size supported by the bundled runtime'),
+    };
     await expect(service.getReadinessStatus()).resolves.toMatchObject(rejected);
     await expect(service.getStatus()).resolves.toMatchObject({
-      ...rejected, progress: { phase: 'failed' },
+      ...rejected,
+      progress: { phase: 'failed' },
     });
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await expect(service.install({ generation: 'v2' })).resolves.toMatchObject({
-      ...unchanged, state: 'failed', error: expect.stringContaining('would downgrade'),
+      ...unchanged,
+      state: 'failed',
+      error: expect.stringContaining('would downgrade'),
     });
     expect(fetch).toHaveBeenCalledTimes(2);
     vi.mocked(fetch).mockClear();
     const support = {
-      withStatus: vi.fn(async (status: import('@shared/types').OpenCodeRuntimeStatus) =>
-        ({ ...status, state: 'idle' as const, v2Support: 'required' as const })),
+      withStatus: vi.fn(async (status: import('@shared/types').OpenCodeRuntimeStatus) => ({
+        ...status,
+        state: 'idle' as const,
+        v2Support: 'required' as const,
+      })),
       install: vi.fn(async () => undefined),
     };
-    await expect(new OpenCodeRuntimeInstallerService(support).install({ supportOnly: true }))
-      .resolves.toMatchObject({ ...unchanged, state: 'failed', error: rejected.error });
+    await expect(
+      new OpenCodeRuntimeInstallerService(support).install({ supportOnly: true })
+    ).resolves.toMatchObject({ ...unchanged, state: 'failed', error: rejected.error });
     expect(support.install).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
     expect(await readFile(manifestPath, 'utf8')).toBe(manifest);
@@ -2548,7 +2860,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     expect(await resolveVerifiedAppManagedOpenCodeRuntimeBinaryPath()).toBe(binaryPath);
   });
 
-  it('allows an explicit same-version legacy repair while preserving the incompatible original bytes', async () => {
+  it.skipIf(!qualifiedV2Available)('allows an explicit same-version legacy repair while preserving the incompatible original bytes', async () => {
     const { version } = await mockV2Download();
     const service = createNativeOnlyInstaller();
     const previous = await service.install({ generation: 'v2' }, 'captured-host');
@@ -2567,7 +2879,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     expect(legacyOpenCodeRuntimeBinarySizeError(268_435_457)).toContain('exceeds the size');
   });
 
-  it('keeps the prior native selection when fresh V2 support acquisition fails', async () => {
+  it.skipIf(!qualifiedV2Available)('keeps the prior native selection when fresh V2 support acquisition fails', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await mockV2Download();
     const support = {
@@ -2651,7 +2963,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     }
   );
 
-  it('refuses native activation when a new explicit selection appears during support acquisition', async () => {
+  it.skipIf(!qualifiedV2Available)('refuses native activation when a new explicit selection appears during support acquisition', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await mockV2Download();
     const selected = path.join(tempRoot!, 'TEST-new-selection');
@@ -2686,7 +2998,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     }
   });
 
-  it('installs qualified V2 with native package identity and activates it ahead of PATH', async () => {
+  it.skipIf(!qualifiedV2Available)('installs qualified V2 with native package identity and activates it ahead of PATH', async () => {
     const { packageName, version } = await mockV2Download();
     const pathBinary = path.join(tempRoot!, 'TEST-path', getTestNativeOpenCodeBinaryName());
     await mkdir(path.dirname(pathBinary), { recursive: true });
@@ -2801,35 +3113,41 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
   );
 
   it.skipIf(getLatestQualifiedOpenCodeV2Version(process.platform, process.arch) === null)(
-    'updates the V2 CLI without changing its separately qualified engine', async () => {
-    const qualifiedEngine = getLatestQualifiedOpenCodeV2Version(process.platform, process.arch)!;
-    const { version } = await mockV2Download({ cliVersion: '2.9.0' });
-    expect(version).not.toBe(qualifiedEngine);
-    const support = {
-      withStatus: vi.fn(async (status: import('@shared/types').OpenCodeRuntimeStatus) =>
-        status.installed ? { ...status, v2Support: 'ready' as const } : status
-      ),
-      install: vi.fn(async () => undefined),
-    };
-    const service = new OpenCodeRuntimeInstallerService(support);
-    await expect(service.install({ generation: 'v2' }, 'captured-host')).resolves.toMatchObject({
-      installed: true,
-      state: 'ready',
-      version,
-      compatibleV2Version: qualifiedEngine,
-    });
-    expect(support.install).toHaveBeenCalledWith(version, expect.any(Function));
-    expect(
-      vi.mocked(fetch).mock.calls.some(([url]) =>
-        String(url).endsWith(`${encodeURIComponent('@opencode/cli')}/latest`)
-      )
-    ).toBe(true);
-    const status = await getCapturedNativeUpdateStatus(service);
-    expect(status).toMatchObject({ version, latestVersion: version, updateAvailable: false });
-    expect(getLatestQualifiedOpenCodeV2Version(process.platform, process.arch)).toBe(qualifiedEngine);
-    });
+    'updates the V2 CLI without changing its separately qualified engine',
+    async () => {
+      const qualifiedEngine = getLatestQualifiedOpenCodeV2Version(process.platform, process.arch)!;
+      const { version } = await mockV2Download({ cliVersion: '2.9.0' });
+      expect(version).not.toBe(qualifiedEngine);
+      const support = {
+        withStatus: vi.fn(async (status: import('@shared/types').OpenCodeRuntimeStatus) =>
+          status.installed ? { ...status, v2Support: 'ready' as const } : status
+        ),
+        install: vi.fn(async () => undefined),
+      };
+      const service = new OpenCodeRuntimeInstallerService(support);
+      await expect(service.install({ generation: 'v2' }, 'captured-host')).resolves.toMatchObject({
+        installed: true,
+        state: 'ready',
+        version,
+        compatibleV2Version: qualifiedEngine,
+      });
+      expect(support.install).toHaveBeenCalledWith(version, expect.any(Function));
+      expect(
+        vi
+          .mocked(fetch)
+          .mock.calls.some(([url]) =>
+            String(url).endsWith(`${encodeURIComponent('@opencode/cli')}/latest`)
+          )
+      ).toBe(true);
+      const status = await getCapturedNativeUpdateStatus(service);
+      expect(status).toMatchObject({ version, latestVersion: version, updateAvailable: false });
+      expect(getLatestQualifiedOpenCodeV2Version(process.platform, process.arch)).toBe(
+        qualifiedEngine
+      );
+    }
+  );
 
-  it('preserves explicit override selection after installing V2 and explains activation', async () => {
+  it.skipIf(!qualifiedV2Available)('preserves explicit override selection after installing V2 and explains activation', async () => {
     const override = path.join(tempRoot!, 'TEST-override');
     await writeFile(override, 'user override');
     vi.stubEnv('CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH', override);

@@ -1,4 +1,6 @@
+import { runtimeSourceRefusalSchema } from '@agent-teams/legacy-agent-host/runtime-sources';
 import { CapturedRuntimeSourceError } from '@features/agent-backend/main';
+import { createLogger } from '@shared/utils/logger';
 
 import type * as Dto from '../../../contracts';
 import type {
@@ -102,9 +104,29 @@ function authOptions(value: unknown): ProviderAuthenticationMethod[] | undefined
     };
   });
 }
-export function managementValue(value: unknown): unknown {
+export function managementValue(
+  value: unknown,
+  operation: 'management' | 'catalog' = 'management'
+): unknown {
   const result = object(value);
   if (result.ok !== true) {
+    try {
+      const rawCode = Object.getOwnPropertyDescriptor(result, 'code')?.value;
+      const code = ['invalid', 'conflict', 'busy', 'held', 'unavailable'].includes(rawCode)
+        ? rawCode
+        : 'unavailable';
+      const reason = runtimeSourceRefusalSchema.safeParse(
+        Object.getOwnPropertyDescriptor(result, 'reason')?.value
+      );
+      createLogger('RuntimeProvider:Management').diagnostic('Management outcome', {
+        operation: operation === 'catalog' ? 'catalog' : 'management',
+        stage: 'outcome',
+        code,
+        reason: reason.success ? reason.data : 'unavailable',
+      });
+    } catch {
+      /* Observations cannot replace the original management outcome. */
+    }
     if (result.reason === 'configuration-invalid' || result.reason === 'configuration-changed')
       throw new CapturedRuntimeSourceError(result.reason);
     throw new Error('Provider management outcome unavailable');
@@ -131,7 +153,7 @@ export function parseManagementCatalog(
   value: unknown,
   target: { profileId: string; configRevision: string }
 ): CatalogProvider[] {
-  const catalog = object(managementValue(value));
+  const catalog = object(managementValue(value, 'catalog'));
   if (
     catalog.profileId !== target.profileId ||
     catalog.configRevision !== target.configRevision ||

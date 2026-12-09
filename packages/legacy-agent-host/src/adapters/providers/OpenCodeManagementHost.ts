@@ -6,6 +6,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { OpenCodeClientFactory } from '@agent-teams/provider-implementations/opencode';
 
 import { CapturedProcess } from './CapturedProcess.js';
+import { createOpenCodeMetadataDiagnostic, projectOpenCodeNativeFailure } from './createClaudeCloseDiagnostic.js';
+import type { OpenCodeNativeFailure, OpenCodeNativeFailurePhase } from './createClaudeCloseDiagnostic.js';
 import { fetchOpenCodeNative, openCodeCallerSignal } from './fetchOpenCodeNative.js';
 import { buildOpenCodeManagementEnvironment } from './nativeLaunchEnvironment.js';
 import { runOpenCodeModelProbe } from './runOpenCodeModelProbe.js';
@@ -66,6 +68,7 @@ export class OpenCodeManagementHost {
   private closing?: Promise<boolean>;
   private sealed = false;
   private ready = false;
+  private startupFailure?: OpenCodeNativeFailure;
   private readonly directories = new Map<string, { dev: number; ino: number }>();
 
   constructor(
@@ -229,12 +232,15 @@ export class OpenCodeManagementHost {
   }
 
   private async open(): Promise<void> {
+    let phase: OpenCodeNativeFailurePhase = 'start-admission';
+    let pollFailure: OpenCodeNativeFailure | undefined;
     try {
       if (!this.authority.canAllocate() || !this.authority.isCurrent())
         throw new OpenCodeManagementError('unavailable');
       this.verifyDirectories();
       this.coordination?.beforeAllocation();
       const endpoint = new URL(this.profile.endpoint);
+      phase = 'launch';
       const child = this.custody.launch({
         command: this.profile.executable.path,
         cwd: this.profile.cwd,
@@ -252,20 +258,26 @@ export class OpenCodeManagementHost {
           remainingMs: () => Math.min(1000, deadline - performance.now()),
         });
         let config: unknown;
+        phase = 'config-poll';
         try {
           config = await client.getConfig();
-        } catch {
+        } catch (error) {
+          pollFailure = projectOpenCodeNativeFailure(phase, error);
           this.assertCurrent();
           await delay(25, undefined, { signal: this.abort.signal });
           continue;
         }
+        phase = 'config-witness';
         this.assertConfig(config);
         this.assertCurrent();
         this.ready = true;
         return;
       }
+      phase = 'config-deadline';
       throw new OpenCodeManagementError('unavailable');
     } catch (error) {
+      this.startupFailure = phase === 'config-deadline' && pollFailure
+        ? { ...pollFailure, phase } : projectOpenCodeNativeFailure(phase, error);
       const clean = await this.close();
       if (!clean) throw new OpenCodeManagementError('held');
       throw error instanceof OpenCodeManagementError
@@ -393,6 +405,7 @@ export class OpenCodeManagementHost {
     action: (client: OpenCodeClient) => Promise<T>,
     options: { signal?: AbortSignal; timeoutMs?: number; deadline?: number }
   ): Promise<T> {
+    let phase: OpenCodeNativeFailurePhase = 'admission';
     try {
       const timeoutMs = options.timeoutMs ?? this.profile.timeoutMs;
       if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 17 * 60_000)
@@ -404,6 +417,7 @@ export class OpenCodeManagementHost {
         this.admittedDeadline = options.deadline;
       }
       options.signal?.throwIfAborted();
+      phase = 'start-admission';
       await this.start();
       options.signal?.throwIfAborted();
       this.assertCurrent();
@@ -416,12 +430,20 @@ export class OpenCodeManagementHost {
           : this.abort.signal,
         remainingMs: () => deadline - performance.now(),
       });
+      phase = 'verify-config';
       await this.verifyConfig(client);
+      phase = 'catalog-action';
       const result = await action(client);
+      phase = 'final-current';
       this.assertCurrent();
       options.signal?.throwIfAborted();
       return result;
     } catch (error) {
+      try {
+        createOpenCodeMetadataDiagnostic(this.profile).nativeFailed(
+          phase === 'start-admission' && this.startupFailure
+            ? this.startupFailure : projectOpenCodeNativeFailure(phase, error));
+      } catch { /* Diagnostics cannot replace the original failure or its normalization. */ }
       // Provider responses may contain credentials; only normalized failures leave this adapter.
       throw error instanceof OpenCodeManagementError
         ? error

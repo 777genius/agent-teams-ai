@@ -4,7 +4,12 @@ import { createRoot } from 'react-dom/client';
 
 import { expect, it, vi } from 'vitest';
 
-import { nextQueuedSubmitStep, QUEUED_SUBMIT_TIMEOUT_MS, useQueuedSubmit } from './useQueuedSubmit';
+import {
+  nextQueuedSubmitStep,
+  QUEUED_SUBMIT_TIMEOUT_MS,
+  scopedQueuedSubmitKey,
+  useQueuedSubmit,
+} from './useQueuedSubmit';
 
 import type { QueuedSubmitCancelReason, QueuedSubmitState } from './useQueuedSubmit';
 
@@ -73,17 +78,31 @@ it('queues a click on a pending draft, submits once ready, and cancels on edit o
     render('c', 'ready');
     expect(submit).toHaveBeenCalledTimes(1);
 
+    const accountA = scopedQueuedSubmitKey('same draft', 'account-a');
+    const accountB = scopedQueuedSubmitKey('same draft', 'account-b');
+    render(accountA, 'pending');
+    act(() => api.request());
+    render(accountB, 'ready');
+    expect(cancelled).toEqual(['draft-changed', 'draft-changed']);
+    expect(api.queued).toBe(false);
+    expect(submit).toHaveBeenCalledTimes(1);
+
+    render(accountB, 'pending');
+    act(() => api.request());
+    render(scopedQueuedSubmitKey('same draft', 'account-b'), 'ready');
+    expect(submit).toHaveBeenCalledTimes(2);
+
     render('d', 'pending');
     act(() => api.request());
     render('d', 'blocked');
-    expect(cancelled).toEqual(['draft-changed', 'blocked']);
+    expect(cancelled).toEqual(['draft-changed', 'draft-changed', 'blocked']);
 
     render('e', 'pending');
     act(() => api.request());
     await act(async () => void vi.advanceTimersByTime(QUEUED_SUBMIT_TIMEOUT_MS + 1));
-    expect(cancelled).toEqual(['draft-changed', 'blocked', 'timeout']);
+    expect(cancelled).toEqual(['draft-changed', 'draft-changed', 'blocked', 'timeout']);
     render('e', 'ready');
-    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledTimes(2);
   } finally {
     act(() => root.unmount());
     vi.unstubAllGlobals();

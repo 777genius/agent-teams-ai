@@ -188,6 +188,82 @@ async function setup(t: { after(fn: () => Promise<void> | void): void }) {
   return { root, store, sessions, make, opens: () => opens };
 }
 
+test('rejects NUL explicit Stop command IDs before retiring or sealing the session', async (t) => {
+  const f = await setup(t), runtime = f.make('host-1');
+  await runtime.openSession({ binding: binding(), config: config() });
+  const before = runtime.readSession(binding()).record;
+  const session = f.sessions.get('session-A')!;
+  await assert.rejects(
+    runtime.stopSession(binding(), undefined, 'TEST-invalid\\0stop'),
+    (error) => error instanceof RuntimeOwnerError && error.code === 'invalid'
+  );
+  assert.deepEqual(runtime.readSession(binding()).record, before);
+  assert.equal(session.closeCalls, 0);
+});
+
+test('explicit Stop persists its exact intent before close, survives cold reads and reuses it on retry', async (t) => {
+  const f = await setup(t), runtime = f.make('host-1');
+  await runtime.openSession({ binding: binding(), config: config() });
+  const session = f.sessions.get('session-A')!, close = session.close.bind(session);
+  session.close = async () => {
+    assert.deepEqual(runtime.readSession(binding()).record?.explicitStop,
+      { commandId: 'TEST-explicit-stop', bindingDigest: runtimeDigest(binding()) });
+    return close();
+  };
+  const stopped = await runtime.stopSession(binding(), undefined, 'TEST-explicit-stop');
+  assert.equal(stopped.phase, 'closed');
+  assert.equal(stopped.custody, 'released');
+  const retry = await runtime.stopSession(binding(), undefined, 'TEST-later-stop');
+  assert.deepEqual(retry, stopped);
+  assert.equal(session.closeCalls, 1);
+  assert.deepEqual(f.make('host-2').readSession(binding()).record?.explicitStop, stopped.explicitStop);
+  assert.throws(() => f.store.fenced(binding(), tx => {
+    const changed = tx.get()!;
+    changed.explicitStop = { commandId: 'TEST-foreign-stop', bindingDigest: runtimeDigest(binding('A', 'foreign')) };
+    tx.put(changed);
+  }), RuntimeOwnerError);
+  const nextBinding = binding('A', 'generation-2');
+  await runtime.openSession({ binding: nextBinding, config: { ...config(), generation: 2 } });
+  assert.equal(runtime.readSession(nextBinding).record?.explicitStop, undefined,
+    'a fresh generation never inherits the previous Stop intent');
+});
+
+for (const mode of ['cleanup', 'already-failed', 'not-ready', 'unconfirmed'] as const) {
+  test(`explicit Stop presentation witness stays conservative for ${mode}`, async (t) => {
+    const f = await setup(t), runtime = f.make('host-1');
+    await runtime.openSession({ binding: binding(), config: config() });
+    if (mode === 'already-failed' || mode === 'not-ready') f.store.fenced(binding(), tx => {
+      const record = tx.get()!;
+      record.nativeReady = false;
+      if (mode === 'already-failed') record.diagnostic = 'observe-failed';
+      tx.put(record);
+    });
+    if (mode === 'unconfirmed') f.sessions.get('session-A')!.cleanup = 'unknown';
+    const stopped = mode === 'cleanup'
+      ? await runtime.stopCapturedSession(binding())
+      : await runtime.stopSession(binding(), undefined, 'TEST-explicit-stop');
+    if (mode === 'unconfirmed') {
+      assert.equal(stopped.phase, 'held');
+      assert.equal(stopped.custody, 'unknown');
+      const retry = await runtime.stopSession(binding(), undefined, 'TEST-retry-unknown-close');
+      assert.equal(retry.custody, 'unknown');
+      assert.deepEqual(retry.explicitStop, stopped.explicitStop);
+      assert.equal(f.sessions.get('session-A')!.closeCalls, 1);
+    } else if (mode === 'not-ready') {
+      assert.deepEqual(stopped.explicitStop, {
+        commandId: 'TEST-explicit-stop',
+        bindingDigest: runtimeDigest(binding()),
+      }, 'an admitted, owned session can be explicitly stopped before native readiness');
+      const later = await runtime.stopSession(binding(), undefined, 'TEST-retry-after-stop');
+      assert.deepEqual(later.explicitStop, stopped.explicitStop);
+    } else {
+      assert.equal(stopped.explicitStop, undefined);
+      const later = await runtime.stopSession(binding(), undefined, 'TEST-retry-after-cleanup');
+      assert.equal(later.explicitStop, undefined, 'retry cannot relabel an earlier failure or cleanup');
+    }
+  });
+}
+
 test('durable admission survives lost ACK; immutable duplicates reuse one operation and changed payload conflicts', async (t) => {
   const f = await setup(t);
   const runtime = f.make('host-1');

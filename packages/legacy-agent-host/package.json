@@ -317,7 +317,7 @@
     "@typescript/native": "npm:typescript@7.0.2"
   },
   "dependencies": {
-    "@agent-teams/provider-implementations": "file:../../vendor/provider-migration/probes-0ab3f0af/agent-teams-provider-implementations-0.0.0.tgz",
+    "@agent-teams/provider-implementations": "file:../../vendor/provider-migration/claude-assistant-predicates-93ab4798/agent-teams-provider-implementations-0.0.0.tgz",
     "@agent-teams/provider-session-contracts": "file:../../vendor/provider-migration/v2-media-aad5c2f8/agent-teams-provider-session-contracts-0.0.0.tgz",
     "@modelcontextprotocol/sdk": "1.32.0",
     "agent-teams-controller": "workspace:*",

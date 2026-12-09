@@ -261,15 +261,25 @@ test('original released A and B remain eligible after publication and cold read;
       () => {}
     );
   const retained = new FileRuntimeSourceIndex(f.root, () => {}, true).read().records;
+  const prepared = [];
   for (const record of retained)
-    await prepareRetainedRuntimeSourceSelection(
+    prepared.push(await prepareRetainedRuntimeSourceSelection(
       f.context(),
       [f.grant],
       { sourceId: f.grant.targetId, revision: record.revision },
       f.proofs,
       () => {}
-    );
-  const history = readRetainedRuntimeSourceSelections(f.context(), [f.grant], () => {}, f.proofs);
+    ));
+  for (const original of prepared) original.assertCurrent();
+  assert.throws(() => readRetainedRuntimeSourceSelections(f.context(), [f.grant], () => {}, f.proofs),
+    { code: 'held' }, 'an unscoped compatibility read cannot choose among distinct original owners');
+  const history: ReturnType<typeof readRetainedRuntimeSourceSelections> = [];
+  for (const record of retained) {
+    const proofs = new PreparedRuntimeSourceSeeds();
+    const reference = { sourceId: f.grant.targetId, revision: record.revision };
+    await prepareRetainedRuntimeSourceSelection(f.context(), [f.grant], reference, proofs, () => {});
+    history.push(...readRetainedRuntimeSourceSelections(f.context(), [f.grant], () => {}, proofs, reference));
+  }
   assert.deepEqual(
     history.map((row) => row.record.commandId),
     ['TEST-A', 'TEST-B']
@@ -430,8 +440,12 @@ test('configuration version check uses its exact published predecessor or origin
   assert.equal((await owner.current({ grant: f.grant })).revision, seedRevision);
   const published = await owner.publish(publication, () => {});
   const request = { commandId: 'TEST-config', expectedRevision: published.selection!.revision };
+  const publishedProofs = new PreparedRuntimeSourceSeeds();
+  await prepareRetainedRuntimeSourceSelection(f.context(), [f.grant], {
+    sourceId: f.grant.targetId, revision: request.expectedRevision,
+  }, publishedProofs, () => {});
   assert.deepEqual(
-    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, f.proofs)
+    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, publishedProofs)
       ?.candidate,
     candidate
   );
@@ -446,12 +460,12 @@ test('configuration version check uses its exact published predecessor or origin
   };
   f.pending(input);
   assert.deepEqual(
-    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, f.proofs),
+    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, publishedProofs),
     input
   );
   f.pending(input, 'verifying');
   assert.equal(
-    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, f.proofs),
+    readRuntimeSourceConfigurationVersion(f.context(), f.grant, request, () => {}, publishedProofs),
     undefined
   );
   assert.throws(() =>
@@ -460,7 +474,7 @@ test('configuration version check uses its exact published predecessor or origin
       f.grant,
       { ...request, expectedRevision: seedRevision },
       () => {},
-      f.proofs
+      publishedProofs
     )
   );
   assert.equal(f.reads(), 1);

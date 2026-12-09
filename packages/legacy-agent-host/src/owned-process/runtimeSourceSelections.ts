@@ -701,7 +701,7 @@ async function prepareOriginalReceipt(
   preparationCurrent();
   if (
     receipt.selectionDigest !==
-    originalRuntimeSourceSelectionDigest(receipt, originalGrant, seed, prepared)
+    originalRuntimeSourceSelectionDigest(receipt, originalGrant, seed, prepared, lifetimeCurrent)
   )
     throw new RuntimeSourceUnavailable();
   const protectedInput = Object.hasOwn(receipt, 'sourceIdentity')

@@ -33,7 +33,11 @@ vi.mock('@main/utils/shellEnv', () => ({
   resolveInteractiveShellEnvBestEffort: resolveInteractiveShellEnvBestEffortMock,
 }));
 
-import { runtimeSourceNativeExecutableDigest } from '@agent-teams/legacy-agent-host/runtime-sources';
+import {
+  getPreferredQualifiedCodexVersion,
+  isQualifiedCodexVersion,
+  runtimeSourceNativeExecutableDigest,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 import {
   createCodexRuntimeInstallerFeature,
   extractCodexRuntimePackageFilesFromTarball,
@@ -45,6 +49,7 @@ import {
 import { setAppDataBasePath } from '@main/utils/pathDecoder';
 
 import { CapturedCodexRuntimeInstaller } from '../../../../src/features/codex-runtime-installer/main/application/CapturedCodexRuntimeInstaller';
+import { PackageOnlyCodexRuntimeInstaller } from '../../../../src/features/codex-runtime-installer/main/application/PackageOnlyCodexRuntimeInstaller';
 import { captureCodexNativeSelection } from '../../../../src/features/codex-runtime-installer/main/infrastructure/captureCodexNativeSelection';
 import {
   captureAppManagedCodexRuntime,
@@ -151,6 +156,8 @@ async function snapshotRuntimePackage(binaryPath: string, files: { relativePath:
 
 describe('CodexRuntimeInstallerService resolver', () => {
   beforeEach(async () => {
+    // Historical synthetic 1.x package fixtures exercise the explicit Legacy installer.
+    vi.stubEnv('AGENT_TEAMS_BACKEND', 'legacy');
     tempRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-runtime-resolver-'));
     setAppDataBasePath(tempRoot);
     execCliMock.mockReset();
@@ -166,6 +173,7 @@ describe('CodexRuntimeInstallerService resolver', () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     setAppDataBasePath(null);
     process.env.PATH = originalPath;
     if (tempRoot) {
@@ -174,11 +182,15 @@ describe('CodexRuntimeInstallerService resolver', () => {
     }
   });
 
-  function stubPackageDownload(response: unknown, tarball: Buffer = Buffer.from('unused')) {
+  function stubPackageDownload(
+    response: unknown,
+    tarball: Buffer = Buffer.from('unused'),
+    version = '1.0.0'
+  ) {
     const selected = getCodexRuntimePlatformCandidates()[0];
     const metadata = {
-      version: '1.0.0',
-      optionalDependencies: { [selected.optionalDependencyName]: 'npm:@openai/codex@1.0.0' },
+      version,
+      optionalDependencies: { [selected.optionalDependencyName]: `npm:@openai/codex@${version}` },
       dist: {
         tarball: 'https://registry.npmjs.org/TEST-codex.tgz',
         integrity: `sha512-${createHash('sha512').update(tarball).digest('base64')}`,
@@ -192,6 +204,251 @@ describe('CodexRuntimeInstallerService resolver', () => {
     vi.stubGlobal('fetch', fetch);
     return fetch;
   }
+
+  it('shares the platform-qualified Codex policy with native source admission', () => {
+    expect(getPreferredQualifiedCodexVersion('linux', 'x64')).toBe('0.162.0');
+    expect(isQualifiedCodexVersion('0.169.0', 'linux', 'x64')).toBe(false);
+    expect(getPreferredQualifiedCodexVersion('darwin', 'arm64')).toBe('0.169.0');
+    expect(isQualifiedCodexVersion('0.169.0', 'darwin', 'arm64')).toBe(true);
+    expect(isQualifiedCodexVersion('0.162.0', 'darwin', 'arm64')).toBe(true);
+    expect(isQualifiedCodexVersion('0.174.0', 'darwin', 'arm64')).toBe(false);
+  });
+
+  it('installs the qualified Host release into app storage without changing an existing CLI', async () => {
+    vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+    const version = getPreferredQualifiedCodexVersion();
+    const fixture = createRuntimePackage('A');
+    const globalCli = path.join(tempRoot!, 'TEST-existing-codex');
+    await writeFile(globalCli, 'TEST original 0.159.2 CLI');
+    const fetch = stubPackageDownload(
+      new Response(new Uint8Array(fixture.tarball)),
+      fixture.tarball,
+      version
+    );
+    execCliMock.mockResolvedValue({ stdout: `codex-cli ${version}\n`, stderr: '' });
+    const result = await createCodexRuntimeInstallerFeature().install();
+    expect(result).toMatchObject({
+      installed: true,
+      state: 'ready',
+      source: 'app-managed',
+      latestVersion: version,
+    });
+    expect(
+      result.binaryPath?.startsWith(path.join(tempRoot!, 'data', 'runtimes', 'codex', 'versions'))
+    ).toBe(true);
+    expect(await fs.readFile(globalCli, 'utf8')).toBe('TEST original 0.159.2 CLI');
+    expect(fetch.mock.calls[0][0]).toBe(`https://registry.npmjs.org/%40openai%2Fcodex/${version}`);
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/latest'))).toBe(false);
+  });
+
+  function packageOnlyRequest(current: () => boolean = () => true) {
+    let manifest = captureAppManagedCodexRuntime();
+    const resolver: CapturedCodexResolver = {
+      fingerprint: manifest.fingerprint,
+      assertAuthority: () => {
+        if (!current()) throw new Error('TEST original context changed');
+      },
+      assertCurrent: () => {
+        if (!current()) throw new Error('TEST original context changed');
+        manifest.assertCurrent();
+      },
+      acceptAcquired: (value) => {
+        manifest = value;
+      },
+      resolve: vi.fn(async () => null),
+    };
+    return { kind: 'package-only' as const, resolver };
+  }
+
+  it('rejects prerelease CODEX_CLI_PATH overrides before package-only installation', async () => {
+    vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+    vi.stubEnv('CODEX_CLI_PATH', '/TEST-codex');
+    execCliMock.mockResolvedValue({ stdout: 'codex-cli 0.162.0-beta.1\n', stderr: '' });
+    const native = {
+      getStatus: vi.fn(async () => ({
+        installed: true,
+        version: '0.162.0',
+        latestVersion: '0.162.0',
+        updateAvailable: false,
+        source: 'app-managed' as const,
+        state: 'ready' as const,
+      })),
+      installCaptured: vi.fn(),
+      publishCapturedStatus: vi.fn(),
+      invalidateStatusCache: vi.fn(),
+    };
+    const installer = new PackageOnlyCodexRuntimeInstaller(native);
+    const request = packageOnlyRequest();
+    await expect(installer.getStatus(request)).resolves.toMatchObject({
+      state: 'failed',
+      needsRestart: false,
+      error: expect.stringContaining('unsupported Codex version'),
+    });
+    await expect(installer.install(request)).rejects.toThrow('unsupported Codex version');
+    expect(native.installCaptured).not.toHaveBeenCalled();
+  });
+
+  it('accepts a stable CODEX_CLI_PATH override for package-only readiness', async () => {
+    vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+    vi.stubEnv('CODEX_CLI_PATH', '/TEST-codex');
+    execCliMock.mockResolvedValue({ stdout: 'codex-cli 0.162.0\n', stderr: '' });
+    const native = {
+      getStatus: vi.fn(async () => ({
+        installed: true,
+        version: '0.162.0',
+        latestVersion: '0.162.0',
+        updateAvailable: false,
+        source: 'app-managed' as const,
+        state: 'ready' as const,
+      })),
+      installCaptured: vi.fn(),
+      publishCapturedStatus: vi.fn(),
+      invalidateStatusCache: vi.fn(),
+    };
+    const result = await new PackageOnlyCodexRuntimeInstaller(native).getStatus(packageOnlyRequest());
+    expect(result).toMatchObject({ state: 'failed', needsRestart: true });
+    expect(result.error).toContain('Restart the app');
+    expect(native.installCaptured).not.toHaveBeenCalled();
+  });
+
+  it('stages a qualified package without publishing a source and keeps restart required on status refresh', async () => {
+    vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+    const version = getPreferredQualifiedCodexVersion();
+    const fixture = createRuntimePackage('A');
+    stubPackageDownload(new Response(new Uint8Array(fixture.tarball)), fixture.tarball, version);
+    execCliMock.mockResolvedValue({ stdout: `codex-cli ${version}\n`, stderr: '' });
+    const request = packageOnlyRequest();
+    const feature = createCodexRuntimeInstallerFeature({
+      resolveLatestVersion: async () => version,
+    });
+    const result = await feature.install(request);
+    expect(result).toMatchObject({
+      installed: true,
+      source: 'app-managed',
+      state: 'failed',
+      needsRestart: true,
+      updateAvailable: false,
+    });
+    expect(result.sourceRevision).toBeUndefined();
+    expect(result.error).toContain('Restart the app');
+    expect(resolveAppManagedCodexRuntimeBinaryPath()).toBe(result.binaryPath);
+    await feature.invalidateStatus(request);
+    await expect(feature.getStatus(request)).resolves.toMatchObject({
+      needsRestart: true,
+      state: 'failed',
+      binaryPath: result.binaryPath,
+    });
+    expect(request.resolver.resolve).not.toHaveBeenCalled();
+  });
+
+  it('offers the qualified package for an unsupported newer CLI without claiming restart readiness', async () => {
+    vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+    const version = getPreferredQualifiedCodexVersion();
+    const bin = path.join(tempRoot!, 'bin');
+    await mkdir(bin);
+    const executable = path.join(bin, process.platform === 'win32' ? 'codex.exe' : 'codex');
+    await writeFile(executable, 'TEST unsupported CLI', { mode: 0o755 });
+    process.env.PATH = bin;
+    execCliMock.mockResolvedValue({ stdout: 'codex-cli 0.174.0\n', stderr: '' });
+    const feature = createCodexRuntimeInstallerFeature({
+      resolveLatestVersion: async () => version,
+    });
+    const result = await feature.getStatus(packageOnlyRequest());
+    expect(result).toMatchObject({
+      source: 'path',
+      state: 'failed',
+      latestVersion: version,
+      updateAvailable: true,
+    });
+    expect(result.needsRestart).toBeUndefined();
+    expect(result.error).toContain('Install the supported version');
+  });
+
+  it('refuses a package-only publication when its sender context changes during verification', async () => {
+    vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+    const version = getPreferredQualifiedCodexVersion();
+    const fixture = createRuntimePackage('A');
+    stubPackageDownload(new Response(new Uint8Array(fixture.tarball)), fixture.tarball, version);
+    let current = true;
+    const request = packageOnlyRequest(() => current);
+    execCliMock.mockImplementationOnce(async () => {
+      current = false;
+      return { stdout: `codex-cli ${version}\n`, stderr: '' };
+    });
+    await expect(createCodexRuntimeInstallerFeature().install(request)).rejects.toThrow(
+      'could not be confirmed'
+    );
+    expect(resolveAppManagedCodexRuntimeBinaryPath()).toBeNull();
+    expect(request.resolver.resolve).not.toHaveBeenCalled();
+  });
+
+  it('rejects registry substitution before downloading a qualified package', async () => {
+    vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+    const fetch = stubPackageDownload(new Response('unused'));
+    expect(await createCodexRuntimeInstallerFeature().install()).toMatchObject({
+      installed: false,
+      state: 'failed',
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(execCliMock).not.toHaveBeenCalled();
+    expect(resolveAppManagedCodexRuntimeBinaryPath()).toBeNull();
+  });
+
+  it('rejects native version substitution before publishing the app-managed manifest', async () => {
+    vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+    const fixture = createRuntimePackage('A');
+    stubPackageDownload(
+      new Response(new Uint8Array(fixture.tarball)),
+      fixture.tarball,
+      getPreferredQualifiedCodexVersion()
+    );
+    execCliMock.mockResolvedValue({ stdout: 'codex-cli 0.174.0\n', stderr: '' });
+    expect(await createCodexRuntimeInstallerFeature().install()).toMatchObject({
+      installed: false,
+      state: 'failed',
+      error: 'The installed Codex version does not match its qualified package.',
+    });
+    expect(resolveAppManagedCodexRuntimeBinaryPath()).toBeNull();
+  });
+
+  it.each(['current', 'older'] as const)(
+    'offers only the qualified update for a %s existing CLI',
+    async (age) => {
+      vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+      const qualified = getPreferredQualifiedCodexVersion();
+      const installed = age === 'current' ? qualified : '0.159.2';
+      const bin = path.join(tempRoot!, 'bin');
+      await mkdir(bin);
+      const executable = path.join(bin, process.platform === 'win32' ? 'codex.exe' : 'codex');
+      await writeFile(executable, 'TEST existing CLI');
+      await chmod(executable, 0o755);
+      process.env.PATH = bin;
+      execCliMock.mockResolvedValue({ stdout: `codex-cli ${installed}\n`, stderr: '' });
+      const fetch = stubPackageDownload(new Response('unused'), undefined, qualified);
+      expect(await createCodexRuntimeInstallerFeature().getStatus()).toMatchObject({
+        installed: true,
+        source: 'path',
+        latestVersion: qualified,
+        updateAvailable: age === 'older',
+      });
+      expect(fetch.mock.calls[0][0]).toBe(
+        `https://registry.npmjs.org/%40openai%2Fcodex/${qualified}`
+      );
+    }
+  );
+
+  it('retains the latest package route only for explicit Legacy', async () => {
+    const fixture = createRuntimePackage('A');
+    const fetch = stubPackageDownload(
+      new Response(new Uint8Array(fixture.tarball)),
+      fixture.tarball
+    );
+    expect(await createCodexRuntimeInstallerFeature().install()).toMatchObject({
+      installed: true,
+      state: 'ready',
+    });
+    expect(fetch.mock.calls[0][0]).toBe('https://registry.npmjs.org/%40openai%2Fcodex/latest');
+  });
 
   it.each([172_854_349, 192 * 1024 * 1024])(
     'admits advertised package size %s and completes verified fixture installation',

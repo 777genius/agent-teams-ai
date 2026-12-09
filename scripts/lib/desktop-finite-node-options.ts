@@ -29,7 +29,7 @@ export function desktopFiniteHeapNodeOptions(
   const mode = environment.LEGACY_DESKTOP_PROOF_MODE;
   if (selected4096 !== undefined) {
     assert.equal(environment.LEGACY_DESKTOP_EMULATED_ONLY, '1', '4096 MiB finite TEST heap requires provider emulation');
-    assert.ok(['emulated-management-ui', 'emulated-codex-login-ui', 'emulated-selection-ui'].includes(mode ?? ''),
+    assert.ok(['team-ui', 'emulated-management-ui', 'emulated-codex-login-ui', 'emulated-selection-ui'].includes(mode ?? ''),
       '4096 MiB finite TEST heap requires an exact original finite UI mode');
     assert.equal(environment.AGENT_TEAMS_DISABLE_SOURCEMAPS, undefined,
       '4096 MiB finite TEST heap preserves original source maps');

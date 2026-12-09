@@ -333,6 +333,25 @@ it('leaves unconfigured mode empty and initializes configured handles without st
   expect(snapshot).not.toContain('nodeExecutable');
 });
 
+it('distinguishes absent provider installation targets from configured captured authority without starting Hosts', async () => {
+  const setup = await fixture();
+  const descriptor = { ...setup.descriptor,
+    creation: { owner: setup.descriptor.defaultOwner, contextIds: ['context-A'] },
+  };
+  const desktop = feature({ descriptor: await selected(descriptor), bindingDirectory: setup.bindingDirectory });
+  const guard = { isCurrent: () => true };
+  await expect(desktop.runtimeInstallationMode('context-A', 'opencode', guard)).resolves.toBe('package-only');
+  await expect(desktop.runtimeInstallationMode('foreign-context', 'opencode', guard)).rejects.toMatchObject({ code: 'unavailable' });
+  for (const owner of setup.descriptor.owners) await expect(access(join(owner.storageRoot, 'started'))).rejects.toMatchObject({ code: 'ENOENT' });
+  const captured = await capturedDescriptorFiles();
+  const configured = feature({ bindingDirectory: await root(), descriptor: await selected({
+    ...captured.descriptor, handles: [], management: [{ runtimeId: 'opencode',
+      owner: { ownerId: 'B', revision: 'v1' }, contextId: 'auth-context', projectPath: null,
+      profileId: 'TEST-management-B', configRevision: 'TEST-config-B' }],
+  }) });
+  await expect(configured.runtimeInstallationMode('auth-context', 'opencode', guard)).resolves.toBe('captured');
+});
+
 it.each(['shared', 'per_project'] as const)(
   'preserves an explicit %s history mode when a retained handle is restored from its private descriptor',
   async (projectContextMode) => {
@@ -400,11 +419,11 @@ it('captures global and exact project provider scopes without Team handles or de
   await desktop.initialize();
   expect(desktop.listBindings('auth-context')).toEqual({ state: 'ready', bindings: [] });
   await expect(desktop.captureProviderManagement('wrong-context', null)).rejects.toMatchObject({
-    code: 'unavailable',
+    code: 'binding-conflict', outcome: 'not-dispatched',
   });
   await expect(
     desktop.captureProviderManagement('auth-context', await root())
-  ).rejects.toMatchObject({ code: 'unavailable' });
+  ).rejects.toMatchObject({ code: 'binding-conflict', outcome: 'not-dispatched' });
   const captured = await desktop.captureProviderManagement('auth-context', null);
   const scoped = await desktop.captureProviderManagement('auth-context', projectPath);
   expect(scoped.profileId).toBe(captured.profileId);
@@ -919,7 +938,9 @@ it('rejects digest mismatch, symlink/noncanonical path and oversized private des
   });
   const desktop = feature({ descriptor: malformed, bindingDirectory: setup.bindingDirectory });
   await desktop.initialize();
-  expect(desktop.listBindings('context-A')).toEqual({ state: 'hold', bindings: [] });
+  expect(desktop.listBindings('context-A')).toEqual({
+    state: 'hold', unavailableReason: 'initialization-failed', bindings: [],
+  });
 });
 
 it('captures the descriptor path and digest before its first asynchronous file observation', async () => {

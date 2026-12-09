@@ -325,6 +325,8 @@ export class RuntimeActivityCoordinator implements RuntimeStore {
     const binding = normalizeBinding(raw);
     return this.options.store.fenced(binding, tx => {
       this.authorize(binding);
+      // Both read modes describe the same signed conversation. Runtime file metadata
+      // also changes on lifecycle writes that do not change its retained text.
       const record = tx.get();
       if (!record && (requireRecord || this.options.events?.hasRetainedActivity?.(binding)))
         throw new RuntimeOwnerError('hold');
@@ -343,8 +345,11 @@ export class RuntimeActivityCoordinator implements RuntimeStore {
         messages = retained.messages;
         gaps = conversationGaps([...gaps, ...retained.gaps]);
       }
-      return { binding, revision: runtimeDigest({ binding, marker: record?.conversation ?? null,
-        supported: this.conversationSupported() }), gaps,
+      return { binding, revision: runtimeDigest({
+        binding,
+        marker: record?.conversation ?? null,
+        supported: this.conversationSupported(),
+      }), gaps,
         ...(mode === 'messages' ? { messages: messages ?? [] } : {}) };
     });
   }
