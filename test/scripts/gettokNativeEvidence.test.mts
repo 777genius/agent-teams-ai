@@ -482,11 +482,13 @@ for (const scenario of [
         ? '2'
         : '3';
     const displayed = () =>
-      scenario === 'publication-between-reads' || scenario === 'background-refresh-after-tooltip'
-        ? '2'
-        : scenario === 'numeric-boundary' && reads === 4
-          ? '13'
-          : '3';
+      scenario === 'background-refresh-after-tooltip' && reads === 4
+        ? '1'
+        : scenario === 'publication-between-reads' || scenario === 'background-refresh-after-tooltip'
+          ? '2'
+          : scenario === 'numeric-boundary' && reads === 4
+            ? '13'
+            : '3';
     const endsAt = '2027-01-01T00:00:00Z';
     const paidUntil = 'Jan 1, 2027, 12:00 AM';
     const displayedDate = (surface: 'indicator' | 'card') =>
