@@ -275,6 +275,26 @@ describe('GatewayProviderService', () => {
     });
   });
 
+  it('verifies large binding lists without exhausting the fingerprint KDF queue', async () => {
+    const { service } = await createService();
+    const profile = await service.saveProfile({
+      displayName: 'Local',
+      baseUrl: 'http://127.0.0.1:8080',
+    });
+    for (let index = 0; index < 12; index += 1) {
+      await service.bindMember({
+        teamName: 'team',
+        memberName: `member-${index}`,
+        profileId: profile.id,
+        apiKey: `gw-key-${index}`,
+      });
+    }
+
+    const bindings = await service.listBindings();
+    expect(bindings).toHaveLength(12);
+    expect(bindings.every((binding) => binding.credentialStatus === 'ready')).toBe(true);
+  });
+
   it('rejects another owner and a different endpoint before probing', async () => {
     const { service } = await createService();
     const profile = await service.saveProfile({
