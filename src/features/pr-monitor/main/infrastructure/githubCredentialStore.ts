@@ -31,7 +31,8 @@ export function githubCredentialStore(
       const current = (async (): Promise<OAuthCredential | null> => {
         await writes;
         const records = await entries();
-        if (records.length > 1) throw new Error('Stored GitHub sign-in is ambiguous. Sign in again.');
+        if (records.length > 1)
+          throw new Error('Stored GitHub sign-in is ambiguous. Sign in again.');
         const [saved] = records;
         if (!saved) return null;
         const raw = await vault.readValueById(saved.id);

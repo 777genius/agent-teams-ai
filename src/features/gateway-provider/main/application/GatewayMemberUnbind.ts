@@ -40,7 +40,9 @@ export async function unbindGatewayMember(input: {
   } = input;
   const expected = request.expectedBinding;
   if ((request.discardDraft || request.retireSaved) && !expected)
-    throw new GatewayValidationError('An exact gateway binding is required for draft disposal or roster retirement.');
+    throw new GatewayValidationError(
+      'An exact gateway binding is required for draft disposal or roster retirement.'
+    );
   if (
     expected !== undefined &&
     (!expected ||
@@ -64,14 +66,10 @@ export async function unbindGatewayMember(input: {
         (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
       );
       if (request.retireSaved) {
-        if (
-          !draftOwner ||
-          !drafts ||
-          !source?.managed ||
-          current.draftOwner ||
-          current.draftChange
-        )
-          throw new GatewayValidationError('A committed managed binding is required for roster retirement.');
+        if (!draftOwner || !drafts || !source?.managed || current.draftOwner || current.draftChange)
+          throw new GatewayValidationError(
+            'A committed managed binding is required for roster retirement.'
+          );
         if (await drafts.isMemberSaved(teamName, memberName))
           throw new GatewayValidationError('The participant is still present in the saved roster.');
         const refs = [current.gatewayUsageRef];
@@ -100,7 +98,11 @@ export async function unbindGatewayMember(input: {
             retireGatewayUsageSource(state, ref, nowIso);
             const sourceToRetire = state.sources.find((entry) => entry.gatewayUsageRef === ref);
             if (!sourceToRetire) continue;
-            if (sourceToRetire.draftOnly && !sourceToRetire.hasRuntimeArtifact && !history.get(ref)) {
+            if (
+              sourceToRetire.draftOnly &&
+              !sourceToRetire.hasRuntimeArtifact &&
+              !history.get(ref)
+            ) {
               state.sources = state.sources.filter((entry) => entry !== sourceToRetire);
             } else {
               delete sourceToRetire.draftOnly;
@@ -143,9 +145,7 @@ export async function unbindGatewayMember(input: {
           const binding = state.bindings[index];
           binding.draftChange = {
             kind: 'detach',
-            ...(binding.draftChange?.previous
-              ? { previous: binding.draftChange.previous }
-              : {}),
+            ...(binding.draftChange?.previous ? { previous: binding.draftChange.previous } : {}),
           };
         });
         liveDraftOwners.add(draftOwner);
@@ -182,12 +182,9 @@ export async function unbindGatewayMember(input: {
         return;
       }
     }
-    const saved =
-      expected && drafts ? await drafts.isMemberSaved(teamName, memberName) : true;
+    const saved = expected && drafts ? await drafts.isMemberSaved(teamName, memberName) : true;
     const used =
-      expected && drafts
-        ? await drafts.hasSourceHistory(expected.gatewayUsageRef)
-        : true;
+      expected && drafts ? await drafts.hasSourceHistory(expected.gatewayUsageRef) : true;
     const nowIso = clock.now().toISOString();
     await store.mutate((state) => {
       const bindingId = gatewayBindingKey(teamName, memberName);

@@ -52,8 +52,7 @@ export function createGatewayBindingDraft(
       teamName === undefined
         ? removing.size > 0
         : [...cleanupRequested].some(
-            (binding) =>
-              binding.teamName === teamName && removing.has(receiptId(binding))
+            (binding) => binding.teamName === teamName && removing.has(receiptId(binding))
           ),
     revision: cleanupRevision,
     error: (() => {
@@ -277,8 +276,7 @@ export function createGatewayBindingDraft(
       if (!initial.has(teamName)) {
         const committed = bindings.filter(
           (binding) =>
-            !binding.managedDraftChange &&
-            (!binding.managed || binding.managedSaved === true)
+            !binding.managedDraftChange && (!binding.managed || binding.managedSaved === true)
         );
         initial.set(teamName, new Map(committed.map((binding) => [binding.memberName, binding])));
       }
@@ -288,7 +286,10 @@ export function createGatewayBindingDraft(
       // Recover provisional ownership from the authoritative list so cancel/close
       // can still retire that exact source instead of resurrecting the model.
       for (const binding of observed) {
-        if (binding.managedDraftChange || (binding.managed?.kind === 'gettok' && !binding.managedSaved))
+        if (
+          binding.managedDraftChange ||
+          (binding.managed?.kind === 'gettok' && !binding.managedSaved)
+        )
           register(binding);
       }
       void flush();
