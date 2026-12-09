@@ -122,13 +122,40 @@ export function createHostTeamResume(input: {
       throw new Error('Original launch unavailable. Refresh its status.');
     return result.value;
   }
-  async function assertSource(source: HostTeamResumeSource): Promise<void> {
+  async function assertSource(
+    source: HostTeamResumeSource,
+    restorations?: BackendLaunchRestorations
+  ): Promise<void> {
     await source.assertExecution?.();
     const request = await saved();
     if (savedSignature(request) !== savedSignature(source.savedRequest))
       throw new Error('Saved settings changed. Use a fresh Launch.');
     const launch = await readLaunch(source.handle, source.configuration.launch.launchId);
-    if (launchSignature(launch) !== launchSignature(source.configuration.launch))
+    const original = source.configuration.launch;
+    if (launchSignature(launch) === launchSignature(original)) return;
+    const preparation = restorations && originalPreparation(source, restorations);
+    if (!preparation || launch.launchId !== original.launchId ||
+        launch.members.length !== original.members.length)
+      throw new Error('Original launch or member generation changed. Refresh its status.');
+    for (const member of original.members) {
+      const current = launch.members.find((row) => row.memberId === member.memberId);
+      if (!current) throw new Error('Original launch or member generation changed. Refresh its status.');
+      if (current.generation === member.generation) continue;
+      const verified = restorations!.restorations.some((row) =>
+        row.current && row.phase === 'allocated' && row.custody === 'owned' && row.attached &&
+        row.memberId === member.memberId && row.sourceGeneration === member.generation &&
+        row.selectedGeneration === current.generation &&
+        preparation.members.some((choice) =>
+          choice.requested && !choice.refused &&
+          choice.memberId === row.memberId && choice.commandId === row.commandId &&
+          choice.reference === row.reference && choice.sourceGeneration === row.sourceGeneration
+        )
+      );
+      if (!verified)
+        throw new Error('Original launch or member generation changed. Refresh its status.');
+    }
+    if (launch.rosterRevision !== original.rosterRevision &&
+        launch.rosterRevision !== restorations!.rosterRevision)
       throw new Error('Original launch or member generation changed. Refresh its status.');
   }
   function originalPreparation(source: HostTeamResumeSource, rows: BackendLaunchRestorations) {
@@ -362,9 +389,11 @@ export function createHostTeamResume(input: {
   async function submit(source: HostTeamResumeSource, selections: Record<string, string>) {
     const observed = await query(source);
     const pending = pendingHostResume(observed);
+    if (pending && pending.members.every((member) => member.requested || member.refused))
+      return progress(source, observed);
     if (!pending && hasUnresolvedHostResume(observed))
       return progress(source, observed);
-    await assertSource(source);
+    await assertSource(source, observed);
     if (pending) {
       intent = {
         launchId: source.configuration.launch.launchId,
@@ -422,7 +451,7 @@ export function createHostTeamResume(input: {
       )
     )
       throw new Error('The original Resume selection changed. Reopen launch to query its status.');
-    await assertSource(source);
+    await assertSource(source, observed);
     let preparation: BackendResumePreparation;
     try {
       assertCurrent();
@@ -460,7 +489,7 @@ export function createHostTeamResume(input: {
         throw error;
       return progress(source, await query(source));
     }
-    await assertSource(source);
+    await assertSource(source, observed);
     for (const member of captured.members) {
       const preparedMember = preparation.members.find((row) => row.memberId === member.memberId);
       if (!preparedMember) throw new Error('Original Resume member is unavailable. Query its status.');
