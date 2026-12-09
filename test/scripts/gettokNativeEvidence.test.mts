@@ -636,7 +636,12 @@ await test(
         keyboard: { press: async () => undefined },
       },
     } as unknown as DesktopFixture;
-    await assert.rejects(assertSharedStatus(desktop), /Timed out: shared status success evidence/);
+    // The inner nativeSnapshot poll owns the five-second read deadline; leave the outer
+    // success poll longer so its diagnostic is deterministic and failure cleanup runs.
+    await assert.rejects(
+      assertSharedStatus(desktop),
+      /Timed out: bounded native snapshot for shared status evidence/
+    );
     assert.deepEqual(evidence, [{ name: 'shared-status-failure.json', value: { observed: false } }]);
   }
 );
