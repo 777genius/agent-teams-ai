@@ -195,6 +195,30 @@ describe('TeamProvisioningOpenCodeMemberInboxRelay follow-up wake', () => {
     expect(wake.isCurrent).toBeUndefined();
   });
 
+  it('preserves the known unread backlog when the follow-up reread fails', async () => {
+    const ports = createRelayPorts({
+      readInboxMessages: vi
+        .fn()
+        .mockResolvedValueOnce([
+          message({ messageId: 'row-a', timestamp: '2026-01-01T00:00:00.000Z' }),
+          message({ messageId: 'row-b', from: 'alice', timestamp: '2026-01-01T00:00:01.000Z' }),
+        ])
+        .mockRejectedValueOnce(new Error('inbox unavailable')),
+    });
+
+    await relayOpenCodeMemberInboxMessagesWithPorts(
+      { teamName: 'team', memberName: 'worker', relayKey: 'team/worker' },
+      ports
+    );
+
+    expect(ports.readInboxMessages).toHaveBeenCalledTimes(2);
+    expect(ports.deliverOpenCodeMemberMessage).toHaveBeenCalledTimes(1);
+    expect(ports.scheduleOpenCodeMemberInboxDeliveryWake).toHaveBeenCalledTimes(1);
+    expect(ports.scheduleOpenCodeMemberInboxDeliveryWake).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: 'row-b' })
+    );
+  });
+
   it('does not arm a follow-up wake when the pass consumed every eligible row', async () => {
     const ports = createRelayPorts({
       readInboxMessages: vi.fn().mockResolvedValue([message({ messageId: 'row-a' })]),

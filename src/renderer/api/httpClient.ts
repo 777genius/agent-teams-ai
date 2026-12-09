@@ -244,7 +244,8 @@ export class HttpAPIClient implements ElectronAPI {
     listGatewayBindings: async () => [],
     bindGatewayMember: async () => gatewayUnavailable(),
     unbindGatewayMember: async () => gatewayUnavailable(),
-    reconcileGatewayDraftBindings: async () => gatewayUnavailable(),
+    // Browser transport has no gateway bindings or drafts to reconcile.
+    reconcileGatewayDraftBindings: async () => undefined,
   };
   get teamGroupChats() {
     return createHttpTeamGroupChatsAPI(this.baseUrl);
