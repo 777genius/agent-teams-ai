@@ -11,7 +11,7 @@ import type { GatewayProviderState } from '../../core/domain';
 const MAX_STORE_BYTES = 4 * 1024 * 1024;
 
 function emptyState(): GatewayProviderState {
-  return { schemaVersion: 1, profiles: [], bindings: [], sources: [] };
+  return { schemaVersion: 1, profiles: [], bindings: [], sources: [], bindingWatermarks: {} };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -34,6 +34,14 @@ function normalizeState(value: unknown): GatewayProviderState {
   const profiles = Array.isArray(record.profiles) ? record.profiles : [];
   const bindings = Array.isArray(record.bindings) ? record.bindings : [];
   const sources = Array.isArray(record.sources) ? record.sources : [];
+  if (record.bindingWatermarks !== undefined && !asRecord(record.bindingWatermarks))
+    throw new Error('Invalid gateway binding watermarks');
+  const bindingWatermarks = Object.fromEntries(
+    Object.entries(asRecord(record.bindingWatermarks) ?? {}).flatMap(([fingerprint, value]) => {
+      const timestamp = readString(value);
+      return timestamp && Number.isFinite(Date.parse(timestamp)) ? [[fingerprint, timestamp]] : [];
+    })
+  );
   if (record.pendingTeamRetirements !== undefined && !Array.isArray(record.pendingTeamRetirements))
     throw new Error('Invalid gateway purge retirement intents');
   const pendingTeamRetirements = (record.pendingTeamRetirements ?? []).map((entry) => {
@@ -109,6 +117,7 @@ function normalizeState(value: unknown): GatewayProviderState {
           ]
         : [];
     }),
+    bindingWatermarks,
     sources: sources.flatMap((entry) => {
       const source = asRecord(entry);
       const gatewayUsageRef = readString(source?.gatewayUsageRef);
