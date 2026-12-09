@@ -61,6 +61,7 @@ export class GetTokConnectionController {
   private writes: Promise<unknown> = Promise.resolve();
   private tokenRefreshes = new Map<string, Promise<NativeTokenResult>>();
   private timer?: ReturnType<typeof setInterval>;
+  private pollEpoch = 0;
   private generation = 0;
   constructor(private readonly deps: Dependencies) {}
   snapshot(): GetTokSnapshot {
@@ -80,6 +81,7 @@ export class GetTokConnectionController {
   }
 
   async start(): Promise<void> {
+    const pollEpoch = ++this.pollEpoch;
     await this.deps.store.mutate(
       (stored) => {
         if (stored.resource && stored.resource !== this.deps.resource)
@@ -108,14 +110,18 @@ export class GetTokConnectionController {
         : null,
     });
     await this.refresh({ backgroundRevocation: true });
+    if (pollEpoch !== this.pollEpoch) return;
+    if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => {
       void this.refresh().catch(() => undefined);
     }, 30_000);
     this.timer.unref();
   }
   stop(): void {
+    this.pollEpoch++;
     void this.cancelSignIn().catch(() => undefined);
     if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
   }
   signIn(): Promise<void> {
     if (this.signInWork) return this.signInWork;
@@ -674,6 +680,7 @@ export class GetTokConnectionController {
       hasAttempt: () => Boolean(this.attempt),
       hasTokenRefresh: (grantId) => this.tokenRefreshes.has(grantId),
       getPhase: () => this.view.phase,
+      getStatus: () => this.view.status,
       getGeneration: () => this.generation,
       getReauthRequiredGrant: () => this.reauthRequiredGrant,
       setReauthRequiredGrant: (grant) => {

@@ -23,6 +23,7 @@ interface RefreshContext {
   hasAttempt(): boolean;
   hasTokenRefresh(grantId: string): boolean;
   getPhase(): GetTokSnapshot['phase'];
+  getStatus(): GetTokSnapshot['status'];
   getGeneration(): number;
   getReauthRequiredGrant(): ReauthGrant | undefined;
   setReauthRequiredGrant(grant: ReauthGrant | undefined): void;
@@ -37,6 +38,7 @@ export async function refreshGetTokConnection({
   hasAttempt,
   hasTokenRefresh,
   getPhase,
+  getStatus,
   getGeneration,
   getReauthRequiredGrant,
   setReauthRequiredGrant,
@@ -106,11 +108,10 @@ export async function refreshGetTokConnection({
           reason: model.reason,
         })),
     });
-    await deps
-      .onRefresh?.()
-      .catch(() =>
-        publish({ message: 'GetTok participant cleanup is pending and will be retried.' })
-      );
+    await deps.onRefresh?.().catch(() => {
+      if (generation === getGeneration())
+        publish({ message: 'GetTok participant cleanup is pending and will be retried.' });
+    });
   } catch (error) {
     if (generation === getGeneration()) {
       const requiresReauth =
@@ -124,7 +125,9 @@ export async function refreshGetTokConnection({
       publish({
         ...(requiresReauth ? { phase: 'reauth_required' as const } : {}),
         stale: true,
-        message: 'Could not update GetTok. The last known status is shown.',
+        message: getStatus()
+          ? 'Could not update GetTok. The last known status is shown.'
+          : 'Could not load GetTok status. Refresh to retry.',
       });
     }
   } finally {

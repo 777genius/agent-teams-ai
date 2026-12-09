@@ -1,12 +1,12 @@
 # Gateway providers
 
-Desktop-only feature for per-teammate API-key routing through an Anthropic/OpenAI-compatible gateway. The team lead keeps its existing connection.
+Desktop-only feature for per-teammate API-key routing through an Anthropic/OpenAI-compatible gateway and native GetTok subscription funding for the OpenCode team lead and teammates. Ordinary gateway routing and GetTok funding retain their respective owners.
 
 - `contracts/index.ts`: profile/binding DTOs and IPC API; credentials are input-only.
 - `core/domain/index.ts`: canonical endpoint and immutable owner/source identity policies.
 - `main/index.ts`: composition, usage-source access and runtime mappings.
 - `preload/index.ts`: gateway IPC bridge.
-- `renderer/index.ts`: profile settings, member selector and dialog-local binding lookup.
+- `renderer/index.ts`: profile settings, member selector, dialog-local binding lookup, native GetTok connection and model picker hooks, provider tab, subscription card and funding feedback.
 
 `GatewayProviderService` owns profile, key-owner and binding changes. `JsonGatewayProviderStore` serializes those changes; literals live in the existing `ApiKeyService`. Sources retain their endpoint, approval and owner after a profile or binding is removed.
 

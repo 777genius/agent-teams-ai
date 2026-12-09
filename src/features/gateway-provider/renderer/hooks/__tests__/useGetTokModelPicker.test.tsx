@@ -271,6 +271,24 @@ describe('GetTok source selection within the existing picker', () => {
     expect(unbindGatewayMember).toHaveBeenCalledTimes(1);
     expect(selected).toHaveBeenCalledOnce();
   });
+  it('keeps a visible retry when the funding recovery read is superseded', async () => {
+    const selected = vi.fn();
+    vi.mocked(target.bindings.refresh)
+      .mockRejectedValueOnce(new Error('synthetic post-unbind read error'))
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce([]);
+    await render();
+    await act(() => latest.navigate('opencode', selected));
+    target.bindings.bindings = [];
+    await render();
+    await act(() => latest.refresh());
+    expect(latest.active).toBe(true);
+    expect(latest.error).not.toBeNull();
+    expect(selected).not.toHaveBeenCalled();
+    await act(() => latest.refresh());
+    expect(selected).toHaveBeenCalledOnce();
+    expect(unbindGatewayMember).toHaveBeenCalledOnce();
+  });
   it('recovers a committed detach when the IPC acknowledgement is lost', async () => {
     const selected = vi.fn();
     vi.mocked(unbindGatewayMember).mockRejectedValueOnce(

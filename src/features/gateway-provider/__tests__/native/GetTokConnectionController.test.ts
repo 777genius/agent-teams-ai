@@ -12,8 +12,8 @@ const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
   for (const f of fixtures.splice(0)) await f.close();
 });
-async function setup() {
-  const f = await fixture();
+async function setup(options?: Parameters<typeof fixture>[0]) {
+  const f = await fixture(options);
   fixtures.push(f);
   return f;
 }
@@ -53,6 +53,71 @@ describe('GetTok native connection custody', () => {
       expect(f.secrets.get('grant-1')).toEqual(f.token());
     }
   );
+
+  it('does not install a polling interval after stop during startup', async () => {
+    const f = await setup();
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    f.client.status.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return status();
+    });
+    const starting = f.connect();
+    await entered.promise;
+    const interval = vi.spyOn(globalThis, 'setInterval');
+    try {
+      f.controller.stop();
+      release.resolve();
+      await starting;
+      expect(interval).not.toHaveBeenCalledWith(expect.any(Function), 30_000);
+    } finally {
+      interval.mockRestore();
+    }
+  });
+
+  it('distinguishes an initial status failure from a stale known status', async () => {
+    const f = await setup();
+    f.client.status.mockRejectedValueOnce(new Error('status unavailable'));
+    await f.connect();
+    expect(f.controller.snapshot()).toMatchObject({
+      status: null,
+      message: 'Could not load GetTok status. Refresh to retry.',
+    });
+    await f.controller.refresh();
+    f.client.status.mockRejectedValueOnce(new Error('status unavailable'));
+    await f.controller.refresh();
+    expect(f.controller.snapshot().message).toBe(
+      'Could not update GetTok. The last known status is shown.'
+    );
+  });
+
+  it('does not publish an old cleanup failure into a newer browser authorization', async () => {
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const cleanup = vi.fn(async (): Promise<void> => undefined);
+    const f = await setup({ onRefresh: cleanup });
+    await f.connect();
+    cleanup.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+    });
+    const refreshing = f.controller.refresh();
+    await entered.promise;
+    try {
+      await f.controller.signIn();
+      expect(f.controller.snapshot().phase).toBe('authorizing');
+    } finally {
+      release.reject(new Error('old cleanup failed'));
+      await refreshing;
+    }
+    expect(f.controller.snapshot().phase).toBe('authorizing');
+    expect(f.controller.snapshot().message).not.toBe(
+      'GetTok participant cleanup is pending and will be retried.'
+    );
+    await f.controller.cancelSignIn();
+    f.callbacks[0]?.reject(new Error('fixture canceled'));
+  });
 
   it('restores the selected account while another account withdrawal remains pending', async () => {
     const f = await setup();

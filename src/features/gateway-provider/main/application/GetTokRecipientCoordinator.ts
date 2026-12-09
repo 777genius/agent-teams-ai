@@ -142,59 +142,60 @@ export class GetTokRecipientCoordinator {
           // Only this invocation may roll back a first transition. An existing
           // may_have_dispatched receipt represents a remote cleanup obligation.
           let firstDispatchTransition = false;
-          // Persist the first dispatch boundary with the final synchronous owner check.
-          // Retries reuse the same idempotency receipt after an uncertain dispatch or
-          // an already-bound operation; they must not create a new remote allocation.
-          await this.deps.store.mutate(
-            (stored) => {
-              const current = stored.recipients[operation.bindingId];
-              if (
-                !current ||
-                current.bindingId !== operation.bindingId ||
-                current.operationId !== operation.operationId ||
-                current.grantId !== grantId ||
-                current.accountId !== token.connection.accountId ||
-                current.expectedRevision !== operation.expectedRevision ||
-                !sameRequest(current.request, operation.request) ||
-                current.phase === 'revoked' ||
-                current.phase === 'revoking'
-              )
-                throw new Error('GetTok setup receipt changed before replay.');
-              if (current.phase === 'pending' && current.dispatchState === 'not_dispatched') {
-                if (current.revision !== undefined)
-                  throw new Error('GetTok setup receipt changed before dispatch.');
-                current.dispatchState = 'may_have_dispatched';
-                firstDispatchTransition = true;
-                return;
-              }
-              if (
-                (current.phase === 'pending' && current.dispatchState !== 'not_dispatched') ||
-                (current.phase === 'bound' &&
-                  current.revision !== undefined &&
-                  current.dispatchState !== 'not_dispatched')
-              )
-                return;
-              throw new Error('GetTok setup receipt changed before replay.');
-            },
-            { assertCurrent }
-          );
-          // The durable rename can finish after renderer navigation while directory
-          // sync is pending. Revalidate after publication; if the document closed,
-          // restore the exact operation to known-not-dispatched before any network call.
           try {
+            // Persist the first dispatch boundary with the final synchronous owner check.
+            // Retries reuse the same idempotency receipt after an uncertain dispatch or
+            // an already-bound operation; they must not create a new remote allocation.
+            await this.deps.store.mutate(
+              (stored) => {
+                const current = stored.recipients[operation.bindingId];
+                if (
+                  !current ||
+                  current.bindingId !== operation.bindingId ||
+                  current.operationId !== operation.operationId ||
+                  current.grantId !== grantId ||
+                  current.accountId !== token.connection.accountId ||
+                  current.expectedRevision !== operation.expectedRevision ||
+                  !sameRequest(current.request, operation.request) ||
+                  current.phase === 'revoked' ||
+                  current.phase === 'revoking'
+                )
+                  throw new Error('GetTok setup receipt changed before replay.');
+                if (current.phase === 'pending' && current.dispatchState === 'not_dispatched') {
+                  if (current.revision !== undefined)
+                    throw new Error('GetTok setup receipt changed before dispatch.');
+                  current.dispatchState = 'may_have_dispatched';
+                  firstDispatchTransition = true;
+                  return;
+                }
+                if (
+                  (current.phase === 'pending' && current.dispatchState !== 'not_dispatched') ||
+                  (current.phase === 'bound' &&
+                    current.revision !== undefined &&
+                    current.dispatchState !== 'not_dispatched')
+                )
+                  return;
+                throw new Error('GetTok setup receipt changed before replay.');
+              },
+              { assertCurrent }
+            );
+            // A rename can publish the intent before directory sync completes.
+            // Revalidate the owner after publication and before any network call.
             assertCurrent?.();
           } catch (error) {
-            await this.deps.store.mutate((stored) => {
-              const current = stored.recipients[operation.bindingId];
-              if (
-                firstDispatchTransition &&
-                current?.operationId === operation.operationId &&
-                current.phase === 'pending' &&
-                current.revision === undefined &&
-                current.dispatchState === 'may_have_dispatched'
-              )
-                current.dispatchState = 'not_dispatched';
-            });
+            // A rejected marker write may have published its receipt. Only this
+            // invocation's first transition can safely return to not_dispatched.
+            if (firstDispatchTransition)
+              await this.deps.store.mutate((stored) => {
+                const current = stored.recipients[operation.bindingId];
+                if (
+                  current?.operationId === operation.operationId &&
+                  current.phase === 'pending' &&
+                  current.revision === undefined &&
+                  current.dispatchState === 'may_have_dispatched'
+                )
+                  current.dispatchState = 'not_dispatched';
+              });
             throw error;
           }
           // No await occurs between the post-publication owner check and dispatch.

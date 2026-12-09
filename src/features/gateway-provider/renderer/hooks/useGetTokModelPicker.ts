@@ -393,9 +393,12 @@ export function useGetTokModelPicker(input: {
           pending &&
           pending.context === context &&
           isCurrent(contextVersion) &&
-          target &&
-          fresh
+          target
         ) {
+          if (!fresh) {
+            setInspected(true);
+            throw new Error('GetTok funding read did not confirm detachment.');
+          }
           if (fresh.some((item) => item.memberName === pending.receipt.memberName)) {
             target.bindings.unmarkDetached?.(pending.receipt);
             pendingOrdinary.current = null;

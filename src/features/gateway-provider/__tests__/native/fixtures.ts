@@ -63,7 +63,7 @@ export function status(accountId = '1', grantId = 'grant-1'): NativeStatus {
     ],
   };
 }
-export async function fixture() {
+export async function fixture(options?: { onRefresh?: () => Promise<void> }) {
   const directory = await mkdtemp(join(tmpdir(), 'gettok-native-test-'));
   const store = new JsonGetTokConnectionStore(join(directory, 'connection.json'));
   await store.mutate((local) => {
@@ -156,6 +156,7 @@ export async function fixture() {
       withCredentialLock,
       callback,
       publish,
+      onRefresh: options?.onRefresh,
       openExternal: vi.fn(async () => undefined),
       now: () => Date.parse('2026-12-06T00:00:00Z'),
     });
