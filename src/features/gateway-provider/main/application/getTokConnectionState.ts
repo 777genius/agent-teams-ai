@@ -12,11 +12,13 @@ export function restoredConnection(
 ): Pick<GetTokSnapshot, 'phase' | 'accountId'> {
   const current = local.currentGrantId ? local.connections[local.currentGrantId] : undefined;
   const usable = current && !current.revoked && !current.revocationPending;
-  const refreshUnknown =
-    current?.refreshUnknown && !tokenRefreshes.has(local.currentGrantId!);
+  const refreshUnknown = current?.refreshUnknown && !tokenRefreshes.has(local.currentGrantId!);
   return {
     phase:
-      local.enrollment || (usable && (refreshUnknown || (priorReauthGrantId !== undefined && local.currentGrantId === priorReauthGrantId)))
+      local.enrollment ||
+      (usable &&
+        (refreshUnknown ||
+          (priorReauthGrantId !== undefined && local.currentGrantId === priorReauthGrantId)))
         ? 'reauth_required'
         : usable
           ? 'connected'

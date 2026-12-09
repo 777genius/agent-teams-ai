@@ -60,25 +60,26 @@ export class GetTokRecipientCoordinator {
   private queue: Promise<unknown> = Promise.resolve();
   constructor(private readonly deps: Dependencies) {}
   private serialize<T>(work: () => Promise<T>) {
-    const result = this.queue.then(() =>
-      this.deps.withLifecycleLock(work)
-    );
+    const result = this.queue.then(() => this.deps.withLifecycleLock(work));
     this.queue = result.catch(() => undefined);
     return result;
   }
 
   /** Retire a receipt only when this exact operation is proven not to have allocated. */
   private async retireUnallocated(operation: GetTokRecipientOperation): Promise<void> {
-    await this.deps.store.mutate((stored) => {
-      const pending = stored.recipients[operation.bindingId];
-      if (
-        pending?.operationId === operation.operationId &&
-        pending.phase === 'pending' &&
-        pending.revision === undefined &&
-        pending.keyId === undefined
-      )
-        delete stored.recipients[operation.bindingId];
-    }, { terminal: true });
+    await this.deps.store.mutate(
+      (stored) => {
+        const pending = stored.recipients[operation.bindingId];
+        if (
+          pending?.operationId === operation.operationId &&
+          pending.phase === 'pending' &&
+          pending.revision === undefined &&
+          pending.keyId === undefined
+        )
+          delete stored.recipients[operation.bindingId];
+      },
+      { terminal: true }
+    );
   }
 
   ensure(
@@ -354,16 +355,19 @@ export class GetTokRecipientCoordinator {
       operation.dispatchState === 'not_dispatched' &&
       !source
     ) {
-      await this.deps.store.mutate((stored) => {
-        const pending = stored.recipients[key];
-        if (
-          pending?.operationId === operation.operationId &&
-          pending.phase === 'pending' &&
-          pending.dispatchState === 'not_dispatched' &&
-          pending.revision === undefined
-        )
-          delete stored.recipients[key];
-      }, { terminal: true });
+      await this.deps.store.mutate(
+        (stored) => {
+          const pending = stored.recipients[key];
+          if (
+            pending?.operationId === operation.operationId &&
+            pending.phase === 'pending' &&
+            pending.dispatchState === 'not_dispatched' &&
+            pending.revision === undefined
+          )
+            delete stored.recipients[key];
+        },
+        { terminal: true }
+      );
       return;
     }
     const needsReplay = operation.phase === 'pending' && operation.revision === undefined;
@@ -377,51 +381,64 @@ export class GetTokRecipientCoordinator {
         operation.accountId,
         admission.generation,
         async () => {
-          const response = this.deps.client.ensureRecipient(token.accessToken, operation.bindingId, {
-            operationId: operation.operationId,
-            expectedRevision: operation.expectedRevision,
-            subscriptionId: operation.request.subscriptionId,
-            groupId: operation.request.groupId,
-            modelId: operation.request.modelId,
-            runtimeId: operation.request.runtimeId,
-          });
+          const response = this.deps.client.ensureRecipient(
+            token.accessToken,
+            operation.bindingId,
+            {
+              operationId: operation.operationId,
+              expectedRevision: operation.expectedRevision,
+              subscriptionId: operation.request.subscriptionId,
+              groupId: operation.request.groupId,
+              modelId: operation.request.modelId,
+              runtimeId: operation.request.runtimeId,
+            }
+          );
           void response.catch(() => undefined);
           return { response };
         }
       );
       const result = await response;
       verifiedRecipientEndpoint(result, operation, this.deps.resource);
-      const recovered = await this.deps.store.mutate((stored) => {
-        const current = stored.recipients[key];
-        if (current?.operationId !== operation.operationId || current.phase !== 'pending')
-          return false;
-        current.revision = result.revision;
-        current.keyId = result.keyId;
-        return true;
-      }, { terminal: true });
+      const recovered = await this.deps.store.mutate(
+        (stored) => {
+          const current = stored.recipients[key];
+          if (current?.operationId !== operation.operationId || current.phase !== 'pending')
+            return false;
+          current.revision = result.revision;
+          current.keyId = result.keyId;
+          return true;
+        },
+        { terminal: true }
+      );
       if (!recovered) return;
     }
-    const pending = await this.deps.store.mutate((stored) => {
-      const current = stored.recipients[key];
-      if (current?.operationId !== operation.operationId || current.phase === 'revoked')
-        return null;
-      if (current.phase !== 'revoking') {
-        if (!current.revision) throw new Error('GetTok cleanup revision is unknown.');
-        current.phase = 'revoking';
-        current.operationId = randomUUID();
-        current.expectedRevision = current.revision;
-      }
-      return structuredClone(current);
-    }, { terminal: true });
+    const pending = await this.deps.store.mutate(
+      (stored) => {
+        const current = stored.recipients[key];
+        if (current?.operationId !== operation.operationId || current.phase === 'revoked')
+          return null;
+        if (current.phase !== 'revoking') {
+          if (!current.revision) throw new Error('GetTok cleanup revision is unknown.');
+          current.phase = 'revoking';
+          current.operationId = randomUUID();
+          current.expectedRevision = current.revision;
+        }
+        return structuredClone(current);
+      },
+      { terminal: true }
+    );
     if (!pending) return;
     await this.deps.client.revokeRecipient(token.accessToken, pending.bindingId, {
       operationId: pending.operationId,
       expectedRevision: pending.expectedRevision,
     });
-    await this.deps.store.mutate((stored) => {
-      const current = stored.recipients[key];
-      if (current?.operationId === pending.operationId && current.phase === 'revoking')
-        current.phase = 'revoked';
-    }, { terminal: true });
+    await this.deps.store.mutate(
+      (stored) => {
+        const current = stored.recipients[key];
+        if (current?.operationId === pending.operationId && current.phase === 'revoking')
+          current.phase = 'revoked';
+      },
+      { terminal: true }
+    );
   }
 }

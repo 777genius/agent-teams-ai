@@ -282,18 +282,24 @@ describe('GetTok initiating renderer ownership', () => {
       resolveTeamName: async () => {
         entered.resolve();
         await release.promise;
-        return { teamName: 'authored-team', ownershipSelection: 'host-team:logical', assertCurrent };
+        return {
+          teamName: 'authored-team',
+          ownershipSelection: 'host-team:logical',
+          assertCurrent,
+        };
       },
     });
     const ensure = vi.spyOn(GetTokRecipientCoordinator.prototype, 'ensure');
-    const recipient = Promise.resolve(f.invoke(GETTOK_CHANNELS.recipient, {
-      teamName: 'host-team:original',
-      memberName: 'alice',
-      modelId: 'native-only',
-      groupId: '1',
-      subscriptionId: '10',
-      runtimeId: 'opencode',
-    }));
+    const recipient = Promise.resolve(
+      f.invoke(GETTOK_CHANNELS.recipient, {
+        teamName: 'host-team:original',
+        memberName: 'alice',
+        modelId: 'native-only',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode',
+      })
+    );
     const rejected = expect(recipient).rejects.toThrow('participant document closed');
     await entered.promise;
     f.sender.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });

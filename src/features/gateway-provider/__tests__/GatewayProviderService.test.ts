@@ -35,7 +35,9 @@ class FakeApiKeys {
   }
 }
 
-async function createService(now: () => Date = () => new Date('2026-10-19T12:00:00.000Z')): Promise<{
+async function createService(
+  now: () => Date = () => new Date('2026-10-19T12:00:00.000Z')
+): Promise<{
   service: GatewayProviderService;
   apiKeys: FakeApiKeys;
   store: JsonGatewayProviderStore;
@@ -68,9 +70,13 @@ describe('GatewayProviderService', () => {
       updatedAt: '2026-12-06T00:00:00Z',
     });
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let entered!: () => void;
-    const firstEntered = new Promise<void>((resolve) => { entered = resolve; });
+    const firstEntered = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
     const firstWrite = first.mutate(async (draft) => {
       entered();
       await gate;

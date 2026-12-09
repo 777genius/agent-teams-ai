@@ -298,7 +298,8 @@ export class GatewayProviderService {
     const apiKey = request.apiKey.trim();
     if (!apiKey) throw new GatewayValidationError('Gateway API key is required.');
     const memberSaved =
-      !draftOwner || !this.drafts ||
+      !draftOwner ||
+      !this.drafts ||
       (ownershipSelection === undefined
         ? await this.drafts.isMemberSaved(teamName, memberName)
         : await this.drafts.isMemberSaved(teamName, memberName, ownershipSelection));
@@ -354,15 +355,15 @@ export class GatewayProviderService {
           ? memberSaved
           : Boolean(
               managedModelRoute &&
-                this.drafts.isManagedModelSaved &&
-                (ownershipSelection === undefined
-                  ? await this.drafts.isManagedModelSaved(teamName, memberName, managedModelRoute)
-                  : await this.drafts.isManagedModelSaved(
-                      teamName,
-                      memberName,
-                      managedModelRoute,
-                      ownershipSelection
-                    ))
+              this.drafts.isManagedModelSaved &&
+              (ownershipSelection === undefined
+                ? await this.drafts.isManagedModelSaved(teamName, memberName, managedModelRoute)
+                : await this.drafts.isManagedModelSaved(
+                    teamName,
+                    memberName,
+                    managedModelRoute,
+                    ownershipSelection
+                  ))
             )
         : memberSaved;
       assertCurrent?.();
@@ -543,12 +544,12 @@ export class GatewayProviderService {
           source?.managed?.kind === 'gettok'
             ? Boolean(
                 managedRoute &&
-                  this.drafts!.isManagedModelSaved &&
-                  (await this.drafts!.isManagedModelSaved(
-                    receipt.teamName,
-                    receipt.memberName,
-                    managedRoute
-                  ))
+                this.drafts!.isManagedModelSaved &&
+                (await this.drafts!.isManagedModelSaved(
+                  receipt.teamName,
+                  receipt.memberName,
+                  managedRoute
+                ))
               )
             : memberSaved;
         const used = await this.drafts!.hasSourceHistory(receipt.gatewayUsageRef);
@@ -670,7 +671,9 @@ export class GatewayProviderService {
           (entry) => entry.gatewayUsageRef === current.gatewayUsageRef
         );
         if (source?.managed?.kind === 'gettok' && !expected)
-          throw new GatewayValidationError('An exact GetTok binding receipt is required to unbind.');
+          throw new GatewayValidationError(
+            'An exact GetTok binding receipt is required to unbind.'
+          );
         if (
           expected &&
           (current.gatewayUsageRef !== expected.gatewayUsageRef ||
@@ -700,7 +703,10 @@ export class GatewayProviderService {
   /** Called by Main after an original, confirmed roster removal under its configuration fence. */
   retireMemberBindings(
     teamName: string,
-    receipts: readonly Pick<GatewayMemberBindingDto, 'memberName' | 'gatewayUsageRef' | 'boundAt'>[],
+    receipts: readonly Pick<
+      GatewayMemberBindingDto,
+      'memberName' | 'gatewayUsageRef' | 'boundAt'
+    >[],
     assertCurrent: () => void
   ): Promise<void> {
     return this.retireBindings(teamName, receipts, assertCurrent);
@@ -861,7 +867,6 @@ export class GatewayProviderService {
       );
     }
   }
-
 }
 
 export function sourceToUsageInfo(source: GatewayUsageSource): GatewayUsageSourceInfo {

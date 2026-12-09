@@ -26,8 +26,7 @@ describe('Gateway purge retirement identity', () => {
       ],
     };
     const store = {
-      mutate: async <T>(change: (current: GatewayProviderState) => T | Promise<T>) =>
-        change(state),
+      mutate: async <T>(change: (current: GatewayProviderState) => T | Promise<T>) => change(state),
       read: async () => structuredClone(state),
     } as unknown as GatewayProviderStorePort;
     const clock = { now: () => new Date('2026-12-09T00:00:01.000Z') };

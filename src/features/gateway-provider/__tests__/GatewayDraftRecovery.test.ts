@@ -108,9 +108,7 @@ describe('gateway draft recovery', () => {
     try {
       await saveConfigOnlyDraft(dir);
       const route = 'gateway-sandbox-team-lead-0123456789ab/gpt-5.1';
-      expect(
-        await isGatewayManagedModelSaved(dir, 'sandbox', 'team-lead', route)
-      ).toBe(false);
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'team-lead', route)).toBe(false);
 
       const metaPath = join(dir, 'sandbox', 'team.meta.json');
       const metadata = JSON.parse(await readFile(metaPath, 'utf8')) as Record<string, unknown>;
@@ -118,9 +116,7 @@ describe('gateway draft recovery', () => {
         metaPath,
         JSON.stringify({ ...metadata, providerId: 'opencode', model: route })
       );
-      expect(
-        await isGatewayManagedModelSaved(dir, 'sandbox', 'team-lead', route)
-      ).toBe(true);
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'team-lead', route)).toBe(true);
       expect(
         await isGatewayManagedModelSaved(dir, 'sandbox', 'team-lead', 'gateway-other/gpt-5.1')
       ).toBe(false);
@@ -142,7 +138,9 @@ describe('gateway draft recovery', () => {
       roster.members[0].model = route;
       await writeFile(rosterPath, JSON.stringify(roster));
       expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', route)).toBe(true);
-      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', 'other/model')).toBe(false);
+      expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', 'other/model')).toBe(
+        false
+      );
       roster.members[0].removedAt = 2;
       await writeFile(rosterPath, JSON.stringify(roster));
       expect(await isGatewayManagedModelSaved(dir, 'sandbox', 'metered', route)).toBe(false);

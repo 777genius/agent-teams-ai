@@ -17,9 +17,7 @@ function requireString(value: unknown, label: string): string {
 }
 
 /** One captured team selection; its original context survives asynchronous credential work. */
-export type GatewayTeamNameResolver = (
-  teamName: string
-) => Promise<{
+export type GatewayTeamNameResolver = (teamName: string) => Promise<{
   teamName: string;
   selection?: string;
   ownershipSelection?: string;

@@ -19,30 +19,33 @@ describe('GetTok receipt durability before remote mutations', () => {
     const f = await fixture();
     fixtures.push(f);
     await f.connect();
-    await f.store.mutate((state) => {
-      state.connections['grant-2'] = { accountId: '2', revision: 1 };
-      for (let index = 0; index < 3350; index++) {
-        const id = `binding-${index}`;
-        const retained = index === 3349;
-        state.recipients[id] = {
-          bindingId: id,
-          operationId: `operation-${index}`,
-          expectedRevision: 0,
-          accountId: retained ? '2' : '1',
-          grantId: retained ? 'grant-2' : 'grant-1',
-          request: {
-            teamName: 'alpha',
-            memberName: `lead-${index}`,
-            modelId: 'test-model',
-            groupId: '1',
-            subscriptionId: '10',
-            runtimeId: 'opencode',
-          },
-          phase: retained ? 'pending' : 'bound',
-          ...(retained ? {} : { revision: 1, keyId: '100' }),
-        };
-      }
-    }, { terminal: true }); // Valid legacy near-cap fixture; ordinary admission is capped lower.
+    await f.store.mutate(
+      (state) => {
+        state.connections['grant-2'] = { accountId: '2', revision: 1 };
+        for (let index = 0; index < 3350; index++) {
+          const id = `binding-${index}`;
+          const retained = index === 3349;
+          state.recipients[id] = {
+            bindingId: id,
+            operationId: `operation-${index}`,
+            expectedRevision: 0,
+            accountId: retained ? '2' : '1',
+            grantId: retained ? 'grant-2' : 'grant-1',
+            request: {
+              teamName: 'alpha',
+              memberName: `lead-${index}`,
+              modelId: 'test-model',
+              groupId: '1',
+              subscriptionId: '10',
+              runtimeId: 'opencode',
+            },
+            phase: retained ? 'pending' : 'bound',
+            ...(retained ? {} : { revision: 1, keyId: '100' }),
+          };
+        }
+      },
+      { terminal: true }
+    ); // Valid legacy near-cap fixture; ordinary admission is capped lower.
     await f.controller.disconnect();
     const local = await f.store.read();
     expect(local.currentGrantId).toBeUndefined();
@@ -138,16 +141,22 @@ describe('GetTok receipt durability before remote mutations', () => {
     const pending: typeof baseline.recipients = {};
     for (let index = 0; ; index++) {
       const next = receipt(index);
-      const size = Buffer.byteLength(JSON.stringify(next.bindingId)) +
-        Buffer.byteLength(JSON.stringify(next)) + 2;
+      const size =
+        Buffer.byteLength(JSON.stringify(next.bindingId)) +
+        Buffer.byteLength(JSON.stringify(next)) +
+        2;
       if (rawBytes + size > cap) break;
       pending[next.bindingId] = next;
       rawBytes += size;
     }
-    expect(Buffer.byteLength(JSON.stringify({ ...baseline, recipients: pending }))).toBeLessThan(cap);
-    await expect(f.store.mutate((state) => {
-      state.recipients = pending;
-    })).rejects.toThrow('GetTok state exceeds its limit.');
+    expect(Buffer.byteLength(JSON.stringify({ ...baseline, recipients: pending }))).toBeLessThan(
+      cap
+    );
+    await expect(
+      f.store.mutate((state) => {
+        state.recipients = pending;
+      })
+    ).rejects.toThrow('GetTok state exceeds its limit.');
     expect((await f.store.read()).recipients).toEqual(baseline.recipients);
 
     const next = receipt(0);
@@ -216,13 +225,19 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect(remaining).toBe(0);
     expect(Buffer.byteLength(JSON.stringify({ ...baseline, recipients }))).toBe(target);
 
-    await f.store.mutate((state) => {
-      state.recipients = recipients;
-    }, { terminal: true });
-    await f.store.mutate((state) => {
-      state.connections['grant-1'].refreshUnknown = true;
-      state.connections['grant-1'].refreshAttemptId = 'a'.repeat(36);
-    }, { refreshIntent: true });
+    await f.store.mutate(
+      (state) => {
+        state.recipients = recipients;
+      },
+      { terminal: true }
+    );
+    await f.store.mutate(
+      (state) => {
+        state.connections['grant-1'].refreshUnknown = true;
+        state.connections['grant-1'].refreshAttemptId = 'a'.repeat(36);
+      },
+      { refreshIntent: true }
+    );
 
     expect((await f.store.read()).connections['grant-1']).toMatchObject({
       refreshUnknown: true,
@@ -277,8 +292,8 @@ describe('GetTok receipt durability before remote mutations', () => {
         keyId: '100',
         revision: 1,
       };
-      const size = Buffer.byteLength(JSON.stringify(id)) +
-        Buffer.byteLength(JSON.stringify(receipt)) + 2;
+      const size =
+        Buffer.byteLength(JSON.stringify(id)) + Buffer.byteLength(JSON.stringify(receipt)) + 2;
       if (bytes + size > target) break;
       recipients[id] = receipt;
       bytes += size;
@@ -288,7 +303,9 @@ describe('GetTok receipt durability before remote mutations', () => {
     // the pending operation or inventing extra persisted fields.
     let remaining = target - bytes;
     for (const [field, limit] of [
-      ['modelId', 256], ['teamName', 160], ['memberName', 160],
+      ['modelId', 256],
+      ['teamName', 160],
+      ['memberName', 160],
     ] as const) {
       const request = recipients[last].request;
       const count = Math.min(remaining, limit - request[field].length);
@@ -304,10 +321,13 @@ describe('GetTok receipt durability before remote mutations', () => {
     });
     // A confirmed withdrawal of a different, former grant consumes only a
     // small part of its reserved room while this accepted allocation is pending.
-    await f.store.mutate((state) => {
-      state.connections['grant-2'].revoked = true;
-      delete state.connections['grant-2'].revocationPending;
-    }, { terminal: true });
+    await f.store.mutate(
+      (state) => {
+        state.connections['grant-2'].revoked = true;
+        delete state.connections['grant-2'].revocationPending;
+      },
+      { terminal: true }
+    );
     await f.store.mutate((state) => {
       Object.assign(state.recipients.pending, { ...completion, phase: 'bound' });
     });
@@ -316,9 +336,11 @@ describe('GetTok receipt durability before remote mutations', () => {
       keyId: completion.keyId,
       gatewayUsageRef: completion.gatewayUsageRef,
     });
-    await expect(f.store.mutate((state) => {
-      state.recipients.extra = { ...pending, bindingId: 'extra', operationId: 'operation-extra' };
-    })).rejects.toThrow('GetTok state exceeds its limit.');
+    await expect(
+      f.store.mutate((state) => {
+        state.recipients.extra = { ...pending, bindingId: 'extra', operationId: 'operation-extra' };
+      })
+    ).rejects.toThrow('GetTok state exceeds its limit.');
   });
 
   it('leaves authorization recoverable when cancellation cannot confirm a failed exchange receipt', async () => {

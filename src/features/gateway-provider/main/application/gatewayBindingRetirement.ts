@@ -132,10 +132,12 @@ export async function retireGatewayBindings(
   }, assertCurrent);
 }
 
-export function retireSource(state: GatewayProviderState, gatewayUsageRef: string, nowIso: string): void {
-  const stillBound = state.bindings.some(
-    (binding) => binding.gatewayUsageRef === gatewayUsageRef
-  );
+export function retireSource(
+  state: GatewayProviderState,
+  gatewayUsageRef: string,
+  nowIso: string
+): void {
+  const stillBound = state.bindings.some((binding) => binding.gatewayUsageRef === gatewayUsageRef);
   if (stillBound) return;
   const source = state.sources.find((candidate) => candidate.gatewayUsageRef === gatewayUsageRef);
   if (!source) return;

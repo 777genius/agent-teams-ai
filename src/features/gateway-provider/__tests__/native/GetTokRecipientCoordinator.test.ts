@@ -47,7 +47,11 @@ function vault() {
 }
 async function setup(
   savedMember?: boolean,
-  isMemberSaved?: (teamName: string, memberName: string, ownershipSelection?: string) => Promise<boolean>
+  isMemberSaved?: (
+    teamName: string,
+    memberName: string,
+    ownershipSelection?: string
+  ) => Promise<boolean>
 ) {
   const f = await fixture();
   fixtures.push(f);
@@ -66,8 +70,7 @@ async function setup(
           drafts: {
             isMemberSaved: isMemberSaved ?? (async () => savedMember === true),
             hasSourceHistory: async () => false,
-            configurationOperation: async (_team: string, action: () => Promise<void>) =>
-              action(),
+            configurationOperation: async (_team: string, action: () => Promise<void>) => action(),
           },
         }),
   });
@@ -463,10 +466,13 @@ describe('native recipient lifecycle through the gateway owner', () => {
       .mockImplementationOnce(async (grantId, generation) => {
         await assertCurrent(grantId, generation);
         // Model the durable disconnect boundary before its remote cleanup.
-        await f.store.mutate((stored) => {
-          stored.connections[grantId].revocationPending = true;
-          delete stored.currentGrantId;
-        }, { terminal: true });
+        await f.store.mutate(
+          (stored) => {
+            stored.connections[grantId].revocationPending = true;
+            delete stored.currentGrantId;
+          },
+          { terminal: true }
+        );
       });
     await expect(f.coordinator.ensure(request)).rejects.toThrow('account changed during setup');
     const local = await f.store.read();
@@ -676,9 +682,9 @@ describe('native recipient lifecycle through the gateway owner', () => {
     });
     f.client.revokeRecipient.mockRejectedValueOnce(new Error('synthetic lost revoke response'));
     await expect(f.coordinator.retireUnused()).rejects.toThrow('lost revoke');
-    await expect(
-      f.coordinator.ensure({ ...request, modelId: 'second-model' })
-    ).rejects.toThrow('Finish the pending');
+    await expect(f.coordinator.ensure({ ...request, modelId: 'second-model' })).rejects.toThrow(
+      'Finish the pending'
+    );
     expect(f.client.ensureRecipient).toHaveBeenCalledTimes(1);
     expect((await f.store.read()).recipients[first.managed!.bindingId].phase).toBe('revoking');
     await f.coordinator.ensure({ ...request, memberName: 'independent-worker' });
@@ -704,12 +710,15 @@ describe('native recipient lifecycle through the gateway owner', () => {
     });
     await expect(f.coordinator.ensure(request)).rejects.toThrow('lost create');
     const before = (await f.store.read()).recipients;
-    f.client.ensureRecipient.mockImplementationOnce(async (...args) => ({
-      ...(await f.ensure(args[0], args[1], args[2])),
-      ...mismatch,
-      revision: 42,
-      keyId: 'foreign-key',
-    }) as NativeRecipientResult);
+    f.client.ensureRecipient.mockImplementationOnce(
+      async (...args) =>
+        ({
+          ...(await f.ensure(args[0], args[1], args[2])),
+          ...mismatch,
+          revision: 42,
+          keyId: 'foreign-key',
+        }) as NativeRecipientResult
+    );
     await expect(f.coordinator.retireUnused()).rejects.toThrow('incompatible participant');
     expect((await f.store.read()).recipients).toEqual(before);
     expect(f.client.revokeRecipient).not.toHaveBeenCalled();

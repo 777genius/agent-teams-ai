@@ -162,9 +162,12 @@ describe('gateway Host selection translation', () => {
       resolveTeamName
     );
     const invoke = (channel: string, request: unknown) =>
-      handlers.get(channel)!({
-        sender: Object.assign(new EventEmitter(), { isDestroyed: () => false }),
-      }, request);
+      handlers.get(channel)!(
+        {
+          sender: Object.assign(new EventEmitter(), { isDestroyed: () => false }),
+        },
+        request
+      );
     expect(await invoke(GATEWAY_PROVIDER_CHANNELS.listBindings, selection)).toEqual([
       { ...receipt, teamName: selection },
     ]);
@@ -204,8 +207,16 @@ describe('gateway Host selection translation', () => {
 
   it('does not publish an unbind after its requesting document closes during Host resolution', async () => {
     const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
-    let resolveOwner!: (owner: { teamName: string; assertCurrent(): void; ownershipSelection?: string }) => void;
-    const owner = new Promise<{ teamName: string; assertCurrent(): void; ownershipSelection?: string }>((resolve) => {
+    let resolveOwner!: (owner: {
+      teamName: string;
+      assertCurrent(): void;
+      ownershipSelection?: string;
+    }) => void;
+    const owner = new Promise<{
+      teamName: string;
+      assertCurrent(): void;
+      ownershipSelection?: string;
+    }>((resolve) => {
       resolveOwner = resolve;
     });
     const unbindGatewayMember = vi.fn(async () => undefined);
@@ -241,8 +252,16 @@ describe('gateway Host selection translation', () => {
 
   it('retains the original document while Host ownership resolution is pending', async () => {
     const handlers = new Map<string, (event: unknown, request: unknown) => unknown>();
-    let resolveOwner!: (owner: { teamName: string; assertCurrent(): void; ownershipSelection?: string }) => void;
-    const owner = new Promise<{ teamName: string; assertCurrent(): void; ownershipSelection?: string }>((resolve) => {
+    let resolveOwner!: (owner: {
+      teamName: string;
+      assertCurrent(): void;
+      ownershipSelection?: string;
+    }) => void;
+    const owner = new Promise<{
+      teamName: string;
+      assertCurrent(): void;
+      ownershipSelection?: string;
+    }>((resolve) => {
       resolveOwner = resolve;
     });
     const bindGatewayMember = vi.fn(async () => ({ teamName: 'authored-team' }));

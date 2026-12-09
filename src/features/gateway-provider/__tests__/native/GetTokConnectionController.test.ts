@@ -484,7 +484,7 @@ describe('GetTok native connection custody', () => {
 
     expect(f.client.revoke).not.toHaveBeenCalled();
     expect(f.secrets.get('grant-1')).toEqual(issued);
-    expect((await f.store.read())).toMatchObject({
+    expect(await f.store.read()).toMatchObject({
       currentGrantId: 'grant-1',
       connections: { 'grant-1': { accountId: '1', revision: 1 } },
       enrollment: undefined,
@@ -594,9 +594,16 @@ describe('GetTok native connection custody', () => {
         expect(observer.snapshot().phase).toBe('reauth_required');
         f.secrets.set('grant-1', rotated);
         await observer.refresh();
-        expect(observer.snapshot()).toMatchObject({ phase: 'connected', accountId: '1', stale: false });
+        expect(observer.snapshot()).toMatchObject({
+          phase: 'connected',
+          accountId: '1',
+          stale: false,
+        });
         expect(f.client.status).toHaveBeenLastCalledWith(rotated.accessToken);
-        await expect(observer.current()).resolves.toMatchObject({ token: rotated, grantId: 'grant-1' });
+        await expect(observer.current()).resolves.toMatchObject({
+          token: rotated,
+          grantId: 'grant-1',
+        });
         expect(f.client.refresh).toHaveBeenCalledTimes(1);
       } finally {
         response.resolve(rotated);
@@ -639,8 +646,7 @@ describe('GetTok native connection custody', () => {
     vi.spyOn(f.store, 'mutate').mockImplementation(async (change, options) => {
       writes += 1;
       const result = await mutate(change, options);
-      if (writes === 2)
-        throw new Error('synthetic directory sync failure after receipt rename');
+      if (writes === 2) throw new Error('synthetic directory sync failure after receipt rename');
       return result;
     });
 
@@ -724,7 +730,9 @@ describe('GetTok native connection custody', () => {
         expect((await f.store.read()).currentGrantId).toBe('grant-1');
       });
       release.resolve();
-      await expect(disconnect).rejects.toThrow('GetTok account changed before disconnect could commit.');
+      await expect(disconnect).rejects.toThrow(
+        'GetTok account changed before disconnect could commit.'
+      );
     } finally {
       release.resolve();
       await held;
@@ -839,54 +847,60 @@ describe('GetTok native connection custody', () => {
         revision: 3,
       });
       expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
-      await expect(f.controller.current()).resolves.toMatchObject({ token: newer, grantId: 'grant-1' });
+      await expect(f.controller.current()).resolves.toMatchObject({
+        token: newer,
+        grantId: 'grant-1',
+      });
     } finally {
       oldExchange.resolve(older);
       second.stop();
     }
   });
 
-  it.each([false, true])('keeps newer custody after an older refresh settles (failure: %s)', async (fails) => {
-    const f = await setup();
-    await f.connect();
-    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
-    f.secrets.set('grant-1', expired);
-    const older = {
-      ...f.token(),
-      refreshToken: 'fixture-refresh-older',
-      connection: { ...f.token().connection, revision: 2 },
-    };
-    const newer = {
-      ...f.token(),
-      refreshToken: 'fixture-refresh-newer',
-      connection: { ...f.token().connection, revision: 3 },
-    };
-    const response = deferred<NativeTokenResult>();
-    const second = f.createController();
-    f.client.refresh.mockReturnValueOnce(response.promise);
-    const refresh = f.controller.token('grant-1');
-    try {
-      await vi.waitFor(() => expect(f.client.refresh).toHaveBeenCalledTimes(1));
-      f.client.exchange.mockResolvedValueOnce(newer);
-      await second.signIn();
-      f.callbacks[0].resolve('newer-exchange');
-      await vi.waitFor(() => expect(second.snapshot().phase).toBe('connected'));
-      if (fails) response.reject(new Error('synthetic older refresh failure'));
-      else response.resolve(older);
-      await expect(refresh).resolves.toEqual(newer);
-      expect(f.controller.snapshot().phase).toBe('connected');
-      expect(f.secrets.get('grant-1')).toEqual(newer);
-      expect((await f.store.read()).connections['grant-1']).toMatchObject({
-        accountId: '1',
-        revision: 3,
-      });
-      expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
-    } finally {
-      response.resolve(older);
-      await refresh.catch(() => undefined);
-      second.stop();
+  it.each([false, true])(
+    'keeps newer custody after an older refresh settles (failure: %s)',
+    async (fails) => {
+      const f = await setup();
+      await f.connect();
+      const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+      f.secrets.set('grant-1', expired);
+      const older = {
+        ...f.token(),
+        refreshToken: 'fixture-refresh-older',
+        connection: { ...f.token().connection, revision: 2 },
+      };
+      const newer = {
+        ...f.token(),
+        refreshToken: 'fixture-refresh-newer',
+        connection: { ...f.token().connection, revision: 3 },
+      };
+      const response = deferred<NativeTokenResult>();
+      const second = f.createController();
+      f.client.refresh.mockReturnValueOnce(response.promise);
+      const refresh = f.controller.token('grant-1');
+      try {
+        await vi.waitFor(() => expect(f.client.refresh).toHaveBeenCalledTimes(1));
+        f.client.exchange.mockResolvedValueOnce(newer);
+        await second.signIn();
+        f.callbacks[0].resolve('newer-exchange');
+        await vi.waitFor(() => expect(second.snapshot().phase).toBe('connected'));
+        if (fails) response.reject(new Error('synthetic older refresh failure'));
+        else response.resolve(older);
+        await expect(refresh).resolves.toEqual(newer);
+        expect(f.controller.snapshot().phase).toBe('connected');
+        expect(f.secrets.get('grant-1')).toEqual(newer);
+        expect((await f.store.read()).connections['grant-1']).toMatchObject({
+          accountId: '1',
+          revision: 3,
+        });
+        expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+      } finally {
+        response.resolve(older);
+        await refresh.catch(() => undefined);
+        second.stop();
+      }
     }
-  });
+  );
 
   it('serializes foreign enrollment until the first uncertain exchange has settled', async () => {
     const f = await setup();
@@ -920,7 +934,10 @@ describe('GetTok native connection custody', () => {
       expect(local.currentGrantId).toBe('grant-2');
       expect(local.enrollment).toBeUndefined();
       expect(local.connections['grant-2'].refreshUnknown).toBeUndefined();
-      await expect(other.current()).resolves.toMatchObject({ grantId: 'grant-2', token: successor });
+      await expect(other.current()).resolves.toMatchObject({
+        grantId: 'grant-2',
+        token: successor,
+      });
     } finally {
       old.reject(new Error('synthetic cleanup'));
       other.stop();
