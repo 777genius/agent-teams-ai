@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -57,6 +57,16 @@ function read(selection: { path: string }) {
   const path = descriptor.owners[0].profile.env.LEGACY_AGENT_HOST_PROFILE_PATH as string;
   return { descriptor, path, profile: teamHostProfileSchema.parse(JSON.parse(readFileSync(path, 'utf8'))) };
 }
+
+it('reclaims a dead selection-lock owner without leaving a stale directory', () => {
+  const lockPath = join(root, 'userdata', 'agent-backend', 'host', '.selection.lock');
+  mkdirSync(lockPath, { recursive: true, mode: 0o700 });
+  writeFileSync(join(lockPath, 'owner'), String(Number.MAX_SAFE_INTEGER), { mode: 0o600 });
+
+  prepare({});
+
+  expect(existsSync(lockPath)).toBe(false);
+});
 
 it('reopens unchanged after public catalog compaction without invalidating original profile pins or source seeds', () => {
   const first = prepare({ name: 'Public model', limit: { context: 100_000, output: 10_000 }, tool_call: true });
