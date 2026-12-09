@@ -242,7 +242,6 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     this.assertWriter();
     if (this.sealed) fail('held');
   }
-
   private readSourceAuthority() {
     return readInstalledRuntimeSourceAuthority(
       this.options.sourceAuthority ?? fail('held'),
@@ -531,7 +530,6 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       return Promise.reject(error);
     }
   }
-
   /** Same publication owner; retry resumes its original config snapshot, never captures a replacement. */
   refreshConfiguration(
     raw: unknown,
@@ -723,7 +721,6 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   ): void {
     readLegacyRuntimeSourceRecipe(this.publicationPorts(), reference, scope, projectPath);
   }
-
   private retainedSeed(record: RuntimeSourceRecord): ProviderManagementProfile {
     return readPreparedLegacyRuntimeSourceSeed(this.publicationPorts(), record);
   }
