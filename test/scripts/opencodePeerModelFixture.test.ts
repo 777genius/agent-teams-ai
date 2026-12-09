@@ -99,7 +99,7 @@ function assertRefusedWithoutMutation(f: ReturnType<typeof fixture>, ...messages
 
 test('artifact-shaped wrapped ACK observes only its completed original peer action', () => {
   const { f, peerOrigin } = completedDirection();
-  const ackOrigin = { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+  const ackOrigin = { ...peerOrigin, relayOfMessageId: ackId };
   const original = f.turn(prompt('ACK:' + nonce, ackOrigin));
   assert.deepEqual(original, { id: 'silent_' + nonce.replaceAll('-', ''), text: '' });
   const before = snapshot(f);
@@ -177,7 +177,7 @@ test('wrapped peers cannot invent completion from old or new tool-result blocks'
   const original = prompt('CHALLENGE:' + nonce, peerOrigin), ack = f.turn(original)!;
   const ackResult = result(ack, ackId);
   const wrappedChallenge = prompt(artifactRetry(challengeId, 'CHALLENGE:' + nonce), peerOrigin);
-  const ackOrigin = { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+  const ackOrigin = { ...peerOrigin, relayOfMessageId: ackId };
   const wrappedAck = prompt(artifactRetry(ackId, 'ACK:' + nonce), ackOrigin);
   assertRefusedWithoutMutation(f, wrappedChallenge);
 
@@ -218,7 +218,7 @@ test('wrapped peers cannot invent completion from old or new tool-result blocks'
 
 test('wrapped peers retain exact physical relay and unique expected team and peer envelope', () => {
   const { f, peerOrigin } = completedDirection();
-  const ackOrigin = { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+  const ackOrigin = { ...peerOrigin, relayOfMessageId: ackId };
   for (const [text, expected] of [['ACK:' + nonce, ackOrigin], ['CHALLENGE:' + nonce, peerOrigin]] as const) {
     const wrapped = artifactRetry(expected.relayOfMessageId, text);
     for (const patch of [{ teamName: 'TEST-foreign' }, { from: 'user' }, { to: 'user' },
@@ -251,7 +251,7 @@ test('wrapped retries require every stored completed action field before accepti
       if (kind === 'challenge') {
         assertRefusedWithoutMutation(f, prompt(artifactRetry(seedId, seedText)));
       } else {
-        const ackOrigin = { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+        const ackOrigin = { ...peerOrigin, relayOfMessageId: ackId };
         assertRefusedWithoutMutation(f, prompt(artifactRetry(ackId, 'ACK:' + nonce), ackOrigin));
       }
     }
@@ -259,7 +259,7 @@ test('wrapped retries require every stored completed action field before accepti
   for (const kind of ['challenge', 'ack'] as const) {
     const { f, peerOrigin } = completedDirection();
     f.actions.get(kind + ':' + nonce)!.messageId = 'TEST-other-physical-message';
-    const expected = kind === 'challenge' ? peerOrigin : { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+    const expected = kind === 'challenge' ? peerOrigin : { ...peerOrigin, relayOfMessageId: ackId };
     assertRefusedWithoutMutation(f, prompt(artifactRetry(expected.relayOfMessageId, kind.toUpperCase() + ':' + nonce), expected));
   }
   const report = completedDirection().f;
@@ -269,7 +269,7 @@ test('wrapped retries require every stored completed action field before accepti
 
 test('malformed, nested, duplicate and ambiguous peer retry wrappers explicitly refuse', () => {
   const { f, peerOrigin } = completedDirection();
-  const ackOrigin = { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+  const ackOrigin = { ...peerOrigin, relayOfMessageId: ackId };
   const valid = artifactRetry(ackId, 'ACK:' + nonce);
   const invalid = [
     valid.replace('</opencode_delivery_retry>', ''),
@@ -297,7 +297,7 @@ test('retry-only recovery requires one previously bound candidate and unrelated 
   const before = snapshot(f);
   assert.equal(f.turn(prompt('An unrelated ordinary message.')), undefined);
   assert.equal(f.turn(prompt(artifactRetry('TEST-unrelated', 'An unrelated ordinary message.'))), undefined);
-  const oldAck = prompt(artifactRetry(ackId, 'ACK:' + nonce), { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId });
+  const oldAck = prompt(artifactRetry(ackId, 'ACK:' + nonce), { ...peerOrigin, relayOfMessageId: ackId });
   assert.equal(f.turn(oldAck, prompt('A new unrelated user turn.')), undefined);
   assert.deepEqual(snapshot(f), before);
 });
@@ -398,7 +398,7 @@ test('peer challenge and silent ACK retain their own physical origin, not the hu
   assert.equal(f.turn(inbound, result(ack, ackId))?.text, '');
   assert.equal(f.actions.size, 2);
   assert.equal(f.seedReports.size, 0);
-  assert.equal(f.turn(prompt('ACK:' + nonce, { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId }))?.text, '');
+  assert.equal(f.turn(prompt('ACK:' + nonce, { ...peerOrigin, relayOfMessageId: ackId }))?.text, '');
   assert.equal(f.actions.size, 2);
 });
 
@@ -481,7 +481,7 @@ test('early peer ACK remains pending until the exact ACK send receipt is committ
 
   let settled = false;
   const earlyAck = prompt('ACK:' + nonce, {
-    teamName, from: 'alice', to: 'bob', source: 'runtime_delivery', relayOfMessageId: ackId,
+    teamName, source: 'runtime_delivery', relayOfMessageId: ackId,
   });
   const pending = f.turnAsync(earlyAck).then((decision) => {
     settled = true;
@@ -587,7 +587,7 @@ test('terminal failed peer ACK receipt wakes the waiting receiver and refuses wi
   const ack = f.turn(inboundChallenge)!;
   let settled = false;
   const pending = f.turnAsync(prompt('ACK:' + nonce, {
-    teamName, from: 'alice', to: 'bob', source: 'runtime_delivery', relayOfMessageId: ackId,
+    teamName, source: 'runtime_delivery', relayOfMessageId: ackId,
   })).then((decision) => {
     settled = true;
     return decision;
