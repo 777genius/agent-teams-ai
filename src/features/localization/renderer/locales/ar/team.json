@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "الإبداع",
+      "finishSetup": "إكمال إعداد الفريق",
       "creating": "خلق...",
       "openExisting": "الفريق القائم",
       "skipPreflightAndCreate": "الأشعة المسبقة وخلق"

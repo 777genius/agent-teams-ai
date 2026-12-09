@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "तयार करा",
+      "finishSetup": "टीमचे सेटअप पूर्ण करा",
       "creating": "तयार करत आहे...",
       "openExisting": "विद्यमान टीम उघडा",
       "skipPreflightAndCreate": "प्रीफ्लाइट वगळा आणि तयार करा"

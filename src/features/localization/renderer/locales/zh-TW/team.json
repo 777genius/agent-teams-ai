@@ -142,6 +142,7 @@
   "create": {
     "actions": {
       "create": "建立",
+      "finishSetup": "完成團隊設定",
       "creating": "正在建立…",
       "openExisting": "開啟現有團隊",
       "skipPreflightAndCreate": "跳過預檢並建立",

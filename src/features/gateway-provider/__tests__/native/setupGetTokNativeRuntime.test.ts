@@ -169,7 +169,9 @@ describe('GetTok initiating renderer ownership', () => {
     );
     for (const memberName of ['a'.repeat(129), 'invalid/name', 'con', '']) {
       await expect(
-        Promise.resolve().then(() => f.invoke(GETTOK_CHANNELS.recipient, { ...request, memberName }))
+        Promise.resolve().then(() =>
+          f.invoke(GETTOK_CHANNELS.recipient, { ...request, memberName })
+        )
       ).rejects.toThrow('Invalid GetTok participant');
     }
     expect(ensure).toHaveBeenCalledOnce();
@@ -279,5 +281,4 @@ describe('GetTok initiating renderer ownership', () => {
       revocationPending: false,
     });
   });
-
 });

@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "Unda",
+      "finishSetup": "Kamilisha usanidi wa timu",
       "creating": "Inaunda...",
       "openExisting": "Fungua Timu Iliyopo",
       "skipPreflightAndCreate": "Ruka ukaguzi wa awali na uunde"
