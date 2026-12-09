@@ -28,8 +28,6 @@ export function buildChangeRuntimeLaunchState(input: {
     mode: perProject || (input.isAlive && !input.isProvisioning) ? 'relaunch' : 'launch',
     memberSettingsDraft: input.memberSettingsDraft,
     baselineMembers: input.baselineMembers,
-    ...(perProject && input.memberSettingsDraft
-      ? { memberSettingsCommandId: crypto.randomUUID() }
-      : {}),
+    ...(input.memberSettingsDraft ? { memberSettingsCommandId: crypto.randomUUID() } : {}),
   };
 }
