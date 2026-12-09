@@ -5,10 +5,13 @@ import * as path from 'node:path';
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { findNodeAtLocation, getNodeValue, type Node as JsoncNode } from 'jsonc-parser';
 
+import { deriveSecretFingerprint } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
+
 import { hasDuplicateObjectProperties } from './openCodeLocalProviderConnectorUtils';
 import { LocalProviderOperationError, readStringNode } from './OpenCodeLocalProviderSupport';
 
 import type { RuntimeLocalProviderConfigureInput } from '../../contracts';
+import type { SecretFingerprintKdf } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import type { LocalProviderConfigWriteInput } from './openCodeLocalProviderConnectorUtils';
 
 export interface OpenCodeGatewayProviderTarget {
@@ -29,6 +32,8 @@ export interface OpenCodeGatewayProviderOwnership extends OpenCodeGatewayProvide
   readonly providerDigest: string;
   readonly previousProviderDigest?: string;
   readonly inputDigest: string;
+  /** Missing only on legacy markers, which may be retired but not silently reused. */
+  readonly inputFingerprintKdf?: SecretFingerprintKdf;
 }
 
 export function assertGatewayProviderInput(
@@ -68,8 +73,11 @@ export function assertGatewayProviderTarget(target: OpenCodeGatewayProviderRetir
   }
 }
 
-export function gatewayProviderInputDigest(input: LocalProviderConfigWriteInput): string {
-  return digest([input.baseUrl, input.apiKey]);
+export function gatewayProviderInputDigest(
+  input: LocalProviderConfigWriteInput,
+  kdf?: SecretFingerprintKdf
+) {
+  return deriveSecretFingerprint([input.baseUrl, input.apiKey], kdf);
 }
 
 export function gatewayProviderDigest(tree: JsoncNode, providerId: string): string {
