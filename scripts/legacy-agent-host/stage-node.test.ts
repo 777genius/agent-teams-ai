@@ -143,12 +143,16 @@ test('cross-architecture macOS Host staging requires the target Claude SDK paylo
   };
   assert.throws(
     () => assertCrossArchitectureClaudeSdk([sdk], 'darwin-x64', 'darwin', 'arm64'),
-    /missing @anthropic-ai\\/claude-agent-sdk-darwin-x64/u
+    /missing @anthropic-ai\/claude-agent-sdk-darwin-x64/u
+  );
+  const native = { name: nativeName, version: '0.3.305', path: 'packages/0002',
+    files: [], dependencies: {}, missingOptional: [] };
+  assert.throws(
+    () => assertCrossArchitectureClaudeSdk([sdk, native], 'darwin-x64', 'darwin', 'arm64'),
+    /missing @anthropic-ai\/claude-agent-sdk-darwin-x64/u
   );
   assert.doesNotThrow(() => assertCrossArchitectureClaudeSdk([
-    sdk,
-    { name: nativeName, version: '0.3.305', path: 'packages/0002',
-      files: [], dependencies: {}, missingOptional: [] },
+    { ...sdk, dependencies: { [nativeName]: '0002' }, missingOptional: [] }, native,
   ], 'darwin-x64', 'darwin', 'arm64'));
   assert.doesNotThrow(() => assertCrossArchitectureClaudeSdk(
     [sdk], 'darwin-arm64', 'darwin', 'arm64'

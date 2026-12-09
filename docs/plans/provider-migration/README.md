@@ -8,6 +8,14 @@
 После воспроизведения двух исходных отказов прошли **355/355** safe service E2E
 и **126/126** профильных regression cases. Это приёмка Stop, а не всего Desktop.
 
+`114fc3f9` сохраняет точный owner callback при чтении retained source и единый
+conversation revision для metadata/messages, включая Stop и cold read. Следующий
+проверенный пакет согласует уже существующий preset `opendesign-go` между Desktop
+и Host и исправляет ожидания фактической allocation после асинхронного Start.
+Типизация Host и дополнительных script/MCP scopes проходит; полная root
+типизация завершалась SIGKILL и остаётся незавершённой. C10 cold recovery также
+сохраняет открытый 30-секундный watchdog, несмотря на успешные отдельные сценарии.
+
 Текущие source/fixture corrections и точные границы выполненных проверок описаны
 в [продолжении recovery ledger](e2e-recovery-2026-12-04.md#qualification-continuation--9-december-2026).
 Исторические результаты ниже относятся к своим исходным версиям кода. Полная

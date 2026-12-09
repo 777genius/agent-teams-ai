@@ -54,7 +54,7 @@ import { stoppedDefinitionMembers } from './projectTeamFixture.ts';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { HostedTeam } from '../dist/composition/MemberEntry.js';
 import type { CreateTeamLaunchPreparationInput } from '../dist/team-registry/createLaunchContracts.js';
-import type { TeamLaunchRecord, TeamLaunchSummary } from '../dist/team-launch/contracts.js';
+import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
 import type { RuntimeSessionRecord } from '../dist/runtime/contracts.js';
 import type { Session } from '@agent-teams/provider-session-contracts';
 import type { ProviderManagementProfile } from '../dist/management/profile.js';
@@ -587,7 +587,7 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
     opens: () => opens,
     spends: () => spends,
     originalAllocationTimes: () => [...allocatedMembers].map(([memberId, allocatedAtMs]) => ({ memberId, allocatedAtMs })),
-    async waitForOriginalAllocation(members: TeamLaunchSummary['members']) {
+    async waitForOriginalAllocation(members: { memberId: string; attempt: { deadlineMs: number } }[]) {
       const expected = members.map(({ memberId, attempt }) => ({ memberId, deadline: attempt.deadlineMs }));
       assert.equal(expected.length, 2);
       assert.equal(new Set(expected.map(row => row.memberId)).size, 2);
@@ -643,7 +643,7 @@ test('published source is shared by Create preflight and launch, while retained 
     await f.green();
     assert.equal(f.probeProfiles[0], preview.selections[0]!.selection.profile.profileId);
     const created = await f.coordinator.submit('TEST-source-create', f.input);
-    await tick();
+    await f.waitForOriginalAllocation(created.launch.members);
     assert.deepEqual(f.openedExecutables, [selected.executable.path, selected.executable.path]);
     const team = f.teams.get(created.creation.record.teamId)!;
     const originalSources = f.runtime.readLaunchSourceSelections(created.creation.record.teamId, created.launch.launchId);
@@ -792,8 +792,17 @@ test('an interrupted published Create preserves B and permits an explicit proved
     };
     assert.ok(f.runtime.readLaunchSourceSelections(teamId, next.launch.launchId).every(row => row.revision === selectedC.selection.revision));
     const nextScope = { launchId: next.launch.launchId, rosterRevision: next.launch.rosterRevision };
-    await f.runtime.executeLaunch(teamId, 'start', 'TEST-fresh-start', nextScope);
-    await tick();
+    const started = await f.runtime.executeLaunch(teamId, 'start', 'TEST-fresh-start', nextScope);
+    assert.ok(started && typeof started === 'object' && !Array.isArray(started));
+    assert.equal(started.launchId, next.launch.launchId);
+    assert.ok(Array.isArray(started.members));
+    const members = started.members.map((member: unknown) => {
+      assert.ok(member && typeof member === 'object' && 'memberId' in member && typeof member.memberId === 'string');
+      assert.ok('attempt' in member && member.attempt && typeof member.attempt === 'object'
+        && 'deadlineMs' in member.attempt && typeof member.attempt.deadlineMs === 'number');
+      return { memberId: member.memberId, attempt: { deadlineMs: member.attempt.deadlineMs } };
+    });
+    await f.waitForOriginalAllocation(members);
     assert.deepEqual(f.openedExecutables, [selectedC.executable.path, selectedC.executable.path]);
     await f.runtime.executeLaunch(teamId, 'start', 'TEST-fresh-start', nextScope);
     // The original partial Create cannot regain editable custody while the fresh Launch runs.
