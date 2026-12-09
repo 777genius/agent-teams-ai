@@ -71,7 +71,15 @@ function normalizeState(value: unknown): GatewayProviderState {
         throw new Error('Invalid gateway purge retirement receipt');
       return { memberName, gatewayUsageRef, boundAt };
     });
-    return { commandId, teamName, expectedRevision, ownerResourceRef, contextId, handleId, receipts };
+    return {
+      commandId,
+      teamName,
+      expectedRevision,
+      ownerResourceRef,
+      contextId,
+      handleId,
+      receipts,
+    };
   });
   return {
     schemaVersion: 1,

@@ -96,10 +96,12 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
     expect(config.provider[first.providerId].options.apiKey).not.toBe(
       config.provider[second.providerId].options.apiKey
     );
-    expect(await fs.readFile(credentialPath(config.provider[first.providerId].options.apiKey), 'utf8'))
-      .toBe('test-gateway-secret');
-    expect(await fs.readFile(credentialPath(config.provider[second.providerId].options.apiKey), 'utf8'))
-      .toBe('test-gateway-secret');
+    expect(
+      await fs.readFile(credentialPath(config.provider[first.providerId].options.apiKey), 'utf8')
+    ).toBe('test-gateway-secret');
+    expect(
+      await fs.readFile(credentialPath(config.provider[second.providerId].options.apiKey), 'utf8')
+    ).toBe('test-gateway-secret');
   });
 
   it('keeps immutable source artifacts, private credentials and user defaults across concurrent writes', async () => {
@@ -127,9 +129,10 @@ describe('OpenCode gateway artifact ownership and retirement', () => {
     ).rejects.toMatchObject({ code: 'config-conflict' });
   });
 
-  const replayStates = process.platform === 'win32'
-    ? (['changed', 'missing'] as const)
-    : (['changed', 'missing', 'symlink'] as const);
+  const replayStates =
+    process.platform === 'win32'
+      ? (['changed', 'missing'] as const)
+      : (['changed', 'missing', 'symlink'] as const);
   it.each(replayStates)(
     'refuses immutable source replay when its owned credential is %s',
     async (state) => {

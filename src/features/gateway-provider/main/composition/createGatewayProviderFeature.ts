@@ -50,12 +50,19 @@ export interface GatewayProviderFeatureFacade {
   retireTeamGatewayBindings(teamName: string, assertCurrent?: () => void): Promise<void>;
   retireMemberGatewayBindings(
     teamName: string,
-    receipts: readonly Pick<GatewayMemberBindingDto, 'memberName' | 'gatewayUsageRef' | 'boundAt'>[],
+    receipts: readonly Pick<
+      GatewayMemberBindingDto,
+      'memberName' | 'gatewayUsageRef' | 'boundAt'
+    >[],
     assertCurrent: () => void
   ): Promise<void>;
   prepareTeamPurgeRetirement(input: Omit<GatewayPurgeRetirementIntent, 'receipts'>): Promise<void>;
-  completeTeamPurgeRetirement(identity: Omit<GatewayPurgeRetirementIntent, 'receipts'>): Promise<void>;
-  cancelTeamPurgeRetirement(identity: Omit<GatewayPurgeRetirementIntent, 'receipts'>): Promise<void>;
+  completeTeamPurgeRetirement(
+    identity: Omit<GatewayPurgeRetirementIntent, 'receipts'>
+  ): Promise<void>;
+  cancelTeamPurgeRetirement(
+    identity: Omit<GatewayPurgeRetirementIntent, 'receipts'>
+  ): Promise<void>;
   listPendingTeamPurgeRetirements(): Promise<GatewayPurgeRetirementIntent[]>;
   resolveMemberConnection(
     teamName: string,
@@ -72,8 +79,7 @@ export interface GatewayProviderFeatureFacade {
 
 export function createGatewayProviderFeature(deps: {
   storePath: string;
-  apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'> &
-    Partial<Pick<ApiKeyService, 'delete'>>;
+  apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'> & Partial<Pick<ApiKeyService, 'delete'>>;
   managedKeys?: Pick<ApiKeyService, 'save' | 'readValueById'> &
     Partial<Pick<ApiKeyService, 'delete'>>;
   validateManagedBinding?: GatewayProviderServiceDeps['validateManagedBinding'];
@@ -98,7 +104,15 @@ export function createGatewayProviderFeature(deps: {
     probeGatewayModels: (request) => service.probeModels(request),
     listGatewayBindings: (teamName) => service.listBindings(teamName),
     bindGatewayMember: (request, owner, assertCurrent, ownershipSelection) =>
-      service.bindMember(request, owner, undefined, undefined, assertCurrent, undefined, ownershipSelection),
+      service.bindMember(
+        request,
+        owner,
+        undefined,
+        undefined,
+        assertCurrent,
+        undefined,
+        ownershipSelection
+      ),
     bindManagedGetTokMember: (
       request,
       managed,

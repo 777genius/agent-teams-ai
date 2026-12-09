@@ -33,10 +33,12 @@ export function createHostOpenCodeGatewayConnector(userDataPath: string, fetchIm
       return configHome!;
     },
     connector: {
-      configureGatewayProvider: (...args: Parameters<OpenCodeLocalProviderConnector['configureGatewayProvider']>) =>
-        ensureConnector().configureGatewayProvider(...args),
-      retireGatewayProvider: (...args: Parameters<OpenCodeLocalProviderConnector['retireGatewayProvider']>) =>
-        ensureConnector().retireGatewayProvider(...args),
+      configureGatewayProvider: (
+        ...args: Parameters<OpenCodeLocalProviderConnector['configureGatewayProvider']>
+      ) => ensureConnector().configureGatewayProvider(...args),
+      retireGatewayProvider: (
+        ...args: Parameters<OpenCodeLocalProviderConnector['retireGatewayProvider']>
+      ) => ensureConnector().retireGatewayProvider(...args),
     },
   };
 }

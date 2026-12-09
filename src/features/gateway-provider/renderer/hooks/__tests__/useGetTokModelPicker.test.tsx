@@ -227,7 +227,9 @@ describe('GetTok source selection within the existing picker', () => {
   });
   it('recovers a committed detach when the IPC acknowledgement is lost', async () => {
     const selected = vi.fn();
-    vi.mocked(unbindGatewayMember).mockRejectedValueOnce(new Error('synthetic lost acknowledgement'));
+    vi.mocked(unbindGatewayMember).mockRejectedValueOnce(
+      new Error('synthetic lost acknowledgement')
+    );
     await render();
     await act(() => latest.navigate('opencode', selected));
     expect(selected).not.toHaveBeenCalled();
@@ -514,7 +516,10 @@ describe('GetTok source selection within the existing picker', () => {
       await render();
       if (alreadySelected) expect(selectRuntime).not.toHaveBeenCalled();
       else
-        expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+        expect(selectRuntime).toHaveBeenCalledExactlyOnceWith(
+          'opencode',
+          receipt.managedModelRoute
+        );
       await act(async () => root.render(null));
       expect(unbindGatewayMember).not.toHaveBeenCalled();
       expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
@@ -589,10 +594,7 @@ describe('GetTok source selection within the existing picker', () => {
     };
     target = createTarget([replaced]);
     await render();
-    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith(
-      'opencode',
-      replaced.managedModelRoute
-    );
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', replaced.managedModelRoute);
     expect(mocks.ensureRecipient).not.toHaveBeenCalled();
     expect(unbindGatewayMember).not.toHaveBeenCalled();
   });
@@ -987,7 +989,10 @@ describe('GetTok source selection within the existing picker', () => {
     await render();
     vi.mocked(target.bindings.refresh).mockResolvedValueOnce([nextReceipt]);
     await act(() => latest.refresh());
-    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', nextReceipt.managedModelRoute);
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith(
+      'opencode',
+      nextReceipt.managedModelRoute
+    );
   });
   it('retries failed cancellation cleanup from Refresh before allowing either funding choice', async () => {
     let currentBindings: GatewayMemberBindingDto[] = [];
@@ -1081,7 +1086,9 @@ describe('GetTok source selection within the existing picker', () => {
     await render();
     await act(() => latest.choose(model));
     expect(selectRuntime).not.toHaveBeenCalled();
-    expect(latest.error).toBe('GetTok could not update this participant. Retry to recover the same operation.');
+    expect(latest.error).toBe(
+      'GetTok could not update this participant. Retry to recover the same operation.'
+    );
   });
 
   it('keeps the exact recipient route and refuses a missing route without a canonical-model fallback', async () => {
@@ -1094,7 +1101,9 @@ describe('GetTok source selection within the existing picker', () => {
     mocks.ensureRecipient.mockResolvedValueOnce(missingRoute);
     await act(() => latest.choose(model));
     expect(selectRuntime).not.toHaveBeenCalled();
-    expect(latest.error).toBe('GetTok could not update this participant. Retry to recover the same operation.');
+    expect(latest.error).toBe(
+      'GetTok could not update this participant. Retry to recover the same operation.'
+    );
   });
   it.each([false, true])(
     'cleans only a provisional missing-route receipt (saved=%s)',

@@ -87,22 +87,25 @@ export async function refreshGetTokToken(
         confirmed.connection.installationId !== candidate.connection.installationId
       )
         throw new Error('GetTok connection changed during refresh.');
-      await deps.store.mutate((stored) => {
-        const pending = stored.connections[grantId];
-        if (
-          !pending ||
-          pending.accountId !== candidate.connection.accountId ||
-          pending.revision !== candidate.connection.revision ||
-          pending.revoked ||
-          pending.revocationPending ||
-          pending.refreshUnknown
-        )
-          throw new Error('GetTok connection changed during refresh.');
-        intentRevision = pending.revision;
-        pending.refreshUnknown = true;
-        pending.refreshAttemptId = attemptId;
-        intentWriteApplied = true;
-      }, { refreshIntent: true });
+      await deps.store.mutate(
+        (stored) => {
+          const pending = stored.connections[grantId];
+          if (
+            !pending ||
+            pending.accountId !== candidate.connection.accountId ||
+            pending.revision !== candidate.connection.revision ||
+            pending.revoked ||
+            pending.revocationPending ||
+            pending.refreshUnknown
+          )
+            throw new Error('GetTok connection changed during refresh.');
+          intentRevision = pending.revision;
+          pending.refreshUnknown = true;
+          pending.refreshAttemptId = attemptId;
+          intentWriteApplied = true;
+        },
+        { refreshIntent: true }
+      );
     });
     mayHaveDispatched = true;
     const next = await deps.client.refresh(latest.refreshToken);
@@ -178,35 +181,36 @@ export async function refreshGetTokToken(
             delete pending.refreshAttemptId;
             return true;
           });
-          if (!rolledBack)
-            throw new Error('GetTok connection changed during refresh.');
+          if (!rolledBack) throw new Error('GetTok connection changed during refresh.');
         } catch {
           // A rollback can remove our marker and then report a post-rename
           // directory-sync failure. Re-read both durable authorities before
           // requiring sign-in; only the same clean grant/revision is retryable.
-          const clean = await deps.withCredentialLock(async () => {
-            const durable = await deps.store.read();
-            const receipt = durable.connections[grantId];
-            if (
-              !receipt ||
-              !latest ||
-              receipt.accountId !== latest.connection.accountId ||
-              receipt.revision !== intentRevision ||
-              receipt.refreshUnknown ||
-              receipt.refreshAttemptId ||
-              receipt.revoked ||
-              receipt.revocationPending
-            )
-              return false;
-            const token = await deps.credentials.read(grantId);
-            return Boolean(
-              token &&
+          const clean = await deps
+            .withCredentialLock(async () => {
+              const durable = await deps.store.read();
+              const receipt = durable.connections[grantId];
+              if (
+                !receipt ||
+                !latest ||
+                receipt.accountId !== latest.connection.accountId ||
+                receipt.revision !== intentRevision ||
+                receipt.refreshUnknown ||
+                receipt.refreshAttemptId ||
+                receipt.revoked ||
+                receipt.revocationPending
+              )
+                return false;
+              const token = await deps.credentials.read(grantId);
+              return Boolean(
+                token &&
                 token.connection.grantId === grantId &&
                 token.connection.accountId === receipt.accountId &&
                 token.connection.revision === receipt.revision &&
                 token.refreshToken === latest.refreshToken
-            );
-          }).catch(() => false);
+              );
+            })
+            .catch(() => false);
           if (!clean) {
             await onReauthRequired();
             throw new Error('GetTok sign-in is required.');
@@ -219,91 +223,95 @@ export async function refreshGetTokToken(
     // error. This is already durable custody even when the grant revision stayed
     // unchanged; confirm the exact token and cleared attempt marker before retrying.
     if (rotated && latest && intentRevision !== undefined) {
-      const alreadyCommitted = await deps.withCredentialLock(async () => {
-        const receipt = (await deps.store.read()).connections[grantId];
-        if (
-          !receipt ||
-          receipt.accountId !== latest!.connection.accountId ||
-          receipt.revision !== rotated!.connection.revision ||
-          receipt.refreshUnknown ||
-          receipt.refreshAttemptId ||
-          receipt.revoked ||
-          receipt.revocationPending
-        )
-          return null;
-        const stored = await deps.credentials.read(grantId);
-        return stored &&
-          stored.connection.grantId === grantId &&
-          stored.connection.accountId === receipt.accountId &&
-          stored.connection.installationId === rotated!.connection.installationId &&
-          stored.connection.revision === rotated!.connection.revision &&
-          stored.accessToken === rotated!.accessToken &&
-          stored.refreshToken === rotated!.refreshToken
-          ? stored
-          : null;
-      }).catch(() => null);
+      const alreadyCommitted = await deps
+        .withCredentialLock(async () => {
+          const receipt = (await deps.store.read()).connections[grantId];
+          if (
+            !receipt ||
+            receipt.accountId !== latest!.connection.accountId ||
+            receipt.revision !== rotated!.connection.revision ||
+            receipt.refreshUnknown ||
+            receipt.refreshAttemptId ||
+            receipt.revoked ||
+            receipt.revocationPending
+          )
+            return null;
+          const stored = await deps.credentials.read(grantId);
+          return stored &&
+            stored.connection.grantId === grantId &&
+            stored.connection.accountId === receipt.accountId &&
+            stored.connection.installationId === rotated!.connection.installationId &&
+            stored.connection.revision === rotated!.connection.revision &&
+            stored.accessToken === rotated!.accessToken &&
+            stored.refreshToken === rotated!.refreshToken
+            ? stored
+            : null;
+        })
+        .catch(() => null);
       if (alreadyCommitted) return alreadyCommitted;
     }
     // GetTok may already have consumed the one-use token and returned its
     // successor. If the custody lock or receipt write failed afterwards, keep
     // that exact in-memory successor and retry its commit under the same fence.
     if (rotated && latest && intentRevision !== undefined) {
-      const committed = await deps.withCredentialLock(async () => {
-        const durable = await deps.store.read();
-        const receipt = durable.connections[grantId];
-        if (
-          !receipt ||
-          receipt.accountId !== latest!.connection.accountId ||
-          receipt.revision !== intentRevision ||
-          receipt.refreshAttemptId !== attemptId ||
-          !receipt.refreshUnknown ||
-          receipt.revoked ||
-          receipt.revocationPending ||
-          rotated!.connection.grantId !== grantId ||
-          rotated!.connection.accountId !== receipt.accountId ||
-          rotated!.connection.installationId !== latest!.connection.installationId ||
-          rotated!.connection.revision < receipt.revision
-        )
-          return null;
-        const stored = await deps.credentials.read(grantId);
-        if (
-          stored &&
-          stored.connection.grantId === grantId &&
-          stored.connection.accountId === receipt.accountId &&
-          stored.connection.installationId === rotated!.connection.installationId &&
-          stored.connection.revision === rotated!.connection.revision &&
-          stored.refreshToken === rotated!.refreshToken
-        ) {
-          // The vault write succeeded and only its receipt publication failed.
-        } else if (
-          stored &&
-          stored.connection.accountId === receipt.accountId &&
-          stored.connection.installationId === rotated!.connection.installationId &&
-          stored.connection.revision === intentRevision &&
-          stored.refreshToken === latest!.refreshToken
-        ) {
-          await deps.credentials.save(rotated!);
-        } else {
-          return null;
-        }
-        await deps.store.mutate((state) => {
-          const pending = state.connections[grantId];
+      const committed = await deps
+        .withCredentialLock(async () => {
+          const durable = await deps.store.read();
+          const receipt = durable.connections[grantId];
           if (
-            !pending ||
-            pending.accountId !== receipt.accountId ||
-            pending.revision !== intentRevision ||
-            pending.refreshAttemptId !== attemptId ||
-            !pending.refreshUnknown ||
-            pending.revoked ||
-            pending.revocationPending
+            !receipt ||
+            receipt.accountId !== latest!.connection.accountId ||
+            receipt.revision !== intentRevision ||
+            receipt.refreshAttemptId !== attemptId ||
+            !receipt.refreshUnknown ||
+            receipt.revoked ||
+            receipt.revocationPending ||
+            rotated!.connection.grantId !== grantId ||
+            rotated!.connection.accountId !== receipt.accountId ||
+            rotated!.connection.installationId !== latest!.connection.installationId ||
+            rotated!.connection.revision < receipt.revision
           )
-            throw new Error('GetTok refresh custody changed during recovery.');
-          pending.revision = rotated!.connection.revision;
-          delete pending.refreshUnknown;
-          delete pending.refreshAttemptId;
-        });
-        return rotated!;
-      }).catch(() => null);
+            return null;
+          const stored = await deps.credentials.read(grantId);
+          if (
+            stored &&
+            stored.connection.grantId === grantId &&
+            stored.connection.accountId === receipt.accountId &&
+            stored.connection.installationId === rotated!.connection.installationId &&
+            stored.connection.revision === rotated!.connection.revision &&
+            stored.refreshToken === rotated!.refreshToken
+          ) {
+            // The vault write succeeded and only its receipt publication failed.
+          } else if (
+            stored &&
+            stored.connection.accountId === receipt.accountId &&
+            stored.connection.installationId === rotated!.connection.installationId &&
+            stored.connection.revision === intentRevision &&
+            stored.refreshToken === latest!.refreshToken
+          ) {
+            await deps.credentials.save(rotated!);
+          } else {
+            return null;
+          }
+          await deps.store.mutate((state) => {
+            const pending = state.connections[grantId];
+            if (
+              !pending ||
+              pending.accountId !== receipt.accountId ||
+              pending.revision !== intentRevision ||
+              pending.refreshAttemptId !== attemptId ||
+              !pending.refreshUnknown ||
+              pending.revoked ||
+              pending.revocationPending
+            )
+              throw new Error('GetTok refresh custody changed during recovery.');
+            pending.revision = rotated!.connection.revision;
+            delete pending.refreshUnknown;
+            delete pending.refreshAttemptId;
+          });
+          return rotated!;
+        })
+        .catch(() => null);
       if (committed) return committed;
     }
     // The original intent was durable before dispatch. A failure cannot

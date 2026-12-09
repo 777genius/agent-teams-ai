@@ -39,9 +39,12 @@ export async function reconcileGetTokRevocations(
           )
             return;
           if (current.revocationQueuedForSwitch)
-            await deps.store.mutate((stored) => {
-              delete stored.connections[grantId].revocationQueuedForSwitch;
-            }, { terminal: true });
+            await deps.store.mutate(
+              (stored) => {
+                delete stored.connections[grantId].revocationQueuedForSwitch;
+              },
+              { terminal: true }
+            );
           return credential;
         })
       );
@@ -49,16 +52,19 @@ export async function reconcileGetTokRevocations(
       await deps.client.revoke(token.accessToken);
       await serialize(() =>
         deps.withCredentialLock(async () => {
-          await deps.store.mutate((stored) => {
-            const current = stored.connections[grantId];
-            if (!current) return;
-            current.revoked = true;
-            current.revocationPending = false;
-            delete current.revocationQueuedForSwitch;
-            if (stored.currentGrantId === grantId) delete stored.currentGrantId;
-            for (const recipient of Object.values(stored.recipients))
-              if (recipient.grantId === grantId) recipient.phase = 'revoked';
-          }, { terminal: true });
+          await deps.store.mutate(
+            (stored) => {
+              const current = stored.connections[grantId];
+              if (!current) return;
+              current.revoked = true;
+              current.revocationPending = false;
+              delete current.revocationQueuedForSwitch;
+              if (stored.currentGrantId === grantId) delete stored.currentGrantId;
+              for (const recipient of Object.values(stored.recipients))
+                if (recipient.grantId === grantId) recipient.phase = 'revoked';
+            },
+            { terminal: true }
+          );
           await deps.credentials.clear(grantId);
         })
       );

@@ -83,8 +83,10 @@ function requiredStateBytes(state: GetTokLocalState, body: string): number {
       revision: receipt.revision ?? Number.MAX_SAFE_INTEGER,
       gatewayUsageRef: receipt.gatewayUsageRef ?? 'f'.repeat(64),
     };
-    bytes += Math.max(0, Buffer.byteLength(JSON.stringify(completed)) -
-      Buffer.byteLength(JSON.stringify(receipt)));
+    bytes += Math.max(
+      0,
+      Buffer.byteLength(JSON.stringify(completed)) - Buffer.byteLength(JSON.stringify(receipt))
+    );
   }
   return bytes;
 }
@@ -96,11 +98,15 @@ export class JsonGetTokConnectionStore {
 
   read(): Promise<GetTokLocalState> {
     const work = this.queue.then(() =>
-      withFileLock(this.file, async () => {
-        // Another process may have published a replacement whose directory sync
-        // failed. Even a previously warmed reader must confirm visible custody.
-        return this.confirm(await this.load());
-      }, { preventLiveOwnerTakeover: true })
+      withFileLock(
+        this.file,
+        async () => {
+          // Another process may have published a replacement whose directory sync
+          // failed. Even a previously warmed reader must confirm visible custody.
+          return this.confirm(await this.load());
+        },
+        { preventLiveOwnerTakeover: true }
+      )
     );
     this.queue = work.catch(() => undefined);
     return work;
@@ -110,19 +116,23 @@ export class JsonGetTokConnectionStore {
     options?: { terminal: true; refreshIntent?: never } | { refreshIntent: true; terminal?: never }
   ): Promise<T> {
     const work = this.queue.then(() =>
-      withFileLock(this.file, async () => {
-        const loaded = await this.load();
-        const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
-        const previouslyReserved = requiredStateBytes(state, JSON.stringify(state));
-        const result = await change(state);
-        await this.persist(
-          state,
-          options?.terminal === true,
-          previouslyReserved,
-          options?.refreshIntent === true
-        );
-        return result;
-      }, { preventLiveOwnerTakeover: true })
+      withFileLock(
+        this.file,
+        async () => {
+          const loaded = await this.load();
+          const state = this.confirmationRequired ? await this.confirm(loaded) : loaded;
+          const previouslyReserved = requiredStateBytes(state, JSON.stringify(state));
+          const result = await change(state);
+          await this.persist(
+            state,
+            options?.terminal === true,
+            previouslyReserved,
+            options?.refreshIntent === true
+          );
+          return result;
+        },
+        { preventLiveOwnerTakeover: true }
+      )
     );
     this.queue = work.catch(() => undefined);
     return work;
@@ -146,10 +156,7 @@ export class JsonGetTokConnectionStore {
     // never consumes, so an admitted grant can always record refreshUnknown.
     const cap = terminal
       ? MAX_STATE_BYTES
-      : Math.min(
-          MAX_STATE_BYTES,
-          ordinaryCap + (refreshIntent ? REFRESH_INTENT_RESERVE_BYTES : 0)
-        );
+      : Math.min(MAX_STATE_BYTES, ordinaryCap + (refreshIntent ? REFRESH_INTENT_RESERVE_BYTES : 0));
     if (requiredStateBytes(state, body) > cap) {
       // A confirmed remote withdrawal is terminal: only these receipts need
       // no further replay or remote cleanup. Never prune pending/bound/revoking.
@@ -230,9 +237,9 @@ export class JsonGetTokConnectionStore {
           (connection.refreshAttemptId !== undefined && !opaque(connection.refreshAttemptId)) ||
           (connection.revocationQueuedForSwitch === true &&
             (!connection.revocationPending || connection.revoked)) ||
-          (['revoked', 'revocationPending', 'revocationQueuedForSwitch', 'refreshUnknown'] as const).some(
-            (key) => connection[key] !== undefined && typeof connection[key] !== 'boolean'
-          )
+          (
+            ['revoked', 'revocationPending', 'revocationQueuedForSwitch', 'refreshUnknown'] as const
+          ).some((key) => connection[key] !== undefined && typeof connection[key] !== 'boolean')
         )
           throw new Error('Invalid GetTok connection receipt.');
       }

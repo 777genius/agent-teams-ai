@@ -149,8 +149,7 @@ export function useGatewayMemberBindings(
     const request = ++sequence.current;
     if (!name) return [];
     setActiveRefresh({ lookupContext, request });
-    const isCurrent = () =>
-      activeLookup.current === lookupContext && sequence.current === request;
+    const isCurrent = () => activeLookup.current === lookupContext && sequence.current === request;
     try {
       // Cleanup for another participant must not suppress the authoritative
       // binding read used by this picker. Member-specific readiness below still
@@ -223,12 +222,12 @@ export function useGatewayMemberBindings(
         const memberCleanup = session.getCleanupState(name, memberName);
         return Boolean(
           current &&
-            !current.error &&
-            current.bindings !== undefined &&
-            bindingRequests === 0 &&
-            !memberCleanup.pending &&
-            !memberCleanup.error &&
-            current.cleanupRevision >= memberCleanup.revision
+          !current.error &&
+          current.bindings !== undefined &&
+          bindingRequests === 0 &&
+          !memberCleanup.pending &&
+          !memberCleanup.error &&
+          current.cleanupRevision >= memberCleanup.revision
         );
       },
       onBindingPendingChange,

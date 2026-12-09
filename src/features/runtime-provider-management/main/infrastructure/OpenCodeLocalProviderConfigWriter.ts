@@ -86,61 +86,74 @@ export class OpenCodeLocalProviderConfigWriter {
         getEnvironment: this.getEnvironment,
         inlineContext: { providerId: target.providerId },
       });
-      return withFileLock(selected.configPath, async () => {
-      const config = await readOpenCodeConfigTarget({
-        scope: 'global',
-        homePath: this.homePath,
-        getEnvironment: this.getEnvironment,
-        inlineContext: { providerId: target.providerId },
-      });
-      if (config.configPath !== selected.configPath) throw ownershipConflict();
-      const errors: ParseError[] = [];
-      const tree = parseTree(config.raw ?? '{}', errors, { allowTrailingComma: true });
-      if (!tree || tree.type !== 'object' || errors.length || hasDuplicateObjectProperties(tree)) {
-        throw ownershipConflict();
-      }
-      const location = await gatewayOwnershipLocation(
-        this.homePath,
-        config.configPath,
-        target.providerId
+      return withFileLock(
+        selected.configPath,
+        async () => {
+          const config = await readOpenCodeConfigTarget({
+            scope: 'global',
+            homePath: this.homePath,
+            getEnvironment: this.getEnvironment,
+            inlineContext: { providerId: target.providerId },
+          });
+          if (config.configPath !== selected.configPath) throw ownershipConflict();
+          const errors: ParseError[] = [];
+          const tree = parseTree(config.raw ?? '{}', errors, { allowTrailingComma: true });
+          if (
+            !tree ||
+            tree.type !== 'object' ||
+            errors.length ||
+            hasDuplicateObjectProperties(tree)
+          ) {
+            throw ownershipConflict();
+          }
+          const location = await gatewayOwnershipLocation(
+            this.homePath,
+            config.configPath,
+            target.providerId
+          );
+          const ownership = await readGatewayOwnership(location.markerPath);
+          const provider = findNodeAtLocation(tree, ['provider', target.providerId]);
+          if (ownership && !gatewayOwnershipMatches(ownership, target, config.configPath))
+            return { retired: false };
+          if (provider && (!ownership || !gatewayProviderUnchanged(tree, ownership)))
+            return { retired: false };
+          const remaining = setJsoncValue(
+            config.raw ?? '{}',
+            ['provider', target.providerId],
+            undefined
+          );
+          const remainingTree = parseTree(remaining)!;
+          if (
+            containsProviderReference(remainingTree, target.providerId) ||
+            (ownership &&
+              containsStringReference(
+                remainingTree,
+                ownership.credentialReference,
+                location.directory
+              ))
+          ) {
+            return { retired: false };
+          }
+          if (!ownership) return { retired: !provider };
+          if (provider)
+            await atomicWriteAsync(config.configPath, `${remaining.trimEnd()}\n`, {
+              mode: config.mode ?? 0o600,
+            });
+          // Keep the marker after any failure so the next call can finish cleanup.
+          const retired = await removeManagedProviderCredential(
+            location.directory,
+            ownership.credentialReference,
+            {
+              configPath: config.configPath,
+              providerId: target.providerId,
+            }
+          );
+          if (!retired) return { retired: false };
+          await fs.unlink(location.markerPath);
+          return { retired: true };
+        },
+        { preventLiveOwnerTakeover: true }
       );
-      const ownership = await readGatewayOwnership(location.markerPath);
-      const provider = findNodeAtLocation(tree, ['provider', target.providerId]);
-      if (ownership && !gatewayOwnershipMatches(ownership, target, config.configPath))
-        return { retired: false };
-      if (provider && (!ownership || !gatewayProviderUnchanged(tree, ownership)))
-        return { retired: false };
-      const remaining = setJsoncValue(
-        config.raw ?? '{}',
-        ['provider', target.providerId],
-        undefined
-      );
-      const remainingTree = parseTree(remaining)!;
-      if (
-        containsProviderReference(remainingTree, target.providerId) ||
-        (ownership &&
-          containsStringReference(remainingTree, ownership.credentialReference, location.directory))
-      ) {
-        return { retired: false };
-      }
-      if (!ownership) return { retired: !provider };
-      if (provider)
-        await atomicWriteAsync(config.configPath, `${remaining.trimEnd()}\n`, {
-          mode: config.mode ?? 0o600,
-        });
-      // Keep the marker after any failure so the next call can finish cleanup.
-      const retired = await removeManagedProviderCredential(
-        location.directory,
-        ownership.credentialReference,
-        {
-          configPath: config.configPath,
-          providerId: target.providerId,
-        }
-      );
-      if (!retired) return { retired: false };
-      await fs.unlink(location.markerPath);
-      return { retired: true };
-      }, { preventLiveOwnerTakeover: true });
     });
   }
 

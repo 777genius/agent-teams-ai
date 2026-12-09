@@ -46,7 +46,8 @@ export function createGatewayBindingDraft(
   const retains = (binding: Binding): boolean =>
     owned.get(key(binding)) === binding ||
     rosterRetirements.get(receiptId(binding)) === binding ||
-    stagedDetaches.get(receiptId(binding)) === binding || committedDetachIds.has(receiptId(binding));
+    stagedDetaches.get(receiptId(binding)) === binding ||
+    committedDetachIds.has(receiptId(binding));
   const release = (binding: Binding): void => {
     if (owned.get(key(binding)) === binding) owned.delete(key(binding));
     if (rosterRetirements.get(receiptId(binding)) === binding)
@@ -59,8 +60,7 @@ export function createGatewayBindingDraft(
   };
   const hasRetainedCleanup = (teamName?: string): boolean =>
     [...cleanupRequested].some(
-      (binding) =>
-        retains(binding) && (teamName === undefined || binding.teamName === teamName)
+      (binding) => retains(binding) && (teamName === undefined || binding.teamName === teamName)
     );
   const getCleanupState = (teamName?: string, memberName?: string): CleanupState => {
     const matches = (binding: Binding) =>
@@ -75,12 +75,13 @@ export function createGatewayBindingDraft(
       (binding) => retains(binding) && matches(binding) && cleanupErrors.has(receiptId(binding))
     );
     return {
-      pending: teamName === undefined && memberName === undefined ? removing.size > 0 : pending.length > 0,
+      pending:
+        teamName === undefined && memberName === undefined ? removing.size > 0 : pending.length > 0,
       revision:
         teamName !== undefined && memberName !== undefined
           ? (memberCleanupRevisions.get(key({ teamName, memberName })) ?? 0)
           : cleanupRevision,
-      error: failed ? cleanupErrors.get(receiptId(failed)) ?? null : null,
+      error: failed ? (cleanupErrors.get(receiptId(failed)) ?? null) : null,
     };
   };
   const publishCleanup = (): void => cleanupObserver?.(getCleanupState());
@@ -162,8 +163,7 @@ export function createGatewayBindingDraft(
     }
     const committedDetaches = [...stagedDetaches.values()].filter(
       (binding) =>
-        binding.teamName === teamName &&
-        (replaceRoster || names.includes(binding.memberName))
+        binding.teamName === teamName && (replaceRoster || names.includes(binding.memberName))
     );
     const stagedMembers = new Set(committedDetaches.map((binding) => binding.memberName));
     const saved = new Map(replaceRoster ? undefined : baseline);
@@ -172,9 +172,9 @@ export function createGatewayBindingDraft(
         memberName,
         stagedMembers.has(memberName)
           ? undefined
-          : owned.get(key({ teamName, memberName })) ??
+          : (owned.get(key({ teamName, memberName })) ??
               latest.get(teamName)?.find((binding) => binding.memberName === memberName) ??
-              baseline?.get(memberName)
+              baseline?.get(memberName))
       );
     initial.set(teamName, saved);
     for (const binding of [...owned.values(), ...rosterRetirements.values()]) {
@@ -205,8 +205,7 @@ export function createGatewayBindingDraft(
     // Older or malformed observations must not replace Main-confirmed custody.
     if (!Number.isFinite(savedAt) || !Number.isFinite(observedAt) || observedAt < savedAt)
       return saved;
-    if (binding.gatewayUsageRef !== saved.gatewayUsageRef && observedAt === savedAt)
-      return saved;
+    if (binding.gatewayUsageRef !== saved.gatewayUsageRef && observedAt === savedAt) return saved;
     baseline?.set(binding.memberName, binding);
     return binding;
   };

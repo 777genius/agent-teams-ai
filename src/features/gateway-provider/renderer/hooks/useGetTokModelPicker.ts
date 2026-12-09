@@ -164,8 +164,7 @@ export function useGetTokModelPicker(input: {
       mounted.current = false;
     };
   }, []);
-  const isCurrent = (version: number) =>
-    mounted.current && contextEpoch.current.value === version;
+  const isCurrent = (version: number) => mounted.current && contextEpoch.current.value === version;
   const ordinaryDisabledReason = (destination?: TeamProviderId) =>
     inputRef.current.selectionDisabledReason ??
     (destination && inputRef.current.isProviderSelectable?.(destination) === false
@@ -455,11 +454,10 @@ export function useGetTokModelPicker(input: {
             setError(disabled);
           }
         }
-        if (
-          !(await subscription) &&
-          isCurrent(contextVersion)
-        )
-          setError('GetTok subscription status could not refresh. Retry to check subscription status.');
+        if (!(await subscription) && isCurrent(contextVersion))
+          setError(
+            'GetTok subscription status could not refresh. Retry to check subscription status.'
+          );
       }),
     signIn: () =>
       run(async () => {
