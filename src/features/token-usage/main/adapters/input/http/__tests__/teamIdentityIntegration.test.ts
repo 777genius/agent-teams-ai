@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ANONYMOUS_TEAM_ID,
@@ -171,6 +171,26 @@ describe('real JSON ledger, budgets, evaluator and HTTP composition', () => {
         );
       }
     } finally {
+      await f.app.close();
+    }
+  });
+
+  it('uses the canonical refresh for unfiltered HTTP queries', async () => {
+    const f = await fixture();
+    const refresh = vi.spyOn(f.feature, 'refreshSnapshot');
+    try {
+      for (const query of ['', '?sourceFilter=all']) {
+        const response = await f.app.inject(`${TOKEN_USAGE_SNAPSHOT_ROUTE}${query}`);
+        expect(response.statusCode).toBe(200);
+        expect(refresh).toHaveBeenLastCalledWith(undefined);
+      }
+      const scoped = await f.app.inject(
+        `${TOKEN_USAGE_SNAPSHOT_ROUTE}?sourceFilter=gettok&teamName=unassigned`
+      );
+      expect(scoped.statusCode).toBe(200);
+      expect(refresh).toHaveBeenLastCalledWith({ sourceFilter: 'gettok', teamName: 'unassigned' });
+    } finally {
+      refresh.mockRestore();
       await f.app.close();
     }
   });
