@@ -1,12 +1,22 @@
 # Host + GetTok: повторное использование и совместимость runtime
 
-Статус: **реализация опубликована; полный runtime E2E и merge qualification
-пока не подтверждены**. Дата: 6 декабря 2026.
-Код, план и review находятся в stacked [PR #1372](https://github.com/777genius/agent-teams-ai/pull/1372)
-поверх [Desktop #982](https://github.com/777genius/agent-teams-ai/pull/982).
-Компонентные проверки и независимое review выполнены; оставшиеся условия приёмки
-перечислены в qualification record ниже. Финальный merge собственного PR — в main
-при выполнении условий [IMPLEMENTATION.md](IMPLEMENTATION.md).
+Статус: **объединённая реализация и исправления опубликованы; полный native E2E
+и merge qualification не подтверждены**. Дата: 9 декабря 2026.
+Текущий продуктовый checkpoint: [`8f3cbc6548b734aac2b41f884180821317944e2e`](https://github.com/777genius/agent-teams-ai/commit/8f3cbc6548b734aac2b41f884180821317944e2e).
+Включены Host `6f03b83f66caaa2383e05741333ca1693dc0010f`, Desktop/GetTok
+`a0eae9bb1b48e3dc77d29905545c1c736ca773eb` и параллельный Usage fix `0500b8ffd`.
+Их исходники объединены в собственном [PR #1372](https://github.com/777genius/agent-teams-ai/pull/1372);
+ветки владельцев #982/#1362 не изменялись.
+
+Сохранение funding, отмена/восстановление draft, исходная Host command/source identity,
+connection custody и позднее завершение Create проверены локальными регрессиями.
+Точные результаты, воспроизведённые проблемы и E1–E12 находятся в
+[актуальной qualification record](../../validation/host-gettok-integration.md).
+Main/Preload, Host producer и целевые проверки типов прошли; полные Root TS7 и
+Renderer завершались из-за ресурсов среды. AF_UNIX/D-Bus остаются недоступны,
+поэтому реальный joined native E2E не объявляется успешным.
+Финальный merge собственного PR — в main при выполнении условий
+[IMPLEMENTATION.md](IMPLEMENTATION.md); ожидание CI не заменяет локальную работу.
 
 После продуктового review PR переводится из Draft в Ready for review: существующий
 CI выбирает полную Host-матрицу этого стека только для non-draft PR.
@@ -48,7 +58,11 @@ restart, recovery, удаление и Usage используют существ
 платформой, поставленным engine и проверками выбранного маршрута. Неизвестный
 breaking protocol не становится поддержанным из-за совпадения major-version.
 
-## 2. Обследованный baseline и приоритет источников
+## 2. Исторический baseline и приоритет источников
+
+Следующая таблица сохраняет исходное обследование 6 декабря. Актуальные
+включённые SHA и доказательства указаны в статусе выше и qualification record;
+исторические statements о состоянии зависимостей не являются текущими gates.
 
 | Источник                                                                                | Обследованный SHA / роль                                                  |
 | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |

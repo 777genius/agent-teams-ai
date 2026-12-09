@@ -279,7 +279,7 @@ claims are historical, not evidence of a current-head native PASS.
   the `TeamModelSelector.tsx` source-size cap; no broad UI refactor.
 - Added focused hook/CTA/mounted-selector tests for both Claude and Codex
   to prove inspection itself leaves funding untouched and activation follows
-  original Main-owned unbind. These are *source and test additions* pending
+  original Main-owned unbind. These are _source and test additions_ pending
   execution on the final merge tree, not passing native evidence.
 
 **Remaining qualification:** the saved replacement review thread is retained
@@ -287,3 +287,46 @@ until current-head native/full CI and independent checks pass. Related parent #9
 and server #13 must satisfy their own required gates, then the composed
 branch must be tested on its final exact source and merged without protection
 bypass. Queued/pending/skipped checks are never counted as PASS.
+
+## R14 — composed source, local regression execution and current limits (2026-12-09)
+
+Published source: [`8f3cbc6548b734aac2b41f884180821317944e2e`](https://github.com/777genius/agent-teams-ai/commit/8f3cbc6548b734aac2b41f884180821317944e2e),
+exact tree `150ef2106264651001a867550557d1f9c738cde0`. Includes Host `6f03b83`,
+Desktop `a0eae9bb` and concurrent HTTP Usage fix `0500b8ffd`. The earlier published
+checkpoint `7270fb09` and all concurrent commits remain in ancestry; ref updates
+used an expected HEAD with force disabled. Other owners' branches were not moved.
+
+- Saved funding now remains with its exact saved model while a replacement is
+  provisional. Cancel, cold recovery and abandoned draft cleanup use the existing
+  durable Main transaction, original logical owner and monotonic receipt.
+- Connection/custody review covers one-use refresh intent, publication after a
+  reported sync failure, exact enrollment owner, worst-case receipt reservation,
+  terminal reserve and fail-closed vault mutations. Startup can restore a healthy
+  selected account while a separate old withdrawal waits for its server response.
+- Accepted-create retry is fenced to the original Desktop context epoch. Mounted
+  tests reproduced and fixed both A → B → A ownership loss and self-disposal during
+  an awaited draft reset; real unmount and context-switch cancellation remain.
+- Host lost-ACK, original command recovery and source identity remain with existing
+  owners. A reproduced upstream per-project failure was corrected by applying the
+  OpenCode account-ambiguity check only to OpenCode. The exact negative account,
+  source and scope checks remain, including refusal before history/Header access.
+- Independent internal review checked these changes and the native creation fixture
+  follow-up. It is not a registered GitHub APPROVED review and does not resolve
+  outstanding reviewer threads or grant final merge qualification.
+
+Executed current scopes include Gateway **473**, Host lifecycle/default selection
+**100**, capture/artifacts/atomic writes **95**, native evidence harness **78**,
+Host source-selection **49**, HTTP Usage composition **6**, and focused renderer,
+provisioning, custody and TS7 programs. These cohorts overlap. Canonical Host
+producer/test types and Desktop Main/Preload passed. The source-size guard passed
+with **5804 production files, 139 frozen exceptions and the unchanged 800-line cap**.
+
+The [qualification record](../../validation/host-gettok-integration.md) lists exact
+scope counts and unqualified gates. Root TS7, an expanded UI type aggregate and
+Renderer were resource-terminated; passing focused scopes do not turn those runs
+into PASS. Fresh AF_UNIX/D-Bus preflight still fails. The native creation fixture
+follow-up is not yet qualified: after setup/cleanup corrections, cross-provider
+Restart still stalls before a fresh probe. E5 live OpenCode-led membership and E8
+actual native Usage/SQL evidence also remain distinct requirements. No CI queue,
+skipped case, interrupted diagnostic or historical native result is promoted to
+current qualification, and required checks/protection remain unchanged.
