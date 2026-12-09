@@ -125,6 +125,7 @@ import { EditTeamDialog } from './dialogs/EditTeamDialog';
 import { LaunchTeamDialogLoadingFallback } from './dialogs/LaunchTeamDialogLoadingFallback';
 import { RemoveMemberConfirmDialog } from './dialogs/RemoveMemberConfirmDialog';
 import { ReviewDialog } from './dialogs/ReviewDialog';
+import { executeMemberAdditionBatch, type MemberAdditionProgress } from './dialogs/memberAdditionFlow';
 import { executeTeamRelaunch } from './dialogs/teamRelaunchFlow';
 import { useTeamCreateTaskDialog } from './dialogs/useTeamCreateTaskDialog';
 import { KanbanSearchInput } from './kanban/KanbanSearchInput';
@@ -1338,6 +1339,7 @@ export const TeamDetailView = memo(function TeamDetailView({
     window.addEventListener('toggle-team-graph', handler);
     return () => window.removeEventListener('toggle-team-graph', handler);
   }, [handleOpenGraphTab, teamName]);
+  const memberAdditionProgressRef = useRef<Map<string, MemberAdditionProgress>>(new Map());
   const [sendDialogOpen, setSendDialogOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -2100,9 +2102,34 @@ export const TeamDetailView = memo(function TeamDetailView({
         await launchTeam(toLogicalProjectLaunchRequest(request, logicalTeamName));
         return;
       }
+      const memberSettingsCommandId = launchDialogState.memberSettingsCommandId;
       await executeTeamRelaunch({
         teamName,
         isTeamAlive: data?.isAlive === true,
+        alreadyReplaced: Boolean(
+          memberSettingsRelaunch && launchDialogState.memberSettingsCommitted
+        ),
+        bindingsCommitted: Boolean(
+          memberSettingsRelaunch && launchDialogState.memberBindingsCommitted
+        ),
+        onMembersReplaced:
+          memberSettingsRelaunch && memberSettingsCommandId
+            ? () =>
+                setLaunchDialogState((state) =>
+                  state.memberSettingsCommandId === memberSettingsCommandId
+                    ? { ...state, memberSettingsCommitted: true }
+                    : state
+                )
+            : undefined,
+        onBindingsCommitted:
+          memberSettingsRelaunch && memberSettingsCommandId
+            ? () =>
+                setLaunchDialogState((state) =>
+                  state.memberSettingsCommandId === memberSettingsCommandId
+                    ? { ...state, memberBindingsCommitted: true }
+                    : state
+                )
+            : undefined,
         request,
         members: nextMembers,
         rosterReadOnly: false,
@@ -3483,21 +3510,26 @@ export const TeamDetailView = memo(function TeamDetailView({
                   onAdd={async (entries: AddMemberEntry[], onMemberAdded) => {
                     setAddingMemberLoading(true);
                     try {
-                      for (const entry of entries) {
-                        await memberActions.add({
-                          name: entry.name,
-                          role: entry.role,
-                          workflow: entry.workflow,
-                          isolation: entry.isolation,
-                          providerId: entry.providerId,
-                          providerBackendId: entry.providerBackendId,
-                          model: entry.model,
-                          effort: entry.effort,
-                          fastMode: entry.fastMode,
-                          mcpPolicy: entry.mcpPolicy,
-                        });
-                        await Promise.resolve(onMemberAdded?.(entry.name));
-                      }
+                      await executeMemberAdditionBatch(
+                        entries,
+                        memberAdditionProgressRef.current,
+                        async (entry) => {
+                          await memberActions.add({
+                            name: entry.name,
+                            role: entry.role,
+                            workflow: entry.workflow,
+                            isolation: entry.isolation,
+                            providerId: entry.providerId,
+                            providerBackendId: entry.providerBackendId,
+                            model: entry.model,
+                            effort: entry.effort,
+                            fastMode: entry.fastMode,
+                            mcpPolicy: entry.mcpPolicy,
+                          });
+                        },
+                        onMemberAdded
+                      );
+                      memberAdditionProgressRef.current.clear();
                       setAddMemberDialogOpen(false);
                     } finally {
                       setAddingMemberLoading(false);
