@@ -176,7 +176,7 @@ export function createGitHubAccounts(options: {
             return baseTransport(request);
           },
           {
-            graphql: async (request) => {
+            graphql: async (request: Parameters<NonNullable<GitHubTransport['graphql']>>[0]) => {
               // The shared App has no Contents permission. Do not send the
               // executed-workflow-file GraphQL operation to GitHub either.
               // Null nodes preserve Actions metadata without requesting source.
