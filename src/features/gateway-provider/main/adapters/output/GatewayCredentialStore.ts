@@ -83,11 +83,7 @@ export class GatewayCredentialStore {
   }
 
   async readLegacyValue(storageRef: string): Promise<string | null> {
-    try {
-      return await this.apiKeys.readValueById(storageRef);
-    } catch {
-      return null;
-    }
+    return this.apiKeys.readValueById(storageRef);
   }
 
   async ensure(input: {
