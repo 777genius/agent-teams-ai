@@ -116,7 +116,9 @@ export async function resolveMemberGatewayRuntimeArgs(
     teamName,
     input.memberName,
     inheritableModel?.trim() || undefined,
-    input.connectionOptions
+    input.connectionOptions?.managedOnly && savedGatewayRoute
+      ? { ...input.connectionOptions, submittedManagedRoute: savedGatewayRoute }
+      : input.connectionOptions
   );
   let launchSnapshotId: string | void;
   const beginLaunch = async () => {
