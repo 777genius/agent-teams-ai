@@ -36,6 +36,8 @@ export interface GatewayUsageSource {
   canonicalEndpoint: string;
   allowPrivateNetwork: boolean;
   keyFingerprint: string;
+  /** Versioned per-record KDF; absent only on legacy records awaiting explicit re-entry. */
+  keyFingerprintKdf?: SecretFingerprintKdf;
   secretStorageRef: string;
   teamName: string;
   memberName: string;
