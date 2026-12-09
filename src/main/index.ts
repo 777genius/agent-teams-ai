@@ -956,7 +956,7 @@ let sshConnectionManager: SshConnectionManager;
 let codexAccountFeature: CodexAccountFeatureFacade | null = null;
 let codexModelCatalogFeature: CodexModelCatalogFeatureFacade | null = null;
 let prMonitorFeature: ReturnType<typeof startPrMonitorFeature>;
-let prMonitorRendererUrl: string | undefined;
+let desktopRendererUrl: string | undefined;
 let recentProjectsFeature: RecentProjectsFeatureFacade;
 let userAttentionFeature: UserAttentionFeatureFacade;
 let notificationChannelsRuntime: NotificationChannelsRuntime | null = null;
@@ -1831,6 +1831,7 @@ async function initializeServices(): Promise<void> {
     apiKeys: apiKeyService,
     appDataPath: getAppDataPath(),
     getMainWindow: () => mainWindow,
+    getRendererUrl: () => desktopRendererUrl,
     readOpenCodeDiagnosticStatus: () => openCodeRuntimeInstallerService.getStatus(),
     onShutdown: (stop) => {
       committedShutdownStops.add(stop);
@@ -2809,7 +2810,7 @@ async function initializeServices(): Promise<void> {
   prMonitorFeature = startPrMonitorFeature(
     () => contextRegistry.getActive(),
     () => mainWindow?.webContents.id,
-    () => prMonitorRendererUrl,
+    () => desktopRendererUrl,
     monitorOptions(getAppDataPath(), teamDataService, teamProvisioningService)
   );
   registerRecentProjectsIpc(ipcMain, recentProjectsFeature);
@@ -3286,7 +3287,7 @@ function createWindow(): void {
   announcementsLifecycle.registerMainWindow(mainWindow);
   markRendererUnavailable(mainWindow);
   const setRendererUrl = (url: string): void => {
-    prMonitorRendererUrl = url;
+    desktopRendererUrl = url;
   };
   if (isDev) {
     loadDevDesktopRenderer(mainWindow, logger, setRendererUrl);

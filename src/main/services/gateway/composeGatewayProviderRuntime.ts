@@ -6,13 +6,14 @@ import {
   setupGatewayProviderRuntime,
   setupGetTokNativeRuntime,
 } from '@features/gateway-provider/main';
+import { isTrustedRenderer } from '@features/pr-monitor/main';
 import { OpenCodeLocalProviderConnector } from '@features/runtime-provider-management/main';
 import { createHostOpenCodeGatewayConnector } from '@main/composition/createHostOpenCodeGatewayConnector';
 import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 import { getTeamsBasePath } from '@main/utils/pathDecoder';
 import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
 import { createLogger } from '@shared/utils/logger';
-import { app, BrowserWindow, shell, webContents } from 'electron';
+import { app, shell } from 'electron';
 
 import { createGatewayLaunchRuntime } from './createGatewayLaunchRuntime';
 import {
@@ -29,13 +30,15 @@ import {
 
 import type { CaptureHostTeamReads, HostTeamOperation } from '@features/agent-backend/main';
 import type { TeamDataService } from '@main/services/team/TeamDataService';
-import type { IpcMain } from 'electron';
+import type { BrowserWindow, IpcMain, WebContents } from 'electron';
 
 /** App-shell composition of gateway IPC, native launch metadata and OpenCode artifacts. */
 export function composeGatewayProviderRuntime(deps: {
   ipcMain: IpcMain;
   apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>;
   appDataPath: string;
+  getMainWindow(): BrowserWindow | null;
+  getRendererUrl(): string | undefined;
   configuration: Pick<TeamDataService, 'runConfigurationOperation'>;
   captureHost?: CaptureHostTeamReads;
   readHostOperation?(operation: HostTeamOperation): Promise<unknown>;
@@ -114,7 +117,18 @@ export function composeGatewayProviderRuntime(deps: {
         }
       : {}),
   });
+  const isAuthorizedRenderer = (sender: WebContents, url: string): boolean => {
+    const window = deps.getMainWindow();
+    if (!window || window.isDestroyed() || sender.isDestroyed()) return false;
+    const expected = deps.getRendererUrl();
+    return (
+      window.webContents === sender &&
+      isTrustedRenderer(sender.getURL(), expected) &&
+      isTrustedRenderer(url, expected)
+    );
+  };
   const native = setupGetTokNativeRuntime({
+    isAuthorizedRenderer,
     ipcMain: deps.ipcMain,
     directory: join(deps.appDataPath, 'gateway-provider'),
     secureVault,
@@ -124,14 +138,11 @@ export function composeGatewayProviderRuntime(deps: {
     canRetireSource: (ref) => gatewayLaunchRuntime.canRetireSource(ref),
     openExternal: (url) => shell.openExternal(url),
     publishSnapshot: (snapshot) => {
-      for (const contents of webContents.getAllWebContents()) {
-        if (contents.isDestroyed()) continue;
-        safeSendToRenderer(
-          BrowserWindow.fromWebContents(contents),
-          GETTOK_CHANNELS.changed,
-          snapshot
-        );
-      }
+      const window = deps.getMainWindow();
+      if (!window || window.isDestroyed()) return;
+      const contents = window.webContents;
+      if (contents.isDestroyed() || !isAuthorizedRenderer(contents, contents.getURL())) return;
+      safeSendToRenderer(window, GETTOK_CHANNELS.changed, snapshot);
     },
     onShutdown: (stop) => {
       if (deps.onShutdown) deps.onShutdown(stop);

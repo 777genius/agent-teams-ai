@@ -14,7 +14,7 @@ import type { GetTokRecipientRequest, GetTokSnapshot } from '../../contracts';
 import type { GatewayTeamNameResolver } from '../adapters/input/registerGatewayProviderIpc';
 import type { GatewayProviderRuntime } from './setupGatewayProviderRuntime';
 import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
-import type { IpcMain, WebContents } from 'electron';
+import type { IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
 
 function recipientRequest(value: unknown): GetTokRecipientRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -55,6 +55,7 @@ function recipientRequest(value: unknown): GetTokRecipientRequest {
 /** Host-owned deployment configuration is never supplied through renderer IPC. */
 export function setupGetTokNativeRuntime(options: {
   ipcMain: IpcMain;
+  isAuthorizedRenderer(sender: WebContents, url: string): boolean;
   directory: string;
   secureVault: ApiKeyService;
   gateway: GatewayProviderRuntime;
@@ -141,8 +142,25 @@ export function setupGetTokNativeRuntime(options: {
     if (!controller) throw new Error(unavailable.message!);
     return controller;
   };
-  options.ipcMain.handle(GETTOK_CHANNELS.snapshot, async () => {
+  const assertRenderer = (event: IpcMainInvokeEvent) => {
+    if (
+      event.sender.isDestroyed() ||
+      !event.senderFrame ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !options.isAuthorizedRenderer(event.sender, event.senderFrame.url)
+    )
+      throw new Error('GetTok requires the trusted Desktop document.');
+  };
+  const requireRendererController = async (event: IpcMainInvokeEvent) => {
+    assertRenderer(event);
+    const connection = await requireController();
+    assertRenderer(event);
+    return connection;
+  };
+  options.ipcMain.handle(GETTOK_CHANNELS.snapshot, async (event) => {
+    assertRenderer(event);
     await ready;
+    assertRenderer(event);
     return controller?.snapshot() ?? unavailable;
   });
   const ownAttempt = (sender: WebContents) => {
@@ -168,42 +186,46 @@ export function setupGetTokNativeRuntime(options: {
     return release;
   };
   options.ipcMain.handle(GETTOK_CHANNELS.signIn, async (event) => {
-    if (event.sender.isDestroyed()) return;
+    assertRenderer(event);
     // Capture the requesting document before restore yields to navigation or reload.
     const owner = ownAttempt(event.sender);
     try {
       const connection = await requireController();
       if (releaseAuthOwner !== owner || event.sender.isDestroyed()) return;
+      assertRenderer(event);
       await connection.signIn();
     } catch (error) {
       if (releaseAuthOwner === owner) owner();
       throw error;
     }
   });
-  options.ipcMain.handle(GETTOK_CHANNELS.cancel, async () =>
-    (await requireController()).cancelSignIn()
+  options.ipcMain.handle(GETTOK_CHANNELS.cancel, async (event) =>
+    (await requireRendererController(event)).cancelSignIn()
   );
-  options.ipcMain.handle(GETTOK_CHANNELS.disconnect, async (_event, expectedAccountId: unknown) => {
+  options.ipcMain.handle(GETTOK_CHANNELS.disconnect, async (event, expectedAccountId: unknown) => {
+    assertRenderer(event);
     if (typeof expectedAccountId !== 'string')
       throw new Error('Select the GetTok account to disconnect.');
-    return (await requireController()).disconnect(expectedAccountId);
+    return (await requireRendererController(event)).disconnect(expectedAccountId);
   });
-  options.ipcMain.handle(GETTOK_CHANNELS.refresh, async () =>
-    (await requireController()).refresh()
+  options.ipcMain.handle(GETTOK_CHANNELS.refresh, async (event) =>
+    (await requireRendererController(event)).refresh()
   );
-  options.ipcMain.handle(GETTOK_CHANNELS.portal, async () =>
-    (await requireController()).openPortal()
+  options.ipcMain.handle(GETTOK_CHANNELS.portal, async (event) =>
+    (await requireRendererController(event)).openPortal()
   );
   options.ipcMain.handle(GETTOK_CHANNELS.recipient, async (event, value: unknown) => {
-    if (event.sender.isDestroyed()) throw new Error('The GetTok participant document closed.');
+    assertRenderer(event);
     const request = recipientRequest(value);
     // Preserve both document and original Host selection authority across every
     // asynchronous boundary. Neither may outlive its initiating owner.
     return options.gateway.withDraftOwner(event.sender, async (owner, assertDocument) => {
       assertDocument();
+      assertRenderer(event);
       const selected = await options.resolveTeamName?.(request.teamName);
       const assertCurrent = () => {
         assertDocument();
+        assertRenderer(event);
         selected?.assertCurrent();
       };
       assertCurrent();

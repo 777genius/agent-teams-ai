@@ -9,7 +9,7 @@ import { createRuntimeProviderManagementFeature } from '@features/runtime-provid
 import { composeGatewayProviderRuntime } from '@main/services/gateway/composeGatewayProviderRuntime';
 import { getOpenCodeRuntimeResolverCacheGeneration } from '@main/services/infrastructure/openCodeRuntimeResolverCache';
 import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
-import { type BrowserWindow, shell } from 'electron';
+import { shell } from 'electron';
 
 import {
   captureDesktopAgentBackendHttpScope,
@@ -30,7 +30,6 @@ function originalHostScope(contextId: string) {
 /** Compose gateway and captured provider ports once before provisioning resolves model declarations. */
 export function createDesktopProviderManagementFeatures(
   deps: Parameters<typeof composeGatewayProviderRuntime>[0] & {
-    getMainWindow(): BrowserWindow | null;
     readOpenCodeDiagnosticStatus?: NonNullable<
       Parameters<typeof createRuntimeProviderManagementFeature>[0]
     >['readOpenCodeDiagnosticStatus'];

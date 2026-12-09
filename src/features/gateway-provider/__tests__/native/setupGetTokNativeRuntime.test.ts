@@ -73,9 +73,12 @@ async function setup(
       }
     ),
   } as unknown as IpcMain;
+  const mainFrame = { url: 'file:///desktop/index.html' };
   const sender = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
+    mainFrame,
   }) as unknown as WebContents;
+  const isAuthorizedRenderer = vi.fn(() => true);
   const openExternal = vi.fn(async () => undefined);
   const recoverDrafts = vi.fn(async () => undefined);
   const feature = {
@@ -86,6 +89,7 @@ async function setup(
   const withDraftOwner = registerGatewayProviderIpc(ipcMain, feature);
   const runtime = setupGetTokNativeRuntime({
     ipcMain,
+    isAuthorizedRenderer,
     directory: f.directory,
     secureVault: {} as ApiKeyService,
     gateway: { feature, withDraftOwner } as GatewayProviderRuntime,
@@ -96,19 +100,60 @@ async function setup(
     publishSnapshot: f.publish,
     onShutdown: () => undefined,
   });
-  const invoke = (channel: string, value?: unknown) =>
-    handlers.get(channel)!({ sender } as IpcMainInvokeEvent, value);
+  const invoke = (channel: string, value?: unknown, senderFrame = mainFrame) =>
+    handlers.get(channel)!({ sender, senderFrame } as unknown as IpcMainInvokeEvent, value);
   if (!options.restore) await invoke(GETTOK_CHANNELS.snapshot);
   cleanups.push(async () => {
     runtime.stop();
     for (const callback of f.callbacks) callback.reject(new Error('fixture shutdown'));
+    isAuthorizedRenderer.mockReturnValue(true);
     await invoke(GETTOK_CHANNELS.snapshot);
     await f.close();
   });
-  return { ...f, invoke, sender, openExternal, recoverDrafts, withDraftOwner };
+  return { ...f, invoke, sender, openExternal, recoverDrafts, withDraftOwner, isAuthorizedRenderer };
 }
 
 describe('GetTok initiating renderer ownership', () => {
+  it('refuses every GetTok IPC operation from an unauthorized document or subframe', async () => {
+    const f = await setup();
+    const statusReads = f.client.status.mock.calls.length;
+    const ensure = vi.spyOn(GetTokRecipientCoordinator.prototype, 'ensure');
+    const cancel = vi.spyOn(GetTokConnectionController.prototype, 'cancelSignIn');
+    for (const channel of [
+      GETTOK_CHANNELS.snapshot,
+      GETTOK_CHANNELS.signIn,
+      GETTOK_CHANNELS.cancel,
+      GETTOK_CHANNELS.disconnect,
+      GETTOK_CHANNELS.refresh,
+      GETTOK_CHANNELS.portal,
+      GETTOK_CHANNELS.recipient,
+    ]) {
+      f.isAuthorizedRenderer.mockReturnValue(false);
+      await expect(f.invoke(channel, '1')).rejects.toThrow('trusted Desktop document');
+      f.isAuthorizedRenderer.mockReturnValue(true);
+      await expect(f.invoke(channel, '1', { url: 'file:///desktop/index.html' })).rejects.toThrow(
+        'trusted Desktop document'
+      );
+    }
+    expect(f.client.status).toHaveBeenCalledTimes(statusReads);
+    expect(f.client.begin).not.toHaveBeenCalled();
+    expect(f.client.revoke).not.toHaveBeenCalled();
+    expect(ensure).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(f.openExternal).not.toHaveBeenCalled();
+    expect(await f.invoke(GETTOK_CHANNELS.snapshot)).toMatchObject({ phase: 'connected' });
+  });
+
+  it('rechecks the document after asynchronous restore before returning an account snapshot', async () => {
+    const restored = deferred<void>();
+    const f = await setup({ restore: restored.promise });
+    const snapshot = f.invoke(GETTOK_CHANNELS.snapshot);
+    const rejected = expect(snapshot).rejects.toThrow('trusted Desktop document');
+    f.isAuthorizedRenderer.mockReturnValue(false);
+    restored.resolve();
+    await rejected;
+  });
+
   it('rejects an overlong participant name before resolving or allocating a recipient', async () => {
     const f = await setup();
     const startupModelReads = f.client.models.mock.calls.length;
