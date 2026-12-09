@@ -23,7 +23,7 @@ export class PackageOnlyCodexRuntimeInstaller {
 
   private status(status: CodexRuntimeStatus): CodexRuntimeStatus {
     if (!status.installed || status.state !== 'ready') return status;
-    if (!status.version || !isQualifiedCodexVersion(normalizeVersion(status.version)))
+    if (!status.version || !isQualifiedCodexVersion(status.version))
       return {
         ...status,
         state: 'failed',
