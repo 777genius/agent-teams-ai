@@ -8,7 +8,6 @@ import { commitRuntimeInput } from './commitRuntimeInput.js';
 import { hasRuntimeMemberHandle, RuntimeOpenPreparation } from './RuntimeOpenPreparation.js';
 import { preparedInputProof, prepareRuntimeInput } from './inputPreparation.js';
 import { randomUUID } from 'node:crypto';
-
 import type { RuntimeProcessOutput, RuntimeProviderActivity } from './providerActivityContracts.js';
 import { RuntimeOwnerError } from './contracts.js';
 import { CheckpointCoordinator } from './CheckpointCoordinator.js';
@@ -298,8 +297,7 @@ export class RuntimeOwner {
       ) {
         throw new RuntimeOwnerError('busy');
       }
-      // No Runtime receipt yet: the original Team outbox remains pending and
-      // its next progress-driven pass performs the same-ID admission.
+      // Without a Runtime receipt, the Team outbox retries same-ID admission on its next progress pass.
       if (this.opening.isPreparing(intent.binding))
         return { inputId: intent.inputId, outcome: 'not_admitted' };
       const input: RuntimeInput = {

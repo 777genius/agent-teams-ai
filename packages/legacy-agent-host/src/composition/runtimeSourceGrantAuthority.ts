@@ -259,7 +259,8 @@ export function readOriginalRuntimeSourcePublication(
   saved: StoredRuntimeSourceCommand,
   seedFor: (grant: RuntimeSourceGrant) => ProviderManagementProfile,
   prepared?: PreparedRuntimeSourceSeeds,
-  candidate?: PreparedRuntimeSourceCandidate
+  candidate?: PreparedRuntimeSourceCandidate,
+  assertOriginal?: () => void
 ): PublishRuntimeSource {
   const input = readStoredRuntimeSourcePublication(saved);
   const seed = seedFor(input.grant);
@@ -268,12 +269,12 @@ export function readOriginalRuntimeSourcePublication(
     saved.configRevision !== seed.configRevision ||
     saved.providerId !== seed.provider ||
     saved.selectionDigest !==
-      originalRuntimeSourceSelectionDigest(saved, input.grant, seed, prepared)
+      originalRuntimeSourceSelectionDigest(saved, input.grant, seed, prepared, assertOriginal)
   )
     return held();
   if (Object.hasOwn(saved, 'sourceIdentity')) {
     const original = protectedRuntimeSourceInputSchema.parse(input);
-    const proof = (prepared ?? held()).current(seed, original.sourceIdentity.fingerprintKdf);
+    const proof = (prepared ?? held()).current(seed, original.sourceIdentity.fingerprintKdf, assertOriginal);
     if (
       !isDeepStrictEqual(
         PreparedRuntimeSourceSeed.prototype.candidateIdentity.call(

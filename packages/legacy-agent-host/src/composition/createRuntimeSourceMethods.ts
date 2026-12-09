@@ -702,11 +702,9 @@ export function readRuntimeSourcePublicationSnapshot(
   // This snapshot is request data for the same owner's later selected qualification.
   const input = Object.hasOwn(saved, 'sourceIdentity')
     ? readStoredRuntimeSourcePublication(saved)
-    : readOriginalRuntimeSourcePublication(
-        saved,
-        (value) => state.seed(value),
-        state.preparation.proofs
-      );
+    : readOriginalRuntimeSourcePublication(saved, (value) => state.seed(value), state.preparation.proofs,
+        undefined, saved.selectionFingerprintKdf === undefined ? undefined
+          : state.seedCurrent(grant, state.seed(grant), state.identity(saved.selectionFingerprintKdf)));
   state.assertOriginalGrant(grant, input.grant);
   if (Object.hasOwn(saved, 'sourceIdentity')) {
     const {
@@ -758,14 +756,15 @@ export function readLegacyRuntimeSourceLookup(
   commandId: string,
   entry: RuntimeSourceCustody
 ): RuntimeSourcePublication | null {
-  const seed = state.seed(grant);
-  const saved = state.commands.read(commandId);
+  const seed = state.seed(grant), saved = state.commands.read(commandId);
   if (!saved) return null;
   if (
     saved.kind !== 'runtime.source' ||
     saved.sourceId !== grant.targetId ||
     saved.selectionDigest !==
-      originalRuntimeSourceSelectionDigest(saved, grant, seed, state.preparation.proofs)
+      originalRuntimeSourceSelectionDigest(saved, grant, seed, state.preparation.proofs,
+        saved.selectionFingerprintKdf === undefined ? undefined
+          : state.seedCurrent(grant, seed, state.identity(saved.selectionFingerprintKdf)))
   )
     fail('conflict');
   const record = state.read().records.find((row) => row.commandId === commandId);

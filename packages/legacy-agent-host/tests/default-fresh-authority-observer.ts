@@ -144,8 +144,14 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
       assert.equal(new Set(value.tokens).size, 1, 'the whole pair retains its original canonical token');
     }
     const later = measure();
-    assert.deepEqual(later.map(value => ({ ...value, tokens: value.tokens.length })),
-      observed.map(value => ({ ...value, tokens: value.tokens.length })),
+    const originalObservations = (invocation: Row[]) => invocation.map(value => {
+      // An unrelated /tmp ancestor change can legitimately require another full census.
+      // Every invocation still performs its own preflight and all original observations.
+      assert.ok(value.fullCensuses >= 1 && value.fullCensuses <= value.namespaceReads,
+        'each physical fence performs a full preflight and revalidates every namespace read');
+      return { namespaceReads: value.namespaceReads, tokens: value.tokens.length, checks: value.checks };
+    });
+    assert.deepEqual(originalObservations(later), originalObservations(observed),
       'the next callback retains every original observation and physical boundary');
     const beforeTokens = new Set(observed.flatMap(value => value.tokens));
     assert.ok(later.flatMap(value => value.tokens).every(token => !beforeTokens.has(token)),

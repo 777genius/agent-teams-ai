@@ -2,6 +2,81 @@
 
 Status: in progress. This is a continuation of the existing Stage 1 work.
 
+## Qualification continuation — 9 December 2026
+
+The recovered branch was `e840727ea811419e0f64fe86b10f11089b45c764`.
+Stop correction `4449cfd74d3f0fbae1d851f1f2297899b081e8ce` is published to the
+same PR branch. The Git Data publication was verified against the locally tested
+tree `7db2a4e95afb244041012c7601a072c42664e7e7`; it changes commit metadata,
+not the tested files. No force update or main merge was performed.
+
+### Confirmed defects and preserved contracts
+
+- Aggregate Stop previously retired the primary owner before its final launch
+  publication clear. The narrow retired-run continuation requires the captured
+  owner to remain current after joined Stop and rollback. The physical store
+  still compares `expectedRunId`, including inside queued work. A rollback-created
+  synthetic owner is retired only after its own confirmed cleanup and only if
+  the captured object remains current; an intervening replacement is preserved.
+- Retained source digest checks must use the same owner callback that prepared
+  their nominal proof. Five original-reader callsites and their shared helper
+  retain that callback. Multiple valid prepared versions remain valid through
+  their respective original carriers; a legacy lookup with no owner proof does
+  not select an arbitrary version. Markerless compatibility is unchanged.
+- Conversation metadata and message pages describe the same retained signed
+  marker. Their revision now follows that marker rather than Runtime file stat
+  changes caused by Stop or other lifecycle writes. Metadata does not read the
+  derived conversation body. A missing required original record, an invalid
+  marker or revoked original authority still refuses the read. A legitimately
+  empty conversation without retained activity remains readable.
+- TEST fixtures retain one actual fingerprint Header owner for fresh and cold
+  capture. Initial descriptors remain without a Launch until explicit
+  `{initial: true}` capture. Retained-read negative scenarios prepare that real
+  initial Launch before testing custody loss; ordinary metadata reads do not
+  synthesize one. Runtime-release observations follow the actual owner boundary.
+- Semantic cold-probe and Codex-accounting tests use controlled clocks for their
+  original leases. The probe lease remains 10 seconds; Codex fresh Restart keeps
+  its original 1-second native budget and 10-second test watchdog. Separate
+  exact-cutoff assertions require refusal without additional native allocation.
+  These tests do not claim wall-clock performance qualification.
+- The authority observer retains exact namespace/state/control checks and the
+  bounded number of full censuses. It no longer requires equal census counts
+  across separate calls when an unrelated ancestor-directory change legitimately
+  requires another full scan. Sticky-denial and mutation cases remain intact.
+
+### Executed evidence and remaining qualification
+
+The first four-suite Host baseline on the recovered source reported 142 PASS,
+16 FAIL and 2 timeout cancellations out of 160 cases, with zero skips. These
+failures are being repaired by cause and requalified; that baseline is not PASS.
+
+| Cohort | Observed result and scope |
+| --- | --- |
+| Stop before correction | Two original aggregate Stop failures reproduced. |
+| Stop after correction | 355/355 safe service E2E; 126/126 aggregate, boundary and physical-store cases. Independent review found and then verified the synthetic-owner edge. |
+| OAuth and retained-account security cohort | 260/260 PASS in nine files, including original durable cleanup. |
+| Conversation and authority cohort | 22/22 PASS across Host conversation, activity and cursor/authority cases. Metadata reads no derived body; revision survives Stop and cold read. |
+| Desktop harness prerequisites | 804 PASS, one skipped, zero failed. This is not an actual Desktop journey. |
+| Whole Desktop typecheck | Earlier native compiler attempts exited 137 without diagnostics. No PASS is inferred. A single-checker execution will preserve the complete project and strict options. |
+
+The final retained-source/saved-probe/initial-capture cohort, full test types and
+paired deadline cases are still being qualified. The strict Host source build
+passes. Existing source caps and provisioning boundaries remain unchanged.
+
+Actual Electron 44.10.1 can open a window on the isolated authenticated Linux TEST
+display. The runtime package, Node, Corepack and pnpm inputs are pinned. This
+environment check is not evidence that the original Team, management, lifecycle
+or native provider journeys have passed. They require clean published inputs and
+their existing proof receipts. Native support download was diagnosed separately;
+successful download alone is not native qualification.
+
+The published Stop head has 36 queued workflows and one pending workflow at the
+last observation. They are not counted as successful checks. CodeQL #628 remains
+open: the available diagnostic artifact is partial, and child #1340 has diverged
+code and unresolved review work. Do not infer complete security qualification or
+merge that child wholesale from its existence. Continue the original remaining
+gates without loosening source pins, deadlines, cleanup or negative assertions.
+
 ## Recovered input
 
 - PR head: `8e9703408243f1c25542636f5a22416431e64ecb`.

@@ -28,7 +28,7 @@ import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDra
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { CreateTeamLaunchCoordinator } from '../dist/composition/CreateTeamLaunchCoordinator.js';
 import { HostTeamProjectContexts } from '../dist/team-project-context/HostTeamProjectContexts.js';
-import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { createOpenCodeLocalModelReadiness } from '../dist/adapters/providers/OpenCodeLocalModelReadiness.js';
 import { captureOpenCodeReadinessOrigin } from '../dist/adapters/providers/OpenCodeReadinessOrigin.js';
@@ -291,12 +291,14 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
     if (!current) throw new TeamLaunchError('hold', 'TEST-writer');
   };
   // The fixture owns a fresh TEST root; production header-adoption policy is not bypassed.
-  const identity = new FileHostFingerprintIdentity(root,
-    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertCurrent)
-    .createInitial(assertCurrent);
+  const identityStore = new ManagementFingerprintIdentity(root,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertCurrent,
+    new FileManagementCommandStore(root), assertCurrent);
+  const identity = identityStore.capture();
   const captureFingerprintIdentity = () => { identity.assertCurrent(); return identity; };
   const sources = withSources
-    ? await runtimeSourceSelectionFixture(profile, assertCurrent, captureFingerprintIdentity) : undefined;
+    ? await runtimeSourceSelectionFixture(profile, assertCurrent, captureFingerprintIdentity,
+      saved => identityStore.captureOriginal(saved)) : undefined;
   let templates = await prepareRuntimeTemplateFixture(profile, captureFingerprintIdentity, assertCurrent);
   const captureTemplates = () => templates;
   const openedExecutables: string[] = [], probeProfiles: string[] = [];

@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, parse as parsePath, sep } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
-import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
@@ -46,7 +46,7 @@ import { captureOpenCodeProbeAccount, capturePreparedModelReference, captureNati
 import type { LocalModelReadinessTransfer } from '../dist/composition/prepareTeamModelReadiness.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
-import { createMemberObservation, qualifyMemberObservation } from '../dist/composition/createMemberEntry.js';
+import { createMemberObservation, qualifyMemberObservation, readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
 import type { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
@@ -62,7 +62,7 @@ import { emptySession } from '../dist/runtime/sessionState.js';
 import { teamHostProfileSchema } from '../dist/composition/TeamHost.js';
 import { runtimeSourceSelectionFixture } from './fixtures/runtime-source-selection.ts';
 import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
-import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
+import type { HostedTeam, MemberEntry, MemberProfilePairs } from '../dist/composition/MemberEntry.js';
 import type { LocalModelReadinessOrigin, ReadinessSourceReference, NativeLocalReadinessEvidence, StoredModelProbe } from '../dist/management/commandRecords.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { ProviderManagementProfile } from '../dist/management/profile.js';
@@ -216,17 +216,18 @@ async function fixture(t: TestContext, withSources = false, configure?: (profile
   };
   let current = true;
   const assertWriter = () => { if (!current) throw new Error('TEST-stale-owner'); };
-  const identityStore = new FileHostFingerprintIdentity(root,
-    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertWriter);
-  identityStore.createInitial(() => {});
+  const identityStore = new ManagementFingerprintIdentity(root,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertWriter,
+    new FileManagementCommandStore(root), assertWriter);
+  const originalIdentity = identityStore.capture();
   const captureFingerprintIdentity = () => {
-    const original = identityStore.readExisting();
-    assert.ok(original, 'TEST expected the original Host fingerprint identity');
-    return original;
+    originalIdentity.assertCurrent();
+    return originalIdentity;
   };
   const targets = new PreparedManagementTargets(captureFingerprintIdentity);
   const sources = withSources
-    ? await runtimeSourceSelectionFixture(profile, assertWriter, captureFingerprintIdentity) : undefined;
+    ? await runtimeSourceSelectionFixture(profile, assertWriter, captureFingerprintIdentity,
+      saved => identityStore.captureOriginal(saved)) : undefined;
   let templates = await prepareRuntimeTemplateFixture(profile, captureFingerprintIdentity, assertWriter);
   const captureTemplates = () => templates;
   const runtime = new RuntimeTeamCoordinator({
@@ -291,7 +292,7 @@ async function fixture(t: TestContext, withSources = false, configure?: (profile
   };
 }
 
-/** A real historical Team/launch original for private readiness inspection; no Runtime is allocated. */
+/** Real initial or historical Team/launch originals for private readiness inspection; no Runtime is allocated. */
 async function readinessMemberOriginal(options: {
   fixture: Awaited<ReturnType<typeof fixture>>;
   profile: RuntimeMemberProfile;
@@ -300,6 +301,7 @@ async function readinessMemberOriginal(options: {
   hostIncarnation: string;
   definition?: HostedTeam['definition'];
   preparedBaseIdentity?: PreparedRuntimeProfileIdentity;
+  initial?: boolean;
   open(): Promise<never>;
 }) {
   const f = options.fixture, definition = structuredClone(options.definition ?? f.team.definition);
@@ -331,14 +333,18 @@ async function readinessMemberOriginal(options: {
   });
   const team: HostedTeam = { definition, owner, connection: owner.connect(f.profile.principalId) };
   const bindings = new FileTeamRuntimeBindings(store);
-  const launch = new TeamLaunchOwner({ definition: { launchId: options.binding.runId, rosterRevision: options.rosterRevision,
+  const historicalPairs = {
+    configurationDigest: runtimeDigest(options.profile), baseConfigurationDigest: runtimeDigest(options.profile),
+  };
+  const createLaunch = (pairs: MemberProfilePairs) => new TeamLaunchOwner({ definition: { launchId: options.binding.runId, rosterRevision: options.rosterRevision,
     members: [{ memberId: options.profile.memberId, binding: options.binding,
-      configurationDigest: runtimeDigest(options.profile), baseConfigurationDigest: runtimeDigest(options.profile),
+      ...pairs,
       runtimeGeneration: options.profile.generation, contextDigest: runtimeDigest('TEST-no-input'),
       configRevision: options.profile.configRevision, skipped: false, timeoutMs: 1000 }] },
     hostIncarnation: options.hostIncarnation, store,
     authorized: (action, callback) => owner.withLaunchAuthority(f.profile.principalId, action, callback),
     runtime: { read: () => ({ attached: false, nativeReady: false }), open: options.open } });
+  let launch = options.initial ? undefined : createLaunch(historicalPairs);
   const current = () => {
     f.captureFingerprintIdentity().assertCurrent();
     owner.withLaunchAuthority(f.profile.principalId, 'read', () => {});
@@ -353,10 +359,12 @@ async function readinessMemberOriginal(options: {
     identity: f.captureFingerprintIdentity(),
     ...(options.preparedBaseIdentity ? { preparedBaseIdentity: options.preparedBaseIdentity } : {}),
     assertStableOriginal: current, assertPreparationCurrent: current, readOriginal });
+  // Initial preparation captures the entry before its Launch publishes any runtime selection.
+  const expectedPairs = options.initial ? readMemberProfilePairs(entry) : historicalPairs;
+  launch ??= createLaunch(expectedPairs);
   assert.deepEqual(entry.binding, options.binding);
-  assert.deepEqual(entry.readProfileOriginal().pairs, {
-    configurationDigest: runtimeDigest(options.profile), baseConfigurationDigest: runtimeDigest(options.profile),
-  });
+  assert.deepEqual(entry.readProfileOriginal().pairs, expectedPairs);
+  if (options.initial) assert.equal(entry.selection, undefined);
   return { entry, launch };
 }
 
@@ -731,8 +739,9 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
     trace = []; tokens = []; outsideCalls = []; namespaces = fullCensuses = states = publications = 0;
     selectedOriginals = new Set(); globalSelections = 0;
     failAt = failure; afterA = mutate; observing = true;
-    try { return { value: action(), trace, tokens, outsideCalls, publications, fullCensuses, selectedOriginals, globalSelections }; }
-    catch { return { value: false, trace, tokens, outsideCalls, publications, fullCensuses, selectedOriginals, globalSelections }; }
+    try { return { value: action(), error: undefined, trace, tokens, outsideCalls, publications, fullCensuses, selectedOriginals, globalSelections }; }
+    catch (error) { return { value: false, error: error instanceof Error ? error.stack : String(error),
+      trace, tokens, outsideCalls, publications, fullCensuses, selectedOriginals, globalSelections }; }
     finally { observing = false; failAt = undefined; afterA = undefined; ownerCurrent = true;
       assert.equal(fs.existsSync(lock), false, 'every synchronous exit releases its Team lock'); for (const mock of mocks) mock.mock.resetCalls(); }
   };
@@ -784,7 +793,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
         for (const mock of mocks) mock.mock.resetCalls();
       };
       const old = measure(original), joined = measure(actual);
-      assert.equal(old.value, true); assert.equal(joined.value, true);
+      assert.equal(old.value, true, old.error); assert.equal(joined.value, true, joined.error);
       assert.deepEqual(old.trace, order); assert.deepEqual(joined.trace, order);
       assert.equal(old.publications, 2); assert.equal(joined.publications, 1);
       assert.equal(old.fullCensuses, 2); assert.equal(joined.fullCensuses, 1,
@@ -846,6 +855,10 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
 test('unstarted seed model preflight follows current published source without allocating or rebinding the original runtime', async t => {
   let allocations = 0;
   const f = await initialSeedFixture(t, () => { allocations++; });
+  const originals = () => f.runtime.readInitialRuntimeObservations().map(({ binding, profile }) => ({ binding, profile }));
+  const initial = structuredClone(originals());
+  assert.equal(initial.length, 1);
+  assert.equal(initial[0]!.binding.runId, f.profile.teams[0]!.scope.runId);
   const selected = await f.sources!.publish('TEST-initial-seed-source-B');
   const before = files(f.root);
   const view = (await f.view());
@@ -855,8 +868,8 @@ test('unstarted seed model preflight follows current published source without al
   assert.equal(probe.profile?.executable.path, selected.executable.path);
   assert.match(view.source.sourceId, /^saved-model-/u);
   let runtimeReads = 0;
-  const readRuntime = RuntimeOwner.prototype.readCapturedSession;
-  const runtimeObservation = t.mock.method(RuntimeOwner.prototype, 'readCapturedSession', function(this: RuntimeOwner,
+  const readRuntime = RuntimeOwner.prototype.assertMemberReleased;
+  const runtimeObservation = t.mock.method(RuntimeOwner.prototype, 'assertMemberReleased', function(this: RuntimeOwner,
     binding: Parameters<typeof readRuntime>[0]) {
     assert.equal(fs.existsSync(join(f.root, 'teams/test-imported/.host-owner/authority.lock')), false);
     runtimeReads++; return readRuntime.call(this, binding);
@@ -866,9 +879,11 @@ test('unstarted seed model preflight follows current published source without al
   assert.equal(allocations, 0);
   assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
   assert.deepEqual(files(f.root), before);
-  const original = await f.runtime.executeLaunch('TEST-imported-team', 'configuration.read', 'TEST-original-read', {});
-  assert.equal((original as { launch: { launchId: string } }).launch.launchId,
-    f.profile.teams[0]!.scope.runId);
+  assert.deepEqual(originals(), initial, 'preflight preserves the real initial bindings and public profile metadata');
+  assert.equal(f.runtime.hasCurrentCapture('TEST-imported-team'), false);
+  assert.throws(() => f.runtime.executeLaunch('TEST-imported-team', 'configuration.read', 'TEST-original-read', {}),
+    { code: 'invalid', reason: 'team' }, 'metadata-only initialization has no Launch before explicit initial capture');
+  assert.deepEqual(files(f.root), before);
   await f.sources!.publish('TEST-initial-seed-source-C');
   assert.equal(probe.isCurrent(), false);
   await assert.rejects(() => f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start'),
@@ -881,6 +896,7 @@ for (const blocked of ['attached', 'held', 'pending-input', 'unavailable'] as co
   test(`unstarted seed retains current model reads and refuses prospective evidence when ${blocked}`, async t => {
     let allocations = 0;
     const f = await initialSeedFixture(t, () => { allocations++; });
+    await f.runtime.executeLaunch('TEST-imported-team', 'capture', 'TEST-seed-initial-' + blocked, { initial: true });
     await f.sources!.publish(`TEST-seed-guard-${blocked}`);
     const input: TeamModelProbeSelection = { ...(await f.selection()),
       draft: { providerId: 'anthropic', target: { kind: 'lead' }, workspace: f.root } };
@@ -1597,7 +1613,7 @@ test('Team probe read rejects completed evidence after physical config-directory
           runId: 'TEST-file-run', memberId: member.memberId, generation: '1' };
         const { entry, launch } = await readinessMemberOriginal({ fixture: own, profile: member, binding,
           rosterRevision: runtimeDigest(scope), hostIncarnation: 'TEST-file-host',
-          ...(initialProfile ? { definition: initialProfile.teams[0]! } : {}),
+          ...(initialProfile ? { definition: initialProfile.teams[0]!, initial: true } : {}),
           open: async () => { throw Error('TEST no business allocation in account proof'); } });
         try {
           if (initialProfile) {
@@ -1624,13 +1640,13 @@ test('Team probe read rejects completed evidence after physical config-directory
             }
             await admit();
             const attached = launch.readModelReadiness({ binding, configRevision: member.configRevision,
-              configurationDigest: runtimeDigest(member) });
+              ...readMemberProfilePairs(entry) });
             assert.deepEqual(attached.reference, selected);
             assert.equal(attached.consumer.cutoff, saved.expiresAt);
             assert.equal(attached.consumer.initialProfile, undefined, 'the original Linux proof remains a prepared arm');
             await admit();
             assert.deepEqual(launch.readModelReadiness({ binding, configRevision: member.configRevision,
-              configurationDigest: runtimeDigest(member) }), attached, 'same original pending attachment is a read-only replay');
+              ...readMemberProfilePairs(entry) }), attached, 'same original pending attachment is a read-only replay');
             await assert.rejects(() => admit(runtimeDigest('TEST-another-actor')), { code: 'hold' },
               'another actor cannot replace the retained initial attempt with a new consumer');
             assert.equal(nativeCalls, 1, 'initial attachment replay and refusal never spend a second probe');

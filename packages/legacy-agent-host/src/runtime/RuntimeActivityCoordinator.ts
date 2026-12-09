@@ -325,11 +325,10 @@ export class RuntimeActivityCoordinator implements RuntimeStore {
     const binding = normalizeBinding(raw);
     return this.options.store.fenced(binding, tx => {
       this.authorize(binding);
-      const metadata = mode === 'metadata' ? tx.metadata?.() : undefined;
-      const metadataOnly = mode === 'metadata' && tx.metadata !== undefined;
-      const record = metadataOnly ? undefined : tx.get();
-      const exists = metadataOnly ? metadata !== undefined : record !== undefined;
-      if (!exists && (requireRecord || this.options.events?.hasRetainedActivity?.(binding)))
+      // Both read modes describe the same signed conversation. Runtime file metadata
+      // also changes on lifecycle writes that do not change its retained text.
+      const record = tx.get();
+      if (!record && (requireRecord || this.options.events?.hasRetainedActivity?.(binding)))
         throw new RuntimeOwnerError('hold');
       if (record) validateConversationMarker(record);
       let gaps: RuntimeConversationRead['gaps'] = !this.conversationSupported() ? ['unsupported']
@@ -348,7 +347,7 @@ export class RuntimeActivityCoordinator implements RuntimeStore {
       }
       return { binding, revision: runtimeDigest({
         binding,
-        ...(metadataOnly ? { metadata: metadata ?? null } : { marker: record?.conversation ?? null }),
+        marker: record?.conversation ?? null,
         supported: this.conversationSupported(),
       }), gaps,
         ...(mode === 'messages' ? { messages: messages ?? [] } : {}) };

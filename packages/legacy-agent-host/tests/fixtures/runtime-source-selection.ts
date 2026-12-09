@@ -4,7 +4,6 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FileRuntimeSourceIndex } from '../../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../../dist/adapters/providers/FileManagementCommandStore.js';
-import { ManagementFingerprintIdentity } from '../../dist/composition/ManagementFingerprintIdentity.js';
 import { RuntimeSourceIndex } from '../../dist/composition/RuntimeSourceIndex.js';
 import { teamModelProbeProfile } from '../../dist/composition/teamLaunchModelProbe.js';
 import { runtimeSourceProcessContextSchema } from '../../dist/owned-process/runtimeSourceSelections.js';
@@ -16,6 +15,7 @@ import type { QualifiedLauncherSourceOwner } from './native-host.ts';
 import type { TeamHostProfile } from '../../dist/composition/TeamHost.js';
 import type { RuntimeSourceGrant } from '../../dist/composition/runtimeSourceContracts.js';
 import type { CapturedHostFingerprintIdentity } from '../../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import type { StoredManagementCommand } from '../../dist/management/commandRecords.js';
 import type { CodexMemberProfile } from '../../dist/composition/runtimeProfile.js';
 import type {
   HostLauncherSourceSelection,
@@ -26,7 +26,8 @@ import type {
 export async function runtimeSourceSelectionFixture(
   profile: TeamHostProfile,
   assertWriter: () => void,
-  captureFingerprintIdentity: () => CapturedHostFingerprintIdentity
+  captureFingerprintIdentity: () => CapturedHostFingerprintIdentity,
+  captureOriginalFingerprintIdentity: (saved: StoredManagementCommand) => CapturedHostFingerprintIdentity
 ) {
   const template = profile.runtime!.providerTemplates![0]!;
   const bytes = '#!/bin/sh\nprintf TEST-source-selection\n';
@@ -57,15 +58,9 @@ export async function runtimeSourceSelectionFixture(
   // Sources published with a KDF header are re-read through the original-receipt port, exactly as the
   // production composition wires it (createHostProviderManagementComposition); without it the selected
   // source cannot be re-qualified and every original read holds.
-  const originals = new ManagementFingerprintIdentity(
-    profile.owner.storageRoot,
-    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId },
-    assertWriter,
-    new FileManagementCommandStore(profile.owner.storageRoot)
-  );
   const index = new RuntimeSourceIndex(profile, assertWriter, {
     captureFingerprintIdentity,
-    captureOriginalFingerprintIdentity: (saved) => originals.captureOriginal(saved),
+    captureOriginalFingerprintIdentity,
   });
   await index.initialize();
   return {

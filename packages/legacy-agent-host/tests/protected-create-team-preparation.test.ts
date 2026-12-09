@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
 import { captureLegacyCreateTeamProbeIdentity } from '../dist/composition/savedTeamModelProbe.js';
@@ -106,11 +107,13 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   } }), { mode: 0o600 });
   let current = true, headerReads = 0, nativeRuns = 0, nativeCloses = 0, writes = 0;
   const assertCurrent = () => { if (!current) deny(); };
-  const headerStore = new FileHostFingerprintIdentity(root,
-    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertCurrent);
-  const header = headerStore.createInitial(assertCurrent);
+  const headerStore = new ManagementFingerprintIdentity(root,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertCurrent,
+    new FileManagementCommandStore(root), assertCurrent);
+  const header = headerStore.capture();
   const captureHeader = () => { headerReads++; header.assertCurrent(); return header; };
-  const sources = withSources ? await runtimeSourceSelectionFixture(profile, assertCurrent, captureHeader) : undefined;
+  const sources = withSources ? await runtimeSourceSelectionFixture(profile, assertCurrent, captureHeader,
+    saved => headerStore.captureOriginal(saved)) : undefined;
   let templates = await prepareRuntimeTemplateFixture(profile, captureHeader, assertCurrent);
   const captureTemplates = () => templates;
   let initializeSources: (() => Promise<void>) | undefined;

@@ -13,6 +13,8 @@ export { selectCurrentRuntimeSourceRecord } from './runtimeSourceGrantAuthority.
 import {
   captureRuntimeSourceRecipeOriginalInput,
   captureRuntimeSourceStructuralHistory,
+  originalRuntimeSourceSelectionDigest,
+  RuntimeSourceUnavailable,
 } from './runtimeSourceGrantAuthority.js';
 import { captureManagementRuntimeSourceLauncherSelection } from './captureRuntimeProcessOrigin.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -30,10 +32,6 @@ import {
   PreparedRuntimeSourceBase,
   PreparedRuntimeSourceSeeds,
 } from './PreparedRuntimeSourceSeed.js';
-import {
-  originalRuntimeSourceSelectionDigest,
-  RuntimeSourceUnavailable,
-} from './runtimeSourceGrantAuthority.js';
 import { assertRuntimeSourceQualification } from './verifyRuntimeSourceCandidate.js';
 import {
   runtimeSourceProcessOriginSchema,

@@ -170,12 +170,12 @@ test('human member native replies survive original and restored cold conversatio
       nativeOptions: { approvalPolicy: 'on-request', sandbox: 'read-only' } };
   } });
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
-  const proofResults: boolean[] = [], observedOwners: TeamOwner[] = [];
-  const originalProof = TeamOwner.prototype.isRetainedHumanDirectDelivery;
+  const proofResults: (boolean | null)[] = [], observedOwners: TeamOwner[] = [];
+  const originalProof = TeamOwner.prototype.isRetainedHumanDirectDeliveries;
   if (typeof originalProof === 'function')
-    t.mock.method(TeamOwner.prototype, 'isRetainedHumanDirectDelivery', function(this: TeamOwner, ...args: Parameters<typeof originalProof>) {
+    t.mock.method(TeamOwner.prototype, 'isRetainedHumanDirectDeliveries', function(this: TeamOwner, ...args: Parameters<typeof originalProof>) {
       observedOwners.push(this);
-      const result = originalProof.apply(this, args); proofResults.push(result); return result;
+      const result = originalProof.apply(this, args); proofResults.push(...result); return result;
     });
   const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as {
     ok: boolean; value: { generation: string } };
@@ -288,6 +288,14 @@ test('human member native replies survive original and restored cold conversatio
 });
 test('ordinary lead replies replace their original signed conversation row without inbox writes or product feed churn', async t => {
   const f = await fixture(t, { changeProfile(value) { value.teams[0]!.members[0]!.role = 'lead'; } });
+  let conversationBodyReads = 0;
+  const readConversation = FileRuntimeStore.prototype.readConversation;
+  t.mock.method(FileRuntimeStore.prototype, 'readConversation', function (
+    this: FileRuntimeStore, ...args: Parameters<typeof readConversation>
+  ) {
+    conversationBodyReads++;
+    return readConversation.apply(this, args);
+  });
   assert.equal((await f.rpc('team.launch.read', {}) as { value: unknown }).value, null,
     'cold active metadata does not synthesize an unopened Launch');
   assert.equal(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.get()), undefined);
@@ -326,11 +334,15 @@ test('ordinary lead replies replace their original signed conversation row witho
   assert.equal(rows.length, 1);
   assert.deepEqual(rows[0], { ...reply, text: 'TEST boot ready' });
   assert.notEqual(completed.value.conversation?.revision, partial.value.conversation?.revision);
+  assert.ok(conversationBodyReads > 0, 'the original message path reads its derived conversation');
+  const bodiesBeforeMetadata = conversationBodyReads;
   const changed = await f.rpc('team.changes.read', { cursor: product.value.cursor }) as {
     value: { sequence: number; events: unknown[]; conversation: { revision: string } } };
   assert.equal(changed.value.sequence, product.value.sequence);
   assert.deepEqual(changed.value.events, [], 'derived replies are not product writes');
   assert.equal(changed.value.conversation.revision, completed.value.conversation?.revision);
+  assert.equal(conversationBodyReads, bodiesBeforeMetadata,
+    'conversation metadata reads its original Runtime marker without reading derived text');
   const snapshot = await f.rpc('team.snapshot', {}) as { value: { messages: { source?: string }[] } };
   assert.equal(snapshot.value.messages.some(row => row.source === 'lead_session'), false);
   for (const secret of [f.root, f.session().sessionRef, 'PRIVATE-config-session', input.operationRef])
@@ -341,11 +353,28 @@ test('ordinary lead replies replace their original signed conversation row witho
     tx => tx.get()?.inputs[0]?.terminal === 'succeeded'), 'original native terminal remains authoritative');
   const path = join(f.root, 'runtime-events', runtimeDigest(f.runtimeBinding) + '.conversation.json');
   const bytes = readFileSync(path), opens = f.opens();
+  const stopped = await f.rpc('runtime.stop', { memberId: 'alice-id' }) as { ok: boolean };
+  assert.equal(stopped.ok, true, JSON.stringify(stopped));
+  const bodiesBeforeStoppedMetadata = conversationBodyReads;
+  const stoppedChanges = await f.rpc('team.changes.read', {}) as {
+    ok: boolean; value: { conversation: { revision: string } } };
+  assert.equal(stoppedChanges.ok, true);
+  assert.equal(stoppedChanges.value.conversation.revision, completed.value.conversation?.revision,
+    'explicit Stop does not change the original retained text revision');
+  assert.equal(conversationBodyReads, bodiesBeforeStoppedMetadata,
+    'stopped metadata cannot read derived text');
   await f.restart();
   const cold = await f.rpc('team.messages.page', {}) as MessagePage;
   assert.equal(cold.ok, true);
   assert.deepEqual(cold.value.messages.filter(row => row.source === 'lead_session'), rows);
   assert.deepEqual(cold.value.conversation, completed.value.conversation);
+  const bodiesBeforeColdMetadata = conversationBodyReads;
+  const coldChanges = await f.rpc('team.changes.read', {}) as {
+    ok: boolean; value: { conversation: { revision: string } } };
+  assert.equal(coldChanges.ok, true);
+  assert.equal(coldChanges.value.conversation.revision, cold.value.conversation?.revision);
+  assert.equal(conversationBodyReads, bodiesBeforeColdMetadata,
+    'cold metadata cannot read derived text or reinterpret the original conversation revision');
   assert.deepEqual(await f.rpc('team.execute', command, { commandId: 'TEST-original-conversation' }), original);
   assert.deepEqual(readFileSync(path), bytes, 'cold page and original-ID replay perform no derived writes');
   assert.equal(f.opens(), opens); assert.equal(f.session().submits.length, 1, 'cold reads never replay native input');
@@ -4218,11 +4247,14 @@ test('stopped fresh capture admits its exact probe profile and cold replay retai
     rosterRevision: captured.value.launch.rosterRevision,
     memberId: 'alice-id', model: 'TEST-fresh-model', effort: 'medium', context: 'model-default',
   };
+  // Cold identity replay is independent of filesystem latency; expiry is tested below.
+  const probeNow = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: probeNow });
   const original = { commandId: 'TEST-stopped-original-probe' };
   assert.equal((await f.rpc('team.launch.probe.start', selection, original) as { ok: boolean }).ok, true);
   let completed = await f.rpc('team.launch.probe.read', selection, original);
-  const deadline = Date.now() + 5000;
-  while ((completed as { value?: { phase: string } }).value?.phase !== 'completed' && Date.now() < deadline) {
+  const deadline = performance.now() + 5000;
+  while ((completed as { value?: { phase: string } }).value?.phase !== 'completed' && performance.now() < deadline) {
     await tick();
     completed = await f.rpc('team.launch.probe.read', selection, original);
   }
@@ -4230,11 +4262,18 @@ test('stopped fresh capture admits its exact probe profile and cold replay retai
   assert.deepEqual(prepared, [expected.profileId]);
   assert.equal(runs, 1);
   assert.equal((completed as { value: { ok: boolean } }).value.ok, true);
+  const originalReceipt = completed as { ok: true; value: { ok: boolean; expiresAt: number } };
+  assert.equal(originalReceipt.value.expiresAt, probeNow + 10000, 'the original probe lease stays unchanged');
   await f.restart();
   assert.deepEqual(await f.rpc('team.launch.probe.start', selection, original), completed);
   assert.deepEqual(await f.rpc('team.launch.probe.read', selection, original), completed);
   assert.equal(runs, 1, 'cold replay cannot repeat a successful probe');
   assert.equal(f.opens(), 1, 'probe and cold restore cannot open member sessions');
+  t.mock.timers.setTime(originalReceipt.value.expiresAt);
+  assert.deepEqual(await f.rpc('team.launch.probe.read', selection, original), {
+    ...originalReceipt, value: { ...originalReceipt.value, ok: false },
+  }, 'cold replay expires at its original cutoff without changing the retained receipt');
+  assert.equal(runs, 1, 'expiry cannot redispatch the original probe');
   assert.equal((await f.rpc('team.launch.probe.start', selection, { commandId: 'TEST-new-explicit-probe' }) as { ok: boolean }).ok, true);
   await eventually(() => runs === 2, 'new explicit check admitted after cold restore');
   assert.deepEqual(prepared, [expected.profileId, expected.profileId]);
@@ -4777,6 +4816,7 @@ test(
   'Codex Host cost reports retained usage once without native dispatch or private snapshot leakage',
   { timeout: 10000 },
   async (t) => {
+    const settleLaunch = observeLaunchPreparations(t);
     const f = await fixture(t, {
       checkpointHistory: true,
       changeProfile(selected) {
@@ -4950,12 +4990,27 @@ test(
     const launch = await f.rpc('team.launch.read', {}) as { value: { launchId: string; rosterRevision: string } };
     const restart = { launchId: launch.value.launchId, rosterRevision: launch.value.rosterRevision,
       memberId: 'alice-id', expectedGeneration: resumed.value.generation, action: 'restart' };
-    for (const operation of ['prepare', 'execute']) {
-      const changed = await f.rpc('team.member.action.' + operation, restart,
-        { commandId: 'TEST-cost-fresh-restart' }) as { ok: boolean };
-      assert.equal(changed.ok, true, JSON.stringify(changed));
+    // This case qualifies accounting across generations, independent of physical KDF latency.
+    // The paired Host case below exercises this same original one-second cutoff.
+    const restartNow = Date.now();
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: restartNow });
+    try {
+      for (const operation of ['prepare', 'execute']) {
+        const changed = await f.rpc('team.member.action.' + operation, restart,
+          { commandId: 'TEST-cost-fresh-restart' }) as { ok: boolean };
+        assert.equal(changed.ok, true, JSON.stringify(changed));
+      }
+      await settleLaunch();
+      assert.equal(f.opens(), 3, 'explicit fresh Restart opens one new session');
+      const freshLaunch = await f.rpc('team.launch.read', {}) as {
+        value: { members: { memberId: string; attempt: { startedAtMs: number; deadlineMs: number } }[] } };
+      const attempt = freshLaunch.value.members.find(member => member.memberId === 'alice-id')!.attempt;
+      assert.equal(attempt.startedAtMs, restartNow);
+      assert.equal(attempt.deadlineMs, restartNow + 1000, 'fresh Restart keeps the original native budget');
+      t.mock.timers.tick(1000); // Settle the original timer after the actual preparation/open completed.
+    } finally {
+      t.mock.timers.reset();
     }
-    await eventually(() => f.opens() === 3, 'explicit fresh Restart opens one new session');
     assert.equal((await f.rpc('team.execute', { ...cost,
       payload: { ...cost.payload, messageId: 'TEST-cost-fresh' } },
       { commandId: 'TEST-cost-fresh' }) as { ok: boolean }).ok, true);
@@ -4979,6 +5034,72 @@ test(
       assert.equal(publicBytes.includes(secret), false);
   }
 );
+
+test('Codex fresh Restart refuses native allocation at its exact original deadline', { timeout: 10000 }, async t => {
+  const f = await fixture(t, { changeProfile(selected) {
+    selected.teams[0]!.members[0]!.role = 'lead';
+    const member = selected.runtime!.members[0]!;
+    if (member.provider !== 'claude') throw new Error('Expected Claude fixture');
+    const { nativeTools: _tools, autoAllowedTools: _allowed, configNamespace: _namespace,
+      nativeOptions: _options, ...common } = member;
+    selected.runtime!.members[0] = { ...common, provider: 'codex', protocolRevision: '0.162.0',
+      environment: { ...common.environment, CODEX_HOME: common.cwd },
+      nativeOptions: { approvalPolicy: 'on-request', sandbox: 'read-only' } };
+  } });
+  const opened = await f.rpc('runtime.open', { memberId: 'alice-id' }) as {
+    ok: boolean; value: { generation: string } };
+  assert.equal(opened.ok, true);
+  assert.equal((await f.rpc('runtime.stop', { memberId: 'alice-id' }) as { ok: boolean }).ok, true);
+  await f.restart();
+  const launch = await f.rpc('team.launch.read', {}) as { value: { launchId: string; rosterRevision: string } };
+  const restart = { launchId: launch.value.launchId, rosterRevision: launch.value.rosterRevision,
+    memberId: 'alice-id', expectedGeneration: opened.value.generation, action: 'restart' };
+  const restartNow = Date.now();
+  let owner: TeamLaunchOwner | undefined, refreshes = 0, refusal: unknown;
+  let clockProof: { validAt: number; refusedAt: number; deadlineRefreshes: number } | undefined;
+  const startMember = TeamLaunchOwner.prototype.startMember;
+  t.mock.method(TeamLaunchOwner.prototype, 'startMember', function (
+    this: TeamLaunchOwner, ...args: Parameters<typeof startMember>
+  ) { owner = this; return startMember.apply(this, args); });
+  const refresh = TeamLaunchOwner.prototype.refresh;
+  t.mock.method(TeamLaunchOwner.prototype, 'refresh', function (this: TeamLaunchOwner) {
+    refreshes++; return refresh.call(this);
+  });
+  const openSession = RuntimeSessionPreparation.prototype.open;
+  t.mock.method(RuntimeSessionPreparation.prototype, 'open', function (
+    this: RuntimeSessionPreparation, ...args: Parameters<typeof openSession>
+  ) {
+    t.mock.timers.tick(999);
+    this.assertCurrent(); // The actual prepared original still passes every authority guard.
+    const validAt = Date.now(), beforeTimer = refreshes;
+    t.mock.timers.tick(1);
+    clockProof = { validAt, refusedAt: Date.now(), deadlineRefreshes: refreshes - beforeTimer };
+    try { return openSession.apply(this, args); }
+    catch (error) { refusal = error; throw error; }
+  });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: restartNow });
+  try {
+    for (const operation of ['prepare', 'execute']) {
+      const result = await f.rpc('team.member.action.' + operation, restart,
+        { commandId: 'TEST-cost-expired-restart' }) as { ok: boolean };
+      assert.equal(result.ok, true, JSON.stringify(result));
+    }
+    assert.ok(owner);
+    await owner.settlePreparations();
+    assert.deepEqual(clockProof, { validAt: restartNow + 999, refusedAt: restartNow + 1000,
+      deadlineRefreshes: 1 }, 'the original timer fires at its unchanged cutoff');
+    assert.ok(refusal && typeof refusal === 'object' && 'reason' in refusal);
+    assert.equal(refusal.reason, 'opening-original-lost', 'the original Date guard refuses the prepared open');
+    const attempt = owner.read().members.find(member => member.memberId === 'alice-id')!.attempt;
+    assert.equal(attempt.startedAtMs, restartNow);
+    assert.equal(attempt.deadlineMs, restartNow + 1000);
+    assert.equal(attempt.status, 'failed'); assert.equal(attempt.noAllocation, true);
+    assert.equal(attempt.nativeReady, false);
+    assert.equal(f.opens(), 1, 'the expired fresh generation never reaches native allocation');
+  } finally {
+    t.mock.timers.reset();
+  }
+});
 
 test('composed original stderr survives failed startup before Runtime installs a native session', async t => {
   const opening = deferred<void>();
