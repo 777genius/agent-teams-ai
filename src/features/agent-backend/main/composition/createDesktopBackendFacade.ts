@@ -81,15 +81,17 @@ export function createDesktopBackendFacade(
                 ? {
                     observeLiveRosterCapture: async ({ liveRosterCapture, projectDefinition }) => {
                       assertBackendRequestGuard(captured.guard);
-                      const matches = context.definitions().filter(
-                        (row) =>
-                          row.contextId === definition.contextId &&
-                          ownerKey(row.owner) === ownerKey(definition.owner) &&
-                          row.scope.teamId === liveRosterCapture.teamId &&
-                          (projectDefinition
-                            ? row.projectContext?.logicalHandleId === handle.handleId
-                            : row.handleId === handle.handleId)
-                      );
+                      const matches = context
+                        .definitions()
+                        .filter(
+                          (row) =>
+                            row.contextId === definition.contextId &&
+                            ownerKey(row.owner) === ownerKey(definition.owner) &&
+                            row.scope.teamId === liveRosterCapture.teamId &&
+                            (projectDefinition
+                              ? row.projectContext?.logicalHandleId === handle.handleId
+                              : row.handleId === handle.handleId)
+                        );
                       if (matches.length !== 1 || context.sealed || context.router !== router)
                         throw new BackendRoutingError('hold', 'unknown');
                       const execution = { handleId: matches[0].handleId };

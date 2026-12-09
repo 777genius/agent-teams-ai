@@ -353,8 +353,7 @@ export async function requestWithLocalModelReadiness(
       liveRoster: { phase: 'read' },
     });
     current();
-    if (!object(raw) || !('liveRosterCapture' in raw || 'liveRosterPending' in raw))
-      return raw;
+    if (!object(raw) || !('liveRosterCapture' in raw || 'liveRosterPending' in raw)) return raw;
     const response = parseLiveRosterResponse(raw);
     if (response.ok && 'liveRosterPending' in response) return raw;
     // A read cannot turn a retained capture into authority to continue the original write.

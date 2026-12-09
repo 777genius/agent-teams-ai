@@ -325,7 +325,12 @@ function memberEnvironment(
   if (policy) {
     const pin = base.mcpPolicyPlugin ?? pluginPin;
     nonce = actual.LEGACY_AGENT_HOST_MCP_POLICY_NONCE;
-    if (!pin || !isCanonicalOpenCodeV1Version(base.protocolRevision) || !nonce || !/^[a-f0-9]{64}$/.test(nonce))
+    if (
+      !pin ||
+      !isCanonicalOpenCodeV1Version(base.protocolRevision) ||
+      !nonce ||
+      !/^[a-f0-9]{64}$/.test(nonce)
+    )
       return false;
     plugin = verifyOpenCodeMcpPolicyPlugin({ ...base, mcpPolicyPlugin: pin });
     mcp = capturedMcp(base, nativeMcp);
