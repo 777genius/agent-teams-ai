@@ -2017,7 +2017,7 @@ export const CreateTeamDialog = ({
   );
   const activeError =
     localError ??
-    (hostVerifiedSelection ? null : modelValidationError) ??
+    (launchTeam && !hostVerifiedSelection ? modelValidationError : null) ??
     provisioningErrorsByTeam[request.teamName] ??
     null;
   const effectivePrepare = useMemo(
