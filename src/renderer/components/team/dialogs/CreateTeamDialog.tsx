@@ -2355,7 +2355,7 @@ export const CreateTeamDialog = ({
   const createSubmitDisabled =
     !canCreate ||
     !draftLoaded ||
-    gatewayBindings.pending ||
+    (launchTeam && gatewayBindings.pending) ||
     isSubmitting ||
     (launchTeam && !launchPreflightSelectionReady) ||
     (launchTeam && prepareState === 'loading' && !canSkipPreflight()) ||
@@ -2369,9 +2369,9 @@ export const CreateTeamDialog = ({
     isNameTakenByExistingTeam ||
     isNameProvisioning ||
     !requestValidation.valid ||
-    (!runtimeSelectionUnresolved && !!modelValidationError && !hostVerifiedSelection) ||
-    teammateRuntimeCompatibility.blocksSubmission ||
-    worktreeGitBlocksSubmission ||
+    (launchTeam && !runtimeSelectionUnresolved && !!modelValidationError && !hostVerifiedSelection) ||
+    (launchTeam && teammateRuntimeCompatibility.blocksSubmission) ||
+    (launchTeam && worktreeGitBlocksSubmission) ||
     (launchTeam && customProjectFolder.blocksSubmit) ||
     prepareBlocksCreate;
   const createSubmitState: QueuedSubmitState =
