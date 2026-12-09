@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, stat, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -74,6 +74,170 @@ export interface NativeHostTeam {
 export const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const nativeStagedOpenCodePath = (temporaryRoot: string) =>
   path.join(temporaryRoot, 'native-gettok-opencode/node_modules/opencode-linux-x64/bin/opencode');
+
+export interface NativeClaudeSelection {
+  executable: string;
+  binarySha256: string;
+  version: string;
+}
+
+/** Select the real Claude leaf already installed by the frozen Host provider closure. */
+export async function configureNativeClaudeRuntime(
+  desktop: DesktopFixture,
+  baseUrl: string
+): Promise<NativeClaudeSelection> {
+  const origin = new URL(baseUrl);
+  assert(origin.origin === baseUrl && origin.hostname === '127.0.0.1');
+  const providerRoot = await realpath(
+    path.join(repo, 'packages/legacy-agent-host/node_modules/@agent-teams/provider-implementations')
+  );
+  const readPackage = async (root: string) =>
+    JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as {
+      name: string;
+      version: string;
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+    };
+  const provider = await readPackage(providerRoot);
+  assert.equal(provider.name, '@agent-teams/provider-implementations');
+  const sdkRoot = await realpath(
+    path.resolve(providerRoot, '../../@anthropic-ai/claude-agent-sdk')
+  );
+  const sdk = await readPackage(sdkRoot);
+  assert.equal(sdk.name, '@anthropic-ai/claude-agent-sdk');
+  assert.equal(sdk.version, provider.dependencies?.[sdk.name]);
+  const nativeName = `claude-agent-sdk-${process.platform}-${process.arch}`;
+  const nativeRoot = await realpath(path.resolve(sdkRoot, '..', nativeName));
+  const native = await readPackage(nativeRoot);
+  assert.equal(native.name, `@anthropic-ai/${nativeName}`);
+  assert.equal(native.version, sdk.optionalDependencies?.[native.name]);
+  const executable = await realpath(path.join(nativeRoot, 'claude'));
+  const binarySha256 = createHash('sha256')
+    .update(await readFile(executable))
+    .digest('hex');
+  const { desktopClaudeSha256 } =
+    await import('../../legacy-agent-host/desktop-claude-native-selection.ts');
+  assert.equal(binarySha256, desktopClaudeSha256(), 'The existing native Claude pin must match');
+  await symlink(executable, path.join(desktop.dirs.bin, 'claude'));
+  const home = path.join(desktop.dirs.home, '.claude');
+  await mkdir(home, { mode: 0o700 });
+  const credential = 'synthetic-owned-key';
+  desktop.secrets.push(credential);
+  const modelEnvironment = { ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_API_KEY: credential };
+  await writeFile(path.join(home, 'settings.json'), JSON.stringify({ env: modelEnvironment }), {
+    mode: 0o600,
+  });
+  Object.assign(desktop.env, modelEnvironment, {
+    // resolveNative checks this existing provider override before merged shell PATH.
+    CLAUDE_CLI_PATH: executable,
+    CLAUDE_CONFIG_DIR: home,
+    AGENT_TEAMS_E2E_CLAUDE_LOCAL_MODEL: '1',
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    DISABLE_AUTOUPDATER: '1',
+    DISABLE_ERROR_REPORTING: '1',
+    DISABLE_TELEMETRY: '1',
+  });
+  const version = execFileSync(executable, ['--version'], {
+    env: desktop.env,
+    encoding: 'utf8',
+    timeout: 30_000,
+  }).trim();
+  assert(/^\d+\.\d+\.\d+\b/.test(version), 'The selected native CLI must identify its version');
+  await desktop.evidence('native-claude-binary.json', {
+    executable,
+    binarySha256,
+    version,
+    providerVersion: provider.version,
+    sdkVersion: sdk.version,
+    isolatedHome: true,
+    syntheticLoopbackModel: true,
+    source: 'frozen-provider-sdk',
+  });
+  return { executable, binarySha256, version };
+}
+
+/** Both real execution and model admission must use the original selected native CLI. */
+export function assertNativeClaudeCapturedPins(
+  selected: NativeClaudeSelection,
+  runtime: readonly { provider: string; executable: { path: string; sha256: string } }[],
+  management: readonly { provider: string; executable: { path: string; sha256: string } }[]
+): void {
+  for (const rows of [runtime, management]) {
+    const claude = rows.filter((row) => row.provider === 'claude');
+    assert(claude.length > 0, 'The actual Host must capture native Claude');
+    for (const entry of claude)
+      assert.deepEqual(
+        entry.executable,
+        { path: selected.executable, sha256: selected.binarySha256 },
+        'The actual Host must select the frozen native executable, not another PATH candidate'
+      );
+  }
+}
+
+/** Read the existing immutable Main-produced selection; never archive or rewrite it. */
+export async function assertNativeClaudeRuntimeSelection(
+  desktop: DesktopFixture,
+  selected: NativeClaudeSelection
+): Promise<void> {
+  const { captureProfileOriginal, decodeDesktopBackendDescriptor } =
+    await import('@agent-teams/legacy-agent-host/owned-process/captured-profile');
+  const { teamHostProfileSchema } = await import('@agent-teams/legacy-agent-host/team-host');
+  const root = await realpath(path.join(desktop.dirs['user-data'], 'agent-backend', 'host'));
+  const pointerPath = path.join(root, 'current-selection.json');
+  const pointerBytes = await readFile(pointerPath);
+  assert(pointerBytes.length <= 16_384);
+  const pointer = JSON.parse(pointerBytes.toString('utf8')) as {
+    version: number;
+    descriptor: { path: string; sha256: string };
+  };
+  assert.equal(pointer.version, 1);
+  const ownedPath = (value: string) => {
+    assert(
+      path.isAbsolute(value) && value === path.resolve(value) && value.startsWith(root + path.sep)
+    );
+    return value;
+  };
+  const descriptorOriginal = captureProfileOriginal({
+    path: ownedPath(pointer.descriptor.path),
+    sha256: pointer.descriptor.sha256,
+    role: 'desktop-descriptor',
+  });
+  const descriptor = decodeDesktopBackendDescriptor(descriptorOriginal.value);
+  assert.equal(descriptor.owners.length, 1);
+  const owner = descriptor.owners[0]!;
+  assert.equal(descriptor.defaultOwner.ownerId, owner.ownerId);
+  assert.equal(descriptor.defaultOwner.revision, owner.revision);
+  const profileOriginal = captureProfileOriginal({
+    path: ownedPath(owner.profile.env.LEGACY_AGENT_HOST_PROFILE_PATH!),
+    sha256: owner.profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256!,
+    role: 'host-profile',
+  });
+  const profile = teamHostProfileSchema.parse(profileOriginal.value);
+  assert.equal(profile.owner.ownerId, owner.ownerId);
+  assert.equal(profile.owner.revision, owner.revision);
+  assert.equal(profile.owner.storageRoot, owner.storageRoot);
+  assert.equal(profile.owner.buildId, owner.profile.expectedBuildId);
+  assert.equal(profile.owner.nodeSha256, owner.profile.nodeSha256);
+  assert.equal(profile.owner.hostEntrySha256, owner.profile.hostEntrySha256);
+  assertNativeClaudeCapturedPins(
+    selected,
+    profile.runtime?.providerTemplates ?? [],
+    profile.management ?? []
+  );
+  descriptorOriginal.assertCurrent();
+  profileOriginal.assertCurrent();
+  assert.deepEqual(
+    await readFile(pointerPath),
+    pointerBytes,
+    'The captured Main selection must remain current'
+  );
+  await desktop.evidence('live-membership-actual-claude-selection.json', {
+    ...selected,
+    source: 'main-produced-default-host',
+    runtimeAndModelAdmissionPinsMatch: true,
+  });
+}
 export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** Bound a single attempt without retrying an operation with an unknown outcome. */
 export async function withDeadline<T>(
@@ -375,7 +539,11 @@ export function redactNativeEvidence(
   return Object.fromEntries(
     Object.entries(value).map(([key, child]) => {
       if (exactEvidenceKeys.has(key)) return [key, child];
-      if (/^(?:accessToken|refreshToken|credential|apiKey|api_key|password|authorization|bearerToken)$/i.test(key))
+      if (
+        /^(?:accessToken|refreshToken|credential|apiKey|api_key|password|authorization|bearerToken)$/i.test(
+          key
+        )
+      )
         return [key, '[REDACTED]'];
       return [key, redactNativeEvidence(child, redactText)];
     })

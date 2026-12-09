@@ -20,10 +20,7 @@ import {
 } from '../gateway-provider/mockUpstream.ts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
-import type {
-  SendMessageResult,
-  TeamAgentRuntimeSnapshot,
-} from '../../../src/shared/types/team.ts';
+import type { SendMessageResult } from '../../../src/shared/types/team.ts';
 import type { MockUpstream, MockUpstreamCall } from '../gateway-provider/mockUpstream.ts';
 import type { BackendLaunchSnapshot } from '../../../src/features/agent-backend/contracts/launch.ts';
 import type { BackendRosterConfiguration } from '../../../src/features/agent-backend/contracts/roster.ts';
@@ -38,8 +35,8 @@ export const nativeOpenCodeQualificationVersion = '1.19.5';
 
 export const nativeMaximumOutputTokens = 32_000;
 export const nativeMaximumInputBytes = 256 * 1024;
-import { nativeOutputWitness } from './runtimeOutputWitness.mts';
-import type { MemberLogStreamResponse } from '../../../src/features/member-log-stream/contracts/index.ts';
+import { expectHostOutput as expectOutput } from './hostOutputProof.mts';
+export { expectHostOutput as expectOutput } from './hostOutputProof.mts';
 
 export function assertQualifiedRequests(
   calls: readonly MockUpstreamCall[],
@@ -360,144 +357,6 @@ export async function sendTurn(
   return result;
 }
 
-/**
- * expectOutput waits for exact assistant text on the public OpenCode execution
- * log stream used by the UI. It anchors the selected member, run, lane, and
- * session before polling so another runtime cannot satisfy the observation.
- * The stream API admits native transcripts through committed session bindings.
- * A second runtime snapshot rejects a projection when that binding changes
- * during the read. Claude summaries, user messages, thinking, error messages,
- * and quoted tokens cannot establish a successful assistant response.
- */
-export async function expectOutput(
-  desktop: DesktopFixture,
-  team: string,
-  member: string,
-  token: string
-): Promise<void> {
-  const runtime = await invoke<TeamAgentRuntimeSnapshot>(
-    desktop.page,
-    'teams',
-    'getTeamAgentRuntime',
-    team
-  );
-  const selected = runtime.members[member];
-  // The public primary snapshot omits its lane ID; TeamDataService assigns the
-  // lead the canonical primary lane, while secondary members publish their lane.
-  const laneId = selected?.laneId || (member === 'team-lead' ? 'primary' : undefined);
-  let witness = nativeOutputWitness({
-    team,
-    member,
-    laneId,
-    sessionId: selected?.runtimeSessionId,
-    token,
-    runtime,
-  });
-  const witnessName = `runtime-output-witness-${member}.json`;
-  await desktop.evidence(witnessName, { stage: 'identity', ...witness });
-  assert(
-    runtime.teamName === team &&
-      runtime.runId &&
-      selected?.providerId === 'opencode' &&
-      selected.runtimeSessionId &&
-      laneId,
-    'Exact OpenCode runtime identity is required for output evidence'
-  );
-  const sessionId = selected.runtimeSessionId;
-  let previousWitness = '';
-  try {
-    await poll(`actual ${member} response fidelity`, async () => {
-      const stream = await invoke<MemberLogStreamResponse>(
-        desktop.page,
-        'memberLogStream',
-        'getMemberLogStream',
-        team,
-        member,
-        { laneId, forceRefresh: true }
-      );
-      const current = await invoke<TeamAgentRuntimeSnapshot>(
-        desktop.page,
-        'teams',
-        'getTeamAgentRuntime',
-        team
-      );
-      witness = nativeOutputWitness({
-        team,
-        member,
-        laneId,
-        sessionId,
-        token,
-        runtime,
-        current,
-        stream,
-      });
-      const serialized = JSON.stringify(witness);
-      if (serialized !== previousWitness) {
-        await desktop.evidence(witnessName, { stage: 'stream', ...witness });
-        previousWitness = serialized;
-      }
-      const currentMember = current.members[member];
-      if (
-        current.teamName !== team ||
-        current.runId !== runtime.runId ||
-        currentMember?.providerId !== 'opencode' ||
-        currentMember.runtimeSessionId !== sessionId ||
-        (currentMember.laneId || 'primary') !== laneId
-      )
-        return false;
-      return stream.segments.some(
-        (segment) =>
-          segment.source.provider === 'opencode_runtime' &&
-          segment.source.sessionId === sessionId &&
-          segment.source.laneId === laneId &&
-          segment.actor.memberName === member &&
-          segment.actor.sessionId === sessionId &&
-          segment.chunks.some(
-            (chunk) =>
-              chunk.chunkType === 'ai' &&
-              chunk.responses.some((response) => {
-                if (
-                  response.type !== 'assistant' ||
-                  response.role !== 'assistant' ||
-                  response.isMeta ||
-                  response.level === 'error' ||
-                  response.sessionId !== sessionId
-                )
-                  return false;
-                const text =
-                  typeof response.content === 'string'
-                    ? response.content
-                    : response.content
-                        .map((block) => (block.type === 'text' ? block.text : ''))
-                        .join('');
-                return text.trim() === token;
-              })
-          )
-      );
-    });
-  } catch (error) {
-    await desktop.evidence(witnessName, {
-      stage: 'failed',
-      ...witness,
-      errorClass:
-        error instanceof Error && ['Error', 'AssertionError', 'TypeError'].includes(error.name)
-          ? error.name
-          : 'other',
-    });
-    throw error;
-  }
-  await desktop.evidence(`runtime-response-${member}-${token}.json`, {
-    team,
-    member,
-    token,
-    runId: runtime.runId,
-    laneId,
-    sessionId,
-    surface: 'member-log-stream',
-    observed: true,
-  });
-}
-
 /** A refused native operation cannot replace an existing owner or stop its runtime. */
 export function assertNativeRestartPreserved(
   before: {
@@ -632,7 +491,13 @@ export async function expectManagedNativeRestartHold(
     randomUUID(),
     'do'
   );
-  await expectOutput(desktop, executionTeam, 'team-lead', 'NATIVE_MANAGED_RESTART_HELD');
+  await expectOutput(
+    desktop,
+    executionTeam,
+    'team-lead',
+    'NATIVE_MANAGED_RESTART_HELD',
+    sent.messageId
+  );
   const events = upstream.events
     .slice(eventsBefore)
     .filter((event) => event.nativeCommandId === commandId);
@@ -656,8 +521,13 @@ export async function expectManagedNativeRestartHold(
     'Native hold cannot dispatch to the target'
   );
   const token = `STRICT_LAUNCH_NATIVE_AFTER_GUARD_${commandId}`;
-  await sendTurn(desktop, executionTeam, memberName, `Output only this exact token: ${token}`);
-  await expectOutput(desktop, executionTeam, memberName, token);
+  const continuedTurn = await sendTurn(
+    desktop,
+    executionTeam,
+    memberName,
+    `Output only this exact token: ${token}`
+  );
+  await expectOutput(desktop, executionTeam, memberName, token, continuedTurn.messageId);
   const continued = await observe();
   assertNativeRestartPreserved(before, continued);
   await desktop.evidence('native-managed-restart-hold.json', {

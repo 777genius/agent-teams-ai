@@ -1,0 +1,336 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  assertLiveManagedRequests,
+  assertLivePeerContinuity,
+  createLiveClaudeOracle,
+  liveClaudeModel,
+  liveClaudeTokens,
+  liveManagedToken,
+  liveOrdinaryPeer,
+} from '../../scripts/e2e/gettok-native/liveMembership.mts';
+import { assertFinalNativeUpstreamObservation } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
+import { assertNativeClaudeCapturedPins } from '../../scripts/e2e/gettok-native/support.mts';
+import { hasHostRuntimeOutput as hasLiveClaudeOutput } from '../../scripts/e2e/gettok-native/hostOutputProof.mts';
+
+import type { Json } from '../../scripts/e2e/group-chat-model-server.ts';
+import type { MockUpstreamCall } from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
+import type {
+  BackendActivitySnapshot,
+  BackendCommandReceipt,
+  BackendRuntimeSnapshot,
+} from '../../src/features/agent-backend/contracts/operations.ts';
+import type { TeamAgentRuntimeSnapshot } from '../../src/shared/types/team.ts';
+
+const request = (prompt: string): Json => ({
+  model: liveClaudeModel,
+  messages: [{ role: 'user', content: prompt }],
+  tools: [],
+});
+const probe = 'Reply only OK. Do not use tools, access files or run commands.';
+
+await test('native Claude qualification rejects another PATH binary in execution or model admission', () => {
+  const selected = {
+    executable: '/owned/sdk/claude',
+    binarySha256: 'a'.repeat(64),
+    version: 'qualified',
+  };
+  const original = {
+    provider: 'claude',
+    executable: { path: selected.executable, sha256: selected.binarySha256 },
+  };
+  assertNativeClaudeCapturedPins(selected, [original], [original]);
+  for (const other of [
+    { ...original, executable: { ...original.executable, path: '/usr/local/bin/claude' } },
+    { ...original, executable: { ...original.executable, sha256: 'b'.repeat(64) } },
+  ]) {
+    assert.throws(() => assertNativeClaudeCapturedPins(selected, [other], [original]));
+    assert.throws(() => assertNativeClaudeCapturedPins(selected, [original], [other]));
+  }
+  assert.throws(() => assertNativeClaudeCapturedPins(selected, [], [original]));
+  assert.throws(() => assertNativeClaudeCapturedPins(selected, [original], []));
+});
+
+await test('Claude live oracle admits bounded native probes and each owned before/after turn', () => {
+  const oracle = createLiveClaudeOracle();
+  assert.throws(() => oracle.assertCompleted());
+  assert.equal(oracle.respond(request(probe)).text, 'OK');
+  for (const token of liveClaudeTokens)
+    assert.equal(oracle.respond(request(`Output only this exact token: ${token}`)).text, token);
+  oracle.assertCompleted();
+  assert.throws(
+    () => oracle.respond(request(`Output only this exact token: ${liveClaudeTokens[0]}`)),
+    /One physical response/
+  );
+  assert.equal(oracle.observations.length, 5);
+});
+
+await test('Claude live oracle cannot borrow a prior, tool-result, or foreign model request', () => {
+  const oracle = createLiveClaudeOracle();
+  const old = `Output only this exact token: ${liveClaudeTokens[0]}`;
+  for (const body of [
+    { ...request(old), model: 'foreign-model' },
+    { ...request(probe), tools: [{ name: 'write' }] },
+    {
+      model: liveClaudeModel,
+      messages: [
+        { role: 'assistant', content: old },
+        { role: 'user', content: 'Unplanned turn' },
+      ],
+    },
+    {
+      model: liveClaudeModel,
+      messages: [{ role: 'user', content: [{ type: 'tool_result', content: old }] }],
+    },
+    {
+      model: liveClaudeModel,
+      messages: [
+        { role: 'assistant', content: 'Earlier turn' },
+        { role: 'user', content: probe },
+      ],
+    },
+    request('Output only this exact token: NATIVE_GETTOK_UNPLANNED'),
+  ])
+    assert.throws(() => oracle.respond(body));
+  assert.deepEqual(oracle.observations, []);
+});
+
+await test('Claude admission probe retries have a finite budget', () => {
+  const oracle = createLiveClaudeOracle();
+  for (let i = 0; i < 8; i++) oracle.respond(request(probe));
+  assert.throws(() => oracle.respond(request(probe)));
+  assert.equal(oracle.observations.length, 8);
+});
+
+const initial: TeamAgentRuntimeSnapshot = {
+  teamName: 'owned-execution',
+  runId: 'original-run',
+  updatedAt: '2026-12-09T00:00:00Z',
+  members: Object.fromEntries(
+    ['team-lead', liveOrdinaryPeer].map((name) => [
+      name,
+      {
+        memberName: name,
+        alive: true,
+        restartable: false,
+        providerId: 'anthropic' as const,
+        runtimeGeneration: `${name}-generation`,
+        runtimeModel: liveClaudeModel,
+        updatedAt: '2026-12-09T00:00:00Z',
+      },
+    ])
+  ),
+};
+
+await test('live membership preserves both peer generations despite an additional runtime', () => {
+  const after = structuredClone(initial);
+  after.members['live-managed'] = {
+    memberName: 'live-managed',
+    alive: true,
+    restartable: false,
+    providerId: 'opencode',
+    runtimeGeneration: 'managed-generation',
+    updatedAt: initial.updatedAt,
+  };
+  assertLivePeerContinuity(initial, after);
+  for (const member of ['team-lead', liveOrdinaryPeer]) {
+    for (const changes of [
+      { alive: false },
+      { runtimeGeneration: `${member}-successor` },
+      { providerId: 'opencode' as const },
+      { runtimeModel: 'other-model' },
+    ]) {
+      const changed = structuredClone(after);
+      Object.assign(changed.members[member]!, changes);
+      assert.throws(() => assertLivePeerContinuity(initial, changed));
+    }
+  }
+  assert.throws(() => assertLivePeerContinuity(initial, { ...after, runId: 'successor-run' }));
+  assert.throws(() => assertLivePeerContinuity(initial, { ...after, teamName: 'foreign-team' }));
+});
+
+const turn = {
+  messageId: 'original-message',
+  memberId: 'original-lead',
+  generation: 'generation-1',
+  token: liveClaudeTokens[0],
+};
+const receipt: BackendCommandReceipt = {
+  commandId: turn.messageId,
+  messageId: turn.messageId,
+  operation: 'message.send',
+  phase: 'completed',
+  deliveryId: 'original-input',
+  messageDelivery: {
+    memberId: turn.memberId,
+    generation: turn.generation,
+    inputId: 'original-input',
+  },
+};
+const runtime: BackendRuntimeSnapshot = {
+  memberId: turn.memberId,
+  generation: turn.generation,
+  phase: 'ready',
+  attached: true,
+  nativeReady: true,
+  custody: 'owned',
+  sealed: false,
+  interactions: [],
+  inputs: [{ inputId: 'original-input', phase: 'terminal', terminal: 'succeeded' }],
+};
+const activity: BackendActivitySnapshot = {
+  memberId: turn.memberId,
+  cursor: 'original-cursor',
+  retainedFrom: 0,
+  hasMore: false,
+  state: null,
+  events: [
+    {
+      sequence: 1,
+      eventId: 'original-output',
+      inputId: 'original-input',
+      data: {
+        kind: 'text',
+        messageRef: 'original-assistant',
+        block: 0,
+        phase: 'complete',
+        text: turn.token,
+      },
+    },
+  ],
+  latest: { text: [], tools: [], usage: [], compaction: null, interactions: [] },
+};
+
+await test('Claude output proof requires the exact successful native input and complete text', () => {
+  assert.equal(hasLiveClaudeOutput(turn, receipt, runtime, activity), true);
+  assert.equal(
+    hasLiveClaudeOutput(turn, { ...receipt, phase: 'applying' }, runtime, activity),
+    false
+  );
+  assert.equal(hasLiveClaudeOutput(turn, receipt, { ...runtime, inputs: [] }, activity), false);
+  assert.equal(
+    hasLiveClaudeOutput(turn, receipt, runtime, { ...activity, gap: { reason: 'retention' } }),
+    false
+  );
+  const event = activity.events[0]!;
+  for (const altered of [
+    { ...event, inputId: 'earlier-input' },
+    {
+      ...event,
+      data: {
+        kind: 'text' as const,
+        messageRef: 'output',
+        block: 0,
+        phase: 'snapshot' as const,
+        text: turn.token,
+      },
+    },
+    {
+      ...event,
+      data: {
+        kind: 'thinking' as const,
+        messageRef: 'output',
+        block: 0,
+        phase: 'complete' as const,
+        text: turn.token,
+      },
+    },
+    {
+      ...event,
+      data: {
+        kind: 'text' as const,
+        messageRef: 'output',
+        block: 0,
+        phase: 'complete' as const,
+        text: `Quoted ${turn.token}`,
+      },
+    },
+  ])
+    assert.equal(
+      hasLiveClaudeOutput(turn, receipt, runtime, { ...activity, events: [altered] }),
+      false
+    );
+});
+
+await test('Claude output rejects changed delivery, generation, participant and closed custody', () => {
+  assert.throws(() =>
+    hasLiveClaudeOutput(turn, { ...receipt, commandId: 'foreign-message' }, runtime, activity)
+  );
+  assert.throws(() =>
+    hasLiveClaudeOutput(
+      turn,
+      {
+        ...receipt,
+        messageDelivery: { ...receipt.messageDelivery!, generation: 'successor' },
+      },
+      runtime,
+      activity
+    )
+  );
+  for (const changed of [
+    { ...runtime, generation: 'successor' },
+    { ...runtime, memberId: 'foreign-member' },
+    { ...runtime, custody: 'released' as const, attached: false },
+    {
+      ...runtime,
+      inputs: [{ inputId: 'original-input', phase: 'terminal', terminal: 'failed' as const }],
+    },
+  ])
+    assert.throws(() => hasLiveClaudeOutput(turn, receipt, changed, activity));
+});
+
+const managed: MockUpstreamCall = {
+  requestId: 'managed-live-input',
+  at: '2026-12-09T00:00:00Z',
+  path: '/v1/chat/completions',
+  model: 'fixture-model',
+  authFingerprint: 'managed-key',
+  inputTokens: 0,
+  outputTokens: 0,
+  requestBytes: 100,
+  requestedMaxOutputTokens: 32_000,
+  outputTokenControls: ['max_completion_tokens'],
+  expectedResponse: liveManagedToken,
+  bootstrapProof: false,
+};
+
+await test('zero-cost live requests remain fully qualified by the final financial upstream oracle', () => {
+  assertLiveManagedRequests([managed], 'managed-key');
+  const observation = {
+    upstreamObservation: 'after-upstream-close' as const,
+    upstreamArrivalCount: 1,
+    actualUpstreamCalls: [managed],
+    actualRuntimeEvents: [],
+    activeHeldRequestIds: [],
+  };
+  const expected = {
+    model: 'fixture-model',
+    arrivalCount: 1,
+    ordinaryFingerprint: 'ordinary-key',
+    managedFingerprint: 'managed-key',
+    cancelledRequestIds: [],
+  };
+  assertFinalNativeUpstreamObservation(observation, expected);
+  assert.throws(
+    () =>
+      assertFinalNativeUpstreamObservation(
+        { ...observation, actualUpstreamCalls: [{ ...managed, authFingerprint: 'ordinary-key' }] },
+        expected
+      ),
+    /expected upstream credential/
+  );
+  for (const changed of [
+    { ...managed, inputTokens: 1 },
+    { ...managed, outputTokens: 1 },
+    { ...managed, authFingerprint: 'ordinary-key' },
+    { ...managed, requestedMaxOutputTokens: 50_000 },
+  ])
+    assert.throws(() => assertLiveManagedRequests([changed], 'managed-key'));
+  assert.throws(() =>
+    assertLiveManagedRequests(
+      Array.from({ length: 33 }, () => managed),
+      'managed-key'
+    )
+  );
+});

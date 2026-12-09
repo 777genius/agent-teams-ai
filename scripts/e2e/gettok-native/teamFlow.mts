@@ -78,7 +78,7 @@ export async function configureOrdinaryRuntime(
 export function bindings(page: Page, team: string): Promise<GatewayMemberBindingDto[]> {
   return invokeBounded(page, 'gatewayProvider', 'listGatewayBindings', team);
 }
-async function openModel(row: Locator): Promise<void> {
+export async function openModel(row: Locator): Promise<void> {
   if (!(await row.locator('[data-testid="team-model-selector-provider-tabs"]').count()))
     await row.getByRole('button', { name: /provider,/i }).click();
 }
@@ -300,43 +300,7 @@ export async function prepareTeamThroughUi(
     path: path.join(desktop.dirs.evidence, 'ui-lead-member-ordinary.png'),
     fullPage: true,
   });
-  reportStage?.('save-team');
-  const launch = create.locator('#launch-team');
-  if ((await launch.getAttribute('aria-checked')) === 'true') await launch.click();
-  await create.getByRole('button', { name: 'Create', exact: true }).click();
-  await create.waitFor({ state: 'hidden', timeout: 60_000 });
-  reportStage?.('read-saved-owner');
-  const selection = await poll('saved team has its original Host owner', async () => {
-    const catalog = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
-    assert.equal(catalog.state, 'ready');
-    assert.equal(catalog.unavailableOwners?.length ?? 0, 0);
-    const added = catalog.bindings.filter(
-      (candidate) =>
-        !candidate.projectContext &&
-        !before.bindings.some((original) => original.handle.handleId === candidate.handle.handleId)
-    );
-    const matches: string[] = [];
-    for (const candidate of added) {
-      const result = await invoke<BackendOperationResult>(page, 'agentBackend', 'invoke', {
-        handle: candidate.handle,
-        commandId: randomUUID(),
-        operation: 'team.snapshot',
-        payload: {},
-      });
-      assert(result.ok && result.value && 'teamName' in result.value && 'members' in result.value);
-      if (result.value.teamName !== team) continue;
-      assert(
-        'runtimeNeverLaunched' in result.value && result.value.runtimeNeverLaunched === true,
-        'Saved-only creation must not allocate a native runtime'
-      );
-      matches.push(hostTeamSelectionKey(candidate.handle.handleId));
-    }
-    assert(
-      matches.length <= 1,
-      'Authored team identity must select exactly one original Host owner'
-    );
-    return matches[0];
-  });
+  const selection = await saveOnlyTeamThroughUi(desktop, team, before, reportStage);
   reportStage?.('verify-saved-funding');
   const saved = await invokeBounded<TeamCreateRequest | null>(
     page,
@@ -414,6 +378,55 @@ export async function prepareTeamThroughUi(
   });
   return { authoredName: team, selection, bindings: savedBindings, saved };
 }
+
+/** Save the rendered Create form and discover its exact newly published Host owner. */
+export async function saveOnlyTeamThroughUi(
+  desktop: DesktopFixture,
+  team: string,
+  before: BackendConnectionSnapshot,
+  reportStage?: (stage: string) => void
+): Promise<string> {
+  const page = desktop.page;
+  const create = page.locator('[data-testid="create-team-page"]');
+  reportStage?.('save-team');
+  const launch = create.locator('#launch-team');
+  if ((await launch.getAttribute('aria-checked')) === 'true') await launch.click();
+  await create.getByRole('button', { name: 'Create', exact: true }).click();
+  await create.waitFor({ state: 'hidden', timeout: 60_000 });
+  reportStage?.('read-saved-owner');
+  const selection = await poll('saved team has its original Host owner', async () => {
+    const catalog = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
+    assert.equal(catalog.state, 'ready');
+    assert.equal(catalog.unavailableOwners?.length ?? 0, 0);
+    const added = catalog.bindings.filter(
+      (candidate) =>
+        !candidate.projectContext &&
+        !before.bindings.some((original) => original.handle.handleId === candidate.handle.handleId)
+    );
+    const matches: string[] = [];
+    for (const candidate of added) {
+      const result = await invoke<BackendOperationResult>(page, 'agentBackend', 'invoke', {
+        handle: candidate.handle,
+        commandId: randomUUID(),
+        operation: 'team.snapshot',
+        payload: {},
+      });
+      assert(result.ok && result.value && 'teamName' in result.value && 'members' in result.value);
+      if (result.value.teamName !== team) continue;
+      assert(
+        'runtimeNeverLaunched' in result.value && result.value.runtimeNeverLaunched === true,
+        'Saved-only creation must not allocate a native runtime'
+      );
+      matches.push(hostTeamSelectionKey(candidate.handle.handleId));
+    }
+    assert(
+      matches.length <= 1,
+      'Authored team identity must select exactly one original Host owner'
+    );
+    return matches[0];
+  });
+  return selection;
+}
 /** The first launch must reopen the same saved-only Host owner, not create a new one. */
 export async function assertColdSavedTeam(
   desktop: DesktopFixture,
@@ -484,7 +497,8 @@ export async function assertColdSavedTeam(
 export async function launchOwnedTeam(
   desktop: DesktopFixture,
   team: string,
-  mode: 'saved-draft' | 'existing-team'
+  mode: 'saved-draft' | 'existing-team',
+  qualification: 'gettok' | 'ordinary-claude' = 'gettok'
 ): Promise<string> {
   const page = desktop.page;
   parseHostTeamSelectionKey(team);
@@ -497,7 +511,12 @@ export async function launchOwnedTeam(
     'getSavedRequest',
     team
   );
-  const receipt = mode === 'saved-draft' ? 'runtime-first-launch.json' : 'runtime-relaunch.json';
+  const receipt =
+    qualification === 'ordinary-claude'
+      ? 'live-membership-runtime-launch.json'
+      : mode === 'saved-draft'
+        ? 'runtime-first-launch.json'
+        : 'runtime-relaunch.json';
   await desktop.evidence(receipt, {
     mode,
     stage: 'request',
@@ -505,7 +524,15 @@ export async function launchOwnedTeam(
     leadModelMatchesSelection: Boolean(saved?.model && saved.model === lead?.managed?.modelId),
     leadModelMatchesRoute: Boolean(saved?.model && saved.model === lead?.managedModelRoute),
   });
-  assert(lead?.managed && lead.managedModelRoute, 'The saved native lead must retain its binding');
+  if (qualification === 'gettok')
+    assert(
+      lead?.managed && lead.managedModelRoute,
+      'The saved native lead must retain its binding'
+    );
+  else {
+    assert.equal(saved?.providerId, 'anthropic');
+    assert.equal(selectedBindings.length, 0, 'The live roster starts with ordinary participants');
+  }
   assert(saved && !saved.prompt?.trim(), 'The synthetic team must have no saved work to replay');
   const previous = await invokeBounded<TeamAgentRuntimeSnapshot>(
     page,
@@ -567,13 +594,13 @@ export async function launchOwnedTeam(
       mode,
       stage: 'accepted',
       leadBindingPresent: Boolean(preparedLead?.managed),
-      sameLeadSource: preparedLead?.gatewayUsageRef === lead.gatewayUsageRef,
-      leadModelMatchesSelection: prepared?.model === lead.managed.modelId,
-      leadModelMatchesRoute: prepared?.model === lead.managedModelRoute,
+      sameLeadSource: preparedLead?.gatewayUsageRef === lead?.gatewayUsageRef,
+      leadModelMatchesSelection: prepared?.model === lead?.managed?.modelId,
+      leadModelMatchesRoute: prepared?.model === lead?.managedModelRoute,
     });
-    assert.equal(preparedLead?.gatewayUsageRef, lead.gatewayUsageRef);
+    assert.equal(preparedLead?.gatewayUsageRef, lead?.gatewayUsageRef);
     await poll(
-      'actual OpenCode team readiness',
+      'actual native team readiness',
       async () => {
         let progress: { state: string; error?: string; message?: string };
         try {
@@ -616,7 +643,7 @@ export async function launchOwnedTeam(
     const currentBindings = await bindings(page, team);
     const sameLeadSource =
       currentBindings.find((binding) => binding.memberName === 'team-lead')?.gatewayUsageRef ===
-      lead.gatewayUsageRef;
+      lead?.gatewayUsageRef;
     assert.deepEqual(
       currentBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
       selectedBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
@@ -634,15 +661,24 @@ export async function launchOwnedTeam(
       await desktop.evidence('actual-team-runtime.json', snapshot);
       return snapshot.teamName === context.executionTeamName &&
         snapshot.runId === launched.runId &&
-        currentBindings.every((binding) => {
-          const member = snapshot.members[binding.memberName];
-          return (
-            member?.providerId === 'opencode' &&
-            member.runtimeModel === binding.managedModelRoute &&
-            member.alive === true &&
-            Boolean(member.runtimeGeneration)
-          );
-        })
+        (qualification === 'ordinary-claude'
+          ? ['team-lead', ...saved.members.map((member) => member.name)].every((name) => {
+              const member = snapshot.members[name];
+              return (
+                member?.providerId === 'anthropic' &&
+                member.alive &&
+                Boolean(member.runtimeGeneration)
+              );
+            })
+          : currentBindings.every((binding) => {
+              const member = snapshot.members[binding.memberName];
+              return (
+                member?.providerId === 'opencode' &&
+                member.runtimeModel === binding.managedModelRoute &&
+                member.alive === true &&
+                Boolean(member.runtimeGeneration)
+              );
+            }))
         ? snapshot
         : false;
     });
@@ -652,7 +688,7 @@ export async function launchOwnedTeam(
       contextMode: context.mode,
       distinctExecutionTeam: context.executionTeamName !== team,
       sameRun: runtime.runId === launched.runId,
-      leadModelMatchesRoute: runtime.members['team-lead']?.runtimeModel === lead.managedModelRoute,
+      leadModelMatchesRoute: runtime.members['team-lead']?.runtimeModel === lead?.managedModelRoute,
       sameLeadSource,
     });
     return context.executionTeamName;

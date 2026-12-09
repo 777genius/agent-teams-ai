@@ -23,6 +23,10 @@ import {
   observeNativeLifecycle,
 } from './gettok-native/runtimeDiagnostic.mts';
 import {
+  exerciseLiveMembership,
+  startLiveMembershipClaude,
+} from './gettok-native/liveMembership.mts';
+import {
   assertFinalNativeUpstreamObservation,
   assertNoSecretFields,
   assertQualifiedRequests,
@@ -83,6 +87,7 @@ async function run(): Promise<void> {
   const day = new Date().toISOString().slice(0, 10);
   let teamNeedsCleanup = false;
   let upstream: Awaited<ReturnType<typeof startMockUpstream>> | undefined;
+  let claude: Awaited<ReturnType<typeof startLiveMembershipClaude>> | undefined;
   const completed: string[] = [];
   let stage = 'upstream-listener';
   let pendingPass:
@@ -124,6 +129,8 @@ async function run(): Promise<void> {
       .slice(0, 12);
     stage = 'ordinary-runtime-fixture';
     await configureOrdinaryRuntime(desktop, fixture, upstream.baseUrl, ordinaryCredential);
+    stage = 'ordinary-claude-runtime-fixture';
+    claude = await startLiveMembershipClaude(desktop);
     stage = 'desktop-start';
     await desktop.start();
     stage = 'opencode-install';
@@ -239,20 +246,39 @@ async function run(): Promise<void> {
     );
     completed.push('main-managed-saved-add-and-cancel');
 
+    await exerciseLiveMembership(
+      desktop,
+      fixture,
+      team,
+      upstream,
+      managedFingerprint,
+      claude,
+      (phase) => {
+        stage = `main-managed-live-${phase}`;
+      }
+    );
+    completed.push('main-managed-live-add-cancel-remove-with-original-ordinary-peers');
+
     stage = 'saved-team-first-launch';
     // An accepted partial launch can fail before launchOwnedTeam returns.
     // Retain ordinary team cleanup for every attempt on this owned fixture.
     teamNeedsCleanup = true;
     const executionTeam = await launchOwnedTeam(desktop, team, 'saved-draft');
     stage = 'native-lead-send';
-    await sendTurn(
+    const leadTurn = await sendTurn(
       desktop,
       executionTeam,
       'team-lead',
       'Output only this exact token: STRICT_LAUNCH_NATIVE_LEAD'
     );
     stage = 'native-lead-output';
-    await expectOutput(desktop, executionTeam, 'team-lead', 'STRICT_LAUNCH_NATIVE_LEAD');
+    await expectOutput(
+      desktop,
+      executionTeam,
+      'team-lead',
+      'STRICT_LAUNCH_NATIVE_LEAD',
+      leadTurn.messageId
+    );
     stage = 'native-lead-request-profile';
     const nativeRequests = upstream.calls.filter(
       (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_LEAD'
@@ -264,14 +290,20 @@ async function run(): Promise<void> {
     });
     assert(nativeRequests.every((call) => call.authFingerprint !== ordinaryFingerprint));
     stage = 'ordinary-member-send';
-    await sendTurn(
+    const ordinaryTurn = await sendTurn(
       desktop,
       executionTeam,
       ordinaryMember,
       'Output only this exact token: STRICT_LAUNCH_NATIVE_ORDINARY'
     );
     stage = 'ordinary-member-output';
-    await expectOutput(desktop, executionTeam, ordinaryMember, 'STRICT_LAUNCH_NATIVE_ORDINARY');
+    await expectOutput(
+      desktop,
+      executionTeam,
+      ordinaryMember,
+      'STRICT_LAUNCH_NATIVE_ORDINARY',
+      ordinaryTurn.messageId
+    );
     stage = 'ordinary-member-request-profile';
     const ordinaryRequests = upstream.calls.filter(
       (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_ORDINARY'
@@ -334,8 +366,13 @@ async function run(): Promise<void> {
     assert(addedMember && addedRuntime?.runtimeGeneration);
     const generation = addedRuntime.runtimeGeneration;
     const liveToken = 'STRICT_LAUNCH_NATIVE_ADDED_MEMBER';
-    await sendTurn(desktop, executionTeam, addedName, `Output only this exact token: ${liveToken}`);
-    await expectOutput(desktop, executionTeam, addedName, liveToken);
+    const addedTurn = await sendTurn(
+      desktop,
+      executionTeam,
+      addedName,
+      `Output only this exact token: ${liveToken}`
+    );
+    await expectOutput(desktop, executionTeam, addedName, liveToken, addedTurn.messageId);
     assertQualifiedRequests(
       upstream.calls.filter((call) => call.expectedResponse === liveToken),
       {
@@ -347,13 +384,19 @@ async function run(): Promise<void> {
     completed.push('actual-main-managed-saved-add-dispatch');
     stage = 'joined-scenario';
 
-    await sendTurn(
+    const costThreeTurn = await sendTurn(
       desktop,
       executionTeam,
       managedMember,
       'NATIVE_GETTOK_COST_3. Output only this exact token: STRICT_LAUNCH_NATIVE_COST_THREE'
     );
-    await expectOutput(desktop, executionTeam, managedMember, 'STRICT_LAUNCH_NATIVE_COST_THREE');
+    await expectOutput(
+      desktop,
+      executionTeam,
+      managedMember,
+      'STRICT_LAUNCH_NATIVE_COST_THREE',
+      costThreeTurn.messageId
+    );
     stage = 'native-usage-three';
     const first = await expectBucket(
       desktop,
@@ -369,13 +412,19 @@ async function run(): Promise<void> {
       day,
       'Run straddled UTC midnight; rerun the same-day fixture'
     );
-    await sendTurn(
+    const costTwoTurn = await sendTurn(
       desktop,
       executionTeam,
       managedMember,
       'NATIVE_GETTOK_COST_2. Output only this exact token: STRICT_LAUNCH_NATIVE_COST_TWO'
     );
-    await expectOutput(desktop, executionTeam, managedMember, 'STRICT_LAUNCH_NATIVE_COST_TWO');
+    await expectOutput(
+      desktop,
+      executionTeam,
+      managedMember,
+      'STRICT_LAUNCH_NATIVE_COST_TWO',
+      costTwoTurn.messageId
+    );
     stage = 'native-usage-five';
     const second = await expectBucket(
       desktop,
@@ -393,7 +442,7 @@ async function run(): Promise<void> {
 
     stage = 'native-tool-roundtrip';
     const toolEventStart = upstream.events.length;
-    await sendTurn(
+    const toolTurn = await sendTurn(
       desktop,
       executionTeam,
       managedMember,
@@ -406,7 +455,13 @@ async function run(): Promise<void> {
         (event) => event.kind === 'tool_result' && event.toolCallId === issued?.toolCallId
       );
     });
-    await expectOutput(desktop, executionTeam, managedMember, 'NATIVE_TOOL_RESULT_OK');
+    await expectOutput(
+      desktop,
+      executionTeam,
+      managedMember,
+      'NATIVE_TOOL_RESULT_OK',
+      toolTurn.messageId
+    );
     completed.push('actual-read-tool-and-response-fidelity');
     stage = 'usage-source-partitions';
     await assertSourcePartitions(desktop, owner, second, ordinaryMember);
@@ -523,13 +578,19 @@ async function run(): Promise<void> {
       'Relaunch must reuse the same owned project execution context'
     );
     stage = 'joined-scenario';
-    await sendTurn(
+    const detachedTurn = await sendTurn(
       desktop,
       executionTeam,
       managedMember,
       'Output only this exact token: STRICT_LAUNCH_NATIVE_DETACHED'
     );
-    await expectOutput(desktop, executionTeam, managedMember, 'STRICT_LAUNCH_NATIVE_DETACHED');
+    await expectOutput(
+      desktop,
+      executionTeam,
+      managedMember,
+      'STRICT_LAUNCH_NATIVE_DETACHED',
+      detachedTurn.messageId
+    );
     const detachedRequests = upstream.calls.filter(
       (call) => call.expectedResponse === 'STRICT_LAUNCH_NATIVE_DETACHED'
     );
@@ -543,13 +604,19 @@ async function run(): Promise<void> {
       requests: detachedRequests,
       expectedAuthFingerprint: ordinaryFingerprint,
     });
-    await sendTurn(
+    const restartedTurn = await sendTurn(
       desktop,
       executionTeam,
       'team-lead',
       'Output only this exact token: STRICT_LAUNCH_NATIVE_RESTART'
     );
-    await expectOutput(desktop, executionTeam, 'team-lead', 'STRICT_LAUNCH_NATIVE_RESTART');
+    await expectOutput(
+      desktop,
+      executionTeam,
+      'team-lead',
+      'STRICT_LAUNCH_NATIVE_RESTART',
+      restartedTurn.messageId
+    );
     completed.push('real-secure-restart-and-next-ordinary-runtime-launch');
 
     stage = 'native-runtime-cancellation';
@@ -612,7 +679,13 @@ async function run(): Promise<void> {
       'team-lead',
       'NATIVE_GETTOK_COST_5. Output only this exact token: STRICT_LAUNCH_NATIVE_COST_FIVE'
     );
-    await expectOutput(desktop, executionTeam, 'team-lead', 'STRICT_LAUNCH_NATIVE_COST_FIVE');
+    await expectOutput(
+      desktop,
+      executionTeam,
+      'team-lead',
+      'STRICT_LAUNCH_NATIVE_COST_FIVE',
+      costFiveTurn.messageId
+    );
     assert(costFiveTurn.messageId, 'The $5 lead turn must retain its delivery identity');
     await expectCompletedDelivery(desktop, executionTeam, costFiveTurn.messageId);
     await desktop.evidence(
@@ -755,7 +828,22 @@ async function run(): Promise<void> {
             try {
               await desktop.stop();
             } finally {
-              await upstream?.close();
+              try {
+                await upstream?.close();
+              } finally {
+                await claude?.close();
+              }
+              if (claude) {
+                await desktop.evidence('live-membership-claude-final.json', {
+                  observation: 'after-listener-close',
+                  observations: claude.oracle.observations,
+                  errorCount: claude.errors.length,
+                });
+                if (pass) {
+                  claude.oracle.assertCompleted();
+                  assert.deepEqual(claude.errors, []);
+                }
+              }
               if (upstream) {
                 const observation: NativeUpstreamObservation = {
                   upstreamObservation: 'after-upstream-close',

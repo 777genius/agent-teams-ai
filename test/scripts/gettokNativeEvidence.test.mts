@@ -708,73 +708,7 @@ await test('startup diagnostics preserve only finite public classes when every i
   }
 });
 
-// OpenCode sessions have no Claude JSONL summary. Only exact assistant text
-// from the selected public UI stream may establish this turn's output.
-await test('strict runtime evidence requires bound public OpenCode UI assistant chunks', async () => {
-  const token = 'STRICT_LAUNCH_NATIVE_LEAD';
-  let reads = 0;
-  let observedAt = 0;
-  let legacyReads = 0;
-  const desktop = {
-    page: {
-      evaluate: async (
-        _fn: unknown,
-        input: { section: string; method: string; args: unknown[] }
-      ) => {
-        if (input.section === 'teams' && input.method === 'getMemberLogs') {
-          legacyReads += 1;
-          return [{ lastOutputPreview: token }];
-        }
-        if (input.section === 'teams' && input.method === 'getTeamAgentRuntime') {
-          return {
-            teamName: 'synthetic-team',
-            runId: reads === 5 ? 'foreign-run' : 'actual-run',
-            members: { 'team-lead': { providerId: 'opencode', runtimeSessionId: 'ses_current' } },
-          };
-        }
-        assert.equal(input.section, 'memberLogStream');
-        assert.equal(input.method, 'getMemberLogStream');
-        assert.deepEqual(input.args, [
-          'synthetic-team',
-          'team-lead',
-          { laneId: 'primary', forceRefresh: true },
-        ]);
-        reads += 1;
-        const response = {
-          type: 'assistant',
-          role: 'assistant',
-          sessionId: 'ses_current',
-          isMeta: false,
-          level: 'info',
-          content: [{ type: 'text', text: token }],
-        };
-        const segment = {
-          actor: { memberName: 'team-lead', sessionId: 'ses_current' },
-          source: { provider: 'opencode_runtime', laneId: 'primary', sessionId: 'ses_current' },
-          chunks: [{ chunkType: 'ai', responses: [response] }],
-        };
-        if (reads === 1) segment.source.provider = 'claude_transcript';
-        if (reads === 2) segment.actor.memberName = 'metered';
-        if (reads === 3) segment.source.sessionId = 'ses_foreign';
-        if (reads === 4) segment.source.laneId = 'secondary:opencode:metered';
-        if (reads === 6) response.role = 'user';
-        if (reads === 7) response.level = 'error';
-        if (reads === 8) response.content = [{ type: 'thinking', text: token }];
-        if (reads === 9) response.content = [{ type: 'text', text: `Error quoting ${token}` }];
-        if (reads === 10) response.isMeta = true;
-        if (reads === 11) response.sessionId = 'ses_foreign';
-        if (reads === 12) response.content = [{ type: 'text', text: `  ${token}\n` }];
-        return { segments: [segment] };
-      },
-    },
-    evidence: async () => {
-      observedAt = reads;
-    },
-  } as unknown as DesktopFixture;
-  await expectOutput(desktop, 'synthetic-team', 'team-lead', token);
-  assert.equal(legacyReads, 0, 'Claude summaries cannot prove an OpenCode turn');
-  assert.equal(observedAt, 12);
-});
+// Canonical Host output qualification is covered by gettokNativeHostOutput.test.mts.
 
 for (const scenario of [
   'numeric-boundary',
@@ -1383,7 +1317,7 @@ await test(
   }
 );
 
-// A failing anchor must publish finite identity facts before any public stream read.
+// A failing Host anchor publishes finite identity facts before reading native activity.
 await test('output witness retains preflight identity refusal without private values', async () => {
   const secret = 'PRIVATE_OUTPUT_IDENTITY_SENTINEL';
   const evidence: unknown[] = [];
@@ -1406,8 +1340,8 @@ await test('output witness retains preflight identity refusal without private va
     },
   } as unknown as DesktopFixture;
   await assert.rejects(
-    expectOutput(desktop, 'expected-team', 'team-lead', secret),
-    /Exact OpenCode runtime identity is required/
+    expectOutput(desktop, 'host-team:expected-owner', 'team-lead', secret, 'original-message'),
+    /Exact Host runtime identity is required/
   );
   assert.equal(streamReads, 0);
   assert.equal(evidence.length, 1);
@@ -1417,6 +1351,7 @@ await test('output witness retains preflight identity refusal without private va
   assert(!JSON.stringify(evidence).includes(secret));
 });
 
+// Historical legacy-stream diagnostics remain finite; they do not qualify canonical Host output.
 // Unknown provider diagnostics and every transcript field remain outside evidence.
 await test('output witness counts strict predicates and allowlists diagnostics only', () => {
   const secret = 'PRIVATE_OUTPUT_BODY_SENTINEL';
