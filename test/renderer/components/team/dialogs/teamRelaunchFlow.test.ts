@@ -304,7 +304,9 @@ it('retries binding acknowledgement after the roster write without replaying tha
     replaceMembers,
     launchTeam,
     onMembersSaved,
-    onMembersReplaced: () => { state.replaced = true; },
+    onMembersReplaced: () => {
+      state.replaced = true;
+    },
     onBindingsCommitted: () => { state.bindings = true; },
   };
 
