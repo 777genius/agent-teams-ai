@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 type NodeEnvironment = Record<string, string | undefined>;
 
 const finiteGo600Environment = { GOMAXPROCS: '2', GOMEMLIMIT: '600MiB', GOGC: '50' } as const;
+const finiteTeamUiGoEnvironment = { GOMAXPROCS: '1', GOMEMLIMIT: '1GiB', GOGC: '50' } as const;
 
 function assertFiniteGo600Environment(environment: Readonly<NodeEnvironment>): void {
   for (const [key, value] of Object.entries(finiteGo600Environment))
@@ -62,6 +63,28 @@ export function desktopFiniteHeapNodeOptions(
   return '--max-old-space-size=1536';
 }
 
+/** Validate the captured Team TEST environment before the native Host compiler starts. */
+export function desktopFiniteHostBuildResources(
+  environment: Readonly<NodeEnvironment> = process.env,
+  platform: string = process.platform,
+  arch: string = process.arch
+) {
+  if (environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_4096 === undefined) return undefined;
+  const nodeOptions = desktopFiniteHeapNodeOptions(environment, platform, arch);
+  if (environment.LEGACY_DESKTOP_PROOF_MODE !== 'team-ui') return undefined;
+  assert.equal(nodeOptions, '--max-old-space-size=4096');
+  assert.equal(environment.NODE_OPTIONS, nodeOptions, 'finite TEST startup requires only its exact Node option');
+  assert.notEqual(environment.AGENT_TEAMS_HOST_CANDIDATE, '1', 'Team TEST resources require the original Host prebuild');
+  assert.notEqual(environment.AGENT_TEAMS_BACKEND, 'legacy', 'Team TEST resources require the original Host prebuild');
+  for (const [key, value] of Object.entries(finiteTeamUiGoEnvironment))
+    assert.equal(environment[key], value, `Team TEST startup requires its fixed ${key}`);
+  return {
+    scope: 'team-ui TEST startup only',
+    environment: { NODE_OPTIONS: nodeOptions, ...finiteTeamUiGoEnvironment },
+    hostBuildArguments: ['--checkers', '1', '--singleThreaded'],
+  };
+}
+
 /** Carry only the validated finite context through the closed original app environment. */
 export function desktopFiniteHeapAppEnvironment(
   environment: Readonly<NodeEnvironment> = process.env
@@ -70,7 +93,8 @@ export function desktopFiniteHeapAppEnvironment(
   return options === undefined ? {} : {
     NODE_OPTIONS: options,
     ...(options === '--max-old-space-size=4096'
-      ? { LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: '1' }
+      ? { LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: '1',
+        ...(environment.LEGACY_DESKTOP_PROOF_MODE === 'team-ui' ? finiteTeamUiGoEnvironment : {}) }
       : environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600 === '1'
       ? { ...finiteGo600Environment, LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600: '1', UV_THREADPOOL_SIZE: '4' }
       : environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4 === '1'
@@ -118,10 +142,13 @@ export function normalizeDesktopDevNodeOptions(
   if (fixedWorkerPool)
     assert.equal(environment.UV_THREADPOOL_SIZE, '4', '1536 MiB UV4 finite TEST startup requires its fixed worker pool');
   if (fixedGo) assertFiniteGo600Environment(environment);
+  const hostResources = desktopFiniteHostBuildResources(environment, platform, arch);
   normalize(environment, finite === undefined ? undefined : finite === '--max-old-space-size=4096' ? 4096 : 1536);
   if (finite !== undefined)
     assert.equal(environment.NODE_OPTIONS, finite, 'finite TEST startup must retain its fixed Node option');
   if (fixedWorkerPool)
     assert.equal(environment.UV_THREADPOOL_SIZE, '4', '1536 MiB UV4 finite TEST startup must retain its fixed worker pool');
   if (fixedGo) assertFiniteGo600Environment(environment);
+  if (hostResources) assert.deepEqual(desktopFiniteHostBuildResources(environment, platform, arch), hostResources,
+    'Team TEST startup must retain its captured Host resources');
 }

@@ -2,6 +2,69 @@
 
 ## Текущая приёмка — 9 декабря 2026
 
+На зафиксированном `59cc68ef` изменённые Stop/cleanup и reconciliation
+проверки прошли **91/91**, выбор Host и сохранение profile seeds — **48/48**.
+Все пять suites завершены исходным runner, без failures/skips/cancellations;
+полные source/HEAD/dist manifests до/после совпадают. Gateway qualification
+составляет **201 PASS**: 200 исходных проверок и исправленный composed test
+`a72f7ff8`, повторно прошедший после восстановления executor.
+
+Строгая ledger → Host build на `59cc68ef` с рабочей порцией исправлений —
+**PASS**: 108 ledger / 728 Host модулей, полные JS/declaration пары. Из 13
+исходных проектов workspace typing прошли **12**, включая весь Host test
+project, Desktop scripts и MCP source/tests. Полный root `tsconfig.json`
+завершён сигналом 9 без TypeScript diagnostics и остаётся **INCOMPLETE**;
+это не PASS полного `typecheck:workspace`.
+
+Публикуемая TEST startup правка передаёт ограниченные Go resources и один
+checker до исходного Host prebuild для существующего явного 4096 `team-ui`
+профиля. Исходные deadlines, assertions и production permissions сохраняются.
+Для следующего interrupted Create run добавлена только failure-path запись
+уже возвращённого admission и точного C Launch journal до cleanup. Она не
+исправляет и не объявляет пройденным исходный failing case.
+
+Actual Team UI, оба C10 и interrupted Create62 ещё требуют законченной
+проверки. Последняя исходная UI попытка остановилась до Vite/Electron/CDP.
+Полный Host/frontend/native acceptance и новый CodeQL verdict не выводятся
+из focused результатов. Входящая интеграция `7900f5c7` прошла независимое source review без blockers;
+её новые execution scopes квалифицируются отдельно;
+исторические PASS ниже относятся к указанным source snapshots.
+
+На `7900f5c7` frozen dependency install, новая strict ledger/Host build,
+полный Host test type project и Desktop E2E script types прошли. Native-tar
+fixtures и новый Gateway test также прошли свои строгие type scopes. Отдельная
+типизация PR Monitor завершилась SIGKILL без TS diagnostics. Исходники,
+lockfile, native SQLite binaries и полная dist closure сохранены. Actual UI
+и native-tar runtime execution этим ещё не подтверждены.
+
+### Предыдущая квалификация Host и Desktop startup
+
+На чистом `79ee25a1` свежая полная strict ledger → Host build — **PASS**:
+108 ledger и 728 Host модулей имеют полный JS/declaration output без missing/extra
+файлов. Исходные ordinary/embedded checkpoint tests прошли **41/41**, root
+embedded-member tests — **9/9**. Полные manifests до/после совпадают. Входящая
+защита retained V2 member selection получила два независимых source review без
+blocking findings; эти focused результаты не заменяют actual native acceptance.
+
+На предыдущем чистом `d7fd71d1` свежая strict build и V1 coordination/protected
+extension roots прошли **22/22**. Реальный исходный Team UI на том же source
+завершился **INCOMPLETE**: штатная Host compilation была убита с exit 137 до Vite,
+Electron и CDP. Исходный startup deadline 180 s не истёк; controls и screenshot
+не достигнуты. Source/dist/HEAD сохранились, cleanup census пуст.
+
+Следующая ограниченная порция исправляет именно TEST startup: existing explicit
+4096 profile для `team-ui` получает проверенную ограниченную конфигурацию native
+компилятора до Host prebuild. Другие режимы и обычный dev сохраняются. Отдельный
+composed Gateway test проверит явный повторный ввод обычного legacy-ключа и
+повторное использование исходного owned OpenCode artifact с сохранением usage
+identity и истории, включая холодное открытие новых owners. Входящий `fa4bbae1`
+восстановил точное legacy comparison; обязательная очистка artifact для этого
+пути больше не требуется. Повреждённые markers и несовпадения остаются отказом.
+План, оценки и точные границы результатов — в recovery ledger. Эти две порции
+ещё не являются выполненной UI/migration qualification.
+
+### Предыдущие проверки и сохраняющиеся пробелы
+
 Продолжение выполняется в той же ветке #982, `feat/provider-migration-stage-1`.
 Свежая полная strict Host build на `fabf4257` — **PASS**: source и вся compiled
 Host/ledger closure проверены manifests, missing/extra outputs отсутствуют.

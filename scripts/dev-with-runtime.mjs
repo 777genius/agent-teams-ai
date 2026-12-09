@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { formatGitHubReleaseDownloadError } from './lib/github-release-download-error.mjs';
 import { ensureMinimumNodeOldSpaceEnv } from './lib/node-options.mjs';
-import { normalizeDesktopDevNodeOptions } from './lib/desktop-finite-node-options.ts';
+import { desktopFiniteHostBuildResources, normalizeDesktopDevNodeOptions } from './lib/desktop-finite-node-options.ts';
 import {
   extractArchive,
   findExtractedBinary,
@@ -667,6 +667,7 @@ async function resolveRuntimeCli() {
 }
 
 async function main() {
+  const hostResources = desktopFiniteHostBuildResources(process.env);
   const candidate = process.env.AGENT_TEAMS_HOST_CANDIDATE === '1';
   if (
     candidate &&
@@ -704,7 +705,8 @@ async function main() {
   const uiPackageManager = readPackageManagerCommand(uiRepoRoot);
   if (!candidate && !legacy) {
     // Development uses the workspace Host; packaged closure staging belongs to the product build.
-    runOrExit(uiPackageManager, ['--filter', '@agent-teams/legacy-agent-host', 'build'], {
+    runOrExit(uiPackageManager, ['--filter', '@agent-teams/legacy-agent-host', 'build',
+      ...(hostResources?.hostBuildArguments ?? [])], {
       cwd: uiRepoRoot,
       env: process.env,
     });

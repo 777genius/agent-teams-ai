@@ -849,6 +849,23 @@ test('an interrupted published Create preserves B and permits an explicit proved
       return { memberId: member.memberId, attempt: { deadlineMs: member.attempt.deadlineMs } };
     });
     try { await f.waitForOriginalAllocation(members); }
+    catch (error) {
+      let failureSnapshot: unknown;
+      try {
+        const readStartedAtMs = Date.now();
+        const record = JSON.parse(readFileSync(join(records.directory, 'launches',
+          `${digest(next.launch.launchId)}.json`), 'utf8')) as TeamLaunchRecord;
+        failureSnapshot = { readStartedAtMs, readCompletedAtMs: Date.now(),
+          launchId: record.definition.launchId, startCommandId: record.startCommandId, members: record.members };
+      } catch (snapshotError) {
+        failureSnapshot = { readFailure: String(snapshotError) };
+      }
+      try { t.diagnostic(JSON.stringify({ originalCLaunchFailure: failureSnapshot,
+        admitted: { launchId: started.launchId, observedAtMs: started.observedAtMs, status: started.status,
+          members: started.members } })); }
+      catch { /* Preserve the original wait failure. */ }
+      throw error;
+    }
     finally { t.diagnostic(JSON.stringify({ originalMembers: members, events: f.originalAllocationTimes(),
       runtimeOpeningWrites: [...runtimeOpeningWrites.values()] })); }
     assert.deepEqual(f.openedExecutables, [selectedC.executable.path, selectedC.executable.path]);

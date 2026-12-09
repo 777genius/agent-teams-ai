@@ -3,6 +3,7 @@ import { projectDesktopCodexLoginFailure } from './desktop-codex-login-ui-proof.
 import { readDesktopNativeProviderArtifact } from './desktop-native-stop-fixture.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { verifyDesktopNativeFreeze } from './desktop-source-freeze.ts';
+import { desktopFiniteHostBuildResources } from '../lib/desktop-finite-node-options.ts';
 import { verifyLinuxChildExecInput } from '../../src/main/utils/linuxChildLaunchSelection.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -140,9 +141,11 @@ export async function desktopProofEvidence(options: {
         engineManifestSha256: member.embedded?.manifestSha256 } : {}),
       ...(codexResumeModel ? { managedMcp: true, catalogDigest: member.capturedMcpCatalog.digest } : {}) };
   }
+  const startupResources = desktopFiniteHostBuildResources(fixture.appEnvironment);
   return {
     status: 'INCOMPLETE',
     mode,
+    ...(startupResources ? { startupResources } : {}),
     ...(openCodeReviewModel ? { nativeProvider: 'opencode', nativeGeneration: 'v2', model: {
       observations: openCodeReviewModel.observations, probes: openCodeReviewModel.probes,
       failures: openCodeReviewModel.failures,
