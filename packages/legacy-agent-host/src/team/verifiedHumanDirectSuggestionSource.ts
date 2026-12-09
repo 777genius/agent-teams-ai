@@ -15,6 +15,7 @@ interface RetainedHumanDirectSource {
   readonly grant: Pick<TeamGrant, 'principalId' | 'memberName'>;
   readonly members: readonly TeamMember[];
   readonly inbox: readonly JsonValue[];
+  readonly inboxByMessageId?: ReadonlyMap<string, readonly JsonValue[]>;
 }
 
 /**
@@ -56,7 +57,7 @@ export function verifiedRetainedHumanDirectSource(
 
   // A matching messageId is not enough: group and cross-team records also
   // carry message IDs. Require the actual saved direct human inbox row.
-  const rows = input.inbox.filter((value) => {
+  const rows = input.inboxByMessageId?.get(intent.messageId) ?? input.inbox.filter((value) => {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
     const row = value as Record<string, JsonValue>;
     return row.messageId === intent.messageId;
