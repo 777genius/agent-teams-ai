@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, promises as fs, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, promises as fs, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, expect, it, vi } from 'vitest';
@@ -43,6 +43,39 @@ it('Main issues a raw-byte proof that the actual Host verifies, preserving BOM b
   expect(f.crypto.materials[0]).toEqual(f.crypto.materials[1]);
   expect(f.crypto.materials).toHaveLength(2);
 });
+
+for (const boundary of ['opening', 'closing'] as const)
+  it(`readiness sticky loss Main ${boundary} reentry remains held after owner restoration`, async () => {
+    const f = fixture();
+    let ownerCurrent = true, calls = 0, trigger = 0;
+    let captured: Awaited<ReturnType<typeof captureReadinessSource>> | undefined;
+    let nested: Promise<void> | undefined;
+    const current = () => {
+      if (!ownerCurrent) throw Error('TEST original owner revoked');
+      if (++calls !== trigger) return;
+      trigger = 0;
+      ownerCurrent = false;
+      try {
+        nested = expect(captured!.assertCurrent()).rejects.toThrow('TEST original owner revoked');
+      } finally { ownerCurrent = true; }
+    };
+    captured = await captureReadinessSource(f.path, f.cwd, 1024 * 1024, current);
+    const derivations = f.crypto.materials.length;
+    calls = 0;
+    await captured.assertCurrent();
+    const closingCall = calls;
+    expect(closingCall).toBeGreaterThan(1);
+    // Observe the real path once so the closing hook does not depend on directory depth.
+    calls = 0; trigger = boundary === 'opening' ? 1 : closingCall;
+    await expect(captured.assertCurrent()).rejects.toMatchObject({ code: 'hold' });
+    expect(nested).toBeDefined();
+    await nested;
+    const observedCalls = calls;
+    await expect(captured.assertCurrent()).rejects.toMatchObject({ code: 'hold' });
+    expect(calls).toBe(observedCalls);
+    expect(f.crypto.materials).toHaveLength(derivations);
+    expect(readFileSync(f.path)).toEqual(f.bytes);
+  });
 
 it('duplicate Main global selections and closing reads reuse one descriptor per present path', async () => {
   const f = fixture(), second = join(f.root, 'second'); mkdirSync(second, { mode: 0o700 });

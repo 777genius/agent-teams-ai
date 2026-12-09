@@ -254,6 +254,13 @@ export class PreparedRuntimeSourceSeed {
     return this.#readSelectionDigest(grant, read);
   }
 
+  /** Checking-only close of an actual original read; no digest or owner callback remains. */
+  assertCurrentInOriginalRead(read: OriginalProofRead): void {
+    if (typeof this !== 'object' || this === null || !(#seed in this) || !OriginalProofRead.live(read)) held();
+    this.#assertProofCurrent(read);
+    if (this.#lost) held();
+  }
+
   #readSelectionDigest(grant: RuntimeSourceGrant, read?: OriginalProofRead): string {
     if (read !== undefined) assertRuntimeSourcePlainData(grant);
     this.#assertProofCurrent(read);
@@ -602,6 +609,7 @@ const readActualCandidateIdentity = PreparedRuntimeSourceCandidate.identityFor;
 const readActualMaterialIdentity = PreparedRuntimeSourceCandidate.originalMaterialIdentityFor;
 const readActualSeedMaterialIdentity = PreparedRuntimeSourceSeed.prototype.originalMaterialIdentity;
 const readActualSeedSelection = PreparedRuntimeSourceSeed.prototype.selectionDigestInOriginalRead;
+const assertActualSeedCurrent = PreparedRuntimeSourceSeed.prototype.assertCurrentInOriginalRead;
 export const assertOriginalRuntimeSourcePredecessor =
   PreparedRuntimeSourceCandidate.assertOriginalPredecessor;
 
@@ -695,7 +703,11 @@ export function captureOriginalRuntimeSourceMaterial(options: {
       const finalRead = new OriginalProofRead(new Set([parent, stable]));
       try {
         if (recipeLost) held();
-        assertCurrent(finalRead);
+        stable(finalRead);
+        if (receipt.selectionFingerprintKdf !== undefined)
+          assertActualSeedCurrent.call(seedProof ?? held(), finalRead);
+        stable(finalRead);
+        if (recipeLost) held();
       } finally { finalRead.close(); }
     } catch (error) { recipeLost = true; throw error; }
   };

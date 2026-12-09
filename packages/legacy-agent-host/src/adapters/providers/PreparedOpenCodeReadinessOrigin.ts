@@ -216,7 +216,7 @@ export class PreparedOpenCodeReadinessOrigin {
   }
   #check(): void {
     if (this.#lost) held();
-    try { this.#current(); } catch (error) { this.#lost = true; throw error; }
+    try { this.#current(); if (this.#lost) held(); } catch (error) { this.#lost = true; throw error; }
   }
 }
 
