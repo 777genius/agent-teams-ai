@@ -1687,9 +1687,7 @@ it.each([false, true])(
       // Simulate a catalog normalization callback, which can fire despite inert.
       const committedDraft = vi.mocked(MembersEditorSection).mock.lastCall![0];
       await act(async () => {
-        committedDraft.onChange(
-          committedDraft.members.map((member) => ({ ...member, model: '' }))
-        );
+        committedDraft.onChange(committedDraft.members.map((member) => ({ ...member, model: '' })));
       });
       expect(vi.mocked(MembersEditorSection).mock.lastCall![0].members).toEqual(
         committedDraft.members
