@@ -482,6 +482,34 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(receipt.gatewayUsageRef).toBeTruthy();
     expect(f.client.ensureRecipient).toHaveBeenCalledOnce();
   });
+  it('retains the committed receipt but rejects setup during foreign enrollment', async () => {
+    const f = await setup();
+    const assertCurrent = f.controller.assertCurrent.bind(f.controller);
+    vi.spyOn(f.controller, 'assertCurrent')
+      .mockImplementationOnce(assertCurrent)
+      .mockImplementationOnce(async (grantId, generation) => {
+        await assertCurrent(grantId, generation);
+        await f.store.mutate((stored) => {
+          stored.enrollment = { previousGrantId: grantId, phase: 'unknown' };
+        });
+      });
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('account changed during setup');
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBe('grant-1');
+    expect(local.enrollment?.phase).toBe('unknown');
+    const receipt = Object.values(local.recipients)[0];
+    expect(receipt.phase).toBe('bound');
+    expect(receipt.gatewayUsageRef).toBeTruthy();
+    expect(f.client.ensureRecipient).toHaveBeenCalledOnce();
+
+    await f.store.mutate((stored) => {
+      delete stored.enrollment;
+    });
+    const recovered = await f.coordinator.ensure(request);
+    expect(recovered.managed?.bindingId).toBe(receipt.bindingId);
+    expect(recovered.gatewayUsageRef).toBe(receipt.gatewayUsageRef);
+    expect(f.client.ensureRecipient.mock.calls[1]).toEqual(f.client.ensureRecipient.mock.calls[0]);
+  });
   it('rejects a profile URL edit between endpoint verification and managed bind', async () => {
     const f = await setup();
     const profile = await f.gateway.saveGatewayProfile({
