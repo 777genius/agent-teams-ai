@@ -444,6 +444,7 @@ export class GatewayProviderService {
         Date.parse(previous?.boundAt ?? ''),
         previousSourceTime,
         Date.parse(source.lastIssuedBoundAt ?? ''),
+        Date.parse(state.bindingWatermarks?.[fingerprint] ?? ''),
       ].filter((time) => Number.isFinite(new Date(time + 1).getTime()));
       const boundAt = new Date(
         Math.max(now.getTime(), ...priorTimes.map((time) => time + 1))
@@ -463,6 +464,8 @@ export class GatewayProviderService {
       } else if (source.draftOnly) source.draftOwner = draftOwner;
       source.lastBoundAt = nowIso;
       source.lastIssuedBoundAt = boundAt;
+      state.bindingWatermarks ??= {};
+      state.bindingWatermarks[fingerprint] = boundAt;
       if (bindingIndex === -1) {
         state.bindings.push(binding);
       } else {
