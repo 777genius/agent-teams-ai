@@ -1,4 +1,5 @@
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
+import { secretFingerprintKdfSchema } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 import { mkdir, readFile } from 'fs/promises';
 import { dirname } from 'path';
 
@@ -80,6 +81,10 @@ function normalizeState(value: unknown): GatewayProviderState {
       const gatewayUsageRef = readString(source?.gatewayUsageRef);
       const canonicalEndpoint = readString(source?.canonicalEndpoint);
       const keyFingerprint = readString(source?.keyFingerprint);
+      const keyFingerprintKdf =
+        source?.keyFingerprintKdf === undefined
+          ? undefined
+          : secretFingerprintKdfSchema.parse(source.keyFingerprintKdf);
       const secretStorageRef = readString(source?.secretStorageRef);
       const teamName = readString(source?.teamName);
       const memberName = readString(source?.memberName);
@@ -105,6 +110,7 @@ function normalizeState(value: unknown): GatewayProviderState {
           canonicalEndpoint,
           allowPrivateNetwork: readBoolean(source?.allowPrivateNetwork),
           keyFingerprint,
+          ...(keyFingerprintKdf ? { keyFingerprintKdf } : {}),
           secretStorageRef,
           teamName,
           memberName,
