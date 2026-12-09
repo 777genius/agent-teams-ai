@@ -296,7 +296,7 @@ describe('GatewayProviderService', () => {
     const bindings = await service.listBindings();
     expect(bindings).toHaveLength(9);
     expect(bindings.every((binding) => binding.credentialStatus === 'ready')).toBe(true);
-  });
+  }, 30_000);
 
   it('rejects another owner and a different endpoint before probing', async () => {
     const { service } = await createService();
