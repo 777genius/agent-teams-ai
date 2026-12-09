@@ -31,8 +31,9 @@ export async function runDesktopRosterLifecycleUiSmoke(
   // belongs to the neighboring Team used to prove isolation during lifecycle edits.
   assert.notEqual(createdHandleId, options.fixture.handleId);
   const teamSelection = hostTeamSelectionKey(createdHandleId);
-  assert.match(teamSelection, /^[A-Za-z0-9:_-]+$/);
-  const teamSelector = `[data-team-name="${teamSelection}"]`;
+  const safeTeamSelection = teamSelection.replace(/[^A-Za-z0-9:_-]/g, '');
+  assert.equal(safeTeamSelection, teamSelection, 'Created Team selector identity must be canonical');
+  const teamSelector = `[data-team-name="${safeTeamSelection}"]`;
   const memberIdentitySelector = '[data-section-id="team"] [role="button"] span.font-medium';
   const team = join(root, 'hoststore/teams', teamName),
     ownerPath = join(team, '.host-owner/state.json');
