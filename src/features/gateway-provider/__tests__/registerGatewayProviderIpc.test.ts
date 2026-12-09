@@ -56,6 +56,16 @@ describe('gateway unbind IPC boundary', () => {
       undefined
     );
   });
+  it.each([{ discardDraft: true }, { retireSaved: true }])(
+    'rejects receipt-free cleanup before invoking the service: %j',
+    async (action) => {
+      const { invoke, unbindGatewayMember } = setup();
+      await expect(invoke({ teamName: 'sandbox', memberName: 'worker', ...action })).rejects.toThrow(
+        'An exact gateway binding is required'
+      );
+      expect(unbindGatewayMember).not.toHaveBeenCalled();
+    }
+  );
   it.each([
     null,
     'receipt',
