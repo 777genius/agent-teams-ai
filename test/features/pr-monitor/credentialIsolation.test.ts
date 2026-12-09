@@ -275,10 +275,15 @@ describe('isolated GitHub credential custody', () => {
     const store = githubCredentialStore(new ApiKeyService(root, { requireSecureBackend: true }));
     const failure = Object.assign(new Error('TEST_READ_FAILED'), { code: 'EIO' });
     const read = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(failure);
-    const results = await Promise.allSettled([store.read(), store.read()]);
-    expect(results[0]).toEqual({ status: 'rejected', reason: failure });
-    expect(results[1]).toEqual({ status: 'fulfilled', value: credential });
-    expect(read).toHaveBeenCalledTimes(2);
+    const first = store.read();
+    const concurrent = store.read();
+    expect(concurrent).toBe(first);
+    const results = await Promise.allSettled([first, concurrent]);
+    expect(results).toEqual([
+      { status: 'rejected', reason: failure },
+      { status: 'rejected', reason: failure },
+    ]);
+    expect(read).toHaveBeenCalled();
     read.mockRestore();
     expect(await store.read()).toEqual(credential);
   });
