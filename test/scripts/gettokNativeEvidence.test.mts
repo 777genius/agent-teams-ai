@@ -471,13 +471,18 @@ for (const scenario of [
   'publication-between-reads',
   'stale-indicator-date',
   'stale-card-date',
+  'background-refresh-after-tooltip',
 ] as const) {
   await test(`shared status waits for one complete paid-period value: ${scenario}`, async () => {
     let reads = 0;
     let refreshClicked = false;
-    const remaining = () => (scenario === 'publication-between-reads' && reads > 4 ? '2' : '3');
+    const remaining = () =>
+      scenario === 'background-refresh-after-tooltip' ||
+      (scenario === 'publication-between-reads' && reads > 4)
+        ? '2'
+        : '3';
     const displayed = () =>
-      scenario === 'publication-between-reads'
+      scenario === 'publication-between-reads' || scenario === 'background-refresh-after-tooltip'
         ? '2'
         : scenario === 'numeric-boundary' && reads === 4
           ? '13'
@@ -502,9 +507,10 @@ for (const scenario of [
       getAttribute: async () => `GetTok subscription: Fixture plan\n${periodLine()}`,
       focus: async () => undefined,
     };
+    const evidence: { name: string; value: any }[] = [];
     const desktop = {
       dirs: { evidence: '/synthetic-evidence' },
-      evidence: async () => undefined,
+      evidence: async (name: string, value: unknown) => { evidence.push({ name, value }); },
       page: {
         locator: (selector: string) => (selector.includes('indicator') ? indicator : card),
         evaluate: async (_fn: unknown, argument?: string) => {
@@ -513,6 +519,21 @@ for (const scenario of [
             return paidUntil;
           }
           reads += 1;
+          if (scenario === 'background-refresh-after-tooltip' && reads >= 7) {
+            return {
+              sequence: 7,
+              phase: 'connected',
+              stale: false,
+              refreshing: true,
+              status: {
+                observedAt: 'background-refresh',
+                freshness: 'current',
+                windows: [
+                  { kind: 'paid_period', unlimited: false, remaining: '1', limit: '10', unit: 'USD', endsAt },
+                ],
+              },
+            };
+          }
           return {
             sequence: reads === 1 ? 1 : reads === 2 ? 2 : 4,
             phase: 'connected',
@@ -544,9 +565,17 @@ for (const scenario of [
       },
     } as unknown as DesktopFixture;
     await assertSharedStatus(desktop);
-    // One pre-click snapshot, two refresh lifecycle observations, two matching-surface reads,
-    // one tooltip read and one retained evidence snapshot.
-    assert.equal(reads, 7);
+    // One pre-click snapshot, two refresh lifecycle observations, two matching-surface
+    // reads and one tooltip read. Success evidence reuses that exact successful observation.
+    assert.equal(reads, 6);
+    const confirmed = evidence.find((item) => item.name === 'shared-status-confirmed.json');
+    assert(confirmed, 'Successful shared-status evidence is retained');
+    if (scenario === 'background-refresh-after-tooltip') {
+      assert.equal(confirmed.value.refreshing, false);
+      assert.equal(confirmed.value.status.observedAt, 'after-refresh');
+      assert.equal(confirmed.value.status.paidPeriod.remaining, '2');
+      assert.equal(confirmed.value.indicatorLabel.includes('2 / 10 USD'), true);
+    }
   });
 }
 
