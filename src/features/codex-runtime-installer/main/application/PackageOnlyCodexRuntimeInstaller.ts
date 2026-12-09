@@ -1,5 +1,4 @@
 import { isQualifiedCodexVersion } from '@agent-teams/legacy-agent-host/runtime-sources';
-import { normalizeVersion } from '@shared/utils/version';
 import { execCli } from '@main/utils/childProcess';
 import { buildEnrichedEnv } from '@main/utils/cliEnv';
 import { getCachedShellEnv } from '@main/utils/shellEnv';
