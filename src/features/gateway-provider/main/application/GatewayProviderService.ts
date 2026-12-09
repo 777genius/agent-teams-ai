@@ -609,6 +609,8 @@ export class GatewayProviderService {
       if (
         options?.managedOnly &&
         memberName === 'team-lead' &&
+        liveDraft &&
+        !options.submittedManagedRoute &&
         draft.draftChange.kind === 'detach'
       )
         return null;
