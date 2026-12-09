@@ -287,6 +287,19 @@ describe('isolated GitHub credential custody', () => {
     read.mockRestore();
     expect(await store.read()).toEqual(credential);
   });
+  it('does not share a read across an enqueued credential clear', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pr-monitor-vault-read-fence-TEST-'));
+    owned.push(root);
+    const store = githubCredentialStore(new ApiKeyService(root, { requireSecureBackend: true }));
+    await store.save({ accessToken: 'TEST_OLD', clientId: 'TEST_CLIENT', accountId: '123' });
+    const first = store.read();
+    const clear = store.clear();
+    const later = store.read();
+    expect(later).not.toBe(first);
+    expect(store.read()).toBe(later);
+    await Promise.all([first, clear]);
+    await expect(later).resolves.toBeNull();
+  });
   it.each(['{invalid', '{}'])(
     'retries invalid secure-vault JSON %s after repair',
     async (invalid) => {

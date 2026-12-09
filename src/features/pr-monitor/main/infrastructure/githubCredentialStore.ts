@@ -9,7 +9,10 @@ export function githubCredentialStore(
   >
 ) {
   let writes = Promise.resolve();
+  let readInFlight: Promise<OAuthCredential | null> | undefined;
   function serialize<T>(operation: () => Promise<T>): Promise<T> {
+    // Reads after an enqueued mutation must never share a pre-mutation snapshot.
+    readInFlight = undefined;
     const result = writes.then(operation);
     writes = result.then(
       () => undefined,
@@ -23,33 +26,43 @@ export function githubCredentialStore(
     async available() {
       return (await vault.getStorageStatus()).encryptionMethod === 'os-keychain';
     },
-    async read(): Promise<OAuthCredential | null> {
-      await writes;
-      const records = await entries();
-      if (records.length > 1) throw new Error('Stored GitHub sign-in is ambiguous. Sign in again.');
-      const [saved] = records;
-      if (!saved) return null;
-      const raw = await vault.readValueById(saved.id);
-      if (!raw) return null;
-      const value: unknown = JSON.parse(raw);
-      if (
-        !value ||
-        typeof value !== 'object' ||
-        !('accessToken' in value) ||
-        typeof value.accessToken !== 'string' ||
-        !('clientId' in value) ||
-        typeof value.clientId !== 'string' ||
-        !('accountId' in value) ||
-        typeof value.accountId !== 'string'
-      )
-        throw new Error('Stored GitHub sign-in is invalid.');
-      const record = value as Record<string, unknown>;
-      for (const key of ['expiresAt', 'refreshExpiresAt'] as const)
-        if (key in value && (typeof record[key] !== 'number' || !Number.isFinite(record[key])))
-          throw new Error('Stored GitHub expiry is invalid.');
-      if ('refreshToken' in value && typeof value.refreshToken !== 'string')
-        throw new Error('Stored GitHub refresh token is invalid.');
-      return value as OAuthCredential;
+    read(): Promise<OAuthCredential | null> {
+      if (readInFlight) return readInFlight;
+      const current = (async (): Promise<OAuthCredential | null> => {
+        await writes;
+        const records = await entries();
+        if (records.length > 1) throw new Error('Stored GitHub sign-in is ambiguous. Sign in again.');
+        const [saved] = records;
+        if (!saved) return null;
+        const raw = await vault.readValueById(saved.id);
+        if (!raw) return null;
+        const value: unknown = JSON.parse(raw);
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          !('accessToken' in value) ||
+          typeof value.accessToken !== 'string' ||
+          !('clientId' in value) ||
+          typeof value.clientId !== 'string' ||
+          !('accountId' in value) ||
+          typeof value.accountId !== 'string'
+        )
+          throw new Error('Stored GitHub sign-in is invalid.');
+        const record = value as Record<string, unknown>;
+        for (const key of ['expiresAt', 'refreshExpiresAt'] as const)
+          if (key in value && (typeof record[key] !== 'number' || !Number.isFinite(record[key])))
+            throw new Error('Stored GitHub expiry is invalid.');
+        if ('refreshToken' in value && typeof value.refreshToken !== 'string')
+          throw new Error('Stored GitHub refresh token is invalid.');
+        return value as OAuthCredential;
+      })();
+      readInFlight = current;
+      void current
+        .finally(() => {
+          if (readInFlight === current) readInFlight = undefined;
+        })
+        .catch(() => {});
+      return current;
     },
     save(credential: OAuthCredential, signal?: AbortSignal) {
       return serialize(async () => {
