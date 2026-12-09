@@ -1,4 +1,4 @@
-import crypto, { timingSafeEqual } from 'node:crypto';
+import crypto from 'node:crypto';
 
 import { deriveSecretFingerprint, secretFingerprintsEqual } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 
