@@ -83,7 +83,7 @@ const held = (): never => {
 };
 
 /** Recover the exact pre-snapshot owner only while its original profile file still verifies. */
-function historicalDesktopOwnerPreimage(
+export function historicalDesktopOwnerPreimage(
   owner: DesktopBackendDescriptor['owners'][number]
 ): DesktopBackendDescriptor['owners'][number] | undefined {
   const snapshotPath = owner.profile.env.LEGACY_AGENT_HOST_PROFILE_PATH;
