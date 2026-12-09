@@ -46,12 +46,7 @@ export async function refreshGetTokConnection({
   const grantId = local.currentGrantId;
   const connection = grantId ? local.connections[grantId] : undefined;
   if (local.enrollment && !hasAttempt()) return;
-  if (
-    grantId &&
-    connection?.refreshUnknown &&
-    !hasTokenRefresh(grantId) &&
-    !hasAttempt()
-  ) {
+  if (grantId && connection?.refreshUnknown && !hasTokenRefresh(grantId) && !hasAttempt()) {
     setReauthRequiredGrant({
       grantId,
       accountId: connection.accountId,

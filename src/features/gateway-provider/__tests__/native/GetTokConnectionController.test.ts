@@ -94,12 +94,18 @@ describe('GetTok native connection custody', () => {
       await vi.waitFor(() =>
         expect(otherDesktop.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' })
       );
-      expect(f.client.status.mock.calls.filter(([token]) => token === 'fixture-access-grant-1')).toHaveLength(1);
+      expect(
+        f.client.status.mock.calls.filter(([token]) => token === 'fixture-access-grant-1')
+      ).toHaveLength(1);
 
       await f.controller.refresh();
 
       expect(f.client.status).toHaveBeenCalledWith('fixture-access-grant-2');
-      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2', stale: false });
+      expect(f.controller.snapshot()).toMatchObject({
+        phase: 'connected',
+        accountId: '2',
+        stale: false,
+      });
     } finally {
       otherDesktop.stop();
     }
@@ -758,7 +764,6 @@ describe('GetTok native connection custody', () => {
       second.stop();
     }
   });
-
 
   it('a cancelled late exchange cannot replace the selected account and is revoked', async () => {
     const f = await setup();

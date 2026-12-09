@@ -105,10 +105,7 @@ function bindingReferencesProfile(
   binding: GatewayProviderState['bindings'][number],
   profileId: string
 ): boolean {
-  return (
-    binding.profileId === profileId ||
-    binding.draftChange?.previous?.profileId === profileId
-  );
+  return binding.profileId === profileId || binding.draftChange?.previous?.profileId === profileId;
 }
 
 export class GatewayProviderService {
@@ -319,10 +316,10 @@ export class GatewayProviderService {
       (previousBindingSource?.managed &&
         !previousBinding?.draftOwner &&
         !previousBindingSource.draftOnly) ||
-        (previousManagedSource?.managed &&
-          previousManagedRoute &&
-          !previousManagedRoute.draftOwner &&
-          !previousManagedSource.draftOnly)
+      (previousManagedSource?.managed &&
+        previousManagedRoute &&
+        !previousManagedRoute.draftOwner &&
+        !previousManagedSource.draftOnly)
     );
     const savedModel = managedDraft
       ? await this.drafts!.getMemberModel!(teamName, memberName, {
@@ -538,7 +535,9 @@ export class GatewayProviderService {
           drafts,
           receipt,
           owner,
-          preserveUnpersisted: Boolean(receipt.draftOwner && this.liveDraftOwners.has(receipt.draftOwner)),
+          preserveUnpersisted: Boolean(
+            receipt.draftOwner && this.liveDraftOwners.has(receipt.draftOwner)
+          ),
         })
       );
     }

@@ -29,7 +29,8 @@ export function githubCredentialStore(
       const current = (async (): Promise<OAuthCredential | null> => {
         await writes;
         const records = await entries();
-        if (records.length > 1) throw new Error('Stored GitHub sign-in is ambiguous. Sign in again.');
+        if (records.length > 1)
+          throw new Error('Stored GitHub sign-in is ambiguous. Sign in again.');
         const [saved] = records;
         if (!saved) return null;
         const raw = await vault.readValueById(saved.id);
@@ -55,9 +56,11 @@ export function githubCredentialStore(
         return value as OAuthCredential;
       })();
       readInFlight = current;
-      void current.finally(() => {
-        if (readInFlight === current) readInFlight = undefined;
-      }).catch(() => {});
+      void current
+        .finally(() => {
+          if (readInFlight === current) readInFlight = undefined;
+        })
+        .catch(() => {});
       return current;
     },
     save(credential: OAuthCredential, signal?: AbortSignal) {

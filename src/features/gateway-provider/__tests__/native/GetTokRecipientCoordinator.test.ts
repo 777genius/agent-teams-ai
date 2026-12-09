@@ -451,9 +451,7 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(second.gatewayUsageRef).toBe(first.gatewayUsageRef);
     expect(second.managed?.bindingId).toBe(first.managed?.bindingId);
     expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
-    expect(f.client.ensureRecipient.mock.calls[0]).toEqual(
-      f.client.ensureRecipient.mock.calls[1]
-    );
+    expect(f.client.ensureRecipient.mock.calls[0]).toEqual(f.client.ensureRecipient.mock.calls[1]);
     expect(f.client.revokeRecipient).not.toHaveBeenCalled();
     expect((await f.store.read()).recipients[first.managed!.bindingId]).toMatchObject({
       phase: 'bound',
@@ -810,5 +808,4 @@ describe('native recipient lifecycle through the gateway owner', () => {
       expect((await f.store.read()).recipients[neverDispatched.bindingId]).toBeUndefined();
     }
   );
-
 });

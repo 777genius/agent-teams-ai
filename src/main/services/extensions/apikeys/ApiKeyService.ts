@@ -87,9 +87,7 @@ export class ApiKeyService {
   }
 
   async save(request: ApiKeySaveRequest): Promise<ApiKeyEntry> {
-    return this.serialize(() =>
-      this.withFreshStore((keys) => this.saveSnapshot(request, keys))
-    );
+    return this.serialize(() => this.withFreshStore((keys) => this.saveSnapshot(request, keys)));
   }
 
   /** Main-only replacement of a feature's singleton credential, in one atomic snapshot. */

@@ -338,7 +338,8 @@ export class GetTokConnectionController {
               !stored.currentGrantId &&
               Object.values(stored.connections).some(
                 (connection) =>
-                  connection.accountId === token.connection.accountId && connection.revocationPending
+                  connection.accountId === token.connection.accountId &&
+                  connection.revocationPending
               );
             // The store may wait for another write or its disk read before invoking us.
             // Decide cancellation here, then claim the commit without yielding: a later
@@ -375,13 +376,11 @@ export class GetTokConnectionController {
               revision: token.connection.revision,
               ...(revoked ? { revoked: true } : {}),
               revocationPending:
-                !revoked &&
-                (withdrawn || recoveringRevocation || (cancelled && !retainCurrent)),
+                !revoked && (withdrawn || recoveringRevocation || (cancelled && !retainCurrent)),
             };
             if (!cancelled && !recoveringRevocation)
               stored.currentGrantId = token.connection.grantId;
-            if ((withdrawn || recoveringRevocation) && retainCurrent)
-              delete stored.currentGrantId;
+            if ((withdrawn || recoveringRevocation) && retainCurrent) delete stored.currentGrantId;
             if (stored.enrollment?.operationId === enrollmentId) delete stored.enrollment;
             return restoredConnection(
               stored,
