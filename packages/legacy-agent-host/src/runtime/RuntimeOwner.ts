@@ -574,6 +574,9 @@ export class RuntimeOwner {
     assertAuthority?: () => void,
     explicitCommandId?: string
   ): Promise<RuntimeSessionRecord> {
+    if (explicitCommandId !== undefined &&
+        (!explicitCommandId || explicitCommandId.length > 256 || explicitCommandId.includes('\0')))
+      throw new RuntimeOwnerError('invalid');
     return this.stopOwned(normalizeBinding(binding), false, assertAuthority, explicitCommandId);
   }
 
