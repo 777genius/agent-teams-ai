@@ -350,7 +350,7 @@ export class GatewayProviderService {
           })
         : undefined;
       const saved = managed
-        ? !draftOwner || !this.drafts || previous
+        ? !draftOwner || !this.drafts || (previous && !previous.draftOwner)
           ? memberSaved
           : Boolean(
               managedModelRoute &&

@@ -501,6 +501,70 @@ describe('GatewayProviderService', () => {
     ]);
   });
 
+  it.each([false, true])(
+    'keeps a replacement provisional unless the previous managed route was saved (%s)',
+    async (previousSaved) => {
+      const dir = await mkdtemp(join(tmpdir(), 'gateway-managed-replacement-'));
+      try {
+        const store = new JsonGatewayProviderStore(join(dir, 'store.json'));
+        const isManagedModelSaved = vi.fn()
+          .mockResolvedValueOnce(previousSaved)
+          .mockResolvedValue(false);
+        const service = new GatewayProviderService({
+          store,
+          credentials: new GatewayCredentialStore(new FakeApiKeys(), new FakeApiKeys()),
+          clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+          validateManagedBinding: async () => undefined,
+          drafts: {
+            isMemberSaved: async () => true,
+            isManagedModelSaved,
+            hasSourceHistory: async () => false,
+            configurationOperation: async (_team, operation) => operation(),
+          },
+        });
+        const profile = await service.saveProfile({
+          displayName: 'GetTok',
+          baseUrl: 'https://gettok.example/v1',
+        });
+        const owner = { teamName: 'team', memberName: 'alice', profileId: profile.id };
+        const managed = {
+          kind: 'gettok' as const,
+          accountId: '1',
+          grantId: 'grant-1',
+          bindingId: 'binding-1',
+          keyId: '100',
+          revision: 1,
+          runtimeId: 'opencode' as const,
+          modelId: 'fixture-model',
+        };
+        const first = await service.bindMember(
+          { ...owner, apiKey: 'TEST-managed-first' },
+          'draft-1',
+          managed,
+          null,
+          undefined,
+          profile.baseUrl
+        );
+        const second = await service.bindMember(
+          { ...owner, apiKey: 'TEST-managed-second' },
+          'draft-1',
+          { ...managed, bindingId: 'binding-2', keyId: '101', modelId: 'second-model' },
+          first,
+          undefined,
+          profile.baseUrl
+        );
+        expect(Boolean(first.managedSaved)).toBe(previousSaved);
+        expect(Boolean(second.managedSaved)).toBe(previousSaved);
+        expect((await store.read()).bindings[0].draftOwner).toBe(
+          previousSaved ? undefined : 'draft-1'
+        );
+        expect(isManagedModelSaved).toHaveBeenCalledTimes(previousSaved ? 1 : 2);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
   it('serializes concurrent binds without creating duplicate sources', async () => {
     const { service, store } = await createService();
     const profile = await service.saveProfile({
