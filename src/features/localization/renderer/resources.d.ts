@@ -4095,6 +4095,7 @@ export default interface Resources {
         "backToTeams": "Back to teams",
         "create": "Create",
         "creating": "Creating...",
+        "finishSetup": "Finish team setup",
         "openExisting": "Open Existing Team",
         "queued": "Creating when checks pass...",
         "skipPreflightAndCreate": "Skip preflight and create"

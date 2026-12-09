@@ -215,3 +215,39 @@ export function buildEditTeamSourceSnapshot(params: {
     members,
   });
 }
+
+export function applyRemovedMembersToSnapshot(
+  members: readonly ResolvedTeamMember[],
+  removedMemberNames: readonly string[]
+): ResolvedTeamMember[] {
+  if (removedMemberNames.length === 0) {
+    return [...members];
+  }
+  const removedKeys = new Set(removedMemberNames.map((name) => name.trim().toLowerCase()));
+  const removedAt = Date.now();
+  return members.map((member) =>
+    removedKeys.has(member.name.trim().toLowerCase()) ? { ...member, removedAt } : member
+  );
+}
+
+/** Capture the same configured member projection as the accepted Edit write. */
+export function buildEditTeamSubmittedSourceSnapshot(params: {
+  name: string;
+  description: string;
+  color: string;
+  members: readonly TeamProvisioningMemberInput[];
+}): string {
+  return buildEditTeamSourceSnapshot({
+    ...params,
+    members: params.members.map((member) => ({
+      name: member.name,
+      role: member.role,
+      workflow: member.workflow,
+      providerId: member.providerId,
+      model: member.model,
+      effort: member.effort,
+      isolation: member.isolation,
+      mcpPolicy: member.mcpPolicy,
+    })) as ResolvedTeamMember[],
+  });
+}

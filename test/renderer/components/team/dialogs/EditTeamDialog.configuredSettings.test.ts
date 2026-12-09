@@ -182,6 +182,7 @@ describe('EditTeamDialog canonical settings', () => {
     document.body.appendChild(host);
     const root = createRoot(host);
     const onClose = vi.fn();
+    const onSaved = vi.fn();
     const members = sourceMembers();
     const render = async (
       currentMembers = members,
@@ -198,7 +199,7 @@ describe('EditTeamDialog canonical settings', () => {
           currentLeadPrompt: nextLeadPrompt,
           currentMembers,
           onClose,
-          onSaved: vi.fn(),
+          onSaved,
           onChangeLeadRuntime: vi.fn(),
           isTeamAlive: false,
           leadMember: { name: 'team-lead', providerId: 'opencode' } as ResolvedTeamMember,
@@ -215,7 +216,7 @@ describe('EditTeamDialog canonical settings', () => {
       await act(() => Promise.resolve(button!.click()));
     };
     await render();
-    return { host, root, render, click, members, onClose };
+    return { host, root, render, click, members, onClose, onSaved };
   }
 
   it('shows canonical 5.3, inherited blanks and legacy fallback without changing effective display data', async () => {
@@ -413,6 +414,102 @@ describe('EditTeamDialog canonical settings', () => {
       expect(api.teams.updateConfig).not.toHaveBeenCalled();
       expect(api.teams.removeMember).not.toHaveBeenCalled();
       expect(api.teams.restartMember).not.toHaveBeenCalled();
+    } finally {
+      await act(() => Promise.resolve(root.unmount()));
+    }
+  });
+
+  it('retries Host funding after an accepted save without repeating its command or closing early', async () => {
+    const saved = hostSource();
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const { root, click, host, onSaved, onClose } = await setup(saved.teamName);
+    try {
+      vi.mocked(api.gatewayProvider.reconcileGatewayDraftBindings).mockRejectedValueOnce(
+        new Error('TEST funding unavailable')
+      );
+      await click('change-member-role');
+      await click('Save');
+      expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
+      const [target, command] = vi.mocked(api.teams.replaceMembers).mock.calls[0];
+      expect(target).toBe(saved.teamName);
+      expect(command.configuration?.expectedRevision).toBe(saved.savedSettingsFingerprint);
+      expect(command.command?.commandId).toBe(command.command?.idempotencyKey);
+      expect(command.members[0]).toMatchObject({ name: 'other', role: 'Developer' });
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(host.textContent).toContain('TEST funding unavailable');
+      await click('Save');
+      expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
+      expect(api.teams.getSavedRequest).toHaveBeenCalledOnce();
+      expect(api.teams.updateConfig).not.toHaveBeenCalled();
+      expect(api.teams.removeMember).not.toHaveBeenCalled();
+      expect(api.gatewayProvider.reconcileGatewayDraftBindings).toHaveBeenCalledTimes(2);
+      expect(onSaved).toHaveBeenCalledOnce();
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      await act(() => Promise.resolve(root.unmount()));
+    }
+  });
+
+  it('refuses Host completion and funding retry after the captured epoch changes', async () => {
+    const saved = hostSource();
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const { root, click, host, onSaved, onClose } = await setup(saved.teamName);
+    let release!: () => void;
+    try {
+      vi.mocked(api.gatewayProvider.reconcileGatewayDraftBindings).mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+      );
+      await click('Save');
+      expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      invalidateContextScopedRequestEpoch();
+      await act(async () => {
+        release();
+      });
+      expect(host.textContent).toContain('Team context changed');
+      await click('Save');
+      expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
+      expect(api.gatewayProvider.reconcileGatewayDraftBindings).toHaveBeenCalledOnce();
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      await act(() => Promise.resolve(root.unmount()));
+    }
+  });
+
+  it('does not finish or lock a reopened Host dialog when its retired funding request settles', async () => {
+    const saved = hostSource();
+    vi.mocked(api.teams.getSavedRequest).mockResolvedValue(saved);
+    const { root, click, render, host, members, onSaved, onClose } = await setup(saved.teamName);
+    let release!: () => void;
+    try {
+      vi.mocked(api.gatewayProvider.reconcileGatewayDraftBindings).mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+      );
+      await click('change-member-role');
+      await click('Save');
+      expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
+      await render(members, false);
+      await render(members, true);
+      await act(async () => {
+        release();
+      });
+      expect(api.teams.getSavedRequest).toHaveBeenCalledTimes(2);
+      expect(api.teams.replaceMembers).toHaveBeenCalledOnce();
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(readDrafts(host)[0].roleSelection).toBe('Reviewer');
+      expect(host.textContent).not.toContain('Save outcome is unavailable');
+      const save = Array.from(host.querySelectorAll('button')).find(
+        (button) => button.textContent === 'Save'
+      );
+      expect(save?.disabled).toBe(false);
     } finally {
       await act(() => Promise.resolve(root.unmount()));
     }

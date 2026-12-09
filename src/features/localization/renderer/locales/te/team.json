@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "సృష్టించు",
+      "finishSetup": "టీమ్ సెటప్‌ను పూర్తి చేయండి",
       "creating": "సృష్టిస్తోంది...",
       "openExisting": "ప్రస్తుత టీమ్‌ను తెరువు",
       "skipPreflightAndCreate": "ప్రీఫ్లైట్ దాటవేసి సృష్టించు",

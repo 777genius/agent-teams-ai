@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "Crea",
+      "finishSetup": "Completa la configurazione del team",
       "creating": "Creazione in corso...",
       "openExisting": "Apri team esistente",
       "skipPreflightAndCreate": "Salta il controllo preliminare e crea",

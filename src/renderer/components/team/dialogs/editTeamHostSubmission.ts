@@ -82,6 +82,7 @@ export function createEditTeamHostSubmission(options: {
       throw new Error('Team context changed. Save outcome is unavailable.');
   };
   return {
+    assertCurrent: current,
     async submit(values: EditTeamValues): Promise<void> {
       const captured = structuredClone(values);
       current();

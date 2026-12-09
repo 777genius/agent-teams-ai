@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "Lumikha",
+      "finishSetup": "Tapusin ang pag-set up ng team",
       "creating": "Lumilikha...",
       "openExisting": "Buksan ang Umiiral na Team",
       "skipPreflightAndCreate": "Laktawan ang preflight at lumikha",

@@ -135,6 +135,7 @@
   "create": {
     "actions": {
       "create": "Создать",
+      "finishSetup": "Завершить настройку команды",
       "creating": "Создание...",
       "openExisting": "Открыть существующую команду",
       "skipPreflightAndCreate": "Пропустить предварительную проверку и создать",

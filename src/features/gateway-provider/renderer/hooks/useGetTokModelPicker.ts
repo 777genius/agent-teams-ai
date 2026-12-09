@@ -389,12 +389,7 @@ export function useGetTokModelPicker(input: {
           }
         }
         const pending = pendingOrdinary.current;
-        if (
-          pending &&
-          pending.context === context &&
-          isCurrent(contextVersion) &&
-          target
-        ) {
+        if (pending && pending.context === context && isCurrent(contextVersion) && target) {
           if (!fresh) {
             setInspected(true);
             throw new Error('GetTok funding read did not confirm detachment.');
