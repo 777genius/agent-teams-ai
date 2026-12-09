@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { executeMemberAdditionBatch, type MemberAdditionProgress } from '@renderer/components/team/dialogs/memberAdditionFlow';
+import {
+  executeMemberAdditionBatch,
+  type MemberAdditionProgress,
+} from '@renderer/components/team/dialogs/memberAdditionFlow';
 
 describe('executeMemberAdditionBatch', () => {
   it('retries a failed binding acknowledgement without adding the member twice, then continues the batch', async () => {
