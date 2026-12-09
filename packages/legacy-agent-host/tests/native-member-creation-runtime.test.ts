@@ -245,6 +245,7 @@ async function fixture(
         provider: 'opencode',
         protocolRevision: '1.19.4',
         endpoint: 'http://127.0.0.1:1',
+        limits: { ...targetCommon.limits, timeoutMs: 90000 },
         environment: {
           ...template.environment,
           XDG_CONFIG_HOME: root,
@@ -399,7 +400,24 @@ async function fixture(
       },
     });
   coordinator = create();
+  // Finish controlled inputs through their real event stream before a cold custody check.
+  const completeInputs = async () => {
+    const runtimeStore = new FileRuntimeStore(root);
+    for (const [sessionIndex, session] of sessions.entries()) {
+      if (session.closed) continue;
+      const binding = normalizeBinding(contexts[sessionIndex]!.endpoint.binding);
+      for (const [inputIndex, input] of session.submits.entries()) {
+        const read = () => runtimeStore.fenced(binding, (tx) =>
+          tx.get()?.inputs.find((row) => row.intent.inputId === input.inputId));
+        assert.ok(read(), 'every submitted fixture input has its original Runtime receipt');
+        if (read()!.phase === 'terminal') continue;
+        session.result(inputIndex);
+        await until(() => read()?.phase === 'terminal');
+      }
+    }
+  };
   t.after(async () => {
+    await completeInputs();
     await coordinator.close();
     await probes.close();
     await targets.close();
@@ -413,6 +431,10 @@ async function fixture(
     });
     await coordinator.executeLaunch(binding.teamId, 'capture', 'TEST-original-capture', {
       rosterCommandId: 'TEST-saved-roster',
+    });
+  } else {
+    await coordinator.executeLaunch(binding.teamId, 'capture', 'TEST-original-capture', {
+      initial: true,
     });
   }
   const launch = coordinator.executeLaunch(binding.teamId, 'read', 'TEST-read', {}) as unknown as {
@@ -464,7 +486,9 @@ async function fixture(
     captureFingerprintIdentity,
     probe: () => probe,
     coordinator: () => coordinator,
+    completeInputs,
     async cold() {
+      await completeInputs();
       await coordinator.close();
       coordinator = create();
       return coordinator;
@@ -596,6 +620,7 @@ test('native original metadata survives Header loss without preparing material o
     assert.deepEqual(f.store.read<TeamLaunchRecord>(f.path), original);
     assert.equal(f.contexts.length, 3);
   } finally { derive.mock.restore(); syncBuiltinESMExports(); }
+  await f.completeInputs();
   await f.coordinator().close();
   assert.equal(f.sessions.every(session => session.closed), true, 'existing native custody still closes');
 });
@@ -714,6 +739,8 @@ test('cross-provider creation inherits original lead A and original locator; tar
   );
   assert.equal(ambientReads, 0);
   const original = f.store.read<TeamLaunchRecord>(f.path)!;
+  const createdAttempt = original.members.find(row => row.memberId === target.memberId)!.attempts.at(-1)!;
+  assert.equal(createdAttempt.deadlineMs - createdAttempt.startedAtMs, 90000);
   const consumer = original.readiness?.consumers.find(row => row.memberId === target.memberId);
   assert.equal(consumer?.disposition, 'consumed', 'actual native Create factory consumes its original ordinary receipt');
   const sourceProbe = f.probeStore.read(consumer!.groupCommandId!);
@@ -738,6 +765,8 @@ test('cross-provider creation inherits original lead A and original locator; tar
   assert.equal(f.probeAdmissions.length, 2, 'same-ID replay never renews the original action proof');
   assert.equal(f.contexts.length, 4);
   const retained = f.store.read<TeamLaunchRecord>(f.path)!;
+  const restartAttempt = retained.members.find(row => row.memberId === target.memberId)!.attempts.at(-1)!;
+  assert.equal(restartAttempt.deadlineMs - restartAttempt.startedAtMs, 90000);
   assert.equal(retained.readiness?.consumers.find(row => row.actionId === restart.commandId)?.disposition, 'consumed');
   assert.deepEqual(retained.readiness?.consumers.find(row => row.consumerId === consumer!.consumerId),
     { ...consumer, disposition: 'retired' }, 'Restart preserves the original retired consumer facts');

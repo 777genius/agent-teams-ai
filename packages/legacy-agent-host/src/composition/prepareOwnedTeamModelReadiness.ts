@@ -143,7 +143,7 @@ export async function prepareTeamModelReadiness(options: {
     async (pendingCurrent) => {
       const live = () => pendingCurrent() && current();
       const assertOriginal = () => {
-        if (!live()) held();
+        if (!pendingCurrent()) held();
         check();
       };
       assertOriginal();

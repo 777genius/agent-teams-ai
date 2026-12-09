@@ -363,14 +363,16 @@ export async function captureNativeRestartReadiness(options: {
     if (latest.consumer.disposition === 'retired') retired = true;
     return true;
   };
+  let observingRead = false;
   const current = () =>
-    options.isCurrent() &&
+    (observingRead || options.isCurrent()) &&
     Date.now() < options.cutoff &&
     managementValuesEqual(entry.profile, originalProfile) &&
     managementValuesEqual(entry.baseProfile, originalBase) &&
     runtimeDigest(selected.binding) === runtimeDigest(entry.binding) &&
-    sameReadinessPairs(source.consumer, readMemberProfilePairs(entry)) &&
-    sameSource(readSource());
+    (observingRead ||
+      (sameReadinessPairs(source.consumer, readMemberProfilePairs(entry)) &&
+        sameSource(readSource())));
   const readOriginal = () =>
     management.probes.readRetainedProbe(reference.commandId, reference.context);
   const initial = readOriginal();
@@ -456,5 +458,21 @@ export async function captureNativeRestartReadiness(options: {
   const original = read();
   if (!managementValuesEqual(initial, original) || !managementValuesEqual(source, readSource()))
     held();
-  return { reference, original, assertCurrent: () => provenance.assertCurrent(read) };
+  return {
+    reference,
+    original,
+    assertCurrent() {
+      if (observingRead) held();
+      provenance.assertCurrent();
+      // This private reader only inspects retained source/account metadata. Repeated
+      // callbacks share one original observation; no await or allocation enters it.
+      observingRead = true;
+      try {
+        provenance.assertCurrent(read);
+      } finally {
+        observingRead = false;
+        provenance.assertCurrent();
+      }
+    },
+  };
 }
