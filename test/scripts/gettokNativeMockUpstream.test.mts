@@ -87,6 +87,21 @@ await test('native mock rejects tool results with changed arguments or reversed 
     assert.equal(outOfOrder.status, 400);
     assert.equal(upstream.events.filter((event) => event.kind === 'tool_result').length, 0);
 
+    const duplicate = continuation(input);
+    const duplicateAssistant = duplicate.messages[1];
+    assert(duplicateAssistant?.tool_calls);
+    duplicateAssistant.tool_calls.push({
+      ...issued,
+      function: { ...issued.function, arguments: JSON.stringify({ ...input, memberId: 'bob' }) },
+    });
+    const duplicateResponse = await fetch(upstream.baseUrl + '/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(duplicate),
+    });
+    assert.equal(duplicateResponse.status, 400);
+    assert.equal(upstream.events.filter((event) => event.kind === 'tool_result').length, 0);
+
     const exact = await fetch(upstream.baseUrl + '/v1/chat/completions', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

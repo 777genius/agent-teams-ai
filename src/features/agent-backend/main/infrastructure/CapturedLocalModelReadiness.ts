@@ -92,9 +92,7 @@ export function preserveCapturedDispatchBudget(
   return {
     remainingMs: () => {
       try {
-        const remaining = budget.remainingMs();
-        if (remaining <= 0) throw new BackendRoutingError('hold', 'unknown');
-        return remaining;
+        return readinessRemaining(budget, 'unknown');
       } catch (error) {
         if (error instanceof BackendRoutingError && error.outcome === 'not-dispatched')
           throw new BackendRoutingError('hold', 'unknown');
