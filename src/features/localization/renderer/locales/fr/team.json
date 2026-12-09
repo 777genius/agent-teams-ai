@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "Créer",
+      "finishSetup": "Terminer la configuration de l’équipe",
       "creating": "Création...",
       "openExisting": "Équipe ouverte existante",
       "skipPreflightAndCreate": "Sauter le prévol et créer"

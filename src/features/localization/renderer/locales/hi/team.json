@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "बनाना",
+      "finishSetup": "टीम का सेटअप पूरा करें",
       "creating": "बनाना",
       "openExisting": "मौजूदा टीम खोलें",
       "skipPreflightAndCreate": "प्रीफ्लाइट छोड़ें और बनाएं"

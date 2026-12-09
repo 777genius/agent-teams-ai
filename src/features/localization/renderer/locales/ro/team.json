@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "Creează",
+      "finishSetup": "Finalizează configurarea echipei",
       "creating": "Se creează...",
       "openExisting": "Deschide o echipă existentă",
       "skipPreflightAndCreate": "Omite verificarea preliminară și creează"

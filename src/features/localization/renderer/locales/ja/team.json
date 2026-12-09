@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "作成する",
+      "finishSetup": "チームのセットアップを完了",
       "creating": "作成...",
       "openExisting": "既存のチームを開く",
       "skipPreflightAndCreate": "プレフライトをスキップし、作成する"

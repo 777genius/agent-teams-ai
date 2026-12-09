@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "Aanmaken",
+      "finishSetup": "Teaminstellingen voltooien",
       "creating": "Aanmaken...",
       "openExisting": "Bestaand team openen",
       "skipPreflightAndCreate": "Pre-flight overslaan en aanmaken"

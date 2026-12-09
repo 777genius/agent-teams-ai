@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "이름 *",
+      "finishSetup": "팀 설정 완료",
       "creating": "회사 소개",
       "openExisting": "Existing 팀 열기",
       "skipPreflightAndCreate": "사전등록"

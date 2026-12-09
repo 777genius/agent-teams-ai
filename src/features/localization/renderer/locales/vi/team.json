@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "Tạo",
+      "finishSetup": "Hoàn tất thiết lập nhóm",
       "creating": "Đang tạo...",
       "openExisting": "Mở đội ngũ hiện có",
       "skipPreflightAndCreate": "Bỏ qua kiểm tra trước và tạo"
