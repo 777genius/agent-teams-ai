@@ -509,7 +509,33 @@ export class GetTokConnectionController {
           throw error;
         }
       });
-      if (!exchanged) return;
+      if (!exchanged) {
+        // Cancel may have observed our intent before the unused code was rolled back.
+        // Restore only this cancellation's view, never a newer sign-in or disconnect.
+        if (enrollmentMayExist && attempt.signal.aborted && this.generation === generation + 1) {
+          await this.cancellation?.work;
+          const current = await this.deps.store.read();
+          if (
+            this.generation === generation + 1 &&
+            !this.attempt &&
+            this.view.phase === 'reauth_required'
+          ) {
+            const restored = restoredConnection(
+              current,
+              this.tokenRefreshes,
+              input.priorReauthGrantId
+            );
+            this.publish({
+              ...restored,
+              ...(restored.accountId !== this.view.accountId
+                ? { status: null, models: [], stale: true }
+                : {}),
+              message: null,
+            });
+          }
+        }
+        return;
+      }
       await this.reconcileRevocation();
       if (!attempt.signal.aborted && this.generation === generation) await this.refresh();
     } catch {

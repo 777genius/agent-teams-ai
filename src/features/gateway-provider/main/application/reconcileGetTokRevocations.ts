@@ -80,6 +80,9 @@ export async function reconcileGetTokRevocations(
   )
     publish({
       phase: 'revocation_pending',
+      accountId: undefined,
+      status: null,
+      models: [],
       stale: true,
       refreshing: false,
       message:
@@ -89,6 +92,8 @@ export async function reconcileGetTokRevocations(
     publish({
       phase: 'reauth_required',
       accountId: undefined,
+      status: null,
+      models: [],
       stale: true,
       refreshing: false,
       message:
@@ -103,6 +108,8 @@ export async function reconcileGetTokRevocations(
     publish({
       phase: 'disconnected',
       accountId: undefined,
+      status: null,
+      models: [],
       stale: true,
       refreshing: false,
       message: null,

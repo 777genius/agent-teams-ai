@@ -1430,6 +1430,28 @@ describe('GetTok native connection custody', () => {
     expect(f.controller.snapshot().status?.subscription?.planName).toBe('Synthetic plan');
   });
 
+  it('clears the cached subscription after a peer disconnects the selected grant', async () => {
+    const f = await setup();
+    await f.connect();
+    expect(f.controller.snapshot().status?.subscription?.planName).toBe('Synthetic plan');
+    const peer = f.createController();
+    try {
+      await peer.start();
+      await peer.disconnect();
+      expect((await f.store.read()).currentGrantId).toBeUndefined();
+      await f.controller.refresh();
+      expect(f.controller.snapshot()).toMatchObject({
+        phase: 'disconnected',
+        accountId: undefined,
+        status: null,
+        models: [],
+        stale: true,
+      });
+    } finally {
+      peer.stop();
+    }
+  });
+
   it('holds managed admission and recipient dispatch while a foreign enrollment is unresolved', async () => {
     const f = await setup();
     await f.connect();
