@@ -592,15 +592,9 @@ describe('gateway draft recovery', () => {
   });
 
   it('keeps ordinary APIs and live-owner cleanup independent of delayed startup recovery', async () => {
-    const { service, bind, storePath, apiKeys, managedKeys, drafts, profile } = await fixture();
+    const { service, bind, storePath, apiKeys, drafts, profile } = await fixture();
     await bind(service, 'stale', '2147483647-old-process');
-    const feature = createGatewayProviderFeature({
-      storePath,
-      apiKeys,
-      managedKeys,
-      validateManagedBinding: async () => undefined,
-      drafts,
-    });
+    const feature = createGatewayProviderFeature({ storePath, apiKeys, drafts });
     let resumeRead!: () => void;
     const paused = new Promise<void>((resolve) => {
       resumeRead = resolve;

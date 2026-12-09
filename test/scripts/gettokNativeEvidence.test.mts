@@ -6,6 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import {
+  getOpenCodeRuntimeDeliveryStatusMessageId,
+  getOpenCodeRuntimeDeliveryPollTimeoutMs,
+  isCompletedOpenCodeRuntimeDeliveryStatus,
+  isOpenCodeRuntimeDeliveryBlockerStillChecking,
+} from '../../scripts/e2e/gettok-native/exhaustionProof.mts';
+import { nativeOutputWitness } from '../../scripts/e2e/gettok-native/runtimeOutputWitness.mts';
+
 import { startMockUpstream } from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
 import { assertSharedStatus } from '../../scripts/e2e/gettok-native/browserFlow.mts';
 import {
@@ -390,17 +398,63 @@ await test('startup diagnostics preserve only finite public classes when every i
   }
 });
 
-await test('strict runtime evidence waits for exact assistant output, excluding quoted errors and thinking', async () => {
+// OpenCode sessions have no Claude JSONL summary. Only exact assistant text
+// from the selected public UI stream may establish this turn's output.
+await test('strict runtime evidence requires bound public OpenCode UI assistant chunks', async () => {
   const token = 'STRICT_LAUNCH_NATIVE_LEAD';
   let reads = 0;
   let observedAt = 0;
+  let legacyReads = 0;
   const desktop = {
     page: {
-      evaluate: async () => {
+      evaluate: async (
+        _fn: unknown,
+        input: { section: string; method: string; args: unknown[] }
+      ) => {
+        if (input.section === 'teams' && input.method === 'getMemberLogs') {
+          legacyReads += 1;
+          return [{ lastOutputPreview: token }];
+        }
+        if (input.section === 'teams' && input.method === 'getTeamAgentRuntime') {
+          return {
+            teamName: 'synthetic-team',
+            runId: reads === 5 ? 'foreign-run' : 'actual-run',
+            members: { 'team-lead': { providerId: 'opencode', runtimeSessionId: 'ses_current' } },
+          };
+        }
+        assert.equal(input.section, 'memberLogStream');
+        assert.equal(input.method, 'getMemberLogStream');
+        assert.deepEqual(input.args, [
+          'synthetic-team',
+          'team-lead',
+          { laneId: 'primary', forceRefresh: true },
+        ]);
         reads += 1;
-        if (reads === 1) return [{ lastOutputPreview: `Error quoting ${token}` }];
-        if (reads === 2) return [{ recentPreviews: [{ kind: 'thinking', text: token }] }];
-        return [{ recentPreviews: [{ kind: 'output', text: `  ${token}\n` }] }];
+        const response = {
+          type: 'assistant',
+          role: 'assistant',
+          sessionId: 'ses_current',
+          isMeta: false,
+          level: 'info',
+          content: [{ type: 'text', text: token }],
+        };
+        const segment = {
+          actor: { memberName: 'team-lead', sessionId: 'ses_current' },
+          source: { provider: 'opencode_runtime', laneId: 'primary', sessionId: 'ses_current' },
+          chunks: [{ chunkType: 'ai', responses: [response] }],
+        };
+        if (reads === 1) segment.source.provider = 'claude_transcript';
+        if (reads === 2) segment.actor.memberName = 'metered';
+        if (reads === 3) segment.source.sessionId = 'ses_foreign';
+        if (reads === 4) segment.source.laneId = 'secondary:opencode:metered';
+        if (reads === 6) response.role = 'user';
+        if (reads === 7) response.level = 'error';
+        if (reads === 8) response.content = [{ type: 'thinking', text: token }];
+        if (reads === 9) response.content = [{ type: 'text', text: `Error quoting ${token}` }];
+        if (reads === 10) response.isMeta = true;
+        if (reads === 11) response.sessionId = 'ses_foreign';
+        if (reads === 12) response.content = [{ type: 'text', text: `  ${token}\n` }];
+        return { segments: [segment] };
       },
     },
     evidence: async () => {
@@ -408,7 +462,8 @@ await test('strict runtime evidence waits for exact assistant output, excluding 
     },
   } as unknown as DesktopFixture;
   await expectOutput(desktop, 'synthetic-team', 'team-lead', token);
-  assert.equal(observedAt, 3);
+  assert.equal(legacyReads, 0, 'Claude summaries cannot prove an OpenCode turn');
+  assert.equal(observedAt, 12);
 });
 
 for (const scenario of [
@@ -416,20 +471,28 @@ for (const scenario of [
   'publication-between-reads',
   'stale-indicator-date',
   'stale-card-date',
+  'background-refresh-after-tooltip',
 ] as const) {
   await test(`shared status waits for one complete paid-period value: ${scenario}`, async () => {
     let reads = 0;
-    const remaining = () => (scenario === 'publication-between-reads' && reads > 1 ? '2' : '3');
-    const displayed = () =>
-      scenario === 'publication-between-reads'
+    let refreshClicked = false;
+    const remaining = () =>
+      scenario === 'background-refresh-after-tooltip' ||
+      (scenario === 'publication-between-reads' && reads > 4)
         ? '2'
-        : scenario === 'numeric-boundary' && reads === 1
-          ? '13'
-          : '3';
+        : '3';
+    const displayed = () =>
+      scenario === 'background-refresh-after-tooltip' && reads === 4
+        ? '1'
+        : scenario === 'publication-between-reads' || scenario === 'background-refresh-after-tooltip'
+          ? '2'
+          : scenario === 'numeric-boundary' && reads === 4
+            ? '13'
+            : '3';
     const endsAt = '2027-01-01T00:00:00Z';
     const paidUntil = 'Jan 1, 2027, 12:00 AM';
     const displayedDate = (surface: 'indicator' | 'card') =>
-      scenario === `stale-${surface}-date` && reads === 1 ? 'Dec 1, 2026, 12:00 AM' : paidUntil;
+      scenario === `stale-${surface}-date` && reads === 4 ? 'Dec 1, 2026, 12:00 AM' : paidUntil;
     const periodLine = () =>
       `Paid period: ${displayed()} / 10 USD · until ${displayedDate('indicator')}`;
     const detail = () => `${displayed()} USD remaining · paid until ${displayedDate('card')}`;
@@ -438,6 +501,7 @@ for (const scenario of [
       count: async () => 1,
       first: () => card,
       locator: () => paragraph,
+      getByRole: () => ({ click: async () => { refreshClicked = true; } }),
       textContent: async () => `Fixture plan ${detail()}`,
     };
     const indicator = {
@@ -445,9 +509,10 @@ for (const scenario of [
       getAttribute: async () => `GetTok subscription: Fixture plan\n${periodLine()}`,
       focus: async () => undefined,
     };
+    const evidence: { name: string; value: unknown }[] = [];
     const desktop = {
       dirs: { evidence: '/synthetic-evidence' },
-      evidence: async () => undefined,
+      evidence: async (name: string, value: unknown) => { evidence.push({ name, value }); },
       page: {
         locator: (selector: string) => (selector.includes('indicator') ? indicator : card),
         evaluate: async (_fn: unknown, argument?: string) => {
@@ -456,8 +521,29 @@ for (const scenario of [
             return paidUntil;
           }
           reads += 1;
+          if (scenario === 'background-refresh-after-tooltip' && reads >= 7) {
+            return {
+              sequence: 7,
+              phase: 'connected',
+              stale: false,
+              refreshing: true,
+              status: {
+                observedAt: 'background-refresh',
+                freshness: 'current',
+                windows: [
+                  { kind: 'paid_period', unlimited: false, remaining: '1', limit: '10', unit: 'USD', endsAt },
+                ],
+              },
+            };
+          }
           return {
+            sequence: reads === 1 ? 1 : reads === 2 ? 2 : 4,
+            phase: 'connected',
+            stale: false,
+            refreshing: refreshClicked && reads === 2,
             status: {
+              observedAt: reads >= 3 ? 'after-refresh' : 'before-refresh',
+              freshness: 'current',
               windows: [
                 {
                   kind: 'paid_period',
@@ -472,6 +558,7 @@ for (const scenario of [
           };
         },
         getByRole: () => ({
+          click: async () => { refreshClicked = true; },
           waitFor: async () => undefined,
           textContent: async () => periodLine(),
         }),
@@ -480,10 +567,50 @@ for (const scenario of [
       },
     } as unknown as DesktopFixture;
     await assertSharedStatus(desktop);
-    // First poll retries the intentionally stale snapshot, then the focused tooltip poll revalidates it.
-    assert.equal(reads, 3);
+    // One pre-click snapshot, two refresh lifecycle observations, two matching-surface
+    // reads and one tooltip read. Success evidence reuses that exact successful observation.
+    assert.equal(reads, 6);
+    const confirmed = evidence.find((item) => item.name === 'shared-status-confirmed.json');
+    assert(confirmed, 'Successful shared-status evidence is retained');
+    if (scenario === 'background-refresh-after-tooltip') {
+      const value = confirmed.value as {
+        refreshing: boolean;
+        status: { observedAt: string; paidPeriod: { remaining: string } };
+        indicatorLabel: string;
+      };
+      assert.equal(value.refreshing, false);
+      assert.equal(value.status.observedAt, 'after-refresh');
+      assert.equal(value.status.paidPeriod.remaining, '2');
+      assert.equal(value.indicatorLabel.includes('2 / 10 USD'), true);
+    }
   });
 }
+
+await test(
+  'shared status failure evidence is bounded and preserves the original error',
+  { timeout: 12_000 },
+  async () => {
+    const evidence: unknown[] = [];
+    const pending = new Promise<never>(() => undefined);
+    const card = { count: async () => 1, first: () => card };
+    const indicator = { count: async () => 1 };
+    const desktop = {
+      dirs: { evidence: '/synthetic-evidence' },
+      evidence: async (_name: string, value: unknown) => {
+        evidence.push(value);
+      },
+      page: {
+        locator: (selector: string) => (selector.includes('indicator') ? indicator : card),
+        evaluate: () => pending,
+      },
+    } as unknown as DesktopFixture;
+    await assert.rejects(
+      assertSharedStatus(desktop),
+      /Timed out: pre-refresh native subscription snapshot/
+    );
+    assert.deepEqual(evidence, [{ observed: false }]);
+  }
+);
 
 await test(
   'native evidence polling bounds an unresponsive in-flight read',
@@ -706,3 +833,176 @@ await test(
     }
   }
 );
+
+// A failing anchor must publish finite identity facts before any public stream read.
+await test('output witness retains preflight identity refusal without private values', async () => {
+  const secret = 'PRIVATE_OUTPUT_IDENTITY_SENTINEL';
+  const evidence: unknown[] = [];
+  let streamReads = 0;
+  const desktop = {
+    page: {
+      evaluate: async (_fn: unknown, input: { section: string; method: string }) => {
+        if (input.method === 'getTeamAgentRuntime')
+          return {
+            teamName: secret,
+            runId: secret,
+            members: { 'team-lead': { providerId: 'opencode', runtimeSessionId: secret } },
+          };
+        streamReads++;
+        throw Error(secret);
+      },
+    },
+    evidence: async (_name: string, value: unknown) => {
+      evidence.push(value);
+    },
+  } as unknown as DesktopFixture;
+  await assert.rejects(
+    expectOutput(desktop, 'expected-team', 'team-lead', secret),
+    /Exact OpenCode runtime identity is required/
+  );
+  assert.equal(streamReads, 0);
+  assert.equal(evidence.length, 1);
+  const witness = evidence[0] as { stage: string; identity: { requestedTeam: boolean } };
+  assert.equal(witness.stage, 'identity');
+  assert.equal(witness.identity.requestedTeam, false);
+  assert(!JSON.stringify(evidence).includes(secret));
+});
+
+// Unknown provider diagnostics and every transcript field remain outside evidence.
+await test('output witness counts strict predicates and allowlists diagnostics only', () => {
+  const secret = 'PRIVATE_OUTPUT_BODY_SENTINEL';
+  const runtime = {
+    teamName: secret,
+    runId: secret,
+    members: { 'team-lead': { providerId: 'opencode', runtimeSessionId: secret } },
+  };
+  const response = {
+    type: 'assistant',
+    role: 'assistant',
+    sessionId: secret,
+    content: secret,
+    isMeta: false,
+    level: 'info',
+  };
+  const segment = {
+    source: {
+      provider: 'opencode_runtime',
+      label: 'OpenCode runtime',
+      sessionId: secret,
+      laneId: 'primary',
+    },
+    actor: { memberName: 'team-lead', sessionId: secret },
+    chunks: [{ chunkType: 'ai', responses: [response] }],
+  };
+  const input = {
+    team: secret,
+    member: 'team-lead',
+    laneId: 'primary',
+    sessionId: secret,
+    token: secret,
+    runtime,
+    current: runtime,
+    stream: {
+      segments: [segment],
+      coverage: [
+        { provider: 'opencode_runtime', status: 'skipped', reason: 'opencode_runtime_unavailable' },
+        { provider: secret, status: secret, reason: secret },
+      ],
+      warnings: [
+        { code: 'opencode_runtime_timeout', message: secret },
+        { code: secret, message: secret },
+      ],
+    },
+  } as unknown as Parameters<typeof nativeOutputWitness>[0];
+  const witnessed = nativeOutputWitness(input);
+  assert.equal(witnessed.counts.exactResponses, 1);
+  assert.equal(witnessed.identity.currentRun, true);
+  assert.deepEqual(witnessed.coverage[1], { provider: 'other', status: 'other', reason: 'other' });
+  assert.deepEqual(witnessed.warningCodes, ['opencode_runtime_timeout', 'other']);
+  assert(!JSON.stringify(witnessed).includes(secret));
+  segment.source.sessionId = 'wrong-session';
+  assert.equal(nativeOutputWitness(input).counts.exactResponses, 0);
+  segment.source.sessionId = secret;
+  response.content = 'Quoted ' + secret;
+  assert.equal(nativeOutputWitness(input).counts.exactResponses, 0);
+});
+
+await test(
+  'native exhaustion status follows the active delivery blocker before the current message',
+  () => {
+    assert.equal(
+      getOpenCodeRuntimeDeliveryStatusMessageId('current-message', ' blocker-message '),
+      'blocker-message'
+    );
+    assert.equal(
+      getOpenCodeRuntimeDeliveryStatusMessageId('current-message', '  '),
+      'current-message'
+    );
+    assert.equal(
+      getOpenCodeRuntimeDeliveryStatusMessageId('current-message', null),
+      'current-message'
+    );
+
+    assert.equal(
+      isOpenCodeRuntimeDeliveryBlockerStillChecking({
+        userVisibleImpact: { state: 'checking' },
+        responsePending: false,
+      }),
+      true
+    );
+    assert.equal(
+      isOpenCodeRuntimeDeliveryBlockerStillChecking({
+        userVisibleImpact: { state: 'error' },
+        responsePending: true,
+      }),
+      false,
+      'A blocker error must not be copied onto the newly sent message'
+    );
+    assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: true }), true);
+    assert.equal(isOpenCodeRuntimeDeliveryBlockerStillChecking({ responsePending: false }), false);
+  }
+);
+
+await test('native queued-delivery qualification outlives the in-flight relay lease', () => {
+  assert.equal(getOpenCodeRuntimeDeliveryPollTimeoutMs(), 120_000);
+  assert.equal(getOpenCodeRuntimeDeliveryPollTimeoutMs(null), 120_000);
+  assert.equal(
+    getOpenCodeRuntimeDeliveryPollTimeoutMs('current-message'),
+    270_000,
+    'A queued refusal must wait beyond the 4-minute in-flight relay lease'
+  );
+  assert.equal(
+    getOpenCodeRuntimeDeliveryPollTimeoutMs(' blocker-message '),
+    270_000
+  );
+});
+
+await test('native next-turn gate waits for the previous delivery ledger commit', () => {
+  const responded = {
+    accepted: true,
+    ledgerStatus: 'responded' as const,
+    responsePending: false,
+  };
+  assert.equal(isCompletedOpenCodeRuntimeDeliveryStatus(responded), true);
+  assert.equal(
+    isCompletedOpenCodeRuntimeDeliveryStatus({ ...responded, responsePending: true }),
+    false
+  );
+  assert.equal(
+    isCompletedOpenCodeRuntimeDeliveryStatus({ ...responded, ledgerStatus: 'retry_scheduled' }),
+    false
+  );
+  assert.equal(
+    isCompletedOpenCodeRuntimeDeliveryStatus({ ...responded, accepted: false }),
+    false
+  );
+});
+
+await test('poll budget bounds an unresponsive native renderer snapshot read', async () => {
+  const started = Date.now();
+  await assert.rejects(
+    poll('unresponsive native snapshot', () => new Promise<false>(() => {}), 20),
+    /Timed out: unresponsive native snapshot/
+  );
+  assert(Date.now() - started < 1_000, 'an unresponsive renderer read must not hold the E2E indefinitely');
+});

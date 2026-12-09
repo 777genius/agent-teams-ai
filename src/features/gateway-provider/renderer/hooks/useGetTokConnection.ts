@@ -76,7 +76,7 @@ export function useGetTokConnection() {
     supported: Boolean(native),
     signIn: () => native?.signIn(),
     cancel: () => native?.cancelSignIn(),
-    disconnect: () => (current.accountId ? native?.disconnect(current.accountId) : undefined),
+    disconnect: () => native?.disconnect(current.accountId ?? ''),
     refresh: async () => {
       if (!native) return;
       const generation = subscriptionGeneration;

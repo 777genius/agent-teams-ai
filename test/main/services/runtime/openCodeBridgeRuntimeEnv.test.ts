@@ -5,15 +5,18 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ensureOpenCodeBridgeRuntimeBinaryEnv } from '../../../../src/main/services/runtime/openCodeBridgeRuntimeEnv';
+import { setAppDataBasePath } from '../../../../src/main/utils/pathDecoder';
 
 describe('ensureOpenCodeBridgeRuntimeBinaryEnv', () => {
   let tempDir: string | null = null;
 
   beforeEach(async () => {
     tempDir = await mkdtemp(path.join(os.tmpdir(), 'opencode-bridge-runtime-env-'));
+    setAppDataBasePath(tempDir);
   });
 
   afterEach(async () => {
+    setAppDataBasePath(null);
     if (tempDir) {
       await rm(tempDir, { recursive: true, force: true });
       tempDir = null;
@@ -26,6 +29,34 @@ describe('ensureOpenCodeBridgeRuntimeBinaryEnv', () => {
     await writeFile(binaryPath, 'binary', { mode: 0o755 });
     return binaryPath;
   }
+
+  it.each([false, true])(
+    'keeps native dependency audit off for both bridge environments (refresh=%s)',
+    async (refreshAutoResolvedBinary) => {
+      const binaryPath = await writeExecutable('native-opencode');
+      const targetEnv: NodeJS.ProcessEnv = {
+        OPENCODE_BIN_PATH: binaryPath,
+        NPM_CONFIG_AUDIT: 'true',
+        npm_config_audit: 'true',
+      };
+      const bridgeEnv: NodeJS.ProcessEnv = { npm_config_audit: 'true', NpM_Config_AuDiT: 'true' };
+      const inheritedAudit = process.env.NPM_CONFIG_AUDIT;
+
+      await ensureOpenCodeBridgeRuntimeBinaryEnv({
+        targetEnv,
+        bridgeEnv,
+        refreshAutoResolvedBinary,
+        resolveVerifiedOpenCodeRuntimeBinaryPath: async () => binaryPath,
+      });
+
+      expect(targetEnv.NPM_CONFIG_AUDIT).toBe('false');
+      expect(targetEnv.npm_config_audit).toBe('false');
+      expect(bridgeEnv.NPM_CONFIG_AUDIT).toBe('false');
+      expect(bridgeEnv.npm_config_audit).toBe('false');
+      expect(bridgeEnv.NpM_Config_AuDiT).toBe('false');
+      expect(process.env.NPM_CONFIG_AUDIT).toBe(inheritedAudit);
+    }
+  );
 
   it('does not rewrap a verified standalone V2 while refreshing owned bridge environments', async () => {
     const native = await writeExecutable('standalone.exe');

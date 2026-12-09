@@ -11,6 +11,8 @@ export function githubCredentialStore(
   let writes = Promise.resolve();
   let readInFlight: Promise<OAuthCredential | null> | undefined;
   function serialize<T>(operation: () => Promise<T>): Promise<T> {
+    // Reads after an enqueued mutation must never share a pre-mutation snapshot.
+    readInFlight = undefined;
     const result = writes.then(operation);
     writes = result.then(
       () => undefined,

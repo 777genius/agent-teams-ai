@@ -119,71 +119,172 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
   const indicator = page.locator('[data-testid="gettok-subscription-indicator"]');
   assert.equal(await indicator.count(), 1, 'Exactly one global subscription indicator');
   const card = page.locator('[data-testid="gettok-subscription-card"]:visible').first();
-  await poll(
-    'both surfaces display the same complete native paid-period values',
-    async () => {
+  const evidenceFor = (
+    snapshot: Awaited<ReturnType<typeof nativeSnapshot>>,
+    label: string | null,
+    detail: string | null
+  ) => {
+    const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
+    return {
+      sequence: snapshot.sequence,
+      phase: snapshot.phase,
+      stale: snapshot.stale,
+      refreshing: snapshot.refreshing,
+      message: snapshot.message,
+      status: snapshot.status
+        ? {
+            observedAt: snapshot.status.observedAt,
+            available: snapshot.status.available,
+            reason: snapshot.status.reason,
+            freshness: snapshot.status.freshness,
+            paidPeriod: period
+              ? {
+                  startsAt: period.startsAt,
+                  endsAt: period.endsAt,
+                  limit: period.limit,
+                  used: period.used,
+                  remaining: period.remaining,
+                  unit: period.unit,
+                  unlimited: period.unlimited,
+                }
+              : null,
+          }
+        : null,
+      indicatorLabel: label,
+      cardDetail: detail?.trim() ?? null,
+    };
+  };
+  const observe = async () => {
+    const snapshot = await poll(
+      'bounded native snapshot for shared status evidence',
+      () => nativeSnapshot(page),
+      5_000
+    );
+    const [label, detail] = await Promise.all([
+      indicator.getAttribute('aria-label'),
+      card.locator('p').first().textContent(),
+    ]);
+    return evidenceFor(snapshot, label, detail);
+  };
+  try {
+    // Refresh through the real UI action so the card and header share the latest
+    // main-owned status after a completed paid-period mutation.
+    const beforeRefresh = await poll(
+      'pre-refresh native subscription snapshot',
+      () => nativeSnapshot(page),
+      5_000
+    );
+    await card.getByRole('button', { name: 'Refresh GetTok subscription', exact: true }).click();
+    await poll('requested native subscription refresh completes', async () => {
       const snapshot = await nativeSnapshot(page);
-      const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
-      if (!period || period.unlimited || period.remaining === null || period.limit === null)
-        return false;
-      const [label, detail, paidUntil] = await Promise.all([
-        indicator.getAttribute('aria-label'),
-        card.locator('p').first().textContent(),
-        page.evaluate(
-          (endsAt) =>
-            new Intl.DateTimeFormat(undefined, {
-              dateStyle: 'medium',
-              timeStyle: 'short',
-            }).format(new Date(endsAt)),
-          period.endsAt
-        ),
-      ]);
-      const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
-      const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
-      return paidLine === expectedLine &&
-        detail?.trim() === `${period.remaining} ${period.unit} remaining · paid until ${paidUntil}`
-        ? expectedLine
-        : false;
+      return snapshot.sequence >= beforeRefresh.sequence + 3 &&
+        snapshot.phase === 'connected' &&
+        !snapshot.stale &&
+        !snapshot.refreshing &&
+        snapshot.status?.freshness === 'current';
+    });
+    await poll(
+      'both surfaces display the same complete current native paid-period values',
+      async () => {
+        const snapshot = await nativeSnapshot(page);
+        const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
+        if (
+          snapshot.phase !== 'connected' ||
+          snapshot.stale ||
+          snapshot.refreshing ||
+          snapshot.status?.freshness !== 'current' ||
+          !period ||
+          period.unlimited ||
+          period.remaining === null ||
+          period.limit === null
+        )
+          return false;
+        const [label, detail, paidUntil] = await Promise.all([
+          indicator.getAttribute('aria-label'),
+          card.locator('p').first().textContent(),
+          page.evaluate(
+            (endsAt) =>
+              new Intl.DateTimeFormat(undefined, {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }).format(new Date(endsAt)),
+            period.endsAt
+          ),
+        ]);
+        const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
+        const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
+        return paidLine === expectedLine &&
+          detail?.trim() === `${period.remaining} ${period.unit} remaining · paid until ${paidUntil}`
+          ? expectedLine
+          : false;
+      }
+    );
+    await indicator.focus();
+    await page.getByRole('tooltip').waitFor();
+    const tooltipObservation = await poll(
+      'keyboard tooltip and both surfaces match the current native paid-period snapshot',
+      async () => {
+        const snapshot = await nativeSnapshot(page);
+        const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
+        if (
+          snapshot.phase !== 'connected' ||
+          snapshot.stale ||
+          snapshot.refreshing ||
+          snapshot.status?.freshness !== 'current' ||
+          !period ||
+          period.unlimited ||
+          period.remaining === null ||
+          period.limit === null
+        )
+          return false;
+        const [label, detail, paidUntil, tooltip] = await Promise.all([
+          indicator.getAttribute('aria-label'),
+          card.locator('p').first().textContent(),
+          page.evaluate(
+            (endsAt) =>
+              new Intl.DateTimeFormat(undefined, {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }).format(new Date(endsAt)),
+            period.endsAt
+          ),
+          page.getByRole('tooltip').textContent(),
+        ]);
+        const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
+        const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
+        if (
+          paidLine !== expectedLine ||
+          detail?.trim() !== `${period.remaining} ${period.unit} remaining · paid until ${paidUntil}` ||
+          !tooltip?.split('\n').includes(expectedLine)
+        )
+          return false;
+        // Retain the exact main-process snapshot and surfaces that passed the
+        // success predicate. A later background refresh must not replace evidence.
+        return {
+          paidLine: expectedLine,
+          evidence: evidenceFor(snapshot, label, detail),
+        };
+      }
+    );
+    assert(
+      tooltipObservation.paidLine.startsWith('Paid period: '),
+      'Keyboard focus exposes the current complete paid window and end date'
+    );
+    await desktop.evidence('shared-status-confirmed.json', tooltipObservation.evidence);
+    await page.screenshot({
+      path: path.join(desktop.dirs.evidence, 'shared-status-keyboard-tooltip.png'),
+      fullPage: true,
+    });
+    await page.keyboard.press('Escape');
+  } catch (error) {
+    try {
+      const failureEvidence = await poll('shared status failure evidence', observe, 5_000).catch(
+        () => ({ observed: false })
+      );
+      await desktop.evidence('shared-status-failure.json', failureEvidence);
+    } catch {
+      // Failure diagnostics are best effort; preserve the original assertion and cleanup path.
     }
-  );
-  await indicator.focus();
-  await page.getByRole('tooltip').waitFor();
-  const tooltipPaidLine = await poll(
-    'keyboard tooltip and both surfaces match the current native paid-period snapshot',
-    async () => {
-      const snapshot = await nativeSnapshot(page);
-      const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
-      if (!period || period.unlimited || period.remaining === null || period.limit === null)
-        return false;
-      const [label, detail, paidUntil, tooltip] = await Promise.all([
-        indicator.getAttribute('aria-label'),
-        card.locator('p').first().textContent(),
-        page.evaluate(
-          (endsAt) =>
-            new Intl.DateTimeFormat(undefined, {
-              dateStyle: 'medium',
-              timeStyle: 'short',
-            }).format(new Date(endsAt)),
-          period.endsAt
-        ),
-        page.getByRole('tooltip').textContent(),
-      ]);
-      const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
-      const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
-      return paidLine === expectedLine &&
-        detail?.trim() === `${period.remaining} ${period.unit} remaining · paid until ${paidUntil}` &&
-        tooltip?.split('\n').includes(expectedLine)
-        ? expectedLine
-        : false;
-    }
-  );
-  assert(
-    tooltipPaidLine.startsWith('Paid period: '),
-    'Keyboard focus exposes the current complete paid window and end date'
-  );
-  await page.screenshot({
-    path: path.join(desktop.dirs.evidence, 'shared-status-keyboard-tooltip.png'),
-    fullPage: true,
-  });
-  await page.keyboard.press('Escape');
+    throw error;
+  }
 }

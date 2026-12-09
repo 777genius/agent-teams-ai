@@ -64,10 +64,7 @@ describe('confirmed project member settings relaunch', () => {
       request: { teamName: 'builders' } as never,
       launch,
       onSettingsCommitted: () => { state.persisted = true; },
-      onMembersSaved: async (options?: { includeTeamLead?: boolean }) => {
-        state.bindings = true;
-        onMembersSaved(options);
-      },
+      onMembersSaved: async (options?: { includeTeamLead?: boolean }) => { await onMembersSaved(options); state.bindings = true; },
     };
     await expect(executeProjectMemberSettingsRelaunch(input)).rejects.toThrow('launch failed');
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ targetKind: 'lead', leadRuntime: { model: 'new', effort: null } }));
