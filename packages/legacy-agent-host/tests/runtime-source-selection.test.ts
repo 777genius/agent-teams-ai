@@ -1306,6 +1306,65 @@ test('member project source is captured before preparation and retained through 
   );
 });
 
+test('duplicate OpenCode account profiles hold before recipe history capture', async (t) => {
+  const f = fixture('codex');
+  const previous = f.profile.management![0]!;
+  const environment = {
+    HOME: f.root,
+    PATH: '/usr/bin:/bin',
+    XDG_CONFIG_HOME: f.root,
+    XDG_DATA_HOME: f.root,
+    XDG_CACHE_HOME: f.root,
+  };
+  const seed = providerManagementProfileSchema.parse({
+    provider: 'opencode',
+    profileId: previous.profileId,
+    configRevision: previous.configRevision,
+    accountBinding: previous.accountBinding,
+    cwd: f.root,
+    executable: f.original,
+    environment,
+    endpoint: 'http://127.0.0.1:32123',
+    timeoutMs: 1000,
+  });
+  f.profile.management = [seed, { ...seed, profileId: 'TEST-other-account-profile' }];
+  f.profile.runtime!.members[0] = runtimeMemberProfileSchema.parse({
+    ...f.profile.runtime!.members[0]!,
+    provider: 'opencode',
+    protocolRevision: '1.19.4',
+    endpoint: 'http://127.0.0.1:32123',
+    environment,
+    nativeOptions: { providerId: 'TEST-provider', agent: 'TEST-agent' },
+  });
+  const profile = teamHostProfileSchema.parse(f.profile);
+  const lease = acquireProfileWriterLease(f.root);
+  const index = createTestRuntimeSourceIndex(profile, () => lease.assertCurrent());
+  t.after(async () => {
+    await index.close();
+    lease.release();
+    rmSync(f.root, { recursive: true, force: true });
+  });
+  let historyReads = 0;
+  const read = FileRuntimeSourceIndex.prototype.read;
+  t.mock.method(FileRuntimeSourceIndex.prototype, 'read', function (this: FileRuntimeSourceIndex) {
+    historyReads++;
+    return read.call(this);
+  });
+  const { teamId, projectId, workspaceId } = profile.teams[0]!.scope;
+  assert.throws(
+    () =>
+      index.captureRecipeSelection({
+        slot: { kind: 'member', index: 0 },
+        scope: { teamId, projectId, workspaceId },
+        projectPath: f.root,
+        selection: { kind: 'current' },
+      }),
+    { code: 'held' }
+  );
+  assert.equal(historyReads, 0);
+  assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+});
+
 test('source admission refuses scope widening, changed bytes and arbitrary configuration without changing current', async (t) => {
   const f = leased(t),
     initial = await f.index.current({ grant: f.grant });
@@ -3059,8 +3118,8 @@ test('cold predecessor proof checks only its original and cannot become fresh so
         header: Parameters<typeof prepareOriginal>[1];
       }
     | undefined;
-  let proofs: PreparedRuntimeSourceSeeds | undefined,
-    fresh: PreparedRuntimeSourceCandidate | undefined,
+  const observed: { proofs?: PreparedRuntimeSourceSeeds } = {};
+  let fresh: PreparedRuntimeSourceCandidate | undefined,
     seeds = 0,
     candidates = 0,
     predecessors = 0;
@@ -3078,7 +3137,7 @@ test('cold predecessor proof checks only its original and cannot become fresh so
     PreparedRuntimeSourceSeeds.prototype,
     'prepare',
     function (this: PreparedRuntimeSourceSeeds, ...args: Parameters<typeof prepareSeed>) {
-      proofs = this;
+      observed.proofs = this;
       return prepareSeed.apply(this, args);
     }
   );
@@ -3107,6 +3166,7 @@ test('cold predecessor proof checks only its original and cannot become fresh so
   );
   assert.equal(second.phase, 'published');
   assert.deepEqual([seeds, candidates, predecessors], [1, 1, 1]);
+  const proofs = observed.proofs;
   assert.ok(predecessor && proofs && fresh);
   const seed = f.profile.management![0]!;
   const current = proofs.current(seed, input.sourceIdentity.fingerprintKdf);

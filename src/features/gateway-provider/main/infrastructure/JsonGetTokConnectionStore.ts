@@ -71,7 +71,7 @@ const MAX_STATE_BYTES = 1024 * 1024;
 const WITHDRAWAL_RESERVE_BYTES = 64 * 1024;
 const REFRESH_INTENT_RESERVE_BYTES = 128;
 
-/** Admission reserves the largest valid server receipt and SHA-256 Gateway source ID. */
+/** Admission reserves the largest valid server completion receipt and usage reference. */
 function requiredStateBytes(state: GetTokLocalState, body: string): number {
   let bytes = Buffer.byteLength(body);
   for (const receipt of Object.values(state.recipients)) {
@@ -79,9 +79,10 @@ function requiredStateBytes(state: GetTokLocalState, body: string): number {
     const completed = {
       ...receipt,
       dispatchState: 'may_have_dispatched',
-      keyId: receipt.keyId ?? '9'.repeat(64),
-      revision: receipt.revision ?? Number.MAX_SAFE_INTEGER,
-      gatewayUsageRef: receipt.gatewayUsageRef ?? 'f'.repeat(64),
+      keyId: '9'.repeat(64),
+      revision: Number.MAX_SAFE_INTEGER,
+      // Reserve every valid 256-code-unit ref, including worst-case JSON escaping.
+      gatewayUsageRef: 'x'.repeat(6 * 256),
     };
     bytes += Math.max(
       0,
@@ -181,6 +182,7 @@ export class JsonGetTokConnectionStore {
       syncDirectory: true,
       beforeCommitSync: assertCurrent,
     });
+    await syncDirectoryDurably(dirname(dirname(this.file)));
     this.confirmationRequired = false;
   }
   /** Confirm visible custody without republishing a snapshot over another owner. */
@@ -209,6 +211,7 @@ export class JsonGetTokConnectionStore {
       const current = await this.load();
       await syncFile(this.file, true);
       await syncDirectoryDurably(dirname(this.file));
+      await syncDirectoryDurably(dirname(dirname(this.file)));
       const confirmed = await this.load();
       if (JSON.stringify(confirmed) === JSON.stringify(current)) {
         this.confirmationRequired = false;

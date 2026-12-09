@@ -47,11 +47,15 @@ export async function getTokLoopbackCallback(input: {
       return;
     }
     const code = url.searchParams.get('code');
-    if (url.searchParams.has('code') && url.searchParams.has('error')) {
+    if (code !== null && url.searchParams.has('error')) {
       response.writeHead(400).end('Invalid sign-in response.');
       return;
     }
-    if (!code && url.searchParams.getAll('error').length === 1) {
+    if (
+      code === null &&
+      url.searchParams.getAll('error').length === 1 &&
+      url.searchParams.get('error')?.trim()
+    ) {
       settled = true;
       response.writeHead(200).end('Sign-in was not completed. You can return to Agent Teams.');
       reject(new Error('GetTok sign-in was declined.'));

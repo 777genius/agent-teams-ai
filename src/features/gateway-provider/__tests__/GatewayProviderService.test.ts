@@ -833,6 +833,7 @@ describe('GatewayProviderService', () => {
     const store = new JsonGatewayProviderStore(join(dir, 'store.json'));
     const apiKeys = new FakeApiKeys();
     const managedKeys = new FakeApiKeys();
+    const draftOwner = `${process.pid}-renderer-detach`;
     let savedModel: string | undefined;
     const drafts = {
       isMemberSaved: async () => true,
@@ -882,8 +883,28 @@ describe('GatewayProviderService', () => {
       },
       undefined,
       undefined,
-      'renderer-detach'
+      draftOwner
     );
+    expect((await store.read()).bindings[0].draftChange).toMatchObject({ kind: 'detach' });
+
+    // Another Main has no local owner registration and must respect the live PID.
+    const otherMain = new GatewayProviderService({
+      store,
+      credentials: new GatewayCredentialStore(apiKeys, managedKeys),
+      clock: { now: () => new Date('2026-10-19T12:00:00.000Z') },
+      validateManagedBinding: async () => undefined,
+      drafts,
+    });
+    expect(
+      (await otherMain.resolveMemberConnection('team', 'team-lead', 'managed-model'))
+        ?.gatewayUsageRef
+    ).toBe(binding.gatewayUsageRef);
+    expect((await store.read()).bindings[0].draftChange).toMatchObject({ kind: 'detach' });
+
+    // An existing runtime may resolve its saved funding while this editor is open.
+    expect(
+      (await service.resolveMemberConnection('team', 'team-lead', 'managed-model'))?.gatewayUsageRef
+    ).toBe(binding.gatewayUsageRef);
     expect((await store.read()).bindings[0].draftChange).toMatchObject({ kind: 'detach' });
 
     const resolved = await service.resolveMemberConnection('team', 'team-lead', 'ordinary/model', {
@@ -892,13 +913,13 @@ describe('GatewayProviderService', () => {
     expect(resolved).toBeNull();
     expect((await store.read()).bindings[0]).toMatchObject({
       gatewayUsageRef: binding.gatewayUsageRef,
-      draftOwner: 'renderer-detach',
+      draftOwner,
       draftChange: { kind: 'detach' },
     });
     expect((await store.read()).sources[0].hasActiveBinding).toBe(true);
 
-    savedModel = 'ordinary/model';
-    await service.reconcileGatewayDraftBindings('team', ['team-lead'], 'renderer-detach');
+    savedModel = undefined; // An explicitly saved ordinary provider default has no model override.
+    await service.reconcileGatewayDraftBindings('team', ['team-lead'], draftOwner);
     expect(await service.listBindings('team')).toEqual([]);
     expect((await store.read()).sources[0].hasActiveBinding).toBe(false);
   });
@@ -1038,6 +1059,13 @@ describe('GatewayProviderService', () => {
       kind: 'detach',
       previous: { gatewayUsageRef: previous.gatewayUsageRef },
     });
+    expect(
+      (await service.resolveMemberConnection('team', 'alice', oldManaged.modelId))?.gatewayUsageRef
+    ).toBe(previous.gatewayUsageRef);
+    expect((await store.read()).bindings[0]).toMatchObject({
+      gatewayUsageRef: finalReplacement.gatewayUsageRef,
+      draftChange: { kind: 'detach', previous: { gatewayUsageRef: previous.gatewayUsageRef } },
+    });
 
     // The separate discard path still cancels the draft and restores its original source.
     await service.unbindMember(
@@ -1140,7 +1168,8 @@ describe('GatewayProviderService', () => {
     savedModel = 'claude-sonnet-4-5';
     await restarted.reconcileGatewayDraftBindings('team', ['alice']);
     expect(await restarted.listBindings('team')).toEqual([]);
-    expect(requireModelReads).toContain(false);
+    expect(requireModelReads.slice(0, 3)).toEqual([true, true, true]);
+    expect(requireModelReads.at(-1)).toBe(false);
   });
 
   it('allows roster retirement only for committed managed bindings', async () => {

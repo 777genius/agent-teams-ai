@@ -27,6 +27,8 @@ describe('native sign-in loopback receiver', () => {
         { state, iss: issuer },
         { state, iss: issuer, code: 'synthetic-code', error: 'access_denied' },
         { state, iss: issuer, code: '', error: 'access_denied' },
+        { state, iss: issuer, error: '' },
+        { state, iss: issuer, error: ' ' },
       ];
       for (const query of invalidQueries) {
         const response = await fetch(`${url}?${new URLSearchParams(query)}`);

@@ -143,7 +143,7 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
         stale: true,
         message: context.snapshot().status
           ? 'Could not update GetTok. The last known status is shown.'
-          : 'Could not update GetTok. Refresh to retry.',
+          : 'Could not load GetTok status. Refresh to retry.',
       });
     }
   } finally {

@@ -63,7 +63,10 @@ export function status(accountId = '1', grantId = 'grant-1'): NativeStatus {
     ],
   };
 }
-export async function fixture(onRefresh?: () => Promise<void>) {
+export async function fixture(
+  options?: (() => Promise<void>) | { onRefresh?: () => Promise<void> }
+) {
+  const onRefresh = typeof options === 'function' ? options : options?.onRefresh;
   const directory = await mkdtemp(join(tmpdir(), 'gettok-native-test-'));
   const store = new JsonGetTokConnectionStore(join(directory, 'connection.json'));
   await store.mutate((local) => {

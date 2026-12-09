@@ -28,6 +28,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   assertCurrent?: () => void;
   ownershipSelection?: string;
   credentials?: Pick<GatewayCredentialStore, 'remove'>;
+  /** Recheck abandonment in the final mutation after awaited model/history reads. */
   shouldRecover?: (binding: GatewayProviderState['bindings'][number]) => boolean;
   /** Keep a live renderer's first binding while a new team roster is not yet persisted. */
   preserveUnpersisted?: boolean;
@@ -171,16 +172,19 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       } else {
         delete source.draftOnly;
         delete source.draftOwner;
+        delete source.legacyDraftObservation;
       }
     };
     if (keepCurrent) {
       delete state.bindings[index].draftOwner;
+      delete state.bindings[index].legacyDraftObservation;
       delete state.bindings[index].draftChange;
       if (currentStoredSource) {
         currentStoredSource.hasActiveBinding = true;
         delete currentStoredSource.lastUnboundAt;
         delete currentStoredSource.draftOnly;
         delete currentStoredSource.draftOwner;
+        delete currentStoredSource.legacyDraftObservation;
       }
       if (previous && previous.gatewayUsageRef !== current.gatewayUsageRef)
         retire(previous.gatewayUsageRef);
@@ -202,6 +206,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
         delete restoredSource.lastUnboundAt;
         delete restoredSource.draftOnly;
         delete restoredSource.draftOwner;
+        delete restoredSource.legacyDraftObservation;
         restoredSource.lastBoundAt = nowIso;
       }
       if (previous.gatewayUsageRef !== current.gatewayUsageRef) retire(current.gatewayUsageRef);

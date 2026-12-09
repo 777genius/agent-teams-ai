@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 
-import { withFileLock } from '@main/services/team/fileLock';
 import { createNativeClient } from '@get-tok/native-client';
+import { withFileLock } from '@main/services/team/fileLock';
+import { validateTeamMemberNameFormat } from '@shared/utils/teamMemberName';
 
 import { GETTOK_CHANNELS } from '../../contracts';
 import { GetTokConnectionController } from '../application/GetTokConnectionController';
@@ -21,7 +22,7 @@ function recipientRequest(value: unknown): GetTokRecipientRequest {
   const v = value as Record<string, unknown>;
   for (const [key, limit] of [
     ['teamName', 120],
-    ['memberName', 120],
+    ['memberName', 128],
     ['modelId', 256],
     ['groupId', 64],
     ['subscriptionId', 64],
@@ -33,6 +34,8 @@ function recipientRequest(value: unknown): GetTokRecipientRequest {
       /[\x00-\x1f]/.test(v[key])
     )
       throw new Error('Invalid GetTok participant.');
+  if (validateTeamMemberNameFormat(v.memberName as string))
+    throw new Error('Invalid GetTok participant.');
   if (
     v.runtimeId !== 'opencode' ||
     !/^[1-9][0-9]*$/.test(v.groupId as string) ||

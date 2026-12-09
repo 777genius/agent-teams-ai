@@ -342,9 +342,8 @@ async function runOpenCodeMemberInboxRelayWork(
         return buildOpenCodeMemberInboxRelaySupersededResult(input.relayKey);
       }
       if (alreadyReadRecord && !alreadyReadRecord.inboxReadCommittedAt) {
-        // The read row IS the double-delivery guard; a missing ledger stamp is
-        // bookkeeping drift that keeps this record looking like unfinished
-        // work. Align the ledger with the row.
+        // The read row guards against double delivery. Align the missing ledger
+        // stamp so this record no longer appears unfinished.
         alreadyReadRecord = await commitOpenCodeAlreadyReadInboxRow({
           ledger: promptLedger,
           record: alreadyReadRecord,
@@ -354,9 +353,8 @@ async function runOpenCodeMemberInboxRelayWork(
       return buildOpenCodeMemberInboxAlreadyReadResult(alreadyReadRecord);
     }
     if (!targetMessage) {
-      // Definitively missing: the inbox read above succeeded, so the row was
-      // deleted rather than momentarily unreadable. Settle the ledger record,
-      // or every later pass re-arms this wake to find the same nothing.
+      // The successful inbox read proves the row was deleted. Settle the ledger
+      // record so later passes stop re-arming its wake.
       await terminalizeOpenCodeMissingInboxRowRecord({
         teamName,
         canonicalMemberName: memberIdentity.canonicalMemberName,

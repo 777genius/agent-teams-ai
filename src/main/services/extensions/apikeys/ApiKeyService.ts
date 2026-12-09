@@ -182,9 +182,7 @@ export class ApiKeyService {
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.mutations.then(() =>
-      this.withSharedStoreLock(operation)
-    );
+    const result = this.mutations.then(() => this.withSharedStoreLock(operation));
     this.mutations = result.then(
       () => undefined,
       () => undefined
@@ -488,16 +486,17 @@ export class ApiKeyService {
   }
 
   private readStore(): Promise<StoredApiKey[]> {
-    return this.withSharedStoreLock(() => this.loadStore());
+    return this.withSharedStoreLock(() =>
+      this.loadStore(!this.policy.requireSecureBackend && !this.policy.sharedDurableStore)
+    );
   }
 
-  private async loadStore(): Promise<StoredApiKey[]> {
+  private async loadStore(allowReadFallback = false): Promise<StoredApiKey[]> {
     try {
       const raw = await fs.readFile(this.filePath, 'utf-8');
       const data: unknown = JSON.parse(raw);
-      if (this.policy.requireSecureBackend && !Array.isArray(data))
-        throw new Error('Stored credentials are invalid.');
-      const keys: StoredApiKey[] = Array.isArray(data) ? data : [];
+      if (!Array.isArray(data)) throw new Error('Stored credentials are invalid.');
+      const keys: StoredApiKey[] = data;
 
       // Fix file permissions if insecure
       await this.ensureFilePermissions();
@@ -519,8 +518,8 @@ export class ApiKeyService {
       this.cache = keys;
     } catch (error) {
       const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
-      if ((this.policy.requireSecureBackend || this.policy.sharedDurableStore) && !missing)
-        throw error;
+      // A read-only fallback must never become a replacement snapshot for a mutation.
+      if (!allowReadFallback && !missing) throw error;
       if (this.policy.sharedDurableStore) return [];
       this.cache = [];
     }

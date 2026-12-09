@@ -11,18 +11,11 @@ import { showStoppedTeamLaunchHold, stoppedTeamLaunchSelection } from './stopped
 import { useRetainedLaunchOwner } from './useRetainedLaunchOwner';
 
 import type { TeamLaunchDialogMode } from './LaunchTeamDialog.types';
-import type { MemberSettingsRelaunchDraft } from '@features/team-provisioning/renderer';
+import type { TeamLaunchDialogState } from '../definitionEdit/changeRuntimeLaunch';
 import type { ResolvedTeamMember } from '@shared/types';
-interface State {
-  open: boolean;
-  mode: TeamLaunchDialogMode;
-  memberSettingsDraft?: MemberSettingsRelaunchDraft;
-  baselineMembers?: ResolvedTeamMember[];
+type State = TeamLaunchDialogState & {
   retainedLegacyLaunch?: RetainedLegacyLaunchChoice;
-  memberSettingsCommandId?: string;
-  memberSettingsCommitted?: boolean;
-  memberBindingsCommitted?: boolean;
-}
+};
 export function useStoppedTeamLaunchDialog(
   teamName: string,
   project: { logicalTeamName?: string; retainedHistory?: boolean } = {}
@@ -46,6 +39,7 @@ export function useStoppedTeamLaunchDialog(
         | 'baselineMembers'
         | 'memberSettingsCommandId'
         | 'memberSettingsCommitted'
+        | 'memberSettingsReplacement'
         | 'memberBindingsCommitted'
       >
     ) => {

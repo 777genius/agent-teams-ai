@@ -12,8 +12,8 @@ const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
   for (const f of fixtures.splice(0)) await f.close();
 });
-async function setup(onRefresh?: () => Promise<void>) {
-  const f = await fixture(onRefresh);
+async function setup(options?: Parameters<typeof fixture>[0]) {
+  const f = await fixture(options);
   fixtures.push(f);
   return f;
 }
@@ -245,7 +245,9 @@ describe('GetTok native connection custody', () => {
     await Promise.all(completed);
     expect(f.client.exchange).not.toHaveBeenCalled();
     expect((await f.store.read()).enrollment).toBeUndefined();
-    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+    await vi.waitFor(() =>
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' })
+    );
   });
 
   it('holds managed access after restart with an unknown enrollment and former grant cleanup', async () => {
@@ -2073,5 +2075,236 @@ describe('joined Desktop connection guards', () => {
     await expect(f.controller.assertCurrent(selected.grantId, selected.generation)).rejects.toThrow(
       'account changed'
     );
+  });
+});
+
+describe('joined Desktop readiness and enrollment completion', () => {
+  it('does not install a polling interval after stop during startup', async () => {
+    const f = await setup();
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    f.client.status.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return status();
+    });
+    const starting = f.connect();
+    await entered.promise;
+    const interval = vi.spyOn(globalThis, 'setInterval');
+    try {
+      f.controller.stop();
+      release.resolve();
+      await starting;
+      expect(interval).not.toHaveBeenCalledWith(expect.any(Function), 30_000);
+    } finally {
+      interval.mockRestore();
+    }
+  });
+
+  it('distinguishes an initial status failure from a stale known status', async () => {
+    const f = await setup();
+    f.client.status.mockRejectedValueOnce(new Error('status unavailable'));
+    await f.connect();
+    expect(f.controller.snapshot()).toMatchObject({
+      status: null,
+      message: 'Could not load GetTok status. Refresh to retry.',
+    });
+    await f.controller.refresh();
+    f.client.status.mockRejectedValueOnce(new Error('status unavailable'));
+    await f.controller.refresh();
+    expect(f.controller.snapshot().message).toBe(
+      'Could not update GetTok. The last known status is shown.'
+    );
+  });
+
+  it('does not publish an old cleanup failure into a newer browser authorization', async () => {
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const cleanup = vi.fn(async (): Promise<void> => undefined);
+    const f = await setup({ onRefresh: cleanup });
+    await f.connect();
+    cleanup.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+    });
+    const refreshing = f.controller.refresh();
+    await entered.promise;
+    try {
+      await f.controller.signIn();
+      expect(f.controller.snapshot().phase).toBe('authorizing');
+    } finally {
+      release.reject(new Error('old cleanup failed'));
+      await refreshing;
+    }
+    expect(f.controller.snapshot().phase).toBe('authorizing');
+    expect(f.controller.snapshot().message).not.toBe(
+      'GetTok participant cleanup is pending and will be retried.'
+    );
+    await f.controller.cancelSignIn();
+    f.callbacks[0]?.reject(new Error('fixture canceled'));
+  });
+
+  it('readies the selected account and sign-in while an old withdrawal waits for the server', async () => {
+    const f = await setup();
+    f.secrets.set('grant-1', f.token());
+    f.secrets.set('grant-2', f.token('2', 'grant-2'));
+    await f.store.mutate((local) => {
+      local.connections['grant-1'] = { accountId: '1', revision: 1, revocationPending: true };
+      local.connections['grant-2'] = { accountId: '2', revision: 1 };
+      local.currentGrantId = 'grant-2';
+    });
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    f.client.revoke.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return { revoked: true, cleanupPending: false };
+    });
+    f.client.status.mockResolvedValue(status('2', 'grant-2'));
+    let ready = false;
+    const starting = f.controller.start().then(() => {
+      ready = true;
+    });
+    await entered.promise;
+    try {
+      await vi.waitFor(() => expect(ready).toBe(true));
+      expect(f.controller.snapshot()).toMatchObject({
+        phase: 'connected',
+        accountId: '2',
+        stale: false,
+      });
+      expect((await f.controller.current()).grantId).toBe('grant-2');
+      await expect(f.controller.token('grant-1')).rejects.toThrow();
+      await f.controller.signIn();
+      expect(f.client.begin).toHaveBeenCalledTimes(1);
+      expect(f.controller.snapshot().phase).toBe('authorizing');
+    } finally {
+      release.resolve();
+      await starting;
+      await f.controller.refresh();
+      await f.controller.cancelSignIn();
+      f.callbacks[0]?.reject(new Error('synthetic browser canceled'));
+    }
+    expect((await f.store.read()).connections['grant-1']).toMatchObject({
+      revoked: true,
+      revocationPending: false,
+    });
+    expect(f.secrets.has('grant-1')).toBe(false);
+  });
+
+  it('retains another Desktop enrollment when failed secure custody finishes withdrawal', async () => {
+    const f = await setup();
+    await f.controller.start();
+    const completed = observeCallbackCompletion(f);
+    const withdrawal = deferred<{ revoked: true; cleanupPending: boolean }>();
+    f.client.revoke.mockReturnValueOnce(withdrawal.promise);
+    vi.mocked(f.credentials.save).mockRejectedValueOnce(new Error('synthetic keychain failure'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-failed-custody');
+    await vi.waitFor(() => expect(f.client.revoke).toHaveBeenCalledTimes(1));
+
+    const otherOwner = new JsonGetTokConnectionStore(join(f.directory, 'connection.json'));
+    const enrollment = { attemptId: 'newer-owner-enrollment', phase: 'exchanging' as const };
+    await otherOwner.mutate((state) => {
+      state.enrollment = enrollment;
+    });
+    withdrawal.resolve({ revoked: true, cleanupPending: false });
+    await Promise.all(completed);
+
+    const current = await otherOwner.read();
+    expect(current.enrollment).toEqual(enrollment);
+    expect(current.connections['grant-1']).toMatchObject({
+      revoked: true,
+      revocationPending: false,
+    });
+  });
+
+  it.each([false, true])(
+    'settles a stale same-grant exchange without clearing a newer enrollment (newer=%s)',
+    async (hasNewerEnrollment) => {
+      const f = await setup();
+      await f.connect();
+      const completed = observeCallbackCompletion(f);
+      const response = deferred<NativeTokenResult>();
+      f.client.exchange.mockReturnValueOnce(response.promise);
+      await f.controller.signIn();
+      f.callbacks[0].resolve('synthetic-stale-exchange');
+      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+      expect((await f.store.read()).enrollment?.attemptId).toBeTruthy();
+
+      const newer = {
+        ...f.token(),
+        accessToken: 'fixture-access-newer',
+        refreshToken: 'fixture-refresh-newer',
+        connection: { ...f.token().connection, revision: 3 },
+      };
+      f.secrets.set('grant-1', newer);
+      const otherOwner = new JsonGetTokConnectionStore(join(f.directory, 'connection.json'));
+      await otherOwner.mutate((state) => {
+        state.connections['grant-1'] = { accountId: '1', revision: 3 };
+        if (hasNewerEnrollment)
+          state.enrollment = { attemptId: 'newer-owner-enrollment', phase: 'exchanging' };
+      });
+      response.resolve({
+        ...f.token(),
+        connection: { ...f.token().connection, revision: 2 },
+      });
+      await Promise.all(completed);
+
+      const current = await otherOwner.read();
+      expect(current.connections['grant-1'].revision).toBe(3);
+      expect(f.secrets.get('grant-1')).toEqual(newer);
+      expect(f.credentials.save).not.toHaveBeenCalled();
+      expect(f.client.revoke).not.toHaveBeenCalled();
+      if (hasNewerEnrollment) {
+        expect(current.enrollment?.attemptId).toBe('newer-owner-enrollment');
+        expect(f.controller.snapshot().phase).toBe('reauth_required');
+      } else {
+        expect(current.enrollment).toBeUndefined();
+        expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+        await expect(f.controller.current()).resolves.toMatchObject({ token: newer });
+      }
+    }
+  );
+
+  it('serializes another Desktop selection after a still-owned exchange settles', async () => {
+    const f = await setup();
+    await f.connect();
+    const queued = deferred<void>();
+    const second = f.createController(() => queued.resolve());
+    const completed = observeCallbackCompletion(f);
+    const response = deferred<NativeTokenResult>();
+    const superseded = f.token('2', 'grant-2');
+    const selected = f.token('3', 'grant-3');
+    f.client.exchange.mockReturnValueOnce(response.promise).mockResolvedValueOnce(selected);
+    f.client.status.mockImplementation(async (token) =>
+      token === 'fixture-access-grant-3' ? status('3', 'grant-3') : status('2', 'grant-2')
+    );
+    try {
+      await f.controller.signIn();
+      f.callbacks[0].resolve('synthetic-superseded-exchange');
+      await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+      await second.signIn();
+      f.callbacks[1].resolve('synthetic-new-owner-selection');
+      await queued.promise;
+      // Every Desktop shares the enrollment lock: the successor cannot consume
+      // its code until the earlier exchange has durable custody or withdrawal.
+      expect(f.client.exchange).toHaveBeenCalledTimes(1);
+      response.resolve(superseded);
+      await vi.waitFor(() =>
+        expect(second.snapshot()).toMatchObject({ phase: 'connected', accountId: '3' })
+      );
+      await Promise.all(completed);
+      await f.controller.refresh();
+
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '3' });
+      expect((await f.store.read()).currentGrantId).toBe('grant-3');
+      await expect(f.controller.current()).resolves.toMatchObject({ token: selected });
+      expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-2');
+      expect(f.client.revoke).not.toHaveBeenCalledWith('fixture-access-grant-3');
+    } finally {
+      response.resolve(superseded);
+      second.stop();
+    }
   });
 });

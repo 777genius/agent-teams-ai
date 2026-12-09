@@ -211,6 +211,8 @@ export function createGatewayBindingDraft(
     publishCleanup();
   };
   const reconcileSavedRenewal = (binding: Binding): Binding => {
+    // A provisional choice cannot replace the rollback baseline, even when newer.
+    if (binding.managedDraftChange || (binding.managed && !binding.managedSaved)) return binding;
     const baseline = initial.get(binding.teamName);
     const saved = baseline?.get(binding.memberName);
     if (!saved) return binding;

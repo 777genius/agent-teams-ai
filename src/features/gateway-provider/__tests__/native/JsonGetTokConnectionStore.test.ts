@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,11 @@ import { JsonGetTokConnectionStore } from '../../main/infrastructure/JsonGetTokC
 
 import { deferred, fixture } from './fixtures';
 
+import type {
+  GetTokLocalState,
+  GetTokRecipientOperation,
+} from '../../main/infrastructure/JsonGetTokConnectionStore';
+
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -15,6 +20,47 @@ afterEach(async () => {
 });
 
 describe('GetTok receipt durability before remote mutations', () => {
+  it('confirms a new receipt directory in its parent before allowing mutations', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    const file = join(f.directory, 'new-receipts', 'connection.json');
+    const store = new JsonGetTokConnectionStore(file);
+    const failure = Object.assign(new Error('synthetic parent directory synchronization failure'), {
+      code: 'EIO',
+    });
+    let unavailable = true;
+    const open = fs.open.bind(fs);
+    vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
+      const handle = await open(path, flags, mode);
+      if (String(path) === f.directory) {
+        const sync = handle.sync.bind(handle);
+        vi.spyOn(handle, 'sync').mockImplementation(async () => {
+          if (unavailable) throw failure;
+          await sync();
+        });
+      }
+      return handle;
+    });
+    const change = vi.fn((state: GetTokLocalState) => {
+      state.enrollment = { attemptId: 'new-enrollment', phase: 'exchanging' };
+    });
+
+    await expect(store.mutate(change)).rejects.toBe(failure);
+    expect(change).not.toHaveBeenCalled();
+    await expect(store.read()).rejects.toBe(failure);
+    await expect(fs.stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    unavailable = false;
+    await store.mutate(change);
+    const confirmed = await new JsonGetTokConnectionStore(file).read();
+    expect(change).toHaveBeenCalledOnce();
+    expect(confirmed.installationId).toBe((await store.read()).installationId);
+    expect(confirmed.enrollment).toMatchObject({
+      attemptId: 'new-enrollment',
+      phase: 'exchanging',
+    });
+  });
+
   it('does not persist a recipient dispatch receipt after the final owner check fails', async () => {
     const f = await fixture();
     fixtures.push(f);
@@ -99,6 +145,79 @@ describe('GetTok receipt durability before remote mutations', () => {
     });
     expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
     expect(f.secrets.size).toBe(0);
+  });
+
+  it('rejects a new pending receipt that fits on disk but cannot fit its completion', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    const pending: GetTokRecipientOperation = {
+      bindingId: 'pending',
+      operationId: 'operation-pending',
+      expectedRevision: 0,
+      accountId: '1',
+      grantId: 'grant-1',
+      request: {
+        teamName: 'alpha',
+        memberName: 'pending',
+        modelId: 'test-model',
+        groupId: '1',
+        subscriptionId: '10',
+        runtimeId: 'opencode',
+      },
+      phase: 'pending',
+      dispatchState: 'not_dispatched',
+    };
+    const cap = 1024 * 1024 - 64 * 1024;
+    await f.store.mutate((state) => {
+      let remaining =
+        cap -
+        Buffer.byteLength(
+          JSON.stringify({ ...state, recipients: { ...state.recipients, pending } })
+        );
+      for (let index = 0; ; index++) {
+        const id = `binding-${index}`;
+        const receipt: GetTokRecipientOperation = {
+          ...pending,
+          bindingId: id,
+          operationId: `operation-${index}`,
+          phase: 'bound',
+          keyId: '100',
+          revision: 1,
+        };
+        const bytes = Buffer.byteLength(JSON.stringify({ [id]: receipt })) - 1;
+        if (bytes > remaining) break;
+        state.recipients[id] = receipt;
+        remaining -= bytes;
+      }
+    });
+    const before = await f.store.read();
+    expect(
+      Buffer.byteLength(
+        JSON.stringify({ ...before, recipients: { ...before.recipients, pending } })
+      )
+    ).toBeLessThanOrEqual(cap);
+    await expect(
+      f.store.mutate((state) => {
+        state.recipients.pending = pending;
+      })
+    ).rejects.toThrow('GetTok state exceeds its limit.');
+    expect((await f.store.read()).recipients.pending).toBeUndefined();
+
+    await f.store.mutate((state) => {
+      for (const id of Object.keys(state.recipients).slice(0, 10)) delete state.recipients[id];
+      state.recipients.pending = pending;
+    });
+    await f.store.mutate((state) => {
+      state.recipients.pending.dispatchState = 'may_have_dispatched';
+      state.recipients.pending.keyId = '9'.repeat(64);
+      state.recipients.pending.revision = Number.MAX_SAFE_INTEGER;
+    });
+    await f.store.mutate((state) => {
+      state.recipients.pending.gatewayUsageRef = 'x'.repeat(256);
+      state.recipients.pending.phase = 'bound';
+    });
+    expect((await f.store.read()).recipients.pending.phase).toBe('bound');
   });
 
   it('reserves enough room to disconnect after many retained participant receipts', async () => {
@@ -313,8 +432,11 @@ describe('GetTok receipt durability before remote mutations', () => {
       dispatchState: 'may_have_dispatched' as const,
       keyId: '9'.repeat(64),
       revision: Number.MAX_SAFE_INTEGER,
-      gatewayUsageRef: 'f'.repeat(64),
+      // A lone surrogate is a valid non-control text unit and escapes to six JSON bytes.
+      gatewayUsageRef: '\ud800'.repeat(256),
     };
+    expect(completion.gatewayUsageRef).toHaveLength(256);
+    expect(Buffer.byteLength(JSON.stringify(completion.gatewayUsageRef))).toBe(6 * 256 + 2);
     const reserve =
       Buffer.byteLength(JSON.stringify(completion)) - Buffer.byteLength(JSON.stringify(pending));
     const target = 1024 * 1024 - 64 * 1024 - reserve - 1;
@@ -364,18 +486,23 @@ describe('GetTok receipt durability before remote mutations', () => {
     await f.store.mutate(
       (state) => {
         state.connections['grant-2'].revoked = true;
-        delete state.connections['grant-2'].revocationPending;
+        state.connections['grant-2'].revocationPending = false;
       },
       { terminal: true }
     );
     await f.store.mutate((state) => {
       Object.assign(state.recipients.pending, { ...completion, phase: 'bound' });
     });
-    expect((await f.store.read()).recipients.pending).toMatchObject({
+    const completedState = await f.store.read();
+    expect(completedState.recipients.pending).toMatchObject({
       phase: 'bound',
       keyId: completion.keyId,
+      revision: completion.revision,
       gatewayUsageRef: completion.gatewayUsageRef,
     });
+    expect(Buffer.byteLength(JSON.stringify(completedState))).toBeGreaterThan(
+      1024 * 1024 - 64 * 1024
+    );
     await expect(
       f.store.mutate((state) => {
         state.recipients.extra = { ...pending, bindingId: 'extra', operationId: 'operation-extra' };
@@ -706,7 +833,7 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect(committed.connections['grant-1']).toEqual({ accountId: '1', revision: 2 });
   });
 
-  it.each(['file', 'directory'] as const)(
+  it.each(['file', 'directory', 'parent directory'] as const)(
     'does not dispatch disconnect when %s synchronization fails and preserves its retry custody',
     async (stage) => {
       const f = await fixture();
@@ -720,7 +847,9 @@ describe('GetTok receipt durability before remote mutations', () => {
         const handle = await originalOpen(path, flags, mode);
         const target = String(path);
         if (
-          stage === 'file' ? target.startsWith(join(f.directory, '.tmp.')) : target === f.directory
+          stage === 'file'
+            ? target.startsWith(join(f.directory, '.tmp.'))
+            : target === (stage === 'directory' ? f.directory : dirname(f.directory))
         )
           vi.spyOn(handle, 'sync').mockRejectedValue(failure);
         return handle;

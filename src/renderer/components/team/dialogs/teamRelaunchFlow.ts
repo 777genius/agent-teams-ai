@@ -28,9 +28,9 @@ interface ExecuteTeamRelaunchOptions {
   stopRun?: (runId: string) => Promise<void>;
   replaceMembers: (teamName: string, request: ReplaceMembersRequest) => Promise<void>;
   launchTeam: (request: TeamLaunchRequest) => Promise<unknown>;
-  alreadyReplaced?: boolean;
+  committedReplacement?: string;
   bindingsCommitted?: boolean;
-  onMembersReplaced?: () => void;
+  onMembersReplaced?: (fingerprint: string) => void;
   onBindingsCommitted?: () => void;
   onMembersSaved?: (options?: { includeTeamLead?: boolean }) => void | Promise<void>;
 }
@@ -48,13 +48,19 @@ export async function executeTeamRelaunch({
   stopRun,
   replaceMembers,
   launchTeam,
-  alreadyReplaced = false,
+  committedReplacement,
   bindingsCommitted = false,
   onMembersReplaced,
   onBindingsCommitted,
   onMembersSaved,
 }: ExecuteTeamRelaunchOptions): Promise<void> {
   const { relaunch, ...persistedMetadata } = rosterMetadata ?? {};
+  const replacement = { members, ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}) };
+  const fingerprint = JSON.stringify(replacement);
+  if (committedReplacement !== undefined && committedReplacement !== fingerprint)
+    throw new Error(
+      'Member settings changed after they were saved. Reopen the editor before retrying.'
+    );
   if (relaunch && rosterReadOnly) {
     await validateBeforeReplace?.();
     if (!relaunch.stopConfirmed) {
@@ -84,27 +90,19 @@ export async function executeTeamRelaunch({
         await validateBeforeReplace?.();
       }
       relaunch.replaceAttempted = true;
-      await replaceMembers(teamName, {
-        members,
-        ...persistedMetadata,
-        ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
-      });
+      await replaceMembers(teamName, { ...replacement, ...persistedMetadata });
       relaunch.replaceConfirmed = true;
-      onMembersReplaced?.();
+      onMembersReplaced?.(fingerprint);
     }
-  } else if (!alreadyReplaced) {
+  } else if (committedReplacement === undefined) {
     if (!rosterReadOnly) await validateBeforeReplace?.();
     if (isTeamAlive) {
       await stopTeam(teamName);
       if (!rosterReadOnly) await validateBeforeReplace?.();
     }
     if (!rosterReadOnly) {
-      await replaceMembers(teamName, {
-        members,
-        ...persistedMetadata,
-        ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
-      });
-      onMembersReplaced?.();
+      await replaceMembers(teamName, { ...replacement, ...persistedMetadata });
+      onMembersReplaced?.(fingerprint);
     }
   }
   if (!rosterReadOnly && !bindingsCommitted && !relaunch?.bindingsCommitted) {

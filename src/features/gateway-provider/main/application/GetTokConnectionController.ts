@@ -130,7 +130,7 @@ export class GetTokConnectionController {
           : 'Finishing the previous disconnect'
         : null,
     });
-    await this.refresh();
+    await this.refresh({ backgroundRevocation: true });
     if (pollingGeneration !== this.pollingGeneration) return;
     if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => {
@@ -408,7 +408,7 @@ export class GetTokConnectionController {
               exchanging = false;
               custodyCommitted = true;
               if (cancelled) {
-                if (withdrawn) this.settleAttempt(attempt);
+                this.settleAttempt(attempt);
                 if (!this.attempt)
                   this.publish({
                     ...restored,
@@ -599,7 +599,7 @@ export class GetTokConnectionController {
   ): Promise<T> {
     return this.access.withCurrentGrant(grantId, accountId, generation, work);
   }
-  refresh(): Promise<void> {
+  refresh(options?: { backgroundRevocation?: boolean }): Promise<void> {
     if (this.refreshWork) {
       this.refreshAgain = true;
       return this.refreshWork;
@@ -607,17 +607,23 @@ export class GetTokConnectionController {
     this.refreshWork = (async () => {
       do {
         this.refreshAgain = false;
-        await this.refreshCurrent();
+        await this.refreshCurrent(options);
       } while (this.refreshAgain);
     })().finally(() => {
       this.refreshWork = undefined;
     });
     return this.refreshWork;
   }
-  private refreshCurrent(): Promise<void> {
+  private refreshCurrent(options?: { backgroundRevocation?: boolean }): Promise<void> {
     return refreshGetTokConnection({
       deps: this.deps,
-      reconcileRevocation: () => this.reconcileRevocation(),
+      reconcileRevocation: () => {
+        const cleanup = this.reconcileRevocation();
+        if (!options?.backgroundRevocation) return cleanup;
+        // Retained withdrawals stay fenced while an unrelated healthy selection becomes ready.
+        void cleanup.catch(() => undefined);
+        return Promise.resolve();
+      },
       token: (grantId) => this.token(grantId),
       assertCurrent: (grantId, generation) => this.assertCurrent(grantId, generation),
       publish: (update) => this.publish(update),

@@ -948,6 +948,27 @@ describe('native recipient lifecycle through the gateway owner', () => {
       revision: first.managed!.revision,
     });
   });
+  it('retires a first dispatch receipt when publication rejects before any remote call', async () => {
+    const f = await setup();
+    let failed = false;
+    const mutate = f.store.mutate.bind(f.store);
+    vi.spyOn(f.store, 'mutate').mockImplementation(async (...args) => {
+      const result = await mutate(...args);
+      if (args[1]?.assertCurrent && !failed) {
+        failed = true;
+        throw new Error('synthetic directory sync failure after marker publication');
+      }
+      return result;
+    });
+    await expect(f.coordinator.ensure(request, undefined, () => undefined)).rejects.toThrow(
+      'synthetic directory sync failure'
+    );
+    expect((await f.store.read()).recipients).toEqual({});
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+    await f.coordinator.retireUnused();
+    expect(f.client.ensureRecipient).not.toHaveBeenCalled();
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+  });
 
   it('preserves dispatch uncertainty when replay is cancelled after durable publication', async () => {
     const f = await setup();

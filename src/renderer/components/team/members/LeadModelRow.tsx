@@ -260,7 +260,11 @@ export const LeadModelRow = ({
       <div className="min-w-0 space-y-1">
         {runtimeSelectionUnresolved ? (
           <UnselectedTeamProvider
-            onSelect={onProviderChange}
+            onSelect={(provider) => {
+              setInspectGetTok(false);
+              setModelExpanded(false);
+              onProviderChange(provider);
+            }}
             onInspectGetTok={
               gatewayBindings && getTokConnection.supported
                 ? () => {

@@ -305,7 +305,7 @@ export function captureRuntimeSourceRecipeOriginalInput(
   const accountProfiles = (ports.originalProfile.management ?? []).filter(
     (row) => row.provider === recipe.provider && row.accountBinding === recipe.accountBinding
   );
-  if (accountProfiles.length > 1) held();
+  if (recipe.provider === 'opencode' && accountProfiles.length > 1) held();
   const accountProfileId =
     selection.slot.kind === 'account-template'
       ? account?.profileId

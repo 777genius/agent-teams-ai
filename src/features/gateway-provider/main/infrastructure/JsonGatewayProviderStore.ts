@@ -4,6 +4,7 @@ import { mkdir, readFile } from 'fs/promises';
 import { dirname } from 'path';
 
 import { readGetTokManagedBinding } from '../../contracts/managedBinding';
+import { readGatewayLegacyDraftObservation } from '../../core/domain';
 
 import type { GatewayProviderStorePort } from '../../core/application/ports';
 import type { GatewayBindingDraftChange, GatewayProviderState } from '../../core/domain';
@@ -148,6 +149,12 @@ function normalizeState(value: unknown): GatewayProviderState {
               gatewayUsageRef,
               boundAt,
               draftOwner: readString(binding?.draftOwner),
+              legacyDraftObservation: readGatewayLegacyDraftObservation(
+                binding?.legacyDraftObservation,
+                readString(binding?.draftOwner),
+                gatewayUsageRef,
+                boundAt
+              ),
               draftChange: readBindingDraftChange(binding?.draftChange),
             },
           ]
@@ -203,6 +210,12 @@ function normalizeState(value: unknown): GatewayProviderState {
           lastUnboundAt: readString(source?.lastUnboundAt),
           draftOnly: source?.draftOnly === true ? true : undefined,
           draftOwner: readString(source?.draftOwner),
+          legacyDraftObservation: readGatewayLegacyDraftObservation(
+            source?.legacyDraftObservation,
+            readString(source?.draftOwner),
+            gatewayUsageRef,
+            lastBoundAt
+          ),
           hasActiveBinding: readBoolean(source?.hasActiveBinding),
           hasRuntimeArtifact: readBoolean(source?.hasRuntimeArtifact),
           runtimeArtifactRetiredAt: readString(source?.runtimeArtifactRetiredAt),

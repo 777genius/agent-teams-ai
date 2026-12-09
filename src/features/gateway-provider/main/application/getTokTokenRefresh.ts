@@ -39,6 +39,7 @@ export async function refreshGetTokToken(
       !receipt ||
       intentRevision === undefined ||
       receipt.revision <= intentRevision ||
+      receipt.refreshAttemptId !== undefined ||
       receipt.accountId !== latest?.connection.accountId ||
       receipt.refreshUnknown ||
       receipt.revoked ||
@@ -243,7 +244,9 @@ export async function refreshGetTokToken(
             stored.connection.installationId === rotated!.connection.installationId &&
             stored.connection.revision === rotated!.connection.revision &&
             stored.accessToken === rotated!.accessToken &&
-            stored.refreshToken === rotated!.refreshToken
+            stored.refreshToken === rotated!.refreshToken &&
+            stored.expiresAt === rotated!.expiresAt &&
+            Date.parse(stored.expiresAt) > now() + 30_000
             ? stored
             : null;
         })

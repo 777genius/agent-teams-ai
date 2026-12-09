@@ -295,6 +295,27 @@ describe('gateway binding draft ownership', () => {
     );
   });
 
+  it('accepts the saved rollback receipt after observing and discarding a provisional replacement', async () => {
+    const original = binding();
+    const { draft, unbind } = setup(['new'], [original]);
+    const provisional = {
+      ...original,
+      gatewayUsageRef: 'provisional-replacement',
+      boundAt: '2026-12-06T00:00:01.000Z',
+      managedDraftChange: 'replacement' as const,
+    };
+    draft.observe('team', [provisional]);
+    await draft.discardBinding(provisional);
+    expect(unbind).toHaveBeenCalledOnce();
+
+    // Main has rolled back the draft. Its older saved receipt is authoritative;
+    // the discarded provisional choice must not suppress it as a stale list read.
+    draft.observe('team', [original]);
+    draft.discard();
+    await Promise.resolve();
+    expect(unbind).toHaveBeenCalledOnce();
+  });
+
   it('keeps the saved source when repeated selection renews only its receipt timestamp', async () => {
     const original = binding();
     const { draft, unbind } = setup(['new'], [original]);
@@ -454,6 +475,53 @@ describe('gateway binding draft ownership', () => {
     expect(report).toHaveBeenCalledOnce();
     await draft.discardBinding(receipt);
     expect(unbind).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects failed cleanup even when a fresh DTO represents the same receipt', async () => {
+    const { draft, unbind } = setup();
+    const receipt: GatewayMemberBindingDto = {
+      ...binding(),
+      managedDraftChange: 'replacement',
+    };
+    draft.register(receipt);
+    const gate = deferred<void>();
+    unbind.mockImplementationOnce(() => gate.promise);
+    const cleanup = draft.discardBinding(receipt);
+    const rejected = expect(cleanup).rejects.toThrow('still requires cleanup');
+    await vi.waitFor(() => expect(unbind).toHaveBeenCalledOnce());
+    draft.register({ ...receipt });
+    gate.reject(new Error('cleanup unavailable'));
+    await rejected;
+    expect(draft.getCleanupState('team').error).toBe('cleanup unavailable');
+    await draft.retryCleanup('team');
+    expect(unbind).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not let an older cleanup completion release a newer failed cleanup', async () => {
+    const { draft, unbind } = setup();
+    const old: GatewayMemberBindingDto = { ...binding(), managedDraftChange: 'replacement' };
+    const newer = { ...old, boundAt: '2026-10-21T00:00:00.000Z' };
+    const oldGate = deferred<void>();
+    const newGate = deferred<void>();
+    unbind
+      .mockImplementationOnce(() => oldGate.promise)
+      .mockImplementationOnce(() => newGate.promise);
+    draft.register(old);
+    const first = draft.discardBinding(old);
+    await vi.waitFor(() => expect(unbind).toHaveBeenCalledOnce());
+    draft.register(newer);
+    const second = draft.discardBinding(newer);
+    const rejected = expect(second).rejects.toThrow('still requires cleanup');
+    await vi.waitFor(() => expect(unbind).toHaveBeenCalledTimes(2));
+    oldGate.resolve();
+    await first;
+    newGate.reject(new Error('new cleanup unavailable'));
+    await rejected;
+    const save = vi.fn();
+    await expect(draft.run(save)).rejects.toThrow('Refresh gateway funding');
+    expect(save).not.toHaveBeenCalled();
+    await draft.retryCleanup('team');
+    expect(unbind).toHaveBeenCalledTimes(3);
   });
 
   it.each([true, false])(
@@ -732,7 +800,6 @@ it('releases a managed draft receipt only after Main confirms the saved model', 
   const { draft, unbind } = setup(['existing'], [binding('existing')]);
   draft.register(candidate);
   draft.reconcile('team', ['existing'], [{ ...candidate, managedDraftChange: undefined }]);
-  draft.markSaved('team', ['existing']);
   draft.discard();
   await Promise.resolve();
   expect(unbind).not.toHaveBeenCalled();

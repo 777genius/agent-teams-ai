@@ -96,7 +96,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { AdvancedCliSection } from './AdvancedCliSection';
 import { AnthropicFastModeSelector } from './AnthropicFastModeSelector';
-import { assignCreatedTeamToOrganization } from './assignCreatedTeamToOrganization';
+import { createTeamSetupCompletion } from './assignCreatedTeamToOrganization';
 import { CodexFastModeSelector } from './CodexFastModeSelector';
 import { shouldShowCodexReconnectPrompt } from './CodexReconnectPrompt';
 import { captureCreatedTeamHandoff } from './createdTeamHandoff';
@@ -182,7 +182,7 @@ import {
   updateProviderCheck,
 } from './ProvisioningProviderStatusList';
 import { readLaunchPrepareModelIssues } from './readLaunchPrepareModelIssues';
-import { resolveConfigOnlyCwd } from './resolveConfigOnlyCwd';
+import { resolveConfigOnlyCwd, toConfigOnlyTeamRequest } from './resolveConfigOnlyCwd';
 import { CreateTeamProviderStatusStrip } from './RetryOpenCodeStatus';
 import { SkipPermissionsCheckbox } from './SkipPermissionsCheckbox';
 import { TeamHistoryModeField } from './TeamHistoryModeField';
@@ -394,6 +394,10 @@ export const CreateTeamDialog = ({
     cwd?: string;
   }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [finishConfig, setFinishConfig] = useState<
+    ((() => Promise<void>) & { dispose(): void }) | null
+  >(null);
+  useEffect(() => () => finishConfig?.dispose(), [finishConfig]);
   const [submissionFence] = useState(optionalPreflight.createProviderSubmissionFence);
   const createConfig = useCreateConfigSubmission(open);
   const submitCreate = useCreateTeamSubmission();
@@ -543,6 +547,7 @@ export const CreateTeamDialog = ({
   };
   const resetUIState = (): void => {
     submittedTeamNameRef.current = null;
+    setFinishConfig(null);
     setLocalError(null);
     setFieldErrors({});
     setIsSubmitting(false);
@@ -2113,6 +2118,15 @@ export const CreateTeamDialog = ({
   }, [conflictingTeam?.teamName, effectiveCwd]);
 
   const handleSubmit = (): void => {
+    if (finishConfig) {
+      if (isSubmitting) return;
+      setIsSubmitting(true);
+      setLocalError(null);
+      void finishConfig()
+        .catch((error) => setLocalError(error instanceof Error ? error.message : String(error)))
+        .finally(() => setIsSubmitting(false));
+      return;
+    }
     if (launchTeam && gatewayBindings.pending) return;
     if (!canCreate || !draftLoaded) return;
     if (organizationPlacementEnabled && !selectedOrganizationPlacement) {
@@ -2198,6 +2212,7 @@ export const CreateTeamDialog = ({
     });
     if (!launchTeam) {
       void (async () => {
+        let retainedCompletion = false;
         try {
           const epoch = captureContextScopedRequestEpoch();
           if (useStore.getState().isContextSwitching)
@@ -2212,54 +2227,71 @@ export const CreateTeamDialog = ({
           });
           if (!isContextScopedRequestEpochCurrent(epoch) || useStore.getState().isContextSwitching)
             throw new Error('Team context changed before Create.');
-          const created = await gatewayBindings.run(() =>
-            createConfig({
-              runtimeSelectionVersion: request.runtimeSelectionVersion,
-              teamName: request.teamName,
-              projectContextMode: request.projectContextMode,
-              displayName: request.displayName,
-              description: request.description,
-              color: request.color,
-              members: request.members,
+          const assertCompletionCurrent = (): void => {
+            if (
+              !isContextScopedRequestEpochCurrent(epoch) ||
+              useStore.getState().isContextSwitching
+            )
+              throw new Error('Team context changed before finishing Create.');
+          };
+          await gatewayBindings.run(async () => {
+            const created = await createConfig(
+              toConfigOnlyTeamRequest(
+                request,
+                configOnlyCwd,
+                resolvePersistedTeamModel({
+                  model: request.model,
+                  selectedModel: effectiveSelectedModel,
+                  providerId: request.providerId,
+                  globalStatus: globalRuntimeProviderStatusById.get('anthropic'),
+                  scopedStatus: runtimeProviderStatusById.get(selectedProviderId),
+                  projectSelectionReady: launchPreflightSelectionReady,
+                  probedCwd: effectiveCwd,
+                  persistedCwd: configOnlyCwd,
+                  limitContext: effectiveAnthropicRuntimeLimitContext,
+                })
+              )
+            );
+            let handingOff = false;
+            const complete = createTeamSetupCompletion({
+              placement: selectedOrganizationPlacement,
+              request: {
+                teamName: created?.teamName ?? request.teamName,
+                displayName: request.displayName || request.teamName,
+              },
               cwd: configOnlyCwd,
-              prompt: request.prompt,
-              providerId: request.providerId,
-              providerBackendId: request.providerBackendId,
-              model: resolvePersistedTeamModel({
-                model: request.model,
-                selectedModel: effectiveSelectedModel,
-                providerId: request.providerId,
-                globalStatus: globalRuntimeProviderStatusById.get('anthropic'),
-                scopedStatus: runtimeProviderStatusById.get(selectedProviderId),
-                projectSelectionReady: launchPreflightSelectionReady,
-                probedCwd: effectiveCwd,
-                persistedCwd: configOnlyCwd,
-                limitContext: effectiveAnthropicRuntimeLimitContext,
-              }),
-              effort: request.effort,
-              fastMode: request.fastMode,
-              syncModelsWithLead: request.syncModelsWithLead,
-              limitContext: request.limitContext,
-              skipPermissions: request.skipPermissions,
-              worktree: request.worktree,
-              extraCliArgs: request.extraCliArgs,
-            })
-          );
-          const acceptedName = created?.teamName ?? request.teamName;
-          await assignCreatedTeamToOrganization({
-            placement: selectedOrganizationPlacement,
-            teamName: acceptedName,
-            label: request.displayName || request.teamName,
-            failureTitle: t('create.placementFailure.title', {
-              defaultValue: 'Team created, not placed',
-            }),
-            failureMessage: t('create.placementFailure.message', {
-              teamName: acceptedName,
-              defaultValue: 'Assign this team from the Organization Map; do not create it again.',
-            }),
-            acknowledgeLabel: t('create.placementFailure.acknowledge', { defaultValue: 'Got it' }),
-          });
-          await finishAcceptedCreation(acceptedName, configOnlyCwd);
+              t,
+              onComplete: async (name, cwd) => {
+                handingOff = true;
+                try {
+                  await finishAcceptedCreation(name, cwd);
+                } finally {
+                  handingOff = false;
+                }
+              },
+              assertCurrent: assertCompletionCurrent,
+            });
+            const finish = async (): Promise<void> => {
+              assertCompletionCurrent();
+              await gatewayBindings.markSaved(
+                request.members.map((member) => member.name),
+                { teamName: request.teamName }
+              );
+              await complete();
+            };
+            // The team exists now. A failed funding read retries completion, never creation.
+            setFinishConfig(() =>
+              Object.assign(() => gatewayBindings.run(finish, []), {
+                // The handoff clears this retained UI state during its own reset.
+                // It keeps its owner fence until reset, close and navigation settle.
+                dispose: () => {
+                  if (!handingOff) finishAcceptedCreation.dispose();
+                },
+              })
+            );
+            retainedCompletion = true;
+            await finish();
+          }, []);
         } catch (error) {
           optionalPreflight.resumeInterruptedProviderPreflight(
             prepareChecksRef.current,
@@ -2269,7 +2301,7 @@ export const CreateTeamDialog = ({
             error instanceof Error ? error.message : t('create.errors.createConfigFailed')
           );
         } finally {
-          finishAcceptedCreation.dispose();
+          if (!retainedCompletion) finishAcceptedCreation.dispose();
           submissionFence.release();
           submittedTeamNameRef.current = null;
           setIsSubmitting(false);
@@ -2436,6 +2468,10 @@ export const CreateTeamDialog = ({
       ),
   });
   const handleSubmitClick = (): void => {
+    if (finishConfig) {
+      handleSubmit();
+      return;
+    }
     if (queuedCreate.queued) {
       queuedCreate.cancel();
       return;
@@ -2453,11 +2489,13 @@ export const CreateTeamDialog = ({
   };
   const createActionLabel = isSubmitting
     ? t('create.actions.creating')
-    : queuedCreate.queued
-      ? t('create.actions.queued')
-      : launchTeam && canSkipPreflight()
-        ? t('create.actions.skipPreflightAndCreate')
-        : t('create.actions.create');
+    : finishConfig
+      ? 'Finish team setup'
+      : queuedCreate.queued
+        ? t('create.actions.queued')
+        : launchTeam && canSkipPreflight()
+          ? t('create.actions.skipPreflightAndCreate')
+          : t('create.actions.create');
   const providerSettingsOverlay = (
     <ProvisioningProviderRuntimeSettingsDialog
       openProviderId={active ? providerSettingsProviderId : null}
@@ -2571,9 +2609,11 @@ export const CreateTeamDialog = ({
                         : undefined
                     }
                     disabled={
-                      createSubmitState === 'ready' || createSubmitState === 'pending'
-                        ? isSubmitting
-                        : createSubmitDisabled
+                      isSubmitting ||
+                      (!finishConfig &&
+                        (createSubmitState === 'ready' || createSubmitState === 'pending'
+                          ? false
+                          : createSubmitDisabled))
                     }
                     onClick={handleSubmitClick}
                   >

@@ -115,7 +115,7 @@ describe('GetTok initiating renderer ownership', () => {
     await expect(
       f.invoke(GETTOK_CHANNELS.recipient, {
         teamName: 'alpha',
-        memberName: 'x'.repeat(121),
+        memberName: 'x'.repeat(129),
         modelId: 'native-only',
         groupId: '1',
         subscriptionId: '10',
@@ -240,6 +240,38 @@ describe('GetTok initiating renderer ownership', () => {
     await vi.waitFor(() => expect(f.recoverDrafts).toHaveBeenCalledWith(initiatingOwner));
     expect(f.recoverDrafts).not.toHaveBeenCalledWith(successorOwner);
     f.sender.emit('destroyed');
+  });
+
+  it('accepts the shared 128-character member name contract at the recipient IPC boundary', async () => {
+    const f = await setup();
+    const ensure = vi
+      .spyOn(GetTokRecipientCoordinator.prototype, 'ensure')
+      .mockRejectedValueOnce(new Error('fixture reached recipient owner'));
+    const request = {
+      teamName: 'alpha',
+      memberName: 'a'.repeat(128),
+      modelId: 'native-only',
+      groupId: '1',
+      subscriptionId: '10',
+      runtimeId: 'opencode',
+    };
+    await expect(Promise.resolve(f.invoke(GETTOK_CHANNELS.recipient, request))).rejects.toThrow(
+      'fixture reached recipient owner'
+    );
+    expect(ensure).toHaveBeenCalledWith(
+      expect.objectContaining({ memberName: request.memberName }),
+      expect.any(String),
+      expect.any(Function),
+      undefined
+    );
+    for (const memberName of ['a'.repeat(129), 'invalid/name', 'con', '']) {
+      await expect(
+        Promise.resolve().then(() =>
+          f.invoke(GETTOK_CHANNELS.recipient, { ...request, memberName })
+        )
+      ).rejects.toThrow('Invalid GetTok participant');
+    }
+    expect(ensure).toHaveBeenCalledOnce();
   });
 
   it('fences real recipient setup if the document reloads during an authority read', async () => {

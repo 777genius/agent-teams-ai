@@ -115,6 +115,7 @@ export const AddMemberDialog = ({
     buildInitialDrafts(existingNames, existingWorktreeDefault)
   );
   const [error, setError] = useState<string | null>(null);
+  const [addedNames, setAddedNames] = useState<readonly string[]>([]);
   const gatewayBindings = useGatewayMemberBindings(
     open && (!displayName || isHostTeamSelectionKey(teamName)) ? teamName : undefined,
     { memberNames: members.map((member) => member.name), mode: 'addition' }
@@ -132,7 +133,8 @@ export const AddMemberDialog = ({
       if (trimmed === 'user' || trimmed === 'team-lead') return `Name "${trimmed}" is reserved`;
 
       // Check against existing team members
-      if (existingNames.some((n) => n.toLowerCase() === trimmed)) return 'Name is already taken';
+      if (!addedNames.includes(trimmed) && existingNames.some((n) => n.toLowerCase() === trimmed))
+        return 'Name is already taken';
 
       // Check for duplicates within the draft list
       const draftOccurrences = members.filter(
@@ -142,7 +144,7 @@ export const AddMemberDialog = ({
 
       return null;
     },
-    [existingNames, members]
+    [existingNames, members, addedNames]
   );
 
   const hasValidMembers = useMemo(() => {
@@ -183,7 +185,11 @@ export const AddMemberDialog = ({
               fastMode: m.fastMode,
               mcpPolicy: m.mcpPolicy,
             })),
-            (name) => gatewayBindings.markSaved([name])
+            async (name) => {
+              const key = name.trim().toLowerCase();
+              setAddedNames((current) => (current.includes(key) ? current : [...current, key]));
+              await gatewayBindings.markSaved([name]);
+            }
           ),
         []
       )
@@ -193,6 +199,7 @@ export const AddMemberDialog = ({
   const handleOpenChange = (nextOpen: boolean): void => {
     if (!nextOpen) {
       setMembers(buildInitialDrafts(existingNames, teammateWorktreeDefault));
+      setAddedNames([]);
       setError(null);
       onClose();
     }
@@ -203,6 +210,7 @@ export const AddMemberDialog = ({
     if (open && !wasOpen) {
       setTeammateWorktreeDefault(existingWorktreeDefault);
       setMembers(buildInitialDrafts(existingNames, existingWorktreeDefault));
+      setAddedNames([]);
       setError(null);
     }
     wasOpenRef.current = open;

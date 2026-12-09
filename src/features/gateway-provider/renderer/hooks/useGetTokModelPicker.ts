@@ -88,7 +88,7 @@ export function useGetTokModelPicker(input: {
     inputRef.current = input;
   }, [context, input]);
   const appliedReconciliation = useRef<string | null>(null);
-  const ownedRoute = binding?.managed?.kind === 'gettok' ? binding.managedModelRoute : undefined;
+  const ownedRoute = managed ? binding?.managedModelRoute : undefined;
   const detachStaged =
     binding?.managedDraftChange === 'detach' ||
     Boolean(binding && target?.bindings.isDetachStaged?.(binding));
@@ -254,16 +254,9 @@ export function useGetTokModelPicker(input: {
           retainDetach();
           throw error;
         }
-        let fresh: readonly GatewayMemberBindingDto[] | void;
-        try {
-          fresh = await target.bindings.refresh();
-        } catch (error) {
-          // Keep rollback ownership while the authoritative read is unavailable.
-          retainDetach();
-          throw error;
-        }
+        // The staged receipt already retains rollback ownership if this read fails.
+        const fresh = await target.bindings.refresh();
         if (!fresh) {
-          retainDetach();
           throw new Error('GetTok funding read did not confirm detachment.');
         }
         if (fresh.some((item) => item.memberName === binding.memberName)) {
@@ -438,13 +431,11 @@ export function useGetTokModelPicker(input: {
           }
         }
         const pending = pendingOrdinary.current;
-        if (
-          pending &&
-          pending.context === context &&
-          isCurrent(contextVersion) &&
-          target &&
-          fresh
-        ) {
+        if (pending && pending.context === context && isCurrent(contextVersion) && target) {
+          if (!fresh) {
+            setInspected(true);
+            throw new Error('GetTok funding read did not confirm detachment.');
+          }
           if (fresh.some((item) => item.memberName === pending.receipt.memberName)) {
             target.bindings.unmarkDetached?.(pending.receipt);
             pendingOrdinary.current = null;

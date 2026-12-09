@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
@@ -864,6 +864,333 @@ describe('gateway draft recovery', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  describe('legacy UUID upgrade recovery', () => {
+    const legacyOwners = [
+      'abcdef12-1234-4abc-8abc-123456789abc',
+      '12345678-1234-4abc-8abc-123456789abc',
+    ];
+
+    it.each(legacyOwners)(
+      'reclaims legacy owner %s only after persisted uptime proves another boot',
+      async (owner) => {
+        const uptime = vi.spyOn(os, 'uptime').mockReturnValue(3_600);
+        const { service, restart, bind, store, dir } = await fixture();
+        try {
+          await bind(service, 'alice', owner, 'first-key');
+          await bind(service, 'alice', owner, 'second-key');
+          // A first new-version startup only records an observation in the existing store.
+          await restart().service.recoverDraftBindings();
+          const observed = await store.read();
+          expect(observed.bindings).toHaveLength(1);
+          expect(observed.sources).toHaveLength(2);
+          expect(observed.bindings[0].legacyDraftObservation).toMatchObject({
+            ownerId: owner,
+            gatewayUsageRef: observed.bindings[0].gatewayUsageRef,
+            receiptAt: observed.bindings[0].boundAt,
+            systemUptimeSeconds: 3_600,
+          });
+          uptime.mockReturnValue(3_601);
+          await restart().service.recoverDraftBindings();
+          expect(await store.read()).toEqual(observed);
+
+          uptime.mockReturnValue(30);
+          const recovered = restart();
+          await recovered.service.recoverDraftBindings();
+          expect(await recovered.service.listBindings()).toEqual([]);
+          expect(await recovered.service.listUsageSources()).toEqual([]);
+          await expect(
+            recovered.service.resolveMemberConnection('sandbox', 'alice')
+          ).resolves.toBeNull();
+        } finally {
+          uptime.mockRestore();
+          await rm(dir, { recursive: true, force: true });
+        }
+      }
+    );
+
+    it('does not infer reboot from a wall-clock correction or an ancient receipt date', async () => {
+      const uptime = vi.spyOn(os, 'uptime').mockReturnValue(3_600);
+      const { service, restart, bind, store, dir } = await fixture();
+      try {
+        await bind(service, 'alice', legacyOwners[1]);
+        await store.mutate((state) => {
+          state.bindings[0].boundAt = '2000-01-01T00:00:00.000Z';
+          state.sources[0].lastBoundAt = state.bindings[0].boundAt;
+        });
+        await restart().service.recoverDraftBindings();
+        const observed = await store.read();
+        expect(observed.bindings).toHaveLength(1);
+        uptime.mockReturnValue(4_000);
+        await restart().service.recoverDraftBindings();
+        expect(await store.read()).toEqual(observed);
+      } finally {
+        uptime.mockRestore();
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it.each(['owner', 'source', 'timestamp'] as const)(
+      'invalidates an observation when the exact %s changes before recovery',
+      async (changed) => {
+        const uptime = vi.spyOn(os, 'uptime').mockReturnValue(3_600);
+        const { service, restart, bind, store, dir } = await fixture();
+        try {
+          await bind(service, 'alice', legacyOwners[0]);
+          await restart().service.recoverDraftBindings();
+          await store.mutate((state) => {
+            if (changed === 'owner') {
+              state.bindings[0].draftOwner = legacyOwners[1];
+              state.sources[0].draftOwner = legacyOwners[1];
+            } else if (changed === 'source') {
+              state.bindings[0].gatewayUsageRef = 'replacement-source';
+              state.sources[0].gatewayUsageRef = 'replacement-source';
+            } else {
+              state.bindings[0].boundAt = '2026-10-21T00:00:01.000Z';
+              state.sources[0].lastBoundAt = state.bindings[0].boundAt;
+            }
+          });
+          expect((await store.read()).bindings[0].legacyDraftObservation).toBeUndefined();
+          expect((await store.read()).sources[0].legacyDraftObservation).toBeUndefined();
+          uptime.mockReturnValue(30);
+          await restart().service.recoverDraftBindings();
+          const retained = await store.read();
+          expect(retained.bindings).toHaveLength(1);
+          expect(retained.sources).toHaveLength(1);
+          expect(retained.bindings[0].legacyDraftObservation?.systemUptimeSeconds).toBe(30);
+        } finally {
+          uptime.mockRestore();
+          await rm(dir, { recursive: true, force: true });
+        }
+      }
+    );
+
+    it.each(['invalid', '2026-02-30T00:00:00.000Z', '2026-10-21T00:00:00Z'])(
+      'keeps a malformed legacy receipt without recording recovery evidence: %s',
+      async (boundAt) => {
+        const uptime = vi.spyOn(os, 'uptime').mockReturnValue(3_600);
+        const { service, restart, bind, store, dir } = await fixture();
+        try {
+          await bind(service, 'alice', legacyOwners[0]);
+          await store.mutate((state) => {
+            state.bindings[0].boundAt = boundAt;
+            state.sources[0].lastBoundAt = boundAt;
+          });
+          const before = await store.read();
+          await restart().service.recoverDraftBindings();
+          uptime.mockReturnValue(30);
+          await restart().service.recoverDraftBindings();
+          expect(await store.read()).toEqual(before);
+        } finally {
+          uptime.mockRestore();
+          await rm(dir, { recursive: true, force: true });
+        }
+      }
+    );
+
+    it('keeps locally live legacy owners without adding recovery observations', async () => {
+      const uptime = vi.spyOn(os, 'uptime').mockReturnValue(3_600);
+      const { service, bind, store, dir } = await fixture();
+      try {
+        await bind(service, 'alice', legacyOwners[0]);
+        const before = await store.read();
+        await service.recoverDraftBindings();
+        expect(await store.read()).toEqual(before);
+      } finally {
+        uptime.mockRestore();
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('retains legacy detach until uptime proves its exact editor cannot survive', async () => {
+      const uptime = vi.spyOn(os, 'uptime').mockReturnValue(3_600);
+      const { service, restart, profile, store, dir } = await fixture();
+      try {
+        const binding = await service.bindMember(
+          {
+            teamName: 'sandbox',
+            memberName: 'alice',
+            profileId: profile.id,
+            apiKey: 'managed-key',
+          },
+          legacyOwners[0],
+          {
+            kind: 'gettok',
+            accountId: '1',
+            grantId: 'grant',
+            bindingId: 'binding',
+            keyId: 'key',
+            revision: 1,
+            runtimeId: 'opencode',
+            modelId: 'model',
+          },
+          null,
+          undefined,
+          profile.baseUrl
+        );
+        await mkdir(join(dir, 'sandbox'));
+        await writeFile(
+          join(dir, 'sandbox', 'members.meta.json'),
+          JSON.stringify({ members: [{ name: 'alice', model: binding.managedModelRoute }] })
+        );
+        await service.reconcileGatewayDraftBindings('sandbox', ['alice'], legacyOwners[0]);
+        await service.unbindMember(
+          {
+            teamName: 'sandbox',
+            memberName: 'alice',
+            expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
+          },
+          undefined,
+          undefined,
+          legacyOwners[1]
+        );
+        await restart().service.recoverDraftBindings();
+        const beforeReboot = await store.read();
+        expect(beforeReboot.bindings[0].draftChange?.kind).toBe('detach');
+        expect(beforeReboot.bindings[0].legacyDraftObservation?.ownerId).toBe(legacyOwners[1]);
+        uptime.mockReturnValue(30);
+        await restart().service.recoverDraftBindings();
+        const recovered = await store.read();
+        expect(recovered.bindings[0].gatewayUsageRef).toBe(binding.gatewayUsageRef);
+        expect(recovered.bindings[0].draftOwner).toBeUndefined();
+        expect(recovered.bindings[0].draftChange).toBeUndefined();
+      } finally {
+        uptime.mockRestore();
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it.each(['saved', 'history', 'runtime'] as const)(
+      'retains legacy source with %s evidence after a proven reboot',
+      async (evidence) => {
+        const uptime = vi.spyOn(os, 'uptime').mockReturnValue(3_600);
+        const { service, restart, bind, store, history, dir } = await fixture();
+        try {
+          const binding = await bind(service, 'alice', legacyOwners[0]);
+          if (evidence === 'saved') {
+            await mkdir(join(dir, 'sandbox'));
+            await writeFile(
+              join(dir, 'sandbox', 'members.meta.json'),
+              JSON.stringify({ members: [{ name: 'alice' }] })
+            );
+          }
+          if (evidence === 'history')
+            await history.snapshotLaunch({
+              teamName: 'sandbox',
+              memberName: 'alice',
+              providerId: 'codex',
+              gatewayUsageRef: binding.gatewayUsageRef,
+            });
+          if (evidence === 'runtime')
+            await service.markRuntimeArtifactActive(binding.gatewayUsageRef);
+          await restart().service.recoverDraftBindings();
+          uptime.mockReturnValue(30);
+          const recovered = restart();
+          await recovered.service.recoverDraftBindings();
+          const state = await store.read();
+          expect(state.bindings).toHaveLength(1);
+          expect(state.bindings[0].draftOwner).toBeUndefined();
+          expect(state.sources).toHaveLength(1);
+          expect(state.sources[0].draftOnly).toBeUndefined();
+          await expect(
+            recovered.service.resolveMemberConnection('sandbox', 'alice')
+          ).resolves.toMatchObject({ gatewayUsageRef: binding.gatewayUsageRef, apiKey: 'alice' });
+        } finally {
+          uptime.mockRestore();
+          await rm(dir, { recursive: true, force: true });
+        }
+      }
+    );
+
+    it('rechecks managed legacy observation after the saved model lookup before recovery', async () => {
+      const uptime = vi.spyOn(os, 'uptime').mockReturnValue(3_600);
+      const { service, restart, profile, store, drafts, dir } = await fixture();
+      try {
+        await service.bindMember(
+          {
+            teamName: 'sandbox',
+            memberName: 'alice',
+            profileId: profile.id,
+            apiKey: 'managed-key',
+          },
+          legacyOwners[0],
+          {
+            kind: 'gettok',
+            accountId: '1',
+            grantId: 'grant',
+            bindingId: 'binding',
+            keyId: 'key',
+            revision: 1,
+            runtimeId: 'opencode',
+            modelId: 'model',
+          },
+          null,
+          undefined,
+          profile.baseUrl
+        );
+        await restart().service.recoverDraftBindings();
+        uptime.mockReturnValue(30);
+        const getMemberModel = drafts.getMemberModel;
+        vi.spyOn(drafts, 'getMemberModel').mockImplementationOnce(async (...args) => {
+          // Another Main observes this exact receipt while model evidence is being read.
+          await store.mutate((state) => {
+            state.bindings[0].legacyDraftObservation!.systemUptimeSeconds = 30;
+            state.sources[0].legacyDraftObservation!.systemUptimeSeconds = 30;
+          });
+          return getMemberModel(...args);
+        });
+        await restart().service.recoverDraftBindings();
+        const retained = await store.read();
+        expect(retained.bindings).toHaveLength(1);
+        expect(retained.sources).toHaveLength(1);
+        expect(retained.bindings[0]).toMatchObject({
+          draftOwner: legacyOwners[0],
+          legacyDraftObservation: { systemUptimeSeconds: 30 },
+        });
+        expect(retained.sources[0].draftOnly).toBe(true);
+      } finally {
+        uptime.mockRestore();
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('samples uptime after a delayed read that observes a newer same-boot marker', async () => {
+      const uptime = vi.spyOn(os, 'uptime').mockReturnValue(100);
+      const { service, restart, bind, store, dir } = await fixture();
+      let resume!: () => void;
+      const paused = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      let started!: () => void;
+      const readStarted = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      await bind(service, 'alice', legacyOwners[0]);
+      const originalRead = JsonGatewayProviderStore.prototype.read;
+      const read = vi
+        .spyOn(JsonGatewayProviderStore.prototype, 'read')
+        .mockImplementationOnce(async function (this: JsonGatewayProviderStore) {
+          started();
+          await paused;
+          return originalRead.call(this);
+        });
+      const recovery = restart().service.recoverDraftBindings();
+      try {
+        await readStarted;
+        uptime.mockReturnValue(200);
+        await restart().service.recoverDraftBindings();
+        resume();
+        await recovery;
+        expect((await store.read()).bindings).toHaveLength(1);
+      } finally {
+        resume();
+        await recovery;
+        read.mockRestore();
+        uptime.mockRestore();
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
   });
 
   it('isolates unreadable roster recovery from healthy drafts and saved facade operations', async () => {

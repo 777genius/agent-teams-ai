@@ -197,7 +197,8 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
         }
         events.push(...buildDayEvents(attributedSource, day, usage, previousEvents, nowIso));
         if (
-          !missingNativeHistory &&
+          // A successful but incomplete native read keeps its old events and
+          // unresolved-day reason; the bounded repair sweep owns further retries.
           now.getTime() >= dayEndMs(day) + STABILIZATION_WINDOW_MS &&
           (cursor === undefined ? day === source.firstUsageDay : day === addUtcDays(cursor, 1))
         ) {

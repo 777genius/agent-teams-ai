@@ -28,7 +28,8 @@ export async function saveGetTokEnrollmentCredentials(
       sameOwner &&
       stored.connection.revision === revision &&
       stored.accessToken === token.accessToken &&
-      stored.refreshToken === token.refreshToken
+      stored.refreshToken === token.refreshToken &&
+      stored.expiresAt === token.expiresAt
     )
       return 'stored';
 

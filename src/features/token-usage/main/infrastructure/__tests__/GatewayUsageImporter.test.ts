@@ -868,6 +868,35 @@ describe('GetTok late settlement correction', () => {
     expect(ledger.sourceStates[0].degraded).toBe(false);
   });
 
+  it('moves an incomplete stabilized native day into bounded repair without rereading a month', async () => {
+    const ledger = new MemoryLedger();
+    let now = new Date('2026-06-01T12:00:00Z');
+    let omit = false;
+    const gateway = fakeUsage(
+      (day) => (day === '2026-06-01' && !omit ? [modelUsage({ billableUsd: 3 })] : []),
+      [source({ fundingSource: 'gettok' })]
+    );
+    const importer = new GatewayUsageImporter({
+      usage: gateway.port,
+      ledger,
+      clock: { now: () => now },
+    });
+    ledger.commit(await importer.importUsage([]));
+    const original = ledger.events[0];
+    omit = true;
+    now = new Date('2026-07-01T12:00:00Z');
+    ledger.commit(await importer.importUsage([]));
+    expect(ledger.sourceStates[0]).toMatchObject({
+      watermarkDay: '2026-06-29',
+      getTokUnresolvedDays: { '2026-06-01': 'history_incomplete' },
+    });
+    expect(ledger.events[0]).toEqual(original);
+    gateway.readDays.length = 0;
+    ledger.commit(await importer.importUsage([]));
+    expect(gateway.readDays).toEqual(['2026-06-30', '2026-07-01', '2026-06-01']);
+    expect(ledger.events[0]).toEqual(original);
+  });
+
   it('re-reads one retained day per refresh and replaces 3 with 5 after the stabilization horizon', async () => {
     const ledger = new MemoryLedger();
     let amount = 3;

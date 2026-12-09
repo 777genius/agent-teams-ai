@@ -155,7 +155,7 @@ describe('OpenCode lead gateway preparation', () => {
       'model-new',
       { managedOnly: true, submittedManagedRoute: route }
     );
-    expect(result).toBeTruthy();
+    expect(result).toBe(route);
   });
 });
 
