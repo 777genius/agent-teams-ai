@@ -227,6 +227,7 @@ jobs:
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/desktop.log
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/verify-real-connected.txt
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/real-connection.json
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/real-connection.png
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold-dashboard.json

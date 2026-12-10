@@ -24,6 +24,24 @@ export const catalogScenarios = [
 const sources = ['opencode', 'anthropic', 'google', 'openrouter'];
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The ready fixture has three external connections; OpenCode itself is not counted. */
+export async function hasReadyCatalogConnection(evaluate) {
+  const view = await evaluate(`(() => {
+    const page = document.querySelector('[data-testid="provider-settings-page"]');
+    const count = page?.querySelector('[data-testid="dashboard-opencode-provider-count"]');
+    if (!page?.getClientRects().length || !count?.getClientRects().length) return null;
+    return {
+      text: count.textContent?.trim() ?? '',
+      pending: Boolean(count.querySelector('[role="status"]')),
+    };
+  })()`);
+  if (view?.pending !== false || typeof view.text !== 'string') return false;
+  // The current component adds a status child while checking and a second
+  // separator before unknown/stale evidence. Neither is a settled count.
+  const match = view.text.match(/^OpenCode\s*·\s*[^0-9·]*([0-9]+)[^0-9·]*$/u);
+  return match?.[1] === String(sources.filter((source) => source !== 'opencode').length);
+}
+
 // Fixture records are append ordered. A response belongs only to the latest start of
 // its PID (Windows can reuse PIDs), and only to that start's operation/source.
 function catalogFixtureRequests(calls) {

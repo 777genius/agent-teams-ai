@@ -4,6 +4,8 @@ import {
   validateTeamName,
 } from '@main/services/team/TeamIdentifierValidation';
 import {
+  extractFlagsFromHelp,
+  findInvalidUserFlags,
   findOptionMissingValue,
   findProtectedUserFlags,
 } from '@shared/utils/cliArgsParser';
@@ -28,6 +30,7 @@ import type {
   TeamFastMode,
   TeamLaunchRequest,
 } from '@shared/types/team';
+import type { CliArgsValidationResult } from '@shared/utils/cliArgsParser';
 
 const PROVIDER_BACKEND_ERROR =
   'providerBackendId must be valid for the selected provider (auto, adapter, api, cli-sdk, codex-native, or opencode-cli)';
@@ -173,6 +176,16 @@ export function checkOptionalExtraCliArgs(
     if (error instanceof TeamRequestValidationError) return { ok: false, error: error.message };
     throw error;
   }
+}
+
+/** Avoid CLI lookup only when it cannot change the authoritative parser's result. */
+export async function validateTeamCliArgs(
+  rawArgs: string,
+  getCliHelpOutput: () => Promise<string>
+): Promise<CliArgsValidationResult> {
+  const withoutHelp = findInvalidUserFlags(rawArgs, new Set());
+  if (withoutHelp.invalidFlags === undefined) return withoutHelp;
+  return findInvalidUserFlags(rawArgs, extractFlagsFromHelp(await getCliHelpOutput()));
 }
 
 export function assertOptionalEffort(

@@ -4,10 +4,12 @@ import { spawnSync } from 'node:child_process';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 import {
   catalogRefreshEvidence,
   clickControl,
   enterProviderSettings,
+  hasReadyCatalogConnection,
   readPendingArtifact,
   verifyCatalog,
   waitForReadyCatalog,
@@ -22,6 +24,53 @@ import {
   settingsRefreshSettled,
   waitForSettledDirectory,
 } from './packaged-verify.mjs';
+
+function readyConnectionView({ text = 'OpenCode · Providers: 3 connected',
+  pagePresent = true, pageVisible = true, countPresent = true, countVisible = true,
+  pending = false } = {}) {
+  const count = {
+    textContent: text,
+    getClientRects: () => countVisible ? [{}] : [],
+    querySelector: (selector) => {
+      assert.equal(selector, '[role="status"]');
+      return pending ? {} : null;
+    },
+  };
+  const page = {
+    getClientRects: () => pageVisible ? [{}] : [],
+    querySelector: (selector) => {
+      assert.equal(selector, '[data-testid="dashboard-opencode-provider-count"]');
+      return countPresent ? count : null;
+    },
+  };
+  return (expression) => runInNewContext(expression, { document: {
+    // An unrelated Dashboard or body label cannot supply the Settings proof.
+    body: { innerText: 'OpenCode: Connected' },
+    querySelector: (selector) => {
+      assert.equal(selector, '[data-testid="provider-settings-page"]');
+      return pagePresent ? page : null;
+    },
+  } });
+}
+
+test('ready reads the visible Settings OpenCode connection count across labels', async () => {
+  for (const text of ['OpenCode · Providers: 3 connected',
+    'OpenCode · Провайдеры: 3 подключены', 'OpenCode · Fournisseurs: 3 connectés'])
+    assert.equal(await hasReadyCatalogConnection(readyConnectionView({ text })), true, text);
+});
+
+test('ready refuses missing, hidden, pending, stale and unrelated connection evidence', async () => {
+  for (const options of [
+    { pagePresent: false }, { pageVisible: false }, { countPresent: false },
+    { countVisible: false }, { pending: true },
+    ...['OpenCode: Connected', 'Other · Providers: 3 connected', 'OpenCode · Unknown',
+      'OpenCode · Providers: 3 connected · Unknown', 'OpenCode · Providers: 0 connected',
+      'OpenCode · Providers: 1 connected', 'OpenCode · Providers: 4 connected',
+      'OpenCode · Providers: 13 connected', 'OpenCode · Providers: 03 connected',
+      'OpenCode · Providers: 3 connected of 4'].map((text) => ({ text })),
+  ]) assert.equal(await hasReadyCatalogConnection(readyConnectionView(options)), false,
+    JSON.stringify(options));
+});
 
 test('catalog fixture subprocess returns four sources, failures, partial models and recovery; refuses mutations', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-diagnostics-e2e-catalog-test-'));

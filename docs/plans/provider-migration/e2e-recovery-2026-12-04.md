@@ -4,6 +4,47 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Follow-through of the original setup and Create checks
+
+Baseline main remains `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`; integrated
+candidate is `21f2876f60634044ac4ec0b0552845cea1809528`. Actual Creation job
+`149189345147` reaches the unchanged optional Validate action, then its legacy
+help lookup fails with `orchestrator-cli not found`. The shared parser already
+accepts documented `--max-turns` and valid `--teammate-mode` independently of
+help. Return its exact result when an empty known-flags set has no invalid
+flags; unknown/protected/mixed flags retain the existing help lookup and errors.
+Keep input bounds, the authoritative parser, Create/Launch admission and the
+original actual UI assertions. Existing IPC controls must prove help-unavailable
+known options, missing values and unchanged unknown/protected refusals.
+
+The original Linux/Windows catalog jobs `149189319945` / `149189319812` complete
+a fresh successful version probe but still demand the obsolete body label
+`OpenCode: Connected`. Both current main and the candidate already render
+`dashboard-opencode-provider-count` with `OpenCode · N connected`. Correct this
+demonstrated harness mismatch against the existing component; retain successful
+version observation, current connection evidence, catalog and cleanup checks.
+Any new focused control qualifies only the harness, not the native Desktop run.
+The original V1 packaged run `48557142785` confirms installation and owned
+restart, then times out in the initial pre-read `invalidateVersion`. That passive
+preflight used the explicit-selection variant, which may publish a new runtime
+source. Match the existing provider-panel mount's `cache-only` invalidation
+before the unchanged real selected-Host status read. Keep actual UI Refresh and
+post-install/post-repair invalidations on their original selection operation;
+this correction does not establish that the later native read will succeed.
+Estimated executable change: 15–35 lines; complexity 2/10, reliability 8/10,
+confidence 8/10 before the targeted controls and original CI execution.
+
+Targeted execution: the unchanged/new Validate cohort first reproduced seven
+failures, then passed 19/19; OpenCode status/preload controls passed 32/32.
+Catalog plus packaged contracts passed 107/107 (19 + 88); the final packaged
+88/88 passed again after the initial-only cache invalidation correction and
+equivalent lint-required conditional statement. Source-size, provisioning
+architecture, scoped fast lint and independent source review pass. The canonical
+root typecheck rebuilt Host/ledger but was killed with exit 137 without a
+TypeScript diagnostic; it is not a PASS. The V2 packaged run `48557142754` also
+completed genuine installation/support and owned restart, then hit the same
+initial explicit-selection timeout. Neither packaged cold run is qualified.
+
 ### PR #1373 continuation on the integrated source
 
 Baseline: main `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`;

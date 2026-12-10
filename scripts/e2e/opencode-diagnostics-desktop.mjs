@@ -27,6 +27,7 @@ import {
 import {
   catalogScenarios,
   enterProviderSettings,
+  hasReadyCatalogConnection,
   verifyCatalog,
   waitForReadyCatalog,
 } from './opencode-diagnostics/catalog.mjs';
@@ -583,9 +584,11 @@ if (mode === 'seed-packaged') {
     if (item) {
       pending.delete(response.id);
       clearTimeout(item.timer);
-      response.error
-        ? item.reject(new Error(response.error.message))
-        : item.resolve(response.result);
+      if (response.error) {
+        item.reject(new Error(response.error.message));
+      } else {
+        item.resolve(response.result);
+      }
     }
   });
   const send = (method, params = {}) =>
@@ -764,7 +767,7 @@ if (mode === 'seed-packaged') {
               events.some(
                 (e) =>
                   e.scenario === 'ready' && e.event === 'version-success' && e.at >= verifyStarted
-              ) && /OpenCode: Connected/.test(await evaluate('document.body.innerText'));
+              ) && await hasReadyCatalogConnection(evaluate);
           }
           if (
             scenario === 'ready'

@@ -7464,8 +7464,81 @@ describe('ipc teams handlers', () => {
     expect(protectedMode).toMatchObject({
       success: true, data: { valid: false, invalidFlags: ['--teammate-mode'] },
     });
-    expect(teamHandlerMocks.getCliHelpOutput).toHaveBeenCalledTimes(5);
+    expect(teamHandlerMocks.getCliHelpOutput).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ['--max-turns 5', undefined],
+    ['--max-turns 5 --teammate-mode tmux', undefined],
+    ['--teammate-mode=auto', undefined],
+    ['--max-turns=5 --teammate-mode in-process', undefined],
+    ['--max-turns', '--max-turns'],
+    ['--max-turns=', '--max-turns'],
+    ['--max-turns ""', '--max-turns'],
+  ] as const)(
+    'optional CLI Validate returns help-independent results when the CLI is unavailable: %s',
+    async (rawArgs, missingValueFlag) => {
+      teamHandlerMocks.getCliHelpOutput.mockRejectedValue(new Error('orchestrator-cli not found'));
+
+      const result = await handlers.get(TEAM_VALIDATE_CLI_ARGS)!(
+        { sender: { send: vi.fn() } } as never,
+        rawArgs
+      );
+
+      expect(result).toStrictEqual({
+        success: true,
+        data: { valid: missingValueFlag === undefined, invalidFlags: undefined, missingValueFlag },
+      });
+      expect(teamHandlerMocks.getCliHelpOutput).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    '--unknown-option',
+    '--max-turns 5 --unknown-option',
+    '--max-turns 5 --model claude-sonnet-4-6',
+    '--teammate-mode unsupported',
+    '--teammate-mode tmux --teammate-mode auto',
+    '--teammate-mode',
+    '--max-turns 5 -p',
+    '-p-max-turns=',
+  ])('optional CLI Validate preserves help lookup failures for other flags: %s', async (rawArgs) => {
+    teamHandlerMocks.getCliHelpOutput.mockRejectedValue(new Error('orchestrator-cli not found'));
+
+    const result = await handlers.get(TEAM_VALIDATE_CLI_ARGS)!(
+      { sender: { send: vi.fn() } } as never,
+      rawArgs
+    );
+
+    expect(result).toStrictEqual({ success: false, error: 'orchestrator-cli not found' });
+    expect(teamHandlerMocks.getCliHelpOutput).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      ['[IPC:teams]', '[teams:validateCliArgs] orchestrator-cli not found'],
+    ]);
+    vi.mocked(console.error).mockClear();
+  });
+
+  it.each([
+    ['--max-turns 5 --print', undefined],
+    ['--max-turns 5 --unknown-option', ['--unknown-option']],
+    ['--max-turns 5 --model claude-sonnet-4-6', ['--model']],
+  ] as const)(
+    'optional CLI Validate retains installed help and protection for mixed flags: %s',
+    async (rawArgs, invalidFlags) => {
+      teamHandlerMocks.getCliHelpOutput.mockResolvedValue('Usage: --print --model');
+
+      const result = await handlers.get(TEAM_VALIDATE_CLI_ARGS)!(
+        { sender: { send: vi.fn() } } as never,
+        rawArgs
+      );
+
+      expect(result).toStrictEqual({
+        success: true,
+        data: { valid: invalidFlags === undefined, invalidFlags, missingValueFlag: undefined },
+      });
+      expect(teamHandlerMocks.getCliHelpOutput).toHaveBeenCalledTimes(1);
+    }
+  );
 
   // Simulated desktop submits that skip the optional Validate button.
   describe('extraCliArgs admission on desktop create and launch', () => {

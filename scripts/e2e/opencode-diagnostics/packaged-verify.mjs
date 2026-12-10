@@ -859,7 +859,7 @@ export async function verifyPackaged({
       'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})',
       10000
     ));
-    await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus()');
+    await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
     let version = await probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
     if (coldInstall && v1Install)
       assert(!version.installed && version.source === 'missing', 'Published V1 cold profile must be empty');
