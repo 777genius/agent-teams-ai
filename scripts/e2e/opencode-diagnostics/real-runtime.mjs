@@ -58,7 +58,7 @@ export async function prepareRealRuntimeFixture(data, repositoryRoot) {
   await mkdir(path.dirname(data.openCodeManifest), { recursive: true });
   await writeFile(data.openCodeManifest, JSON.stringify({
     schemaVersion: 1,
-    version: '1.18.31',
+    version: '1.19.4',
     platformPackage: 'native-v1-test',
     binaryPath: opencode,
     integrity: 'disposable-fixture',

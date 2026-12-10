@@ -137,7 +137,8 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   if (suggestionMixedMode) suggestionMixedModels = await startDesktopNativeNextPromptMixedModels();
   const packedCapturePath = process.env.LEGACY_DESKTOP_PACKED_CAPTURE_PATH;
   const packed = packedCapturePath ? await readCapturedCandidateElectron({ path: packedCapturePath, sha256: process.env.LEGACY_DESKTOP_PACKED_CAPTURE_SHA256! }) : undefined;
-  const permittedSentinelObservation = (row: Record<string, unknown>) => (mode === 'skills-ui' && isSkillsMetadataRefusal(row)) || (!packed ? row.allowed === true : row.executable === 'shell-env' ? row.allowed === true : row.allowed === false && row.argc === 1 && Array.isArray(row.flags) && row.flags.length === 1 && row.flags[0] === '--version');
+  const legacyForkObservation = (row: Record<string, unknown>) => row.executable === 'claude-multimodel';
+  const permittedSentinelObservation = (row: Record<string, unknown>) => !legacyForkObservation(row) && ((mode === 'skills-ui' && isSkillsMetadataRefusal(row)) || (!packed ? row.allowed === true : row.executable === 'shell-env' ? row.allowed === true : row.allowed === false && row.argc === 1 && Array.isArray(row.flags) && row.flags.length === 1 && row.flags[0] === '--version'));
   if (packed) assert.ok(mode === 'native-launch-ui' || (process.platform === 'linux' && process.arch === 'x64' && mode === 'process-cold-ui'), 'bounded packed Launch or Linux cold process proof');
   if (packedRelaunchMode) assert.ok(packed, 'automatic app relaunch is an explicit captured packed scope');
   if (scheduleUiMode) assert.ok(mode === 'native-launch-ui' && !packed, 'original source schedule controls');
@@ -597,15 +598,15 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
       command: `${fixture.node} ${fixture.hostEntry}`,
       observedBeforeShutdown: true,
     };
-    const sentinel = (await readFile(fixture.sentinelLog, 'utf8').catch(error => { if (packed && error?.code === 'ENOENT') return ''; throw error; }))
+    const sentinel = (await readFile(fixture.sentinelLog, 'utf8'))
       .trim()
       .split('\n')
       .filter(Boolean)
       .map((line) => object(JSON.parse(line) as unknown));
-    if (!packed) assert.ok(sentinel.length > 0, 'dev:mcp performed finite sentinel version preflight');
+    // Normal Host dev needs no fork preflight; an empty journal records zero calls.
     assert.ok(
       sentinel.every(permittedSentinelObservation),
-      'no agent invocation through legacy sentinels is permitted'
+      'no legacy fork invocation or unexpected provider command is permitted'
     );
     evidence.sentinel = sentinel;
     evidence.preQuitSentinelCount = sentinel.length;
@@ -718,22 +719,23 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     }
     if (emulatedRuntimeFixture && isDesktopRetainedOriginalFixture(emulatedRuntimeFixture)) await finishDesktopRetainedOriginalCleanup(repo, emulatedRuntimeFixture, evidence);
     try {
-      const census = (await readFile(fixture.sentinelLog, 'utf8').catch(error => { if (packed && error?.code === 'ENOENT') return ''; throw error; }))
+      const census = (await readFile(fixture.sentinelLog, 'utf8'))
         .trim()
         .split('\n')
         .filter(Boolean)
         .map((line) => object(JSON.parse(line) as unknown));
       const preQuitCount =
         typeof evidence.preQuitSentinelCount === 'number' ? evidence.preQuitSentinelCount : null;
-      if ((packed || emulatedOnly || finiteMembership) && census.some(row => !permittedSentinelObservation(row))) evidence.status = 'INCOMPLETE';
+      if (census.some(legacyForkObservation) || ((packed || emulatedOnly || finiteMembership) && census.some(row => !permittedSentinelObservation(row)))) evidence.status = 'INCOMPLETE';
       evidence.finalSentinelCensus = {
         invocations: census,
+        legacyForkInvocations: census.filter(legacyForkObservation).length,
         preQuitCount,
         postQuitOrCleanupInvocations: preQuitCount === null ? null : census.slice(preQuitCount),
         refusedInvocations: census.filter((row) => row.allowed !== true),
-        qualification: packed ? 'All legacy executable calls refuse, including version discovery. Only nonessential version attempts and the isolated shell-environment fixture are admitted observations; any agent/control fallback before or after Quit makes this packed proof incomplete.' :
-          emulatedOnly || finiteMembership ? 'Only finite sentinel version checks and the isolated shell-environment fixture are admitted; any native/control fallback before or after Quit makes this provider-emulation proof incomplete.' :
-          'Sentinels refuse nonversion commands without launching providers. Post-Quit/cleanup refusals are retained legacy maintenance gaps; they do not prove native execution or full fork-free/P5 qualification.',
+        qualification: 'The old fork must have zero invocations. ' + (packed ? 'Provider TEST sentinels refuse every call, including version discovery. Only nonessential version attempts and the isolated shell-environment fixture are admitted observations; any agent/control fallback before or after Quit makes this packed proof incomplete.' :
+          emulatedOnly || finiteMembership ? 'Only finite provider version checks and the isolated shell-environment fixture are admitted; any native/control fallback before or after Quit makes this provider-emulation proof incomplete.' :
+          'Sentinels refuse nonversion commands without launching providers. Post-Quit/cleanup refusals are retained provider maintenance gaps; they do not prove native execution or full fork-free/P5 qualification.'),
       };
     } catch (error) {
       evidence.sentinelCensusFailure =

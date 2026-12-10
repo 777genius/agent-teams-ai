@@ -102,8 +102,9 @@ await publishDesktopEmulatedClaudeSettingsProfile(fixture, profile,
 assert.equal(teamHostProfileSchema.safeParse({ ...profile, runtime: { members: [], providerTemplates: [] } }).success, false);
 await verifyDesktopEmulatedRuntimeFixture(fixture);
 for (const path of [join(fixture.root, 'hoststore/runtime-sessions'), join(fixture.root, 'claude/teams/test-stopped-legacy'),
-  fixture.sentinelLog, ...fixture.emulatedRuntime.peers.map(peer => join(peer.root, 'effects.ndjson'))])
+  ...fixture.emulatedRuntime.peers.map(peer => join(peer.root, 'effects.ndjson'))])
   await assert.rejects(lstat(path), { code: 'ENOENT' });
+assert.equal(await readFile(fixture.sentinelLog, 'utf8'), '', 'fresh journal records no sentinel invocations');
 // Exercise only generated UNIT sentinels after proving preparation itself has no effects.
 const invokeSentinel = (name, argument, status) => {
   const result = spawnSync(fixture.node, [join(fixture.root, 'bin', name), argument], {

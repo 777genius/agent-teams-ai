@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 import {
   getOpenCodeRuntimeDeliveryStatusMessageId,
@@ -18,7 +20,9 @@ import { startMockUpstream } from '../../scripts/e2e/gateway-provider/mockUpstre
 import { assertSharedStatus } from '../../scripts/e2e/gettok-native/browserFlow.mts';
 import {
   assertQualifiedRequests,
+  captureActualOpenCodeRuntime,
   expectOutput,
+  installActualOpenCode,
 } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import {
   nativeProcessDiagnostic,
@@ -27,12 +31,16 @@ import {
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 import {
   delay,
+  captureNativeHostInputs,
   nativeDesktopInheritedEnvironment,
   nativeStartupDiagnostic,
   poll,
   type DesktopFixture,
+  type Page,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
+import { serializedFunction } from '../../scripts/e2e/release-updater/serialized-function.mts';
+import type { OpenCodeRuntimeStatus } from '../../src/shared/types/cliInstaller.ts';
 
 await test('process diagnostics require the exact birth and discard private or unbounded fields', () => {
   const secret = 'PRIVATE_PROCESS_COMM_PATH_AND_WAIT';
@@ -335,6 +343,13 @@ await test('native child environment preserves inherited install identity withou
       XDG_CACHE_HOME: '/synthetic/parent-cache',
       XDG_STATE_HOME: '/synthetic/parent-state',
       PRIVATE_NATIVE_SENTINEL: 'must-not-cross',
+      AGENT_TEAMS_BACKEND: 'legacy',
+      AGENT_TEAMS_HOST_CANDIDATE: '1',
+      AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH: '/TEST/private-descriptor',
+      AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256: 'PRIVATE_DESCRIPTOR_SHA',
+      CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: '/TEST/old-fork',
+      CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH: '/TEST/foreign-opencode',
+      OPENCODE_BIN_PATH: '/TEST/other-opencode',
     });
     assert.deepEqual(inherited, {
       PATH: '/synthetic/bin',
@@ -1006,3 +1021,312 @@ await test('poll budget bounds an unresponsive native renderer snapshot read', a
   );
   assert(Date.now() - started < 1_000, 'an unresponsive renderer read must not hold the E2E indefinitely');
 });
+
+/** Unit fixtures exercise read-only pin guards; they never execute these synthetic binaries. */
+async function nativeHostPinFixture() {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'gettok-host-pins-')));
+  const repository = path.join(root, 'checkout');
+  const userData = path.join(root, 'user-data');
+  const evidence = path.join(root, 'evidence');
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  const put = async (filename: string, value: string) => {
+    await mkdir(path.dirname(filename), { recursive: true, mode: 0o700 });
+    await writeFile(filename, value, { mode: 0o600 });
+  };
+  const platform = `${process.platform}-${process.arch}`;
+  const nodeDirectory = path.join(
+    repository,
+    'resources/legacy-agent-host/node/v24.21.0',
+    platform
+  );
+  const nodeBinary = path.join(nodeDirectory, process.platform === 'win32' ? 'node.exe' : 'node');
+  const hostEntry = path.join(repository, 'packages/legacy-agent-host/dist/cli.js');
+  await put(nodeBinary, 'TEST staged Node bytes; not executable');
+  await put(hostEntry, 'TEST built Host bytes; not executable');
+  await put(
+    path.join(repository, 'legacy-host.lock.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      nodeVersion: '24.21.0',
+      platforms: { [platform]: { sha256: hash('TEST Node archive') } },
+    })
+  );
+  await put(
+    path.join(nodeDirectory, 'manifest.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      platform,
+      version: '24.21.0',
+      executable: path.basename(nodeBinary),
+      archiveSha256: hash('TEST Node archive'),
+      binarySha256: hash('TEST staged Node bytes; not executable'),
+    })
+  );
+  await put(
+    path.join(repository, 'packages/legacy-agent-host/package.json'),
+    JSON.stringify({
+      dependencies: {
+        '@agent-teams/provider-implementations': 'file:../../vendor/TEST-provider.tgz',
+        '@agent-teams/provider-session-contracts': 'file:../../vendor/TEST-contracts.tgz',
+      },
+    })
+  );
+  await put(path.join(repository, 'vendor/TEST-provider.tgz'), 'TEST provider archive');
+  await put(path.join(repository, 'vendor/TEST-contracts.tgz'), 'TEST contracts archive');
+  await put(path.join(repository, 'pnpm-lock.yaml'), 'TEST dependency lock');
+  await put(
+    path.join(evidence, 'source-pins.json'),
+    JSON.stringify({
+      schemaVersion: 2,
+      backendMode: 'normal-host',
+      host: await captureNativeHostInputs(repository),
+    })
+  );
+  const nativeBinary = path.join(userData, 'data/runtimes/opencode/1.19.4/opencode');
+  const manifestPath = path.join(userData, 'data/runtimes/opencode/current.json');
+  await put(nativeBinary, 'TEST installed OpenCode bytes; not executable');
+  const manifest = {
+    schemaVersion: 1,
+    version: '1.19.4',
+    platformPackage: 'opencode-' + platform,
+    binaryPath: nativeBinary,
+    integrity: 'sha512-' + createHash('sha512').update('TEST native archive').digest('base64'),
+    installedAt: '2026-01-01T00:00:00.000Z',
+  };
+  await put(manifestPath, JSON.stringify(manifest));
+  const trace: string[] = [];
+  const state: {
+    installed: boolean;
+    requiresRestart: boolean;
+    connectionState: 'ready' | 'hold';
+    runtime: OpenCodeRuntimeStatus;
+    statusReads: number;
+    onStatus?: (read: number) => Promise<void> | void;
+  } = {
+    installed: true,
+    requiresRestart: false,
+    connectionState: 'ready',
+    statusReads: 0,
+    runtime: {
+      installed: true,
+      state: 'ready',
+      version: '1.19.4',
+      nativeGeneration: 'v1',
+      source: 'captured-host',
+      sourceRevision: 'TEST-source-1',
+    },
+  };
+  const restartRequired = {
+    installed: true,
+    state: 'failed',
+    source: 'app-managed',
+    version: '1.19.4',
+    error: 'OpenCode is installed locally. Restart the app to make it available for teams.',
+  };
+  const api = {
+    openCodeRuntime: {
+      getStatus: async () => {
+        trace.push('status');
+        await state.onStatus?.(++state.statusReads);
+        if (!state.installed) return { installed: false, state: 'idle', source: 'missing' };
+        return state.requiresRestart ? { ...restartRequired } : { ...state.runtime };
+      },
+      install: async () => {
+        trace.push('install');
+        state.installed = true;
+        state.requiresRestart = true;
+        return { ...restartRequired };
+      },
+    },
+    agentBackend: {
+      getConnections: async () => {
+        trace.push('connections');
+        return { state: state.connectionState, bindings: [] };
+      },
+    },
+    cliInstaller: {
+      getStatus: async (options: unknown) => {
+        assert.equal(JSON.stringify(options), JSON.stringify({ providerStatusMode: 'defer' }));
+        trace.push('host-status');
+        return {
+          installed: true,
+          installedVersion: 'desktop-host',
+          displayName: 'Agent Teams Host',
+          binaryPath: null,
+        };
+      },
+    },
+  };
+  const page: Pick<Page, 'evaluate'> = {
+    async evaluate<T, A = undefined>(
+      fn: ((arg: A) => T | Promise<T>) | string,
+      arg?: A
+    ): Promise<T> {
+      const source =
+        typeof fn === 'string' ? fn : `(${serializedFunction(fn)})(${JSON.stringify(arg)})`;
+      // Run the actual renderer closure, including its ordinary IPC method names.
+      // eslint-disable-next-line sonarjs/code-eval
+      const value: unknown = await runInNewContext(
+        source,
+        { window: { electronAPI: api } },
+        { timeout: 1000 }
+      );
+      return (value === undefined ? undefined : JSON.parse(JSON.stringify(value))) as T;
+    },
+  };
+  const desktop = {
+    dirs: { 'user-data': userData, evidence },
+    page,
+    stop: async () => {
+      trace.push('stop');
+    },
+    start: async () => {
+      trace.push('start');
+      state.requiresRestart = false;
+      return page;
+    },
+    evidence: async (name: string, value: unknown) =>
+      put(path.join(evidence, name), JSON.stringify(value)),
+  } as unknown as DesktopFixture;
+  return {
+    root,
+    repository,
+    desktop,
+    state,
+    trace,
+    nodeBinary,
+    hostEntry,
+    nativeBinary,
+    manifestPath,
+    manifest,
+  };
+}
+
+await test('normal Host native installation restarts once and observes pathless fresh public status', async () => {
+  const fixture = await nativeHostPinFixture();
+  try {
+    fixture.state.installed = false;
+    const observed = await installActualOpenCode(fixture.desktop, fixture.repository);
+    assert.deepEqual(fixture.trace, [
+      'status',
+      'install',
+      'stop',
+      'start',
+      'status',
+      'connections',
+      'host-status',
+      'status',
+      'connections',
+      'host-status',
+      'status',
+    ]);
+    assert.equal(observed.version, '1.19.4');
+    assert.equal(observed.nativeGeneration, 'v1');
+    assert.equal(observed.sourceRevision, 'TEST-source-1');
+    assert.equal(
+      observed.binarySha256,
+      createHash('sha256')
+        .update(await readFile(fixture.nativeBinary))
+        .digest('hex')
+    );
+    assert.equal(Object.hasOwn(observed, 'binaryPath'), false);
+    assert.deepEqual(
+      JSON.parse(
+        await readFile(path.join(fixture.desktop.dirs.evidence, 'opencode-runtime.json'), 'utf8')
+      ),
+      observed
+    );
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+await test('unrelated failed native status does not trigger an install or a restart', async () => {
+  const fixture = await nativeHostPinFixture();
+  try {
+    fixture.state.runtime.state = 'failed';
+    fixture.state.runtime.error = 'TEST unrelated source refusal';
+    await assert.rejects(
+      installActualOpenCode(fixture.desktop, fixture.repository),
+      /ordinary installer restart transition/
+    );
+    assert.deepEqual(fixture.trace, ['status']);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+await test('a restart-required status after the one normal restart still fails without another retry', async () => {
+  const fixture = await nativeHostPinFixture();
+  try {
+    fixture.state.installed = false;
+    fixture.state.runtime.state = 'failed';
+    fixture.state.runtime.error =
+      'OpenCode is installed locally. Restart the app to make it available for teams.';
+    await assert.rejects(
+      installActualOpenCode(fixture.desktop, fixture.repository),
+      /become ready after the ordinary restart/
+    );
+    assert.deepEqual(fixture.trace, ['status', 'install', 'stop', 'start', 'status']);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+for (const changed of [
+  'newer-staged-node',
+  'node-bytes',
+  'host-held',
+  'foreign-native',
+  'manifest-version',
+  'status-after-await',
+  'native-after-await',
+  'host-after-await',
+] as const) {
+  await test(`ordinary native pins reject ${changed} without altering source metadata`, async () => {
+    const fixture = await nativeHostPinFixture();
+    try {
+      if (changed === 'newer-staged-node')
+        await mkdir(path.join(fixture.repository, 'resources/legacy-agent-host/node/v99.0.0'), {
+          mode: 0o700,
+        });
+      if (changed === 'node-bytes') await writeFile(fixture.nodeBinary, 'TEST replaced Node');
+      if (changed === 'host-held') fixture.state.connectionState = 'hold';
+      if (changed === 'foreign-native') {
+        const foreign = path.join(fixture.root, 'TEST-foreign-native');
+        await writeFile(foreign, 'TEST unrelated native');
+        await writeFile(
+          fixture.manifestPath,
+          JSON.stringify({ ...fixture.manifest, binaryPath: foreign })
+        );
+      }
+      if (changed === 'manifest-version')
+        await writeFile(
+          fixture.manifestPath,
+          JSON.stringify({ ...fixture.manifest, version: '1.19.5' })
+        );
+      fixture.state.onStatus = async (read) => {
+        if (read !== 2) return;
+        if (changed === 'status-after-await')
+          fixture.state.runtime.sourceRevision = 'TEST-source-2';
+        if (changed === 'native-after-await')
+          await writeFile(fixture.nativeBinary, 'TEST replaced native');
+        if (changed === 'host-after-await')
+          await writeFile(fixture.hostEntry, 'TEST replaced Host');
+      };
+      const originalPins = await readFile(
+        path.join(fixture.desktop.dirs.evidence, 'source-pins.json')
+      );
+      const originalManifest = await readFile(fixture.manifestPath);
+      await assert.rejects(captureActualOpenCodeRuntime(fixture.desktop, fixture.repository));
+      assert.deepEqual(
+        await readFile(path.join(fixture.desktop.dirs.evidence, 'source-pins.json')),
+        originalPins
+      );
+      assert.deepEqual(await readFile(fixture.manifestPath), originalManifest);
+      assert(!fixture.trace.some((call) => ['install', 'stop', 'start'].includes(call)));
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true });
+    }
+  });
+}

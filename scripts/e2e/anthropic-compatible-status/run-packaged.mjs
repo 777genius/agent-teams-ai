@@ -14,7 +14,7 @@ import {
   packagedTarget,
   prepareExistingProject,
   preparePackagedProfile,
-  runtimeProvenance,
+  packagedHostProvenance,
 } from '../opencode-diagnostics/packaged.mjs';
 import {
   assertPortAvailable,
@@ -313,12 +313,18 @@ try {
     `App startup failed: ${redact(startup.error ?? startup.phase)}`
   );
   record('startup-ready');
+  const discoveryDeadline = Date.now() + 120000;
   const discovery = await cdp.probe(
     'discovery',
     'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
   );
-  evidence.runtime = await runtimeProvenance(discovery, data, 'orchestrator');
   assert(discovery.installed && !discovery.launchError, 'Pinned packaged runtime did not resolve');
+  evidence.runtime = await packagedHostProvenance({ ...data, platform: process.platform }, () => {
+    const remaining = discoveryDeadline - Date.now();
+    assert(remaining > 0, 'Original packaged discovery budget exhausted');
+    return cdp.probe('hostHealth',
+      'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})', remaining);
+  }, { main: appIdentity });
   record('packaged-runtime-resolved');
   // Stage only the new disposable project through the app's public test API.
   await cdp.probe(

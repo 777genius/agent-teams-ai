@@ -61,22 +61,23 @@ if (['model', 'runtime', 'auth'].includes(control[0])) {
   const kind = control.shift(); assert.equal(control.shift(), kind === 'model' ? 'list' : 'status');
   const remaining = [...control];
   assert.equal(remaining.shift(), '--json');
-  const summary = remaining[0] === '--summary';
-  if (summary) { assert.equal(kind, 'runtime'); remaining.shift(); }
-  if (kind === 'runtime' && !summary && remaining[0] === '--summary') remaining.shift();
   let providerId = 'anthropic';
   let projectPath;
+  const seen = new Set();
   while (remaining.length) {
-    if (remaining[0] === '--provider') {
-      providerId = remaining[1];
+    const option = remaining.shift();
+    assert.ok(!seen.has(option), 'Duplicate metadata argument');
+    seen.add(option);
+    if (option === '--summary') {
+      assert.equal(kind, 'runtime');
+    } else if (option === '--provider') {
+      providerId = remaining.shift();
       assert.ok((contract === 'current-mixed-saved-v1' ? ['anthropic', 'codex', 'opencode'] : ['anthropic']).includes(providerId));
-      remaining.splice(0, 2);
-    } else if (remaining[0] === '--project-path') {
-      projectPath = remaining[1];
+    } else if (option === '--project-path') {
+      projectPath = remaining.shift();
       assert.equal(projectPath, workspace);
-      remaining.splice(0, 2);
     } else {
-      assert.fail('Unexpected metadata argument: ' + String(remaining[0]));
+      assert.fail('Unexpected metadata argument: ' + String(option));
     }
   }
   assert.ok([workspace, join(root, 'home'), process.env.TEST_LEGACY_BOOTSTRAP_REPO].includes(process.cwd()));

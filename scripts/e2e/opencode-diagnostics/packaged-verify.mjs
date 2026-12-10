@@ -8,8 +8,7 @@ import { v2SupportSnapshot, verifyV2SupportRepair } from './v2-support-repair.mj
 import { hasExactVisibleOpenCodeCount, verifyCompleteConnectedSourceSummary } from './real-runtime.mjs';
 import {
   runtimeProvenance,
-  packagedEnvironment,
-  probeOrchestratorVersion,
+  packagedHostProvenance,
   installerPublicationSnapshot,
   packagedRefreshControlState,
   packagedSettingsPreparationState,
@@ -846,19 +845,12 @@ export async function verifyPackaged({
       'discovery',
       'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
     );
-    evidence.orchestrator = await runtimeProvenance(discovery, data, 'orchestrator');
-    assert(discovery.installed && !discovery.launchError, 'Orchestrator resolution failed');
-    evidence.outcomes.orchestratorVersion = await probeOrchestratorVersion(
-      evidence.orchestrator.path,
-      {
-        env: packagedEnvironment(data),
-        cwd: data.home,
-      }
-    );
-    assert(
-      evidence.outcomes.orchestratorVersion.passed,
-      'Selected bundled orchestrator --version failed'
-    );
+    assert(discovery.installed && !discovery.launchError, 'Selected Host resolution failed');
+    evidence.host = await packagedHostProvenance(data, () => probe(
+      'hostHealth',
+      'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})',
+      10000
+    ));
     await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus()');
     let version = await probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
     if (v2Repair && data.run === 'cold') {
@@ -1055,11 +1047,10 @@ export async function verifyPackaged({
     );
     evidence.catalogExpectation = catalogExpectation ?? { kind: 'strict' };
     await probe('invalidateSummary', 'window.electronAPI.cliInstaller.invalidateStatus()');
-    const statusSnapshot = await probe(
+    evidence.hostSummary = await packagedHostProvenance(data, () => probe(
       'statusSnapshot',
       'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
-    );
-    await runtimeProvenance(statusSnapshot, data, 'orchestrator');
+    ));
     // Discovery intentionally returns deferred provider placeholders. Await the same
     // scoped summary API used by renderer status checks, not the aggregate snapshot.
     const provider = await probe(

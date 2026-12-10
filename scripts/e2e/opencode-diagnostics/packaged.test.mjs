@@ -19,6 +19,8 @@ import {
   packagedTarget,
   containedPath,
   fingerprint,
+  packagedHostArtifact,
+  packagedHostProvenance,
   runtimeProvenance,
   preparePackagedProfile,
   prepareExistingProject,
@@ -506,6 +508,122 @@ test('only exact packaged file entrypoint after ownership proof, never arbitrary
   assert.throws(() =>
     packagedTarget([{ ...target, type: 'service_worker' }], renderer, true, path.win32)
   );
+});
+
+async function packagedHostFixture(t) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'packaged Host TEST-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const resources = path.join(root, 'resources');
+  const lock = JSON.parse(await readFile(new URL('../../../legacy-host.lock.json', import.meta.url), 'utf8'));
+  const platform = `win32-${process.arch}`;
+  const nodeRoot = path.join(resources, 'legacy-agent-host/node', `v${lock.nodeVersion}`, platform);
+  const hostRoot = path.join(resources, 'legacy-agent-host/host/packages/0000');
+  await mkdir(nodeRoot, { recursive: true });
+  await mkdir(path.join(hostRoot, 'dist'), { recursive: true });
+  await writeFile(path.join(hostRoot, 'package.json'), JSON.stringify({
+    name: '@agent-teams/legacy-agent-host', type: 'module', exports: { './cli': './dist/cli.js' },
+  }));
+  await writeFile(path.join(hostRoot, 'dist/cli.js'), '// TEST Host entry; never executed\n');
+  await writeFile(path.join(nodeRoot, 'node.exe'), 'TEST staged Node; never executed');
+  const node = await fingerprint(path.join(nodeRoot, 'node.exe'));
+  await writeFile(path.join(nodeRoot, 'manifest.json'), JSON.stringify({
+    schemaVersion: 1, version: lock.nodeVersion, platform, executable: 'node.exe',
+    archiveSha256: lock.platforms[platform].sha256, binarySha256: node.sha256,
+  }));
+  const host = await packagedHostArtifact(resources, platform);
+  const data = { platform: 'win32', artifact: {
+    app: { path: path.join(root, 'AgentTeamsAI.exe') },
+    archive: { path: path.join(resources, 'app.asar') }, host,
+  }, launcher: { pid: 101, parent: 1, birth: '2026-12-10T00:00:00.0000000Z' } };
+  const rows = [data.launcher,
+    { pid: 102, parent: 101, birth: '2026-12-10T00:00:01.0000000Z', executable: data.artifact.app.path },
+    { pid: 103, parent: 102, birth: '2026-12-10T00:00:02.0000000Z', executable: host.node.path }];
+  const calls = { census: 0, query: 0 };
+  const command = `"${host.node.path}" "${host.entry.path}"`;
+  const observe = {
+    census: () => { calls.census++; return structuredClone(rows); },
+    query: script => {
+      calls.query++;
+      assert.match(script, /-Filter 'ProcessId=103'/);
+      return JSON.stringify({ ...rows[2], command });
+    },
+  };
+  const health = { installed: true, launchError: null, binaryPath: null,
+    displayName: 'Agent Teams Host', installedVersion: 'desktop-host' };
+  return { data, rows, calls, command, observe, health, resources };
+}
+
+test('normal packaged Host health requires staged file hashes and the exact live owned Node entry', async t => {
+  const f = await packagedHostFixture(t);
+  await assert.rejects(runtimeProvenance(f.health, f.data, 'orchestrator'), /returned no binary/);
+  let healthReads = 0;
+  const result = await packagedHostProvenance(f.data, async () => { healthReads++; return f.health; }, f.observe);
+  assert.equal(healthReads, 1);
+  assert.deepEqual(f.calls, { census: 2, query: 2 });
+  assert.deepEqual(result.host, f.rows[2]);
+  assert.deepEqual(result.main, f.rows[1]);
+  assert.deepEqual(result.artifact, f.data.artifact.host);
+  assert.equal(result.buildId, 'desktop-host');
+  assert.equal(result.source, 'bundled-host');
+});
+
+test('normal packaged Host proof refuses foreign, ambiguous, reused and wrong-entry processes before health', async t => {
+  const f = await packagedHostFixture(t);
+  let healthReads = 0;
+  const health = async () => { healthReads++; return f.health; };
+  for (const rows of [
+    f.rows.slice(1),
+    [f.rows[0], f.rows[1], { ...f.rows[2], parent: 1 }],
+    [f.rows[0], f.rows[1], { ...f.rows[2], executable: path.join(os.tmpdir(), 'foreign-node.exe') }],
+    [...f.rows, { ...f.rows[2], pid: 104 }],
+  ]) await assert.rejects(packagedHostProvenance(f.data, health, { ...f.observe, census: () => rows }));
+  for (const detail of [
+    { ...f.rows[2], birth: '2026-12-10T00:00:03.0000000Z', command: f.command },
+    { ...f.rows[2], parent: 1, command: f.command },
+    { ...f.rows[2], command: `${f.command} --version` },
+    { ...f.rows[2], command: `"${f.data.artifact.host.node.path}" "other-cli.js"` },
+  ]) await assert.rejects(packagedHostProvenance(f.data, health, {
+    ...f.observe, query: () => JSON.stringify(detail),
+  }));
+  assert.equal(healthReads, 0);
+});
+
+test('normal packaged Host proof uses the captured app as its original owner without a synthetic launcher', async t => {
+  const f = await packagedHostFixture(t);
+  delete f.data.launcher;
+  const main = structuredClone(f.rows[1]);
+  const observe = { ...f.observe, main, census: () => structuredClone(f.rows.slice(1)) };
+  const result = await packagedHostProvenance(f.data, async () => f.health, observe);
+  assert.deepEqual(result.main, main);
+  assert.deepEqual(result.host, f.rows[2]);
+  for (const current of [
+    { ...main, birth: '2026-12-10T00:00:01.1000000Z' },
+    { ...main, parent: 1 },
+    { ...main, executable: path.join(os.tmpdir(), 'foreign-app.exe') },
+  ]) await assert.rejects(packagedHostProvenance(f.data,
+    () => assert.fail('A changed app must not reach health'),
+    { ...observe, census: () => [current, f.rows[2]] }));
+});
+
+test('normal packaged Host proof refuses source and owner drift across actual health observation', async t => {
+  const f = await packagedHostFixture(t);
+  const entry = f.data.artifact.host.entry.path;
+  const original = await readFile(entry);
+  await assert.rejects(packagedHostProvenance(f.data, async () => {
+    await writeFile(entry, '// changed TEST entry\n');
+    return f.health;
+  }, f.observe), /Packaged Host inputs changed/);
+  await writeFile(entry, original);
+  await assert.rejects(packagedHostProvenance(f.data, async () => {
+    f.rows[2].birth = '2026-12-10T00:00:03.0000000Z';
+    return f.health;
+  }, f.observe), /Owned Host changed/);
+  await assert.rejects(packagedHostProvenance(f.data, async () => ({ ...f.health, installed: false }),
+    f.observe), /did not confirm readiness/);
+  await assert.rejects(packagedHostProvenance(f.data, async () => { throw new Error('TEST health refused'); },
+    f.observe), /TEST health refused/);
+  await writeFile(f.data.artifact.host.node.path, 'changed TEST Node');
+  await assert.rejects(packagedHostArtifact(f.resources, f.data.artifact.host.platform), /Staged Node differs/);
 });
 
 test('provenance checks exact bundle hash and real disposable OpenCode path, including symlink escape', async () => {
@@ -1578,6 +1696,7 @@ test('explicit candidate evidence survives real seed-to-start manifest handoff',
     `
     export { sameIdentity, ownedTree } from ${JSON.stringify(platformHelper.href)};
     export const assertPortAvailable = () => { throw new Error('TEST_HANDOFF_VERIFIED_BEFORE_LAUNCH'); };
+    export const powershell = () => { throw new Error('TEST_HANDOFF_UNEXPECTED_POWERSHELL'); };
     // This packaged-only mock must expose the dev E2E port helper, but never use it.
     export const allocateIsolatedCdpPort = () => { throw new Error('TEST_PACKAGED_PORT_ALLOCATION_FORBIDDEN'); };
     export const processes = () => {

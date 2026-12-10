@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { mkdir, mkdtemp, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -188,6 +189,7 @@ export function nativeStartupDiagnostic(input: {
     'cdp-connect',
     'renderer-preload',
     'secure-storage',
+    'host-pins',
     'ready',
   ];
   const stage = stages.includes(input.stage) ? input.stage : 'unknown';
@@ -312,6 +314,99 @@ export function nativeDesktopInheritedEnvironment(parent: NodeJS.ProcessEnv): No
   return env;
 }
 
+/** Observe the inputs already staged by ordinary dev; never stage or execute another runtime. */
+export async function captureNativeHostInputs(repository = repo) {
+  const root = await realpath(repository);
+  const digest = async (filename: string) => {
+    assert.equal(await realpath(filename), filename, 'Runtime pin must identify its actual file');
+    assert((await stat(filename)).isFile(), 'Runtime pin must identify a regular file');
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(filename)) hash.update(chunk);
+    return hash.digest('hex');
+  };
+  const lockPath = path.join(root, 'legacy-host.lock.json');
+  const lock = JSON.parse(await readFile(lockPath, 'utf8')) as {
+    schemaVersion: number;
+    nodeVersion: string;
+    platforms: Record<string, { sha256: string }>;
+  };
+  const platform = `${process.platform}-${process.arch}`;
+  const artifact = lock?.platforms?.[platform];
+  assert(
+    lock?.schemaVersion === 1 &&
+      /^\d+\.\d+\.\d+$/.test(lock.nodeVersion) &&
+      artifact &&
+      /^[a-f0-9]{64}$/.test(artifact.sha256),
+    'Ordinary Host Node lock is required'
+  );
+  const nodeRoot = path.join(root, 'resources', 'legacy-agent-host', 'node');
+  const versions = (await readdir(nodeRoot)).filter((name) => /^v\d+\.\d+\.\d+$/.test(name));
+  assert.equal(
+    versions.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1),
+    `v${lock.nodeVersion}`,
+    'The ordinary Host resolver must select the locked staged Node'
+  );
+  const folder = path.join(nodeRoot, `v${lock.nodeVersion}`, platform);
+  const manifestPath = path.join(folder, 'manifest.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
+    schemaVersion: number;
+    platform: string;
+    version: string;
+    executable: string;
+    archiveSha256: string;
+    binarySha256: string;
+  };
+  const executable = process.platform === 'win32' ? 'node.exe' : 'node';
+  assert(
+    manifest?.schemaVersion === 1 &&
+      manifest.platform === platform &&
+      manifest.version === lock.nodeVersion &&
+      manifest.executable === executable &&
+      manifest.archiveSha256 === artifact.sha256 &&
+      /^[a-f0-9]{64}$/.test(manifest.binarySha256),
+    'Staged Node manifest must match the selected lock'
+  );
+  const binarySha256 = await digest(path.join(folder, executable));
+  assert.equal(binarySha256, manifest.binarySha256, 'Staged Node bytes must match their manifest');
+  const hostRoot = path.join(root, 'packages', 'legacy-agent-host');
+  const hostPackage = JSON.parse(await readFile(path.join(hostRoot, 'package.json'), 'utf8')) as {
+    dependencies: Record<string, string>;
+  };
+  const providerArchives: Record<string, string> = {};
+  for (const name of [
+    '@agent-teams/provider-implementations',
+    '@agent-teams/provider-session-contracts',
+  ]) {
+    const dependency = hostPackage?.dependencies?.[name];
+    assert(
+      typeof dependency === 'string' && dependency.startsWith('file:'),
+      'Host provider archive is required'
+    );
+    const filename = path.resolve(hostRoot, dependency.slice('file:'.length));
+    assert(
+      filename.startsWith(root + path.sep),
+      'Host provider archive must belong to this checkout'
+    );
+    providerArchives[name] = await digest(filename);
+  }
+  return {
+    node: {
+      platform,
+      version: lock.nodeVersion,
+      archiveSha256: artifact.sha256,
+      binarySha256,
+      lockSha256: await digest(lockPath),
+      manifestSha256: await digest(manifestPath),
+    },
+    host: {
+      entrySha256: await digest(path.join(hostRoot, 'dist', 'cli.js')),
+      packageSha256: await digest(path.join(hostRoot, 'package.json')),
+      dependencyLockSha256: await digest(path.join(root, 'pnpm-lock.yaml')),
+      providerArchives,
+    },
+  };
+}
+
 export async function createDesktopFixture(fixture: NativeFixture) {
   const root = await mkdtemp(
     path.join(process.env.GETTOK_NATIVE_E2E_TMP ?? os.tmpdir(), 'gettok-native-desktop-')
@@ -366,35 +461,19 @@ export async function createDesktopFixture(fixture: NativeFixture) {
   const openerShell =
     '#!/bin/sh\nexec ' + shellQuote(process.execPath) + ' ' + shellQuote(opener) + ' "$@"\n';
   await writeFile(path.join(dirs.bin, 'xdg-open'), openerShell, { mode: 0o700 });
-  const runtimeOutput = execFileSync(
-    process.execPath,
-    ['scripts/dev-with-runtime.mjs', '--print-runtime-path'],
-    { cwd: repo, env: process.env, encoding: 'utf8', timeout: 180_000 }
-  );
-  const runtimeCli = runtimeOutput
-    .trim()
-    .split('\n')
-    .reverse()
-    .find((line) => path.isAbsolute(line.trim()))
-    ?.trim();
-  assert(
-    runtimeCli && (await stat(runtimeCli)).isFile(),
-    'Owning pinned runtime resolver did not return a real CLI'
-  );
-  await evidence('source-pins.json', {
+  const sourcePins = {
+    schemaVersion: 2,
+    backendMode: 'normal-host',
     sourceCommit: execFileSync('git', ['rev-parse', 'HEAD'], {
       cwd: repo,
       encoding: 'utf8',
     }).trim(),
-    runtimeCli,
-    runtimeBinarySha256: createHash('sha256')
-      .update(await readFile(runtimeCli))
-      .digest('hex'),
-    runtimeLock: JSON.parse(await readFile(path.join(repo, 'runtime.lock.json'), 'utf8')),
     nativeArchiveSha256: createHash('sha256')
       .update(await readFile(path.join(repo, 'vendor/gettok/get-tok-native-client-0.1.0.tgz')))
       .digest('hex'),
-  });
+  };
+  // Retain intended ordinary startup even if it fails before native installation.
+  await evidence('source-pins.json', sourcePins);
   const env = nativeDesktopInheritedEnvironment(process.env);
   Object.assign(env, {
     PATH: dirs.bin + path.delimiter + (process.env.PATH ?? ''),
@@ -413,7 +492,6 @@ export async function createDesktopFixture(fixture: NativeFixture) {
     TMPDIR: dirs.tmp,
     SHELL: '/bin/sh',
     NODE_BINARY: process.execPath,
-    CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: runtimeCli,
     AGENT_TEAMS_GETTOK_ORIGIN: fixture.origin,
     AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
     CLAUDE_TEAM_PROCESS_RUNTIME_READY_TIMEOUT_MS: '120000',
@@ -511,6 +589,8 @@ export async function createDesktopFixture(fixture: NativeFixture) {
           !['basic_text', 'unknown'].includes(storage.backend),
         'Real OS secure storage is required; no plaintext or local AES substitute qualifies'
       );
+      stage = 'host-pins';
+      await evidence('source-pins.json', { ...sourcePins, host: await captureNativeHostInputs() });
       stage = 'ready';
       return page;
     } finally {

@@ -522,7 +522,13 @@ it.each([false, true])(
     const globalTarget = await global.capture();
     if (projectScoped) {
       expect(actual.targetId).not.toBe(globalTarget.targetId);
-      await expect(scope(otherPath).identify()).rejects.toMatchObject({ code: 'hold' });
+      // Both public routes reject the absent exact-context account before dispatch;
+      // another context's matching project must not fall back to the global account.
+      const refusal = { code: 'binding-conflict', outcome: 'not-dispatched' };
+      await expect(
+        desktop.captureProviderManagement('auth-context', otherPath)
+      ).rejects.toMatchObject(refusal);
+      await expect(scope(otherPath).identify()).rejects.toMatchObject(refusal);
     } else {
       expect(actual.targetId).toBe(globalTarget.targetId);
       expect((await (await scope(otherPath).identify()).capture()).targetId).toBe(globalTarget.targetId);

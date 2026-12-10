@@ -629,7 +629,7 @@ async function digestFile(filename: string): Promise<string> {
   for await (const chunk of createReadStream(filename)) hash.update(chunk);
   return hash.digest('hex');
 }
-async function failedJourneyPins(temporaryRoot: string) {
+async function failedJourneySource(temporaryRoot: string) {
   const candidates: string[] = [];
   const entries = await readdir(temporaryRoot, { withFileTypes: true });
   if (entries.length > 4096) throw new DiagnosticFault('receipt_limit');
@@ -654,13 +654,29 @@ async function failedJourneyPins(temporaryRoot: string) {
   const original = candidates[0];
   await verifyFixtureDataRoot(path.join(original, 'data'));
   const pins = await readJson(path.join(original, 'evidence', 'source-pins.json'));
-  const engine = await readJson(path.join(original, 'evidence', 'opencode-runtime.json'));
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: repo,
     encoding: 'utf8',
     timeout: 5000,
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
+  if (pins.sourceCommit !== revision) throw new DiagnosticFault('source_mismatch');
+  if (pins.schemaVersion !== undefined || pins.backendMode !== undefined) {
+    if (
+      pins.schemaVersion !== 2 ||
+      pins.backendMode !== 'normal-host' ||
+      typeof pins.nativeArchiveSha256 !== 'string' ||
+      pins.nativeArchiveSha256 !==
+        (await digestFile(path.join(repo, 'vendor/gettok/get-tok-native-client-0.1.0.tgz'))) ||
+      ['runtimeCli', 'runtimeBinarySha256', 'runtimeLock'].some((key) => Object.hasOwn(pins, key))
+    )
+      throw new DiagnosticFault('source_mismatch');
+  }
+  return { original, pins, revision };
+}
+async function failedJourneyPins(source: Awaited<ReturnType<typeof failedJourneySource>>) {
+  const { original, pins, revision } = source;
+  const engine = await readJson(path.join(original, 'evidence', 'opencode-runtime.json'));
   const lock = await readJson(path.join(repo, 'runtime.lock.json'));
   if (
     pins.sourceCommit !== revision ||
@@ -764,10 +780,32 @@ async function runRuntimeDiagnostic(temporaryRoot: string): Promise<void> {
   assert(path.isAbsolute(temporaryRoot));
   const root = await realpath(temporaryRoot);
   if (process.env.RUNNER_TEMP) assert.equal(root, await realpath(process.env.RUNNER_TEMP));
+  const source = await failedJourneySource(root);
   const outputRoot = path.join(root, 'native-gettok-runtime-diagnostic');
   await mkdir(outputRoot, { mode: 0o700 });
   const evidence = path.join(outputRoot, 'evidence');
   await mkdir(evidence, { mode: 0o700 });
+  if (source.pins.backendMode === 'normal-host') {
+    await writeFile(
+      path.join(evidence, 'runtime-diagnostic.json'),
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          diagnosticOnly: true,
+          joinedOutcomeUnchanged: true,
+          applicability: 'not-applicable-to-selected-host',
+          reason: 'legacy-fork-diagnostic',
+          sourceCommit: source.revision,
+          nativeExecutionCount: 0,
+          originalProfileReused: false,
+        },
+        null,
+        2
+      ) + '\n',
+      { mode: 0o600 }
+    );
+    return;
+  }
   const profile = await mkdtemp(path.join(outputRoot, 'profile-'));
   const names = ['home', 'data', 'cache', 'config', 'state', 'tmp', 'claude', 'project'] as const;
   const dirs = Object.fromEntries(names.map((name) => [name, path.join(profile, name)])) as Record<
@@ -816,7 +854,7 @@ async function runRuntimeDiagnostic(temporaryRoot: string): Promise<void> {
   }[] = [];
   const started = Date.now();
   try {
-    pins = await failedJourneyPins(root);
+    pins = await failedJourneyPins(source);
     upstream = await startMockUpstream({
       host: '127.0.0.1',
       usage: () => ({ input: 0, output: 0 }),

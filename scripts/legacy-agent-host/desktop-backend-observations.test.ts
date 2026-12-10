@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
-import { createRequire, syncBuiltinESMExports } from 'node:module';
+import { createRequire, stripTypeScriptTypes, syncBuiltinESMExports } from 'node:module';
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -3563,6 +3563,39 @@ test('membership poll rechecks a descriptor retired at the final path observatio
       } finally { mock.mock.restore(); syncBuiltinESMExports(); }
       if (mode === 'publication') assert.deepEqual(await readDesktopMembershipPublication(read), after);
     } finally { await fsp.rm(root, { recursive: true, force: true }); }
+  }
+});
+
+test('normal Host sentinel census permits provider discovery and refuses the fork before and after Quit', () => {
+  const source = fs.readFileSync(new URL('./desktop-backend-smoke.ts', import.meta.url), 'utf8');
+  const lines = source.split('\n');
+  const fork = lines.find(line => line.startsWith('  const legacyForkObservation ='));
+  const permitted = lines.find(line => line.startsWith('  const permittedSentinelObservation ='));
+  const final = lines.find(line => line.includes("if (census.some(legacyForkObservation)"));
+  assert.ok(fork && permitted && final, 'exercise the actual pre-Quit and final census conditions');
+  const conditions = stripTypeScriptTypes([fork, permitted, final].join('\n'));
+  const observe = runInNewContext(`(packed, census) => {
+    const mode = 'process-cold-ui', emulatedOnly = false, finiteMembership = false;
+    const isSkillsMetadataRefusal = () => false, evidence = { status: 'PASS' };
+    ${conditions}
+    return JSON.stringify({ permitted: census.every(permittedSentinelObservation), status: evidence.status });
+  }`) as (packed: boolean, census: Record<string, unknown>[]) => string;
+  const read = (packed: boolean, rows: Record<string, unknown>[]) => JSON.parse(observe(packed, rows));
+  for (const packed of [false, true]) {
+    assert.deepEqual(read(packed, []), { permitted: true, status: 'PASS' });
+    const version = { executable: 'opencode', allowed: !packed, argc: 1, flags: ['--version'] };
+    assert.deepEqual(read(packed, [version]), { permitted: true, status: 'PASS' });
+    for (const allowed of [false, true]) {
+      const forkVersion = { ...version, executable: 'claude-multimodel', allowed };
+      assert.deepEqual(read(packed, [forkVersion]), { permitted: false, status: 'INCOMPLETE' });
+    }
+    const refusedProvider = { ...version, allowed: false, flags: ['--model'] };
+    assert.deepEqual(read(packed, [refusedProvider]), {
+      permitted: false, status: packed ? 'INCOMPLETE' : 'PASS',
+    }, 'retain the original classification of late provider refusals');
+    assert.deepEqual(read(packed, [{ executable: 'shell-env', allowed: true }]), {
+      permitted: true, status: 'PASS',
+    });
   }
 });
 

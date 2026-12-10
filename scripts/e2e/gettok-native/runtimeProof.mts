@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
+import {
+  captureNativeHostInputs,
+  invoke,
+  nativeSnapshot,
+  poll,
+  repo,
+  type DesktopFixture,
+} from './support.mts';
 import { nativeOutputWitness } from './runtimeOutputWitness.mts';
-import { DEFAULT_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/installPolicy.ts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
+import type { OpenCodeRuntimeStatus } from '../../../src/shared/types/cliInstaller.ts';
 import type {
   SendMessageResult,
   TeamAgentRuntimeSnapshot,
@@ -53,32 +61,177 @@ export function assertQualifiedRequests(
   }
 }
 
-export async function installActualOpenCode(desktop: DesktopFixture): Promise<void> {
-  const status = await desktop.page.evaluate(async () => {
-    const runtime = (window as unknown as { electronAPI: ElectronAPI }).electronAPI.openCodeRuntime;
-    const installed = await runtime.getStatus();
-    return installed.installed ? installed : runtime.install();
-  });
+/** Observe existing public selection and owned installer bytes; neither file grants launch authority. */
+export async function captureActualOpenCodeRuntime(
+  desktop: Pick<DesktopFixture, 'page' | 'dirs'>,
+  repository = repo
+) {
+  const hostBefore = await captureNativeHostInputs(repository);
+  const pins = JSON.parse(
+    await readFile(path.join(desktop.dirs.evidence, 'source-pins.json'), 'utf8')
+  ) as {
+    schemaVersion: number;
+    backendMode: string;
+    host: unknown;
+  };
   assert(
-    status.installed && status.binaryPath,
-    'Actual isolated OpenCode installation is required'
+    pins?.schemaVersion === 2 && pins.backendMode === 'normal-host',
+    'Normal Host source evidence is required'
+  );
+  assert.deepEqual(hostBefore, pins.host, 'Selected Host inputs changed after ordinary startup');
+  const readSelection = () =>
+    desktop.page.evaluate(async () => {
+      const api = (window as unknown as { electronAPI: ElectronAPI }).electronAPI;
+      const connections = await api.agentBackend.getConnections();
+      const host = await api.cliInstaller.getStatus({ providerStatusMode: 'defer' });
+      const runtime = await api.openCodeRuntime.getStatus();
+      return {
+        connectionState: connections.state,
+        host: {
+          installed: host.installed,
+          buildId: host.installedVersion,
+          displayName: host.displayName,
+          binaryPath: host.binaryPath,
+        },
+        runtime: {
+          installed: runtime.installed,
+          state: runtime.state,
+          version: runtime.version,
+          nativeGeneration: runtime.nativeGeneration,
+          source: runtime.source,
+          sourceRevision: runtime.sourceRevision,
+        },
+      };
+    });
+  const before = await readSelection();
+  assert(
+    before.connectionState === 'ready' &&
+      before.host.installed &&
+      before.host.displayName === 'Agent Teams Host' &&
+      before.host.binaryPath === null &&
+      typeof before.host.buildId === 'string' &&
+      before.host.buildId.length > 0,
+    'The ordinary selected Host must confirm readiness'
+  );
+  assert(
+    before.runtime.installed &&
+      before.runtime.state === 'ready' &&
+      before.runtime.nativeGeneration === 'v1' &&
+      typeof before.runtime.version === 'string' &&
+      /^1\.\d+\.\d+$/.test(before.runtime.version) &&
+      ['captured-host', 'app-managed'].includes(before.runtime.source) &&
+      typeof before.runtime.sourceRevision === 'string' &&
+      before.runtime.sourceRevision.length > 0,
+    'A fresh selected Host OpenCode V1 runtime is required'
+  );
+  const runtimeRoot = path.join(
+    await realpath(desktop.dirs['user-data']),
+    'data',
+    'runtimes',
+    'opencode'
   );
   assert.equal(
-    DEFAULT_OPENCODE_V1_INSTALL_VERSION,
-    '1.19.5',
-    'Requalify the purchased request profile when the owning runtime pin changes'
+    await realpath(runtimeRoot),
+    runtimeRoot,
+    'Native installation must remain inside its owned profile'
   );
+  const readInstallation = async () => {
+    const manifestPath = path.join(runtimeRoot, 'current.json');
+    assert.equal(
+      await realpath(manifestPath),
+      manifestPath,
+      'Native installer manifest must be original'
+    );
+    const raw = await readFile(manifestPath);
+    const manifest = JSON.parse(raw.toString('utf8')) as {
+      schemaVersion: number;
+      version: string;
+      platformPackage: string;
+      binaryPath: string;
+      integrity: string;
+      installedAt: string;
+    };
+    assert(
+      manifest?.schemaVersion === 1 &&
+        manifest.version === before.runtime.version &&
+        typeof manifest.platformPackage === 'string' &&
+        manifest.platformPackage.length > 0 &&
+        typeof manifest.binaryPath === 'string' &&
+        path.isAbsolute(manifest.binaryPath) &&
+        typeof manifest.integrity === 'string' &&
+        manifest.integrity.startsWith('sha512-') &&
+        typeof manifest.installedAt === 'string' &&
+        Number.isFinite(Date.parse(manifest.installedAt)),
+      'The real installer manifest must match the selected native version'
+    );
+    const binary = await realpath(manifest.binaryPath);
+    assert(
+      binary === manifest.binaryPath &&
+        binary.startsWith(runtimeRoot + path.sep) &&
+        (await stat(binary)).isFile(),
+      'Selected native binary must belong to the real app-managed installation'
+    );
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(binary)) hash.update(chunk);
+    return {
+      manifestSha256: createHash('sha256').update(raw).digest('hex'),
+      binarySha256: hash.digest('hex'),
+      platformPackage: manifest.platformPackage,
+      integrity: manifest.integrity,
+    };
+  };
+  const installed = await readInstallation();
+  const after = await readSelection();
+  assert.deepEqual(after, before, 'Selected Host/native source changed during pin observation');
+  assert.deepEqual(
+    await readInstallation(),
+    installed,
+    'Native installer bytes changed during pin observation'
+  );
+  assert.deepEqual(
+    await captureNativeHostInputs(repository),
+    hostBefore,
+    'Host inputs changed during pin observation'
+  );
+  return {
+    installed: true,
+    state: 'ready',
+    nativeGeneration: before.runtime.nativeGeneration,
+    version: before.runtime.version,
+    source: before.runtime.source,
+    sourceRevision: before.runtime.sourceRevision,
+    ...installed,
+    host: { buildId: before.host.buildId, inputs: hostBefore },
+  };
+}
+
+export async function installActualOpenCode(desktop: DesktopFixture, repository = repo) {
+  let status = await invoke<OpenCodeRuntimeStatus>(desktop.page, 'openCodeRuntime', 'getStatus');
+  if (!status.installed)
+    status = await invoke<OpenCodeRuntimeStatus>(desktop.page, 'openCodeRuntime', 'install');
+  assert(status.installed, 'Actual isolated OpenCode installation is required');
+  if (status.state === 'failed') {
+    assert.equal(
+      status.error,
+      'OpenCode is installed locally. Restart the app to make it available for teams.',
+      'Only the ordinary installer restart transition can reopen this profile'
+    );
+    await desktop.stop();
+    await desktop.start();
+    status = await invoke<OpenCodeRuntimeStatus>(desktop.page, 'openCodeRuntime', 'getStatus');
+  }
+  assert(
+    status.installed && status.state === 'ready',
+    'Installed OpenCode must become ready after the ordinary restart'
+  );
+  const observed = await captureActualOpenCodeRuntime(desktop, repository);
   assert.equal(
+    observed.version,
     status.version,
-    DEFAULT_OPENCODE_V1_INSTALL_VERSION,
-    'The joined profile requires the owning fresh-install OpenCode V1 pin'
+    'Installed native selection changed before qualification'
   );
-  await desktop.evidence('opencode-runtime.json', {
-    ...status,
-    binarySha256: createHash('sha256')
-      .update(await readFile(status.binaryPath))
-      .digest('hex'),
-  });
+  await desktop.evidence('opencode-runtime.json', observed);
+  return observed;
 }
 
 export async function sendTurn(

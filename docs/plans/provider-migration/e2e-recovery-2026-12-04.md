@@ -4,6 +4,44 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Packaged diagnostics use the ordinary staged Host
+
+On exact `87e4da1d` / merge commit `a664fbec`, the Windows packaged cold run
+failed before native installation: its normal status response confirmed the
+selected Host but intentionally had no fork binary path. The old verifier
+required that path and a fork `--version` execution. The archived process
+census also records the app-owned staged Node process; this does not make
+the failed run a PASS or qualify any later provider/UI step.
+
+The finite TEST-only adaptation records the existing Host package/entry and
+staged Node executable/manifest hashes before launch. The Node archive identity
+must match `legacy-host.lock.json`. Current launcher ancestry, main/Host PID and
+birth, selected executable, and the exact Node `[Host cli.js]` command bracket
+the ordinary Host health read; file hashes and process identities must remain
+the same. The former 10-second version-probe allowance remains 10 seconds for
+this readiness read. No profile, descriptor, provider, runtime, or selection is
+injected. Existing fork delivery/candidate artifacts remain available to the
+unchanged downstream OpenCode installer, support, UI, native and cleanup checks.
+
+The separate Anthropic-compatible Windows job reproduced the same assertion at
+its existing provenance call. It reuses this helper with its already captured
+app identity as the ownership root, without inventing a launcher. Discovery and
+the subsequent health read share its original 120-second allowance; endpoint,
+provider UI, model preflight and cleanup assertions are unchanged.
+
+Required controls are the original packaged/platform contract suites plus the
+new exact-file/process, direct-app ownership, foreign/reused/wrong-entry refusal
+and across-read drift cases. The first run had 99 PASS, one missing-export
+handoff-fixture failure and two existing Windows skips. The fixture now exports
+PowerShell only to throw on unexpected use; its original assertions remain.
+The corrected original packaged/platform and Anthropic ownership contracts
+passed 124 cases with no failures or cancellations (126 total; two existing
+Windows-only cases skipped on Linux, 10329.313058 ms). Complete Windows
+packaged journeys are still required.
+Catalog/startup-cleanup failures remain separate open work. The Windows
+Host process job ended cancelled before credential leaves; skipped initial and
+rotated ACL receipts are not qualification evidence.
+
 ### Edit retry after the original Host write becomes visible before its reply
 
 Scope: existing settings/live-membership behavior, with main `d7bfffd9` and
@@ -771,3 +809,198 @@ guards passed. The 800-line cap and 139 frozen exceptions are unchanged. Formatt
 also passed for all forty changed root src files using the pinned formatter after
 the environment recovered. Current native platform and published-source CI results
 are still required before this continuation can be called complete.
+
+## 2026-12-10: Creation page stopped-source fixture correction (M16/M18)
+
+Baseline main `d7bfffd974ce465fdc10af9ec9af9fb8673c6392` seeded the same
+`subscriptions: []` member field for its old-launcher UI fixture. On Host-default
+`87e4da1d0695a484129db08ff48ac4e3e330e56a`, [Creation page Ubuntu run
+48430400300, job 148755161161](https://github.com/777genius/agent-teams-ai/actions/runs/48430400300/job/148755161161)
+reached the real cold restart, then the original 45000ms loaded-Launch-dialog
+wait failed with `Stopped Team import held: source-unreadable`.
+
+The owning source rejects this initial fixture at `product-records`: its exact
+product agent IDs classify as empty native identity, but the finite saved-product
+member format does not accept `subscriptions`. This UI fixture never launches
+or stops a provider and has no original native release to qualify that field.
+The normal OpenCode config writer and save-only metadata writer do not add it.
+The correction omits only that field from the shared initial member literal,
+therefore from both seeded config and roster. Production import, native-custody
+checks and the original-release controls remain unchanged; no receipt is forged
+and no existing user record is rewritten.
+
+A pure diagnostic evaluated member/config/metadata literals read from exact87
+against the actual unchanged `LegacySavedTeamNativeIdentity` functions:
+original `nativeIdentity=empty, productRecords=false`; omitting only
+`subscriptions` gives `nativeIdentity=empty, productRecords=true`. This is a
+fixture-format result, not Desktop or import acceptance. The same real Electron
+E2E must still pass its original restart, modal/project-controls, save/copy and
+cleanup assertions with every existing deadline, including 45000ms, unchanged.
+The Host default and all provider deny-all TEST peers remain in place.
+
+## 2026-12-10: Cold process UI sentinel journal (M19)
+
+Main `d7bfffd974ce465fdc10af9ec9af9fb8673c6392` resolved the old runtime during
+normal dev startup. Host-default `87e4da1d0695a484129db08ff48ac4e3e330e56a`
+resolves it only for the explicit legacy or print-path diagnostic. This is a
+source comparison, not a new baseline execution.
+
+[Linux native run 48430400200, job 148755162694](https://github.com/777genius/agent-teams-ai/actions/runs/48430400200/job/148755162694)
+completed the real cold Host/UI original-ref Stop and controlled cleanup, then
+failed at the harness's mandatory sentinel-log read. The initial journal did
+not exist because normal Host startup made no sentinel call. The retained
+[artifact 16351047566](https://github.com/777genius/agent-teams-ai/actions/runs/48430400200/artifacts/16351047566)
+has desktop receipt SHA256
+`29f2cf0f01a415d302b40b8ea1112e4eecba59ba1cff89d9dea5677118362a38` and cold log
+SHA256 `0e857bd35bb3e5733f826dcfb2cd878dd7055256db1f64e1f1cd6d4cf0e9e1a8`.
+Both overall receipts remain `INCOMPLETE`; successful inner Stop/cleanup does
+not change that result.
+
+The TEST correction allocates an empty 0600 journal with `wx` only in the fresh
+fixture factory. Both later reads are strict, so loss of an allocated or
+retained journal still fails. Zero actual observations are valid. Existing
+provider metadata, shell and finite Skills-refusal rules remain; a
+`claude-multimodel` fork observation, including `--version`, fails both census
+boundaries and is counted explicitly. No old launcher is selected, no probe is
+fabricated, and retained journals are never recreated.
+
+Qualification requires the existing normal-dev VM control, both fresh-factory
+no-effects controls, the focused fork/provider census control, original script
+types and the same actual cold UI wrapper with a current SDK/source receipt.
+Native Stop/history, provider allocation, source freeze, cleanup and deadlines
+remain unchanged. No new Desktop or complete Linux qualification PASS is claimed.
+
+### 10 Dec — preserve Windows Host failure details before cancellation
+
+On Desktop `87e4da1d0695a484129db08ff48ac4e3e330e56a`, Windows x64 Host process
+[run 48430400582 / job 148755162285](https://github.com/777genius/agent-teams-ai/actions/runs/48430400582/job/148755162285)
+recorded three real failures before its original 30-minute job budget expired:
+
+- `creation retains its own opened file even if a later caller guard replaces the path with equal bytes` (`host-fingerprint-identity.test.ts`).
+- `original released A and B remain eligible after publication and cold read; no latest substitution` (`runtime-source-process-selections.test.ts`).
+- `changed original seed becomes unavailable and corrupt or dangling successful history is held` (the same file).
+
+The decoded job log SHA-256 is `17c8c6d0b6bce911086e6bab11af7bebb87fcdfbd4ca21d7311d8433943ce78f`.
+The existing Spec report emitted the failed titles, but cancellation prevented its
+final failure-detail summary. The original `saved probe currentness joins only
+adjacent Team authority reads and reobserves every refusal` case did complete:
+PASS in `647653.2194 ms` (10m47.653s). This is a measured completed-test cost; it
+does not identify the unfinished test's blocked operation. Broker transport,
+retained Main transport and Windows credential-leaf steps were not reached.
+
+The existing first Host `node --test` command now explicitly selects the built-in
+TAP reporter, which emits each reported failure's details with that failure event.
+The 19 test paths, order, process options, 30-minute budget, `pipefail`, exit-code
+handling and artifact paths stay unchanged. No collector consumes the Spec text;
+the final scope receipt still requires the existing successful steps and native
+JSON assertions. This records missing evidence only: the three failures, unfinished
+Host command and downstream Windows qualification remain unresolved until an
+actual complete run supplies their original results.
+
+### 10 Dec — complete the source-process fixture's original identity port
+
+Exact Desktop `87e4da1d` Linux Host process
+[run 48430400582 / job 148755162474](https://github.com/777genius/agent-teams-ai/actions/runs/48430400582/job/148755162474)
+finished its first original Node cohort with 276 PASS, two FAIL, one skip and no
+cancellations (279 total, 430539.11346 ms). Both failures were
+`runtime-source-process-selections.test.ts`: “original released A and B remain
+eligible after publication and cold read; no latest substitution” and “changed
+original seed becomes unavailable and corrupt or dangling successful history is
+held”. Their first post-publication `current()` reached the protected receipt
+check with no `captureOriginalFingerprintIdentity` port in the TEST owner.
+The production composition supplies that required port; its original-only path
+reads the existing physical Header and never creates a replacement.
+
+The TEST fixture now supplies that port from its same retained
+`FileHostFingerprintIdentity`, refuses an absent Header and checks the stored KDF
+descriptor. Its fresh creation path, production guards, original/cold/negative
+assertions and native-read counts are unchanged. The full decoded Linux log
+SHA-256 is `2e36e4982d93c99e265835bdb981ff25839ce2536a2f30151a47f57f300bc55b`.
+The original source-process file passed all 11 cases on the unchanged built Host
+with actual Node 24.21.0 after this fixture fix (10812.578517 ms, no failures,
+skips or cancellations). Windows requires its own original platform result. Linux passed the separate
+opened-file replacement test, so that Windows-specific failure is not resolved
+by this fixture correction. Downstream transport and native stages were not
+reached by the failed Linux job.
+
+### GetTok native harness: ordinary Host source correction (candidate, exact87)
+
+Baseline: Desktop87e4da1d0695a484129db08ff48ac4e3e330e56a. GetTok5bc50e6 currently
+pins Desktopd7bfffd9; genuine run48429519575/job148752050047 passed browser/login,
+managed dispatch/cumulative usage and tool-response stages, then failed Stop with
+secondary_lane_stop_unconfirmed. That run does not qualify Desktop87.
+
+This TEST-only candidate removes the obsolete executed fork preflight/override,
+records actual ordinary staged Node/Host inputs, follows the normal OpenCode
+install -> one owned restart -> fresh selected Host status transition, and reads
+the genuine owned installer manifest/binary without requiring public binaryPath.
+The paid profile receipt records the selected native version. A normal-Host
+failure explicitly marks the legacy diagnostic N/A before any replacement native
+launch; original joined failure and original cleanup stay authoritative.
+
+The complete joined journey, 32,000 output/262,144 input bounds, exact managed
+max_completion_tokens/ordinary8,192 controls, usage/payment/tool/Stop/restart/
+detach/exhaustion/history/disconnect assertions and all original time budgets
+are retained. No production version whitelist, GetTok funding/configuration path,
+run attribution or workflow gate changes are included.
+
+Patch SHA256: 23d10ae753a5571ffb022b32b7901d284ad559b73e0b50479e58ed00e2b0d24e. Six changed files, 15 new focused controls in the existing
+Evidence/Failure files; existing LaunchDiagnostics/Lifecycle files unchanged.
+Node syntax checks6/6PASS; original purchased-profile/runtime/secure-custody,
+evidence and Stop test bodies verified unchanged except extra forbidden inherited
+environment inputs. The original four-file suite passed 67/67, with no failures,
+skips or cancellations (23670.788124 ms). The complete original Desktop E2E
+script type project also passed. The unchanged genuine joined native journey
+still requires execution; these controls do not qualify its native outcome.
+
+### Creation normal Host discovery: finite TEST fixture correction (10 December)
+
+- Exact source baseline: Desktop `87e4da1d0695a484129db08ff48ac4e3e330e56a`; the earlier seed-only removal of unsupported `subscriptions: []` is already present. This delta contains only the existing Creation harness and its existing process-control test file.
+- Original Ubuntu job `148755161161` and Windows job `148755161630` in run `48430400300` reached cold Launch and failed with `Stopped Team import held: source-unreadable`. Separately, the local actual run `/tmp/TEST-creation-ui-87e4-8oykk7k4/creation.log` stopped earlier at `providers-unavailable`. The latter is a fixture discovery prerequisite, not a replacement diagnosis of the original CI failure.
+- Ordinary dev startup removes `CLAUDE_CLI_PATH`; its normal Claude discovery checks the private Claude vendor bin before ambient common/process PATH entries during fresh Main startup. Existing fixture peers had nonstandard filenames outside that bin. The fixture now writes those same version-only, deny-all peers under ordinary `claude` / `codex` names there, with `.cmd` wrappers on Windows. Codex uses its existing private managed-source manifest. It reports the already admitted `0.162.0` metadata value instead of the unqualified `0.164.0`; no production supported-version rule changes.
+- The peers still accept only one `--version` argument and refuse every other invocation with exit 77. Their original subprocess version/refusal self-checks, private journal, user-data roots, full UI journey, native assertions, cleanup, and deadlines are unchanged. This synthetic metadata is not a genuine Codex native/runtime compatibility receipt.
+- The actual child environment removes only inherited backend/candidate/descriptor selectors and former CLI overrides, including Windows case variants. It does not set a backend selector, inject a descriptor, alter PATH, or change the parent environment. An additional control uses the existing actual `startApp` VM harness to check both starts with poisoned inherited inputs.
+- Source syntax and patch applicability are checked separately. Required execution remains the original process-control tests and the unchanged actual Creation Electron journey on the applicable platforms; preparing this delta does not supply an E2E PASS.
+
+### Frontend fixture runtime and original account refusal (10 December)
+
+Exact `87e4da1d` frontend shard 2/4 [job 148755168916](https://github.com/777genius/agent-teams-ai/actions/runs/48430400444/job/148755168916) failed eight selection fixtures because they used frontend Node 26 instead of CI's already captured Host Node 24.21.0. The existing six preparation sites now consume `AGENT_BACKEND_TEST_NODE` like the other Host fixtures; the production Node constraint is unchanged. The V2 unsupported-delivery negative uses an owned temporary directory so it reaches its original support refusal and verifies the actual Host root stays empty after lock release.
+
+The same job observed `binding-conflict/not-dispatched` for a project with no exact-context account. Both public discovery and OAuth selection intentionally use the same account owner. The fixture now requires that identical refusal from both routes, preserving its no-fallback, no-effect and sticky-loss controls. These TEST-only corrections still require their unchanged original Vitest files; no new runtime capability or successful native effect is inferred.
+
+The first original three-file Vitest run passed 51 cases and exposed two further
+fixture failures after fixing the Node prerequisite: the custom/default Codex
+home cases still read the retired fixed `host-profile.json` name. They now read
+the actual returned selection with the same existing `selectedProfile` helper
+used by their neighboring cases. Their home-creation and profile assertions
+are unchanged. The original selection file must pass after that correction.
+
+## Finite frontend CI corrections on 87e4da1d
+
+Original frontend shard 2/4 job 148755168916 records a real Main legacy metadata argv rejection and the obsolete fresh-V2 empty-render assertion. The finite TEST peer accepts exactly one runtime `--summary` at either existing Main ordering, while duplicate/unknown flags, invalid providers and unrelated metadata kinds remain refused. Existing `desktop-finite-stopped-import.test.ts` owns the positive and negative argv controls and must pass unchanged; the original AnthropicModelCatalogPicker safe E2E must pass its unchanged assertions/deadline.
+
+The explicit fresh-V2 branch already exists in commit 15e9d401 and current source. The separate ordinary primary install callback in CliStatusBanner remains unchanged. The corrected component control proves the explicit V2 click payload and keeps a captured source revision, captured engine, unavailable compatible version, busy/checking and existing V1/support guards closed. No product default, source selection or install behavior is changed.
+
+These candidates have not been executed. They do not qualify native, packaged, Desktop or the other frontend failures.
+
+### Original real-runtime fixture input follows the qualified default Host V1
+
+On87e4da1d, the Linux/Windows pinned CLI tasks completed all12 summary/filter probes with the shipped runtime.lock pin and genuine native OpenCode1.18.31, then the unchanged cold Desktop count failed. The original real-runtime job explicitly installed1.18.31, while the default Host accepts the existing qualified V1 selections1.18.35/1.19.4. This finite amendment changes only that job's actual npm install/allowScripts/package-version assertion and its ordinary app-managed seed manifest to1.19.4. It does not relabel an old receipt or add a production version allowance.
+
+The separate genuine-free job remains pinned to1.18.31. runtime.lock, all12 CLI probes, provider-count assertions, real Electron IPC/cold Dashboard/Manage journeys, Linux Alice/Bob native follow-through, cleanup and every deadline remain unchanged. Historical1.18.31 results remain scoped to their original inputs. The new1.19.4 pair requires actual original CLI/Desktop/AliceBob execution before any PASS claim.
+
+### Local execution of the reviewed harness continuation
+
+The original Creation controls passed 48/48 (1208.829044 ms). The full Linux
+Electron attempt retained its original startup deadlines and failed before CDP:
+`electron-vite dev` was killed with SIGKILL while building the SSR bundle. Its
+source diff remained unchanged; no UI or post-fix import PASS is inferred.
+
+The existing finite stopped-import/metadata controls passed 21/21 (4988.030936 ms).
+The original OAuth owner file passed 33/33 and V2 action file 9/9; after the two
+retired profile-path fixes, the original directory-selection file passed 11/11
+(1832 ms test body). These are separate scoped runs, not a replacement full
+frontend shard. Full Host test types and Desktop E2E script types passed.
+Normal-dev/sentinel controls passed 2/2, fresh sentinel-factory controls 2/2,
+and the full Host script type project passed. Actual native/platform gates and
+existing CodeQL requirements remain required on the published continuation.

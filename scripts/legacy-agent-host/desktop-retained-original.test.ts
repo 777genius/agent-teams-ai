@@ -47,7 +47,8 @@ try {
   assert.equal(fixture.appEnvironment.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH, fixture.retainedOriginal.executable.path);
   assert.equal(fixture.appEnvironment.CODEX_CLI_PATH, join(fixture.root, 'bin/codex'));
   assert.deepEqual(await readRetainedOriginalEffects(fixture.root), []);
-  await assert.rejects(lstat(fixture.sentinelLog), { code: 'ENOENT' });
+  assert.equal(await readFile(fixture.sentinelLog, 'utf8'), '', 'fresh journal records no sentinel invocations');
+  assert.equal((await lstat(fixture.sentinelLog)).mode & 0o777, 0o600);
   for (const peer of fixture.emulatedRuntime.peers)
     await assert.rejects(lstat(join(peer.root, 'effects.ndjson')), { code: 'ENOENT' });
   assert.equal(fixture.retainedOriginal.catalog.requests, 0);
