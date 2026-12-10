@@ -1,5 +1,5 @@
-import type { GetTokPickerTarget } from '@features/gateway-provider/renderer';
 import type { usePublishOpenCodeProviderScopedStatus } from './useOpenCodeProviderScopedModelAuthority';
+import type { GetTokPickerTarget } from '@features/gateway-provider/renderer';
 import type { TeamProviderId } from '@shared/types';
 import type React from 'react';
 

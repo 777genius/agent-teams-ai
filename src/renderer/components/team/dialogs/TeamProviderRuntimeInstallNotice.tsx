@@ -6,13 +6,13 @@ import { CodexModelCatalogFallbackNotice } from './CodexModelCatalogFallbackNoti
 import type { CodexModelCatalogFallbackNoticeProps } from './CodexModelCatalogFallbackNotice';
 
 /** Existing provider notices shared by Create, Launch and member model editors. */
-export function TeamProviderRuntimeInstallNotice({
+export const TeamProviderRuntimeInstallNotice = ({
   providerId,
   fallbackActive,
   catalog,
   runtimeStatus,
   onUpdate,
-}: CodexModelCatalogFallbackNoticeProps & { providerId: string; fallbackActive: boolean }) {
+}: CodexModelCatalogFallbackNoticeProps & { providerId: string; fallbackActive: boolean }) => {
   if (providerId === 'anthropic') return <HostRuntimeSetupNotice refreshKey="team-provider" />;
   if (providerId !== 'codex') return null;
   return (
@@ -27,4 +27,4 @@ export function TeamProviderRuntimeInstallNotice({
       ) : null}
     </>
   );
-}
+};

@@ -10,8 +10,8 @@ import { useStore } from '@renderer/store';
 import { showStoppedTeamLaunchHold, stoppedTeamLaunchSelection } from './stoppedTeamLaunch';
 import { useRetainedLaunchOwner } from './useRetainedLaunchOwner';
 
-import type { TeamLaunchDialogMode } from './LaunchTeamDialog.types';
 import type { TeamLaunchDialogState } from '../definitionEdit/changeRuntimeLaunch';
+import type { TeamLaunchDialogMode } from './LaunchTeamDialog.types';
 import type { ResolvedTeamMember } from '@shared/types';
 type State = TeamLaunchDialogState & {
   retainedLegacyLaunch?: RetainedLegacyLaunchChoice;

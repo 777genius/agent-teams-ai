@@ -145,7 +145,7 @@ export function createHostTeamResume(input: {
       if (!current)
         throw new Error('Original launch or member generation changed. Refresh its status.');
       if (current.generation === member.generation) continue;
-      const verified = restorations!.restorations.some(
+      const verified = restorations.restorations.some(
         (row) =>
           row.current &&
           row.phase === 'allocated' &&
@@ -169,7 +169,7 @@ export function createHostTeamResume(input: {
     }
     if (
       launch.rosterRevision !== original.rosterRevision &&
-      launch.rosterRevision !== restorations!.rosterRevision
+      launch.rosterRevision !== restorations.rosterRevision
     )
       throw new Error('Original launch or member generation changed. Refresh its status.');
   }
