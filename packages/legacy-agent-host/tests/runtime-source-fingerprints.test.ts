@@ -49,7 +49,8 @@ import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2M
 import { RuntimeSourceNativeVersion } from '../dist/adapters/providers/RuntimeSourceNativeVersion.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { createManagementCommandReads } from '../dist/composition/prepareManagementCommandRead.js';
-import { RuntimeSourceRecipeOriginal } from '../dist/composition/RuntimeSourcePreparation.js';
+import { RuntimeSourceRecipeOriginal, resolveRuntimeSourceRecipe } from '../dist/composition/RuntimeSourcePreparation.js';
+import { assertRuntimeSourceQualification } from '../dist/composition/verifyRuntimeSourceCandidate.js';
 import {
   applyLaunchConfiguration,
   selectedLaunchConfiguration,
@@ -59,6 +60,7 @@ import { providerManagementProfileSchema } from '../dist/management/profile.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { canonicalManagementValue, managementDigest } from '../dist/management/identity.js';
 import {
+  ManagementCommandError,
   storedRuntimeSourceCommandSchema,
   legacyStoredRuntimeSourceCommandSchema,
   storedManagementCommandSchema,
@@ -69,6 +71,7 @@ import {
   protectedRuntimeSourceRevision,
   readStoredRuntimeSourcePublication,
   captureRuntimeSourceStructuralHistory,
+  captureRuntimeSourceRecipeOriginalInput,
   validateRuntimeSourceHistory,
 } from '../dist/composition/runtimeSourceGrantAuthority.js';
 import {
@@ -78,6 +81,7 @@ import {
 } from '../dist/owned-process/runtimeSourceSelections.js';
 import type { TestContext } from 'node:test';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
+import type { ProviderManagementProfile } from '../dist/management/profile.js';
 import type {
   RuntimeSourceGrant,
   ProtectedRuntimeSourceGrant,
@@ -3541,6 +3545,438 @@ test('management material legacy receipt keeps its original full guard path and 
   assert.equal(f.nativeChecks(), 0);
 });
 
+/** Actual historical KDF publication and Runtime qualification ports, without a protected tuple. */
+async function legacyRecipeFenceFixture(t: TestContext) {
+  const f = selectedFixture(t), warm = f.open();
+  try { await f.publish(warm, 'TEST-legacy-recipe-fence'); }
+  finally { await warm.close(); }
+  const commands = f.commands(), receipt = commands.read('TEST-legacy-recipe-fence');
+  assert.ok(receipt?.kind === 'runtime.source');
+  assert.ok(receipt.selectionFingerprintKdf);
+  assert.equal(Object.hasOwn(receipt, 'sourceIdentity'), false);
+  const index = new FileRuntimeSourceIndex(f.root, f.assertWriter);
+  const identity = new ManagementFingerprintIdentity(f.root, {
+    ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId,
+  }, f.assertWriter, commands).captureOriginal(receipt);
+  let historyLost = false, histories = 0, qualifications = 0;
+  let hook: ((call: number, seed: ProviderManagementProfile, candidate: RuntimeSourceCandidate) => void) | undefined;
+  const history = captureRuntimeSourceStructuralHistory({
+    commands, read: () => index.read(),
+    validatePublication: saved => { readStoredRuntimeSourcePublication(saved); },
+    assertOriginal() {
+      if (historyLost) throw new ManagementCommandError('held');
+      f.assertWriter();
+    },
+    loseOriginal() { historyLost = true; },
+  });
+  const proofs = new PreparedRuntimeSourceSeeds();
+  const input = captureRuntimeSourceRecipeOriginalInput({
+    profile: f.profile, originalProfile: structuredClone(f.profile), proofs,
+    assertCurrent: f.assertWriter,
+    captureHistory: () => ({ ...history, assertCurrent() {
+      histories++;
+      return history.assertCurrent();
+    } }),
+    captureOriginalFingerprintIdentity: () => identity,
+    assertQualification(seed, candidate) {
+      qualifications++;
+      assertRuntimeSourceQualification(seed, candidate);
+      hook?.(qualifications, seed, candidate);
+    },
+    resolveRecipe: resolveRuntimeSourceRecipe,
+  }, f.selection);
+  const create = PreparedRuntimeSourceSeed.create;
+  let captured: Parameters<typeof create> | undefined;
+  const observe = t.mock.method(PreparedRuntimeSourceSeed, 'create', function (
+    this: typeof PreparedRuntimeSourceSeed, ...args: Parameters<typeof create>
+  ) { captured = args; return create.apply(this, args); });
+  let prepared: () => void;
+  try { prepared = await input.prepare(() => {}); }
+  finally { observe.mock.restore(); }
+  assert.ok(captured);
+  const [rawSeed, descriptor, parentOriginal] = captured;
+  const seedProof = proofs.current(rawSeed, descriptor, parentOriginal);
+  histories = 0; qualifications = 0;
+  return { ...f, commands, receipt, identity, history, proofs, input, prepared, seedProof,
+    rawSeed, descriptor,
+    counts: () => ({ histories, qualifications }),
+    reset() { histories = 0; qualifications = 0; },
+    onQualification(next?: typeof hook) { hook = next; },
+  };
+}
+
+/** Independent material originals share real receipt/Header data, never another original's proof. */
+async function legacyMaterialFenceFixture(
+  t: TestContext, f: Awaited<ReturnType<typeof legacyRecipeFenceFixture>>
+) {
+  let calls = 0, current = true;
+  let hook: ((call: number) => unknown) | undefined;
+  const options = {
+    receipt: structuredClone(f.receipt), grant: structuredClone(f.grant),
+    candidate: structuredClone(f.candidate), seed: structuredClone(f.profile.management![0]!),
+    proofs: f.proofs,
+    assertOriginal() {
+      assert.equal(arguments.length, 0, 'no private proof token reaches the owner');
+      calls++;
+      if (!current) throw new ManagementCommandError('held');
+      f.history.assertCurrent(); f.identity.assertCurrent();
+      return hook?.(calls);
+    },
+  };
+  const material = captureOriginalRuntimeSourceMaterial(options);
+  const create = PreparedRuntimeSourceSeed.create;
+  let captured: Parameters<typeof create> | undefined;
+  const observe = t.mock.method(PreparedRuntimeSourceSeed, 'create', function (
+    this: typeof PreparedRuntimeSourceSeed, ...args: Parameters<typeof create>
+  ) { captured = args; return create.apply(this, args); });
+  try { await material.prepare(() => {}); }
+  finally { observe.mock.restore(); }
+  assert.ok(captured, 'a distinct original owner must prepare its own nominal seed');
+  const [rawSeed, descriptor, parentOriginal] = captured;
+  const seedProof = f.proofs.current(rawSeed, descriptor, parentOriginal);
+  calls = 0;
+  return { material, options, seedProof,
+    calls: () => calls,
+    onOwner(next?: typeof hook) { hook = next; calls = 0; },
+    setCurrent(value: boolean) { current = value; },
+  };
+}
+
+test('runtime legacy fence preserves D and never hashes after the closing qualification fence', async t => {
+  const f = await legacyRecipeFenceFixture(t);
+  assert.equal(f.seedProof.selectionDigest(f.grant), f.receipt.selectionDigest);
+  const create = crypto.createHash;
+  let digests = 0;
+  const derive = t.mock.method(crypto, 'scrypt', () => assert.fail('completed recipe cannot derive'));
+  const hashHook = t.mock.method(crypto, 'createHash', (...args: Parameters<typeof create>) => {
+    const hash = create(...args), update = hash.update.bind(hash);
+    hash.update = (data: crypto.BinaryLike, encoding?: crypto.Encoding) => {
+      if (typeof data === 'string' && data.includes('agent-teams/runtime-source-selection/v2')) {
+        digests++;
+        assert.equal(f.counts().qualifications, 1, 'no digest may run after the closing owner');
+      }
+      return typeof data === 'string' && encoding !== undefined ? update(data, encoding) : update(data);
+    };
+    return hash;
+  });
+  syncBuiltinESMExports();
+  try {
+    for (let read = 0; read < 2; read++) {
+      f.reset(); digests = 0; f.prepared();
+      assert.deepEqual(f.counts(), { histories: 4, qualifications: 2 });
+      assert.equal(digests, 1, 'the final proof/raw-state check performs no hash');
+      await Promise.resolve();
+    }
+  } finally { hashHook.mock.restore(); derive.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(f.nativeChecks(), 0);
+});
+
+for (const boundary of ['opening', 'closing'] as const) {
+  for (const loss of ['header', 'receipt'] as const)
+    test('runtime legacy fence ' + boundary + ' qualification cannot conceal ' + loss + ' loss', async t => {
+      const f = await legacyRecipeFenceFixture(t), parked = join(f.root, 'TEST-recipe-fence-header');
+      let changed = false, concealed = false;
+      const at = boundary === 'opening' ? 1 : 2;
+      f.onQualification(call => {
+        if (call === at) {
+          if (loss === 'header') {
+            const bytes = readFileSync(f.headerPath);
+            renameSync(f.headerPath, parked);
+            writeFileSync(f.headerPath, bytes, { mode: 0o600 });
+          } else f.commands.write({ ...f.receipt, phase: 'held', reason: 'source-changed' });
+          changed = true;
+        }
+        if (call === at + 1) {
+          concealed = true;
+          if (loss === 'header') { rmSync(f.headerPath); renameSync(parked, f.headerPath); }
+          else f.commands.write(f.receipt);
+        }
+      });
+      try { assert.throws(() => f.prepared()); }
+      finally {
+        f.onQualification();
+        if (existsSync(parked)) { rmSync(f.headerPath); renameSync(parked, f.headerPath); }
+        if (loss === 'receipt') f.commands.write(f.receipt);
+      }
+      assert.equal(changed, true); assert.equal(concealed, false);
+      assert.throws(() => f.prepared(), { code: 'held' });
+      assert.equal(f.nativeChecks(), 0);
+    });
+  test('runtime legacy fence ' + boundary + ' qualification exception remains sticky', async t => {
+    const f = await legacyRecipeFenceFixture(t), failure = Error('TEST qualification failure');
+    f.onQualification(call => { if (call === (boundary === 'opening' ? 1 : 2)) throw failure; });
+    assert.throws(() => f.prepared(), error => error === failure);
+    f.onQualification();
+    assert.throws(() => f.prepared(), { code: 'held' });
+  });
+}
+
+for (const alias of ['seed', 'descriptor'] as const)
+  test('runtime legacy fence closing qualification rechecks raw ' + alias + ' and retains loss', async t => {
+    const f = await legacyRecipeFenceFixture(t), environment = structuredClone(f.rawSeed.environment);
+    const salt = f.descriptor.salt;
+    let changed = false;
+    f.onQualification(call => {
+      if (call !== 2) return;
+      changed = true;
+      if (alias === 'seed') f.rawSeed.environment.TEST_SECRET = 'TEST-raw-recipe-loss';
+      else f.descriptor.salt = salt === 'e'.repeat(32) ? 'd'.repeat(32) : 'e'.repeat(32);
+    });
+    assert.throws(() => f.prepared(), { code: 'held' });
+    f.onQualification(); f.rawSeed.environment = environment; f.descriptor.salt = salt;
+    assert.equal(changed, true);
+    assert.throws(() => f.prepared(), { code: 'held' });
+  });
+
+for (const alias of ['getter', 'proxy'] as const)
+  test('runtime legacy fence final raw ' + alias + ' is refused without accessor effects', async t => {
+    const f = await legacyRecipeFenceFixture(t), m = await legacyMaterialFenceFixture(t, f);
+    const environment = structuredClone(m.options.seed.environment), bytes = readFileSync(f.headerPath);
+    let effects = 0, changed = false;
+    const effect = () => { effects++; writeFileSync(f.headerPath, 'TEST forbidden raw accessor'); };
+    m.onOwner(call => {
+      if (call !== 2) return;
+      changed = true;
+      if (alias === 'getter') Object.defineProperty(m.options.seed.environment, 'TEST_SECRET', {
+        configurable: true, enumerable: true, get() { effect(); return environment.TEST_SECRET; },
+      });
+      else m.options.seed.environment = new Proxy(environment, {
+        get(target, key, receiver) { effect(); return Reflect.get(target, key, receiver); },
+        ownKeys(target) { effect(); return Reflect.ownKeys(target); },
+        getOwnPropertyDescriptor(target, key) { effect(); return Reflect.getOwnPropertyDescriptor(target, key); },
+      });
+    });
+    assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' });
+    m.onOwner(); m.options.seed.environment = environment;
+    assert.equal(changed, true); assert.equal(effects, 0);
+    assert.deepEqual(readFileSync(f.headerPath), bytes);
+    assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' });
+    assert.doesNotThrow(() => f.prepared());
+  });
+
+for (const boundary of ['hash', 'closing'] as const)
+  for (const observed of ['material', 'seed'] as const)
+    test('runtime legacy fence ' + boundary + ' public ' + observed + ' loss survives owner restoration', async t => {
+      const f = await legacyRecipeFenceFixture(t), m = await legacyMaterialFenceFixture(t, f);
+      const create = crypto.createHash;
+      let entered = false;
+      const reenter = () => {
+        if (entered) return;
+        entered = true; m.setCurrent(false);
+        try {
+          assert.throws(() => observed === 'material'
+            ? m.material.assertCurrent() : m.seedProof.assertCurrent(), { code: 'held' });
+        } finally { m.setCurrent(true); }
+      };
+      m.onOwner(call => { if (boundary === 'closing' && call === 2) reenter(); });
+      const hook = t.mock.method(crypto, 'createHash', (...args: Parameters<typeof create>) => {
+        const hash = create(...args), update = hash.update.bind(hash);
+        hash.update = (data: crypto.BinaryLike, encoding?: crypto.Encoding) => {
+          if (boundary === 'hash' && typeof data === 'string' &&
+              data.includes('agent-teams/runtime-source-selection/v2')) reenter();
+          return typeof data === 'string' && encoding !== undefined ? update(data, encoding) : update(data);
+        };
+        return hash;
+      });
+      syncBuiltinESMExports();
+      try { assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' }); }
+      finally { hook.mock.restore(); syncBuiltinESMExports(); m.onOwner(); }
+      assert.equal(entered, true);
+      assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' });
+      assert.doesNotThrow(() => f.prepared());
+    });
+
+for (const boundary of ['original', 'prepared'] as const)
+  test('runtime legacy fence reentrant public Runtime ' + boundary + ' performs fresh physical reads', async t => {
+    const f = await legacyRecipeObservationFixture(t), commands = f.commands();
+    const create = crypto.createHash, read = FileRuntimeSourceIndex.prototype.read;
+    let reads = 0, reentered = false;
+    const observe = t.mock.method(FileRuntimeSourceIndex.prototype, 'read', function (
+      this: FileRuntimeSourceIndex, ...args: Parameters<typeof read>
+    ) { reads++; return read.apply(this, args); });
+    const hook = t.mock.method(crypto, 'createHash', (...args: Parameters<typeof create>) => {
+      const hash = create(...args), update = hash.update.bind(hash);
+      hash.update = (data: crypto.BinaryLike, encoding?: crypto.Encoding) => {
+        if (!reentered && typeof data === 'string' && data.includes('agent-teams/runtime-source-selection/v2')) {
+          reentered = true;
+          commands.write({ ...f.receipt, phase: 'held', reason: 'source-changed' });
+          const before = reads;
+          assert.throws(() => (boundary === 'original' ? f.original : f.prepared).assertCurrent());
+          assert.ok(reads > before, 'a public read cannot inherit the private proof token');
+          commands.write(f.receipt);
+        }
+        return typeof data === 'string' && encoding !== undefined ? update(data, encoding) : update(data);
+      };
+      return hash;
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => f.prepared.assertCurrent());
+      assert.equal(reentered, true);
+      assert.throws(() => f.prepared.assertCurrent(), { code: 'held' });
+      assert.equal(f.nativeChecks(), 0);
+    } finally {
+      hook.mock.restore(); observe.mock.restore(); syncBuiltinESMExports();
+      commands.write(f.receipt); await f.owner.close();
+    }
+  });
+
+for (const boundary of ['opening', 'closing'] as const)
+  test('runtime legacy fence ' + boundary + ' owner failure cannot poison another actual original', async t => {
+    const f = await legacyRecipeFenceFixture(t);
+    const first = await legacyMaterialFenceFixture(t, f), other = await legacyMaterialFenceFixture(t, f);
+    assert.notEqual(first.seedProof, other.seedProof, 'equal seed bytes do not merge original-owner identity');
+    const failure = Error('TEST independent material owner');
+    first.onOwner(call => { if (call === (boundary === 'opening' ? 1 : 2)) throw failure; });
+    assert.throws(() => first.material.assertRecipeCurrent(), error => error === failure);
+    first.onOwner(); other.onOwner();
+    assert.throws(() => first.material.assertRecipeCurrent(), { code: 'held' });
+    other.material.assertRecipeCurrent();
+    assert.equal(first.calls(), 0); assert.equal(other.calls(), 2);
+    assert.doesNotThrow(() => other.seedProof.assertCurrent());
+    assert.doesNotThrow(() => f.prepared());
+  });
+
+for (const mutation of ['value', 'order', 'getter'] as const)
+  test('runtime legacy fence closing retained grant ' + mutation + ' is refused only for its original', async t => {
+    const f = await legacyRecipeFenceFixture(t), m = await legacyMaterialFenceFixture(t, f);
+    const original = structuredClone(m.options.grant);
+    let effects = 0;
+    m.onOwner(call => {
+      if (call !== 2) return;
+      if (mutation === 'value') m.options.grant.contextId = 'TEST-other-context';
+      else if (mutation === 'order') {
+        const target = m.options.grant.targetId;
+        Reflect.deleteProperty(m.options.grant, 'targetId'); m.options.grant.targetId = target;
+      } else Object.defineProperty(m.options.grant, 'contextId', {
+        configurable: true, enumerable: true, get() { effects++; return original.contextId; },
+      });
+    });
+    assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' });
+    assert.equal(m.calls(), 2); assert.equal(effects, 0);
+    m.onOwner(); m.options.grant = original;
+    assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' });
+    assert.doesNotThrow(() => f.prepared());
+  });
+
+for (const boundary of ['opening', 'hash'] as const)
+  test('runtime legacy fence ' + boundary + ' retained grant mutation cannot hide in closing restoration', async t => {
+    const f = await legacyRecipeFenceFixture(t), m = await legacyMaterialFenceFixture(t, f);
+    const original = structuredClone(m.options.grant), create = crypto.createHash;
+    let changed = false;
+    m.onOwner(call => {
+      if (call === 1 && boundary === 'opening') {
+        changed = true; m.options.grant.contextId = 'TEST-temporary-original';
+      }
+      if (call === 2) m.options.grant = original;
+    });
+    const hook = t.mock.method(crypto, 'createHash', (...args: Parameters<typeof create>) => {
+      const hash = create(...args), update = hash.update.bind(hash);
+      hash.update = (data: crypto.BinaryLike, encoding?: crypto.Encoding) => {
+        if (boundary === 'hash' && !changed && typeof data === 'string' &&
+            data.includes('agent-teams/runtime-source-selection/v2')) {
+          changed = true; m.options.grant.contextId = 'TEST-temporary-original';
+        }
+        return typeof data === 'string' && encoding !== undefined ? update(data, encoding) : update(data);
+      };
+      return hash;
+    });
+    syncBuiltinESMExports();
+    try { assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' }); }
+    finally { hook.mock.restore(); syncBuiltinESMExports(); }
+    assert.equal(changed, true); assert.equal(m.calls(), 2);
+    assert.deepEqual(m.options.grant, original);
+    m.onOwner();
+    assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' });
+    assert.doesNotThrow(() => f.prepared());
+  });
+
+for (const boundary of ['opening', 'closing'] as const)
+  for (const alias of ['getter', 'proxy'] as const)
+    test('runtime legacy fence ' + boundary + ' retained options ' + alias + ' has no accessor effects', async t => {
+      const f = await legacyRecipeFenceFixture(t), m = await legacyMaterialFenceFixture(t, f);
+      const field = Object.getOwnPropertyDescriptor(m.options, 'grant')!;
+      let effects = 0, changed = false;
+      m.onOwner(call => {
+        if (call !== (boundary === 'opening' ? 1 : 2)) return;
+        changed = true;
+        if (alias === 'getter') Object.defineProperty(m.options, 'grant', {
+          configurable: true, enumerable: true, get() { effects++; return field.value; },
+        });
+        else m.options.grant = new Proxy(m.options.grant, {
+          get(target, key, receiver) { effects++; return Reflect.get(target, key, receiver); },
+          ownKeys(target) { effects++; return Reflect.ownKeys(target); },
+          getOwnPropertyDescriptor(target, key) { effects++; return Reflect.getOwnPropertyDescriptor(target, key); },
+        });
+      });
+      assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' });
+      m.onOwner(); Object.defineProperty(m.options, 'grant', field);
+      assert.equal(changed, true); assert.equal(effects, 0);
+      assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' });
+      assert.doesNotThrow(() => f.prepared());
+    });
+
+test('runtime legacy fence checking scope cannot be forged or intercepted through public prototypes', async t => {
+  const f = await legacyRecipeFenceFixture(t);
+  const original = PreparedRuntimeSourceSeed.prototype.assertCurrentInOriginalRead;
+  let effects = 0;
+  const check = t.mock.method(PreparedRuntimeSourceSeed.prototype, 'assertCurrentInOriginalRead', () => {
+    effects++; throw Error('TEST public prototype must not receive the private read');
+  });
+  const read = t.mock.method(PreparedRuntimeSourceSeed.prototype, 'selectionDigestInOriginalRead', () => {
+    effects++; throw Error('TEST public prototype must not receive the private read');
+  });
+  try { assert.doesNotThrow(() => f.prepared()); }
+  finally { check.mock.restore(); read.mock.restore(); }
+  for (const copied of [structuredClone(f.seedProof), Object.create(PreparedRuntimeSourceSeed.prototype),
+    new Proxy(f.seedProof, { get() { effects++; return undefined; }, has() { effects++; return false; } })])
+    assert.throws(() => Reflect.apply(original, copied, [{}]), { code: 'held' });
+  assert.throws(() => Reflect.apply(original, f.seedProof, [{}]), { code: 'held' });
+  assert.throws(() => Reflect.apply(PreparedRuntimeSourceSeed.prototype.selectionDigestInOriginalRead,
+    f.seedProof, [f.grant, {}]), { code: 'held' });
+  assert.equal(effects, 0);
+  assert.doesNotThrow(() => f.prepared());
+});
+
+test('runtime legacy fence nonvoid owner refusal cannot poison an independent original', async t => {
+  const f = await legacyRecipeFenceFixture(t);
+  for (const callback of [() => false, () => Promise.resolve(), () => Promise.reject(Error('TEST async owner'))]) {
+    const m = await legacyMaterialFenceFixture(t, f);
+    m.onOwner(callback);
+    assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' });
+    m.onOwner();
+    assert.throws(() => m.material.assertRecipeCurrent(), { code: 'held' });
+    assert.doesNotThrow(() => f.prepared());
+  }
+});
+
+test('runtime legacy fence cold malformed selection digest remains refused without changing its receipt', async t => {
+  const f = await legacyRecipeFenceFixture(t);
+  const malformed = { ...f.receipt,
+    selectionDigest: f.receipt.selectionDigest === 'f'.repeat(64) ? 'e'.repeat(64) : 'f'.repeat(64) };
+  f.commands.write(malformed);
+  try {
+    const identity = new ManagementFingerprintIdentity(f.root, {
+      ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId,
+    }, f.assertWriter, f.commands).captureOriginal(malformed);
+    const index = new FileRuntimeSourceIndex(f.root, f.assertWriter);
+    const history = captureRuntimeSourceStructuralHistory({
+      commands: f.commands, read: () => index.read(),
+      validatePublication: saved => { readStoredRuntimeSourcePublication(saved); },
+      assertOriginal: f.assertWriter,
+      loseOriginal: () => assert.fail('a private digest mismatch does not alter physical history'),
+    });
+    const material = captureOriginalRuntimeSourceMaterial({
+      receipt: malformed, grant: f.grant, candidate: f.candidate,
+      seed: f.profile.management![0]!, proofs: new PreparedRuntimeSourceSeeds(),
+      assertOriginal() { history.assertCurrent(); identity.assertCurrent(); },
+    });
+    await assert.rejects(material.prepare(() => {}), { code: 'held' });
+    assert.deepEqual(f.commands.read(f.receipt.commandId), malformed);
+    assert.equal(f.nativeChecks(), 0);
+  } finally { f.commands.write(f.receipt); }
+});
+
 async function legacyRecipeObservationFixture(t: TestContext, protectedSeed = true) {
   const f = selectedFixture(t);
   if (!protectedSeed) f.legacy();
@@ -3561,7 +3997,7 @@ async function legacyRecipeObservationFixture(t: TestContext, protectedSeed = tr
 }
 
 for (const protectedSeed of [false, true])
-test(`runtime legacy material ${protectedSeed ? 'seed-KDF' : 'markerless'} observation brackets each read with two actual journal observations`, async t => {
+test(`runtime legacy material ${protectedSeed ? 'seed-KDF' : 'markerless'} observation brackets each read with four actual journal observations`, async t => {
   const f = await legacyRecipeObservationFixture(t, protectedSeed), before = f.files();
   const list = FileManagementCommandStore.prototype.list;
   const derive = t.mock.method(crypto, 'scrypt', crypto.scrypt);
@@ -3575,7 +4011,7 @@ test(`runtime legacy material ${protectedSeed ? 'seed-KDF' : 'markerless'} obser
     for (let observation = 0; observation < 2; observation++) {
       reads = 0;
       f.prepared.assertCurrent();
-      assert.equal(reads, 2, 'the actual retained journal is read before and after the pure material observation');
+      assert.equal(reads, 4, 'the actual journal brackets both effectful qualification callbacks');
       await Promise.resolve();
     }
     assert.deepEqual(f.files(), before);

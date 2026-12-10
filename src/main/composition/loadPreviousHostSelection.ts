@@ -41,12 +41,10 @@ export function writeCurrentHostSelection(root: string, descriptor: Selection): 
   const path = join(root, 'current-selection.json');
   const temporary = join(root, `.current-selection-${randomUUID()}.json`);
   try {
-    writeFileSync(temporary, JSON.stringify({ version: 1, descriptor }), {
-      flag: 'wx',
-      mode: 0o600,
-    });
-    const file = openSync(temporary, 'r');
+    const file = openSync(temporary, 'wx', 0o600);
     try {
+      writeFileSync(file, JSON.stringify({ version: 1, descriptor }), 'utf8');
+      // Windows requires write access when flushing the original file handle.
       fsyncSync(file);
     } finally {
       closeSync(file);

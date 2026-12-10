@@ -206,14 +206,31 @@ export function createGatewayLaunchRuntime(deps: {
     hasSourceHistory: (ref: string) => metadata.hasSourceHistory(ref),
     canRetireSource: async (ref: string) => {
       await retireStoppedArtifacts();
-      const source = (await deps.feature.listGatewayUsageSources()).find(
+      const candidate = (await deps.feature.listGatewayUsageSources()).find(
         (item) => item.gatewayUsageRef === ref
       );
-      return (
-        !source?.hasActiveBinding &&
-        !source?.hasRuntimeArtifact &&
-        !(await metadata.hasUnfinishedRuns(ref))
-      );
+      const observe = async () => {
+        let eligible = false;
+        await metadata.runWhenStopped(ref, async () => {
+          const source = (await deps.feature.listGatewayUsageSources()).find(
+            (item) => item.gatewayUsageRef === ref
+          );
+          eligible = Boolean(
+            (!source ||
+              (candidate &&
+                source.teamName === candidate.teamName &&
+                source.memberName === candidate.memberName)) &&
+            !source?.hasActiveBinding &&
+            !source?.hasRuntimeArtifact
+          );
+        });
+        return eligible;
+      };
+      // Managed rebind and remote retirement already share recipient lifecycle
+      // ownership. Keep the local observation in config -> metadata -> source
+      // order. A source removed by confirmed local cleanup cannot publish again
+      // without a current binding; its remote receipt still needs retirement.
+      return candidate ? deps.configurationOperation(candidate.teamName, observe) : observe();
     },
     retireStoppedArtifacts,
     wrapOpenCodeAdapter<T extends TeamLaunchRuntimeAdapter>(adapter: T): T {

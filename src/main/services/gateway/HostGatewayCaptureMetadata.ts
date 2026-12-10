@@ -3,6 +3,20 @@ import { isDeepStrictEqual } from 'node:util';
 
 import type { GatewayHostRunBinding, GatewayLaunchSnapshot } from './GatewayRunMetadataStore';
 
+export const captureHostBinding = (binding: GatewayHostRunBinding): GatewayHostRunBinding => ({
+  backendId: binding.backendId,
+  teamId: binding.teamId,
+  runId: binding.runId,
+  memberId: binding.memberId,
+  generation: binding.generation,
+});
+
+export function captureHostRetryAttemptId(value: unknown): string {
+  if (typeof value !== 'string' || !value || value.trim() !== value || value.length > 256)
+    throw new Error('Invalid Host retry attempt identity.');
+  return value;
+}
+
 /** Each execution of one logical roster command keeps its own immutable binding receipt. */
 export function recordHostCaptureMetadata(
   snapshots: GatewayLaunchSnapshot[],

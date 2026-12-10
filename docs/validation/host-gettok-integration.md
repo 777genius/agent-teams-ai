@@ -1,5 +1,137 @@
 # Host + GetTok integration qualification
 
+## Completed local recovery qualification — 2026-12-10
+
+This follow-up starts from published `1df674374667fa0960b45fbf66f80dba6fbd8bbf`.
+It preserves peer `5afd237ab845cbcf7eb011dd78c083fd08ebd0d7` and integrates Host
+parent `87e4da1d0695a484129db08ff48ac4e3e330e56a` through normal merges. The three
+shared-file merges retain the original profile qualification, sticky readiness
+loss and full Edit snapshot, including backend and fast mode.
+The receipts below supersede the earlier interrupted runs only for their named
+source and scenario boundaries. They are not an Electron E1–E12 result, a green
+required CI gate, or a registered independent GitHub approval.
+
+### Retry, binding retirement and recovery
+
+Host Retry supplies a **new** attempt identity. The existing funding snapshot now
+records that identity together with its new dispatch UUID when no runtime has
+been associated; replay of the same attempt keeps the UUID. The original command,
+source and funding owner remain unchanged. An old attempt's response cannot
+settle the new attempt. Cold observation and settlement remain under the existing
+configuration → original-preparation fences. A reconciliation call made while
+holding one team's configuration fence considers only that team; a cold call
+outside that fence still recovers all teams. This avoids acquiring another team's
+configuration fence in the reverse order.
+
+Removing a member with saved A under provisional B compares both exact ref/boundAt
+pairs in the existing store mutation. Both sources must predate the acknowledged
+removal, so a late result cannot retire B created after that removal. Artifact
+eligibility is reread under configuration → run-metadata ordering. An absent
+source remains held while its original launch obligation is unresolved. Runtime
+publication atomically requires an active source and its exact current or retained
+previous binding before invoking the writer; a detached source is refused.
+
+The remaining unavailable-model recovery uses the existing explicit account-wide
+disconnect action. The regression loses the first allocation response, receives
+an unavailable-model result for the same operation, refuses model replacement,
+holds the original receipt and credential until positive full-grant withdrawal,
+then signs in again and allocates a new model under a new grant, binding and
+operation. No automatic disconnect or repurposing of the uncertain operation was
+added. Directory-durability fault tests inject the intended boundary before an
+underlying directory open; regular and staged files still use the real filesystem.
+
+### Completed evidence
+
+| Scope | Actual result and boundary |
+| --- | --- |
+| Canonical task-change-ledger and Host strict build | **PASS** after explicitly typing the existing throwing callback as `() => never`; no runtime guard, cast or timeout change |
+| Controlled native Create → Restart → ownership-marker change → same-ID replay, plus marker drift during awaited preparation | **2/2 PASS** after the latest parent merge, 103.73 seconds; real captured Host owners with controlled provider/probe implementations |
+| Affected Main/Host, metadata, retry and retirement | **180 distinct PASS** across eight files: 179 in the complete cohort, then the sole historical-schema fixture after correcting its schema1/schema2 expectation |
+| Recipient recovery | **56/56 PASS**, including the lost-response → unavailable-model → confirmed disconnect → fresh-grant journey |
+| Merged directory durability | **22/22 PASS**, including the independent peer directory-open case; the original staged-file boundary remains real |
+| Selected renderer regressions | **53/53 PASS**, nine files; 287 unrelated dialog/selector cases deliberately filtered |
+| Final parent Main/renderer integration | **114/114 PASS**, seven files, including both Edit dialogs, snapshot projection, selection writer, readiness origin, retry10 and launch28 |
+| Parent source fences / readiness and profile contracts | **36/36 + 20/20 PASS** after the canonical merged Host build |
+| Strict Main/Gateway scope | **PASS**, 98 explicit inputs / 3645 transitive files, pinned TS7.0.2 with the original strict options |
+| Canonical Desktop E2E strict config | **PASS**, 129 inputs / 2194 transitive files, including both GetTok harnesses and parent template persistence |
+| Changed-source fast lint and formatting | **PASS**, zero lint errors; the existing unsafe-finally warning remains |
+| Team Provisioning architecture guard | **PASS**; existing owner and composition boundaries preserved |
+| Complete Git-index source-size policy | **PASS**, 5829 production files, 139 original exceptions, zero violations and no new exceptions |
+
+The 180 Main cases include the earlier 23 targeted cases and the previously
+interrupted Stop/rebind tests. The 53 renderer cases include the earlier 31 polish
+cases. The final 114-case cohort repeats retry10, launch28 and snapshot10; it is
+not 114 additional unique tests. All assertions and per-test deadlines were
+retained; the native production attempt budget remains 90 seconds. Independent
+source review approved the final retry/retirement ordering, including the late-B
+and cross-team-lock regressions.
+
+The canonical `typecheck:workspace` command passed its ledger/Host prebuild, then
+the root TypeScript stage received SIGKILL/exit137 without compiler diagnostics.
+This is **INCOMPLETE**, not PASS; memory exhaustion has not been established as
+the cause. The interrupted global check is retained in
+`.git/checks/final-workspace-typecheck.log`. The later measured single-checker
+strict Main and canonical Desktop checks passed without changing strict settings
+or enabling noCheck. They identified and fixed a missing-member guard and a test
+mock's erased generic result. The profile's pre-publication `issued` variable
+keeps its initial undefined value explicitly, preserving its early guard reads
+while satisfying prefer-const; moving it to a later const would create a temporal
+dead zone.
+
+One final full-root attempt applied the measured single-checker settings with a
+1GiB Go memory target. Its exact-source canonical ledger/Host build passed in
+22.20 seconds. The root compiler was killed after 100.27 seconds, before the
+300-second runner deadline, without TypeScript diagnostics; peak observed process
+tree RSS was 2939792KiB. The remaining workspace phases did not run. This result
+is recorded in `.git/checks/final-controlled-workspace-types-resource.json` and
+does not qualify the full static gate. No repeated global runs or compiler-option
+relaxations followed.
+
+Local evidence: `.git/checks/restored-1df-host-native-qualification.json`,
+`restored-1df-native-create-restart-marker.log`, `final-affected-main-cohort.log`,
+`final-legacy-gateway-recovery.log`, `final-retry-retirement-owned.json`,
+`gettok-final-store-recovery-summary.json` and
+`gettok-ui-restored-final-summary.json`, plus `gettok-windows-merged22-summary.json`,
+`final-restored-main-types-resource.json`, `final-restored-desktop-types-resource.json`
+and the five `parent87-*.log` qualification stages. These are local receipts; the table
+records the reproducible scope in the repository rather than committing a new
+bulk evidence archive.
+
+### Remaining acceptance and inherited legacy limits
+
+The joined native Electron/Host/OpenCode/GetTok journey still needs actual E1–E12
+evidence, including OS credential custody and the financial/denial witnesses.
+This executor refuses AF_UNIX socket creation with EPERM, has no Xvfb and no
+DISPLAY. The controlled Host tests above do not substitute for that environment.
+Queued, skipped, cancelled or resource-terminated workflows are not passing
+evidence. Required checks and the independent GitHub review gate remain intact.
+
+The last completed joined run was
+[48429020252](https://github.com/777genius/agent-teams-ai/actions/runs/48429020252),
+Desktop `b8b78bf4` with GetTok `c1bead00`. It passed real browser PKCE/shared status
+and observed gnome_libsecret custody with distinct draft recipient keys, then
+failed at saved-team verification before any inference request. The failure
+receipt has zero upstream arrivals and no saved-funding receipt. Its generic
+error does not identify which of saved-request read, binding read or exact detach
+confirmation failed. The current harness reports those phases separately, records
+the failing saved-stage elapsed time and a fixed failure-kind enum, and preserves
+all assertions, original deadlines and error-data redaction. Earlier partial
+evidence and the controlled local native PASS do not establish that this joined
+failure is fixed.
+
+Two old-path limitations are explicitly outside the controlling Stage 1 §0
+cutover scope, and are not claimed fixed: the non-Host Edit dialog can lose an
+unsuccessful roster-cleanup obligation after its owner unmounts (review A_mef),
+and a legacy member retry can be marked before detachment and physically publish
+later. Both are inherited from main
+`59687e324c39a8925f7474cd84d179ced3d1b6a2`. The normal Host path uses the original
+Main operation receipt and configuration fence. This change does not add a second
+legacy retention store or redesign the retired launcher.
+
+Final merge remains into **main**, after the required dependencies are integrated
+by their owners and the composed candidate passes its gates. This child PR is not
+to be merged into another owner's still-active #982 development branch.
+
 ## Review completion and receipt freshness after the installed-origin checkpoint
 
 This follow-up starts from `b8b78bf41283f3c24e67e79fa632e413b7ecd61f`, whose

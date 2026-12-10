@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { GatewayLaunchSnapshot, GatewayRunMetadataStore } from './GatewayRunMetadataStore';
+import type { HostTeamOperation } from '@features/agent-backend/main';
 
 export function createHostMetadataOperation(onFailure?: () => void) {
   return async <T>(required: boolean, action: () => Promise<T>): Promise<T | undefined> => {
@@ -20,14 +21,27 @@ export async function publishHostDispatch(
   ids: readonly string[],
   preparedIds: readonly string[],
   prior: readonly GatewayLaunchSnapshot[],
-  onFailure?: () => void
+  onFailure?: () => void,
+  operation?: HostTeamOperation
 ) {
   const dispatchId = randomUUID();
   const fresh = preparedIds.filter(
     (id) => !prior.some((row) => row.id === id && row.hostDispatched)
   );
   try {
-    return await metadata.markHostDispatched(ids, dispatchId);
+    let retryAttemptId: string | undefined;
+    if (operation?.method === 'team.launch.retry') {
+      const payload = operation.payload;
+      if (
+        !payload ||
+        typeof payload !== 'object' ||
+        Array.isArray(payload) ||
+        typeof payload.attemptId !== 'string'
+      )
+        throw new Error('The original Host retry attempt is unavailable.');
+      retryAttemptId = payload.attemptId;
+    }
+    return await metadata.markHostDispatched(ids, dispatchId, retryAttemptId);
   } catch (error) {
     await cleanupHostPreparations(
       metadata,

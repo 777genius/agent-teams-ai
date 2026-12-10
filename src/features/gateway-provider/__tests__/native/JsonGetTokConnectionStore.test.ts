@@ -35,13 +35,17 @@ describe('GetTok receipt durability before remote mutations', () => {
       code: 'EIO',
     });
     let unavailable = true;
-    const open = fs.open.bind(fs);
+    const filesystemOpen = fs.open.bind(fs);
+    const open = vi.fn<typeof fs.open>(async (path, flags, mode) => {
+      if (String(path) === f.directory)
+        throw Object.assign(new Error('synthetic unsupported directory open'), { code: 'EISDIR' });
+      return filesystemOpen(path, flags, mode);
+    });
     vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
-      if (String(path) === f.directory && unavailable) {
+      if (String(path) === f.directory)
         return directorySyncHandle(async () => {
-          throw failure;
+          if (unavailable) throw failure;
         });
-      }
       return open(path, flags, mode);
     });
     const change = vi.fn((state: GetTokLocalState) => {
@@ -52,6 +56,7 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect(change).not.toHaveBeenCalled();
     await expect(store.read()).rejects.toBe(failure);
     await expect(fs.stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(open.mock.calls.some(([path]) => String(path) === f.directory)).toBe(false);
 
     unavailable = false;
     await store.mutate(change);
@@ -62,6 +67,7 @@ describe('GetTok receipt durability before remote mutations', () => {
       attemptId: 'new-enrollment',
       phase: 'exchanging',
     });
+    expect(open.mock.calls.some(([path]) => String(path) === f.directory)).toBe(false);
   });
 
   it('does not persist a recipient dispatch receipt after the final owner check fails', async () => {
@@ -535,13 +541,14 @@ describe('GetTok receipt durability before remote mutations', () => {
     let unavailable = true;
     const open = fs.open.bind(fs);
     vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
-      if (String(path) === f.directory && unavailable) {
+      if (String(path) === f.directory)
         return directorySyncHandle(async () => {
-          entered.resolve();
-          await release.promise;
-          if (unavailable) throw failure;
+          if (unavailable) {
+            entered.resolve();
+            await release.promise;
+            if (unavailable) throw failure;
+          }
         });
-      }
       return open(path, flags, mode);
     });
     f.callbacks[0].resolve('synthetic-never-dispatched-canceled-code');
@@ -713,11 +720,10 @@ describe('GetTok receipt durability before remote mutations', () => {
     let unavailable = true;
     const open = fs.open.bind(fs);
     vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
-      if (String(path) === f.directory && unavailable) {
+      if (String(path) === f.directory)
         return directorySyncHandle(async () => {
-          throw failure;
+          if (unavailable) throw failure;
         });
-      }
       return open(path, flags, mode);
     });
     f.callbacks[0].resolve('synthetic-never-dispatched-code');

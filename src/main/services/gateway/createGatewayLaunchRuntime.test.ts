@@ -13,6 +13,7 @@ import {
   TeamProjectContextRuntimeResolver,
 } from '@features/team-project-context/main';
 import {
+  resolveMemberGatewayRuntimeArgs,
   resolveOpenCodeGatewayLeadModel,
   resolveOpenCodeGatewayMemberModels,
 } from '@main/services/team/provisioning/TeamProvisioningMemberGatewayRuntime';
@@ -70,14 +71,24 @@ async function setup() {
     retireGatewayProvider: vi.fn(async () => ({ retired: true })),
   };
   const runsPath = path.join(directory, 'runs.json');
-  const configurationOperation = vi.fn(async <T>(_name: string, action: () => Promise<T>) =>
+  const configurationOperation = vi.fn(async (_name: string, action: () => Promise<void>) =>
     action()
   );
+  const runConfigurationOperation = async <T>(
+    name: string,
+    action: () => Promise<T>
+  ): Promise<T> => {
+    let result!: T;
+    await configurationOperation(name, async () => {
+      result = await action();
+    });
+    return result;
+  };
   const runtime = createGatewayLaunchRuntime({
     feature,
     connector,
     runsPath,
-    configurationOperation,
+    configurationOperation: runConfigurationOperation,
   });
   const input = {
     teamName: 'sandbox',
@@ -86,7 +97,17 @@ async function setup() {
     ],
   } as Parameters<TeamLaunchRuntimeAdapter['launch']>[0];
   const store = new GatewayRunMetadataStore(runsPath);
-  return { source, feature, connector, runtime, input, store, runsPath, configurationOperation };
+  return {
+    source,
+    feature,
+    connector,
+    runtime,
+    input,
+    store,
+    runsPath,
+    configurationOperation,
+    runConfigurationOperation,
+  };
 }
 
 async function setupLead(
@@ -644,6 +665,78 @@ describe('ordinary and managed OpenCode lead resolution', () => {
 });
 
 describe('OpenCode gateway launch attempts', () => {
+  it('refuses a resolved source detached before artifact publication without calling the writer', async () => {
+    const f = await setupLead(false, { memberName: 'worker' });
+    const original = f.feature.resolveMemberConnection;
+    let enter!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.spyOn(f.feature, 'resolveMemberConnection').mockImplementationOnce(async (...args) => {
+      const connection = await original(...args);
+      enter();
+      await pending;
+      return connection;
+    });
+    const prepared = resolveMemberGatewayRuntimeArgs({
+      seams: f.runtime.seams,
+      teamName: 'sandbox',
+      memberName: 'worker',
+      providerId: 'opencode',
+      model: `${toOpenCodeGatewayProviderId(f.binding)}/gpt-5`,
+    });
+    const refused = expect(prepared).rejects.toThrow('changed before publishing');
+    try {
+      await entered;
+      await f.feature.retireMemberGatewayBindings('sandbox', [f.binding], () => undefined);
+    } finally {
+      release();
+    }
+    await refused;
+    expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+    expect(await f.feature.listGatewayUsageSources()).toContainEqual(
+      expect.objectContaining({
+        gatewayUsageRef: f.binding.gatewayUsageRef,
+        hasActiveBinding: false,
+        hasRuntimeArtifact: false,
+      })
+    );
+  });
+
+  it('checks retirement eligibility after the existing configuration fence admits the observation', async () => {
+    const f = await setup();
+    f.source.hasRuntimeArtifact = false;
+    f.configurationOperation.mockImplementationOnce(async (_name, action) => {
+      f.source.hasActiveBinding = true;
+      f.source.hasRuntimeArtifact = true;
+      return action();
+    });
+    await expect(f.runtime.canRetireSource(f.source.gatewayUsageRef)).resolves.toBe(false);
+    expect(f.configurationOperation).toHaveBeenCalledExactlyOnceWith(
+      'sandbox',
+      expect.any(Function)
+    );
+  });
+
+  it('allows remote cleanup of an absent source only after its original pending launch is closed', async () => {
+    const f = await setup();
+    f.feature.listGatewayUsageSources.mockResolvedValue([]);
+    const id = await f.store.snapshotLaunch({
+      teamName: f.source.teamName,
+      memberName: f.source.memberName,
+      providerId: 'opencode',
+      gatewayUsageRef: f.source.gatewayUsageRef,
+      fundingSource: 'gettok',
+    });
+    await expect(f.runtime.canRetireSource(f.source.gatewayUsageRef)).resolves.toBe(false);
+    await f.store.abortUnspawnedLaunch(id);
+    await expect(f.runtime.canRetireSource(f.source.gatewayUsageRef)).resolves.toBe(true);
+  });
+
   it('acknowledges Stop before independent retirement can acquire configuration ownership', async () => {
     const context = new AsyncLocalStorage<string>();
     const f = await setup();
@@ -767,7 +860,7 @@ describe('OpenCode gateway launch attempts', () => {
       feature: f.feature,
       connector: f.connector,
       runsPath: f.runsPath,
-      configurationOperation: f.configurationOperation,
+      configurationOperation: f.runConfigurationOperation,
       host: {
         captureHost: async () => undefined,
         readOperation: async () => undefined,
@@ -797,7 +890,7 @@ describe('OpenCode gateway launch attempts', () => {
       feature: f.feature,
       connector: f.connector,
       runsPath: f.runsPath,
-      configurationOperation: f.configurationOperation,
+      configurationOperation: f.runConfigurationOperation,
       onRecoveryFailure,
       host: {
         captureHost: async () => undefined,

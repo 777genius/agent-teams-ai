@@ -5,7 +5,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { withFileLock } from '@main/services/team/fileLock';
 import { atomicWriteAsync } from '@main/utils/atomicWrite';
 
-import { recordHostCaptureMetadata } from './HostGatewayCaptureMetadata';
+import {
+  captureHostBinding,
+  captureHostRetryAttemptId,
+  recordHostCaptureMetadata,
+} from './HostGatewayCaptureMetadata';
 
 import type { HostTeamOperation } from '@features/agent-backend/main';
 import type { TokenUsageRunDto } from '@features/token-usage/contracts';
@@ -26,6 +30,8 @@ export interface GatewayLaunchSnapshot {
   hostDispatched?: true;
   /** Unique local identity for the currently authorized Host dispatch attempt. */
   hostDispatchId?: string;
+  /** Current retry attempt; host.original still owns the initial funding command. */
+  hostRetryAttemptId?: string;
   /** A proven no-allocation result retains the original expected source for retry. */
   hostNoAllocation?: true;
   hostHandleId?: string;
@@ -66,14 +72,6 @@ export type GatewayHostLaunchInput = Pick<
   GatewayLaunchSnapshot,
   'teamName' | 'memberName' | 'providerId' | 'fundingSource' | 'gatewayUsageRef'
 > & { host: GatewayHostCorrelation };
-
-const captureHostBinding = (binding: GatewayHostRunBinding): GatewayHostRunBinding => ({
-  backendId: binding.backendId,
-  teamId: binding.teamId,
-  runId: binding.runId,
-  memberId: binding.memberId,
-  generation: binding.generation,
-});
 
 export function hostGatewayRunId(binding: GatewayHostRunBinding): string {
   return `gateway-host:${createHash('sha256')
@@ -213,8 +211,10 @@ export class GatewayRunMetadataStore {
   /** The artifact and original source are durable before the existing Host dispatch. */
   markHostDispatched(
     ids: readonly string[],
-    dispatchId?: string
+    dispatchId?: string,
+    retryAttemptId?: string
   ): Promise<{ id: string; dispatchId: string }[]> {
+    if (retryAttemptId !== undefined) captureHostRetryAttemptId(retryAttemptId);
     return this.update(async (snapshots) => {
       const receipts: { id: string; dispatchId: string }[] = [];
       for (const id of ids) {
@@ -224,6 +224,14 @@ export class GatewayRunMetadataStore {
         if (!snapshot.hostDispatched) {
           if (snapshot.runs.length) throw new Error('Host runtime was associated before dispatch.');
           snapshot.hostDispatched = true;
+        }
+        if (
+          retryAttemptId !== undefined &&
+          !snapshot.runs.length &&
+          snapshot.hostRetryAttemptId !== retryAttemptId
+        ) {
+          snapshot.hostRetryAttemptId = retryAttemptId;
+          snapshot.hostDispatchId = dispatchId ?? randomUUID();
         }
         // Replays keep the same identity; a validated no-allocation retry has
         // cleared it and receives a fresh one before dispatch.
@@ -247,7 +255,11 @@ export class GatewayRunMetadataStore {
     });
   }
 
-  async recoverHostOperation(key: string, host: GatewayHostCorrelation) {
+  async recoverHostOperation(
+    key: string,
+    host: GatewayHostCorrelation,
+    observe?: (rows: (GatewayLaunchSnapshot & { host: GatewayHostCorrelation })[]) => Promise<void>
+  ) {
     return this.withHostPreparation(
       key,
       async () => {
@@ -260,6 +272,7 @@ export class GatewayRunMetadataStore {
         if (rows.some((row) => row.host.original))
           for (const row of rows)
             if (!row.hostDispatched) await this.abortUnspawnedLaunch(row.id, 'undispatched-only');
+        await observe?.(rows);
         return rows;
       },
       0
@@ -751,6 +764,8 @@ export class GatewayRunMetadataStore {
         snapshots?: GatewayLaunchSnapshot[];
       };
       if (!Array.isArray(value.snapshots)) throw new Error('Invalid gateway launch metadata');
+      for (const row of value.snapshots)
+        if (row.hostRetryAttemptId !== undefined) captureHostRetryAttemptId(row.hostRetryAttemptId);
       return value.snapshots;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];

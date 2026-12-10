@@ -24,6 +24,7 @@ import {
   observeHostProbe,
   operationKind,
   record,
+  settleHostBindings,
   valueOf,
 } from './HostGatewayOperationReceipt';
 import {
@@ -139,42 +140,18 @@ export function createHostGatewayRuntime(deps: {
       observeHostRosterLaunch(operation, result, rows, deps, readConfiguration)
   );
 
-  async function settleBindings(row: Snapshot, original: HostTeamOperation) {
-    const handleId = row.hostHandleId ?? original.handle?.handleId;
-    if (!handleId) return;
-    const bindings = row.hostBindings?.length
-      ? row.hostBindings
-      : row.hostCapturedBinding
-        ? [row.hostCapturedBinding]
-        : [];
-    for (const binding of bindings) {
-      const raw = await deps.readOperation({
-        ...original,
-        handle: { handleId },
-        method: 'runtime.read',
-        payload: { memberId: binding.memberId, expectedGeneration: binding.generation },
-      });
-      const value = valueOf(raw);
-      if (
-        record(value) &&
-        value.memberId === binding.memberId &&
-        value.generation === binding.generation &&
-        value.phase === 'closed' &&
-        value.custody === 'released' &&
-        value.attached === false
-      )
-        await metadata.confirmHostRunsStopped(row.id, [binding]);
-    }
-  }
+  const settleBindings = (row: Snapshot, original: HostTeamOperation) =>
+    settleHostBindings(metadata, (input) => deps.readOperation(input), row, original);
 
-  async function reconcile(operation?: HostTeamOperation) {
+  async function reconcile(operation?: HostTeamOperation, lockedTeamName?: string) {
     const pendingPurges = (
       (await metadataOperation(false, () => deps.feature.listPendingTeamPurgeRetirements())) ?? []
     ).filter(
       (intent) =>
-        !operation ||
-        (intent.ownerResourceRef === operation.ownerResourceRef &&
-          intent.contextId === operation.contextId)
+        (!lockedTeamName || intent.teamName === lockedTeamName) &&
+        (!operation ||
+          (intent.ownerResourceRef === operation.ownerResourceRef &&
+            intent.contextId === operation.contextId))
     );
     for (const intent of pendingPurges) {
       try {
@@ -197,9 +174,10 @@ export function createHostGatewayRuntime(deps: {
     }
     const pending = (await metadata.readPendingHostLaunches()).filter(
       (row) =>
-        !operation ||
-        (row.host.ownerResourceRef === operation.ownerResourceRef &&
-          row.host.contextId === operation.contextId)
+        (!lockedTeamName || row.teamName === lockedTeamName) &&
+        (!operation ||
+          (row.host.ownerResourceRef === operation.ownerResourceRef &&
+            row.host.contextId === operation.contextId))
     );
     const seen = new Set<string>();
     for (const row of pending) {
@@ -207,62 +185,66 @@ export function createHostGatewayRuntime(deps: {
       if (seen.has(key) || preparing.has(key)) continue;
       seen.add(key);
       try {
-        const rows = await metadata.recoverHostOperation(key, row.host);
-        const original = rows.find((row) => row.host.original)?.host.original;
-        if (!original) continue;
-        if (
-          !rows.some(
-            (row) =>
-              row.hostDispatched &&
-              (!row.endedAt || (row.hostCapturedStopped && Boolean(row.hostCapturedBinding)))
-          )
-        )
-          continue;
-        try {
-          const originalPayload = record(original.payload) ? original.payload : {};
-          const originalMemberId =
-            typeof originalPayload.memberId === 'string' ? originalPayload.memberId : undefined;
-          const correlated = rows.find(
-            (candidate) => !originalMemberId || candidate.host.memberId === originalMemberId
-          );
-          const expected =
-            correlated?.host.expectedBinding ??
-            correlated?.hostCapturedBinding ??
-            correlated?.hostBindings?.find(
-              (binding) => !originalMemberId || binding.memberId === originalMemberId
-            );
-          const recoveryRead: HostTeamOperation =
-            original.method === 'runtime.restore' && expected
-              ? {
-                  ...original,
-                  method: 'team.launch.restorations.read',
-                  payload: { launchId: expected.runId },
-                }
-              : original.method === 'runtime.open' && expected
-                ? {
-                    ...original,
-                    payload: {
-                      ...originalPayload,
-                      memberId: expected.memberId,
-                      expectedGeneration: expected.generation,
-                    },
-                  }
-                : original;
-          const result = await deps.readOperation(recoveryRead);
-          if (row.host.operation === 'launch') await observeLaunch(original, result, rows, true);
-          else await observeHostProbe(metadata, original, result, rows);
-        } catch {
-          deps.onRecoveryFailure?.();
-        }
-        // Product deletion must not hide independently readable original Runtime stop receipts.
-        for (const updated of await originalRows(original)) {
-          if (updated.endedAt) continue;
-          try {
-            await settleBindings(updated, original);
-          } catch {
-            deps.onRecoveryFailure?.();
-          }
-        }
+        await deps.configurationOperation(row.teamName, () =>
+          metadata.recoverHostOperation(key, row.host, async (rows) => {
+            const original = rows.find((row) => row.host.original)?.host.original;
+            if (!original) return;
+            if (
+              !rows.some(
+                (row) =>
+                  row.hostDispatched &&
+                  (!row.endedAt || (row.hostCapturedStopped && Boolean(row.hostCapturedBinding)))
+              )
+            )
+              return;
+            try {
+              const originalPayload = record(original.payload) ? original.payload : {};
+              const originalMemberId =
+                typeof originalPayload.memberId === 'string' ? originalPayload.memberId : undefined;
+              const correlated = rows.find(
+                (candidate) => !originalMemberId || candidate.host.memberId === originalMemberId
+              );
+              const expected =
+                correlated?.host.expectedBinding ??
+                correlated?.hostCapturedBinding ??
+                correlated?.hostBindings?.find(
+                  (binding) => !originalMemberId || binding.memberId === originalMemberId
+                );
+              const recoveryRead: HostTeamOperation =
+                original.method === 'runtime.restore' && expected
+                  ? {
+                      ...original,
+                      method: 'team.launch.restorations.read',
+                      payload: { launchId: expected.runId },
+                    }
+                  : original.method === 'runtime.open' && expected
+                    ? {
+                        ...original,
+                        payload: {
+                          ...originalPayload,
+                          memberId: expected.memberId,
+                          expectedGeneration: expected.generation,
+                        },
+                      }
+                    : original;
+              const result = await deps.readOperation(recoveryRead);
+              if (row.host.operation === 'launch')
+                await observeLaunch(original, result, rows, true);
+              else await observeHostProbe(metadata, original, result, rows);
+            } catch {
+              deps.onRecoveryFailure?.();
+            }
+            // Product deletion must not hide independently readable original Runtime stop receipts.
+            for (const updated of await originalRows(original)) {
+              if (updated.endedAt) continue;
+              try {
+                await settleBindings(updated, original);
+              } catch {
+                deps.onRecoveryFailure?.();
+              }
+            }
+          })
+        );
       } catch {
         deps.onRecoveryFailure?.();
       }
@@ -363,12 +345,12 @@ export function createHostGatewayRuntime(deps: {
                 deps.onRecoveryFailure?.();
               }
             }
-            await metadataOperation(false, () => reconcile(operation));
+            await metadataOperation(false, () => reconcile(operation, owner.teamName));
             return result;
           }
           const value = valueOf(result);
           if (value === undefined || value === null) {
-            await metadataOperation(false, () => reconcile(operation));
+            await metadataOperation(false, () => reconcile(operation, owner.teamName));
             return result;
           }
           const receipt = projectTeamLifecycle(value, operation.method, operation.commandId);
@@ -381,7 +363,7 @@ export function createHostGatewayRuntime(deps: {
               deps.onRecoveryFailure?.();
             }
           }
-          await metadataOperation(false, () => reconcile(operation));
+          await metadataOperation(false, () => reconcile(operation, owner.teamName));
           return result;
         });
       }
@@ -669,7 +651,14 @@ export function createHostGatewayRuntime(deps: {
           ];
           const dispatched = dispatchIds.length
             ? await metadataOperation(managed, () =>
-                publishHostDispatch(metadata, dispatchIds, ids, prior, deps.onRecoveryFailure)
+                publishHostDispatch(
+                  metadata,
+                  dispatchIds,
+                  ids,
+                  prior,
+                  deps.onRecoveryFailure,
+                  operation
+                )
               )
             : [];
           if (!dispatched) ids.length = 0;
@@ -739,7 +728,7 @@ export function createHostGatewayRuntime(deps: {
             operation.method === 'team.roster.replace' ||
             operation.method === 'team.member.action.execute'
           )
-            await metadataOperation(false, () => reconcile(operation));
+            await metadataOperation(false, () => reconcile(operation, selected.teamName));
           return result;
         };
         // Retained source rows belong to their original commands. Their existing

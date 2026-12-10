@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { promises as fs } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -162,7 +163,7 @@ async function fixture(options: { savedDrafts?: boolean } = {}) {
     memberId,
     generation,
   });
-  const launch = () => ({
+  const launch = (retryAttemptId?: string) => ({
     launchId: 'TEST-launch',
     rosterRevision: team.human.readRoster().revision,
     startedAtMs: 1_791_000_000_000,
@@ -187,7 +188,8 @@ async function fixture(options: { savedDrafts?: boolean } = {}) {
       memberId,
       binding: binding(memberId),
       attempt: {
-        attemptId: 'TEST-attempt-' + memberId,
+        attemptId:
+          memberId === 'alice' && retryAttemptId ? retryAttemptId : 'TEST-attempt-' + memberId,
         hostIncarnation: 'TEST-host',
         startedAtMs: 1_791_000_000_000,
         deadlineMs: 1_791_000_100_000,
@@ -1176,6 +1178,73 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(await f.metadata.hasUnfinishedRuns(f.alice.gatewayUsageRef)).toBe(true);
   });
 
+  it('keeps in-lock recovery on its captured team and leaves other teams to cold reconciliation', async () => {
+    const f = await fixture();
+    const otherTeam = f.host.addTeam({ name: 'other-team' });
+    const original: HostTeamOperation = {
+      ...f.operation(),
+      method: 'team.launch.start',
+      commandId: 'TEST-other-start',
+      handle: otherTeam.connection.handle,
+      payload: { launchId: 'TEST-other-launch' },
+    };
+    const id = await f.metadata.snapshotHostLaunch({
+      teamName: 'other-team',
+      memberName: 'team-lead',
+      providerId: 'opencode',
+      fundingSource: 'other',
+      host: {
+        ownerResourceRef: original.ownerResourceRef,
+        contextId: original.contextId,
+        commandId: original.commandId,
+        operation: 'launch',
+        selectionFingerprint: 'TEST-other-original',
+        original,
+      },
+    });
+    await f.metadata.markHostDispatched([id]);
+    await f.feature.prepareTeamPurgeRetirement({
+      teamName: 'other-team',
+      commandId: 'TEST-other-purge',
+      expectedRevision: 'b'.repeat(64),
+      ownerResourceRef: original.ownerResourceRef,
+      contextId: original.contextId,
+      handleId: otherTeam.connection.handle.handleId,
+    });
+    const context = new AsyncLocalStorage<string>();
+    const crossTeamAcquisitions: string[] = [];
+    const foreignReadScopes: (string | undefined)[] = [];
+    const read = f.readOperation.getMockImplementation()!;
+    f.readOperation.mockImplementation(async (operation) => {
+      if (operation.commandId.startsWith('TEST-other-')) foreignReadScopes.push(context.getStore());
+      return read(operation);
+    });
+    const runtime = f.create(async (teamName, action) => {
+      const active = context.getStore();
+      if (active && active !== teamName) {
+        crossTeamAcquisitions.push(`${active}->${teamName}`);
+        throw new Error('TEST cross-team lock cycle');
+      }
+      return context.run(teamName, action);
+    });
+    await runtime.operations(
+      {
+        ...f.operation(),
+        method: 'team.lifecycle.purge',
+        commandId: 'TEST-local-purge',
+        handle: f.team.connection.handle,
+        payload: { expectedRevision: 'a'.repeat(64) },
+      },
+      async () => ({ ok: false, code: 'hold', outcome: 'not-dispatched' })
+    );
+    expect(crossTeamAcquisitions).toEqual([]);
+    expect(foreignReadScopes).toEqual([]);
+    await runtime.reconcile();
+    expect(crossTeamAcquisitions).toEqual([]);
+    expect(foreignReadScopes).toContain(undefined);
+    expect(foreignReadScopes).toContain('other-team');
+  });
+
   it('cancels only a newly prepared purge on a returned no-dispatch refusal', async () => {
     const f = await fixture();
     const request: HostTeamOperation = {
@@ -1449,7 +1518,10 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
         // Before the retry enters Host, its original start still reports the
         // proven no-allocation attempt. Recovery must not close the new hold.
         await other.reconcile();
-        return { ok: true, value: f.launch() };
+        return {
+          ok: true,
+          value: f.launch(method === 'team.launch.retry' ? 'TEST-retry' : undefined),
+        };
       });
       await f.runtime.operations(retry, dispatch);
       expect(dispatch).toHaveBeenCalledOnce();
@@ -1691,6 +1763,77 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           (binding) => binding.memberName === 'bob'
         )?.gatewayUsageRef
       ).toBe(bob.gatewayUsageRef);
+    }
+  );
+
+  it.each(['before-removal', 'after-removal'] as const)(
+    'retires only a replacement candidate captured before the confirmed removal (%s)',
+    async (timing) => {
+      const f = await fixture({ savedDrafts: true });
+      const payload = {
+        expectedRevision: f.team.human.readRoster().revision,
+        members: [{ name: 'ordinary', providerId: 'anthropic' as const, model: f.models.ordinary }],
+      };
+      const commandId = 'TEST-remove-with-replacement';
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date('2030-01-01T00:00:01.000Z'));
+        const removed =
+          timing === 'after-removal'
+            ? f.team.human.replaceRoster({ commandId, ...payload })
+            : undefined;
+        vi.setSystemTime(
+          new Date(
+            timing === 'before-removal' ? '2030-01-01T00:00:00.000Z' : '2030-01-01T00:00:02.000Z'
+          )
+        );
+        const replacement = await f.feature.bindManagedGetTokMember(
+          {
+            teamName: 'sandbox',
+            memberName: 'alice',
+            profileId: f.alice.profileId,
+            apiKey: 'TEST-pending-B',
+          },
+          { ...f.alice.managed!, bindingId: 'TEST-pending-B', keyId: '3', revision: 2 },
+          'TEST-live-editor',
+          { gatewayUsageRef: f.alice.gatewayUsageRef, boundAt: f.alice.boundAt },
+          undefined,
+          'https://gateway.test',
+          f.team.key
+        );
+        const before = await f.feature.readGatewayRetirementSnapshot();
+        expect(
+          before.bindings.find((row) => row.memberName === 'alice')?.draftChange?.previous
+            ?.gatewayUsageRef
+        ).toBe(f.alice.gatewayUsageRef);
+        // The exact retained saved source remains eligible while its draft owns it.
+        await f.feature.markRuntimeArtifactActive(f.alice.gatewayUsageRef);
+        const request: HostTeamOperation = {
+          ...f.operation(),
+          handle: f.team.connection.handle,
+          commandId,
+          method: removed ? 'team.roster.lookup' : 'team.roster.replace',
+          payload: removed ? { expected: payload } : payload,
+        };
+        vi.setSystemTime(new Date('2030-01-01T00:00:03.000Z'));
+        await f.runtime.operations(request, async () => ({
+          ok: true,
+          value: removed ?? f.team.human.replaceRoster({ commandId, ...payload }),
+        }));
+        const after = await f.feature.readGatewayRetirementSnapshot();
+        const retained = timing === 'after-removal';
+        expect(after.bindings.some((row) => row.memberName === 'alice')).toBe(retained);
+        for (const ref of [f.alice.gatewayUsageRef, replacement.gatewayUsageRef])
+          expect(after.sources.find((row) => row.gatewayUsageRef === ref)?.hasActiveBinding).toBe(
+            retained
+          );
+        expect(
+          after.sources.find((row) => row.gatewayUsageRef === f.alice.gatewayUsageRef)
+            ?.hasRuntimeArtifact
+        ).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
     }
   );
 

@@ -332,6 +332,89 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
   });
 
+  it('recovers an unavailable lost allocation through confirmed disconnect and a new grant', async () => {
+    const f = await setup();
+    f.client.ensureRecipient.mockImplementationOnce(async (...args) => {
+      await f.ensure(args[0], args[1], args[2]);
+      throw new Error('synthetic lost first allocation response');
+    });
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('lost first allocation response');
+    const [pending] = Object.values((await f.store.read()).recipients);
+    expect(pending).toMatchObject({ phase: 'pending', dispatchState: 'may_have_dispatched' });
+    expect(f.receipts.size).toBe(1);
+
+    const catalog = await f.client.models(f.token().accessToken);
+    f.client.models.mockResolvedValue({
+      ...catalog,
+      models: catalog.models.filter((model) => model.id === 'second-model'),
+    });
+    const unavailable = new NativeClientError(
+      'NATIVE_RECIPIENT_UNAVAILABLE_BEFORE_ALLOCATION',
+      400
+    );
+    f.client.ensureRecipient.mockRejectedValueOnce(unavailable);
+    await expect(f.coordinator.ensure(request)).rejects.toBe(unavailable);
+    expect((await f.store.read()).recipients[pending.bindingId]).toEqual(pending);
+    await expect(f.coordinator.ensure({ ...request, modelId: 'second-model' })).rejects.toThrow(
+      'disconnect this GetTok account'
+    );
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
+    expect(f.client.ensureRecipient.mock.calls[0]).toEqual(f.client.ensureRecipient.mock.calls[1]);
+    expect(f.client.revoke).not.toHaveBeenCalled();
+
+    const withdrawal = deferred<{ revoked: true; cleanupPending: boolean }>();
+    f.client.revoke.mockReturnValueOnce(withdrawal.promise);
+    const disconnecting = f.controller.disconnect('1');
+    try {
+      await vi.waitFor(() =>
+        expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1')
+      );
+      expect((await f.store.read()).recipients[pending.bindingId]).toEqual(pending);
+      expect(f.secrets.has('grant-1')).toBe(true);
+      expect(f.client.ensureRecipient).toHaveBeenCalledTimes(2);
+    } finally {
+      withdrawal.resolve({ revoked: true, cleanupPending: false });
+      await disconnecting;
+    }
+    const disconnected = await f.store.read();
+    expect(disconnected.connections['grant-1']).toMatchObject({
+      revoked: true,
+      revocationPending: false,
+    });
+    expect(disconnected.recipients[pending.bindingId]).toMatchObject({
+      operationId: pending.operationId,
+      phase: 'revoked',
+    });
+    expect(disconnected.currentGrantId).toBeUndefined();
+    expect(f.secrets.has('grant-1')).toBe(false);
+
+    const replacement = f.token('1', 'grant-reconnected');
+    f.client.exchange.mockResolvedValueOnce(replacement);
+    f.client.connection.mockResolvedValue(replacement.connection);
+    f.client.status.mockResolvedValue(status('1', 'grant-reconnected'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-confirmed-reconnection');
+    await vi.waitFor(() => expect(f.controller.snapshot().phase).toBe('connected'));
+    expect((await f.store.read()).currentGrantId).toBe('grant-reconnected');
+    const bound = await f.coordinator.ensure({ ...request, modelId: 'second-model' });
+    expect(bound.managed).toMatchObject({
+      grantId: 'grant-reconnected',
+      modelId: 'second-model',
+    });
+    expect(f.client.ensureRecipient).toHaveBeenCalledTimes(3);
+    const [accessToken, bindingId, allocation] = f.client.ensureRecipient.mock.calls[2];
+    expect(accessToken).toBe(replacement.accessToken);
+    expect(bindingId).not.toBe(pending.bindingId);
+    expect(allocation.operationId).not.toBe(pending.operationId);
+    expect(allocation.modelId).toBe('second-model');
+    expect(f.receipts.size).toBe(2);
+    expect(f.client.revokeRecipient).not.toHaveBeenCalled();
+    expect((await f.store.read()).recipients[pending.bindingId]).toMatchObject({
+      operationId: pending.operationId,
+      phase: 'revoked',
+    });
+  });
+
   it('never replays a recipient cancelled before its first remote dispatch', async () => {
     const f = await setup();
     let current = true;

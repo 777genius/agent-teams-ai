@@ -58,10 +58,7 @@ export interface GatewayProviderFeatureFacade {
   retireTeamGatewayBindings(teamName: string, assertCurrent?: () => void): Promise<void>;
   retireMemberGatewayBindings(
     teamName: string,
-    receipts: readonly Pick<
-      GatewayMemberBindingDto,
-      'memberName' | 'gatewayUsageRef' | 'boundAt'
-    >[],
+    receipts: Parameters<GatewayProviderService['retireMemberBindings']>[1],
     assertCurrent: () => void
   ): Promise<void>;
   prepareTeamPurgeRetirement(input: Omit<GatewayPurgeRetirementIntent, 'receipts'>): Promise<void>;

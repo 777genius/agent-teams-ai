@@ -397,6 +397,7 @@ export function captureRuntimeSourceRecipeOriginalInput(
         held();
     }
     ports.assertQualification(seed, record.candidate);
+    stable();
     if (
       record.candidate.nativeCli &&
       !runtimeSourceNativeIdentityMatches(seed, record.candidate, receipt)

@@ -92,6 +92,42 @@ test('protected sync reads use the completed nominal only, derive nothing, and o
     { value: proof, writable: false, enumerable: false, configurable: false });
 });
 
+for (const boundary of ['opening', 'closing'] as const)
+  test(`readiness sticky loss Host ${boundary} reentry remains held after owner restoration`, async t => {
+    const f = fixture(t), origin = await protectRetainedReadinessOrigin(f.origin, noop);
+    let ownerCurrent = true, ownerCalls = 0, onCurrent = noop;
+    const proof = await PreparedOpenCodeReadinessOrigin.prepare(origin, f.profile, f.providerId, () => {
+      ownerCalls++;
+      if (!ownerCurrent) return false;
+      onCurrent();
+      return ownerCurrent;
+    }, noop);
+    assert.ok(proof);
+    const source = present(origin), derivations = f.crypto.materials.length;
+    let calls = 0;
+    onCurrent = () => {
+      if (++calls !== (boundary === 'opening' ? 1 : 2)) return;
+      onCurrent = noop;
+      ownerCurrent = false;
+      try {
+        assert.throws(() => PreparedOpenCodeReadinessOrigin.read(proof, source, 1024 * 1024), { code: 'held' });
+      } finally { ownerCurrent = true; }
+    };
+    // Admission has one opening check; a source read also has a closing check after observing bytes.
+    const outer = boundary === 'opening'
+      ? () => PreparedOpenCodeReadinessOrigin.assertInput(proof, origin, f.input)
+      : () => PreparedOpenCodeReadinessOrigin.read(proof, source, 1024 * 1024);
+    assert.throws(outer, { code: 'held' });
+    assert.equal(calls, boundary === 'opening' ? 1 : 2);
+    const observedCalls = ownerCalls;
+    assert.throws(() => PreparedOpenCodeReadinessOrigin.assert(proof, origin, f.profile, f.providerId), { code: 'held' });
+    assert.throws(() => PreparedOpenCodeReadinessOrigin.assertInput(proof, origin, f.input), { code: 'held' });
+    assert.throws(() => PreparedOpenCodeReadinessOrigin.read(proof, source, 1024 * 1024), { code: 'held' });
+    assert.equal(ownerCalls, observedCalls, 'observed loss remains sticky before further owner callbacks');
+    assert.equal(f.crypto.materials.length, derivations);
+    assert.deepEqual(readFileSync(f.path), f.bytes);
+  });
+
 test('actual owner finish retains proof after preparation closes; completed reads prepare explicitly without rewrite', async t => {
   const f = fixture(t), origin = await protectRetainedReadinessOrigin(f.origin, noop);
   const store = new FileManagementCommandStore(f.root);

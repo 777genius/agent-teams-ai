@@ -113,7 +113,10 @@ export class GetTokRecipientCoordinator {
         (prior?.phase === 'pending' && !sameRequest(prior.request, request))
       )
         throw new Error(
-          'Finish the pending GetTok participant operation before changing its model.'
+          'Finish the pending GetTok participant operation before changing its model. ' +
+            'If the original model is unavailable, disconnect this GetTok account, wait for ' +
+            'disconnect to finish, then sign in again and choose another model. ' +
+            'Disconnecting affects all participants using this Desktop connection.'
         );
       if (!prior || !sameRequest(prior.request, request) || prior.phase === 'revoked') {
         const catalog = await this.deps.client.models(token.accessToken);

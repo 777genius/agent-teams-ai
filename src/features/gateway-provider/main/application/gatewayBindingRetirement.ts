@@ -6,6 +6,12 @@ import type { GatewayMemberBindingDto } from '../../contracts/index';
 import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/application/ports';
 import type { GatewayProviderState, GatewayPurgeRetirementIntent } from '../../core/domain/index';
 
+/** Exact current candidate and, when selected from a draft, its retained saved receipt. */
+export type GatewayMemberRetirementReceipt = Pick<
+  GatewayMemberBindingDto,
+  'memberName' | 'gatewayUsageRef' | 'boundAt'
+> & { previous?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> };
+
 /** Persist the exact bindings that a logical Host team purge is allowed to retire. */
 export async function preparePurgeRetirement(
   store: GatewayProviderStorePort,
@@ -114,9 +120,7 @@ export async function retireGatewayBindings(
   store: GatewayProviderStorePort,
   clock: GatewayClockPort,
   teamName: string,
-  receipts:
-    | readonly Pick<GatewayMemberBindingDto, 'memberName' | 'gatewayUsageRef' | 'boundAt'>[]
-    | undefined,
+  receipts: readonly GatewayMemberRetirementReceipt[] | undefined,
   assertCurrent?: () => void
 ): Promise<void> {
   assertCurrent?.();
@@ -130,7 +134,11 @@ export async function retireGatewayBindings(
           (receipt) =>
             receipt.memberName === binding.memberName &&
             receipt.gatewayUsageRef === binding.gatewayUsageRef &&
-            receipt.boundAt === binding.boundAt
+            receipt.boundAt === binding.boundAt &&
+            (!receipt.previous ||
+              (receipt.previous.gatewayUsageRef ===
+                binding.draftChange?.previous?.gatewayUsageRef &&
+                receipt.previous.boundAt === binding.draftChange?.previous?.boundAt))
         ));
     const removed = state.bindings.filter(shouldRetire);
     state.bindings = state.bindings.filter((binding) => !shouldRetire(binding));

@@ -75,6 +75,40 @@ export async function observeHostProbe(
     for (const row of rows) await metadata.confirmLaunchStopped(row.id);
 }
 
+/** Read only each retained exact generation; an unrelated current runtime cannot release it. */
+export async function settleHostBindings(
+  metadata: Pick<GatewayRunMetadataStore, 'confirmHostRunsStopped'>,
+  readOperation: (operation: HostTeamOperation) => Promise<unknown>,
+  row: Snapshot,
+  original: HostTeamOperation
+): Promise<void> {
+  const handleId = row.hostHandleId ?? original.handle?.handleId;
+  if (!handleId) return;
+  const bindings = row.hostBindings?.length
+    ? row.hostBindings
+    : row.hostCapturedBinding
+      ? [row.hostCapturedBinding]
+      : [];
+  for (const binding of bindings) {
+    const raw = await readOperation({
+      ...original,
+      handle: { handleId },
+      method: 'runtime.read',
+      payload: { memberId: binding.memberId, expectedGeneration: binding.generation },
+    });
+    const value = valueOf(raw);
+    if (
+      record(value) &&
+      value.memberId === binding.memberId &&
+      value.generation === binding.generation &&
+      value.phase === 'closed' &&
+      value.custody === 'released' &&
+      value.attached === false
+    )
+      await metadata.confirmHostRunsStopped(row.id, [binding]);
+  }
+}
+
 export function createHostLaunchObserver(
   metadata: Pick<GatewayRunMetadataStore, 'recordHostRuns' | 'abortUnspawnedLaunch'>,
   readConfiguration: ReturnType<typeof readHostLaunchConfiguration>,
@@ -180,6 +214,17 @@ export function createHostLaunchObserver(
       const memberId =
         row.host.memberId ?? names.find((member) => member.name === row.memberName)?.memberId;
       const member = launch.members.find((member) => member.memberId === memberId);
+      if (
+        (operation.method === 'team.launch.retry' &&
+          (typeof payload.attemptId !== 'string' ||
+            memberId === undefined ||
+            !Array.isArray(payload.memberIds) ||
+            !payload.memberIds.includes(memberId) ||
+            member?.attempt.attemptId !== payload.attemptId)) ||
+        (row.hostRetryAttemptId !== undefined &&
+          member?.attempt.attemptId !== row.hostRetryAttemptId)
+      )
+        continue;
       const noAllocation =
         member?.attempt.noAllocation && ['failed', 'skipped'].includes(member.attempt.status);
       const known = row.hostBindings ?? [];

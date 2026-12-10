@@ -91,6 +91,7 @@ async function run(): Promise<void> {
   let claude: Awaited<ReturnType<typeof startLiveMembershipClaude>> | undefined;
   const completed: string[] = [];
   let stage = 'upstream-listener';
+  let savedTeamStage: { name: string; startedAt: number } | undefined;
   let pendingPass:
     | {
         team: string;
@@ -155,6 +156,7 @@ async function run(): Promise<void> {
     const savedOnlyCalls = upstream.arrivalCount;
     const owner = await prepareTeamThroughUi(desktop, fixture, authoredTeam, (phase) => {
       stage = `saved-team-${phase}`;
+      savedTeamStage = { name: stage, startedAt: performance.now() };
     });
     team = owner.selection;
     const owned = owner.bindings;
@@ -778,13 +780,22 @@ async function run(): Promise<void> {
       actualUpstreamCalls: [...upstream.calls],
       actualRuntimeEvents: [...upstream.events],
     };
-  } catch {
+  } catch (error) {
     await desktop.evidence('failed.json', {
       passed: false,
       team,
       stage,
+      ...(savedTeamStage?.name === stage
+        ? { stageElapsedMs: Math.round(performance.now() - savedTeamStage.startedAt) }
+        : {}),
       completed,
       error: 'NATIVE_GETTOK_JOINED_SCENARIO_FAILED',
+      failureKind:
+        error instanceof assert.AssertionError
+          ? 'assertion'
+          : error instanceof Error && error.name === 'TimeoutError'
+            ? 'timeout'
+            : 'operation',
       ...(upstream
         ? {
             upstreamObservation: 'before-cleanup',

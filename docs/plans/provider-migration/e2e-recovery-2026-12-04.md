@@ -2,7 +2,179 @@
 
 Status: in progress. This is a continuation of the existing Stage 1 work.
 
+## Qualification continuation — 10 December 2026
+
+### Edit retry after the original Host write becomes visible before its reply
+
+Scope: existing settings/live-membership behavior, with main `d7bfffd9` and
+Host candidate `2fa1c2f0` (`90995701` adds documentation only). The original
+dialog snapshot guard rejects a retry when the submitted roster has already
+appeared in live props but the Host reply remains unknown. The Host submission
+already owns the immutable command and source revision; the correction lets
+only that exact submitted roster and descriptive fields pass the outer guard
+while the original dialog/context still owns it. It does not acknowledge the
+write, complete funding, accept foreign props, rebase the command, or permit a
+changed payload. Definite refusal clears this allowance with the submission.
+
+The change stays in the existing dialog/submission helpers. Two unchanged
+pure draft functions move into the existing runtime-change helper to retain
+the 800-line cap. Independent source review approved the three-file patch
+`7a2a689997bfc76185f426026def9024b0208886ac622edca53f495e9c119040`.
+Configured-settings controls passed 27/27, including the actual roster update
+before an unknown reply, foreign-props/changed-payload refusal, exact command
+retry, and refresh-only retry. Existing runtime-change controls passed 9/9.
+The original dialog suite passed 28/29 before its mock was corrected: real
+drafts use an empty model while the old mocked outbound builder omitted the
+real builder's normalization. The original empty-model assertion is retained;
+the fixture now uses the existing real outbound builder. That fixture fix is
+independently reviewed and its original suite passed 29/29 in 9.373 seconds.
+The 27 + 9 + 29 = 65 applicable PASS come from separate recorded runs on
+unchanged relevant source; they are not one combined E2E execution.
+
+Fresh strict Host/ledger build and the full original Host test type graph
+passed on unchanged `2fa1c2f0` inputs. The unchanged 60-second management E2E
+failed at its project-default view assertion after 41.423 seconds: the project
+publication contains the expected model, but the subsequent view is unavailable.
+All fixture native PIDs were absent after cleanup. This is an open reproduced
+failure, not a completed management or Desktop qualification. Diagnostic and
+renderer collection attempts that exited before test verdicts remain incomplete.
+No timeout, assertion, KDF, ownership fence, CI requirement, or ordinary Host
+selection was relaxed. The governing scope is Stage 1 §0; historical narrower
+scope statements below do not override it.
+
 ## Qualification continuation — 9 December 2026
+
+### Consolidation over `1cfbb623` / `47f9b62e`
+
+Incoming history includes main, the Host Edit funding completion merge, an actual
+readiness FileHandle cleanup fix, a Runtime legacy-observation optimization, and
+the same model-probe type-only import correction. Preserve that history and combine
+both readiness sticky-loss repairs with the handle cleanup. The incoming Runtime
+implementation now uses a no-hash final private/raw-state recheck: recomputing the
+digest after closing callbacks could miss loss observed by reentrant public reads.
+The actual history/Header/seed guard also follows each effectful qualification
+callback. Successful Runtime reads therefore require four actual journal observations,
+not the unsafe incoming two; the historical seed-KDF path previously used seven. Original Create
+deadlines must establish performance separately. Production source review found no
+remaining blocker. The 31 ported controls cover real Runtime and material boundaries,
+physical post-callback loss, grant ABA/order/accessors, shared-owner isolation,
+public reentry, token/prototype refusal and malformed D. Combined working-tree
+execution passed **67/67**: 42 fingerprint (31.481 s), 12 Host origin (9.667 s),
+five Host evidence (6.101 s) and eight Main cases (6.329 s). Fresh strict
+ledger/Host builds passed in 1.569 / 9.135 s. Full Host test typing passed in
+33.093 s with its original config and Go 600 MiB/1/50 scheduling after the
+src/dist type-only import correction. Every stage completed with exit 0;
+there were no failed, skipped or cancelled cases, forced cleanup signals,
+source/support changes or compiled-output changes during test/type stages.
+The scoped result is complete and qualified; it does not qualify original
+Create/C10, full frontend, all Host tests, UI, or published-source E2E.
+
+Evidence: `working-tree-runtime-readiness-1cfbb623-klp8eqbn`, result SHA-256
+`95fa40487639e0215b6bd3fe5327996f93c8408e7906ca1794638e579cb679f3`,
+runner `25f0372c35990ba1d1d69fe50b3bd56f812e3e0e327c519dbd624090dc112fae`,
+inventory `bdc3fd541c568338efb01313ae50c6377124f7ecff0b27384fca30ebfc600b5f`,
+working diff `90f9152b2894a1dc7c9284579766874b4c870d1f2fd562ebbbc1650e1b523cf8`.
+Subsequent fast-forward integration of `47f9b62e` preserves the tested
+production/test bytes, the three incoming frontend fixture corrections and
+their documentation. Independent immutable-delta review found no blockers;
+those frontend fixtures still require actual execution. The earlier seed-only
+prototype and all 27 controls remain preserved in local commit `00a96dceb2` and
+their evidence; its separate new seed API is superseded by the incoming Runtime
+boundary. Earlier 27/57 receipts below do not qualify this combined candidate.
+
+### Working candidate qualification over `01b0a68e`
+
+Preserve the incoming protected readiness and bounded publication-decoding changes.
+Independent review found two sticky-loss reentry defects: a callback could catch a
+nested refusal, restore the owner, and let the outer observation succeed. Host's
+nominal check and Main's retained assertion now check observed loss after every
+effectful owner callback. Four focused opening/closing regressions require outer
+and subsequent refusal, unchanged bytes and no extra KDF work. Independent source
+review found no remaining blocker. Original deadlines, physical observations,
+receipt formulas and cleanup are unchanged.
+
+The combined working-tree run passed all **57 focused cases**, with no failed,
+cancelled or skipped cases: fingerprints 33 (19.714 s), Host origin 12 (9.350 s),
+Host evidence 5 (5.837 s), and Main 7 (6.888 s). Fresh strict ledger/Host builds
+passed in 1.306 / 8.593 s. Full Host test typing completed in 36.273 s with 11
+diagnostics for one src/dist private-brand mismatch in `management-model-probe`.
+Its type-only `ModelProbePreparation` import now matches the existing built owner;
+independent review found no blocker. No test body or production brand was changed.
+The full typecheck must still be repeated after that correction. The completed
+seven-stage run is **not qualified** because of its type failure; all source,
+compiled-output and support manifests remained unchanged during the test/type
+stages, and all owned process cleanup finished without forced signals. Evidence:
+`working-tree-combined-readiness-01b0a68e-7cxo2o9s`. A prior helper preflight stopped
+before any build/test because of an incorrect pnpm support-file path; it is recorded
+as NOT RUN. Original published Create/C10 and complete E2E acceptance remain separate.
+
+### Published Create failures and the historical selection-read plan
+
+The Create hold-reason correction is published as `ddeb6fad`. Its new error-contract
+regression passed 1/1 on that published source, but both original long Create cases
+failed their unchanged allocation deadlines. In Create62 the first readiness callback
+was 15956 ms late; the admitted-source replay was 5959 ms late. These failures remain
+FAIL, not evidence that the reason correction solved launch latency.
+
+The separate Create62 CPU diagnostic also failed the original case. Its overlapping
+inclusive samples attribute 50.928% to `metadataCurrent` and 39.712% to material
+`assertCurrent`; plain-data validation accounts for 0.642% nearest-repository-caller samples.
+These percentages must not be added or assigned to a particular allocation interval.
+The actual fixture is Claude with a KDF-marked historical receipt and **no**
+`sourceIdentity`. A protected OpenCode-only optimization would not fix this path.
+
+| Narrow change | Estimated changed LOC | Complexity / reliability / confidence, 1–10 |
+| --- | --- | --- |
+| Fence one historical seed-selection read with the existing private read mechanism | 40–70 production; 340–400 regression; 60–90 documentation | 5 / 8 / 8 |
+
+Keep the material `stable()` body, Runtime `qualified()` callback, original KDF,
+serialized grant order, markerless algorithm, protected candidate tuple and all
+asynchronous preparation/settlement unchanged. Check every distinct outer/seed owner
+before and after the fixed synchronous digest; deduplicate only identical callback
+objects. Close the opaque read before calling owners again, then recheck private
+sticky/raw state. Compare the complete caller grant and its JSON order separately
+so a caller mismatch cannot poison an unrelated genuine seed. A malformed receipt
+still refuses; the closing owner checks now finish before receipt-digest comparison,
+so failure-path callback counts/error precedence are not claimed to be unchanged.
+
+The same-owner material path is expected to use four metadata callbacks instead
+of six; `qualified()` retains its separate fifth callback. This is a structural
+count, not a measured speedup. Acceptance requires real KDF/receipt/Header negatives,
+effectful Runtime qualification and public reentry controls, fresh strict builds,
+the original Create62 and admitted replay with their existing deadlines, and
+independent review. No performance PASS is established yet.
+
+The implemented seed-only change received two independent source reviews. Review
+also caught a caller-grant change that a closing callback could restore; pure
+full-value/order checks now bracket the digest itself as well as the final return.
+On the four-file working tree over `5d9f11de`, all **27 new regressions passed**
+in 17.956 s, with zero failures, cancellations or skips. This includes the real
+historical KDF Runtime path, effectful qualification, physical Header/receipt loss,
+independent owners, raw aliases, public reentry, private brands and malformed D.
+The counter assertion confirms five Runtime metadata checks while preserving D.
+Fresh strict ledger/Host builds passed in 1.305 / 8.613 s. Full Host test typing
+then received SIGKILL after 25.118 s with an empty diagnostic log; therefore the
+four-stage wrapper remains INCOMPLETE. All execution inputs and compiled output
+were unchanged across the test/type stages; final process censuses were empty,
+with no forced cleanup. Evidence: `working-tree-legacy-seed-fence-5d9f11de-6y9qn47j`.
+Original Create/C10 and complete published-source acceptance are still separate.
+
+On clean `6a37c848`, fresh strict ledger/Host builds passed with complete 216/1462
+output files; actual Electron SQLite ABI initialization also passed. Full Host test
+typing passed in 34.033 s with the original config and Go 600 MiB/1/50 scheduling.
+The separate full root type project received SIGKILL in 70.577 s with no diagnostic;
+its unchanged wrapper stopped, so Desktop E2E and Host-script type scopes did not run.
+The original Team UI run reached Vite's 4739 transformed modules and then received
+SIGKILL before Electron/CDP. Its original verifier refused; no UI control or PNG
+proof exists. All completed before/after manifests match and owned cleanup is empty.
+The signal's cause is not established. Incoming `5d9f11de` strengthens only the
+Gateway queue-threshold fixture; its author-reported tests are not fresh results here.
+
+Evidence: `published-create-ddeb6fad-1xxchpzk`,
+`create62-cpu-ddeb6fad-hkf9ygkc`, `qualification-6a37c848-team-prereqs-6bny_g8z`,
+`host-test-types-600m-6a37c848-xxoo3i3e`, `published-types-6a37c848-fmts_o_l`,
+and `desktop-team-6a37c848-00xx35c4`. Earlier results below retain their own source
+identity. Cancelled, skipped and queued CI do not qualify the current source.
 
 ### Published f8 C10 result and the Create recovery error contract
 

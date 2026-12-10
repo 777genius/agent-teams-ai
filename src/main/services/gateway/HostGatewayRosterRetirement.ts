@@ -140,11 +140,15 @@ export function createHostRosterBindingRetirement(
               (item) =>
                 item.teamName === owner.teamName &&
                 item.memberName === source.memberName &&
-                item.gatewayUsageRef === source.gatewayUsageRef
+                (item.gatewayUsageRef === source.gatewayUsageRef ||
+                  item.draftChange?.previous?.gatewayUsageRef === source.gatewayUsageRef)
             );
             const removed = confirmed.configuration.removedMembers.find(
               (member) =>
                 member.memberId === candidate?.memberId && member.name === source.memberName
+            );
+            const candidateSource = retirementSnapshot.sources.find(
+              (entry) => entry.gatewayUsageRef === binding?.gatewayUsageRef
             );
             if (
               !removed ||
@@ -152,6 +156,9 @@ export function createHostRosterBindingRetirement(
               removed.removalRevision !== revision ||
               !candidate ||
               !binding ||
+              !candidateSource ||
+              candidateSource.teamName !== owner.teamName ||
+              candidateSource.memberName !== source.memberName ||
               confirmed.configuration.members.some(
                 (member) => member.name.toLowerCase() === source.memberName.toLowerCase()
               )
@@ -167,14 +174,23 @@ export function createHostRosterBindingRetirement(
                   providerId: toOpenCodeGatewayProviderId(source),
                   defaultModelId: source.managed.modelId,
                 }) ||
-              !(Date.parse(source.lastBoundAt) < Date.parse(removed.removedAt))
+              !(Date.parse(source.lastBoundAt) < Date.parse(removed.removedAt)) ||
+              !(Date.parse(candidateSource.lastBoundAt) < Date.parse(removed.removedAt))
             )
               return [];
             return [
               {
                 memberName: source.memberName,
-                gatewayUsageRef: source.gatewayUsageRef,
+                gatewayUsageRef: binding.gatewayUsageRef,
                 boundAt: binding.boundAt,
+                ...(binding.gatewayUsageRef === source.gatewayUsageRef
+                  ? {}
+                  : {
+                      previous: {
+                        gatewayUsageRef: source.gatewayUsageRef,
+                        boundAt: binding.draftChange!.previous!.boundAt,
+                      },
+                    }),
               },
             ];
           });

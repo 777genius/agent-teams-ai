@@ -289,11 +289,15 @@ export async function captureReadinessSource(
 }> {
   const original = await observeReadinessSource(filePath, root, maximum, current);
   let lost = false;
-  const assertCurrent = async () => {
+  const checkCurrent = () => {
     if (lost) return held();
+    current();
+    if (lost) return held();
+  };
+  const assertCurrent = async () => {
     try {
-      current();
-      const next = await observeReadinessSource(filePath, root, maximum, current);
+      checkCurrent();
+      const next = await observeReadinessSource(filePath, root, maximum, checkCurrent);
       if (
         readinessOriginDigest(next.identity) !== readinessOriginDigest(original.identity) ||
         (original.bytes === null
@@ -301,7 +305,7 @@ export async function captureReadinessSource(
           : next.bytes === null || !original.bytes.equals(next.bytes))
       )
         return held();
-      current();
+      checkCurrent();
     } catch (error) {
       lost = true;
       throw error;

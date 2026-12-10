@@ -354,7 +354,7 @@ export async function prepareTeamThroughUi(
     fullPage: true,
   });
   const selection = await saveOnlyTeamThroughUi(desktop, team, before, reportStage);
-  reportStage?.('verify-saved-funding');
+  reportStage?.('read-saved-request');
   const saved = await invokeBounded<TeamCreateRequest | null>(
     page,
     'teams',
@@ -363,8 +363,11 @@ export async function prepareTeamThroughUi(
   );
   const savedMember = saved?.members.find((item) => item.name === managedMember);
   const savedExhaustionMember = saved?.members.find((item) => item.name === exhaustionMember);
+  reportStage?.('read-saved-bindings');
   const savedBindings = await bindings(page, selection);
+  reportStage?.('wait-saved-detach-commit');
   await waitForSavedGatewayDetach(desktop, selection, ordinaryDetach);
+  reportStage?.('verify-saved-funding');
   const savedFunding = retainedBeforeSave.map((expected) => {
     const actual = savedBindings.find((binding) => binding.memberName === expected.memberName);
     return {

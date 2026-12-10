@@ -46,6 +46,7 @@ import type {
   GatewayUsageSource,
 } from '../../core/domain/index';
 import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
+import type { GatewayMemberRetirementReceipt } from './gatewayBindingRetirement';
 
 export { sourceToUsageInfo } from './GatewayProviderStateHelpers';
 
@@ -392,10 +393,7 @@ export class GatewayProviderService {
   /** Called by Main after an original, confirmed roster removal under its configuration fence. */
   retireMemberBindings(
     teamName: string,
-    receipts: readonly Pick<
-      GatewayMemberBindingDto,
-      'memberName' | 'gatewayUsageRef' | 'boundAt'
-    >[],
+    receipts: readonly GatewayMemberRetirementReceipt[],
     assertCurrent: () => void
   ): Promise<void> {
     return this.retireBindings(teamName, receipts, assertCurrent);
@@ -425,9 +423,7 @@ export class GatewayProviderService {
 
   private async retireBindings(
     teamName: string,
-    receipts:
-      | readonly Pick<GatewayMemberBindingDto, 'memberName' | 'gatewayUsageRef' | 'boundAt'>[]
-      | undefined,
+    receipts: readonly GatewayMemberRetirementReceipt[] | undefined,
     assertCurrent?: () => void
   ): Promise<void> {
     await retireGatewayBindings(this.store, this.clock, teamName, receipts, assertCurrent);
@@ -596,7 +592,20 @@ export class GatewayProviderService {
       const source = state.sources.find(
         (candidate) => candidate.gatewayUsageRef === gatewayUsageRef
       );
-      if (source) source.hasRuntimeArtifact = true;
+      if (
+        !source?.hasActiveBinding ||
+        !state.bindings.some(
+          (binding) =>
+            binding.teamName === source.teamName &&
+            binding.memberName === source.memberName &&
+            (binding.gatewayUsageRef === gatewayUsageRef ||
+              binding.draftChange?.previous?.gatewayUsageRef === gatewayUsageRef)
+        )
+      )
+        throw new GatewayValidationError(
+          'The participant connection changed before publishing its runtime artifact.'
+        );
+      source.hasRuntimeArtifact = true;
     });
   }
 

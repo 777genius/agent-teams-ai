@@ -254,7 +254,7 @@ const profileOwnerSchema = z
   })
   .strict();
 type ProfileOwner = z.infer<typeof profileOwnerSchema>;
-const profileHeld = (): never => {
+const profileHeld: () => never = () => {
   throw profileError();
 };
 const profileIdentityIssuer = Symbol('runtime-profile-identity');
@@ -515,8 +515,8 @@ export class PreparedRuntimeProfileIdentity {
       }
       return field.value as RuntimeMemberProfile;
     };
-    let lost = false,
-      issued: PreparedRuntimeProfileIdentity | undefined;
+    let lost = false;
+    let issued: PreparedRuntimeProfileIdentity | undefined = undefined;
     const current = (observation?: ProfilePairObservation) => {
       if (lost) profileHeld();
       try {
