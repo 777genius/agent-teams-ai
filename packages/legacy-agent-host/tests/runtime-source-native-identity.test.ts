@@ -1041,17 +1041,24 @@ test(
       })
     );
     assert.equal((await f.index.lookup({ grant: f.grant, commandId: input.commandId }))?.phase, 'verified');
-    assert.equal(
-      (
-        await createTestRuntimeSourceIndex(f.profile, f.assertWriter).recover(
-          { grant: f.grant },
-          () => {}
-        )
-      )?.phase,
-      'published'
-    );
+    const verified = f.store.read(input.commandId);
+    assert(verified?.kind === 'runtime.source');
+    assert.equal(verified.phase, 'verified');
+    assert.equal(verified.resourceHeld, false);
     assert.deepEqual(f.reads(), ['TEST-before-admission']);
-    await f.index.close();
+    // A cold successor must not mutate the receipt while its original Index still owns it.
+    await assert.doesNotReject(f.index.close());
+    assert.deepEqual(f.store.read(input.commandId), verified);
+    const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter);
+    const recovered = await cold.recover({ grant: f.grant }, () => {});
+    assert.equal(recovered?.commandId, input.commandId);
+    assert.equal(recovered?.phase, 'published');
+    assert.equal(
+      await cold.recover({ grant: f.grant }, () => assert.fail('already published')),
+      null
+    );
+    await cold.close();
+    assert.deepEqual(f.reads(), ['TEST-before-admission']);
   }
 );
 
