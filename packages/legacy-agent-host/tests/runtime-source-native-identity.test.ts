@@ -1230,8 +1230,30 @@ test(
   },
   async (t) => {
     const f = fixture(t, 'opencode');
-    const selected = await f.index.publish(
-      (await f.input('TEST-v1-update', f.candidate('TEST-v1-update', '1.19.5'))),
+    await assert.rejects(f.index.current({ grant: f.grant }), { code: 'held' },
+      'fresh V1 cannot enter through the historical grant');
+    assert.deepEqual(f.reads(), []);
+    const installedProfile = teamHostProfileSchema.parse(f.profile);
+    const authority = {
+      version: 1 as const,
+      kind: 'host-profile' as const,
+      owner: { ownerId: installedProfile.owner.ownerId,
+        profileId: installedProfile.owner.profileId, storageRoot: f.root },
+      slot: { runtimeId: 'opencode' as const, managementSlot: 0, profileId: f.grant.profileId },
+    };
+    const grant = protectedRuntimeSourceGrantSchema.parse({ ...f.grant,
+      targetId: runtimeSourceFamilyAddress(authority, {
+        contextId: f.grant.contextId, projectPath: f.root }).sourceId,
+      sourceAuthority: { version: 1, kind: 'host-profile' } });
+    const index = createTestRuntimeSourceIndex(installedProfile, f.assertWriter, {
+      sourceAuthority: installRuntimeSourceAuthority(installedProfile, f.lease,
+        { kind: 'programmatic-host-profile' }),
+    });
+    const input = async (commandId: string, candidate: RuntimeSourceCandidate) => ({
+      grant, commandId, expectedRevision: (await index.current({ grant })).revision, candidate,
+    });
+    const selected = await index.publish(
+      (await input('TEST-v1-update', f.candidate('TEST-v1-update', '1.19.5'))),
       () => {}
     );
     assert.equal(selected.phase, 'published');
@@ -1239,13 +1261,14 @@ test(
     assert.equal(selected.selection?.nativeGeneration, 'v1');
     assert.equal(selected.selection?.engineVersion, undefined);
     await assert.rejects(
-      f.index.publish(
-        (await f.input('TEST-v1-too-old', f.candidate('TEST-v1-too-old', '1.15.9'))),
+      index.publish(
+        (await input('TEST-v1-too-old', f.candidate('TEST-v1-too-old', '1.15.9'))),
         () => {}
       ),
       { reason: 'unqualified-version' }
     );
     assert.deepEqual(f.reads(), ['TEST-v1-update']);
+    await index.close();
     await f.index.close();
   }
 );
