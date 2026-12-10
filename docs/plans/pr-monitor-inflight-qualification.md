@@ -1908,3 +1908,48 @@ Final qualification is tied to the exact source, cohort, receipts and main verif
 | E18 | Pinned source replay, conflict/tamper/rollback and coherent packed consumer | PASS — qualified producer cohort, native isolated current → previous → recovered receipt and main no-op verifier. |
 
 Protected merges and resulting-main verification are complete for the product chain. Historical failures and checkpoints above remain retained for diagnosis. No production account grant or live deployment is implied by fixture-provider evidence.
+
+## PR #1330 requalification — 2026-12-10
+
+The historical product-chain receipts above do not qualify the current PR head. On
+`ac1bbd96de58ca7192e95b25bbbf7d024cbc79df`, [native OpenCode run
+48579061901](https://github.com/777genius/agent-teams-ai/actions/runs/48579061901)
+finished **FAILED: 28/29 tests passed**, including two of three actual native cases.
+The exact source receipt identifies SDK `275251d2b4d0d3258149040a3f5936ff50e1f686`,
+candidate runtime `0.0.162`, Bun `1.4.4`, OpenCode `2.1.4`, Node `26.12.1`, and
+`darwin-x64`; no packaged delivery or external-provider inference is inferred.
+
+The offline restart preflight refused in 55 ms and preserved the original active
+lane. After restoring the local provider, the new run
+`dafecdc3-fdfa-4a75-831e-6dc78ba96f2b` failed with
+`runtime_not_ready: run_readiness_unknown`; the final app snapshot had no active
+lane and neither member was alive. The subsequent 30-second recovery assertion
+therefore correctly failed. Increasing that waiter or suppressing its warnings
+would not establish a recovered runtime.
+
+Artifact `16430396405` (SHA-256
+`86f8ece924aeccf76d65e02a4fbe1d779ea1f71ba7e1fda33f3178bf2aad01fc`)
+contains the exact failed `publicationRunId`, app launch state and bridge ledger.
+Its two owner diagnostic receipts report `target_unavailable`: failed launch
+retired the lane before fixture cleanup could capture its manifest. macOS stores
+the SDK data outside the uploaded case directories, so the original SDK owner
+failure cannot be recovered from this artifact. The closed SDK error can mean
+owner failure or deadline exhaustion; the current evidence does not distinguish
+those causes.
+
+The bounded follow-up repairs diagnostic target capture only: when the original
+primary lane is absent, read this TEST team's exact failed OpenCode publication
+and feed its run ID to the existing owner receipt projection. Existing manifests,
+unsafe paths, foreign teams, malformed or nonfailed publications cannot select a
+replacement owner. Launch behavior, SDK/native pins, readiness predicates,
+timeouts, Stop assertions and the three-native-case gate stay unchanged. This
+repair is not a native E2E pass or a claim that the underlying cause is fixed.
+
+The current real Electron [PR Monitor run
+48579061372](https://github.com/777genius/agent-teams-ai/actions/runs/48579061372)
+and [Notification Channels run
+48579061436](https://github.com/777genius/agent-teams-ai/actions/runs/48579061436)
+are successful; Notification executes on the pinned Ubuntu 24.04 runner. Full CI
+and the complete packaged matrix still require successful completion. PR #1330
+remains unmerged until all current mandatory gates pass; exact-main artifact and
+Pages verification follow the normal merge.
