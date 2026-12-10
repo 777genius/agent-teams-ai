@@ -152,12 +152,13 @@ export async function fixture(t: TestContext, openTarget = true,
   const identityOwner = new FileHostFingerprintIdentity(root,
     { ownerId: binding.backendId, profileId: 'TEST-profile' }, () => {});
   const qualify = async (baseProfile: RuntimeMemberProfile, assertStableOriginal: () => void = () => {}) => {
+    const principalId = baseProfile.principalId;
     const assertOriginal = () => {
       assertStableOriginal();
-      owner.withLaunchAuthority('profile-admin', 'read', () => {});
+      owner.withLaunchAuthority(principalId, 'read', () => {});
     };
     const delivery = structuredClone(team.definition.members.find(row => row.memberId === baseProfile.memberId)!.delivery!);
-    const readOriginal = () => owner.withLaunchAuthority('profile-admin', 'read', () => bindings.profileOriginal(delivery));
+    const readOriginal = () => owner.withLaunchAuthority(principalId, 'read', () => bindings.profileOriginal(delivery));
     const identity = identityOwner.readExisting() ?? identityOwner.createInitial(() => {
       assertOriginal();
       const original = readOriginal();

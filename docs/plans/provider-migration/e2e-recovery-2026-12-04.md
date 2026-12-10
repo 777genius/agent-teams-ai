@@ -1416,3 +1416,95 @@ cleanup and failed-cold negative cases. All four changed MJS files pass syntax
 checks and the diff passes whitespace validation. The original V2 helper bytes
 remain unchanged; independent source review found no blocking gap. These are
 harness controls, not native Windows qualification.
+
+### Native member fixture retains its own read principal (10 December)
+
+Existing P3/P4 native lead DO restart, main reference `d7bfffd9`, candidate
+`21f2876f`: the unchanged first native-member-actions test deliberately revokes
+`profile-admin` after preparing an action owned by `native-L`. The historical
+failure stack enters the fixture's hard-coded admin read fence in
+`assertOriginal`, before the native actor can complete its operation. Production
+native admission already carries the original native actor and input proof.
+Capture each qualified base profile's actual member principal once and use it
+in the two existing fixture read fences. Retain real Team authorization,
+original profile reads, fingerprint proofs and native action/provider guards;
+change no production code or test assertion. Scope: three semantic lines in the
+existing TEST fixture; complexity2/10, reliability9/10, confidence9/10 before
+execution. Validate the complete unchanged native-member-actions and
+runtime-control-authority suites against fresh stable Host output, including
+source/target revocation and foreign-actor refusals.
+
+The unchanged two-suite run completed with 20 PASS and 2 failures (49.163 s),
+without skips/cancellations. The native failure moved past the fixture read
+guards to the production startMember precheck, which still invokes the default
+profile-admin control fence despite receiving the native action's original
+authority. Do not replace that fixture control fence or count the scenario as
+PASS. The control file's final selected-restore case ended in a file-level
+failure after its first 9 cases passed; that boundary remains unqualified.
+
+### Native action keeps its original opening authority (10 December)
+
+The same existing P3/P4 restart on main reference `d7bfffd9`, candidate
+`21f2876f`, still fails after the fixture read correction: the unchanged
+native lead test reaches `startMember`, whose no-opening precheck demands
+the revoked default `profile-admin` grant. The native admission has already
+captured the actual source actor, target and current original grant. Its
+in-process callback is the same callback required by the later claim and
+allocation fences; it is not supplied by an RPC payload.
+
+Keep that explicit callback before and after the physical Team precheck,
+outside the Team fence, as the existing opening-currentness check does.
+Preserve the default `authorized('control')` branch when no callback is
+supplied, both `checkStart` gates, callback identity and every later guard.
+Scope: one local branch in `launchPreparation.ts`; complexity2/10,
+reliability9/10, confidence8/10 before execution. After a fresh Host build,
+run the unchanged native-member-actions, runtime-control-authority and
+aggregate launch/opening/preparation controls. No authority API, grant,
+deadline, assertion or native capability changes.
+
+The preceding bounded TAP diagnostic of the unchanged authority suite passed
+all 10 cases (14.615 s), including the original selected-restore callback.
+It produced no signal or error explaining the earlier file-level exit; that
+earlier failure is retained as unexplained, not treated as a fixed defect.
+
+Historical validation before environment recovery was INCOMPLETE: the
+canonical task-ledger prebuild completed, but full Host compilation ended
+with exit 137 and no compiler
+diagnostic in the standard attempt and both bounded attempts (Go worker/memory
+settings 2/1200 MiB and 1/900 MiB, each GOGC=50). One further full-scope attempt
+used the installed compiler's `--singleThreaded` scheduling option with
+GOMAXPROCS=1, GOMEMLIMIT=768MiB and GOGC=30; it also ended 137. These attempts
+retain the original tsconfig, strictness and emission scope. No affected
+runtime controls were run against potentially partial output. Source size
+and whitespace guards passed; no successful compilation or native acceptance
+was claimed from those guards.
+
+A separately labeled diagnostic emission attempt retained the full original
+Host source/declaration scope and used installed TypeScript 7.0.2 with
+`--noCheck --singleThreaded` (GOMAXPROCS=1, GOMEMLIMIT=768MiB, GOGC=30).
+It also ended with exit 137 and an empty compiler log. Thus even emission-only
+freshness was not established, and no runtime controls were started on that
+output. The required strict build/typecheck gate remained unchanged and
+INCOMPLETE at that point.
+
+After an environment restart recovered shared memory, the canonical STRICT
+Host build passed with its original compiler arguments and complete scope,
+including the task-ledger prebuild. The complete existing `typecheck:test`
+project also passed. Both used compiler resource bounds GOMAXPROCS=2,
+GOMEMLIMIT=1200MiB and GOGC=50; neither used diagnostic compiler options.
+The six unchanged native-member-actions, runtime-control-authority,
+team-launch, runtime-open-preparation, launch-preparation and
+launch-preparation-lineage files then passed 166/166 controls in 42.671 s,
+with no skips or cancellations. The original native lead succeeds after
+admin revocation while same-original replay, source/target grant refusals,
+default admin requirements and opening/preparation guards remain covered.
+The source, test and strictly emitted output hashes stayed unchanged through
+the run (candidate `21f2876f` plus source/fixture patch `77dd3340919ebabf`).
+The immutable SHA-256 manifest digests are
+`324e4f0080a17e98bfd07d0f7f3b7219d99e2da92ecb1d71bdaeac4961d666af`
+for all 733 Host source files and
+`c6e6569c6d0ade8db198dc7b1dd5ca2587086a1d42132cd51c8b8ec6b885f78e`
+for all 1,466 strictly emitted files.
+This later strict qualification resolves the local build limitation recorded
+above for this correction; the other migration E2E gates retain their own
+verdicts.
