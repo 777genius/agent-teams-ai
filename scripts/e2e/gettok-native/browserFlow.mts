@@ -157,6 +157,25 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
   const indicator = page.locator('[data-testid="gettok-subscription-indicator"]');
   assert.equal(await indicator.count(), 1, 'Exactly one global subscription indicator');
   const card = page.locator('[data-testid="gettok-subscription-card"]:visible').first();
+  const confirmCurrent = async (
+    snapshot: Awaited<ReturnType<typeof nativeSnapshot>>,
+    label: string,
+    heading: string | null,
+    tooltip?: string
+  ): Promise<boolean> => {
+    const confirmed = await nativeSnapshot(page);
+    return (
+      confirmed.sequence === snapshot.sequence &&
+      confirmed.phase === 'connected' &&
+      !confirmed.stale &&
+      !confirmed.refreshing &&
+      confirmed.status?.freshness === 'current' &&
+      heading !== null &&
+      !heading.endsWith(' · last known') &&
+      !label.includes(' · last known status') &&
+      !tooltip?.includes(' · last known status')
+    );
+  };
   const evidenceFor = (
     snapshot: Awaited<ReturnType<typeof nativeSnapshot>>,
     label: string | null,
@@ -239,7 +258,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
           period.limit === null
         )
           return false;
-        const [label, detail, paidUntil] = await Promise.all([
+        const [label, detail, paidUntil, heading] = await Promise.all([
           indicator.getAttribute('aria-label'),
           card.locator('p').first().textContent(),
           page.evaluate(
@@ -250,14 +269,17 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
               }).format(new Date(endsAt)),
             period.endsAt
           ),
+          card.locator('h3').textContent(),
         ]);
         const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
         const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
-        return paidLine === expectedLine &&
-          detail?.trim() ===
+        if (
+          paidLine !== expectedLine ||
+          detail?.trim() !==
             `${period.remaining} ${period.unit} remaining · paid until ${paidUntil}`
-          ? expectedLine
-          : false;
+        )
+          return false;
+        return (await confirmCurrent(snapshot, label!, heading)) ? expectedLine : false;
       }
     );
     await indicator.focus();
@@ -278,7 +300,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
           period.limit === null
         )
           return false;
-        const [label, detail, paidUntil, tooltip] = await Promise.all([
+        const [label, detail, paidUntil, tooltip, heading] = await Promise.all([
           indicator.getAttribute('aria-label'),
           card.locator('p').first().textContent(),
           page.evaluate(
@@ -290,6 +312,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
             period.endsAt
           ),
           page.getByRole('tooltip').textContent(),
+          card.locator('h3').textContent(),
         ]);
         const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
         const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
@@ -300,6 +323,7 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
           !tooltip?.split('\n').includes(expectedLine)
         )
           return false;
+        if (!(await confirmCurrent(snapshot, label!, heading, tooltip!))) return false;
         // Retain the exact main-process snapshot and surfaces that passed the
         // success predicate. A later background refresh must not replace evidence.
         return {

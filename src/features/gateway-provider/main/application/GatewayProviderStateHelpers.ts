@@ -158,6 +158,7 @@ export function sourceToUsageInfo(source: GatewayUsageSource): GatewayUsageSourc
     firstUsageDay: source.firstUsageDay,
     hasActiveBinding: source.hasActiveBinding,
     lastBoundAt: source.lastBoundAt,
+    lastIssuedBoundAt: source.lastIssuedBoundAt,
     lastUnboundAt: source.lastUnboundAt,
     hasRuntimeArtifact: source.hasRuntimeArtifact,
     runtimeArtifactRetiredAt: source.runtimeArtifactRetiredAt,

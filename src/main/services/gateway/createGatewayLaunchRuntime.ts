@@ -1,3 +1,5 @@
+import { AsyncResource } from 'node:async_hooks';
+
 import { getManagedModelRoute, toOpenCodeGatewayProviderId } from '@features/gateway-provider/main';
 import { TeamProjectContextRegistry } from '@features/team-project-context/main';
 import { createMemberGatewayRuntimeSeams } from '@main/services/team/provisioning/TeamProvisioningMemberGatewayRuntime';
@@ -56,9 +58,10 @@ export function createGatewayLaunchRuntime(deps: {
   onRetirementFailure?: () => void;
   onRecoveryFailure?: () => void;
   runsPath: string;
+  configurationOperation<T>(teamName: string, operation: () => Promise<T>): Promise<T>;
   host?: Pick<
     Parameters<typeof createHostGatewayRuntime>[0],
-    'captureHost' | 'readOperation' | 'configurationOperation' | 'assertArtifactOwner'
+    'captureHost' | 'readOperation' | 'assertArtifactOwner'
   > & {
     connector: Pick<
       OpenCodeLocalProviderConnector,
@@ -71,6 +74,7 @@ export function createGatewayLaunchRuntime(deps: {
     deps.host &&
     createHostGatewayRuntime({
       ...deps.host,
+      configurationOperation: deps.configurationOperation,
       feature: deps.feature,
       metadata,
       connector: {
@@ -98,6 +102,12 @@ export function createGatewayLaunchRuntime(deps: {
       },
       onRecoveryFailure: deps.onRecoveryFailure ?? deps.onRetirementFailure,
     });
+  // App composition runs outside a team mutation. Re-enter from that context
+  // so cleanup never inherits a caller's reentrant identity/team lock scope.
+  const retireStoppedArtifacts = AsyncResource.bind(retireStoppedArtifactsInScope);
+  const requestStoppedArtifactRetirement = () => {
+    void retireStoppedArtifacts().catch(() => deps.onRetirementFailure?.());
+  };
   const seams = createMemberGatewayRuntimeSeams({
     listMemberBindings: async (teamName) => {
       const owner = await gatewayBindingTeamName(teamName);
@@ -136,44 +146,55 @@ export function createGatewayLaunchRuntime(deps: {
     abortUnspawnedLaunch: (id) => metadata.abortUnspawnedLaunch(id),
     confirmLaunchStopped: async (id) => {
       await metadata.confirmLaunchStopped(id);
-      await retireStoppedArtifacts().catch(() => deps.onRetirementFailure?.());
+      requestStoppedArtifactRetirement();
     },
     confirmNativeTeamStopped: (teamName) => metadata.confirmNativeTeamStopped(teamName),
   });
-  async function retireStoppedArtifacts(): Promise<void> {
-    for (const source of await deps.feature.listGatewayUsageSources()) {
-      if (
-        source.hasActiveBinding ||
-        !source.hasRuntimeArtifact ||
-        (await metadata.hasUnfinishedRuns(source.gatewayUsageRef))
-      )
-        continue;
+  async function retireStoppedArtifactsInScope(): Promise<void> {
+    for (const candidate of await deps.feature.listGatewayUsageSources()) {
+      if (candidate.hasActiveBinding || !candidate.hasRuntimeArtifact) continue;
       try {
-        await metadata.runWhenStopped(source.gatewayUsageRef, async () => {
-          const target = {
-            teamName: source.teamName,
-            memberName: source.memberName,
-            gatewayUsageRef: source.gatewayUsageRef,
-          };
-          const request = {
-            ...target,
-            providerId: toOpenCodeGatewayProviderId(target),
-          };
-          const [result, captured] = await Promise.allSettled([
-            deps.connector.retireGatewayProvider(request),
-            deps.host
-              ? deps.host.connector.retireGatewayProvider(request)
-              : Promise.resolve({ retired: true }),
-          ]);
-          if (
-            result.status === 'fulfilled' &&
-            captured.status === 'fulfilled' &&
-            result.value.retired &&
-            captured.value.retired
-          )
-            await deps.feature.markRuntimeArtifactRetired(source.gatewayUsageRef);
-          else throw new Error('A stopped OpenCode artifact owner has not confirmed retirement.');
-        });
+        // Binding writes and Host preparation take this same team fence. Keep
+        // config -> run metadata -> source store ordering through physical
+        // retirement and its receipt, so a rebind cannot lose its artifact.
+        await deps.configurationOperation(candidate.teamName, () =>
+          metadata.runWhenStopped(candidate.gatewayUsageRef, async () => {
+            const source = (await deps.feature.listGatewayUsageSources()).find(
+              (item) => item.gatewayUsageRef === candidate.gatewayUsageRef
+            );
+            if (
+              !source ||
+              source.teamName !== candidate.teamName ||
+              source.memberName !== candidate.memberName ||
+              source.hasActiveBinding ||
+              !source.hasRuntimeArtifact
+            )
+              return;
+            const target = {
+              teamName: source.teamName,
+              memberName: source.memberName,
+              gatewayUsageRef: source.gatewayUsageRef,
+            };
+            const request = {
+              ...target,
+              providerId: toOpenCodeGatewayProviderId(target),
+            };
+            const [result, captured] = await Promise.allSettled([
+              deps.connector.retireGatewayProvider(request),
+              deps.host
+                ? deps.host.connector.retireGatewayProvider(request)
+                : Promise.resolve({ retired: true }),
+            ]);
+            if (
+              result.status === 'fulfilled' &&
+              captured.status === 'fulfilled' &&
+              result.value.retired &&
+              captured.value.retired
+            )
+              await deps.feature.markRuntimeArtifactRetired(source.gatewayUsageRef);
+            else throw new Error('A stopped OpenCode artifact owner has not confirmed retirement.');
+          })
+        );
       } catch {
         deps.onRetirementFailure?.();
       }
@@ -267,7 +288,9 @@ export function createGatewayLaunchRuntime(deps: {
             return async (input: Parameters<T['stop']>[0]) => {
               const result = await target.stop(input);
               await metadata.confirmOpenCodeStopped(input.teamName, Object.values(result.members));
-              await retireStoppedArtifacts().catch(() => deps.onRetirementFailure?.());
+              // Stop can hold the team lock while a bind waits for it under
+              // the identity fence. Only the durable stop receipt is awaited.
+              requestStoppedArtifactRetirement();
               return result;
             };
           const value: unknown = Reflect.get(target, property, target);

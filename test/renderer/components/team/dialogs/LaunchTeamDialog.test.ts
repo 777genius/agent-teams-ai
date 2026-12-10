@@ -4293,6 +4293,105 @@ describe('LaunchTeamDialog', () => {
     }
   );
 
+  it.each([false, true])(
+    'keeps authored GetTok teammates when lead funding hydrates (delayed=%s)',
+    async (delayed) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      const savedMembers = structuredClone(createTeamDraftMock.state.members);
+      const route = 'gateway-alice-0123456789ab/fixture-model';
+      createTeamDraftMock.state.members[0] = {
+        ...savedMembers[0],
+        name: 'alice',
+        providerId: 'opencode',
+        model: route,
+      };
+      createTeamDraftMock.state.syncModelsWithLead = true;
+      const preferenceKey = 'createTeam:lastMemberRuntimePreferences';
+      const ordinary = { name: 'alice', providerId: 'codex', model: 'gpt-5.4' };
+      localStorage.setItem(preferenceKey, JSON.stringify({ version: 1, members: [ordinary] }));
+      const binding = (memberName: string, managedModelRoute: string) => ({
+        teamName: 'team-alpha',
+        memberName,
+        profileId: 'gettok',
+        profileDisplayName: 'GetTok',
+        gatewayUsageRef: `TEST-${memberName}`,
+        boundAt: '2026-12-06T00:00:00.000Z',
+        credentialStatus: 'ready' as const,
+        managedDraftChange: 'replacement' as const,
+        managedModelRoute,
+        managed: {
+          kind: 'gettok' as const,
+          accountId: '1',
+          grantId: 'TEST-grant',
+          bindingId: `TEST-binding-${memberName}`,
+          keyId: `TEST-key-${memberName}`,
+          revision: 1,
+          runtimeId: 'opencode' as const,
+          modelId: 'fixture-model',
+        },
+      });
+      const bindings = [
+        binding('team-lead', 'gateway-team-lead-0123456789ab/fixture-model'),
+        binding('alice', route),
+      ];
+      let finish!: (value: typeof bindings) => void;
+      const lookup = new Promise<typeof bindings>((resolve) => {
+        finish = resolve;
+      });
+      const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);
+      listBindings.mockImplementation(() => (delayed ? lookup : Promise.resolve(bindings)));
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(CreateTeamDialog, {
+              open: true,
+              canCreate: true,
+              provisioningErrorsByTeam: {},
+              existingTeamNames: [],
+              activeTeams: [],
+              defaultProjectPath: '/tmp/project',
+              onClose: vi.fn(),
+              onCreate: vi.fn(async () => {}),
+              onOpenTeam: vi.fn(),
+            })
+          );
+          await flush();
+        });
+        if (delayed) {
+          expect(createTeamDraftMock.state.setSyncModelsWithLead).not.toHaveBeenCalled();
+          await act(async () => {
+            finish(bindings);
+            await flush();
+          });
+        }
+        expect(createTeamDraftMock.state.setSyncModelsWithLead).toHaveBeenCalledWith(false, {
+          persistStoredPreference: false,
+        });
+        expect(teamRosterEditorSectionMock.lastProps.members[0]).toMatchObject({
+          name: 'alice',
+          providerId: 'opencode',
+          model: route,
+        });
+        for (const [next] of createTeamDraftMock.state.setMembers.mock.calls) {
+          expect(next.find((member: { name: string }) => member.name === 'alice')).toMatchObject({
+            providerId: 'opencode',
+            model: route,
+          });
+        }
+        expect(JSON.parse(localStorage.getItem(preferenceKey)!).members).toContainEqual(ordinary);
+      } finally {
+        await act(async () => root.unmount());
+        createTeamDraftMock.state.members = savedMembers;
+        createTeamDraftMock.state.syncModelsWithLead = false;
+        listBindings.mockResolvedValue([]);
+        host.remove();
+      }
+    }
+  );
+
   it('allows ordinary lead model sync after Main stages a managed detach', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const listBindings = vi.mocked(api.gatewayProvider!.listGatewayBindings);

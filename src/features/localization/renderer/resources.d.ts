@@ -2907,6 +2907,10 @@ export default interface Resources {
         "title": "Startup"
       }
     },
+    "getTok": {
+      "remainingAllowance": "{{remaining}} {{unit}} remaining",
+      "unlimitedAllowance": "Unlimited {{unit}}"
+    },
     "notificationTriggers": {
       "add": {
         "cancel": "Cancel",
@@ -5882,6 +5886,8 @@ export default interface Resources {
         "optionalLabel": "Fast mode (optional)",
         "runtimeBackedHint": "Fast mode is runtime-backed and only unlocks when the resolved Anthropic launch model supports it."
       },
+      "getTokOrdinaryActivate": "Use {{provider}}",
+      "getTokOrdinaryInspection": "Inspecting {{provider}} does not remove GetTok funding. Confirm to switch providers.",
       "label": "Model (optional)",
       "localModels": {
         "addAndTest": "Add and test",

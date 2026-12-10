@@ -32,30 +32,39 @@ it('updates labels and history guidance with the selected locale while keeping f
       </I18nextProvider>
     );
   }
-  const tab = (label: string) =>
-    Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]')).find(
+  const option = (label: string) =>
+    Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
       (item) => item.textContent === label
     );
+  const open = async () => {
+    await act(async () => {
+      host
+        .querySelector('[role="combobox"]')!
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+    const control = host.querySelector('[role="combobox"]')!;
+    expect(document.getElementById(control.getAttribute('aria-controls')!)).not.toBeNull();
+  };
   const select = async (label: string) => {
-    const control = tab(label);
+    await open();
+    const control = option(label);
     expect(control).toBeDefined();
     await act(async () => {
-      control!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      control!.click();
     });
   };
   try {
     await act(async () => root.render(<Harness />));
-    expect(host.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe('Usage source');
-    expect(tab('All')).toBeDefined();
-    expect(tab('Other')).toBeDefined();
+    expect(host.querySelector('[role="combobox"]')?.getAttribute('aria-label')).toBe(
+      'Usage source'
+    );
+    expect(host.querySelector('[role="tab"]')).toBeNull();
     expect(host.textContent).toContain('GetTok history can change after delayed settlement.');
     await act(async () => instance.changeLanguage('ru'));
-    expect(host.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe(
+    expect(host.querySelector('[role="combobox"]')?.getAttribute('aria-label')).toBe(
       'Источник запросов'
     );
-    expect(tab('Все')).toBeDefined();
-    expect(tab('Другие')).toBeDefined();
-    expect(tab('GetTok')?.getAttribute('aria-selected')).toBe('true');
+    expect(host.querySelector('[role="combobox"]')?.textContent).toBe('GetTok');
     expect(host.textContent).toContain(
       'История GetTok может измениться после отложенного расчёта.'
     );

@@ -103,6 +103,8 @@ export function composeGatewayProviderRuntime(deps: {
     feature: gatewayProviderRuntime.feature,
     connector: gatewayProviderConnector,
     runsPath: join(deps.appDataPath, 'gateway-provider', 'runs.json'),
+    configurationOperation: (team, operation) =>
+      deps.configuration.runConfigurationOperation(team, operation),
     onRetirementFailure: () => logger.warn('Could not retire an owned gateway artifact.'),
     onRecoveryFailure: () => logger.warn('Host runtime usage metadata is unavailable.'),
     ...(deps.captureHost && deps.readHostOperation && hostArtifacts
@@ -110,8 +112,6 @@ export function composeGatewayProviderRuntime(deps: {
           host: {
             captureHost: deps.captureHost,
             readOperation: deps.readHostOperation,
-            configurationOperation: (team, operation) =>
-              deps.configuration.runConfigurationOperation(team, operation),
             assertArtifactOwner: (operation, providerId) => {
               if (!deps.assertHostArtifactOwner)
                 throw new Error('The selected Host gateway artifact owner is unavailable.');

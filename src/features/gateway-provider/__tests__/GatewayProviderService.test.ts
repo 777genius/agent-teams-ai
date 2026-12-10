@@ -252,6 +252,13 @@ describe('GatewayProviderService', () => {
     );
     expect(source?.lastBoundAt).toBe('2026-10-19T12:00:00.000Z');
     expect(source?.lastIssuedBoundAt).toBe(third.boundAt);
+    expect(await service.listUsageSources()).toEqual([
+      expect.objectContaining({
+        gatewayUsageRef: third.gatewayUsageRef,
+        lastBoundAt: '2026-10-19T12:00:00.000Z',
+        lastIssuedBoundAt: third.boundAt,
+      }),
+    ]);
   });
 
   it('keeps real bind chronology separate from monotonic receipts after a clock correction', async () => {

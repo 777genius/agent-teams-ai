@@ -550,10 +550,14 @@ export function redactNativeEvidence(
   );
 }
 
+export async function createNativeFixtureRoot(temporaryRoot: string): Promise<string> {
+  const root = await realpath(await mkdtemp(path.join(temporaryRoot, 'gettok-native-desktop-')));
+  await writeFile(path.join(root, '.gettok-native-e2e-owner'), root, { mode: 0o600 });
+  return root;
+}
+
 export async function createDesktopFixture(fixture: NativeFixture) {
-  const root = await mkdtemp(
-    path.join(process.env.GETTOK_NATIVE_E2E_TMP ?? os.tmpdir(), 'gettok-native-desktop-')
-  );
+  const root = await createNativeFixtureRoot(process.env.GETTOK_NATIVE_E2E_TMP ?? os.tmpdir());
   const names = [
     'home',
     'claude',
@@ -572,7 +576,6 @@ export async function createDesktopFixture(fixture: NativeFixture) {
     string
   >;
   await Promise.all(Object.values(dirs).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
-  await writeFile(path.join(root, '.gettok-native-e2e-owner'), root, { mode: 0o600 });
   await writeFile(
     path.join(dirs.sandbox, 'README.md'),
     '# Disposable native GetTok Desktop fixture\n'

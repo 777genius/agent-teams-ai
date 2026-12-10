@@ -5289,6 +5289,73 @@ describe('TeamModelSelector disabled Codex models', () => {
     });
   });
 
+  it.each(['anthropic', 'codex'] as const)(
+    'keeps the selected %s model when returning from GetTok inspection',
+    async (providerId) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      nativeSnapshot = {
+        sequence: 1,
+        phase: 'connected',
+        accountId: '1',
+        status: null,
+        models: [],
+        refreshing: false,
+        stale: false,
+        message: null,
+      };
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const onProviderChange = vi.fn();
+      const onValueChange = vi.fn();
+      await act(async () => {
+        root.render(
+          React.createElement(TeamModelSelector, {
+            providerId,
+            onProviderChange,
+            value: providerId === 'anthropic' ? 'opus' : 'gpt-5.4',
+            onValueChange,
+            preserveSelectedModel: true,
+            providerReadyById: { anthropic: true, codex: true },
+            getTokRecipient: {
+              memberName: 'team-lead',
+              bindings: {
+                teamName: 'alpha',
+                bindings: [],
+                boundMemberNames: new Set(),
+                pending: false,
+                error: null,
+                refresh: async () => [],
+              },
+            },
+          })
+        );
+        await Promise.resolve();
+      });
+      await act(async () => {
+        host
+          .querySelector<HTMLButtonElement>(
+            '[data-testid="team-model-selector-provider-nav-gettok"]'
+          )!
+          .click();
+        await Promise.resolve();
+      });
+      expect(host.querySelector('[aria-label="GetTok models"]')).not.toBeNull();
+      await act(async () => {
+        host
+          .querySelector<HTMLButtonElement>(
+            `[data-testid="team-model-selector-provider-nav-${providerId}"]`
+          )!
+          .click();
+        await Promise.resolve();
+      });
+      expect(onProviderChange).not.toHaveBeenCalled();
+      expect(onValueChange).not.toHaveBeenCalled();
+      expect(host.querySelector('[aria-label="GetTok models"]')).toBeNull();
+      await act(async () => root.unmount());
+    }
+  );
+
   it.each([
     ['anthropic', 'Use Claude', 'anthropic'],
     ['codex', 'Use Codex', 'codex'],

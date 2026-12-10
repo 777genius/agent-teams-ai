@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} மீதமுள்ளது",
+    "unlimitedAllowance": "வரம்பற்ற {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "Power-user விருப்பங்கள்: config ஐ ஏற்றுமதி/இறக்குமதி செய், இயல்புநிலைகளை மீட்டமை மற்றும் raw கட்டமைப்பு திருத்தம்.",

@@ -1022,6 +1022,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Inspecting {{provider}} does not remove GetTok funding. Confirm to switch providers.",
+    "getTokOrdinaryActivate": "Use {{provider}}",
     "codexCatalogFallbackMessage": "Showing a fallback model list. Account-specific and newly released models may be missing.",
     "codexCatalogFallbackTitle": "Live Codex models unavailable",
     "badges": {

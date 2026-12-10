@@ -1,5 +1,11 @@
 import { useAppTranslation } from '@features/localization/renderer';
-import { Tabs, TabsList, TabsTrigger } from '@renderer/components/ui/tabs';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@renderer/components/ui/select';
 
 import { validateTokenUsageSourceFilter } from '../../contracts';
 
@@ -15,13 +21,19 @@ export function UsageSourceFilter({
   const { t } = useAppTranslation('dashboard');
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <Tabs value={value} onValueChange={(next) => onChange(validateTokenUsageSourceFilter(next)!)}>
-        <TabsList aria-label={t('tokenUsage.sourceFilter.label')}>
-          <TabsTrigger value="all">{t('tokenUsage.sourceFilter.all')}</TabsTrigger>
-          <TabsTrigger value="gettok">GetTok</TabsTrigger>
-          <TabsTrigger value="other">{t('tokenUsage.sourceFilter.other')}</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <Select
+        value={value}
+        onValueChange={(next) => onChange(validateTokenUsageSourceFilter(next)!)}
+      >
+        <SelectTrigger className="w-auto min-w-32" aria-label={t('tokenUsage.sourceFilter.label')}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">{t('tokenUsage.sourceFilter.all')}</SelectItem>
+          <SelectItem value="gettok">GetTok</SelectItem>
+          <SelectItem value="other">{t('tokenUsage.sourceFilter.other')}</SelectItem>
+        </SelectContent>
+      </Select>
       {value === 'gettok' && (
         <p className="text-xs text-text-muted">{t('tokenUsage.sourceFilter.getTokHistory')}</p>
       )}

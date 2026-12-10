@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "剩餘 {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} 無限制"
+  },
   "tabs": {
     "advanced": {
       "description": "高階使用者選項：匯出/匯入設定、重設預設值和編輯原始設定。",

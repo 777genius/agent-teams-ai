@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Das Ansehen von {{provider}} hebt die GetTok-Finanzierung nicht auf. Bestätige den Anbieterwechsel.",
+    "getTokOrdinaryActivate": "{{provider}} verwenden",
     "codexCatalogFallbackMessage": "Es wird eine Ersatzmodellliste angezeigt. Kontospezifische und neu veröffentlichte Modelle fehlen möglicherweise.",
     "codexCatalogFallbackTitle": "Live-Codex-Modelle nicht verfügbar",
     "badges": {

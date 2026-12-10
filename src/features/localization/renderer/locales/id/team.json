@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Melihat {{provider}} tidak menghapus pendanaan GetTok. Konfirmasikan pergantian penyedia.",
+    "getTokOrdinaryActivate": "Gunakan {{provider}}",
     "codexCatalogFallbackMessage": "Menampilkan daftar model cadangan. Model khusus akun dan model yang baru dirilis mungkin tidak tersedia.",
     "codexCatalogFallbackTitle": "Model Codex langsung tidak tersedia",
     "badges": {

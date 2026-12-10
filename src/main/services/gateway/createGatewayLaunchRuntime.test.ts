@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -48,8 +49,12 @@ async function setup() {
   };
   const feature = {
     resolveMemberConnection: vi.fn(async () => null),
-    markRuntimeArtifactActive: vi.fn(async () => undefined),
-    markRuntimeArtifactRetired: vi.fn(async () => undefined),
+    markRuntimeArtifactActive: vi.fn(async () => {
+      source.hasRuntimeArtifact = true;
+    }),
+    markRuntimeArtifactRetired: vi.fn(async () => {
+      source.hasRuntimeArtifact = false;
+    }),
     listGatewayUsageSources: vi.fn(async () => [source]),
     retireTeamGatewayBindings: vi.fn(async () => undefined),
     retireMemberGatewayBindings: vi.fn(async () => undefined),
@@ -65,7 +70,15 @@ async function setup() {
     retireGatewayProvider: vi.fn(async () => ({ retired: true })),
   };
   const runsPath = path.join(directory, 'runs.json');
-  const runtime = createGatewayLaunchRuntime({ feature, connector, runsPath });
+  const configurationOperation = vi.fn(async <T>(_name: string, action: () => Promise<T>) =>
+    action()
+  );
+  const runtime = createGatewayLaunchRuntime({
+    feature,
+    connector,
+    runsPath,
+    configurationOperation,
+  });
   const input = {
     teamName: 'sandbox',
     expectedMembers: [
@@ -73,7 +86,7 @@ async function setup() {
     ],
   } as Parameters<TeamLaunchRuntimeAdapter['launch']>[0];
   const store = new GatewayRunMetadataStore(runsPath);
-  return { source, feature, connector, runtime, input, store, runsPath };
+  return { source, feature, connector, runtime, input, store, runsPath, configurationOperation };
 }
 
 async function setupLead(
@@ -144,9 +157,17 @@ async function setupLead(
     feature,
     connector,
     runsPath: path.join(directory, 'runs.json'),
+    configurationOperation: async <T>(team: string, action: () => Promise<T>) => {
+      if (!options.drafts) return action();
+      let result!: T;
+      await options.drafts.configurationOperation(team, async () => {
+        result = await action();
+      });
+      return result;
+    },
   });
   keys.readValueById.mockClear();
-  return { feature, runtime, connector, binding, keys, values };
+  return { feature, runtime, connector, binding, keys, values, request };
 }
 
 async function setupProjectLead() {
@@ -623,6 +644,119 @@ describe('ordinary and managed OpenCode lead resolution', () => {
 });
 
 describe('OpenCode gateway launch attempts', () => {
+  it('acknowledges Stop before independent retirement can acquire configuration ownership', async () => {
+    const context = new AsyncLocalStorage<string>();
+    const f = await setup();
+    let enter!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    f.configurationOperation.mockImplementationOnce(async (_name, action) => {
+      expect(context.getStore()).toBeUndefined();
+      enter();
+      await blocked;
+      return action();
+    });
+    const result = { members: {} } as Awaited<ReturnType<TeamLaunchRuntimeAdapter['stop']>>;
+    const adapter = f.runtime.wrapOpenCodeAdapter({
+      stop: vi.fn(async () => result),
+    } as unknown as TeamLaunchRuntimeAdapter);
+    const stopped = context.run('original-team-lock', () =>
+      adapter.stop({ teamName: 'sandbox' } as Parameters<TeamLaunchRuntimeAdapter['stop']>[0])
+    );
+    await entered;
+    try {
+      await expect(stopped).resolves.toBe(result);
+      expect(f.connector.retireGatewayProvider).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await f.runtime.retireStoppedArtifacts();
+    }
+  });
+
+  it('rechecks binding ownership after acquiring the original configuration fence', async () => {
+    const f = await setup();
+    f.configurationOperation.mockImplementationOnce(async (_name, action) => {
+      // The earlier retirement scan raced a completed bind on this same source.
+      f.source.hasActiveBinding = true;
+      return action();
+    });
+    await f.runtime.retireStoppedArtifacts();
+    expect(f.configurationOperation).toHaveBeenCalledExactlyOnceWith(
+      'sandbox',
+      expect.any(Function)
+    );
+    expect(f.connector.retireGatewayProvider).not.toHaveBeenCalled();
+    expect(f.feature.markRuntimeArtifactRetired).not.toHaveBeenCalled();
+  });
+
+  it('keeps a real same-source rebind behind artifact retirement and its persisted receipt', async () => {
+    let tail = Promise.resolve();
+    let queued: (() => void) | undefined;
+    const configurationOperation = <T>(_team: string, action: () => Promise<T>): Promise<T> => {
+      const run = tail.then(action);
+      tail = run.then(
+        () => undefined,
+        () => undefined
+      );
+      queued?.();
+      return run;
+    };
+    const f = await setupLead(false, {
+      drafts: {
+        isMemberSaved: async () => false,
+        hasSourceHistory: async () => false,
+        configurationOperation,
+      },
+    });
+    await f.feature.markRuntimeArtifactActive(f.binding.gatewayUsageRef);
+    await f.feature.unbindGatewayMember({ teamName: 'sandbox', memberName: 'team-lead' });
+    let enter!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    f.connector.retireGatewayProvider.mockImplementationOnce(async () => {
+      enter();
+      await blocked;
+      return { retired: true };
+    });
+    const retirement = f.runtime.retireStoppedArtifacts();
+    await entered;
+    const bindQueued = new Promise<void>((resolve) => {
+      queued = resolve;
+    });
+    const rebound = f.feature.bindGatewayMember(f.request);
+    await bindQueued;
+    try {
+      expect(await f.feature.listGatewayBindings('sandbox')).toEqual([]);
+      expect(await f.feature.listGatewayUsageSources()).toEqual([
+        expect.objectContaining({ hasActiveBinding: false, hasRuntimeArtifact: true }),
+      ]);
+    } finally {
+      release();
+      await retirement;
+    }
+    await expect(rebound).resolves.toMatchObject({ gatewayUsageRef: f.binding.gatewayUsageRef });
+    expect(await f.feature.listGatewayUsageSources()).toEqual([
+      expect.objectContaining({ hasActiveBinding: true, hasRuntimeArtifact: false }),
+    ]);
+    // A later preparation belongs to the rebound source and must stay active.
+    await f.feature.markRuntimeArtifactActive(f.binding.gatewayUsageRef);
+    await f.runtime.retireStoppedArtifacts();
+    expect(f.connector.retireGatewayProvider).toHaveBeenCalledOnce();
+    expect(await f.feature.listGatewayUsageSources()).toEqual([
+      expect.objectContaining({ hasActiveBinding: true, hasRuntimeArtifact: true }),
+    ]);
+  });
+
   it('retires a stopped source only after both canonical and Host artifacts are released', async () => {
     const f = await setup();
     const captured = {
@@ -633,10 +767,10 @@ describe('OpenCode gateway launch attempts', () => {
       feature: f.feature,
       connector: f.connector,
       runsPath: f.runsPath,
+      configurationOperation: f.configurationOperation,
       host: {
         captureHost: async () => undefined,
         readOperation: async () => undefined,
-        configurationOperation: async (_name, action) => action(),
         connector: captured,
       },
     });
@@ -663,11 +797,11 @@ describe('OpenCode gateway launch attempts', () => {
       feature: f.feature,
       connector: f.connector,
       runsPath: f.runsPath,
+      configurationOperation: f.configurationOperation,
       onRecoveryFailure,
       host: {
         captureHost: async () => undefined,
         readOperation: async () => undefined,
-        configurationOperation: async (_name, action) => action(),
         connector: f.connector,
       },
     });
@@ -707,6 +841,7 @@ describe('OpenCode gateway launch attempts', () => {
     await runtime.retireStoppedArtifacts();
     expect(connector.retireGatewayProvider).not.toHaveBeenCalled();
     await runtime.seams.confirmLaunchStopped?.(id);
+    await runtime.retireStoppedArtifacts();
     expect(connector.retireGatewayProvider).toHaveBeenCalledOnce();
     expect(feature.markRuntimeArtifactRetired).toHaveBeenCalledWith(source.gatewayUsageRef);
   });

@@ -152,13 +152,13 @@ export async function assertSourcePartitions(
   );
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('button', { name: 'Usage', exact: true }).click();
-  const filters = page.getByRole('tablist', { name: 'Usage source', exact: true });
+  const filter = page.getByRole('combobox', { name: 'Usage source', exact: true });
   for (const name of ['All', 'GetTok', 'Other']) {
-    const tab = filters.getByRole('tab', { name, exact: true });
-    await tab.click();
+    await filter.click();
+    await page.getByRole('option', { name, exact: true }).click();
     const expected = snapshots[name.toLowerCase()].summary;
     await poll(`rendered ${name} source metrics`, async () => {
-      if ((await tab.getAttribute('aria-selected')) !== 'true') return false;
+      if ((await filter.textContent())?.trim() !== name) return false;
       const billed = await page
         .locator('[data-metric="billing"] .usage-metric-value')
         .textContent();

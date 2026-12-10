@@ -30,18 +30,29 @@ export async function reconcileGetTokRevocations(
 ): Promise<void> {
   const local = await deps.store.read();
   const confirmedCustody = new Map<string, { accountId: string; revision: number }>();
+  if (Object.values(local.connections).some((connection) => connection.revoked)) {
+    try {
+      await serialize(() =>
+        deps.withCredentialLock(async () => {
+          const state = await deps.store.read();
+          const revoked = Object.entries(state.connections)
+            .filter(([, connection]) => connection.revoked)
+            .map(([grantId]) => grantId);
+          await deps.credentials.clearMany(revoked);
+        })
+      );
+    } catch {
+      // Retained revoked receipts retry credential deletion in the next pass.
+    }
+  }
   for (const [grantId, candidate] of Object.entries(local.connections)) {
-    if (!candidate.revoked && !candidate.revocationPending) continue;
+    if (candidate.revoked || !candidate.revocationPending) continue;
     try {
       const token = await serialize(() =>
         deps.withCredentialLock(async () => {
           const state = await deps.store.read();
           const current = state.connections[grantId];
-          if (current?.revoked) {
-            await deps.credentials.clear(grantId);
-            return;
-          }
-          if (!current?.revocationPending) return;
+          if (current?.revoked || !current?.revocationPending) return;
           const credential = await deps.credentials.read(grantId);
           if (
             !credential ||

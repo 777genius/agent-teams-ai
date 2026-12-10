@@ -477,6 +477,135 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     }
   );
 
+  it.each(['throw', 'result'] as const)(
+    'reuses the exact complete ordinary Create source after no dispatch without rereading Gateway (%s)',
+    async (mode) => {
+      const f = await fixture();
+      const request = f.operation();
+      request.payload = {
+        preparationId: 'TEST-preparation',
+        draft: {
+          ...f.draft,
+          savedSettings: {
+            cwd: f.host.root,
+            providerId: 'opencode',
+            model: 'gateway-acme-tools-0123456789ab/gpt-5',
+          },
+          members: [f.draft.members[1]],
+        },
+      };
+      const first = f.runtime.operations(request, async () => {
+        if (mode === 'throw') throw new BackendRoutingError('forbidden', 'not-dispatched');
+        return { ok: false, code: 'forbidden', outcome: 'not-dispatched' };
+      });
+      if (mode === 'throw') await expect(first).rejects.toThrow();
+      else await expect(first).resolves.toMatchObject({ outcome: 'not-dispatched' });
+      const before = await f.metadata.readHostOperation(
+        request.ownerResourceRef,
+        request.contextId,
+        'launch',
+        request.commandId
+      );
+      expect(before).toHaveLength(2);
+      expect(
+        before.every(
+          (row) => row.fundingSource === 'other' && !row.gatewayUsageRef && !row.hostDispatched
+        )
+      ).toBe(true);
+      const read = vi
+        .spyOn(f.feature, 'readGatewayRetirementSnapshot')
+        .mockRejectedValue(new Error('TEST Gateway read unavailable'));
+      f.keys.readValueById.mockClear();
+      const dispatch = vi.fn(async () => f.creation());
+      await expect(f.create().operations(request, dispatch)).resolves.toEqual(f.creation());
+      expect(dispatch).toHaveBeenCalledOnce();
+      expect(read).not.toHaveBeenCalled();
+      expect(f.keys.readValueById).not.toHaveBeenCalled();
+      expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+      const after = await f.metadata.readHostOperation(
+        request.ownerResourceRef,
+        request.contextId,
+        'launch',
+        request.commandId
+      );
+      expect(after.map((row) => row.id)).toEqual(before.map((row) => row.id));
+      expect(after.every((row) => row.hostDispatched && row.fundingSource === 'other')).toBe(true);
+    }
+  );
+
+  it.each([
+    'partial',
+    'unspecified-funding',
+    'mixed',
+    'new-command',
+    'changed-selection',
+    'changed-owner',
+    'changed-context',
+    'stale-owner',
+  ] as const)(
+    'does not reuse an ordinary Create classification beyond its exact retained evidence (%s)',
+    async (mode) => {
+      const f = await fixture();
+      const request = f.operation();
+      if (mode !== 'mixed')
+        request.payload = {
+          preparationId: 'TEST-preparation',
+          draft: {
+            ...f.draft,
+            savedSettings: {
+              cwd: f.host.root,
+              providerId: 'opencode',
+              model: 'gateway-acme-tools-0123456789ab/gpt-5',
+            },
+            members: [f.draft.members[1]],
+          },
+        };
+      const snapshot = f.metadata.snapshotHostLaunch.bind(f.metadata);
+      if (mode === 'partial')
+        vi.spyOn(f.metadata, 'snapshotHostLaunch')
+          .mockImplementationOnce(snapshot)
+          .mockRejectedValueOnce(new Error('TEST second participant receipt unavailable'));
+      if (mode === 'unspecified-funding')
+        vi.spyOn(f.metadata, 'snapshotHostLaunch').mockImplementation((input) => {
+          const { fundingSource: _fundingSource, ...legacy } = input;
+          return snapshot(legacy);
+        });
+      const firstDispatch = vi.fn(async () => {
+        throw new BackendRoutingError('forbidden', 'not-dispatched');
+      });
+      await expect(f.runtime.operations(request, firstDispatch)).rejects.toThrow();
+      expect(firstDispatch).toHaveBeenCalledOnce();
+      const read = vi
+        .spyOn(f.feature, 'readGatewayRetirementSnapshot')
+        .mockRejectedValue(new Error('TEST Gateway read unavailable'));
+      const retry = structuredClone(request);
+      if (mode === 'new-command') retry.commandId = 'TEST-unclassified-command';
+      if (mode === 'changed-owner') retry.ownerResourceRef = 'TEST-other-owner';
+      if (mode === 'changed-selection' || mode === 'changed-context') {
+        const input = createTeamLaunchPreparationInputSchema.parse(retry.payload);
+        if (mode === 'changed-selection')
+          input.draft.savedSettings.model = 'gateway-acme-tools-0123456789ab/gpt-4';
+        else input.draft.contextId = retry.contextId = 'TEST-other-context';
+        retry.payload = input;
+      }
+      const runtime =
+        mode === 'stale-owner'
+          ? f.create(async (_team, work) => {
+              f.host.revokeContext();
+              return work();
+            })
+          : f.create();
+      f.keys.readValueById.mockClear();
+      const dispatch = vi.fn(async () => f.creation());
+      await expect(runtime.operations(retry, dispatch)).rejects.toThrow();
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(f.keys.readValueById).not.toHaveBeenCalled();
+      if (['changed-selection', 'changed-context', 'stale-owner'].includes(mode))
+        expect(read).not.toHaveBeenCalled();
+      else expect(read).toHaveBeenCalledOnce();
+    }
+  );
+
   it.each(['team-lead', 'alice'] as const)(
     'launches saved funding A while %s has a live provisional choice B',
     async (memberName) => {
@@ -1229,9 +1358,13 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     const checks = f.validate.mock.calls.length;
     const writes = f.connector.configureGatewayProvider.mock.calls.length;
     f.expire();
+    const read = vi
+      .spyOn(f.feature, 'readGatewayRetirementSnapshot')
+      .mockRejectedValue(new Error('TEST Gateway read unavailable after completed dispatch'));
     const dispatch = vi.fn(async () => f.creation());
     await expect(f.runtime.operations(request, dispatch)).resolves.toEqual(f.creation());
     expect(dispatch).toHaveBeenCalledOnce();
+    expect(read).not.toHaveBeenCalled();
     expect(f.validate).toHaveBeenCalledTimes(checks);
     expect(f.connector.configureGatewayProvider).toHaveBeenCalledTimes(writes);
     expect(

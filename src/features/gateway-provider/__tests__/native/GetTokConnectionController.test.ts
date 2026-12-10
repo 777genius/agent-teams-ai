@@ -116,6 +116,63 @@ describe('GetTok native connection custody', () => {
     expect(f.controller.snapshot().models).toEqual([]);
   });
 
+  it('projects only public subscription and allowance fields from status', async () => {
+    const f = await setup();
+    const expected = status();
+    const remote = {
+      ...expected,
+      subscription: { ...expected.subscription!, credential: 'TEST-private-subscription' },
+      windows: expected.windows.map((window) => ({ ...window, credential: 'TEST-private-window' })),
+    };
+    f.client.status.mockResolvedValue(remote);
+    await f.connect();
+    expect(f.controller.snapshot().status).toEqual({
+      observedAt: expected.observedAt,
+      available: expected.available,
+      reason: expected.reason,
+      subscription: expected.subscription,
+      windows: expected.windows,
+      freshness: expected.freshness,
+    });
+    expect(JSON.stringify(f.publish.mock.calls)).not.toContain('TEST-private');
+  });
+
+  it.each([false, true])(
+    'clears retained revoked grants in one retriable vault pass (retry=%s)',
+    async (retry) => {
+      const f = await setup();
+      const revoked = Array.from({ length: 100 }, (_, index) => `revoked-${index}`);
+      await f.store.mutate((local) => {
+        for (const grantId of revoked) {
+          local.connections[grantId] = { accountId: '2', revision: 1, revoked: true };
+          f.secrets.set(grantId, f.token('2', grantId));
+        }
+      });
+      if (retry)
+        vi.mocked(f.credentials.clearMany).mockRejectedValueOnce(
+          new Error('Synthetic vault failure')
+        );
+      await f.connect();
+      expect(f.credentials.clearMany).toHaveBeenCalledExactlyOnceWith(revoked);
+      if (retry) {
+        expect(revoked.every((grantId) => f.secrets.has(grantId))).toBe(true);
+        await f.controller.refresh();
+        expect(f.credentials.clearMany).toHaveBeenCalledTimes(2);
+      }
+      expect(revoked.some((grantId) => f.secrets.has(grantId))).toBe(false);
+      expect(f.secrets.get('grant-1')).toEqual(f.token());
+      expect(f.credentials.clear).not.toHaveBeenCalled();
+      expect(
+        vi.mocked(f.credentials.read).mock.calls.every(([grantId]) => grantId === 'grant-1')
+      ).toBe(true);
+      expect(f.client.revoke).not.toHaveBeenCalled();
+      expect(f.controller.snapshot().phase).toBe('connected');
+      expect(
+        Object.values((await f.store.read()).connections).filter((entry) => entry.revoked)
+      ).toHaveLength(100);
+    }
+  );
+
   it('starts a new sign-in after canceling a pending secure-storage preflight', async () => {
     const f = await setup();
     await f.controller.start();

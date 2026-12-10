@@ -56,6 +56,7 @@ export interface TokenUsageGatewayUsageSource {
   agentId?: string;
   firstUsageDay: string;
   lastBoundAt: string;
+  lastIssuedBoundAt?: string;
   lastUnboundAt?: string;
   hasActiveBinding: boolean;
   hasRuntimeArtifact: boolean;

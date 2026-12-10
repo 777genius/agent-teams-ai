@@ -1,12 +1,20 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { toOpenCodeGatewayProviderId } from '@features/gateway-provider/main';
 import { parseOpenCodeQualifiedModelRef } from '@shared/utils/opencodeModelRef';
+import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
-import type { GatewayHostRunBinding } from './GatewayRunMetadataStore';
+import type {
+  GatewayHostCorrelation,
+  GatewayHostRunBinding,
+  GatewayLaunchSnapshot,
+} from './GatewayRunMetadataStore';
 import type {
   TeamMemberSettings,
   TeamSavedSettings,
 } from '@agent-teams/legacy-agent-host/team/contracts';
+import type { HostTeamOperation } from '@features/agent-backend/main';
 import type { GatewayUsageSourceInfo } from '@features/gateway-provider/main';
 
 export interface HostGatewayMember {
@@ -47,6 +55,46 @@ export function isManagedHostModel(
         toOpenCodeGatewayProviderId(source) === route.sourceId
     )
   );
+}
+
+/** A Create retry retains its explicit ordinary source, including the authored model selection. */
+export function hasRetainedOrdinaryHostCreation(
+  operation: HostTeamOperation,
+  selected: { teamName: string; members: readonly HostGatewayMember[] },
+  rows: readonly (GatewayLaunchSnapshot & { host: GatewayHostCorrelation })[],
+  fingerprint: string
+): boolean {
+  if (
+    operation.method !== 'team.creation.submit' ||
+    operation.handle ||
+    !selected.members.length ||
+    rows.length !== selected.members.length ||
+    new Set(rows.map((row) => row.memberName)).size !== rows.length ||
+    new Set(selected.members.map((member) => member.name)).size !== selected.members.length ||
+    !rows.some((row) => isDeepStrictEqual(row.host.original, operation))
+  )
+    return false;
+  return rows.every((row) => {
+    const member = selected.members.find((entry) => entry.name === row.memberName);
+    return (
+      member !== undefined &&
+      row.teamName === selected.teamName &&
+      row.fundingSource === 'other' &&
+      row.gatewayUsageRef === undefined &&
+      row.providerId ===
+        normalizeOptionalTeamProviderId(
+          member.provider === 'claude' ? 'anthropic' : member.provider
+        ) &&
+      row.host.ownerResourceRef === operation.ownerResourceRef &&
+      row.host.contextId === operation.contextId &&
+      row.host.commandId === operation.commandId &&
+      row.host.operation === 'launch' &&
+      row.host.selectionFingerprint === fingerprint &&
+      row.host.memberId === member.memberId &&
+      isDeepStrictEqual(row.host.expectedBinding, member.expectedBinding) &&
+      (!row.host.original || isDeepStrictEqual(row.host.original, operation))
+    );
+  });
 }
 
 /** Saved application selections before Host capture; native profiles remain owned by Host. */

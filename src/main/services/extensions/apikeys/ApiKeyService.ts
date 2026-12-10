@@ -91,6 +91,12 @@ export class ApiKeyService {
     }));
   }
 
+  /** Main-only marker lookup; duplicate records remain visible without decrypting values. */
+  async findIdsByEnvVarName(envVarName: string): Promise<string[]> {
+    const keys = await this.readStore();
+    return keys.filter((key) => key.envVarName === envVarName).map((key) => key.id);
+  }
+
   /** Main-only policy can strengthen this operation without changing the shared vault. */
   async save(request: ApiKeySaveRequest, policy: ApiKeyStoragePolicy = {}): Promise<ApiKeyEntry> {
     return this.serialize(async () =>
@@ -184,6 +190,17 @@ export class ApiKeyService {
       const filtered = keys.filter((k) => k.id !== id);
       if (filtered.length === keys.length) throw new Error(`API key not found: ${id}`);
       await this.writeStore(filtered);
+    });
+  }
+
+  /** Remove feature-owned markers in one snapshot, including duplicates and already-absent keys. */
+  async deleteByEnvVarNames(envVarNames: readonly string[]): Promise<void> {
+    if (!envVarNames.length) return;
+    const markers = new Set(envVarNames);
+    return this.serialize(async () => {
+      const keys = await this.readMutationStore();
+      const filtered = keys.filter((key) => !markers.has(key.envVarName));
+      if (filtered.length !== keys.length) await this.writeStore(filtered);
     });
   }
 

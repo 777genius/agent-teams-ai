@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "{{provider}} دیکھنے سے GetTok کی فنڈنگ ختم نہیں ہوتی۔ فراہم کنندہ بدلنے کی تصدیق کریں۔",
+    "getTokOrdinaryActivate": "{{provider}} استعمال کریں",
     "codexCatalogFallbackMessage": "متبادل ماڈلز کی فہرست دکھائی جا رہی ہے۔ آپ کے اکاؤنٹ کے مخصوص اور حال ہی میں جاری کردہ ماڈلز موجود نہ ہوں۔",
     "codexCatalogFallbackTitle": "لائیو Codex ماڈلز دستیاب نہیں ہیں",
     "badges": {

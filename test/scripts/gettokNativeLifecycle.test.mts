@@ -1,15 +1,35 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { createNativeFixtureRoot } from '../../scripts/e2e/gettok-native/support.mts';
 import { nativeLifecycleSummary } from '../../scripts/e2e/gettok-native/nativeLifecycle.mts';
 import {
   nativeDiagnosticEngineBinary,
   observeNativeLifecycle,
 } from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
+
+await test('native fixture ownership uses the canonical root for ordinary and aliased temp directories', async () => {
+  const temporary = await realpath(await mkdtemp(path.join(os.tmpdir(), 'gettok-canonical-root-')));
+  try {
+    const target = path.join(temporary, 'actual');
+    const alias = path.join(temporary, 'alias');
+    await mkdir(target);
+    await symlink(target, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    for (const location of [target, alias]) {
+      const root = await createNativeFixtureRoot(location);
+      assert.equal(root, await realpath(root));
+      assert.equal(path.dirname(root), target);
+      assert.equal(await readFile(path.join(root, '.gettok-native-e2e-owner'), 'utf8'), root);
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
 await test('runtime diagnostic accepts only hash-qualified original or exact staged OpenCode', async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'gettok-engine-pin-')));
   try {

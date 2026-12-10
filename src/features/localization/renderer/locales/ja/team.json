@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "{{provider}} を表示しても GetTok による費用負担は解除されません。プロバイダーの切り替えを確認してください。",
+    "getTokOrdinaryActivate": "{{provider}} を使用",
     "codexCatalogFallbackMessage": "代替のモデル一覧を表示しています。アカウント固有のモデルや新しくリリースされたモデルが含まれていない可能性があります。",
     "codexCatalogFallbackTitle": "Codex のライブモデルを利用できません",
     "badges": {

@@ -1,3 +1,4 @@
+import { useAppTranslation } from '@features/localization/renderer';
 import { Button } from '@renderer/components/ui/button';
 
 import type { TeamProviderId } from '@shared/types';
@@ -12,6 +13,7 @@ export function GetTokOrdinaryProviderActivation({
   disabled: boolean;
   onActivate(): void;
 }) {
+  const { t } = useAppTranslation('team');
   if (provider !== 'anthropic' && provider !== 'codex' && provider !== 'opencode') return null;
   const name = provider === 'anthropic' ? 'Claude' : provider === 'codex' ? 'Codex' : 'OpenCode';
   return (
@@ -20,10 +22,10 @@ export function GetTokOrdinaryProviderActivation({
       className="mb-3 rounded-md border border-border p-3 text-xs"
     >
       <p className="mb-2 text-text-muted">
-        Inspecting {name} does not remove GetTok funding. Confirm to switch providers.
+        {t('modelSelector.getTokOrdinaryInspection', { provider: name })}
       </p>
       <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={onActivate}>
-        Use {name}
+        {t('modelSelector.getTokOrdinaryActivate', { provider: name })}
       </Button>
     </div>
   );

@@ -716,6 +716,11 @@ for (const scenario of [
   'stale-indicator-date',
   'stale-card-date',
   'background-refresh-after-tooltip',
+  'publication-during-comparison',
+  'stale-published-during-comparison',
+  'stale-indicator-freshness',
+  'stale-card-freshness',
+  'stale-tooltip-freshness',
 ] as const) {
   await test(`shared status waits for one complete paid-period value: ${scenario}`, async () => {
     let reads = 0;
@@ -742,10 +747,14 @@ for (const scenario of [
       `Paid period: ${displayed()} / 10 USD · until ${displayedDate('indicator')}`;
     const detail = () => `${displayed()} USD remaining · paid until ${displayedDate('card')}`;
     const paragraph = { first: () => paragraph, textContent: async () => detail() };
+    const heading = {
+      textContent: async () =>
+        `Fixture plan${scenario === 'stale-card-freshness' && reads === 4 ? ' · last known' : ''}`,
+    };
     const card = {
       count: async () => 1,
       first: () => card,
-      locator: () => paragraph,
+      locator: (selector: string) => (selector === 'h3' ? heading : paragraph),
       getByRole: () => ({
         click: async () => {
           refreshClicked = true;
@@ -755,7 +764,8 @@ for (const scenario of [
     };
     const indicator = {
       count: async () => 1,
-      getAttribute: async () => `GetTok subscription: Fixture plan\n${periodLine()}`,
+      getAttribute: async () =>
+        `GetTok subscription: Fixture plan\n${periodLine()}${scenario === 'stale-indicator-freshness' && reads === 4 ? '\nUpdated earlier · last known status' : ''}`,
       focus: async () => undefined,
     };
     const evidence: { name: string; value: unknown }[] = [];
@@ -772,7 +782,7 @@ for (const scenario of [
             return paidUntil;
           }
           reads += 1;
-          if (scenario === 'background-refresh-after-tooltip' && reads >= 7) {
+          if (scenario === 'background-refresh-after-tooltip' && reads >= 9) {
             return {
               sequence: 7,
               phase: 'connected',
@@ -794,14 +804,19 @@ for (const scenario of [
               },
             };
           }
+          const changedDuringComparison =
+            scenario === 'publication-during-comparison' ||
+            scenario === 'stale-published-during-comparison';
+          const stale = scenario === 'stale-published-during-comparison' && reads === 5;
           return {
-            sequence: reads === 1 ? 1 : reads === 2 ? 2 : 4,
+            sequence:
+              reads === 1 ? 1 : reads === 2 ? 2 : changedDuringComparison && reads >= 5 ? 6 : 4,
             phase: 'connected',
-            stale: false,
+            stale,
             refreshing: refreshClicked && reads === 2,
             status: {
               observedAt: reads >= 3 ? 'after-refresh' : 'before-refresh',
-              freshness: 'current',
+              freshness: stale ? 'partial' : 'current',
               windows: [
                 {
                   kind: 'paid_period',
@@ -820,18 +835,34 @@ for (const scenario of [
             refreshClicked = true;
           },
           waitFor: async () => undefined,
-          textContent: async () => periodLine(),
+          textContent: async () =>
+            `${periodLine()}${scenario === 'stale-tooltip-freshness' && reads === 6 ? '\nUpdated earlier · last known status' : ''}`,
         }),
         screenshot: async () => Buffer.alloc(0),
         keyboard: { press: async () => undefined },
       },
     } as unknown as DesktopFixture;
     await assertSharedStatus(desktop);
-    // One pre-click snapshot, two refresh lifecycle observations, two matching-surface
-    // reads and one tooltip read. Success evidence reuses that exact successful observation.
-    assert.equal(reads, 6);
+    const interruptedComparison =
+      scenario.endsWith('-freshness') || scenario.endsWith('-comparison');
+    // Confirm after reading the DOM and reuse that observation for evidence.
+    // A publication after qualification must not replace the accepted snapshot.
+    assert.equal(reads, interruptedComparison ? 9 : 8);
     const confirmed = evidence.find((item) => item.name === 'shared-status-confirmed.json');
     assert(confirmed, 'Successful shared-status evidence is retained');
+    if (
+      scenario === 'publication-during-comparison' ||
+      scenario === 'stale-published-during-comparison'
+    ) {
+      const value = confirmed.value as {
+        sequence: number;
+        stale: boolean;
+        status: { freshness: string };
+      };
+      assert.equal(value.sequence, 6);
+      assert.equal(value.stale, false);
+      assert.equal(value.status.freshness, 'current');
+    }
     if (scenario === 'background-refresh-after-tooltip') {
       const value = confirmed.value as {
         refreshing: boolean;

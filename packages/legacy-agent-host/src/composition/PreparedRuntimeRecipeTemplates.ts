@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, types } from 'node:util';
 import type { RuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
 import { z } from 'zod';
 import { managementDigest, managementValuesEqual } from '../management/identity.js';
@@ -6,6 +6,12 @@ import { deriveProtectedMaterialFingerprint } from '../management/deriveProtecte
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
+import { assertRuntimeSourcePlainData } from './runtimeSourcePlainData.js';
+import {
+  assertMemberProfilePairsMatch,
+  normalizeMemberProfilePairs,
+} from './memberProfilePairChecks.js';
+import type { MemberEntry, MemberProfilePairs } from './MemberEntry.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { ProfileDigestIdentity } from '../management/commandIdentity.js';
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
@@ -314,14 +320,16 @@ export class PreparedRuntimeProfileIdentity {
   readonly #header: CapturedHostFingerprintIdentity;
   readonly #material: ReturnType<typeof profileMaterial>;
   readonly #fingerprint: string;
-  readonly #current: () => void;
+  readonly #current: (observation?: ProfilePairObservation) => void;
+  readonly #original: PreparedRuntimeProfileIdentity | undefined;
 
   private constructor(
     issuer: typeof profileIdentityIssuer,
     header: CapturedHostFingerprintIdentity,
     material: ReturnType<typeof profileMaterial>,
     fingerprint: string,
-    current: () => void
+    current: (observation?: ProfilePairObservation) => void,
+    original?: PreparedRuntimeProfileIdentity
   ) {
     if (issuer !== profileIdentityIssuer) profileHeld();
     current();
@@ -329,6 +337,7 @@ export class PreparedRuntimeProfileIdentity {
     this.#material = material;
     this.#fingerprint = fingerprint;
     this.#current = current;
+    this.#original = original;
     this.identity = Object.freeze({
       version: 1,
       fingerprintKdf: Object.freeze({ ...header.value.fingerprintKdf }),
@@ -365,24 +374,168 @@ export class PreparedRuntimeProfileIdentity {
     );
   }
 
+  /** The actual retained base authorizes this profile; a predecessor only authorizes preparation. */
+  static prepareForOriginal(
+    options: Omit<ProfilePreparation, 'assertCurrent'> & {
+      previous: PreparedRuntimeProfileIdentity;
+      original: PreparedRuntimeProfileIdentity;
+    }
+  ): Promise<PreparedRuntimeProfileIdentity> {
+    const { previous, original } = options;
+    if (
+      !PreparedRuntimeProfileIdentity.is(previous) ||
+      !PreparedRuntimeProfileIdentity.is(original) ||
+      previous.#header.value !== original.#header.value
+    )
+      return Promise.reject(profileError());
+    return PreparedRuntimeProfileIdentity.#capture(
+      {
+        ...options,
+        assertCurrent: () => original.assertCurrent(),
+        assertPreparationCurrent() {
+          previous.assertCurrent();
+          options.assertPreparationCurrent();
+        },
+      },
+      previous.#header,
+      previous,
+      original
+    );
+  }
+
+  /** Fixed synchronous projection. No observation token reaches the original metadata callback. */
+  static readMemberPairs(
+    entry: Pick<MemberEntry, 'baseProfile' | 'profile' | 'baseProfileIdentity' | 'profileIdentity'>,
+    readMetadata: () => MemberProfilePairs
+  ): MemberProfilePairs {
+    const base = entry.baseProfileIdentity,
+      profile = entry.profileIdentity;
+    if (!PreparedRuntimeProfileIdentity.is(base) || !PreparedRuntimeProfileIdentity.is(profile))
+      profileHeld();
+    const digests = (
+      raw: { baseProfile: RuntimeMemberProfile; profile: RuntimeMemberProfile },
+      observation?: ProfilePairObservation
+    ): MemberProfilePairs => ({
+      baseConfigurationDigest: base.#digest(raw.baseProfile, observation),
+      baseConfigurationIdentity: structuredClone(base.identity),
+      configurationDigest: profile.#digest(raw.profile, observation),
+      configurationIdentity: structuredClone(profile.identity),
+    });
+    if (profile.#original !== base || base.#original !== undefined) {
+      digests(entry);
+      const selected = normalizeMemberProfilePairs(readMetadata());
+      if (entry.baseProfileIdentity !== base || entry.profileIdentity !== profile) profileHeld();
+      assertMemberProfilePairsMatch(entry, selected, digests(entry));
+      return selected;
+    }
+    const raw = () => {
+      if (types.isProxy(entry)) profileHeld();
+      const fields = Object.getOwnPropertyDescriptors(entry);
+      for (const name of ['baseProfile', 'profile', 'baseProfileIdentity', 'profileIdentity'])
+        if (!fields[name] || !Object.hasOwn(fields[name], 'value')) profileHeld();
+      if (fields.baseProfileIdentity!.value !== base || fields.profileIdentity!.value !== profile)
+        profileHeld();
+      const value = {
+        baseProfile: fields.baseProfile!.value as RuntimeMemberProfile,
+        profile: fields.profile!.value as RuntimeMemberProfile,
+      };
+      try {
+        assertRuntimeSourcePlainData(value);
+      } catch {
+        profileHeld();
+      }
+      return value;
+    };
+    const inspect = (observation: ProfilePairObservation) => {
+      const value = raw(),
+        before = structuredClone(value),
+        fresh = digests(value, observation);
+      if (!isDeepStrictEqual(raw(), before)) profileHeld();
+      return { raw: before, fresh };
+    };
+    base.#current();
+    const observation = new ProfilePairObservation(base);
+    let selected: MemberProfilePairs | undefined, failure: { error: unknown } | undefined;
+    try {
+      inspect(observation);
+      selected = normalizeMemberProfilePairs(readMetadata());
+      const current = inspect(observation);
+      assertMemberProfilePairsMatch(current.raw, selected, current.fresh);
+    } catch (error) {
+      failure = { error };
+    } finally {
+      observation.close();
+      try {
+        base.#current();
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+    if (failure) throw failure.error;
+    if (!selected) profileHeld();
+    // The closing owner may reenter a public read. It receives no scoped token;
+    // recheck every raw alias and nominal after that callback has returned.
+    const finalObservation = new ProfilePairObservation(base);
+    try {
+      const current = inspect(finalObservation);
+      assertMemberProfilePairsMatch(current.raw, selected, current.fresh);
+    } finally {
+      finalObservation.close();
+    }
+    return selected;
+  }
+
   static async #capture(
     options: ProfilePreparation,
     header: CapturedHostFingerprintIdentity,
-    previous?: PreparedRuntimeProfileIdentity
+    previous?: PreparedRuntimeProfileIdentity,
+    original?: PreparedRuntimeProfileIdentity
   ): Promise<PreparedRuntimeProfileIdentity> {
-    const original = runtimeMemberProfileSchema.parse(options.profile);
+    const captured = runtimeMemberProfileSchema.parse(options.profile);
+    const originalCurrent = options.assertCurrent;
     const owner = profileOwnerSchema.parse({
       ownerId: header.value.ownerId,
       profileId: header.value.profileId,
     });
-    const material = profileMaterial(original, owner);
-    let lost = false;
-    const current = () => {
+    const material = profileMaterial(captured, owner);
+    const assertParent = () => {
+      if (types.isProxy(options)) profileHeld();
+      const parent = Object.getOwnPropertyDescriptor(options, 'assertCurrent');
+      if (!parent || !Object.hasOwn(parent, 'value') || parent.value !== originalCurrent)
+        profileHeld();
+    };
+    const rawProfile = (pure: boolean): RuntimeMemberProfile => {
+      if (!pure) return options.profile;
+      const field = Object.getOwnPropertyDescriptor(options, 'profile');
+      if (!field || !Object.hasOwn(field, 'value')) profileHeld();
+      try {
+        assertRuntimeSourcePlainData(field.value);
+      } catch {
+        profileHeld();
+      }
+      return field.value as RuntimeMemberProfile;
+    };
+    let lost = false,
+      issued: PreparedRuntimeProfileIdentity | undefined;
+    const current = (observation?: ProfilePairObservation) => {
       if (lost) profileHeld();
       try {
+        assertParent();
+        const raw = rawProfile(observation !== undefined);
         header.assertCurrent();
-        options.assertCurrent();
-        if (!sameProfileMaterial(options.profile, original)) profileHeld();
+        if (original !== undefined) {
+          if (observation === undefined) original.assertCurrent();
+          else original.#current(observation);
+        } else if (!ProfilePairObservation.includes(observation, issued)) {
+          checkTemplateGuard(originalCurrent.call(options));
+        }
+        assertParent();
+        if (
+          lost ||
+          !sameProfileMaterial(raw, captured) ||
+          !sameProfileMaterial(rawProfile(observation !== undefined), captured)
+        )
+          profileHeld();
       } catch (error) {
         lost = true;
         throw error;
@@ -409,8 +562,10 @@ export class PreparedRuntimeProfileIdentity {
       header,
       material,
       fingerprint,
-      current
+      current,
+      original
     );
+    issued = result;
     preparing();
     return result;
   }
@@ -431,13 +586,34 @@ export class PreparedRuntimeProfileIdentity {
 
   digest(profile: RuntimeMemberProfile): string {
     if (!PreparedRuntimeProfileIdentity.is(this)) profileHeld();
-    this.assertCurrent();
+    return this.#digest(profile);
+  }
+
+  #digest(profile: RuntimeMemberProfile, observation?: ProfilePairObservation): string {
+    const check = () =>
+      observation === undefined ? this.assertCurrent() : this.#current(observation);
+    check();
     const value = runtimeMemberProfileSchema.parse(profile);
     const material = profileMaterial(value, profileOwnerSchema.parse(this.#material.owner));
     if (!sameProfileMaterial(material, this.#material)) profileHeld();
     const result = profileDigest(value, this.identity.fingerprintKdf, this.#fingerprint);
-    this.assertCurrent();
+    check();
     return result;
+  }
+}
+
+/** Local to one fixed pair read; never ambient, passed to caller code, or retained across an await. */
+class ProfilePairObservation {
+  #live = true;
+  constructor(readonly original: PreparedRuntimeProfileIdentity) {}
+  static includes(
+    value: ProfilePairObservation | undefined,
+    original: PreparedRuntimeProfileIdentity | undefined
+  ): boolean {
+    return value !== undefined && #live in value && value.#live && value.original === original;
+  }
+  close(): void {
+    this.#live = false;
   }
 }
 

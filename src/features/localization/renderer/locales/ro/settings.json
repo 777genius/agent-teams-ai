@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "Au rămas {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} fără limită"
+  },
   "tabs": {
     "advanced": {
       "description": "Opțiuni pentru utilizatori avansați: export/import configurație, resetare la valori implicite și editare brută a configurației.",

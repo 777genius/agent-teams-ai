@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "查看 {{provider}} 不会取消 GetTok 付费支持。请确认切换服务商。",
+    "getTokOrdinaryActivate": "使用 {{provider}}",
     "codexCatalogFallbackMessage": "正在显示备用模型列表。特定于账户的模型和最新发布的模型可能会缺失。",
     "codexCatalogFallbackTitle": "实时 Codex 模型不可用",
     "badges": {

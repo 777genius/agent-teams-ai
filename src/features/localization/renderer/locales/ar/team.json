@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "استعراض {{provider}} لا يلغي تمويل GetTok. أكّد تغيير المزوّد.",
+    "getTokOrdinaryActivate": "استخدام {{provider}}",
     "codexCatalogFallbackMessage": "يتم عرض قائمة احتياطية بالنماذج. قد لا تظهر النماذج الخاصة بحسابك أو النماذج التي تم إصدارها حديثًا.",
     "codexCatalogFallbackTitle": "نماذج Codex المباشرة غير متاحة",
     "badges": {

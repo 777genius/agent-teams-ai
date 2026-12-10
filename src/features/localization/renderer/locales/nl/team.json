@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Het bekijken van {{provider}} verwijdert de GetTok-financiering niet. Bevestig de wijziging van provider.",
+    "getTokOrdinaryActivate": "{{provider}} gebruiken",
     "codexCatalogFallbackMessage": "Er wordt een reservemodellenlijst weergegeven. Accountspecifieke en nieuw uitgebrachte modellen kunnen ontbreken.",
     "codexCatalogFallbackTitle": "Live Codex-modellen niet beschikbaar",
     "badges": {

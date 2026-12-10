@@ -118,6 +118,7 @@ export const LeadModelRow = ({
   const { isLight } = useTheme();
   const hasActiveProviderNotice = Boolean(providerNoticeById?.[providerId]);
   const [modelExpanded, setModelExpanded] = useState(hasActiveProviderNotice);
+  const [modelEditorOpened, setModelEditorOpened] = useState(hasActiveProviderNotice);
   const [inspectGetTok, setInspectGetTok] = useState(false);
   const getTokConnection = useGetTokConnection();
   const leadColorSet = getTeamColorSet(resolveTeamLeadColorName());
@@ -189,6 +190,9 @@ export const LeadModelRow = ({
       setModelExpanded(true);
     }
   }, [hasActiveProviderNotice, modelExpanded]);
+  useEffect(() => {
+    if (modelExpanded) setModelEditorOpened(true);
+  }, [modelExpanded]);
 
   // Managed lead routes are participant-specific, including restored drafts.
   useEffect(() => {
@@ -342,8 +346,11 @@ export const LeadModelRow = ({
           </div>
         </div>
       ) : null}
-      {(!runtimeSelectionUnresolved || inspectGetTok) && modelExpanded ? (
-        <div className={cn('col-span-full min-w-0 space-y-2', isFlatRoster ? '-mx-1.5' : 'mx-0.5')}>
+      {(!runtimeSelectionUnresolved || inspectGetTok) && (modelExpanded || modelEditorOpened) ? (
+        <div
+          hidden={!modelExpanded}
+          className={cn('col-span-full min-w-0 space-y-2', isFlatRoster ? '-mx-1.5' : 'mx-0.5')}
+        >
           <TeamModelSelector
             initiallyInspectGetTok={inspectGetTok}
             getTokRecipient={

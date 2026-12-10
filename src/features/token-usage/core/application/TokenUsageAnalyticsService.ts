@@ -426,7 +426,9 @@ export class TokenUsageAnalyticsService implements TokenUsageAnalyticsServicePor
       const pendingBind =
         state === undefined ||
         state.lastSuccessfulAt === undefined ||
-        state.lastSuccessfulAt < source.lastBoundAt;
+        (source.lastIssuedBoundAt !== undefined
+          ? state.lastSuccessfulBindingReceipt !== source.lastIssuedBoundAt
+          : state.lastSuccessfulAt < source.lastBoundAt);
       if (state === undefined || pendingBind || state.degraded) {
         complete = false;
         degradedTeamIds.add(teamIdForName(source.teamName));

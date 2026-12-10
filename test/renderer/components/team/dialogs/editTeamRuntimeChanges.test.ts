@@ -264,15 +264,20 @@ describe('getMembersRequiringRuntimeRestart', () => {
 
   it('matches an accepted submitted roster with its nondefault backend and fast mode', () => {
     const member = {
-      name: 'alice', role: 'Reviewer', providerId: 'codex' as const,
-      providerBackendId: 'codex-native' as const, model: 'gpt-5.4-mini', fastMode: 'off' as const,
+      name: 'alice',
+      role: 'Reviewer',
+      providerId: 'codex' as const,
+      providerBackendId: 'codex-native' as const,
+      model: 'gpt-5.4-mini',
+      fastMode: 'off' as const,
     };
     const fields = { name: ' Team A ', description: ' desc ', color: ' blue ' };
     const submitted = buildEditTeamSubmittedSourceSnapshot({ ...fields, members: [member] });
     const accepted = buildEditTeamSourceSnapshot({ ...fields, members: [member as any] });
     expect(submitted).toBe(accepted);
     expect(JSON.parse(submitted).members[0]).toMatchObject({
-      providerBackendId: 'codex-native', fastMode: 'off',
+      providerBackendId: 'codex-native',
+      fastMode: 'off',
     });
   });
 

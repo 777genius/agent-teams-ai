@@ -165,8 +165,28 @@ export async function refreshGetTokConnection(context: RefreshContext): Promise<
         observedAt: status.observedAt,
         available: status.available,
         reason: status.reason,
-        subscription: status.subscription,
-        windows: status.windows,
+        subscription: status.subscription
+          ? {
+              id: status.subscription.id,
+              planId: status.subscription.planId,
+              planName: status.subscription.planName,
+              status: status.subscription.status,
+              startsAt: status.subscription.startsAt,
+              endsAt: status.subscription.endsAt,
+              renewalStatus: status.subscription.renewalStatus,
+              cancellationEffectiveAt: status.subscription.cancellationEffectiveAt,
+            }
+          : null,
+        windows: status.windows.map((window) => ({
+          kind: window.kind,
+          unit: window.unit,
+          startsAt: window.startsAt,
+          endsAt: window.endsAt,
+          limit: window.limit,
+          used: window.used,
+          remaining: window.remaining,
+          unlimited: window.unlimited,
+        })),
         freshness: status.freshness,
       },
       models: models.models

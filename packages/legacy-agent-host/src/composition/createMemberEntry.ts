@@ -2,12 +2,16 @@ import { isDeepStrictEqual } from 'node:util';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { canonicalManagementValue, managementValuesEqual } from '../management/identity.js';
-import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
+import { sameProfileDigestPair } from '../management/commandIdentity.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { applyLaunchConfiguration, selectedLaunchConfiguration } from './launchConfiguration.js';
 import { PreparedRuntimeProfileIdentity } from './PreparedRuntimeRecipeTemplates.js';
+import {
+  assertMemberProfilePairsMatch,
+  normalizeMemberProfilePairs as pairs,
+} from './memberProfilePairChecks.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type {
@@ -28,7 +32,6 @@ import type { RuntimeBinding } from '../runtime/contracts.js';
 const held = (): never => {
   throw new TeamLaunchError('hold', 'runtime-profile-original');
 };
-const hash = /^[a-f0-9]{64}$/u;
 
 /** Captured profiles have already passed the schema; preserve canonical optional omissions. */
 const sameCapturedProfile = (value: RuntimeMemberProfile, original: RuntimeMemberProfile) =>
@@ -57,28 +60,6 @@ function metadata(profile: RuntimeMemberProfile): RuntimeMemberProfileMetadata {
       ? { nativeGeneration: profile.nativeGeneration }
       : {}),
   };
-}
-
-function pairs(value: MemberProfilePairs): MemberProfilePairs {
-  if (
-    !value ||
-    !validProfileDigestPairs(value) ||
-    typeof value.configurationDigest !== 'string' ||
-    typeof value.baseConfigurationDigest !== 'string' ||
-    !hash.test(value.configurationDigest) ||
-    !hash.test(value.baseConfigurationDigest)
-  )
-    held();
-  return structuredClone({
-    configurationDigest: value.configurationDigest,
-    ...(Object.hasOwn(value, 'configurationIdentity')
-      ? { configurationIdentity: value.configurationIdentity! }
-      : {}),
-    baseConfigurationDigest: value.baseConfigurationDigest,
-    ...(Object.hasOwn(value, 'baseConfigurationIdentity')
-      ? { baseConfigurationIdentity: value.baseConfigurationIdentity! }
-      : {}),
-  });
 }
 
 function original(read: () => MemberProfileOriginal): MemberProfileOriginal {
@@ -127,8 +108,10 @@ function effectiveProfile(base: RuntimeMemberProfile, selection: TeamRuntimeSele
 
 /** Scope loss short-circuits the same single original read in both metadata views. */
 export function sameMetadataOriginal(
-  scope: HostedTeam['definition']['scope'], originalScope: HostedTeam['definition']['scope'],
-  original: MemberProfileOriginal, readOriginal: () => MemberProfileOriginal
+  scope: HostedTeam['definition']['scope'],
+  originalScope: HostedTeam['definition']['scope'],
+  original: MemberProfileOriginal,
+  readOriginal: () => MemberProfileOriginal
 ): boolean {
   if (!managementValuesEqual(scope, originalScope)) return false;
   const current = readOriginal();
@@ -136,12 +119,15 @@ export function sameMetadataOriginal(
 }
 
 /** One captured metadata pass. The caller performs the final close after all member callbacks. */
-export function captureMetadataOriginal(options: {
-  team: HostedTeam;
-  observedOriginal: MemberProfileOriginal;
-  readOriginal(): MemberProfileOriginal;
-  assertOriginal(): void;
-}, binding: RuntimeBinding): RuntimeMemberOriginal {
+export function captureMetadataOriginal(
+  options: {
+    team: HostedTeam;
+    observedOriginal: MemberProfileOriginal;
+    readOriginal(): MemberProfileOriginal;
+    assertOriginal(): void;
+  },
+  binding: RuntimeBinding
+): RuntimeMemberOriginal {
   options.assertOriginal();
   const original = options.observedOriginal,
     team = options.team,
@@ -151,7 +137,9 @@ export function captureMetadataOriginal(options: {
     if (lost) throw new RuntimeOwnerError('hold');
     try {
       options.assertOriginal();
-      if (!sameMetadataOriginal(team.definition.scope, scope, original, () => options.readOriginal()))
+      if (
+        !sameMetadataOriginal(team.definition.scope, scope, original, () => options.readOriginal())
+      )
         throw new RuntimeOwnerError('hold');
     } catch (error) {
       lost = true;
@@ -163,16 +151,27 @@ export function captureMetadataOriginal(options: {
 }
 
 /** Read actual selection metadata without preparing material, mutating the Team or granting work. */
-export function createMemberObservation(options: MemberObservationOptions): RuntimeMemberObservation {
+export function createMemberObservation(
+  options: MemberObservationOptions
+): RuntimeMemberObservation {
   return memberObservation(options, true);
 }
 /** Only the canonical initial inventory requests a private binding and closing witness. */
 export function captureMemberOriginal(options: MemberObservationOptions): RuntimeMemberOriginal {
   return memberObservation(options, false);
 }
-function memberObservation(options: MemberObservationOptions, project: true): RuntimeMemberObservation;
-function memberObservation(options: MemberObservationOptions, project: false): RuntimeMemberOriginal;
-function memberObservation(options: MemberObservationOptions, project: boolean): RuntimeMemberOriginal {
+function memberObservation(
+  options: MemberObservationOptions,
+  project: true
+): RuntimeMemberObservation;
+function memberObservation(
+  options: MemberObservationOptions,
+  project: false
+): RuntimeMemberOriginal;
+function memberObservation(
+  options: MemberObservationOptions,
+  project: boolean
+): RuntimeMemberOriginal {
   check(options.assertOriginal);
   const base = runtimeMemberProfileSchema.parse(options.baseProfile),
     team = options.team;
@@ -214,17 +213,20 @@ function memberObservation(options: MemberObservationOptions, project: boolean):
     member: canonicalManagementValue(member),
     grant: canonicalManagementValue(originalGrant),
     original: canonicalManagementValue(capturedOriginal),
-    ...(project ? {
-      pairs: canonicalManagementValue({ pairs: capturedOriginal.pairs }),
-      profile: canonicalManagementValue(metadata(profile)),
-      configuration: canonicalManagementValue(selectedLaunchConfiguration(profile)),
-      binding: canonicalManagementValue(binding),
-      config: canonicalManagementValue(config),
-      delivery: canonicalManagementValue(delivery),
-      selection: canonicalManagementValue({ selection: capturedSelection }),
-    } : {}),
+    ...(project
+      ? {
+          pairs: canonicalManagementValue({ pairs: capturedOriginal.pairs }),
+          profile: canonicalManagementValue(metadata(profile)),
+          configuration: canonicalManagementValue(selectedLaunchConfiguration(profile)),
+          binding: canonicalManagementValue(binding),
+          config: canonicalManagementValue(config),
+          delivery: canonicalManagementValue(delivery),
+          selection: canonicalManagementValue({ selection: capturedSelection }),
+        }
+      : {}),
   });
-  let lost = false, observation: RuntimeMemberObservation | undefined;
+  let lost = false,
+    observation: RuntimeMemberObservation | undefined;
   const assertOriginal = () => {
     if (lost) held();
     try {
@@ -241,14 +243,14 @@ function memberObservation(options: MemberObservationOptions, project: boolean):
           team.definition.grants.find((row) => row.principalId === base.principalId)
         ) !== expected.grant ||
         canonicalManagementValue(original(options.readOriginal)) !== expected.original ||
-        (observation !== undefined && (
-          canonicalManagementValue({ pairs: observation.profilePairs }) !== expected.pairs ||
-          canonicalManagementValue(observation.profile) !== expected.profile ||
-          canonicalManagementValue(observation.configuration) !== expected.configuration ||
-          canonicalManagementValue(observation.binding) !== expected.binding ||
-          canonicalManagementValue(observation.config) !== expected.config ||
-          canonicalManagementValue(observation.delivery) !== expected.delivery ||
-          canonicalManagementValue({ selection: observation.selection }) !== expected.selection))
+        (observation !== undefined &&
+          (canonicalManagementValue({ pairs: observation.profilePairs }) !== expected.pairs ||
+            canonicalManagementValue(observation.profile) !== expected.profile ||
+            canonicalManagementValue(observation.configuration) !== expected.configuration ||
+            canonicalManagementValue(observation.binding) !== expected.binding ||
+            canonicalManagementValue(observation.config) !== expected.config ||
+            canonicalManagementValue(observation.delivery) !== expected.delivery ||
+            canonicalManagementValue({ selection: observation.selection }) !== expected.selection))
       )
         held();
     } catch (error) {
@@ -344,27 +346,7 @@ function assertMatches(
   entry: Pick<MemberEntry, 'baseProfile' | 'profile' | 'baseProfileIdentity' | 'profileIdentity'>,
   selected: MemberProfilePairs
 ): void {
-  const fresh = protectedPairs(entry),
-    stored = pairs(selected);
-  if (
-    !sameProfileDigestPair(
-      stored.baseConfigurationDigest,
-      stored.baseConfigurationIdentity,
-      stored.baseConfigurationIdentity === undefined
-        ? runtimeDigest(entry.baseProfile)
-        : fresh.baseConfigurationDigest,
-      stored.baseConfigurationIdentity === undefined ? undefined : fresh.baseConfigurationIdentity
-    ) ||
-    !sameProfileDigestPair(
-      stored.configurationDigest,
-      stored.configurationIdentity,
-      stored.configurationIdentity === undefined
-        ? runtimeDigest(entry.profile)
-        : fresh.configurationDigest,
-      stored.configurationIdentity === undefined ? undefined : fresh.configurationIdentity
-    )
-  )
-    held();
+  assertMemberProfilePairsMatch(entry, selected, protectedPairs(entry));
 }
 
 /** Metadata reader only. readMemberProfilePairs brackets it with the actual material proofs. */
@@ -418,11 +400,10 @@ function retainPairs(
 
 /** Every runnable comparison requires real proofs as well as its actual original digest pair. */
 export function readMemberProfilePairs(entry: MemberEntry): MemberProfilePairs {
-  protectedPairs(entry);
-  if (typeof entry.readProfilePairs !== 'function') held();
-  const selected = pairs(entry.readProfilePairs());
-  assertMatches(entry, selected);
-  return selected;
+  return PreparedRuntimeProfileIdentity.readMemberPairs(entry, () => {
+    if (typeof entry.readProfilePairs !== 'function') held();
+    return entry.readProfilePairs();
+  });
 }
 
 /** The callback belongs to the qualified entry's actual owner, never to a parsed selection DTO. */
@@ -499,10 +480,10 @@ export async function qualifyMemberObservation(options: {
           assertPreparationCurrent: preparing,
         });
   preparing();
-  const profileIdentity = await PreparedRuntimeProfileIdentity.prepareDerived({
+  const profileIdentity = await PreparedRuntimeProfileIdentity.prepareForOriginal({
     profile,
     previous: baseProfileIdentity,
-    assertCurrent: () => baseProfileIdentity.assertCurrent(),
+    original: baseProfileIdentity,
     assertPreparationCurrent: preparing,
   });
   preparing();
@@ -645,10 +626,10 @@ export async function prepareMemberProfile(options: {
       held();
   };
   current();
-  const profileIdentity = await PreparedRuntimeProfileIdentity.prepareDerived({
+  const profileIdentity = await PreparedRuntimeProfileIdentity.prepareForOriginal({
     profile,
     previous,
-    assertCurrent: () => baseProfileIdentity.assertCurrent(),
+    original: baseProfileIdentity,
     assertPreparationCurrent: current,
   });
   current();

@@ -2055,9 +2055,11 @@ export const CreateTeamDialog = ({
   );
   useEffect(() => {
     if (hasManagedLeadBinding && storedSyncModelsWithLead) {
-      handleSyncModelsWithLeadChange(false);
+      // Hydrating funding must preserve authored teammate routes. Only a
+      // manual sync toggle restores their ordinary runtime preferences.
+      setSyncModelsWithLead(false, { persistStoredPreference: false });
     }
-  }, [handleSyncModelsWithLeadChange, hasManagedLeadBinding, storedSyncModelsWithLead]);
+  }, [hasManagedLeadBinding, setSyncModelsWithLead, storedSyncModelsWithLead]);
   const activeError =
     localError ??
     (launchTeam && !hostVerifiedSelection ? modelValidationError : null) ??

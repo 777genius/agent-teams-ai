@@ -1,5 +1,102 @@
 # Host + GetTok integration qualification
 
+## Review completion and receipt freshness after the installed-origin checkpoint
+
+This follow-up starts from `b8b78bf41283f3c24e67e79fa632e413b7ecd61f`, whose
+Host base is `9099570137334eca64af93481aa276cc9b15c5aa`. Review closure only
+asserts that the named source defect is addressed; it is not a complete native
+acceptance result or a registered independent GitHub approval.
+
+Four remaining Gateway/Usage findings were reproduced and repaired in their
+existing owners. The public status projection now explicitly copies nested
+subscription/window fields. Grant lookup reads vault metadata without
+unnecessarily decrypting other credentials, and confirmed revoked markers are
+removed in one existing-vault mutation after rereading custody under its fence.
+The successful Usage import records the existing monotonic binding receipt,
+so a rebind at the same wall-clock instant cannot retain a stale complete status.
+An incomplete ordinary source row is skipped before managed parsing; malformed
+complete or managed-custody records still refuse the store read.
+
+Those changes have **220 unique passing cases**: the initial seven-suite run
+passed 217 cases; two new cases were corrected to use the required decimal
+synthetic account ID and then passed; the existing same-clock source projection
+case also passed. Production code did not change between these runs. ApiKeyService
+27, the credential adapter4, Analytics17, importer28, ledger17 and source-store19
+are included in that total, not additional passes. Changed-source fast lint
+completed with zero errors and the existing model-ID regular-expression warning.
+
+Two related artifact-retirement findings exposed a same-source rebind race.
+Cleanup now takes the same configuration fence as binding and Host preparation,
+then the run-metadata fence, rereads the source, retires both exact artifacts,
+and records completion before releasing configuration ownership. Independent
+review caught the reverse ordering of legacy Stop's already-held team lock;
+Stop now awaits its durable acknowledgement and requests cleanup through one
+composition-created AsyncResource entry. That entry inherits no caller's
+reentrant lock scope and enters the existing fences independently. No new
+queue, store or lock owner was added. Three regressions cover stale scans,
+real-source rebind ordering and Stop under an inherited async lock context.
+Their initial Vitest execution was killed before collection, so no passing
+retirement-test result is claimed here.
+
+The expanded 89-input Main strict typecheck was terminated with SIGKILL without
+compiler diagnostics. This does not supersede the earlier successful strict
+scope or qualify the final merged source. Final required static/native gates
+remain in force. The complete frozen Git index passes the original source-size
+policy: **5829 production files**, 139 existing exceptions, no violations or
+new exceptions to the 800-line limit.
+
+An exact ordinary Create retry also retains its original source classification
+after a confirmed not-dispatched result. Reuse requires the full unique member
+set, explicit ordinary funding, the original owner/context/command and authored
+selection fingerprint, and matching member/provider/binding identity. Unknown,
+partial, mixed, changed-command and saved-handle cases still require current
+ownership evidence. Completed managed replay retains its existing replay-only
+guard. Ten regressions were added and the managed replay assertion strengthened;
+their first Vitest run was killed before collection. Independent source review,
+changed-source fast lint and formatting passed; the execution result is open.
+
+### Bounded synchronous profile observations
+
+The controlled native Create/Restart investigation exposed repeated reads of
+the same retained original through nested profile-pair guards. The existing
+profile identity now records the exact base-original relationship at its two
+composition sites. One synchronous pair projection brackets its pure material
+and digest checks with the actual original guard. Its private observation token
+never reaches a metadata callback, public reentry, ambient state or an await.
+Unknown relationships continue through the original complete guard path. The
+physical Header, raw material and callback-identity checks remain active; the
+first failure is preserved even when the closing guard also refuses.
+
+The eight new observation regressions and 59 existing profile/identity cases
+passed together: **67/67 PASS**. Independent source review approved the exact
+final change. The first canonical Host build passed before the callback-identity
+and first-error refinements; the subsequent exact-source build received SIGKILL
+without compiler diagnostics. Runtime-only emission completed for the 67-case
+run and is not a replacement for the static gate.
+
+The clean controlled native fixture then received SIGKILL after 91.37 seconds,
+before its 220-second test and 240-second outer limits. Its retained TEST receipt
+proves Create reached ready/context-applied with an allocated target. Restart
+closed that target and retained its original pending admission, but had not
+allocated the replacement or reached the final replay assertions. Its controlled
+session/probe implementations do not spawn or kill a child process; the exact
+external cause of SIGKILL is unproven. This remains **INCOMPLETE**, not a successful
+Create/Restart/replay test or real Electron E1–E12 qualification. Production
+deadlines, readiness assertions and credential custody are unchanged.
+
+### Renderer and native oracle follow-up above `b8b78bf41283f3c24e67e79fa632e413b7ecd61f`
+
+Eight renderer review fixes cover translated allowance and explicit provider actions; stable compact and card announcements; the existing Select primitive for Usage filtering; preservation of authored teammate models during managed-lead hydration; returning from GetTok inspection without resetting an already selected ordinary model; and retention of an opened lead selector during collapse, while actual editor unmount still invalidates late callbacks. The native Usage caller follows the same public Select control. All 30 locale catalogs contain the four new keys with matching interpolation fields.
+
+Two native harness fixes canonicalize the temporary root before writing its ownership marker and require the rendered status surfaces to match the same current Main sequence after DOM reads. Both keep the existing financial values, date/unit comparisons, ownership checks and deadlines.
+
+Verification: **31 focused UI tests passed** before the final parent merge; **11 pure Node native contracts passed** (ten complete paid-period/status publication scenarios and one real ordinary/aliased temp-root case); and **two direct-source assertion cases for the actual merged snapshot helper passed**, preserving backend and fast mode for Codex and nondefault OpenCode. These counts are separate and are not a complete UI or native journey qualification. Independent source review approved the two picker-lifetime/no-op changes and both native harness fixes.
+
+The final selected renderer cohort and its single-file LeadModelRow retry were killed with SIGKILL before collection, without an assertion result. The inherited strict Renderer scope also received SIGKILL without diagnostics. A second run reduced the measured compiler peak RSS from about539MiB to191MiB with unchanged strict settings, but was still killed before a verdict; memory exhaustion is not established as the cause. The full root typecheck and exact final native journey are not claimed as passed. The earlier full catalog validator reports existing unrelated catalog discrepancies; the four-key/all 30 locale scoped check passed. No unrelated legacy cleanup lifetime or new owner/store was added.
+
+Local receipts: `gettok-ui-polish-tests.log`, `gettok-native-freshness-root-tests.log`, `gettok-edit-merge-projection-node.log`, `gettok-ui-post-merge-final.log`, and `gettok-lead-owner-final.log` under `.git/checks/`.
+
+
 ## Installed origin, native ownership and recovery follow-up — 2026-12-10
 
 This follow-up was checked over published source

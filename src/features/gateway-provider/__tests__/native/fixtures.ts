@@ -97,6 +97,9 @@ export async function fixture(
     clear: vi.fn(async (id) => {
       secrets.delete(id);
     }),
+    clearMany: vi.fn(async (ids) => {
+      for (const id of ids) secrets.delete(id);
+    }),
   };
   const client = {
     begin: vi.fn(

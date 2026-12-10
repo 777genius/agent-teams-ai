@@ -54,6 +54,10 @@ describe('JsonGatewayProviderStore retained credential ownership', () => {
     ['null ownership', { managed: null }],
     ['malformed ownership', { managed: { ...managed, keyId: '' } }],
     ['ordinary reference with managed ownership', { secretStorageRef: 'TEST-ordinary-record' }],
+    [
+      'complete ordinary source with null ownership',
+      { secretStorageRef: 'TEST-ordinary-record', managed: null },
+    ],
     ['empty managed reference', { secretStorageRef: 'gettok:' }],
     ['missing managed reference', { secretStorageRef: undefined }],
     ['missing managed fingerprint', { keyFingerprint: undefined }],
@@ -78,6 +82,32 @@ describe('JsonGatewayProviderStore retained credential ownership', () => {
       await expect(store.mutate(mutate)).rejects.toThrow();
       expect(mutate).not.toHaveBeenCalled();
       expect(await readFile(storePath, 'utf8')).toBe(retained);
+    }
+  );
+
+  it.each([undefined, null])(
+    'skips an incomplete ordinary source with %s ownership',
+    async (ownership) => {
+      const retained = `${JSON.stringify({
+        schemaVersion: 1,
+        profiles: [],
+        bindings: [],
+        sources: [
+          source(),
+          source({
+            gatewayUsageRef: undefined,
+            secretStorageRef: 'TEST-ordinary-record',
+            managed: ownership,
+            fundingSource: 'other',
+          }),
+        ],
+      })}\n`;
+      await writeFile(storePath, retained);
+      const store = new JsonGatewayProviderStore(storePath);
+      expect((await store.read()).sources).toEqual([expect.objectContaining({ managed })]);
+      expect(await readFile(storePath, 'utf8')).toBe(retained);
+      await store.mutate(() => undefined);
+      expect((await store.read()).sources).toEqual([expect.objectContaining({ managed })]);
     }
   );
 

@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} remaining",
+    "unlimitedAllowance": "Unlimited {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "Power-user options: export/import config, reset defaults, and raw configuration editing.",

@@ -190,13 +190,7 @@ function normalizeState(value: unknown): GatewayProviderState {
       const firstUsageDay = readString(source?.firstUsageDay);
       const createdAt = readString(source?.createdAt);
       const lastBoundAt = readString(source?.lastBoundAt);
-      const managed = readGetTokManagedBinding(source?.managed);
       const hasManagedStorageRef = secretStorageRef?.startsWith('gettok:') === true;
-      if (
-        hasManagedStorageRef !== Boolean(managed) ||
-        (hasManagedStorageRef && secretStorageRef?.length === 'gettok:'.length)
-      )
-        throw new Error('Gateway credential storage does not match its GetTok ownership.');
       if (
         !gatewayUsageRef ||
         !canonicalEndpoint ||
@@ -208,9 +202,16 @@ function normalizeState(value: unknown): GatewayProviderState {
         !createdAt ||
         !lastBoundAt
       ) {
-        if (hasManagedStorageRef) throw new Error('Invalid GetTok gateway usage source.');
+        if (hasManagedStorageRef || (source?.managed !== undefined && source.managed !== null))
+          throw new Error('Invalid GetTok gateway usage source.');
         return [];
       }
+      const managed = readGetTokManagedBinding(source?.managed);
+      if (
+        hasManagedStorageRef !== Boolean(managed) ||
+        (hasManagedStorageRef && secretStorageRef.length === 'gettok:'.length)
+      )
+        throw new Error('Gateway credential storage does not match its GetTok ownership.');
       return [
         {
           gatewayUsageRef,

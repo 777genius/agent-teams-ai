@@ -978,6 +978,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Просмотр {{provider}} не отключает финансирование GetTok. Подтвердите смену провайдера.",
+    "getTokOrdinaryActivate": "Использовать {{provider}}",
     "codexCatalogFallbackMessage": "Показан резервный список моделей. В нем могут отсутствовать модели для вашего аккаунта и недавно выпущенные модели.",
     "codexCatalogFallbackTitle": "Актуальные модели Codex недоступны",
     "badges": {

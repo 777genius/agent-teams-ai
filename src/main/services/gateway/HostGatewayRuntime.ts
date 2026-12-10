@@ -13,7 +13,11 @@ import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 
 import { hostGatewayRunId } from './GatewayRunMetadataStore';
 import { createHostCreationCaptureObserver } from './HostGatewayCreationCapture';
-import { gatewayModel, isManagedHostModel } from './HostGatewayModelSelection';
+import {
+  gatewayModel,
+  hasRetainedOrdinaryHostCreation,
+  isManagedHostModel,
+} from './HostGatewayModelSelection';
 import {
   createHostLaunchObserver,
   digest,
@@ -500,6 +504,7 @@ export function createHostGatewayRuntime(deps: {
         }
       : await selectHostGatewayMembers(operation, deps, readConfiguration);
     let managed = prior.some((row) => Boolean(row.gatewayUsageRef));
+    const ordinary = hasRetainedOrdinaryHostCreation(operation, selected, prior, fingerprint);
     let routeSnapshot:
       | Awaited<ReturnType<typeof deps.feature.readGatewayRetirementSnapshot>>
       | undefined;
@@ -579,7 +584,7 @@ export function createHostGatewayRuntime(deps: {
         try {
           for (const member of members) {
             const route = gatewayModel(member.model);
-            if (!route) {
+            if (!route || ordinary) {
               await snapshotMember(member);
               continue;
             }
@@ -755,7 +760,8 @@ export function createHostGatewayRuntime(deps: {
       return await deps.configurationOperation(selected.teamName, async () => {
         // Classify under the existing configuration fence, once for the whole
         // original dispatch. A later capture must not reinterpret an ordinary route.
-        if (!replayOnly && selected.members.some((member) => gatewayModel(member.model))) {
+        const hasGatewayRoutes = selected.members.some((member) => gatewayModel(member.model));
+        if (!replayOnly && !ordinary && hasGatewayRoutes) {
           routeSnapshot = await deps.feature.readGatewayRetirementSnapshot();
           managed ||= selected.members.some((member) =>
             isManagedHostModel(member.model, routeSnapshot!.sources)

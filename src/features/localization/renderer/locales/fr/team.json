@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "Consulter {{provider}} ne supprime pas le financement GetTok. Confirmez le changement de fournisseur.",
+    "getTokOrdinaryActivate": "Utiliser {{provider}}",
     "codexCatalogFallbackMessage": "Une liste de modèles de secours est affichée. Certains modèles propres à votre compte ou récemment publiés peuvent manquer.",
     "codexCatalogFallbackTitle": "Les modèles Codex en temps réel sont indisponibles",
     "badges": {

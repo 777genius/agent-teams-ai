@@ -67,7 +67,13 @@ it('migrates an ordinary legacy credential while retaining its exact OpenCode ar
         void work.catch(() => undefined);
       },
     });
-    const runtime = createGatewayLaunchRuntime({ feature, connector, runsPath });
+    const configurationOperation = async <T>(_team: string, action: () => Promise<T>) => action();
+    const runtime = createGatewayLaunchRuntime({
+      feature,
+      connector,
+      runsPath,
+      configurationOperation,
+    });
     const drainBindingsChanged = async () => {
       await Promise.all(pending.splice(0));
     };
@@ -231,6 +237,7 @@ it('migrates an ordinary legacy credential while retaining its exact OpenCode ar
       feature: coldFeature,
       connector: new OpenCodeLocalProviderConnector(connectorOptions),
       runsPath,
+      configurationOperation,
     });
     await expect(coldFeature.listGatewayBindings(request.teamName)).resolves.toEqual([
       expect.objectContaining({ gatewayUsageRef, credentialStatus: 'ready' }),

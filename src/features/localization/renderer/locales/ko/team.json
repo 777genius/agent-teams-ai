@@ -904,6 +904,8 @@
     }
   },
   "modelSelector": {
+    "getTokOrdinaryInspection": "{{provider}}를 살펴봐도 GetTok 비용 지원은 해제되지 않습니다. 제공업체 전환을 확인하세요.",
+    "getTokOrdinaryActivate": "{{provider}} 사용",
     "codexCatalogFallbackMessage": "대체 모델 목록을 표시하고 있습니다. 계정별 모델과 새로 출시된 모델이 누락될 수 있습니다.",
     "codexCatalogFallbackTitle": "실시간 Codex 모델을 사용할 수 없음",
     "badges": {

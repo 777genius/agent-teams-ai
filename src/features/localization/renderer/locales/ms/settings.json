@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "Baki {{remaining}} {{unit}}",
+    "unlimitedAllowance": "{{unit}} tanpa had"
+  },
   "tabs": {
     "advanced": {
       "description": "Pilihan pengguna mahir: eksport/import konfigurasi, tetap semula lalai, dan penyuntingan konfigurasi mentah.",

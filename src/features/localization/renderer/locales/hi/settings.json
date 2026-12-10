@@ -1,4 +1,8 @@
 {
+  "getTok": {
+    "remainingAllowance": "{{remaining}} {{unit}} शेष",
+    "unlimitedAllowance": "असीमित {{unit}}"
+  },
   "tabs": {
     "advanced": {
       "description": "पावर-उपयोगकर्ता विकल्प: निर्यात/आयात कन्फिगर, रीसेट डिफ़ॉल्ट और कच्चे विन्यास संपादन।",

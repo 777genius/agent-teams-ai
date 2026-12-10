@@ -43,7 +43,8 @@ function date(value: string | undefined, locale?: string): string {
 /** The ring represents one named paid window. Daily restrictions never replace its denominator. */
 export function getTokSubscriptionView(
   snapshot: GetTokSnapshot,
-  locale?: string
+  locale?: string,
+  formatAllowance?: (window: GetTokAllowanceWindow) => string
 ): GetTokSubscriptionView {
   const status = snapshot.status;
   const period = status?.windows.filter((window) => window.kind === 'paid_period');
@@ -72,9 +73,11 @@ export function getTokSubscriptionView(
     if (!plan) detail = 'No active subscription';
     else if (!valid) detail = 'Subscription status unavailable';
     else
-      detail = window!.unlimited
-        ? `Unlimited ${window!.unit}`
-        : `${window!.remaining} ${window!.unit} remaining`;
+      detail =
+        formatAllowance?.(window!) ??
+        (window!.unlimited
+          ? `Unlimited ${window!.unit}`
+          : `${window!.remaining} ${window!.unit} remaining`);
     if (plan) detail += ` · paid until ${date(plan.endsAt, locale)}`;
   }
   const current =
