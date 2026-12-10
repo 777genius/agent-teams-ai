@@ -272,7 +272,7 @@ async function run(): Promise<void> {
       managedFingerprint,
       claude,
       (phase) => {
-        stage = `main-managed-live-${phase}`;
+        beginTimedStage(`main-managed-live-${phase}`);
       }
     );
     completed.push('main-managed-live-add-cancel-remove-with-original-ordinary-peers');

@@ -27,6 +27,7 @@ import {
   openModel,
   removeManagedMemberThroughUi,
   saveOnlyTeamThroughUi,
+  waitForFixtureProject,
 } from './teamFlow.mts';
 import { assertPaidRunOwnership, readLedger } from './usageProof.mts';
 import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
@@ -111,7 +112,7 @@ export function createLiveClaudeOracle() {
 export async function startLiveMembershipClaude(desktop: DesktopFixture) {
   const oracle = createLiveClaudeOracle();
   // Raw prompts never enter evidence. This separate listener cannot charge GetTok.
-  const server = await startGroupChatModelServer(devNull, oracle.respond);
+  const server = await startGroupChatModelServer(devNull, oracle.respond, liveClaudeModel);
   try {
     const selection = await configureNativeClaudeRuntime(desktop, server.baseUrl);
     return { ...server, oracle, selection };
@@ -197,19 +198,28 @@ async function sendClaudeTurn(
   await expectOutput(desktop, team, member, token, sent.messageId);
 }
 
-async function chooseClaude(desktop: DesktopFixture, row: Locator) {
+async function chooseClaude(
+  desktop: DesktopFixture,
+  row: Locator,
+  reportStage: (stage: string) => void
+) {
+  reportStage('resolve-provider');
   const unresolved = row.getByRole('combobox', { name: 'Choose team provider', exact: true });
   if (await unresolved.count()) {
     await unresolved.click();
     await desktop.page.getByRole('option', { name: 'Anthropic', exact: true }).click();
   }
+  reportStage('open-model-selector');
   await openModel(row);
+  reportStage('wait-provider-enabled');
   const provider = row.locator('[data-testid="team-model-selector-provider-nav-anthropic"]');
   await poll(
     'ordinary Claude selection becomes available',
     async () => !(await provider.isDisabled())
   );
+  reportStage('select-provider');
   await provider.click();
+  reportStage('wait-model-enabled');
   const model = row.locator(
     `[data-testid="team-model-selector-model-option"][data-model-id="${liveClaudeModel}"]`
   );
@@ -217,10 +227,16 @@ async function chooseClaude(desktop: DesktopFixture, row: Locator) {
     'the selected ordinary Claude model is available',
     async () => (await model.getAttribute('aria-disabled')) === 'false'
   );
+  reportStage('select-model');
   await model.click();
 }
 
-async function createOrdinaryTeam(desktop: DesktopFixture, authoredName: string) {
+async function createOrdinaryTeam(
+  desktop: DesktopFixture,
+  authoredName: string,
+  reportStage: (stage: string) => void
+) {
+  reportStage('read-host-owner');
   const page = desktop.page;
   const before = await invokeBounded<BackendConnectionSnapshot>(
     page,
@@ -229,6 +245,9 @@ async function createOrdinaryTeam(desktop: DesktopFixture, authoredName: string)
   );
   assert.equal(before.state, 'ready');
   assert.equal(before.unavailableOwners?.length ?? 0, 0);
+  reportStage('wait-fixture-project-catalog');
+  await waitForFixtureProject(desktop);
+  reportStage('open-teams-tab');
   await withDeadline(
     'open live membership Create',
     () =>
@@ -237,15 +256,18 @@ async function createOrdinaryTeam(desktop: DesktopFixture, authoredName: string)
       ),
     30_000
   );
+  reportStage('open-create-form');
   await page
     .getByRole('button', { name: /^(Create Team|Continue creating)$/ })
     .first()
     .click();
   const create = page.locator('[data-testid="create-team-page"]');
+  reportStage('wait-create-form');
   await poll(
     'initialized ordinary team creation',
     async () => (await create.locator('#team-name').inputValue()).length > 0
   );
+  reportStage('configure-ordinary-roster');
   await create.locator('#team-name').fill(authoredName);
   const rows = create.locator('[data-role="member-row"]');
   for (let attempt = 0; attempt < 20 && (await rows.count()) > 1; attempt++)
@@ -260,10 +282,14 @@ async function createOrdinaryTeam(desktop: DesktopFixture, authoredName: string)
   const sync = create.locator('#sync-models-with-lead');
   if ((await sync.count()) && (await sync.getAttribute('aria-checked')) === 'true')
     await sync.click();
-  await chooseClaude(desktop, create.locator('[data-role="lead-row"]'));
-  await chooseClaude(desktop, rows.first());
+  await chooseClaude(desktop, create.locator('[data-role="lead-row"]'), (stage) =>
+    reportStage(`lead-${stage}`)
+  );
+  await chooseClaude(desktop, rows.first(), (stage) => reportStage(`peer-${stage}`));
+  reportStage('verify-empty-draft-funding');
   assert.deepEqual(await bindings(page, authoredName), []);
-  const selection = await saveOnlyTeamThroughUi(desktop, authoredName, before);
+  const selection = await saveOnlyTeamThroughUi(desktop, authoredName, before, reportStage);
+  reportStage('verify-saved-ordinary-roster');
   const saved = await invokeBounded<TeamCreateRequest | null>(
     page,
     'teams',
@@ -309,7 +335,11 @@ export async function exerciseLiveMembership(
   await assertNativeClaudeRuntimeSelection(desktop, claude.selection);
   const protectedFunding = fundingIdentity(await bindings(desktop.page, protectedTeam));
   reportStage('create-ordinary-team');
-  const owner = await createOrdinaryTeam(desktop, `native-gettok-live-${Date.now().toString(36)}`);
+  const owner = await createOrdinaryTeam(
+    desktop,
+    `native-gettok-live-${Date.now().toString(36)}`,
+    (stage) => reportStage(`create-ordinary-team-${stage}`)
+  );
   let proved = false;
   try {
     reportStage('launch-ordinary-team');

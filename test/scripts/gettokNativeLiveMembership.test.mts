@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { devNull } from 'node:os';
+
+import { startGroupChatModelServer } from '../../scripts/e2e/group-chat-model-server.ts';
 
 import {
   assertLiveManagedRequests,
@@ -50,6 +53,26 @@ await test('native Claude qualification rejects another PATH binary in execution
   }
   assert.throws(() => assertNativeClaudeCapturedPins(selected, [], [original]));
   assert.throws(() => assertNativeClaudeCapturedPins(selected, [original], []));
+});
+
+await test('Claude live fixture advertises the same exact model as its business oracle', async () => {
+  const oracle = createLiveClaudeOracle();
+  const server = await startGroupChatModelServer(devNull, oracle.respond, liveClaudeModel);
+  try {
+    const response = await fetch(`${server.baseUrl}/v1/models`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      data: [{ id: liveClaudeModel, type: 'model', display_name: liveClaudeModel, created_at: '2026-01-01T00:00:00Z' }],
+      has_more: false,
+      first_id: liveClaudeModel,
+      last_id: liveClaudeModel,
+    });
+    assert.deepEqual(oracle.observations, []);
+  } finally {
+    await server.close();
+  }
 });
 
 await test('Claude live oracle admits bounded native probes and each owned before/after turn', () => {

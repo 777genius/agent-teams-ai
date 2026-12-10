@@ -91,7 +91,7 @@ export async function configureOrdinaryRuntime(
   );
 }
 /** Observe the actual persisted project catalog; never fabricate renderer project state. */
-async function waitForFixtureProject(desktop: DesktopFixture): Promise<void> {
+export async function waitForFixtureProject(desktop: DesktopFixture): Promise<void> {
   const project = JSON.stringify(desktop.dirs.sandbox);
   await withDeadline(
     'load native fixture project catalog',

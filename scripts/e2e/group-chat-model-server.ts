@@ -53,7 +53,7 @@ function requestedTool(names: string[], suffix: string) {
   assert.equal(matches.length, 1, `Expected one real requested ${suffix} tool; got ${matches}`);
   return matches[0]!;
 }
-export async function startGroupChatModelServer(receiptPath: string, override?: (body: Json) => Decision | undefined | Promise<Decision | undefined>) {
+export async function startGroupChatModelServer(receiptPath: string, override?: (body: Json) => Decision | undefined | Promise<Decision | undefined>, anthropicModelId?: string) {
   const receipts: ModelReceipt[] = [];
   const stages = new Map<string, { stage: number; last: Decision }>();
   const errors: string[] = [];
@@ -184,7 +184,13 @@ export async function startGroupChatModelServer(receiptPath: string, override?: 
     try {
       if (request.method === 'GET' && /^\/v1\/models(?:\?.*)?$/.test(request.url ?? '')) {
         response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(JSON.stringify({ object: 'list', data: [{ id: 'group-e2e', object: 'model' }] })); return;
+        const catalog = anthropicModelId
+          ? {
+              data: [{ id: anthropicModelId, type: 'model', display_name: anthropicModelId, created_at: '2026-01-01T00:00:00Z' }],
+              has_more: false, first_id: anthropicModelId, last_id: anthropicModelId,
+            }
+          : { object: 'list', data: [{ id: 'group-e2e', object: 'model' }] };
+        response.end(JSON.stringify(catalog)); return;
       }
       if (request.url?.startsWith('/v1/messages/count_tokens')) {
         response.writeHead(200, { 'content-type': 'application/json' });
