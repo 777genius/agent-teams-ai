@@ -150,7 +150,7 @@ export async function assertSourcePartitions(
       ),
     30_000
   );
-  await page.getByRole('button', { name: 'More actions', exact: true }).click();
+  // The team header opens Usage with this owner's filter, including when reusing a tab.
   await page.getByRole('button', { name: 'Usage', exact: true }).click();
   const filter = page.getByRole('combobox', { name: 'Usage source', exact: true });
   for (const name of ['All', 'GetTok', 'Other']) {
