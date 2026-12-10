@@ -11,8 +11,8 @@ import {
   pinnedRuntimeShipsOpenCodeV2,
 } from './pinnedOpenCodeV2Contract';
 
-import type { OpenCodeSemver } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import type { NativeKey } from '../../contracts';
+import type { OpenCodeSemver } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 
 export { MINIMUM_AGENT_TEAMS_OPENCODE_VERSION, parseOpenCodeSemver };
 export type { OpenCodeSemver };

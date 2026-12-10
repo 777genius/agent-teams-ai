@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { pageProcessCatalog } from '../../../packages/legacy-agent-host/src/process/pageProcessCatalog';
+import { BackendOperationsFacade } from '../../../src/features/agent-backend/main/adapters/input/BackendOperationsFacade';
 import { parseBackendOperation } from '../../../src/features/agent-backend/main/adapters/input/validateBackendOperation';
 import { projectBackendResult } from '../../../src/features/agent-backend/main/adapters/output/projectBackendResult';
-
-import { BackendOperationsFacade } from '../../../src/features/agent-backend/main/adapters/input/BackendOperationsFacade';
 import { projectDeletedTasks } from '../../../src/features/agent-backend/main/adapters/output/projectDeletedTasks';
 import { projectTeamSnapshot } from '../../../src/features/agent-backend/main/adapters/output/projectTeamSnapshot';
 import { createHostBackendRenderer } from '../../../src/features/agent-backend/renderer/createHostBackendRenderer';
@@ -673,6 +672,11 @@ describe('ordinary Host team read selection', () => {
     const rows = await teams.list();
     if (!Array.isArray(rows)) throw new Error('Expected the original complete Team array');
     expect(rows.map((team) => team.teamName)).toEqual(['same-display-team', f.key]);
+    expect(rows.find((team) => team.teamName === f.key)).toMatchObject({
+      teamName: f.key,
+      budgetTeamName: f.snapshot.teamName,
+      displayName: 'Host',
+    });
     const data = await teams.getData(f.key);
     expect(data.config.name).toBe('Host');
     expect(data.tasks[0].subject).toBe('Actual task');

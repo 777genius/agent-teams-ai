@@ -561,10 +561,33 @@ export async function selectHostGatewayMembers(
         ? saved
         : await reads.observeSavedConfiguration(selection);
     assertExecutionCurrent = () => execution.assertCurrent();
-    const participant = execution.configuration.members.find(
+    const participants = execution.configuration.members.filter(
       (member) => member.memberId === probe.memberId
     );
-    const prior = participant && members.find((member) => member.name === participant.name);
+    const participant = participants.length === 1 ? participants[0] : undefined;
+    const originals = participant
+      ? saved.configuration.members.filter(
+          (member) =>
+            member.role === participant.role &&
+            (participant.role === 'lead' || member.name === participant.name)
+        )
+      : [];
+    // Host lead names may differ from the canonical Gateway alias. Resolve the
+    // original role and identity before assigning that alias or preparing funding.
+    const matches =
+      originals.length === 1
+        ? members.filter((member) => member.memberId === originals[0].memberId)
+        : [];
+    if (
+      participants.length > 1 ||
+      originals.length > 1 ||
+      matches.length > 1 ||
+      (participant?.role === 'lead' &&
+        execution.configuration.members.filter((member) => member.role === 'lead').length !== 1) ||
+      (matches[0] && members.filter((member) => member.name === matches[0].name).length !== 1)
+    )
+      throw new Error('The original Host participant is unavailable.');
+    const prior = matches[0];
     const name = probe.draft
       ? probe.draft.target.kind === 'lead'
         ? 'team-lead'

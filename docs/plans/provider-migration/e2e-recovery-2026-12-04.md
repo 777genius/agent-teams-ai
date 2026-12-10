@@ -4,6 +4,176 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Qualify the frontend fixture against the current source-gate caller
+
+On published `d9a9ac4c`, the original combined roster test spends one default
+15-second case budget on two independent TEST owners. Each has its own
+namespace, probe, effect assertions and awaited cleanup. Remove only the
+extra prospective setup configuration read: the same two source assertions
+now run on the helper's first actual configuration result, and its mandatory
+closing read/fingerprint comparison remains. Select the two independent cases
+with sequential `it.each`. Each retains the default 15 seconds; the pair can
+now take up to 30 seconds. This is an explicit outer harness change, not a
+product latency improvement. Both cases passed in 6.168 and 9.371 seconds.
+
+The aggregate test can observe the existing `TeamLaunchOwner.startMember`
+completion without repeatedly reading Runtime during preparation. Reuse the
+existing Host-test passthrough pattern: call the original method once, retain
+its exact promise for the selected member, and restore the observer. The
+original post-Start 15-second observation deadline bounds that wait. Then the
+unchanged actual Runtime read, post-read deadline, nativeReady loop, receipt,
+one-probe/one-Runtime effects, replay, Stop and cleanup assertions still apply.
+Completion alone is not success: abandonment resolves the same promise.
+
+This observation correction alone does not establish a reliable 15-second
+request result. The isolated aggregate passed in 22.561 seconds, but the full
+file still failed at startup authority. A temporary passthrough observer of
+the actual journal writes showed claim after 6.030 seconds of the native
+attempt, followed by request expiry at about 15.081 seconds from capture,
+while 2.458 seconds remained on that attempt. The temporary observer was
+removed. Preserve these earlier failures; they are not reclassified as PASS.
+
+The selected positive functional fixture now uses the existing
+`emulatedSourceOpenCodeRequestTimeoutMs` (60,000 ms) as its initial request
+input, captured once before origin. This explicitly changes this test's
+request allowance from 15,000 to 60,000 ms. It aligns with the current source
+profile, its actual `nativeEmulatedProfile` caller, and the existing
+`native-emulated-source-observation-budget` tests, which extract the Desktop
+V1 60-second profile and verify decreasing original preparation time even
+when readiness is observed after 15 seconds. Plan29 also records historical
+15-to-60 and back-to-15 decisions; the old 15-second result is not a typo or
+a newly qualified latency gate. The current functional caller result must
+remain distinct from that historical failure.
+
+Keep the native attempt at 10 seconds, post-Start observation at 15 seconds,
+aggregate outer case at 45 seconds and every original effect/refusal/cleanup
+assertion. Existing smaller-caller, expired handoff, late-ready, cancellation
+and no-renewal controls remain mandatory. There is no admitted-clock renewal,
+new source/credential lifetime or production deadline change.
+
+Scope is this existing test and journal: approximately 45--60 meaningful
+test lines plus indentation from splitting the independent cases, zero
+production lines. Complexity 2/10, reliability 8/10, confidence 7/10 before
+the combined qualification. Two independent source reviews approve this
+explicit functional-fixture amendment, without calling it a performance fix.
+Run all three functional cases and the complete existing preparation,
+reference, source-lifetime and source-observation-budget controls. The
+targeted test dependency closure has passed the repository's strict compiler
+options; that is not the still-unqualified full application typecheck.
+
+Latest executed boundary: all 63 existing controls pass (26 preparation,
+reference and source-lifetime cases plus 37 source-observation-budget cases),
+with zero skips/cancellations in 21.966 seconds. Two ordinary fork-run attempts
+terminate with `ERR_IPC_CHANNEL_CLOSED` without a qualified functional result.
+A separately labelled single-thread-worker run executes all three cases:
+roster cases pass in 7.593 and 10.998 seconds, while the aggregate fails in
+31.099 seconds at its unchanged post-read observation deadline. Its last
+actual Runtime is `unopened/released/nativeReady:false`, no opening refusal
+was observed, and cleanup completed. This is not a three-case PASS and does
+not establish the cause of that remaining pre-allocation failure.
+
+The canonical full application command rebuilds Host and task-change-ledger
+successfully, then its full root compiler is externally killed (137, 60.142
+seconds for the command) without a TypeScript diagnostic. Complete Host test
+typing is also killed under its selected Node 24.21 runtime (137, 8.079
+seconds). Resource bounds were reduced without changing compiler options or
+project scopes; neither command is qualified. Fast lint, whitespace, current
+source-size (5,794 production files, 139 frozen exceptions) and provisioning
+architecture guards pass. Keep the remaining aggregate, full typing and
+actual Desktop/native acceptance open for the published candidate.
+
+### Remove the adjacent duplicate check in the original readiness preparation
+
+On integrated `24580812`, the original frontend launch-transfer tests reproduce
+their existing failures with fresh strict Host/MCP output and the CI Node
+versions. Failure-only observers retain the last original branch, stage,
+Runtime result and scoped opening refusal without another source read, timer
+or changed assertion. The aggregate case also fails alone: its original
+15-second observation window ends with `unopened/released/nativeReady:false`.
+The first case reaches the prospective probe read before its existing overall
+15-second timeout. These failures remain unqualified.
+
+A separate, explicitly diagnostic 10 ms V8 CPU sample of the unchanged
+aggregate case attributes substantial synchronous work to repeated original
+profile/currentness guards; it does not measure worker-pool KDF time. In
+`prepareTeamModelReadiness`, `assertOriginal` calls `live()` and then `check()`.
+Both immediately call the same `current()` traversal, with no intervening
+operation or await. Keep the original `pendingCurrent()` first and let the
+unchanged `check()` perform current profile/scope/origin/cutoff and launcher
+checks once. Keep `live` unchanged at the owner and retained-reference
+boundaries. Independent source review found no lost authority boundary.
+
+The selected reference controls exposed a separate old fixture defect:
+`prepared-model-reference-snapshot` qualified a Claude profile and then
+replaced its material with OpenCode before the intended reference-refusal
+check. A complete strict build of the unchanged `24580812` Host reproduces
+the same `runtime-profile-original` refusal. Select only member A through the
+fixture's existing pre-qualification callback, preserving the OpenCode/V2
+inputs and the other members. All nine test bodies remain byte-for-byte
+unchanged. The complete preparation/reference/source-lifetime cohort now
+passes 26/26 without skips or cancellations in 20.829 seconds.
+
+Scope: one production line, this fixture setup correction, bounded diagnostics
+in the two existing frontend tests and this journal. Complexity 2/10, reliability 9/10, confidence
+8/10 before execution. Rebuild the complete strict Host, run the complete
+existing team-readiness preparation and prepared-reference controls, then run
+the original launch-transfer cases under their unchanged budgets. The earlier
+strict Host build and original three probe controls on `24580812` passed;
+canonical full application typing still ended 137 without a TypeScript
+diagnostic. No full Desktop/native E2E PASS follows from those scoped results.
+
+Final local result for this candidate: the unchanged frontend pair still fails
+(15.018-second prospective preparation timeout; aggregate observation failure
+with `unopened/released/nativeReady:false`, completed cleanup). The complete
+Host test typecheck ended 137 without diagnostics after 28.932 seconds. The
+strict candidate Host build passed; the source hashes remained unchanged
+through the 26-control and frontend runs. The duplicate-check correction is
+not presented as a fix for the remaining startup budget failures. Keep those
+original gates open; the failure-only snapshots now expose their actual
+boundary in ordinary CI logs. Independent final source review found no
+introduced regression or weakened proof in these four files.
+
+### Follow-through of the original setup and Create checks
+
+Baseline main remains `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`; integrated
+candidate is `21f2876f60634044ac4ec0b0552845cea1809528`. Actual Creation job
+`149189345147` reaches the unchanged optional Validate action, then its legacy
+help lookup fails with `orchestrator-cli not found`. The shared parser already
+accepts documented `--max-turns` and valid `--teammate-mode` independently of
+help. Return its exact result when an empty known-flags set has no invalid
+flags; unknown/protected/mixed flags retain the existing help lookup and errors.
+Keep input bounds, the authoritative parser, Create/Launch admission and the
+original actual UI assertions. Existing IPC controls must prove help-unavailable
+known options, missing values and unchanged unknown/protected refusals.
+
+The original Linux/Windows catalog jobs `149189319945` / `149189319812` complete
+a fresh successful version probe but still demand the obsolete body label
+`OpenCode: Connected`. Both current main and the candidate already render
+`dashboard-opencode-provider-count` with `OpenCode · N connected`. Correct this
+demonstrated harness mismatch against the existing component; retain successful
+version observation, current connection evidence, catalog and cleanup checks.
+Any new focused control qualifies only the harness, not the native Desktop run.
+The original V1 packaged run `48557142785` confirms installation and owned
+restart, then times out in the initial pre-read `invalidateVersion`. That passive
+preflight used the explicit-selection variant, which may publish a new runtime
+source. Match the existing provider-panel mount's `cache-only` invalidation
+before the unchanged real selected-Host status read. Keep actual UI Refresh and
+post-install/post-repair invalidations on their original selection operation;
+this correction does not establish that the later native read will succeed.
+Estimated executable change: 15–35 lines; complexity 2/10, reliability 8/10,
+confidence 8/10 before the targeted controls and original CI execution.
+
+Targeted execution: the unchanged/new Validate cohort first reproduced seven
+failures, then passed 19/19; OpenCode status/preload controls passed 32/32.
+Catalog plus packaged contracts passed 107/107 (19 + 88); the final packaged
+88/88 passed again after the initial-only cache invalidation correction and
+equivalent lint-required conditional statement. Source-size, provisioning
+architecture, scoped fast lint and independent source review pass. The canonical
+root typecheck rebuilt Host/ledger but was killed with exit 137 without a
+TypeScript diagnostic; it is not a PASS. The V2 packaged run `48557142754` also
+completed genuine installation/support and owned restart, then hit the same
+initial explicit-selection timeout. Neither packaged cold run is qualified.
+
 ### PR #1373 continuation on the integrated source
 
 Baseline: main `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`;
@@ -1416,3 +1586,413 @@ cleanup and failed-cold negative cases. All four changed MJS files pass syntax
 checks and the diff passes whitespace validation. The original V2 helper bytes
 remain unchanged; independent source review found no blocking gap. These are
 harness controls, not native Windows qualification.
+
+### Native member fixture retains its own read principal (10 December)
+
+Existing P3/P4 native lead DO restart, main reference `d7bfffd9`, candidate
+`21f2876f`: the unchanged first native-member-actions test deliberately revokes
+`profile-admin` after preparing an action owned by `native-L`. The historical
+failure stack enters the fixture's hard-coded admin read fence in
+`assertOriginal`, before the native actor can complete its operation. Production
+native admission already carries the original native actor and input proof.
+Capture each qualified base profile's actual member principal once and use it
+in the two existing fixture read fences. Retain real Team authorization,
+original profile reads, fingerprint proofs and native action/provider guards;
+change no production code or test assertion. Scope: three semantic lines in the
+existing TEST fixture; complexity2/10, reliability9/10, confidence9/10 before
+execution. Validate the complete unchanged native-member-actions and
+runtime-control-authority suites against fresh stable Host output, including
+source/target revocation and foreign-actor refusals.
+
+The unchanged two-suite run completed with 20 PASS and 2 failures (49.163 s),
+without skips/cancellations. The native failure moved past the fixture read
+guards to the production startMember precheck, which still invokes the default
+profile-admin control fence despite receiving the native action's original
+authority. Do not replace that fixture control fence or count the scenario as
+PASS. The control file's final selected-restore case ended in a file-level
+failure after its first 9 cases passed; that boundary remains unqualified.
+
+### Native action keeps its original opening authority (10 December)
+
+The same existing P3/P4 restart on main reference `d7bfffd9`, candidate
+`21f2876f`, still fails after the fixture read correction: the unchanged
+native lead test reaches `startMember`, whose no-opening precheck demands
+the revoked default `profile-admin` grant. The native admission has already
+captured the actual source actor, target and current original grant. Its
+in-process callback is the same callback required by the later claim and
+allocation fences; it is not supplied by an RPC payload.
+
+Keep that explicit callback before and after the physical Team precheck,
+outside the Team fence, as the existing opening-currentness check does.
+Preserve the default `authorized('control')` branch when no callback is
+supplied, both `checkStart` gates, callback identity and every later guard.
+Scope: one local branch in `launchPreparation.ts`; complexity2/10,
+reliability9/10, confidence8/10 before execution. After a fresh Host build,
+run the unchanged native-member-actions, runtime-control-authority and
+aggregate launch/opening/preparation controls. No authority API, grant,
+deadline, assertion or native capability changes.
+
+The preceding bounded TAP diagnostic of the unchanged authority suite passed
+all 10 cases (14.615 s), including the original selected-restore callback.
+It produced no signal or error explaining the earlier file-level exit; that
+earlier failure is retained as unexplained, not treated as a fixed defect.
+
+Historical validation before environment recovery was INCOMPLETE: the
+canonical task-ledger prebuild completed, but full Host compilation ended
+with exit 137 and no compiler
+diagnostic in the standard attempt and both bounded attempts (Go worker/memory
+settings 2/1200 MiB and 1/900 MiB, each GOGC=50). One further full-scope attempt
+used the installed compiler's `--singleThreaded` scheduling option with
+GOMAXPROCS=1, GOMEMLIMIT=768MiB and GOGC=30; it also ended 137. These attempts
+retain the original tsconfig, strictness and emission scope. No affected
+runtime controls were run against potentially partial output. Source size
+and whitespace guards passed; no successful compilation or native acceptance
+was claimed from those guards.
+
+A separately labeled diagnostic emission attempt retained the full original
+Host source/declaration scope and used installed TypeScript 7.0.2 with
+`--noCheck --singleThreaded` (GOMAXPROCS=1, GOMEMLIMIT=768MiB, GOGC=30).
+It also ended with exit 137 and an empty compiler log. Thus even emission-only
+freshness was not established, and no runtime controls were started on that
+output. The required strict build/typecheck gate remained unchanged and
+INCOMPLETE at that point.
+
+After an environment restart recovered shared memory, the canonical STRICT
+Host build passed with its original compiler arguments and complete scope,
+including the task-ledger prebuild. The complete existing `typecheck:test`
+project also passed. Both used compiler resource bounds GOMAXPROCS=2,
+GOMEMLIMIT=1200MiB and GOGC=50; neither used diagnostic compiler options.
+The six unchanged native-member-actions, runtime-control-authority,
+team-launch, runtime-open-preparation, launch-preparation and
+launch-preparation-lineage files then passed 166/166 controls in 42.671 s,
+with no skips or cancellations. The original native lead succeeds after
+admin revocation while same-original replay, source/target grant refusals,
+default admin requirements and opening/preparation guards remain covered.
+The source, test and strictly emitted output hashes stayed unchanged through
+the run (candidate `21f2876f` plus source/fixture patch `77dd3340919ebabf`).
+The immutable SHA-256 manifest digests are
+`324e4f0080a17e98bfd07d0f7f3b7219d99e2da92ecb1d71bdaeac4961d666af`
+for all 733 Host source files and
+`c6e6569c6d0ade8db198dc7b1dd5ca2587086a1d42132cd51c8b8ec6b885f78e`
+for all 1,466 strictly emitted files.
+This later strict qualification resolves the local build limitation recorded
+above for this correction; the other migration E2E gates retain their own
+verdicts.
+
+### First Host selection after explicit OpenCode Retry (10 December)
+
+Existing provider-management diagnostic Retry, main reference `d7bfffd9`,
+candidate `21f2876f`: CI run `48523866119`, artifact `16397995043`, retains
+passing version-exit and original 30-second version-timeout observations.
+Its ready attempt records `version-success` at `1796898896758` without the
+required Connected result. The fixture also still advertises unsupported
+`1.16.0` and lacks the current native HTTP conversation; that separate fixture
+work cannot repair the production first-selection gap by repinning alone.
+Source review confirms that `8287fbe` only preserved retained provider routes.
+Startup with every native provider unavailable still leaves a null descriptor,
+and explicit Retry currently has no package-only path to normal initialization.
+
+Narrow the earlier cold-Retry proposal to explicit Retry only. After the
+existing captured-host readiness probe reports an installed, ready and already
+supported OpenCode version (with qualified V2 support where applicable), reuse
+the same feature's initialization flight for its first normal Host selection.
+Admission requires its original null descriptor and `providers-unavailable`
+reason, no descriptor/retained descriptor/router/clients, and an unsealed
+feature. Publish that flight before asynchronous discovery so concurrent
+Retry joins the initiating request's original guard. Recheck sender/context
+before discovery, immediately before the existing synchronous prepare writes,
+after discovery, and across descriptor/handle reads before publication and
+ready projection. Only a failed flight with no adopted selection may be
+released for a later explicit Retry. An adopted or failed configured owner
+remains terminal. Adopt account-settings holds into the existing options
+object so the already-created management/status ports observe them.
+
+Planned production scope: `resolveDefaultHostSelection.ts` (+3 lines),
+`resolveDesktopHostSelection.ts` (about +12), `handlers.ts` (+2),
+`agentBackend.ts` (net at most 0 by reusing its identical sender-guard helper),
+`DesktopBackendOptions.ts` (+6), `DesktopBackendFeature.ts` (net at most +7),
+`captureRuntimeInstallation.ts` (about +14), and `openCodeRuntime.ts`
+(about +20). Extract only the existing owner-registration loop into
+`registerDesktopBackendOwners.ts` (about 90 lines) to keep the feature under
+its 800-line cap; preserve its original checks, router, client map and custody
+callbacks. Add a short feature note. No new IPC, owner registry, transport,
+version qualification, deadline, install activation or captured-source fallback.
+The normal saved-provider discovery path must remain active; a `prepare`
+wrapper would incorrectly bypass it, so the guard is a separate optional input.
+
+Independent source review precedes implementation. Focused additions in the
+existing feature, shell, capture, resolver and OpenCode IPC test files will
+cover coalescing, late context/shutdown refusal, no replacement of configured
+owners, account-settings adoption, unsupported/failed probes and unchanged
+install/cache-only behavior. Run those original suites and the source-size/
+lint/type gates once the shared CPU slot and complete Host output are ready.
+Original Desktop diagnostics remain the acceptance gate; no unit pass alone
+qualifies Connected. Complexity 5/10, reliability 8/10, confidence 8/10 before
+implementation and execution.
+
+The reviewed First Retry patch passed all five complete focused files:
+118/118 cases in 58.92 seconds, without skips/failures. These cover actual
+feature initialization, shell/capture authority, IPC behavior and the original
+normal resolver/retained-account checks. Independent exact-diff review,
+changed-file fast lint, whitespace and source-size guards passed; the feature
+is 794 lines, shell 800 and extracted owner helper 74. Full unchanged
+`pnpm typecheck` completed the Host/task-ledger prebuild, then the root
+compiler ended 137 with only `Killed` and no TypeScript diagnostic, under
+GOMAXPROCS=2, GOMEMLIMIT=1200MiB and GOGC=50. Full application typing and
+actual native Desktop Connected remain unqualified.
+
+One concrete pre-publication await gap was identified before final delivery:
+after guarded load reads a handle and checks currentness, `createHandle`
+performs its own second `store.read` before `store.create`. Add an optional
+existing `BackendRequestGuard` as its fourth argument, pass it only from
+guarded load, and assert immediately before the existing first durable
+publication dispatch. Preserve defaults, existing-retain and race-winner
+branches, partial-owner retention and post-load refusal. This is not
+cancellation of an atomic write already dispatched. Scope: three production
+lines in the existing router/load plus extending the current negative to
+revoke on read 1 and read 2 and require zero `create` calls. Parent and
+independent source review approved this narrower fence; requalify the final
+affected feature/router tests and changed-file gates afterward.
+
+Final affected feature/router qualification passed 56/56 cases in 60.00
+seconds, without skips or failures: all 43 feature cases and all 13 original
+router cases, including retained-owner/default-switch/no-clobber/shutdown
+controls. The read-2 negative reaches the original inner await and observes
+no durable publication after sender revocation. Independent final source
+review, final changed-file fast lint, whitespace and the original source-size
+guard passed; router 721, feature 794 and shell 800 lines. All 16 owned
+production/test/note files had identical SHA256 before and after the final
+run. The ordered source manifest SHA256 is
+`669bfab3fe3332f3fa574dddff5fdde56e745af8bf64c4d7577a836d20ef8103`.
+
+One final full-scope typing attempt retained every original root/config
+compiler argument and added only `--singleThreaded` scheduling with
+GOMAXPROCS=1, GOMEMLIMIT=768MiB and GOGC=20. The already-passing unchanged
+Host prebuild was not repeated. The root compiler was killed by signal 9
+(wrapper exit 137) without diagnostics before later config scopes ran.
+Application typing remains unqualified. No compiler scope, strictness,
+deadline, assertion or qualification policy was relaxed. Actual native
+diagnostic UI acceptance still requires the separate fixture adaptation and
+its original error/timeout/Retry/Connected obligations.
+
+### Current main parity continuation (10 December, 21f2876)
+
+Baseline main `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`; candidate
+`21f2876f60634044ac4ec0b0552845cea1809528`. This continuation retains Stage 1 §0,
+the original providers, source bindings, time limits and normal qualification.
+
+- M01 Create/Launch advanced arguments: actual Linux creation job `149189345147`
+  in run `48557142321` reaches Validate and requests the removed fork launcher.
+  The main baseline used that launcher for help. Reuse the documented static
+  validation published in `7386909`; unknown/protected arguments retain its
+  original help/error contract. The remaining help path resolves the existing
+  official Claude executable instead of the removed fork launcher, retaining
+  the same bounded invocation and cache. Verify that native-help boundary,
+  then the original UI.
+- M01/M17 monetary launch policy: run `48557142900` fails the original exhausted
+  budget refusal on all three OSes. The former raw legacy IPC observer is not a
+  Host admission proof. A separate local production-facade regression on this
+  candidate admits a fresh controlled Host launch despite the existing matching
+  100/100 `block_launch` policy, without calling its admission callback. Reuse
+  that sole policy before fresh model/launch effects, derive the logical team
+  from captured Host state, preserve original command/probe replay and expose
+  the existing definitive budget refusal. No new policy store or provider run.
+- M15 cold Retry: reuse the approved FIRST-selection correction already
+  published in `2458081`; no second selector or coordinator is carried here.
+  Current catalog job `149189319945` / run `48557142244` records a fresh successful
+  version probe but cannot clear the previous error. Existing owners/descriptors
+  and passive reads must remain unchanged; qualify the original explicit Retry.
+- P7 process qualification bootstrap: macOS Intel job `149189329083` / run
+  `48557143064` stops at the Corepack version assertion before any fixture runs.
+  Node 26 no longer provides bundled Corepack. Provision the already-pinned
+  Corepack 0.36.0 explicitly, retaining pnpm 11.22.0, Node 24.21.0 for Host tests,
+  all 26 steps and all five native tuples. The npm command only bootstraps the
+  pinned package-manager shim; workspace installation and commands remain pnpm.
+
+Estimated production delta for these bounded corrections: 250–400 lines;
+complexity 6/10, reliability 8/10, confidence 8/10 before qualification.
+Strict task-change-ledger and Host production builds passed locally on installed
+Node 24.22.3; this does not replace exact native 24.21.0 execution. Current Linux
+Host process job `149189329190` already passes the original OAuth project-row
+cases (33/33 in that file), retained Main cohort 206/206 and broker 63/63, so the
+old #1340 binding-vs-hold failure is not reopened. No complete E2E PASS claimed.
+
+The current Windows x64 Host credential-leaf step in job `149189329310` passed
+both actual publication/rotation and the added-access negative oracle. The
+separate Main credential commit test in job `149194198922` still fails during
+`verify_acl`; its previous fixed diagnostic does not identify which unchanged
+leaf predicate failed. Emit only a fixed predicate category (DACL cardinality,
+owner, principal, access kind, rights or propagation), retain all native
+assertions, and require the exact added-access refusal category in the existing
+negative control. The existing provider report accepts only that finite new
+field. No SID, path, raw stderr or credential is added to failure output; no ACL
+is changed by observation. This diagnostic is not a Windows/privacy PASS.
+
+#### M01/M17 bounded ordinary Host budget correction
+
+The production-facade regression on `21f2876f` first reproduced a fresh Host
+launch being admitted against the existing matching 100/100 policy. The
+current patch on published `2458081` supplies the sole `createTeamBudgetAdmission` policy
+from Desktop Main, with a fail-closed callback when the usage service is absent.
+The captured owner supplies the logical team name through its snapshot; a
+project execution must resolve to its already-authorized logical handle in the
+same context and owner. Renderer keys and labels are never monetary authority.
+
+Fresh aggregate launches and fresh native model checks consult that policy
+before their model-preparation/native effect. Exact admitted launch commands
+and retained model-check intents keep their original result and do not renew
+or dispatch another effect when the budget later changes. An unknown original
+read stays unknown; ordinary reads remain available. The restored schedule
+target uses the same production facade. Existing `stop_team` policy also
+refuses a fresh launch; this correction does not claim to qualify the separate
+live-team stop observer.
+
+The existing pure policy now throws a typed refusal with its previous message.
+Only its conclusive `exceeded` state becomes the finite `monthly-limit` reason
+on a Main-owned `budget-blocked` / `not-dispatched` result. Other errors and
+unavailable evidence retain generic fail-closed wording. No raw exception or
+team identity is serialized in that reason. The ordinary Launch and model
+preparation UI show the monthly refusal while retaining existing uncertain
+outcome and explicit retry behavior.
+
+Host list projection had also discarded the canonical budget name while
+remapping its navigation key. It now retains the owner-observed name solely as
+display metadata for the existing budget widget. The existing summary/member
+types were mechanically extracted with their public re-export unchanged to
+respect the frozen source-file cap. This field does not enter launch policy.
+
+The existing history budget scenario now clicks the actual team's ordinary
+Launch action and observes the detached import's opaque selection from the
+real dialog/card. It requires the same 100/100 budget card, monthly refusal,
+disabled Launch action, original denying-runtime audit, and cleared-policy
+card update. This durable import runs last, after all prior source-history,
+HTTP and MCP assertions, so it cannot alter their fixture authority. The
+denying-runtime audit measures that instrumented executable, not an exhaustive
+census of every possible Host child. Native Host acceptance retains its own
+qualification; no real Electron PASS is claimed from syntax or unit checks.
+
+Local validation before the typed-reason addendum: the four-file cohort passed
+94/94 and the focused facade file passed 10/10 (eight overlap), covering original
+replay, unknown reads, restored schedules, project ownership and unavailable
+budget service. After the addendum, preparation passed 53/53; two combined
+attempts then lost their worker or exited 137 without an assertion diagnostic,
+so the complete updated cohort remains unqualified. The final display-focused
+run passed the two selected Host-summary/widget regressions (86 cases explicitly
+filtered out). Two independent source reviews found no blocking issue in
+admission/reason mapping; display and observer review retain the audit limit
+above. Scoped fast lint, source-size/whitespace guards and harness syntax were
+checked separately; they do not replace full typecheck or actual E2E execution.
+
+After integration onto published `2458081`, the single final six-file budget
+cohort used a 768 MiB Node heap and one worker. The complete budget widget file
+passed 7/7, then the runner terminated with `ERR_IPC_CHANNEL_CLOSED` before the
+other five files produced results. That run is not a complete cohort PASS;
+neither it nor the earlier filtered display run qualifies the remaining tests
+on the integrated tree. No repeat was started after this worker failure.
+
+The final shell guard additionally refuses first-selection recovery when an
+explicit descriptor variable is present but empty, or an explicit Main
+selection is malformed. It reuses published `2458081` initialization and passed
+all 16 shell cases on the integrated source; passive and configured-owner
+behavior remain unchanged. Full canonical application typecheck was attempted
+with the original arguments: its first root compiler was killed by signal 9
+after 36.99 seconds with no diagnostics, so none of the subsequent eight config
+scopes ran in that command. This is not a typecheck PASS.
+The independent unchanged Host test typecheck command also ended by signal 9
+after 34.33 seconds without diagnostics. The current source therefore still
+requires the original CI type gates; neither local process termination is
+reported as a source diagnostic or successful qualification.
+
+### Native diagnostic catalog fixture: preserved UI obligations (10 December)
+
+M15/P8 diagnostic continuation; main baseline remains
+`d7bfffd974ce465fdc10af9ec9af9fb8673c6392`, integrated candidate
+`2458081` includes `73869096892a44abc973236c48ac0282ff99d474` and first
+explicit Retry selection. Original diagnostic artifact `16397995043` from
+run `48523866119` passes version exit and the real 30-second version timeout,
+then cannot establish native Connected: fixture reports unsupported `1.16.0`,
+refuses native `serve`, and catalog proof still classifies legacy CLI commands.
+The ordinary selected Host instead reads four native HTTP endpoints; Main owns
+provider filtering and pagination. Keep the current visible Settings ready-count
+reader and initial packaged cache-only invalidation published in `7386909`.
+
+Approved harness-only correction: supported fixture V1 `1.19.4`; strict owned
+native server returning its actual Host configuration witness; per-request
+scenario/request identity with response/abort observations; actual UI promise
+completion observation extracted from the existing passive packaged preload
+observer (same calls, promises, outcomes and bounded records). Validate the exact
+development preload bytes; no product hook, injected descriptor, legacy fallback,
+synthetic UI success, credentials, new provider combination or deadline change.
+Keep startup-cleanup behavior and actual UI navigation, input ownership, Copy,
+OS clipboard, Main report correlation/redaction and final owned cleanup.
+
+| Existing obligation | Current native proof |
+| --- | --- |
+| Version failure / timeout / Retry | Same exit 9, 30-second probe, real Copy and fresh success; ordinary first Host selection and visible settled count 3. |
+| Delayed loading | Actual 8-second native provider response, no premature UI error, completed fresh UI catalog. |
+| Directory error | Actual failed native directory snapshot and Main-origin UI/clipboard/log error. |
+| Four source errors / partial success | Valid provider envelopes with invalid selected model bodies; directory remains valid; four failures or one real fresh OpenCode model plus three failures. |
+| Recovery | Fresh real UI directory/model completions replace errors under ordinary Host ownership; legitimate profile changes may retire a native subprocess. |
+| Connected pagination | Actual Main all pages 100 + 5, filtered page 5, visible count 4 after filtered completion and before page two completes. |
+| Catalog deadline | Actual warm native HTTP request reaches the unchanged 15-second client deadline, aborts, and produces the real UI/clipboard/log error; original service remains owned until final cleanup. |
+
+The normal Host profile has a separate 60-second outer admission/startup bound.
+A warm single-endpoint hang reaches the installed native client's 15-second
+endpoint limit first. This change must not label it a 60-second proof or retain
+old CLI claims of 300 seconds/timedOut metadata. A separate 60-second cold UI
+proof is UNQUALIFIED and is not added by changing this test's lifecycle.
+Native reports truthfully use management.catalog / stage unknown and omit
+unobserved subprocess, HTTP-cause and timeout fields. Fixture request timing and
+abort evidence establish the exercised endpoint bound independently.
+
+Scope before edits: fixture.cjs, opencode-diagnostics-desktop.mjs, catalog.mjs,
+catalog.test.mjs, packaged-verify.mjs (observer move/import only), README.md and
+this ledger, plus one focused shared observation helper. Estimated executable
+diff 450-700 added / 200-350 replaced lines including contract tests and the
+existing observer move; complexity 5/10, reliability 7/10, confidence 7/10 before
+execution. Preserve original assertion obligations and add native fixture/parser
+refusal controls. Start with syntax and finite dependency-free contracts; actual
+Linux/Windows Desktop qualification remains pending and requires the original
+owned UI run on the integrated immutable snapshot. Initial implementation and
+finite controls were coordinated around the occupied CPU slot; actual UI follows
+once the separate measured build releases the required resources.
+
+Implemented scope remains those files plus `catalog-observation.mjs`; the one
+direct `platform.test.mjs` ready-version assertion was approved and aligned to
+`1.19.4`, without removing it. Startup-cleanup retains its historical `1.16.0`
+fixture version and `1.14.24` manifest. Actual executable diff is +1,018 / -1,016
+lines (net +2), including +411 / -527 in the native contract tests and the
+155-line extraction of the existing observer. Documentation is separate from
+that count. The larger replacement count reflects replacing CLI-specific
+evidence/tests rather than adding a parallel acceptance path.
+
+Independent review corrected the actual Main DTO expectations to qualified
+`provider/fixture-model` IDs and `not-connected`. Observation now timestamps
+immediately before its original IPC call, retaining the same call, receiver,
+arguments, promise and outcome. Snapshot evidence requires all four native
+endpoints from one service incarnation/PID. Warm timeout evidence requires a
+14.5–20-second observed endpoint lifetime, excluding 55/60-second outer aborts;
+the original manifest-owned process birth is captured while that request is
+pending and checked again with `sameIdentity` after settlement. No global
+native-service singleton is required across legitimate profile transitions.
+Controls reject mixed-service evidence, early/outer aborts, reused/missing PIDs,
+a different request, and owner capture only after settlement.
+
+Final finite controls: the complete original platform, catalog, packaged and
+startup-cleanup test files under pinned Node 24.21.0 passed 184 of 186 tests in
+16.612 seconds, with zero failures/cancellations and the two existing
+Windows-only skips. Log: `ci-audit/native-diagnostics-controls-reviewed.log`.
+Scoped fast lint exits 0 with zero errors and six CommonJS require-style
+warnings (`ci-audit/native-diagnostics-fastlint-reviewed.log`); the first lint
+attempt exposed missing Node globals in the CJS fixture. Its final explicit
+Node-global declaration is comment-only and changes no tested execution; no
+lint rules were disabled. Syntax and scoped whitespace checks pass. Independent
+source review of the corrected native transport, UI evidence and ownership
+mapping passes. Final file/section hashes are in
+`ci-audit/native-diagnostics-final-sha256.json`.
+
+Verdict: native fixture, evidence-parser, passive-observer, packaged regression
+and preserved startup-cleanup contracts PASS within that finite scope. Actual
+Linux/Windows Desktop UI qualification remains PENDING; the separate 60-second
+cold UI bound remains UNQUALIFIED. These contract results do not qualify vendor
+login/inference, the native Desktop journey, or the complete integration branch.

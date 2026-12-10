@@ -1,4 +1,5 @@
 import { getLatestQualifiedOpenCodeV2Version } from '@features/opencode-compatibility';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '@features/opencode-runtime-installer';
 import * as openCodeVersion from '@shared/utils/version';
 vi.mock('@shared/utils/logger', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@shared/utils/logger')>();
@@ -667,8 +668,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
 
       expect(targetEnv).toEqual({
         OPENCODE_BIN_PATH: binaryPath,
-        ...(auditKey ? { [auditKey]: 'false' } : {}),
-        NPM_CONFIG_AUDIT: 'false',
+        ...(auditKey ? { [auditKey]: 'true' } : { npm_config_audit: 'false' }),
         CLAUDE_MULTIMODEL_OPENCODE_V2_SUPPORT_ROOT: path.join(
           tempRoot!,
           'data',
@@ -2562,6 +2562,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
   });
 
   it('bootstraps qualified managed V1 ahead of a newer PATH CLI without modifying its bytes', async () => {
+    const version = DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION;
     const external = path.join(tempRoot!, 'TEST-external', getTestNativeOpenCodeBinaryName());
     await mkdir(path.dirname(external), { recursive: true });
     await writeFile(external, 'TEST external 1.19.6 bytes', { mode: 0o755 });
@@ -2574,17 +2575,17 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     const integrity = `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
-      if (url.endsWith('/opencode-ai/1.19.4'))
+      if (url.endsWith(`/opencode-ai/${version}`))
         return Response.json({
           name: 'opencode-ai',
-          version: '1.19.4',
-          optionalDependencies: { [platformPackage]: '1.19.4' },
+          version,
+          optionalDependencies: { [platformPackage]: version },
           dist: { tarball: 'https://example.test/root.tgz', integrity },
         });
-      if (url.includes(`/${platformPackage}/1.19.4`))
+      if (url.includes(`/${platformPackage}/${version}`))
         return Response.json({
           name: platformPackage,
-          version: '1.19.4',
+          version,
           dist: { tarball: 'https://example.test/qualified.tgz', integrity },
         });
       if (url === 'https://example.test/qualified.tgz')
@@ -2593,7 +2594,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     execCliMock.mockImplementation(async (binary: string) => ({
-      stdout: binary === external ? '1.19.6\n' : '1.19.4\n',
+      stdout: binary === external ? '1.19.6\n' : `${version}\n`,
       stderr: '',
     }));
     const service = createNativeOnlyInstaller();
@@ -2601,7 +2602,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     expect(installed).toMatchObject({
       installed: true,
       state: 'ready',
-      version: '1.19.4',
+      version,
       source: 'app-managed',
     });
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/latest'))).toBe(false);
@@ -2610,7 +2611,7 @@ describe('OpenCodeRuntimeInstallerService resolver', () => {
     expect(await resolveVerifiedOpenCodeRuntimeBinaryPath()).toBe(installed.binaryPath);
     expect(await service.getReadinessStatus('captured-host')).toMatchObject({
       installed: true,
-      version: '1.19.4',
+      version,
       source: 'app-managed',
     });
   });

@@ -1,4 +1,5 @@
 import { BackendOperationsFacade } from '../adapters/input/BackendOperationsFacade';
+import { projectBackendResult } from '../adapters/output/projectBackendResult';
 import {
   assertBackendRequestGuard,
   BackendRoutingError,
@@ -9,9 +10,11 @@ import { runHostTeamOperation } from '../application/HostTeamOperations';
 import { requestWithLocalModelReadiness } from '../infrastructure/CapturedLocalModelReadiness';
 import { CapturedRosterCommands } from '../infrastructure/CapturedRosterCommands';
 
+import { admitCapturedTeamBudget } from './admitCapturedTeamBudget';
 import { recoverCapturedHost } from './recoverCapturedHost';
 
 import type { BackendHandle } from '../../contracts';
+import type { BackendLaunchModelSelection } from '../../contracts/launch';
 import type { BackendRequestGuard } from '../application/backendBinding';
 import type { BackendOwnerRouter } from '../application/BackendOwnerRouter';
 import type { DesktopBackendCompositionContext } from './DesktopBackendCompositionContext';
@@ -62,6 +65,28 @@ export function createDesktopBackendFacade(
         const router = await target(handle, captured.guard);
         const definition = context.definitions().find((row) => row.handleId === handle.handleId);
         if (!definition) throw new BackendRoutingError('unavailable');
+        if (
+          captured.method === 'team.launch.probe.start' &&
+          context.options.assertTeamBudgetAdmission
+        ) {
+          const request = {
+            handle,
+            commandId: captured.commandId,
+            operation: 'team.launch.probe.read' as const,
+            payload: captured.payload as unknown as BackendLaunchModelSelection,
+          };
+          const raw = await router.request(handle, {
+            ...captured,
+            method: request.operation,
+            control: true,
+          });
+          assertBackendRequestGuard(captured.guard);
+          const retained = projectBackendResult(request, raw);
+          if (!retained.ok) return raw;
+          // Preserve the original probe without new budget admission or funding preparation.
+          if (retained.value !== null) return router.request(handle, captured);
+          await admitCapturedTeamBudget(context, router, handle, captured);
+        }
         return runHostTeamOperation(
           context.options.teamOperations?.(),
           {
@@ -78,6 +103,9 @@ export function createDesktopBackendFacade(
                 .requestTimeoutMs,
               intents: context.options.modelIntents,
               rosterCommands,
+              admitTeamBudget: context.options.assertTeamBudgetAdmission
+                ? (owner, request) => admitCapturedTeamBudget(context, owner, handle, request)
+                : undefined,
               ...(observeRoster
                 ? {
                     observeLiveRosterCapture: async ({ liveRosterCapture, projectDefinition }) => {

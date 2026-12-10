@@ -75,6 +75,7 @@ import type { TeamModelProbeSelection } from '../dist/composition/teamLaunchMode
 import type { RuntimeSourceProcessOrigin } from '../dist/composition/runtimeSourceProcessOrigin.js';
 import type { ModelProbePreparation } from '../dist/management/ModelProbeOwner.js';
 import type { TeamProbeManagement } from '../dist/composition/captureTeamProbePreparation.js';
+import type { OwnerState } from '../dist/team/ownerState.js';
 import type { TestContext } from 'node:test';
 
 function files(root: string, prefix = ''): unknown[] {
@@ -1142,6 +1143,50 @@ function selectProvider(f: Awaited<ReturnType<typeof fixture>>, provider: 'claud
     members: [{ name: 'alice', providerId: provider, model: 'TEST-alice-model' }],
   });
 }
+
+test('initial saved source retains exact removal receipt metadata and legacy removed members', async (t) => {
+  const f = await fixture(t);
+  const receipt = f.team.connection.replaceRoster({
+    commandId: 'TEST-remove-with-original-receipt',
+    expectedRevision: f.team.connection.readRoster().revision,
+    members: [{ name: 'bob' }],
+  });
+  const statePath = join(f.root, 'teams/test-imported/.host-owner/state.json');
+  const original = readFileSync(statePath);
+  const state = JSON.parse(original.toString('utf8')) as OwnerState;
+  assert.ok(state.removedMembers);
+  assert.equal(state.removedMembers.length, 1);
+  assert.equal(state.removedMembers[0]!.removalCommandId, receipt.commandId);
+  assert.equal(state.removedMembers[0]!.removalRevision, receipt.revision);
+  assert.equal((await f.view()).source.rosterRevision, receipt.revision);
+  const controls: { label: string; mutate(state: OwnerState): void; error?: { name: string } }[] = [
+    { label: 'command without revision', mutate: (s) => { delete s.removedMembers![0]!.removalRevision; } },
+    { label: 'revision without command', mutate: (s) => { delete s.removedMembers![0]!.removalCommandId; } },
+    { label: 'foreign command', mutate: (s) => { s.removedMembers![0]!.removalCommandId = 'TEST-foreign'; } },
+    { label: 'foreign revision', mutate: (s) => { s.removedMembers![0]!.removalRevision = runtimeDigest('TEST-foreign'); } },
+    { label: 'malformed command', mutate: (s) => { s.removedMembers![0]!.removalCommandId = 'TEST\0invalid'; } },
+    { label: 'malformed revision', mutate: (s) => { s.removedMembers![0]!.removalRevision = 'TEST-invalid'; } },
+    { label: 'duplicate original receipt', mutate: (s) => { s.rosterCommands!.push(structuredClone(s.rosterCommands![0]!)); } },
+    { label: 'unknown member metadata', mutate: (s) => { Object.assign(s.removedMembers![0]!, { TEST_unknown: true }); },
+      error: { name: 'ZodError' } },
+  ];
+  try {
+    for (const control of controls) {
+      const changed = structuredClone(state);
+      control.mutate(changed);
+      writeFileSync(statePath, JSON.stringify(changed));
+      await assert.rejects(() => f.view(), control.error ?? { code: 'hold' }, control.label);
+    }
+    const legacy = structuredClone(state);
+    delete legacy.removedMembers![0]!.removalCommandId;
+    delete legacy.removedMembers![0]!.removalRevision;
+    writeFileSync(statePath, JSON.stringify(legacy));
+    assert.equal((await f.view()).source.rosterRevision, receipt.revision);
+  } finally {
+    writeFileSync(statePath, original);
+  }
+  assert.equal((await f.view()).source.rosterRevision, receipt.revision);
+});
 
 for (const provider of ['claude', 'codex', 'opencode'] as const)
   for (const change of ['roster', 'revoke', 'recipe'] as const)

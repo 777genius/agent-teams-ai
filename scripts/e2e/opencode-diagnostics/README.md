@@ -63,33 +63,80 @@ PID-check/signal race; Windows uses precise OS creation timestamps, Unix ps
 lstart has second resolution. Port binding is checked before launch and actual
 listener ancestry is checked before CDP HTTP and WebSocket access.
 
-## Catalog extension (desktop catalog PR641)
+## Native catalog diagnostics (desktop catalog PR641 / Host migration)
 
-The runner now retains the three version scenarios and then runs `delayed8s`,
-`directory-error`, `models-four-errors`, `partial-success`, `catalog-retry`,
-`connected-summary`, and `catalog-timeout` in that order. Sources are opencode,
-anthropic, google and openrouter. Partial success retains the opencode model with
-three source errors; retry requires four successful model responses and
-an absent error alert. `connected-summary` supplies 105 directory entries
-(five connected and 100 available-only), paginates at 100, returns five
-entries for `--filter connected`, and verifies that the header changes from
-three to four connected sources before the second unfiltered page finishes. No real credentials are used and no models
-are requested for available-only entries.
-The delayed summary really sleeps eight seconds in the fixture subprocess. The
-catalog timeout really exceeds the normal 30-second main command deadline.
+The original scenario order remains version exit, the real 30-second version
+probe timeout, ready Retry, `delayed8s`, `directory-error`, `models-four-errors`,
+`partial-success`, `catalog-retry`, `connected-summary`, and `catalog-timeout`.
+The ready fixture reports supported V1 `1.19.4`. Normal Desktop first selection
+and actual UI Retry must select its native Host; the separate Windows
+startup-cleanup fixture retains its historical version and behavior.
 
-`catalog.mjs` uses CDP to navigate Dashboard → Settings → Providers, then drives the existing OpenCode re-check button,
-uses its existing error formatter/copy button, reads the actual system clipboard,
-and saves per-scenario UI text, loading/final/failure screenshots, subprocess
-PID/timing/argument evidence, copied reports, and matching persistent main logs.
-A separate normal preload API probe saves `*-ipc.json` with its own main report
-IDs. **Those IPC probes are separate attempts**, not a claim that their IDs are
-identical to the dashboard attempt. UI clipboard IDs correlate to UI main-log
-records; IPC IDs correlate independently. No APIs or clipboard implementations
-are replaced and no test React components are mounted. Only null project scope
-is accepted by the catalog fixture; it refuses project paths and mutation flags.
-Fixture `calls.ndjson` includes intentionally fake secret markers in raw fixture
-responses; actual copied reports and persistent app logs must redact them.
+The finite native process accepts only the real `serve` argv and authenticated
+read-only `/provider`, `/config/providers`, `/provider/auth`, and `/config`
+requests. It returns the actual Host-supplied configuration, including the
+private readiness witness; that configuration and authentication headers are
+not written to fixture artifacts. Each request captures its scenario and a
+service-incarnation/request ID, so a later scenario change cannot relabel an
+outstanding response. The verifier drains work before the runner advances.
+
+Sources are opencode, anthropic, google and openrouter. Provider envelopes stay
+valid during model-error scenarios: selected model bodies are malformed. The
+real Host parses only the selected source's model bodies after directory
+filtering, so directory reads remain valid while four source reads fail, or
+OpenCode succeeds beside three source failures. Recovery requires the actual
+UI's four fresh model completions, visible models and an absent error alert.
+This tests native metadata errors; it does not invent a provider selector in the
+HTTP protocol or qualify vendor authentication/model execution.
+
+Main owns filtering and pagination over full native snapshots. The fixture's
+`connected-summary` snapshot contains 100 unconnected rows followed by five
+connected sources. Actual UI completions must show all pages 100 + 5 and a
+filtered connected page of five; the visible Settings count must change from
+three to four external sources after that filtered completion and before the
+second all-provider page completes. A uniform native response delay exposes the
+real ordering. No request/response is reordered to obtain the expected result.
+The native DTO uses `not-connected` and qualified `provider/model` model IDs.
+
+`catalog.mjs` follows Dashboard → Settings → Providers, drives the existing
+OpenCode re-check control, uses the existing error formatter and Copy button,
+reads the actual OS clipboard, and correlates each copied Main report with its
+persistent Main log and the measured UI completion. UI text, screenshots,
+`*-native.json`, `*-ui-completions.json`, copied reports and matching logs are
+saved per scenario. Independent normal preload probes save `*-ipc.json`; their
+own report IDs and native attempts are corroboration, never substitutes for UI
+freshness or Clipboard evidence. The current visible settled Settings ready
+count reader remains mandatory; an unrelated or stale body label cannot pass.
+
+A shared passive observer is installed at the existing preload exposure boundary
+using a CDP source breakpoint. Both packaged and development paths verify the
+exact built preload bytes. Wrappers capture time immediately before dispatch,
+call the original function once with the original receiver and arguments, and
+return its identical promise; a side branch records settlement. Records are
+bounded, the breakpoint is removed, and observation is disarmed before the
+independent probes. Development reuses only an already observed exact preload
+context; first installation reloads the renderer before the measured action.
+Product APIs, responses, stores, clipboard and packaged files are unchanged.
+
+The delayed native provider response really takes eight seconds. The final warm
+catalog case hangs an actual HTTP request until the native client's unchanged
+**15-second endpoint deadline** aborts it. Its abort and elapsed time are observed
+independently of the truthful Main diagnostic (`management.catalog`, stage
+`unknown`), which has no invented CLI command, exit or timeout metadata. The
+observed endpoint lifetime must be 14.5–20 seconds, excluding a 60-second outer
+abort. The service's original manifest-owned process birth is captured while the
+request is pending and must still match after settlement; final cleanup retains
+its ordinary owner. All four endpoints qualifying one snapshot must come from
+one native service incarnation. Different legitimate management profiles are
+not required to share a process.
+The Host profile's separate **60-second cold admission/startup bound is not
+qualified by this warm test**. No product deadline is extended and the legacy
+300-second subprocess assertion is not reused.
+
+Fixture catalog payloads contain intentional fake secret markers; actual copied
+reports and persistent Main logs must omit them. Mutation paths, wrong directory
+headers and unauthorized requests are refused. A successful fixture read proves
+only this controlled native protocol and the corresponding existing Desktop UI.
 
 Ownership failures additionally retain `ownership-failure.json`: manifest
 launcher PID/birth, the owned tree before listener lookup, listener PIDs, and a

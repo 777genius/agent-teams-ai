@@ -39,6 +39,7 @@ import {
   parseCreateTeamRequest,
   TeamRequestValidationError,
   validateBootstrapOnlyLaunchRequest,
+  validateTeamCliArgs,
 } from '@main/services/team/TeamRequestValidation';
 import { getAppIconPath } from '@main/utils/appIcon';
 import { getTeamsBasePath } from '@main/utils/pathDecoder';
@@ -141,7 +142,6 @@ import {
   parseTeamMemberRestartResult,
   type TeamMemberRestartResult,
 } from '@shared/types/teamMemberRestart';
-import { extractFlagsFromHelp, findInvalidUserFlags } from '@shared/utils/cliArgsParser';
 import { getErrorMessage } from '@shared/utils/errorHandling';
 import { createLogger } from '@shared/utils/logger';
 import { migrateProviderBackendId } from '@shared/utils/providerBackend';
@@ -2173,10 +2173,9 @@ async function handleValidateCliArgs(
   if (rawArgs.length > 2048) {
     return { success: false, error: 'rawArgs too long (max 2048)' };
   }
-  return wrapTeamHandler('validateCliArgs', async () => {
-    const helpOutput = await getTeamProvisioningPreflightApi().getCliHelpOutput();
-    return findInvalidUserFlags(rawArgs, extractFlagsFromHelp(helpOutput));
-  });
+  return wrapTeamHandler('validateCliArgs', () =>
+    validateTeamCliArgs(rawArgs, () => getTeamProvisioningPreflightApi().getCliHelpOutput())
+  );
 }
 
 async function handleProvisioningStatus(

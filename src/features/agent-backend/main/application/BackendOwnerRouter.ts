@@ -403,7 +403,8 @@ export class BackendOwnerRouter {
   async createHandle(
     handleId: string,
     value: BackendScope,
-    capturedOwner?: BackendOwnerRef
+    capturedOwner?: BackendOwnerRef,
+    guard?: BackendRequestGuard
   ): Promise<BackendHandle> {
     this.requireAdmission();
     // Capture default before storage awaits: a concurrent preference change is not a rebind.
@@ -420,6 +421,7 @@ export class BackendOwnerRouter {
       owner: owner.binding,
       scope,
     });
+    assertBackendRequestGuard(guard);
     if (!(await this.store.create(binding))) {
       const winner = await this.readBinding(handleId);
       if (!winner) throw new BackendRoutingError('hold');

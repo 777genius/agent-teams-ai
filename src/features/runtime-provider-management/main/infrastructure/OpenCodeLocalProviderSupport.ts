@@ -12,6 +12,8 @@ import {
   RuntimeLocalProviderValidationError,
 } from '../../core/domain';
 
+import { writePrivateWindowsCredentialStaging } from './writePrivateWindowsCredentialStaging';
+
 import type {
   RuntimeLocalProviderErrorCodeDto,
   RuntimeLocalProviderListEntryDto,
@@ -201,7 +203,10 @@ export async function writeProviderApiKeyReference(input: {
   }
   const credentialPath = path.join(realCredentialDirectory, filename);
   input.assertCurrent?.();
-  await atomicCreateAsync(credentialPath, input.apiKey, { mode: 0o600 });
+  await atomicCreateAsync(credentialPath, input.apiKey, {
+    mode: 0o600,
+    ...(process.platform === 'win32' ? { writeStaging: writePrivateWindowsCredentialStaging } : {}),
+  });
   return { credentialDirectory: realCredentialDirectory, credentialPath };
 }
 

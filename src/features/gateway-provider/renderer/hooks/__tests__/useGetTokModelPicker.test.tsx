@@ -1,4 +1,4 @@
-import { act, startTransition, Suspense, useLayoutEffect } from 'react';
+import { act, startTransition, Suspense, use, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -252,7 +252,7 @@ describe('GetTok source selection within the existing picker', () => {
       });
       await render();
       let choosing!: Promise<void>;
-      await act(() => {
+      await act(async () => {
         choosing = latest.choose(model);
       });
       await vi.waitFor(() =>
@@ -326,7 +326,7 @@ describe('GetTok source selection within the existing picker', () => {
         })
       );
       let recovering!: Promise<void>;
-      await act(() => {
+      await act(async () => {
         recovering = latest.refresh();
       });
       connectionSnapshot = { ...connectionSnapshot, phase, accountId };
@@ -380,7 +380,7 @@ describe('GetTok source selection within the existing picker', () => {
     vi.mocked(target.bindings.refresh).mockResolvedValueOnce([receipt]);
     await render();
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     connectionSnapshot = {
@@ -972,7 +972,7 @@ describe('GetTok source selection within the existing picker', () => {
       }, [picker]);
       if (disabled) {
         attempted();
-        throw blocked;
+        use(blocked);
       }
       return null;
     }
@@ -990,11 +990,11 @@ describe('GetTok source selection within the existing picker', () => {
     vi.mocked(target.bindings.refresh).mockResolvedValue([receipt]);
     await act(async () => root.render(tree(false)));
     let choosing!: Promise<void>;
-    await act(() => {
+    await act(async () => {
       choosing = latest.choose(model);
     });
     await vi.waitFor(() => expect(mocks.ensureRecipient).toHaveBeenCalledOnce());
-    await act(() => {
+    await act(async () => {
       startTransition(() => root.render(tree(true)));
     });
     expect(attempted).toHaveBeenCalled();

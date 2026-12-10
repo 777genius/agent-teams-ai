@@ -217,20 +217,26 @@ export function buildEditTeamMemberRosterSnapshot(
   return JSON.stringify(normalizedMembers);
 }
 
-export function buildEditTeamSourceSnapshot(params: {
-  name: string;
-  description: string;
-  color: string;
-  members: readonly ResolvedTeamMember[];
-}): string {
-  const members = JSON.parse(buildEditTeamMemberRosterSnapshot(params.members)) as unknown;
-
+function serializeEditTeamSourceSnapshot(
+  params: { name: string; description: string; color: string },
+  memberRosterSnapshot: string
+): string {
+  const members = JSON.parse(memberRosterSnapshot) as unknown;
   return JSON.stringify({
     name: params.name.trim(),
     description: params.description.trim(),
     color: params.color.trim(),
     members,
   });
+}
+
+export function buildEditTeamSourceSnapshot(params: {
+  name: string;
+  description: string;
+  color: string;
+  members: readonly ResolvedTeamMember[];
+}): string {
+  return serializeEditTeamSourceSnapshot(params, buildEditTeamMemberRosterSnapshot(params.members));
 }
 
 export function applyRemovedMembersToSnapshot(
@@ -254,11 +260,5 @@ export function buildEditTeamSubmittedSourceSnapshot(params: {
   color: string;
   members: readonly TeamProvisioningMemberInput[];
 }): string {
-  const members = JSON.parse(buildEditTeamMemberRosterSnapshot(params.members)) as unknown;
-  return JSON.stringify({
-    name: params.name.trim(),
-    description: params.description.trim(),
-    color: params.color.trim(),
-    members,
-  });
+  return serializeEditTeamSourceSnapshot(params, buildEditTeamMemberRosterSnapshot(params.members));
 }

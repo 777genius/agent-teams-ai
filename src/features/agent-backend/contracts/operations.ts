@@ -577,9 +577,11 @@ export type BackendOperationResult =
         | 'hold'
         | 'busy'
         | 'unavailable'
+        | 'budget-blocked'
         | 'shutting-down'
         | GroupSendRefusalCode;
       outcome: 'not-dispatched' | 'rejected' | 'unknown';
+      budgetReason?: 'monthly-limit';
     };
 
 export interface AgentBackendApi

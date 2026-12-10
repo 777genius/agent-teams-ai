@@ -1165,7 +1165,7 @@ describe('LaunchTeamDialog', () => {
           expect(onOpenTeam).toHaveBeenCalledExactlyOnceWith('TEST-accepted-team', '/tmp/project');
           expect(onClose).toHaveBeenCalledOnce();
           expect(api.gatewayProvider.reconcileGatewayDraftBindings).toHaveBeenLastCalledWith(
-            'team-alpha',
+            'TEST-accepted-team',
             ['team-lead']
           );
         } else if (pagePresentation) {

@@ -1,5 +1,4 @@
 import { isAbsolute, resolve } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 
 import { crossTeamTeamResourceRef } from '@agent-teams/legacy-agent-host/cross-team';
 
@@ -17,21 +16,13 @@ import {
 } from '../application/HostTeamOperations';
 import { prepareCapturedTeamModels } from '../application/prepareCapturedTeamModels';
 import { refreshCapturedRuntimeConfiguration } from '../application/refreshCapturedRuntimeConfiguration';
-import { CapturedHostClient } from '../infrastructure/CapturedHostClient';
 import { captureCreatedTeamConversation } from '../infrastructure/CapturedLocalModelReadiness';
-import {
-  capturedLegacyRuntimeSourceGrant,
-  capturedRuntimeSourceGrant,
-} from '../infrastructure/capturedRuntimeSourceGrant';
 import { CapturedScheduledRuns } from '../infrastructure/CapturedScheduledRuns';
 import { CapturedTeamRegistry } from '../infrastructure/CapturedTeamRegistry';
-import { captureMainWindowsCustody } from '../infrastructure/CapturedWindowsCustody';
 import { FileHandleBindingStore } from '../infrastructure/FileHandleBindingStore';
 import {
-  assertRetainedDesktopBackendDescriptor,
   captureDesktopHostSourceInstallation,
   loadRetainedDesktopBackendDescriptor,
-  readRetainedDesktopOwnerOriginal,
 } from '../infrastructure/loadDesktopBackendDescriptor';
 import {
   type CapturedConnectionUnavailable,
@@ -46,6 +37,7 @@ import { createOriginalHostTeamOperations } from './createOriginalHostTeamOperat
 import { projectDesktopRegistryHandle } from './DesktopBackendCompositionContext';
 import { DesktopBackendManagementTargets } from './DesktopBackendManagementTargets';
 import { createAccountTeamPreparation } from './prepareCreatedAccountTeam';
+import { registerDesktopBackendOwners } from './registerDesktopBackendOwners';
 
 import type { BackendHandle } from '../../contracts';
 import type { BackendConnectionSnapshot } from '../../contracts/connections';
@@ -79,6 +71,7 @@ export class DesktopBackendFeature {
   private descriptor?: DesktopBackendDescriptor;
   private retainedDescriptor?: RetainedDesktopBackendDescriptor;
   private initializePromise?: Promise<void>;
+  private firstSelectionPending = false;
   private sealed = false;
   private state: BackendConnectionSnapshot['state'] = 'unconfigured';
   private unavailableReason: BackendConnectionSnapshot['unavailableReason'];
@@ -168,67 +161,74 @@ export class DesktopBackendFeature {
     return this.initializePromise;
   }
 
-  private async load(): Promise<void> {
+  async initializeFirstSelection(guard: BackendRequestGuard): Promise<boolean> {
+    assertBackendRequestGuard(guard);
+    const resolveSelection = this.options.resolveFirstSelection;
+    const eligible = () =>
+      !this.sealed &&
+      this.options.descriptor === null &&
+      this.options.unavailableReason === 'providers-unavailable' &&
+      !this.descriptor &&
+      !this.retainedDescriptor &&
+      !this.router &&
+      this.clients.size === 0;
+    if (!this.firstSelectionPending) {
+      if (!resolveSelection || !eligible()) return false;
+      const assertCurrent = () => {
+        assertBackendRequestGuard(guard);
+        if (!eligible()) throw new BackendRoutingError('unavailable');
+      };
+      this.firstSelectionPending = true;
+      this.initializePromise = Promise.resolve(this.initializePromise).then(async () => {
+        assertCurrent();
+        const selection = await resolveSelection(assertCurrent);
+        assertCurrent();
+        if (!selection) return;
+        this.options.descriptor = Object.freeze({ path: selection.path, sha256: selection.sha256 });
+        this.options.accountSettingsChanged = selection.accountSettingsChanged;
+        await this.load(guard);
+      });
+    }
+    const pending = this.initializePromise;
+    try {
+      await pending;
+    } finally {
+      if (this.initializePromise === pending) {
+        this.firstSelectionPending = false;
+        if (!this.options.descriptor) this.initializePromise = undefined;
+      }
+    }
+    assertBackendRequestGuard(guard);
+    return !this.sealed && this.state === 'ready' && this.descriptor !== undefined;
+  }
+
+  private async load(guard?: BackendRequestGuard): Promise<void> {
     const selection = this.options.descriptor;
     if (!selection) return;
     let phase: InitializationPhase = 'descriptor';
     try {
+      assertBackendRequestGuard(guard);
       const retainedDescriptor = await loadRetainedDesktopBackendDescriptor(selection);
       const descriptor = retainedDescriptor.descriptor;
       if (this.sealed) return;
+      assertBackendRequestGuard(guard);
       this.retainedDescriptor = retainedDescriptor;
       const router = new BackendOwnerRouter(this.store);
       this.router = router;
       phase = 'owner-registration';
-      for (const owner of descriptor.owners) {
-        const nativeCustody = captureMainWindowsCustody(
-          owner.profile,
-          (actualOriginal) => {
-            assertRetainedDesktopBackendDescriptor(retainedDescriptor);
-            const original = readRetainedDesktopOwnerOriginal(retainedDescriptor, owner);
-            if (!original) throw new BackendRoutingError('hold');
-            original.profile.assertCurrent();
-            original.descriptor.assertCurrent();
-            const selected = (descriptor.management ?? []).filter(
-              (entry) => ownerKey(entry.owner) === ownerKey(owner)
-            );
-            const grants =
-              actualOriginal === undefined
-                ? selected.map((entry) =>
-                    capturedRuntimeSourceGrant(descriptor, entry, retainedDescriptor)
-                  )
-                : selected
-                    .map((entry) => capturedLegacyRuntimeSourceGrant(descriptor, entry))
-                    .filter((grant) => isDeepStrictEqual(grant, actualOriginal));
-            if (actualOriginal !== undefined && grants.length !== 1)
-              throw new BackendRoutingError('hold');
-            original.profile.assertCurrent();
-            original.descriptor.assertCurrent();
-            assertRetainedDesktopBackendDescriptor(retainedDescriptor);
-            return grants;
-          },
-          readRetainedDesktopOwnerOriginal(retainedDescriptor, owner)
-        );
-        const captured = {
-          ownerId: owner.ownerId,
-          revision: owner.revision,
-          storageRoot: owner.storageRoot,
-          client: new CapturedHostClient(
-            owner.profile,
-            nativeCustody,
-            undefined,
-            this.hostClientOptions(owner)
-          ),
-          ...(nativeCustody ? { nativeCustody } : {}),
-        };
-        router.registerOwner(captured);
-        this.clients.set(ownerKey(owner), captured);
-      }
+      registerDesktopBackendOwners(
+        descriptor,
+        retainedDescriptor,
+        router,
+        this.clients,
+        this.hostClientOptions
+      );
       for (const handle of descriptor.handles) {
         if (this.sealed) return;
         phase = 'handle-read';
         const existing = await this.store.read(handle.handleId);
         if (this.sealed) return;
+        assertBackendRequestGuard(guard);
         const selected = this.clients.get(ownerKey(handle.owner));
         if (!selected) throw new BackendRoutingError('hold');
         // A changed private descriptor cannot rebind a retained handle under the same public key.
@@ -244,9 +244,10 @@ export class DesktopBackendFeature {
           throw new BackendRoutingError('hold');
         router.setDefault(handle.owner);
         phase = 'handle-publication';
-        await router.createHandle(handle.handleId, handle.scope);
+        await router.createHandle(handle.handleId, handle.scope, undefined, guard);
       }
       if (this.sealed) return;
+      assertBackendRequestGuard(guard);
       phase = 'default-owner';
       router.setDefault(descriptor.defaultOwner);
       this.descriptor = descriptor;

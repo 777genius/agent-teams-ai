@@ -1,6 +1,4 @@
 import { createHash } from 'node:crypto';
-
-import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { constants, lstatSync, realpathSync } from 'node:fs';
 import { lstat, open, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -22,6 +20,7 @@ import {
   decodeDesktopBackendDescriptor,
   hostOwnerSchema,
 } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
+import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 
 import {
   bindMainWindowsRuntimeSources,

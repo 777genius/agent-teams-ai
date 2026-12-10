@@ -139,6 +139,6 @@
     "src/renderer/utils/teamModelCatalog.ts": 868,
     "src/renderer/utils/teamProvisioningPresentation.ts": 1414,
     "src/shared/types/api.ts": 1061,
-    "src/shared/types/team.ts": 1809
+    "src/shared/types/team.ts": 1742
   }
 }

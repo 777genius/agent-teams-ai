@@ -428,14 +428,20 @@ export function createLaunchOpeningOperations(ports: LaunchOpeningPorts) {
     if (ports.isSealed()) held('sealed');
     const selected = launch.definition.members.find((row) => row.memberId === memberId);
     if (!selected) throw new TeamLaunchError('invalid', 'member');
-    const noOpening = (authorized ?? launch.authorized)('control', () => {
+    const readNoOpening = () => {
       const record = ports.load(),
         member = record.members.find((row) => row.memberId === memberId)!,
         attempt = ports.current(member);
       if (!selected.skipped && !(attempt.status === 'failed' && !selected.restore)) return false;
       checkStart(record, member, memberActionCommandId, assertAuthority);
       return true;
-    });
+    };
+    let noOpening: boolean;
+    if (assertAuthority) {
+      assertAuthority();
+      noOpening = launch.store.fenced(readNoOpening);
+      assertAuthority();
+    } else noOpening = (authorized ?? launch.authorized)('control', readNoOpening);
     if (noOpening) {
       assertAuthority?.();
       return undefined; // Preserve the actual failed/Skip state without selecting absent material.

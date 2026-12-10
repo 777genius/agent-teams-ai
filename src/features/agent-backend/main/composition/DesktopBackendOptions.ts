@@ -19,6 +19,13 @@ export interface DesktopBackendFeatureOptions extends NativePromptSettingsSelect
   descriptor: DesktopBackendDescriptorSelection | null;
   /** Selected default Host could not be prepared. Keep launch admission closed. */
   unavailableReason?: HostUnavailableReason;
+  /** Trusted explicit Retry may initialize only an original unavailable, never-selected Host. */
+  resolveFirstSelection?: (assertCurrent: () => void) => Promise<
+    | (DesktopBackendDescriptorSelection & {
+        accountSettingsChanged?: readonly HostAccountSettingsChange[];
+      })
+    | null
+  >;
   accountSettingsChanged?: readonly HostAccountSettingsChange[];
   bindingDirectory: string;
   /** Trusted app-global preference source; never supplied by a renderer command. */
@@ -35,6 +42,8 @@ export interface DesktopBackendFeatureOptions extends NativePromptSettingsSelect
   modelIntents?: TeamModelProbeIntents;
   /** Existing app-owned credential/source lifecycle, supplied before UI work admission. */
   teamOperations?: () => HostTeamOperationIntegration | undefined;
+  /** Trusted Desktop composition supplies the existing monetary launch policy. */
+  assertTeamBudgetAdmission?: (teamName: string) => Promise<void>;
   /** Ephemeral validated Host output; Main owns IPC/HTTP publication. */
   onNativePromptSuggestion?: (value: NativeNextPromptCandidate) => void;
 }

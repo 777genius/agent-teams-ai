@@ -5,6 +5,9 @@ import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
 import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 import { clickControl, correlateReport, enterProviderSettings } from './catalog.mjs';
+import { installObservedCatalogBridge } from './catalog-observation.mjs';
+export { observeCatalogBridge, bridgeObservationLocation, waitForPackagedPreload,
+  matchesPackagedPreload } from './catalog-observation.mjs';
 import { v2SupportSnapshot, verifyV2SupportRepair } from './v2-support-repair.mjs';
 import {
   retainV1ColdInstallation, assertV1InstalledSelection, verifyV1ColdRestart,
@@ -96,154 +99,16 @@ export function readCommittedCatalog(document) {
 }
 const catalogState = `(${readCommittedCatalog.toString()})(document)`;
 
-// Test-only observation at the public preload bridge boundary, before contextBridge
-// freezes it. The original call, promise, response and rejection are untouched.
-// No credentials or other API methods are observed; only the armed refresh is kept.
-export function observeCatalogBridge(api, host) {
-  const observation = (host.__packagedCatalogObservation = {
-    active: false,
-    records: [],
-    overflow: false,
-  });
-  for (const method of ['loadProviderDirectory', 'loadModels']) {
-    const original = api.runtimeProviderManagement[method];
-    api.runtimeProviderManagement[method] = function (...args) {
-      const promise = Reflect.apply(original, this, args);
-      try {
-        if (observation.active) {
-          if (observation.records.length >= 500) observation.overflow = true;
-          else {
-            const record = {
-              method,
-              input: JSON.parse(JSON.stringify(args[0])),
-              startedAt: Date.now(),
-            };
-            observation.records.push(record);
-            // Observe settlement on a side branch, returning the identical promise.
-            promise
-              .then(
-                (response) => {
-                  record.response = JSON.parse(JSON.stringify(response));
-                  record.completedAt = Date.now();
-                },
-                (error) => {
-                  record.error = String(error);
-                  record.completedAt = Date.now();
-                }
-              )
-              .catch(() => {
-                observation.overflow = true;
-              });
-          }
-        }
-      } catch {
-        observation.overflow = true;
-      }
-      return promise;
-    };
-  }
-}
-
-export function bridgeObservationLocation(source) {
-  const matches = [
-    ...source.matchAll(/[\w$.]+\.exposeInMainWorld\(\s*['"]electronAPI['"]\s*,\s*([\w$]+)\s*\)/g),
-  ];
-  assert.equal(matches.length, 1, 'Expected one public electronAPI preload exposure');
-  const match = matches[0];
-  const prefix = source.slice(0, match.index);
-  return {
-    lineNumber: prefix.split('\n').length - 1,
-    columnNumber: prefix.length - prefix.lastIndexOf('\n') - 1,
-    condition: `((${observeCatalogBridge.toString()})(${match[1]},globalThis),false)`,
-  };
-}
-
-// Install only in the selected packaged preload; reload is required to observe the
-// bridge before it is frozen. No source file or packaged artifact is rewritten.
-export async function waitForPackagedPreload(preloadScripts, timeoutMs = 5000) {
-  const deadline = performance.now() + timeoutMs;
-  while (!preloadScripts.length && performance.now() < deadline) await pause(50);
-  assert.equal(
-    preloadScripts.length,
-    1,
-    `Expected one packaged preload script, found ${preloadScripts.length}`
-  );
-  return preloadScripts[0];
-}
-
-export function matchesPackagedPreload(source, expected) {
-  if (!expected || typeof source !== 'string' || source.length > expected.length + 2048)
-    return false;
-  const offset = source.indexOf(expected);
-  return offset >= 0 && source.indexOf(expected, offset + expected.length) === -1;
-}
-
+// Preserve packaged preload identity verification; the observer is shared with the native fixture.
 async function installCatalogObservation(send, preloadScripts, archivePath) {
   const require = createRequire(import.meta.url);
   const builderRequire = createRequire(require.resolve('electron-builder'));
   const packageRequire = createRequire(builderRequire.resolve('app-builder-lib'));
   const { extractFile } = packageRequire('@electron/asar');
   const expected = extractFile(
-    archivePath,
-    path.join('dist-electron', 'preload', 'index.js')
+    archivePath, path.join('dist-electron', 'preload', 'index.js')
   ).toString('utf8');
-  assert(expected.length > 0 && expected.length < 8 * 1024 * 1024, 'Invalid packaged preload size');
-  await send('Debugger.enable');
-  let breakpointId;
-  try {
-    await pause(500);
-    const matches = [];
-    assert(preloadScripts.length <= 30, 'Too many preload candidates');
-    for (const candidate of [...preloadScripts]) {
-      const { scriptSource } = await send('Debugger.getScriptSource', {
-        scriptId: candidate.scriptId,
-      });
-      if (matchesPackagedPreload(scriptSource, expected))
-        matches.push({ ...candidate, scriptSource });
-    }
-    assert.equal(matches.length, 1, 'Expected one script containing the exact packaged preload');
-    const script = matches[0];
-    const { scriptSource } = script;
-    assert(
-      typeof script.hash === 'string' && script.hash.length > 0,
-      'Preload script hash unavailable'
-    );
-    const location = bridgeObservationLocation(scriptSource);
-    ({ breakpointId } = await send('Debugger.setBreakpointByUrl', {
-      scriptHash: script.hash,
-      ...location,
-    }));
-    const oldCount = preloadScripts.length;
-    await send('Page.reload');
-    for (let i = 0; i < 120; i++) {
-      const current = preloadScripts
-        .slice(oldCount)
-        .find((candidate) => candidate.hash === script.hash);
-      if (current) {
-        const result = await send('Runtime.evaluate', {
-          contextId: current.executionContextId,
-          expression: 'Boolean(globalThis.__packagedCatalogObservation)',
-          returnByValue: true,
-        });
-        if (result.result?.value === true) {
-          return async (expression) => {
-            const value = await send('Runtime.evaluate', {
-              contextId: current.executionContextId,
-              expression,
-              returnByValue: true,
-            });
-            assert(!value.exceptionDetails, 'Preload observation unavailable');
-            return value.result?.value;
-          };
-        }
-      }
-      await pause(250);
-    }
-    throw new Error('Packaged preload completion observer did not install');
-  } finally {
-    if (breakpointId) await send('Debugger.removeBreakpoint', { breakpointId });
-    await send('Debugger.disable');
-  }
+  return installObservedCatalogBridge(send, preloadScripts, expected);
 }
 
 export function qualifyModels(response, source) {
@@ -860,7 +725,7 @@ export async function verifyPackaged({
       'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})',
       10000
     ));
-    await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus()');
+    await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
     let version = await probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
     if (coldInstall && v1Install)
       assert(!version.installed && version.source === 'missing', 'Published V1 cold profile must be empty');

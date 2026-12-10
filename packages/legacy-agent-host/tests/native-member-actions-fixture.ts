@@ -79,7 +79,7 @@ export async function fixture(t: TestContext, openTarget = true,
   readiness?: { now(): number; ready: Set<string> },
   selectProfile?: (profile: RuntimeMemberProfile, root: string) => RuntimeMemberProfile,
   savedSettings?: (root: string) => TeamSavedSettings,
-  materialReader: 'profile-admin' | 'TEST-material-reader' = 'profile-admin',
+  materialReader?: 'profile-admin' | 'TEST-material-reader',
   setup: { freshAggregate?: boolean } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-member-actions-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -120,7 +120,7 @@ export async function fixture(t: TestContext, openTarget = true,
       memberName: 'alice',
       permissions: ['read', 'task.write'] as ('read' | 'task.write')[],
     },
-    ...(materialReader === 'profile-admin' ? [] : [{
+    ...(!materialReader || materialReader === 'profile-admin' ? [] : [{
       principalId: materialReader,
       memberName: 'user',
       permissions: ['read'] as 'read'[],
@@ -163,12 +163,13 @@ export async function fixture(t: TestContext, openTarget = true,
   const identityOwner = new FileHostFingerprintIdentity(root,
     { ownerId: binding.backendId, profileId: 'TEST-profile' }, () => {});
   const qualify = async (baseProfile: RuntimeMemberProfile, assertStableOriginal: () => void = () => {}) => {
+    const principalId = materialReader ?? baseProfile.principalId;
     const assertOriginal = () => {
       assertStableOriginal();
-      owner.withLaunchAuthority(materialReader, 'read', () => {});
+      owner.withLaunchAuthority(principalId, 'read', () => {});
     };
     const delivery = structuredClone(team.definition.members.find(row => row.memberId === baseProfile.memberId)!.delivery!);
-    const readOriginal = () => owner.withLaunchAuthority(materialReader, 'read', () => bindings.profileOriginal(delivery));
+    const readOriginal = () => owner.withLaunchAuthority(principalId, 'read', () => bindings.profileOriginal(delivery));
     const identity = identityOwner.readExisting() ?? identityOwner.createInitial(() => {
       assertOriginal();
       const original = readOriginal();

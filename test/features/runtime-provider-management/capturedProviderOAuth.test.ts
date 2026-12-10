@@ -2011,6 +2011,9 @@ it('the actual client and non-Claude wrapper join one completed-original result 
 
 it('genuine absence performs one fresh native start and one joined final projection', async () => {
   const f = await completedOriginalFixture(true);
+  const gate = Promise.withResolvers<void>(),
+    finalizeEntered = Promise.withResolvers<void>();
+  let settled: Promise<unknown> | undefined;
   try {
     const request = { ...f.request, oauthOperationId: 'TEST-fresh-captured' };
     const input = {
@@ -2075,19 +2078,30 @@ it('genuine absence performs one fresh native start and one joined final project
       target: await route.capture(),
       input,
     }));
-    const gate = Promise.withResolvers<void>();
     const finalize = vi.fn(async () => {
       expect(f.hostStore.read(input.operationId)).toMatchObject({
         phase: 'completed',
         resourceHeld: false,
       });
+      finalizeEntered.resolve();
       await gate.promise;
       return { schemaVersion: 1 as const, runtimeId: 'opencode' as const };
     });
     const a = oauth.connectCaptured(request, scope, prepare, finalize);
+    const observed = a.then(
+      () => ({ phase: 'completed' as const }),
+      (error: unknown) => ({ phase: 'rejected' as const, error })
+    );
+    settled = observed;
     const b = oauth.connectCaptured({ ...request }, scope, prepare, finalize);
     expect(a).toBe(b);
-    await vi.waitFor(() => expect(finalize).toHaveBeenCalledTimes(1));
+    const entry = await Promise.race([
+      finalizeEntered.promise.then(() => ({ phase: 'finalizing' as const })),
+      observed,
+    ]);
+    if (entry.phase === 'rejected') throw entry.error;
+    expect(entry.phase).toBe('finalizing');
+    expect(finalize).toHaveBeenCalledTimes(1);
     expect(oauth.connectCaptured({ ...request }, scope, prepare, finalize)).toBe(a);
     gate.resolve();
     await a;
@@ -2101,6 +2115,8 @@ it('genuine absence performs one fresh native start and one joined final project
       targetIdentity: { version: 1, kind: 'source-family' },
     });
   } finally {
+    gate.resolve();
+    await settled;
     await f.cleanup();
   }
 });

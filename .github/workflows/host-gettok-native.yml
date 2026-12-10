@@ -4,12 +4,6 @@
 name: Host GetTok native E2E
 
 on:
-  # This workflow is introduced by the stacked PR itself, so it is not present
-  # on the base branch yet. Run the exact same qualification on its owned head
-  # branch until the workflow becomes available to pull_request events.
-  push:
-    branches:
-      - docs/host-gettok-compatibility-plan
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
@@ -29,6 +23,7 @@ on:
       - 'src/main/ipc/teams.ts'
       - 'src/renderer/components/team/**'
       - 'packages/legacy-agent-host/**'
+      - 'packages/task-change-ledger/**'
       - 'scripts/e2e/gettok-native*'
       - 'scripts/e2e/gettok-native/**'
       - 'scripts/e2e/gateway-provider/mockUpstream.ts'
@@ -49,8 +44,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: host-gettok-native-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/') }}
 
 env:
   GETTOK_SERVER_REVISION: c1bead001e314169544e94de979b36b9536d0e2f

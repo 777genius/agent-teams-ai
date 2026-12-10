@@ -21,6 +21,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const runtimePath = path.join(repoRoot, 'resources/runtime/claude-multimodel.exe');
 assert((await stat(runtimePath)).isFile(), 'Stage the pinned Windows runtime first');
 const lock = JSON.parse(await readFile(path.join(repoRoot, 'runtime.lock.json'), 'utf8'));
+const modelId = 'claude-sonnet-4-6';
 const version = spawnSync(runtimePath, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 15_000 });
 assert.equal(version.status, 0, 'Pinned runtime did not execute');
 assert(matchesRuntimeCliVersion(version.stdout, getExpectedRuntimeCliVersion(lock)),
@@ -264,7 +265,7 @@ async function waitForOwnedPowerShellDescendant(parentPid, label, timeoutMs = 60
 }
 
 async function run() {
-  model = await startGroupChatModelServer(modelPath, modelToolDecision);
+  model = await startGroupChatModelServer(modelPath, modelToolDecision, modelId);
   Object.assign(env, {
     AGENT_TEAMS_BACKEND: 'legacy',
     CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: runtimePath,
@@ -394,10 +395,10 @@ async function run() {
   const request = {
     // Qualify Windows direct-process custody without unrelated project-context alias admission.
     projectContextMode: 'shared',
-    teamName, cwd: projectPath, providerId: 'anthropic', model: 'claude-sonnet-4-6',
+    teamName, cwd: projectPath, providerId: 'anthropic', model: modelId,
     skipPermissions: true, syncModelsWithLead: false,
     prompt: 'Disposable Windows product E2E. Do not use tools or access files unless an explicit WIN_NATIVE_TOOL directive arrives.',
-    members: [{ name: 'alice', providerId: 'anthropic', model: 'claude-sonnet-4-6',
+    members: [{ name: 'alice', providerId: 'anthropic', model: modelId,
       role: 'Disposable Windows E2E teammate' }],
   };
   await api(`(() => {
@@ -449,7 +450,7 @@ async function run() {
       JSON.stringify({ ...attachLivenessDiagnostics, leadActivationError }));
   const attachedName = 'bob';
   const attachedSpec = {
-    name: attachedName, providerId: 'anthropic', model: 'claude-sonnet-4-6',
+    name: attachedName, providerId: 'anthropic', model: modelId,
     role: 'Disposable Windows app-managed teammate',
   };
   await api(`(() => {

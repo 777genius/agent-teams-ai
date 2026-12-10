@@ -75,6 +75,7 @@ interface ReadinessRouting {
   observeLiveRosterCapture?(
     response: Extract<ReturnType<typeof parseLiveRosterResponse>, { liveRosterCapture: unknown }>
   ): Promise<void>;
+  admitTeamBudget?: (router: BackendOwnerRouter, command: BoundBackendCommand) => Promise<void>;
 }
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -449,6 +450,10 @@ export async function requestWithLocalModelReadiness(
     return held();
   if (aggregate && view.launch.admission?.commandId === command.commandId)
     return router.request(handle, command);
+  if (aggregate && !view.launch.admission && routing.admitTeamBudget) {
+    await routing.admitTeamBudget(router, command);
+    current();
+  }
   if (
     target &&
     (target.memberId !== payload.memberId ||

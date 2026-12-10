@@ -128,6 +128,26 @@ describe('resolveDefaultHostSelection', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it('checks foreground currentness after discovery and before the existing prepare writes', async () => {
+    stage();
+    let current = true;
+    const prepare = vi.fn(() => ({ path: '/TEST/descriptor', sha256: 'a'.repeat(64) }));
+    const assertCurrent = vi.fn(() => {
+      if (!current) throw new Error('TEST original foreground changed');
+    });
+    const result = await resolveDefaultHostSelection(input({
+      resolveClaude: async () => {
+        current = false;
+        return '/TEST/claude';
+      },
+      prepare,
+      assertCurrent,
+    }));
+    expect(result).toEqual({ selected: null, reason: 'selection-failed' });
+    expect(assertCurrent).toHaveBeenCalledTimes(1);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
   it('selects a qualified V2-only Host with the verified support instance', async () => {
     stage();
     const embedded = {

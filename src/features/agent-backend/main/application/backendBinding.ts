@@ -42,11 +42,13 @@ export class BackendRoutingError extends Error {
     readonly code:
       | 'invalid-binding'
       | 'binding-conflict'
+      | 'budget-blocked'
       | 'unavailable'
       | 'hold'
       | 'shutting-down'
       | 'forbidden',
-    readonly outcome: 'not-dispatched' | 'unknown' = 'not-dispatched'
+    readonly outcome: 'not-dispatched' | 'unknown' = 'not-dispatched',
+    readonly budgetReason?: 'monthly-limit'
   ) {
     super(`Backend routing: ${code}`);
     this.name = 'BackendRoutingError';

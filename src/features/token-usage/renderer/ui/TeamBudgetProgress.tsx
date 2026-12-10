@@ -7,16 +7,19 @@ import type React from 'react';
 
 interface TeamBudgetProgressProps {
   readonly teamName: string;
+  /** Display identity from the captured Host summary, separate from its navigation key. */
+  readonly budgetTeamName?: string;
   readonly status: TokenUsageBudgetStatusDto | null;
 }
 
 export function TeamBudgetProgress({
   teamName,
+  budgetTeamName,
   status,
 }: TeamBudgetProgressProps): React.JSX.Element | null {
   const { t } = useAppTranslation('dashboard');
   const target = status?.targets.find(
-    (item) => item.scope === 'team' && item.id === namedTeamId(teamName)
+    (item) => item.scope === 'team' && item.id === namedTeamId(budgetTeamName ?? teamName)
   );
   if (!target?.metrics.length) return null;
   // A complete exceeded counter takes priority over an incomplete one, but

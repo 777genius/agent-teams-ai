@@ -41,6 +41,8 @@ export interface DefaultHostSelectionInput {
   /** Optional: the app's verified OpenCode binary and its exact version. */
   resolveOpenCode?(): Promise<{ path: string; version: string } | null>;
   prepare?: (input: HostSelectionInputs) => PreparedHostSelection;
+  /** A foreground first selection must remain current immediately before preparation writes. */
+  assertCurrent?: () => void;
 }
 
 /**
@@ -225,6 +227,7 @@ export async function resolveDefaultHostSelection(
             }).catch(() => ({}))),
           }
         : undefined;
+    input.assertCurrent?.();
     const selected = (input.prepare ?? prepareHostSelection)({
       userDataPath: input.userDataPath,
       nodePath,

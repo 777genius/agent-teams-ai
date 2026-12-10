@@ -4,6 +4,7 @@ import { open, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { catalogScenarios } from './catalog.mjs';
+import { retainRealRuntimeManagementDiagnostics } from './real-runtime-diagnostics.mjs';
 const harness = fileURLToPath(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url));
 const resourceSampler = fileURLToPath(new URL('./startup-resources.mjs', import.meta.url));
 const command = (mode, root) =>
@@ -70,6 +71,7 @@ try {
   throw error;
 } finally {
   const result = command('stop', root);
+  if (realRuntime) await retainRealRuntimeManagementDiagnostics(root).catch(() => {});
   try {
     await log.close();
   } catch (error) {

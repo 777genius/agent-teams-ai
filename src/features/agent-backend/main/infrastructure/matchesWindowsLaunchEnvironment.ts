@@ -1,7 +1,5 @@
 import { win32 } from 'node:path';
 
-import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
-
 import {
   applyLaunchConfiguration,
   applyOpenCodeRuntimeSource,
@@ -24,6 +22,7 @@ import {
   verifyOpenCodeMcpPolicyPlugin,
   withOpenCodeModelLimits,
 } from '@agent-teams/legacy-agent-host/owned-process';
+import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 
 import type {
   NativeProcessProfile,

@@ -141,6 +141,7 @@ import type { LaunchIoGovernor } from '../services/team/LaunchIoGovernor';
 import type { TeamBackupService } from '../services/team/TeamBackupService';
 import type { ResolveOpenCodeInputDeclaration } from '@features/agent-attachments';
 import type { HostUnavailableReason } from '@features/agent-backend/contracts';
+import type { DesktopBackendFeatureOptions } from '@features/agent-backend/main';
 import type {
   NativeNextPromptCandidate,
   NativeNextPromptProvider,
@@ -152,12 +153,14 @@ const logger = createLogger('IPC:handlers');
 export function initializeAgentBackendConnection(
   registry: Pick<ServiceContextRegistry, 'getActiveContextId' | 'captureActiveSelection'>,
   selection: {
+    assertTeamBudgetAdmission: (teamName: string) => Promise<void>;
     getMainWindow: () => import('electron').BrowserWindow | null;
     rendererIndexPath: string;
     publishHttpNativePromptSuggestion?: (candidate: NativeNextPromptCandidate) => void;
     nativeNextPromptProviders?: readonly NativeNextPromptProvider[];
     hostSelection?: { path: string; sha256: string } | null;
     hostUnavailableReason?: HostUnavailableReason;
+    resolveFirstSelection?: DesktopBackendFeatureOptions['resolveFirstSelection'];
   }
 ): void {
   registerDesktopAgentBackend({

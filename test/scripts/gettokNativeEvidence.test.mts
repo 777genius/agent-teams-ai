@@ -1559,6 +1559,7 @@ async function nativeHostPinFixture() {
     runtime: OpenCodeRuntimeStatus;
     statusReads: number;
     onStatus?: (read: number) => Promise<void> | void;
+    onSelectInstalled?: () => Promise<void> | void;
   } = {
     installed: true,
     requiresRestart: false,
@@ -1593,6 +1594,11 @@ async function nativeHostPinFixture() {
         state.installed = true;
         state.requiresRestart = true;
         return { ...restartRequired };
+      },
+      invalidateStatus: async (...args: unknown[]) => {
+        assert.equal(args.length, 0, 'The ordinary Refresh selects the installed runtime');
+        trace.push('select-installed');
+        await state.onSelectInstalled?.();
       },
     },
     agentBackend: {
@@ -1739,6 +1745,174 @@ await test('normal Host native installation restarts once and observes pathless 
     await assert.rejects(
       readFile(path.join(fixture.desktop.dirs.evidence, 'opencode-install-failure.json')),
       { code: 'ENOENT' }
+    );
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+await test('cold V1 installation selects its measured source through one ordinary Refresh before pinning', async () => {
+  const fixture = await nativeHostPinFixture();
+  try {
+    fixture.state.installed = false;
+    delete fixture.state.runtime.version;
+    fixture.state.onSelectInstalled = () => {
+      fixture.state.runtime.version = nativeOpenCodeQualificationVersion;
+      fixture.state.runtime.source = 'app-managed';
+      fixture.state.runtime.sourceRevision = 'TEST-published-installed-source';
+    };
+    const observed = await installActualOpenCode(fixture.desktop, fixture.repository);
+    assert.deepEqual(fixture.trace, [
+      'status',
+      'install',
+      'stop',
+      'start',
+      'status',
+      'select-installed',
+      'status',
+      'connections',
+      'host-status',
+      'status',
+      'connections',
+      'host-status',
+      'status',
+    ]);
+    assert.equal(observed.version, nativeOpenCodeQualificationVersion);
+    assert.equal(observed.source, 'app-managed');
+    assert.equal(observed.sourceRevision, 'TEST-published-installed-source');
+    assert.equal(
+      observed.binarySha256,
+      createHash('sha256')
+        .update(await readFile(fixture.nativeBinary))
+        .digest('hex')
+    );
+    assert.deepEqual(
+      JSON.parse(
+        await readFile(path.join(fixture.desktop.dirs.evidence, 'opencode-runtime.json'), 'utf8')
+      ),
+      observed
+    );
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+await test('cold V1 Refresh preserves its original refusal without reinstalling or restarting again', async () => {
+  const fixture = await nativeHostPinFixture();
+  try {
+    fixture.state.installed = false;
+    delete fixture.state.runtime.version;
+    const original = Object.assign(new Error('TEST original installed selection refused'), {
+      code: 'EACCES',
+    });
+    fixture.state.onSelectInstalled = () => {
+      throw original;
+    };
+    await assert.rejects(
+      installActualOpenCode(fixture.desktop, fixture.repository),
+      (error) => error === original
+    );
+    assert.deepEqual(fixture.trace, [
+      'status',
+      'install',
+      'stop',
+      'start',
+      'status',
+      'select-installed',
+    ]);
+    const failure = JSON.parse(
+      await readFile(
+        path.join(fixture.desktop.dirs.evidence, 'opencode-install-failure.json'),
+        'utf8'
+      )
+    );
+    assert.equal(failure.step, 'select-installed');
+    assert.equal(failure.errorClass, 'EACCES');
+    assert.equal(failure.lastStatus.read, 'post-restart');
+    await assert.rejects(
+      readFile(path.join(fixture.desktop.dirs.evidence, 'opencode-runtime.json')),
+      { code: 'ENOENT' }
+    );
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+await test('cold V1 Refresh that does not publish a version cannot qualify or select twice', async () => {
+  const fixture = await nativeHostPinFixture();
+  try {
+    fixture.state.installed = false;
+    delete fixture.state.runtime.version;
+    await assert.rejects(
+      installActualOpenCode(fixture.desktop, fixture.repository),
+      /fresh selected Host OpenCode V1 runtime/
+    );
+    assert.equal(fixture.trace.filter((call) => call === 'select-installed').length, 1);
+    assert.equal(fixture.trace.filter((call) => call === 'start').length, 1);
+    const failure = JSON.parse(
+      await readFile(
+        path.join(fixture.desktop.dirs.evidence, 'opencode-install-failure.json'),
+        'utf8'
+      )
+    );
+    assert.equal(failure.step, 'selected-native-ready');
+    assert.equal(failure.lastStatus.read, 'selected-install');
+    assert.equal(failure.installationRead, null);
+    await assert.rejects(
+      readFile(path.join(fixture.desktop.dirs.evidence, 'opencode-runtime.json')),
+      { code: 'ENOENT' }
+    );
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+await test('cold V1 Refresh cannot replace the exact pin with another coherent installed version', async () => {
+  const fixture = await nativeHostPinFixture();
+  try {
+    fixture.state.installed = false;
+    delete fixture.state.runtime.version;
+    fixture.state.onSelectInstalled = () => {
+      fixture.state.runtime.version = '1.19.4';
+      fixture.state.runtime.source = 'app-managed';
+      fixture.state.runtime.sourceRevision = 'TEST-other-installed-version';
+    };
+    await writeFile(
+      fixture.manifestPath,
+      JSON.stringify({ ...fixture.manifest, version: '1.19.4' })
+    );
+    await assert.rejects(
+      installActualOpenCode(fixture.desktop, fixture.repository),
+      /pinned OpenCode V1 fixture/
+    );
+    assert.equal(fixture.trace.filter((call) => call === 'select-installed').length, 1);
+    const failure = JSON.parse(
+      await readFile(
+        path.join(fixture.desktop.dirs.evidence, 'opencode-install-failure.json'),
+        'utf8'
+      )
+    );
+    assert.equal(failure.step, 'version-match');
+    assert.equal(failure.lastStatus.value.version, '1.19.4');
+    await assert.rejects(
+      readFile(path.join(fixture.desktop.dirs.evidence, 'opencode-runtime.json')),
+      { code: 'ENOENT' }
+    );
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+await test('an existing V1 capture without a version is not silently reselected during qualification', async () => {
+  const fixture = await nativeHostPinFixture();
+  try {
+    delete fixture.state.runtime.version;
+    await assert.rejects(
+      installActualOpenCode(fixture.desktop, fixture.repository),
+      /fresh selected Host OpenCode V1 runtime/
+    );
+    assert(
+      !fixture.trace.some((call) => ['select-installed', 'install', 'stop', 'start'].includes(call))
     );
   } finally {
     await rm(fixture.root, { recursive: true, force: true });

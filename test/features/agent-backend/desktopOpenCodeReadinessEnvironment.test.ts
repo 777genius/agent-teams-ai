@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
 import { captureOpenCodeReadinessOrigin } from '../../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeReadinessOrigin.js';
+import { PreparedOpenCodeReadinessOrigin } from '../../../packages/legacy-agent-host/dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { desktopBackendEnvironment } from '../../../scripts/legacy-agent-host/desktop-runtime-source-fixture';
 import {
   captureLocalModelReadinessOrigin,
@@ -137,11 +138,21 @@ it('captures the branded OpenDesign endpoint through the existing custom provide
       hasConfiguredApiKey: true,
     },
   ]);
+  const profile = { cwd: f.workspace };
+  const prepared = await PreparedOpenCodeReadinessOrigin.prepare(
+    original,
+    profile,
+    'opendesign-go',
+    () => true,
+    () => {}
+  );
+  expect(prepared).toBeInstanceOf(PreparedOpenCodeReadinessOrigin);
   const accepted = captureOpenCodeReadinessOrigin(
     original,
-    { cwd: f.workspace },
+    profile,
     'opendesign-go',
-    () => true
+    () => true,
+    prepared
   );
   expect(accepted.invalid).toBe(false);
   expect(accepted.isCurrent()).toBe(true);

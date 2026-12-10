@@ -48,6 +48,8 @@ type NativeInstallStep =
   | 'stop-before-restart'
   | 'start-after-install'
   | 'post-restart-status'
+  | 'select-installed'
+  | 'selected-install-status'
   | 'ready-status'
   | 'host-inputs-before'
   | 'source-pins-read'
@@ -178,7 +180,7 @@ interface NativeInstallDiagnostic {
   step: NativeInstallStep;
   installationRead: 'first' | 'repeat' | null;
   lastStatus: {
-    read: 'initial' | 'install' | 'post-restart';
+    read: 'initial' | 'install' | 'post-restart' | 'selected-install';
     value: ReturnType<typeof nativeInstallStatus>;
   } | null;
   lastSelection: {
@@ -594,6 +596,7 @@ export async function installActualOpenCode(desktop: DesktopFixture, repository 
     hostInputsMatched: false,
   };
   try {
+    let restartedAfterInstallation = false;
     let status = await invoke<OpenCodeRuntimeStatus>(desktop.page, 'openCodeRuntime', 'getStatus');
     diagnostic.lastStatus = { read: 'initial', value: nativeInstallStatus(status) };
     if (!status.installed) {
@@ -614,6 +617,7 @@ export async function installActualOpenCode(desktop: DesktopFixture, repository 
       await desktop.stop();
       diagnostic.step = 'start-after-install';
       await desktop.start();
+      restartedAfterInstallation = true;
       diagnostic.step = 'post-restart-status';
       status = await invoke<OpenCodeRuntimeStatus>(desktop.page, 'openCodeRuntime', 'getStatus');
       diagnostic.lastStatus = { read: 'post-restart', value: nativeInstallStatus(status) };
@@ -623,6 +627,30 @@ export async function installActualOpenCode(desktop: DesktopFixture, repository 
       status.installed && status.state === 'ready',
       'Installed OpenCode must become ready after the ordinary restart'
     );
+    if (
+      restartedAfterInstallation &&
+      status.nativeGeneration === 'v1' &&
+      status.source === 'captured-host' &&
+      status.version === undefined &&
+      typeof status.sourceRevision === 'string' &&
+      status.sourceRevision.length > 0
+    ) {
+      // A cold V1 catalog confirms readiness without inventing a CLI version.
+      // The ordinary Refresh action publishes the verified installed selection.
+      diagnostic.step = 'select-installed';
+      await withDeadline(
+        'openCodeRuntime.invalidateStatus',
+        () => invoke<void>(desktop.page, 'openCodeRuntime', 'invalidateStatus'),
+        30_000
+      );
+      diagnostic.step = 'selected-install-status';
+      status = await invoke<OpenCodeRuntimeStatus>(desktop.page, 'openCodeRuntime', 'getStatus');
+      diagnostic.lastStatus = { read: 'selected-install', value: nativeInstallStatus(status) };
+      assert(
+        status.installed && status.state === 'ready',
+        'The ordinary Refresh must confirm the installed native selection'
+      );
+    }
     const observed = await captureActualOpenCodeRuntime(desktop, repository, diagnostic);
     diagnostic.step = 'version-match';
     assert.equal(

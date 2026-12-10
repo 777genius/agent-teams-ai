@@ -762,6 +762,123 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])(
+    'dispatches an ordinary saved lead probe under its canonical gateway alias (project=%s)',
+    async (project) => {
+      const f = await fixture();
+      const team = f.host.addTeam({
+        name: 'ordinary-claude-lead',
+        savedSettings: { cwd: f.host.root, providerId: 'anthropic', model: 'TEST-claude-sonnet' },
+        members: [{ memberId: 'alice-id', name: 'alice', role: 'lead' }],
+      });
+      team.connection.projectContextMode = project ? 'per_project' : 'shared';
+      const execution = project
+        ? f.host.addTeam({
+            name: 'ordinary-claude-project',
+            projectContext: {
+              logicalHandleId: team.connection.handle.handleId,
+              projectPath: f.host.root,
+              workContextId: 'TEST-ordinary-project',
+            },
+            savedSettings: team.human.readRoster().savedSettings,
+            members: [{ memberId: 'project-alice-id', name: 'alice', role: 'lead' }],
+          })
+        : team;
+      const request: HostTeamOperation = {
+        ...f.operation('team.launch.probe.start'),
+        handle: execution.connection.handle,
+        payload: {
+          memberId: project ? 'project-alice-id' : 'alice-id',
+          model: 'TEST-claude-sonnet',
+          launchId: 'saved-model-TEST',
+          rosterRevision: execution.human.readRoster().revision,
+          effort: 'low',
+          context: 'one-million',
+        },
+      };
+      const result = { ok: true, value: { phase: 'running' } };
+      const dispatch = vi.fn(async () => result);
+      const resolve = vi.spyOn(f.feature, 'resolveMemberConnection');
+      await expect(f.runtime.operations(request, dispatch)).resolves.toEqual(result);
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith();
+      expect(resolve).not.toHaveBeenCalled();
+      expect(f.keys.readValueById).not.toHaveBeenCalled();
+      expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+      expect(
+        await f.metadata.readHostOperation(
+          request.ownerResourceRef,
+          request.contextId,
+          'member-probe',
+          request.commandId
+        )
+      ).toEqual([]);
+    }
+  );
+
+  it.each(['foreign-id', 'duplicate-lead', 'reserved-member', 'reserved-lead'] as const)(
+    'refuses an ambiguous or foreign saved lead probe before funding (%s)',
+    async (kind) => {
+      const f = await fixture();
+      const team = f.host.addTeam({
+        name: 'ordinary-claude-invalid-' + kind,
+        savedSettings: { cwd: f.host.root, providerId: 'anthropic', model: 'TEST-claude-sonnet' },
+        members: [
+          { memberId: 'alice-id', name: 'alice', role: 'lead' },
+          ...(kind.startsWith('reserved-')
+            ? [
+                {
+                  memberId: 'other-id',
+                  name: 'team-lead',
+                  role: 'member' as const,
+                },
+              ]
+            : []),
+        ],
+      });
+      team.connection.projectContextMode = kind === 'duplicate-lead' ? 'per_project' : 'shared';
+      const execution =
+        kind === 'duplicate-lead'
+          ? f.host.addTeam({
+              name: 'ordinary-claude-ambiguous-project',
+              projectContext: {
+                logicalHandleId: team.connection.handle.handleId,
+                projectPath: f.host.root,
+                workContextId: 'TEST-ambiguous-project',
+              },
+              savedSettings: team.human.readRoster().savedSettings,
+              members: [
+                { memberId: 'alice-id', name: 'alice', role: 'lead' },
+                { memberId: 'other-id', name: 'other', role: 'lead' },
+              ],
+            })
+          : team;
+      const request: HostTeamOperation = {
+        ...f.operation('team.launch.probe.start'),
+        handle: execution.connection.handle,
+        payload: {
+          memberId:
+            kind === 'foreign-id'
+              ? 'foreign-lead-id'
+              : kind === 'reserved-member'
+                ? 'other-id'
+                : 'alice-id',
+          model: f.models['team-lead'],
+          launchId: 'saved-model-TEST',
+          rosterRevision: execution.human.readRoster().revision,
+        },
+      };
+      const dispatch = vi.fn(async () => ({ ok: true, value: {} }));
+      const resolve = vi.spyOn(f.feature, 'resolveMemberConnection');
+      await expect(f.runtime.operations(request, dispatch)).rejects.toThrow(
+        'The original Host participant is unavailable.'
+      );
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(resolve).not.toHaveBeenCalled();
+      expect(f.keys.readValueById).not.toHaveBeenCalled();
+      expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+    }
+  );
+
   it.each([undefined, '__provider_default__'])(
     'keeps Default probe independent but refuses captured lead funding for a sync-on teammate (%s)',
     async (model) => {

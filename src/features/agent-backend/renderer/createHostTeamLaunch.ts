@@ -118,7 +118,11 @@ export function createHostTeamLaunch(
       throw new Error(
         result.outcome === 'unknown'
           ? 'Launch result unknown. Refresh status; the launch will not be repeated.'
-          : `Launch refused (${result.code})`
+          : result.code === 'budget-blocked'
+            ? result.budgetReason === 'monthly-limit'
+              ? 'TEAM_BUDGET_BLOCKED: Cannot launch (monthly budget reached). Review this team’s usage budget.'
+              : 'TEAM_BUDGET_BLOCKED: Cannot launch. Review this team’s usage budget.'
+            : `Launch refused (${result.code})`
       );
     }
     if (!result.value || !('launchId' in result.value) || !('members' in result.value))

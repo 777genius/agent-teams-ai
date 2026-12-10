@@ -274,11 +274,15 @@ it('leaves unconfigured mode empty and initializes configured handles without st
   await disabled.initialize();
   expect(disabled.listBindings('local')).toEqual({ state: 'unconfigured', bindings: [] });
   const setup = await fixture();
+  const resolveFirstSelection = vi.fn(async () => null);
   const desktop = feature({
     descriptor: await selected(setup.descriptor),
     bindingDirectory: setup.bindingDirectory,
+    resolveFirstSelection,
   });
   await desktop.initialize();
+  await expect(desktop.initializeFirstSelection({ isCurrent: () => true })).resolves.toBe(false);
+  expect(resolveFirstSelection).not.toHaveBeenCalled();
   expect(desktop.listBindings('context-A')).toEqual({
     state: 'ready',
     bindings: [
@@ -331,6 +335,132 @@ it('leaves unconfigured mode empty and initializes configured handles without st
   expect(snapshot).not.toContain('TEST-secret-token');
   expect(snapshot).not.toContain(setup.descriptor.owners[0].storageRoot);
   expect(snapshot).not.toContain('nodeExecutable');
+});
+
+it('joins first-selection Retry before and after adoption and keeps account holds in existing ports', async () => {
+  const setup = await fixture();
+  const selection = await selected({ ...setup.descriptor, management: [{
+    runtimeId: 'opencode', owner: setup.descriptor.defaultOwner,
+    contextId: 'context-A', projectPath: null, profileId: 'TEST-original', configRevision: 'TEST-config',
+  }] });
+  let discovered!: () => void, releaseDiscovery!: () => void;
+  const discoveryStarted = new Promise<void>(resolve => { discovered = resolve; });
+  const discoveryGate = new Promise<void>(resolve => { releaseDiscovery = resolve; });
+  let reading!: () => void, releaseRead!: () => void;
+  const readStarted = new Promise<void>(resolve => { reading = resolve; });
+  const readGate = new Promise<void>(resolve => { releaseRead = resolve; });
+  const bindings = new FileHandleBindingStore(setup.bindingDirectory);
+  const read = bindings.read.bind(bindings);
+  vi.spyOn(bindings, 'read').mockImplementationOnce(async handleId => {
+    reading();
+    await readGate;
+    return read(handleId);
+  });
+  const resolveFirstSelection = vi.fn(async (assertCurrent: () => void) => {
+    discovered();
+    await discoveryGate;
+    assertCurrent();
+    return { ...selection, accountSettingsChanged: [
+      { profileId: 'TEST-original', reason: 'runtime-support' as const, blocked: true },
+    ] };
+  });
+  const desktop = feature({ descriptor: null, bindingDirectory: setup.bindingDirectory, bindings,
+    unavailableReason: 'providers-unavailable', resolveFirstSelection });
+  const guard = { isCurrent: () => true };
+  await desktop.initialize();
+  expect(resolveFirstSelection).not.toHaveBeenCalled();
+  const first = desktop.initializeFirstSelection(guard);
+  await discoveryStarted;
+  const beforeAdoption = desktop.initializeFirstSelection(guard);
+  const ordinaryInitialization = desktop.initialize();
+  releaseDiscovery();
+  await readStarted;
+  const afterAdoption = desktop.initializeFirstSelection(guard);
+  expect(resolveFirstSelection).toHaveBeenCalledTimes(1);
+  releaseRead();
+  await expect(Promise.all([first, beforeAdoption, afterAdoption])).resolves.toEqual([true, true, true]);
+  await ordinaryInitialization;
+  expect(desktop.listBindings('context-A')).toMatchObject({ state: 'ready' });
+  await expect(desktop.runtimeInstallationMode('context-A', 'opencode', guard)).resolves.toBe('support-only');
+  await expect(desktop.initializeFirstSelection(guard)).resolves.toBe(false);
+  expect(resolveFirstSelection).toHaveBeenCalledTimes(1);
+  for (const owner of setup.descriptor.owners)
+    await expect(access(join(owner.storageRoot, 'started'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it.each([undefined, 'node-missing', 'opencode-support-missing', 'initialization-failed'] as const)(
+  'does not make first selection available for original %s startup', async unavailableReason => {
+    const resolveFirstSelection = vi.fn(async () => null);
+    const desktop = feature({ descriptor: null, bindingDirectory: await root(), unavailableReason,
+      resolveFirstSelection });
+    await desktop.initialize();
+    await expect(desktop.initializeFirstSelection({ isCurrent: () => true })).resolves.toBe(false);
+    expect(resolveFirstSelection).not.toHaveBeenCalled();
+  }
+);
+
+it.each(['context', 'shutdown'] as const)(
+  'refuses first-selection preparation after original %s loss', async loss => {
+    let current = true;
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const prepare = vi.fn();
+    const resolveFirstSelection = vi.fn(async (assertCurrent: () => void) => {
+      entered();
+      await gate;
+      assertCurrent();
+      prepare();
+      return null;
+    });
+    const desktop = feature({ descriptor: null, bindingDirectory: await root(),
+      unavailableReason: 'providers-unavailable', resolveFirstSelection });
+    const pending = desktop.initializeFirstSelection({ isCurrent: () => current });
+    await started;
+    if (loss === 'context') current = false;
+    else await desktop.shutdown();
+    release();
+    await expect(pending).rejects.toMatchObject({ code: loss === 'context' ? 'forbidden' : 'unavailable' });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(desktop.listBindings('local').bindings).toEqual([]);
+    expect(resolveFirstSelection).toHaveBeenCalledTimes(1);
+  }
+);
+
+it('allows another explicit attempt only before adoption and keeps failed configured selection terminal', async () => {
+  const resolveFirstSelection = vi.fn(async (): Promise<DesktopBackendDescriptorSelection | null> => null)
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ path: join(await root(), 'TEST-missing-descriptor'), sha256: 'a'.repeat(64) });
+  const desktop = feature({ descriptor: null, bindingDirectory: await root(),
+    unavailableReason: 'providers-unavailable', resolveFirstSelection });
+  const guard = { isCurrent: () => true };
+  await expect(desktop.initializeFirstSelection(guard)).resolves.toBe(false);
+  expect(desktop.listBindings('local')).toMatchObject({ state: 'hold', unavailableReason: 'providers-unavailable' });
+  await expect(desktop.initializeFirstSelection(guard)).resolves.toBe(false);
+  expect(desktop.listBindings('local')).toMatchObject({ state: 'hold', unavailableReason: 'initialization-failed' });
+  await expect(desktop.initializeFirstSelection(guard)).resolves.toBe(false);
+  expect(resolveFirstSelection).toHaveBeenCalledTimes(2);
+});
+
+it.each([1, 2])('rejects foreground loss on handle read %i before first publication', async revokeOnRead => {
+  const setup = await fixture();
+  const selection = await selected(setup.descriptor);
+  let current = true;
+  let reads = 0;
+  const bindings: HandleBindingStore = {
+    read: vi.fn(async () => { if (++reads === revokeOnRead) current = false; return null; }),
+    create: vi.fn(async () => true),
+  };
+  const resolveFirstSelection = vi.fn(async () => selection);
+  const desktop = feature({ descriptor: null, bindingDirectory: setup.bindingDirectory, bindings,
+    unavailableReason: 'providers-unavailable', resolveFirstSelection });
+  await expect(desktop.initializeFirstSelection({ isCurrent: () => current })).rejects.toMatchObject({ code: 'forbidden' });
+  expect(bindings.read).toHaveBeenCalledTimes(revokeOnRead);
+  expect(bindings.create).not.toHaveBeenCalled();
+  expect(desktop.listBindings('context-A')).toMatchObject({ state: 'hold', bindings: [] });
+  current = true;
+  await expect(desktop.initializeFirstSelection({ isCurrent: () => current })).resolves.toBe(false);
+  expect(resolveFirstSelection).toHaveBeenCalledTimes(1);
 });
 
 it('distinguishes absent provider installation targets from configured captured authority without starting Hosts', async () => {

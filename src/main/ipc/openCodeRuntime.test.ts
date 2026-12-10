@@ -27,6 +27,7 @@ const selected = vi.hoisted(() => ({
   sources: undefined as CapturedRuntimeSources | undefined,
   sourceCaptures: vi.fn(),
   installationCaptures: vi.fn(),
+  initializeFirstSelection: vi.fn(async () => true),
   packageOnly: false,
   supportOnly: false,
   captureError: null as Error | null,
@@ -46,7 +47,11 @@ vi.mock('./agentBackend', () => ({
     }
     if (selected.packageOnly) {
       if (!selected.current?.()) throw new Error('Runtime installation sender is unavailable');
-      return { kind: 'package-only', isCurrent: selected.current };
+      return {
+        kind: 'package-only',
+        isCurrent: selected.current,
+        initializeFirstSelection: selected.initializeFirstSelection,
+      };
     }
     if (!selected.native && !selected.sources) return { kind: 'legacy' };
     return {
@@ -67,6 +72,7 @@ afterEach(() => {
   selected.sources = undefined;
   selected.sourceCaptures.mockClear();
   selected.installationCaptures.mockClear();
+  selected.initializeFirstSelection.mockReset().mockResolvedValue(true);
   selected.packageOnly = false;
   selected.supportOnly = false;
   selected.captureError = null;
@@ -117,6 +123,60 @@ const ready: OpenCodeRuntimeStatus = {
   version: '2.1.4',
   v2Support: 'ready',
 };
+
+describe('first Host selection from explicit OpenCode Retry', () => {
+  it.each(['1.19.4', '2.1.4'])('initializes only after supported %s readiness', async (version) => {
+    const f = statusFixture();
+    selected.packageOnly = true;
+    f.getReadinessStatus.mockResolvedValue({ ...ready, version });
+    await expect(f.invalidate('cache-only')).resolves.toEqual({ success: true, data: undefined });
+    expect(f.getReadinessStatus).not.toHaveBeenCalled();
+    expect(selected.initializeFirstSelection).not.toHaveBeenCalled();
+    await expect(f.invalidate()).resolves.toEqual({ success: true, data: undefined });
+    expect(f.getReadinessStatus).toHaveBeenCalledExactlyOnceWith('captured-host');
+    expect(selected.initializeFirstSelection).toHaveBeenCalledTimes(1);
+    expect(selected.sourceCaptures).not.toHaveBeenCalled();
+    expect(f.getStatus).not.toHaveBeenCalled();
+    expect(f.install).not.toHaveBeenCalled();
+  });
+
+  it.each<OpenCodeRuntimeStatus>([
+    { ...ready, version: '1.19.6' },
+    { ...ready, version: '1.19.4', state: 'failed', error: 'TEST version failed' },
+    { ...ready, state: 'idle' },
+    { ...ready, v2Support: 'required' },
+    { ...ready, installed: false },
+  ])('keeps first selection closed for $version/$state/$v2Support', async (status) => {
+    const f = statusFixture();
+    selected.packageOnly = true;
+    f.getReadinessStatus.mockResolvedValue(status);
+    await expect(f.invalidate()).resolves.toEqual({ success: true, data: undefined });
+    expect(selected.initializeFirstSelection).not.toHaveBeenCalled();
+    expect(selected.sourceCaptures).not.toHaveBeenCalled();
+  });
+
+  it('rejects a changed original foreground before selection and after initialization', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const f = statusFixture();
+    selected.packageOnly = true;
+    let current = true;
+    selected.current = () => current;
+    f.getReadinessStatus.mockImplementationOnce(async () => {
+      current = false;
+      return ready;
+    });
+    await expect(f.invalidate()).resolves.toMatchObject({ success: false });
+    expect(selected.initializeFirstSelection).not.toHaveBeenCalled();
+    current = true;
+    f.getReadinessStatus.mockResolvedValue(ready);
+    selected.initializeFirstSelection.mockImplementationOnce(async () => {
+      current = false;
+      return true;
+    });
+    await expect(f.invalidate()).resolves.toMatchObject({ success: false });
+    expect(selected.initializeFirstSelection).toHaveBeenCalledTimes(1);
+  });
+});
 
 type SourceSummary = Awaited<ReturnType<CapturedRuntimeSources['current']>>;
 function sourceFixture() {
@@ -490,6 +550,7 @@ describe('OpenCode runtime install IPC', () => {
       'desktop-bootstrap'
     );
     expect(selected.sourceCaptures).not.toHaveBeenCalled();
+    expect(selected.initializeFirstSelection).not.toHaveBeenCalled();
   });
   it.each(['1.19.5', '1.19.6'])(
     'requires restart without source publication after compatible V1 %s package acquisition',

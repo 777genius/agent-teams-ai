@@ -25,6 +25,212 @@ Managed creation's explicit-route subcase passed, but its complete selected test
 was terminated with SIGKILL without an assertion diagnostic; no full PASS is
 claimed for that interrupted scope. No deadline or original assertion changed.
 
+The next ordinary merge includes published Host
+`73869096892a44abc973236c48ac0282ff99d474` (tree
+`ca99a42a16358ecdf153269e8c76ec78c749474c`). Its opening precheck retains the
+original native authority before and after the physical Team fence; the child
+fallback still uses its supplied `authorized` callback. The fixture defaults to
+the selected native principal while keeping the explicit material-reader
+revocation controls and the saved-settings/setup arguments. Independent source
+review found no blocking issue in either conflict resolution.
+
+The same merge includes the owner's optional CLI Validate, visible catalog and
+passive cold-status corrections. Only the initial packaged preflight uses
+`cache-only`; real status, installation, Refresh and restart assertions remain.
+The shared bootstrap is still exactly **1.19.5**. On this merged source:
+
+| Affected scope | Observed result |
+| --- | --- |
+| Canonical ledger/Host strict build | **PASS** |
+| Packaged and catalog contracts | **107/107 PASS**, zero skipped |
+| Native member actions, including DO, revoked authority and original replay | **14/14 PASS**, zero skipped |
+| Runtime control, default fresh and selected restore authority | **10/10 PASS**, zero skipped |
+| Optional CLI Validate IPC group | **19/19 PASS**; 296 unrelated cases excluded by the test-name filter |
+| Resolved Host fixture/caller under original strict test options | **PASS** |
+| Changed production fast lint, source-size and provisioning architecture guards | **PASS**; no new exceptions |
+
+A further ordinary merge includes published Host
+`64c1fb69eb7cf86c63622c9231f45f6735a77e2e`. It preserves the child's captured
+GetTok operation, original owner/context and live-roster observer while adding
+the parent's existing monetary admission and first-selection recovery. Original
+probe receipts are read before any new budget or funding preparation. The
+resolved budget/operation suites passed **14/14**. Their fake native boundary now
+also supplies its opaque owner reference; production owner checks are unchanged.
+
+A subsequent ordinary merge includes published Host
+`d9a9ac4cc34d2148ab4c2347b68ce18fb465e234`, including its catalog observer and
+prepared-proof fixture corrections. The concurrent child commit
+`80b057a14146764ef257ab9a4b7eab08e3fb2ee5` is also retained: the exact bootstrap
+constant is available to native scripts without importing the built Host, and
+the roster test retains its original owner reference. Neither owner branch was
+rewritten. No acceptance from the parent is promoted to a new child execution.
+The merged catalog contract suite passed **24/24**, with no skipped cases.
+The final publication checkpoint also merges parent
+`bf60412f7904447f3bd0a20fa3e002b50cf4e25e`, which changes only its launch-transfer
+fixture and qualification journal. It splits independent roster fixtures and
+uses the existing source caller's 60-second request input while retaining the
+10-second native and 15-second post-Start observation bounds. The parent's
+aggregate case remains explicitly unqualified; its reported control passes are
+not counted as new child executions.
+
+### Completed child CI evidence and current corrections
+
+The actual child Windows smoke
+[149216557009](https://github.com/777genius/agent-teams-ai/actions/runs/48561606453/job/149216557009)
+ran all **22/22 GetTok connection-store cases successfully** in 5640 ms. Its
+checkout was merge `69e8fa425869158e1e1c74b925f6b38bd467cd8e` from child
+`631626713c8b1b42e8b7a45d9acb0166adb31862` and parent `21f2876f`. This closes
+the missing Windows evidence for the directory-durability review thread. It
+does not make the whole job green: the batch reported 1576 passed, two failed,
+eight skipped and an unhandled error.
+
+The credential case's new bounded diagnostic identified **`leaf_owner_mismatch`**
+on the first actual leaf, after successful commit and fresh read. DACL presence
+and the two ACE/rule counts had passed; the subsequent exact-principal/access
+predicates had not run. The correction is confined to Windows credential leaf
+creation: the current user owner and private user/SYSTEM DACL are supplied at
+exclusive creation before credential bytes. The existing atomic writer retains
+its sync, no-replace publication and cleanup. A narrow staging callback cannot
+replace the guarded stable-file-handle path. The existing Windows commit,
+rotation, fresh-read and strict ACL test is unchanged; its new native result is
+still required.
+
+The other Windows failure used a default one-second polling assertion to wait
+for an actual OAuth finalizer. Its correction waits for entry after the original
+Host receipt has completed and released custody, observes early failure, and
+settles the same operation before fixture cleanup. All join/count/identity
+assertions and the overall 15-second bound remain. The exact case passed locally
+once (**1/1**, 70 unrelated cases filtered); this is not Windows qualification.
+
+The native child run
+[48561606488](https://github.com/777genius/agent-teams-ai/actions/runs/48561606488)
+failed during ordinary OpenCode installation/restart, before business phases or
+upstream inference. Verified artifact SHA-256:
+`9e886133fdd118196e8c25f568320acfa4db3f9b161689022a7adcdc04cb14cc`.
+The real secure store reported OS keychain/gnome-libsecret and a secure file.
+The cold V1 Host catalog was ready and pinned, but did not publish a measured CLI
+version. The harness now performs one ordinary Refresh only after its own
+successful install/restart in that exact state, then applies all existing exact
+version, manifest, binary and source checks. It does not add a replacement
+installer, infer a version, or reselect during later cold observations.
+The complete affected evidence-control file passed **66/66**, and the canonical
+Desktop E2E strict type scope passed. The full native journey remains unqualified
+until the new candidate completes all original phases.
+
+The retained-original CI controls also exposed an obsolete TEST profile with an
+already-created runtime member. The profile now matches the actual saved,
+never-launched fixture (`members: []`, unchanged provider template); the original
+journal, PID, deadline and refusal assertions are untouched. All **47** affected
+peer-observation controls passed. This is harness evidence, not a Desktop launch.
+
+The actual Main → Gateway → Host → finite Claude path reproduced another
+production failure before dispatch: a saved lead named `alice` could not be
+resolved after Gateway canonicalized its name to `team-lead`. Selection now binds
+the unique execution participant to the unique logical member before assigning
+the alias, retains the exact execution member ID, and refuses duplicate/ambiguous
+leads or canonical-name collisions before funding. The same finite scenario
+changed from `ready:false` with zero inputs to `ready:true` with exactly one
+`TEST_MODEL_PROBE`, zero Gateway key reads, zero provider failure events, a real
+`claude.probe.confirmed` receipt and completed cleanup. Its transport is in-process
+NDJSON; the Main preparation, Host dispatch and finite provider process are real.
+This is not the installed Electron/native GetTok journey. Independent review
+approved the production change. The final combined Vitest attempt failed before
+collection with `ERR_IPC_CHANNEL_CLOSED`; it gives no verdict for the final six
+alias cases or the pending installer/OpenDesign/dialog cases. The scoped Main
+typecheck was terminated with exit 137 without compiler diagnostics.
+
+Windows credential staging passed the canonical ledger build, four new
+publication/collision/cleanup/guard controls, one existing guarded-create control
+and the new test's strict types. The actual production writer and its caller also
+passed a bounded scope extending the original root strict compiler configuration.
+The actual Windows leaf/rotation case remains required. The Windows console
+fixture's synthetic model server now advertises
+the same Anthropic model requested by Create and live attach; the previous server
+advertised only an OpenAI test model. This corrects the proven catalog mismatch
+without changing product model admission, the fixture's backend or its process
+custody assertions. Syntax and independent source review passed; no new Windows
+execution is claimed.
+
+The native workflow now uses the repository's canonical supersession policy and
+normal PR/manual events, includes the ledger dependency, and removes its temporary
+duplicate branch-push trigger. All **199/199** workflow policy controls passed.
+The original native job, exact source pins and qualification assertions remain.
+The two unresolved Main-management/native-V2 timeout tests now retain bounded
+phase/count/timing observations of their original operations. Their calls,
+deadlines, identity checks and cleanup are unchanged; no diagnostic row counts
+as success or authorizes retry.
+
+An isolated real configuration-publication fixture measured repeated owner
+checks during executable hashing: at the original 64 KiB read size, a 4 MiB TEST
+executable required **67,932** writer-guard calls and 4697 ms. A fixed **1 MiB**
+buffer reduced the same publication to **10,812** calls and 1549 ms. The 256 KiB
+control changed from 10,812 calls/2026 ms to 7956 calls/1860 ms. These are individual
+local observations, not a throughput benchmark or proof of the CI timeout's
+precise phase. The sole production change is the bounded buffer size. Checks
+before and after each read, exact file/path metadata, complete SHA-256, retained
+descriptor admission and failure cleanup remain. Independent review approved
+the unchanged mutation/owner contract. No TEST executable was launched and no
+native V2 or Windows success is inferred from the measurement.
+Four existing source-identity/refusal cases then passed against this exact source
+through the isolated loader (**4/4**, no skips, 5882 ms): async owner sealing and
+same-bytes pathname replacement, exact version/cleanup and cold no-replay,
+missing/modified/self-mutating native bytes, and shutdown sealing/draining the
+original TEST child. Shared build output was unchanged.
+
+The real-runtime runner now retains only the existing producer's bounded
+management refusal enums from its two fixed durable diagnostic files after
+normal cleanup. This adds no provider call, retry or readiness assumption. The
+receipt is also appended to the original verification text and uploaded; raw
+journal messages, paths and credentials are excluded. Earlier Linux Settings
+and Windows cold-Dashboard failures remain unresolved until the next actual
+run supplies their original assertion/refusal evidence.
+
+The completed Host process job exposed a second removal-metadata reader: the
+no-Launch runtime-control inspector still rejected the producer's
+`removalCommandId`/`removalRevision` before the saved-model-source comparison.
+All three original Claude/Codex/OpenCode roster-journal cases reproduced that
+failure locally. The inspector now validates the complete optional pair using
+the canonical ID/hash schemas and exactly one matching stored command/revision;
+the remaining member is still parsed strictly. Historical rows without either
+field remain accepted. Against the changed source, the three original cases and
+one new fixture case passed **4/4**. The new case includes valid/legacy readback
+and eight refusals for half pairs, malformed/foreign identities, duplicate
+receipts and unknown member metadata. The isolated loader changes no shared
+build output. The attempted canonical Host build was terminated with exit 137,
+so its new full compile verdict remains outstanding.
+
+The completed required lint jobs also identified three import-order errors,
+awaited synchronous React `act` calls, a Suspense promise throw, compiled-code
+evaluation in an origin test and duplicate Edit snapshot serialization. Imports
+are ordered; the picker retains its original pending promises and later joins
+with async `act` and React `use` for suspension. The origin test loads its actual
+compiled CJS as an ordinary disposable Node module (**2/2 PASS**). The two Edit
+entrypoints retain their public input contracts and share only serialization
+(existing **10/10 PASS**). Exact code-evaluation/duplicate-function lint rules and
+scoped fast lint passed without suppressions. Full type-aware lint attempts
+terminated before diagnostics and remain unqualified locally.
+
+The retained V1/Host V2 Desktop job
+[149216557032](https://github.com/777genius/agent-teams-ai/actions/runs/48561606453/job/149216557032)
+on source `631626713c8b1b42e8b7a45d9acb0166adb31862` failed before inspector
+admission. Official artifact `16419208672` was verified against its GitHub SHA-256
+`2029226e0f3317548adcb453bfcaf79cd296412c3c6bb0e18ba9a0899714f431`;
+its receipt records that same source. The original Main development builder
+transformed 4777 modules, then reported V8 heap exhaustion at its explicit
+1536 MiB limit. The failure receipt confirms `SIGABRT` and successful owned
+cleanup. The launcher now uses the existing canonical CI allowance of 8192 MiB.
+Process identity checks, deadlines, refusal behavior, cleanup and E2E assertions
+are unchanged. Source and syntax checks cover this one-line change; the new
+Desktop journey has not run locally and no current native PASS is claimed.
+
+The completed parent Windows smoke job
+[149194198922](https://github.com/777genius/agent-teams-ai/actions/runs/48557142710/job/149194198922)
+still failed its first actual credential-leaf ACL readback after successful
+credential commit and fresh file read (1555 passed, one failed, eight skipped).
+That parent log has no individual leaf predicate code. The child preserves all
+eight predicates and adds bounded diagnostic codes; no production ACL repair or
+Windows PASS is inferred from this evidence.
+
 ### Reproduced failures and corrections
 
 The joined native run
@@ -66,12 +272,12 @@ staging an unused binary, and its path filters include the installer and its IPC
 owner. The existing Windows smoke command now includes the 22-case
 `JsonGetTokConnectionStore.test.ts` suite. Earlier Windows job
 [148849185741](https://github.com/777genius/agent-teams-ai/actions/runs/48448098115/job/148849185741)
-did not execute it at all. Adding the suite does not establish a Windows PASS;
-the outstanding Windows review requires its actual result.
+did not execute it at all. The actual child result above now supplies the missing
+22-case Windows evidence; adding the suite alone was not counted as a PASS.
 
 The same earlier Windows job's Stop projection failure is already addressed by
 the included `5cacaa1f` fixture correction (`explicit-stop`). Its separate native
-ACL failure is not yet explained by retained evidence: the old diagnostic only
+ACL failure originally lacked an individual predicate: the old diagnostic only
 said `verify_acl`, exit 1. The test-only leaf checker now reports one allowlisted
 predicate code without returning ACL contents, paths, identities or raw stderr.
 All original ACL predicates and the directory helper remain unchanged. Six

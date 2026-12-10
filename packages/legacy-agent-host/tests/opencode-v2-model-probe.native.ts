@@ -25,6 +25,28 @@ test(
     timeout: 240000,
   },
   async () => {
+    const startedAt = performance.now();
+    type ConfigurationPhase = 'host-handshake' | 'global-legacy-refusal'
+      | `${'global' | 'project'}-${'current' | 'refresh' | 'replay' | 'readback'}`;
+    const configurationPhases: { phase: ConfigurationPhase; startedMs: number; elapsedMs: number | null;
+      outcome: 'pending' | 'fulfilled' | 'rejected' | 'threw' }[] = [];
+    // Passive original RPC observation; never retain requests, replies or error text.
+    const observeConfiguration = <T>(phase: ConfigurationPhase, call: () => Promise<T>): Promise<T> => {
+      const began = performance.now();
+      const row: typeof configurationPhases[number] = {
+        phase, startedMs: Math.max(0, Math.round(began - startedAt)), elapsedMs: null, outcome: 'pending',
+      };
+      if (configurationPhases.length < 12) configurationPhases.push(row);
+      const finish = (outcome: 'fulfilled' | 'rejected' | 'threw') => {
+        try { row.elapsedMs = Math.max(0, Math.round(performance.now() - began)); row.outcome = outcome; }
+        catch { /* Observation cannot replace the original RPC settlement. */ }
+      };
+      try {
+        const original = call();
+        void original.then(() => finish('fulfilled'), () => finish('rejected'));
+        return original;
+      } catch (error) { finish('threw'); throw error; }
+    };
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
     assert.equal(process.version, 'v24.21.0');
@@ -238,8 +260,10 @@ test(
           onDiagnostic: (chunk: Buffer) => passive.accept(chunk, epoch) });
       };
       host = start();
-      await host.rpc('host.handshake', { protocolVersion: 1 });
+      await observeConfiguration('host-handshake', () => host!.rpc('host.handshake', { protocolVersion: 1 }));
       const capture = async (scope: 'global' | 'project') => {
+        const observe = <T>(step: 'current' | 'refresh' | 'replay' | 'readback', call: () => Promise<T>) =>
+          observeConfiguration(`${scope}-${step}`, call);
         const seed = profile.management?.[0];
         assert.ok(seed && seed.provider === 'opencode');
         const placement = {
@@ -270,18 +294,18 @@ test(
         if (scope === 'global') {
           const { sourceAuthority: _authority, ...legacyGrant } = grant;
           assert.deepEqual(
-            await host!.rpc('runtime.source.current', {
+            await observeConfiguration('global-legacy-refusal', () => host!.rpc('runtime.source.current', {
               grant: { ...legacyGrant, targetId: 'a'.repeat(64) },
-            }),
+            })),
             { ok: false, code: 'held' }
           );
         }
-        const before = value<RuntimeSourceSummary>(await host!.rpc('runtime.source.current', { grant }));
+        const before = value<RuntimeSourceSummary>(await observe('current', () => host!.rpc('runtime.source.current', { grant })));
         const command = { grant, commandId: `TEST-${scope}-configuration`, expectedRevision: before.revision };
-        const result = value<RuntimeSourcePublication>(await host!.rpc('runtime.source.refreshConfiguration', command));
+        const result = value<RuntimeSourcePublication>(await observe('refresh', () => host!.rpc('runtime.source.refreshConfiguration', command)));
         assert.equal(result.phase, 'published');
-        assert.deepEqual(value(await host!.rpc('runtime.source.refreshConfiguration', command)), result);
-        assert.equal(value<RuntimeSourceSummary>(await host!.rpc('runtime.source.current', { grant })).configurationCurrent, true);
+        assert.deepEqual(value(await observe('replay', () => host!.rpc('runtime.source.refreshConfiguration', command))), result);
+        assert.equal(value<RuntimeSourceSummary>(await observe('readback', () => host!.rpc('runtime.source.current', { grant }))).configurationCurrent, true);
         return result.selection!;
       };
       const global = await capture('global'), project = await capture('project');
@@ -520,6 +544,7 @@ test(
               digests,
               steps,
               requests,
+              configurationPhases,
               nativeProcessCount: nativePids.length,
               hosts: hosts.map(({ exitCode, signalCode, stdoutValid, diagnosticBytes }) => ({
                 exitCode,
@@ -547,6 +572,8 @@ test(
           const line = JSON.stringify({ kind: 'TEST_NATIVE_V2_CATALOG_FAILURE', diagnosticOnly: true, sourceHead,
             unknownProbeCancelled, catalogAttempted, catalogCompleted, catalogPhase, catalogReply,
             modelRequests: requests.length, cleanup, traceLimited: passive.limited,
+            configurationPhase: configurationPhases.at(-1) ?? null,
+            configurationCompleted: configurationPhases.filter(row => row.outcome === 'fulfilled').length,
             metadataFailure: failure ? { epoch: failure.epoch, stage: failure.stage, code: failure.code,
               elapsedMs: failure.durationMs, deadlineExpired: failure.deadlineExpired, aborted: failure.aborted } : null });
           if (Buffer.byteLength(line) <= 2048) console.log(line);
