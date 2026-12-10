@@ -153,9 +153,36 @@ test('native fixture preserves four-source errors, partial success and recovery 
     assert.deepEqual(Object.keys(await (await f.request('/provider/auth')).json()), catalogSources);
     assert.deepEqual(await (await f.request('/config')).json(), f.config);
   }
-  const calls = await f.calls();
+  // HTTP body completion is not a synchronization point for the fixture's
+  // response-finish audit append (it runs in another process). Wait briefly for
+  // the four endpoint receipts per scenario; never manufacture a completion.
+  const expectedScenarios = ['directory-error', 'models-four-errors', 'partial-success', 'catalog-retry'];
+  const expectedEndpoints = ['/provider', '/config/providers', '/provider/auth', '/config'];
+  let calls = await f.calls();
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const requests = nativeCatalogRequests(calls);
+    const complete = expectedScenarios.every((scenario) => {
+      const own = requests.filter((request) => request.start.scenario === scenario);
+      return own.length === expectedEndpoints.length &&
+        expectedEndpoints.every((endpoint) => own.filter((request) =>
+          request.start.path === endpoint && request.end?.event === 'native-response').length === 1);
+    });
+    if (complete) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    calls = await f.calls();
+  }
   assert.equal(calls.filter((event) => event.event === 'native-listening').length, 1);
-  assert(nativeCatalogRequests(calls).every((request) => request.end));
+  const requests = nativeCatalogRequests(calls);
+  assert.equal(requests.length, expectedScenarios.length * expectedEndpoints.length,
+    'Every scenario must issue exactly four native catalog requests');
+  for (const scenario of expectedScenarios) {
+    const own = requests.filter((request) => request.start.scenario === scenario);
+    assert.deepEqual(own.map((request) => request.start.path).sort(), [...expectedEndpoints].sort(),
+      'Every scenario must exercise each native endpoint exactly once');
+    assert(own.every((request) => request.end?.event === 'native-response'),
+      'Native requests must complete with a real response, not abort or missing audit');
+  }
   assert(!JSON.stringify(calls).includes('TEST-private-value'), 'Private Host configuration entered audit');
   assert(!JSON.stringify(calls).includes('TEST-native-password'), 'Authentication entered audit');
 });
