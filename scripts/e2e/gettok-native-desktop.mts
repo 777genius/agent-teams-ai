@@ -52,7 +52,7 @@ import {
   withDeadline,
 } from './gettok-native/support.mts';
 import {
-  addManagedMemberThroughUi,
+  addSavedManagedMemberThroughUi,
   assertColdSavedTeam,
   bindings,
   configureOrdinaryRuntime,
@@ -197,7 +197,7 @@ async function run(): Promise<void> {
     const originalSources = originalBindings.map(sourceIdentity).sort();
     const canceledName = 'canceled-draft';
     const callsBeforeCancel = upstream.arrivalCount;
-    const canceledReceipt = await addManagedMemberThroughUi(
+    const canceledReceipt = await addSavedManagedMemberThroughUi(
       desktop,
       fixture,
       team,
@@ -222,7 +222,7 @@ async function run(): Promise<void> {
     await assertColdSavedTeam(desktop, owner);
 
     const addedName = 'saved-added';
-    const addedReceipt = await addManagedMemberThroughUi(
+    const addedReceipt = await addSavedManagedMemberThroughUi(
       desktop,
       fixture,
       team,

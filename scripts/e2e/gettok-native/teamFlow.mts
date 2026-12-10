@@ -794,12 +794,13 @@ export async function addManagedMemberThroughUi(
   return receipt;
 }
 
-async function openSavedMemberEditor(
+async function openSavedTeamEditor(
   desktop: DesktopFixture,
   team: string,
-  member: string
-): Promise<{ dialog: Locator; target: Locator }> {
+  onStage?: (stage: string) => void
+): Promise<Locator> {
   const page = desktop.page;
+  onStage?.('open-team-tab');
   await withDeadline(
     'open team tab before edit member',
     () =>
@@ -808,9 +809,45 @@ async function openSavedMemberEditor(
       ),
     30_000
   );
+  onStage?.('open-saved-editor');
   await page.getByRole('button', { name: 'Edit team', exact: true }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', { name: 'Edit Team', exact: true });
   await dialog.locator('[data-role="member-row"]').first().waitFor({ timeout: 60_000 });
+  return dialog;
+}
+
+/** A saved-only per-project team edits its logical definition, not a live roster. */
+export async function addSavedManagedMemberThroughUi(
+  desktop: DesktopFixture,
+  fixture: NativeFixture,
+  team: string,
+  member: string,
+  cancel = false,
+  onStage?: (stage: string) => void
+): Promise<GatewayMemberBindingDto> {
+  const dialog = await openSavedTeamEditor(desktop, team, onStage);
+  const rows = dialog.locator('[data-role="member-row"]');
+  const previousCount = await rows.count();
+  onStage?.('add-member-row');
+  await dialog.getByRole('button', { name: 'Add member', exact: true }).click();
+  const row = rows.nth(previousCount);
+  onStage?.('fill-member-name');
+  await row.getByRole('textbox').first().fill(member);
+  assert.equal(await rows.count(), previousCount + 1, 'Edit adds exactly one draft row');
+  const receipt = await chooseGetTok(desktop.page, row, fixture, team, member, onStage);
+  onStage?.(cancel ? 'click-cancel' : 'click-save');
+  await dialog.getByRole('button', { name: cancel ? 'Cancel' : 'Save', exact: true }).click();
+  onStage?.('wait-dialog-close');
+  await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
+  return receipt;
+}
+
+async function openSavedMemberEditor(
+  desktop: DesktopFixture,
+  team: string,
+  member: string
+): Promise<{ dialog: Locator; target: Locator }> {
+  const dialog = await openSavedTeamEditor(desktop, team);
   const rows = dialog.locator('[data-role="member-row"]');
   for (let index = 0; index < (await rows.count()); index++) {
     const row = rows.nth(index);

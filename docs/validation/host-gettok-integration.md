@@ -815,3 +815,25 @@ The previous Linux package tooling log also reports bridge type errors in the
 pending Host predicate and roster-lookup mock; those are corrected in this
 checkpoint. Remaining provisioning errors must be reconciled with the parent
 owner rather than weakening or removing checks in this integration branch.
+
+### 2026-12-10 — saved-only editor route correction
+
+[Native push run 48483003484](https://github.com/777genius/agent-teams-ai/actions/runs/48483003484)
+executed Desktop `55cf9a03105f02fb01b35bc10672ad5153843e5b` and server
+`c1bead001e314169544e94de979b36b9536d0e2f`. The retained
+[artifact 16371308863](https://github.com/777genius/agent-teams-ai/actions/runs/48483003484/artifacts/16371308863)
+(SHA-256 `841376e37de2e6b8efb99bd7f93d941cb4c5d06ea045038df330dcdf6d9a77b4`)
+proves browser PKCE/shared status, saved mixed funding, and cold reopen of the
+original Host selection with exact saved models and funding and no runtime
+allocation. It failed at `main-managed-saved-add-cancel-open-add-dialog`
+(30,001 ms, timeout, zero upstream arrivals and runtime events).
+
+The harness was using the live Team Detail Add action before the first Launch.
+The default per-project creation mode and the saved-only project screen use
+Edit team → the logical definition editor (also present on main), which appends
+a roster row and saves or cancels the entire definition. Route only the two
+pre-launch Add/Cancel steps through this existing editor. The supported live
+Add/Cancel helper remains unchanged for the separate live-membership journey.
+Keep the original receipt, retirement, exact-source, no-inference and later
+financial assertions unchanged. This is a source-grounded harness correction,
+not a successful rerun; the exact next native result must confirm the route.
