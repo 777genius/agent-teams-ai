@@ -1676,7 +1676,7 @@ function emulatedObserverFixture(t: TestContext, mode: string,
   const profile = JSON.stringify({ schemaVersion: 1, principalId: 'TEST-user', teams: [],
     owner: { ownerId: 'TEST-owner', revision: 'TEST-1', storageRoot: root, profileId: 'TEST-profile', protocolVersion: 1,
       buildId: 'TEST-build', nodeSha256: executable.sha256, hostEntrySha256: executable.sha256 },
-    runtime: { members: [member], providerTemplates: [member] }, management: [{ provider: 'codex', protocolRevision: '0.162.0',
+    runtime: { members: [], providerTemplates: [member] }, management: [{ provider: 'codex', protocolRevision: '0.162.0',
       profileId: 'TEST-management', configRevision: 'TEST-1', accountBinding: 'TEST-account', cwd: root,
       executable, environment: peers[1]!.environment, timeoutMs: mode.startsWith('startup-') ? 15000 : 1000 }] });
   const profilePath = join(root, 'profile.json'), descriptorPath = join(root, 'descriptor.json');

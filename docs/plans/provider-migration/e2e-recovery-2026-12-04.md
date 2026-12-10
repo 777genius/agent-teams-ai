@@ -1996,3 +1996,246 @@ and preserved startup-cleanup contracts PASS within that finite scope. Actual
 Linux/Windows Desktop UI qualification remains PENDING; the separate 60-second
 cold UI bound remains UNQUALIFIED. These contract results do not qualify vendor
 login/inference, the native Desktop journey, or the complete integration branch.
+
+### Peer observer fixture starts with an empty Runtime (10 December)
+
+The two complete diagnostic resource contract runs retained 33 failures in the
+existing peer-observer cases. Their shared `emulatedObserverFixture` in
+`scripts/legacy-agent-host/desktop-backend-observations.test.ts` still serialized
+`runtime.members: [member]`. Commit
+`8287fbe79a8a59e5bac2f1fcea3066ebf59b3e59` had already changed the real
+`prepareDesktopEmulatedRuntimeFixture` to an empty initial Runtime: the saved
+sidebar Team has never launched, and its original Launch must capture the
+retained provider template. The same commit made
+`verifyDesktopEmulatedRuntimeFixture` require empty initial members for every
+ordinary fixture. The unit fixture therefore refused at that original assertion
+before reaching its intended journal and process observations.
+
+Root approved exactly one fixture-line correction: `members: [member]` becomes
+`members: []`, retaining the complete `providerTemplates: [member]`. No assertion
+was changed or retired. The original executable/environment/limits, management
+profile, profile and descriptor pins, launch journal, process census, identity
+mutations, startup cutoff, zombie retirement and no-signal assertions remain.
+The observer cases use the original management `mcp list --json` launch row;
+they do not require a member to be pre-admitted to Runtime. The unmodified
+verifier still checks the retained provider template and management profile.
+
+Source review also identified ten existing generic `assert.rejects` cases that
+could previously accept this premature fixture refusal: four captured-startup
+reuse/reparent/argv/duplicate cases and six ordinary
+reuse/reparent/argv/duplicate/missing/late cases. Their assertions were not
+strengthened in this correction. With the shared profile now valid, source
+review shows these modes reach their original peer birth/parent/group/argv
+comparison, unique retained launch-row check, or original launch-read deadline.
+The complete run also executes the positive admission and exact observation-count
+controls; success is not inferred from the generic rejections alone. Independent
+source review by `pr1373_ci_audit` approved the one-line alignment without
+granting any PID or signal authority.
+
+One full original two-file cohort ran on
+`bf60412f7904447f3bd0a20fa3e002b50cf4e25e` (Git tree
+`81d287e3be98f297e63529a47fd91b57b7db0449`) plus the retained heap768 resource WIP
+and this fixture line: **273 tests, 270 PASS, 0 FAIL, 3 original platform skips,
+0 cancelled**, in 6.073 seconds. All 47 peer-observer cases passed, including all
+33 previous failing names. Changed-file fast lint passed without warnings in
+3.892 seconds. There was no build or repeat. This qualifies these contract files,
+not actual Electron UI execution or the incomplete root/desktop-e2e type scopes.
+
+Exact tools and commands, from the repository root:
+
+```text
+/tmp/plugin-c6b-tools/node-v26.12.1-linux-x64/bin/node --test scripts/e2e/opencode-diagnostics/platform.test.mjs scripts/legacy-agent-host/desktop-backend-observations.test.ts
+/tmp/plugin-c6b-tools/node-v26.12.1-linux-x64/bin/node /workspace/scratch/3925cb05adb3/ci-audit/toolchain/bin/pnpm lint:fast:files -- scripts/legacy-agent-host/desktop-backend-observations.test.ts
+```
+
+Node was verified as 26.12.1, SHA256
+`08f12d42fb304468e8ee86247fe686aae5b225836ea65e9d6566c11ae6ba2e8e`;
+pnpm reported 11.22.0, with entry SHA256
+`67b035e322203961795e8e34ca63a08c37a4386eda94107fb3d28f3246d882ad`.
+`NODE_OPTIONS` was absent. Before and after the commands, all 11,141 captured
+input hashes, Node/compiler hashes, workspace package targets, HEAD and Git tree
+were identical. The final test-file SHA256 is
+`64e8f605cf7413c6dd016f27486f363ce7948fafead238745b9396301f329b71`.
+Reversing only the fixture line exactly reproduces the prior resource test-file
+SHA256 `79230f65fc88efeccf071994798ee98f195ab19ea2f7e177fe42eb30a11dd3f2`,
+confirming that no resource hunk or original assertion changed. The unmodified
+real fixture/verifier SHA256 remains
+`ff34979089a527d4c43855638a9ac2f586ed847133106ae297ea999f4321c742`.
+
+Evidence is under `/workspace/scratch/3925cb05adb3/ci-audit/`:
+
+| Receipt | SHA256 |
+| --- | --- |
+| `peer-observer-empty-runtime-results.json` | `3ddf24421b381005fbd1b321efd1c75f64544a77dce8672352a4dd8af4658078` |
+| `peer-observer-empty-runtime-contracts.log` | `dd77ac2b3d3a1aea00e89c0b8cebf9e31595062528dd9169f972cdfb293f0335` |
+| `peer-observer-empty-runtime-lint.log` | `a64b31c2b1c06d544b226c94e238013407c794f139d2fd06d0715737afeaf571` |
+| `peer-observer-empty-runtime-before.json` | `1e0ed94550cd375826a5508edb880e052a8840048ed9c390c434a003f0c108d5` |
+| `peer-observer-empty-runtime-after.json` | `0fd153f6bcc38864dc4d58861ab1bc36c329e51b98c6faf37dc33eab6919d826` |
+
+#### Final qualification after the diagnostic resource profile was withdrawn
+
+The complete unpublished diagnostic resource profile was subsequently removed.
+The helper, platform implementation/tests and README were restored to HEAD;
+the observations test was restored to HEAD plus only the one empty-members
+fixture correction. Its final SHA256 is
+`49046676b4c355e5ce3990474c94d1d5a2ac156266685f06ed865e948fd61227`.
+Reversing that single fixture line reproduces the HEAD file exactly. The earlier
+273-test results above remain historical qualifications with the resource WIP.
+
+One full original two-file run on the restored source reported 266 individual
+PASS, 3 original platform skips and one file-level FAIL in 6.743 seconds. The
+three final original cases had no completion: final-path membership observation,
+normal Host sentinel census and normal Desktop dev preparation. Only one
+temporary optional-resource test was removed by withdrawal; the missing three
+original cases were still present. The file-level failure is retained without
+an established exit signal or cause. Changed-file fast lint passed with no
+warnings in 4.415 seconds. Evidence:
+`ci-audit/peer-observer-post-withdrawal-results.json`, SHA256
+`3d810180b71879662e79fd8d12b33370f1f85e48781adcdc2bc7b4b1097a5b6c`,
+and `peer-observer-post-withdrawal-contracts.log`, SHA256
+`23c37077653d7b75d44dc077fee4dfec6a701a3fd8a13373b6b25e6285139b6d`.
+
+To expose that concrete file-level failure, root authorized one diagnostic run
+of both complete files with TAP reporting and file concurrency one. No case,
+assertion, deadline or source was changed:
+
+```text
+/tmp/plugin-c6b-tools/node-v26.12.1-linux-x64/bin/node --test --test-reporter=tap --test-concurrency=1 scripts/e2e/opencode-diagnostics/platform.test.mjs scripts/legacy-agent-host/desktop-backend-observations.test.ts
+```
+
+That run passed **272 tests: 269 PASS, 0 FAIL, 3 original skips, 0 cancelled** in
+7.594 seconds. TAP explicitly records the three previously missing cases as
+`ok 270`, `ok 271` and `ok 272`. All 11,141 source hashes, tool hashes, workspace
+targets, HEAD/tree and the workflow hash stayed unchanged during each run and
+the source hash inventories were identical between the two runs. No failure or signal
+recurred in the diagnostic run, so it does not establish the earlier failure's
+cause or reclassify that historical attempt. Final full-cohort qualification is
+the complete serialized run on the restored source. Evidence:
+`ci-audit/peer-observer-post-withdrawal-tap-results.json`, SHA256
+`1b369f520fd02f7b6fc5f5a796f0cf78b94b8ee2e06c4998a804766986553a2a`,
+and `peer-observer-post-withdrawal-tap.log`, SHA256
+`a9b1e203c0999a2dcf9fe30c3236a80b4278076aa4551cbf9c35aa4e0de95b6d`;
+the matching `-before.json` and `-after.json` retain the full hash inventories.
+
+### Original management journey on the supported root Node (10 December)
+
+The earlier complete healthy-environment management attempt used root Node
+24.21.0, which is below the current root engine requirement, while the portable
+Host separately pins that exact child Node version. Root authorized one full
+unchanged `capturedManagement.safe-e2e.test.ts` run using supported root Node
+26.12.1 and explicit child Node 24.21.0. The original test SHA256 remained
+`6fa46bdd08c470729d95496de598302ce2beecd8d7486df5ffdbc96833b37582`,
+identical to the earlier snapshot, including its original 60,000 ms deadline and
+all authority, journal, native-effect and cleanup assertions.
+
+On `bf60412f7904447f3bd0a20fa3e002b50cf4e25e`, after withdrawing the unpublished
+resource profile, the exact command was:
+
+```text
+AGENT_BACKEND_TEST_NODE=/workspace/scratch/0817e245300e/runtime-a79-tools-20261210/node-linux-x64-24.21.0/package/bin/node /tmp/plugin-c6b-tools/node-v26.12.1-linux-x64/bin/node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/features/runtime-provider-management/capturedManagement.safe-e2e.test.ts
+```
+
+The parent Node SHA256 was
+`08f12d42fb304468e8ee86247fe686aae5b225836ea65e9d6566c11ae6ba2e8e`;
+the child Node SHA256 was
+`7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c`,
+with its real path and version retained in the receipt. `NODE_OPTIONS`,
+`GOMAXPROCS`, `GOMEMLIMIT`, `GOGC` and `UV_THREADPOOL_SIZE` were absent. There
+was no build, instrumentation, test edit, cache or deadline override, parallel
+heavy job or repeated attempt.
+
+Result: **FAIL, 1/1 original test timed out at 60,000 ms**. The test body reported
+60.019 seconds, Vitest 70.51 seconds and the enclosing process 71.326 seconds.
+All 11,141 input hashes, parent/child/tool hashes, workspace targets, HEAD/tree
+and workflow hash were unchanged before and after. The test announced
+`/tmp/TEST-oauth-host-desktop-management-s0hqhC/desktop-management-receipt.json`,
+but that receipt did not exist at the captured completion snapshot; neither a
+completed journey nor its final cleanup proof is qualified. The supported
+toolchain run therefore leaves the original management timeout open. This
+remains the Main IPC/actual Host/TEST native process scope, not Electron UI or
+real-vendor/account qualification.
+
+Evidence under `/workspace/scratch/3925cb05adb3/ci-audit/`:
+
+| Receipt | SHA256 |
+| --- | --- |
+| `management-node26-original-full-results.json` | `7ca65c9f87ab0d01c3104a79f5553fffc86bea35512cb39311f4831b3375fdbf` |
+| `management-node26-original-full.log` | `05db47d3197020f3ccb7f44bb506e1d496a89a2b35aa08c6e4691873e67f6ead` |
+| `management-node26-original-full-before.json` | `eae8ae01e0cc6ccb17977cf8d906fa042f35418eac4a8616132a19f198698362` |
+| `management-node26-original-full-after.json` | `ec4df09cd525b04dc1862c6d6a3956077c293a4095155402fc3813066e371ee8` |
+
+### Isolated pinned Corepack bootstrap after Windows collision (10 December)
+
+P7 process qualification, baseline
+`bf60412f7904447f3bd0a20fa3e002b50cf4e25e`: the inherited d9 Windows x64
+[Host process job 149253136974](https://github.com/777genius/agent-teams-ai/actions/runs/48575035248/job/149253136974)
+failed before dependency installation. Node 26.12.1 / npm 11.20.0 were selected;
+`npm install --global corepack@0.36.0` failed with `EEXIST` at the runner's
+existing `C:\npm\prefix\yarn.cmd`. All Host/native qualification steps were
+skipped; the later artifact error followed because no evidence existed yet.
+
+Before edits, root approved only the owning workflow bootstrap and this note:
+install pinned Corepack locally with scripts/package-lock disabled in a fresh
+`RUNNER_TEMP` mktemp prefix, invoke its exact entry with the selected Node, and
+enable pnpm in its private bin. Retain Corepack 0.36.0 / pnpm 11.22.0 version
+assertions, the default Corepack cache, the subsequent repository Node, and the
+original Node 24.21.0 process-tuple checks. Preserve Bash and native Windows path
+forms at their respective `PATH` / `GITHUB_PATH` boundaries. No force, global tool
+deletion, new dependency gate, or qualification change. Original estimate was
++12/-4 workflow lines; the final workflow-only change is +10/-4. Complexity 2/10,
+reliability 8/10, confidence 8/10 pending actual Windows CI.
+
+Static YAML parsing, extracted Bash syntax, and parsed-workflow comparison passed;
+only the original bootstrap step body changed. Independent source review approved
+the exact patch, including the private prefix, pinned commands, current-shell
+Bash path and subsequent-step native physical path. Root then approved one actual
+Linux CLI integration of the exact YAML-extracted Bash body; it passed in 9.201 s
+with exit 0 under Node 26.12.1 / npm 11.20.0. It verified private Corepack 0.36.0,
+actual pnpm 11.22.0, and `pnpm` / `pnpx` shims resolving inside that private
+Corepack package. `GITHUB_PATH` contained exactly its physical bin, and no local
+package-lock was created. The workflow, selected tool binaries, existing global
+npm/Corepack code and package-manager shim paths, including missing yarn/yarnpkg
+markers, were unchanged across all 2,413 protected entries. This qualifies the
+Linux bootstrap execution only; the original Windows CI must still qualify its
+bootstrap and subsequent native process gates.
+
+The exact workflow SHA-256 is
+`4378f7aa02b0a0ffac69dcdc79bc24cd1cee493c84f6a97395e36009194724c4`;
+the extracted Bash body SHA-256 is
+`168d81fc9f8e5a350a61e0255687b4b0cc63f379fde2398d45843de8883313d8`.
+The before/after protected-input manifests both hash to
+`f32c04f6315670926c047b451abd76dd5ee2a851723329e98318a8d246813022`.
+The isolated CLI receipt and log are retained locally under
+`ci-audit/corepack-bootstrap-linux-jej26ca4/`; no repository dependency install,
+Host build, global npm installation, or global tool deletion was performed.
+
+### Diagnostic startup resource experiments withdrawn (10 December)
+
+The optional Linux diagnostic resource profile remained local and was removed
+from the delivery patch after actual normal Desktop startup did not qualify.
+Host prebuild, the pinned Node payload and terminal staging completed in several
+attempts; the original Vite SSR transform was then externally killed before
+Electron opened. No UI or catalog scenario passed in these local attempts.
+The earlier normal-runner attempt at heap768 also stopped during Host prebuild.
+
+Two measured executions of the documented manual modes used root Node26.12.1,
+the exact pnpm11.22.0 entrypoint and the original120-second startup budget.
+They retained the complete Host build, source maps, default UI entrypoint and
+all original scenario checks. With heap768, the invocation failed after55.018s;
+the sampled owned tree peaked at1,482,596KiB RSS. With heap512, it failed
+after40.635s and peaked at1,222,848KiB. Both ended through Vite SIGKILL, without
+a TypeScript or V8 heap diagnostic, and all9,600 recorded source hashes were
+unchanged. These observations do not identify the external signal's cause or
+establish a hard memory limit. Failure cleanup refused a missing original
+launcher identity; no broad process kill was attempted.
+
+The candidate flag, helper changes, new resource checks and README instructions
+were restored to the published source. Only the independently qualified empty
+peer Runtime correction remains from that investigation. The existing timing,
+source-map, descriptor and process-ownership requirements were retained.
+
+Measured receipts: `native-diagnostics-manual-measured-result.json`
+(SHA256 `7ea556fcd9afca6c687b60e43efb8ded4d8c54358503d7599c3a35d6d111c1a1`) and `native-diagnostics-manual-512-result.json`
+(SHA256 `ce3f4214798354bd4efd7c25b2781a6f064c3491fd6915fb5754e4399f4be54c`), retained in the continuation's local audit evidence.
+The byte-level withdrawal receipt is
+`ci-audit/diagnostics-resource-withdrawn/manifest.json`.
