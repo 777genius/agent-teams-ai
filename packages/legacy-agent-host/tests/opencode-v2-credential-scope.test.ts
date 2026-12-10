@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -44,7 +45,7 @@ function fixture() {
 
 test('Windows credential leaves preserve private inherited access through publication and fresh scope reads',
   { skip: process.platform !== 'win32', timeout: 60_000 }, async t => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-credential-leaf-acl-')));
+    const root = await realpath(mkdtempSync(join(tmpdir(), 'TEST-v2-credential-leaf-acl-')));
     t.after(() => rmSync(root, { force: true, recursive: true }));
     await protectWindowsTestDirectory(root);
     const home = join(root, 'home'), data = join(root, 'data');
@@ -66,7 +67,7 @@ test('Windows credential leaves preserve private inherited access through public
 
 test('Windows credential leaf ACL oracle refuses additional access on a synthetic noncredential file',
   { skip: process.platform !== 'win32', timeout: 75_000 }, async t => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-credential-acl-refusal-')));
+    const root = await realpath(mkdtempSync(join(tmpdir(), 'TEST-v2-credential-acl-refusal-')));
     t.after(() => rmSync(root, { force: true, recursive: true }));
     await protectWindowsTestDirectory(root);
     await qualifyWindowsTestFileAclRefusal(root);
