@@ -4,6 +4,46 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Locate the original native model-probe source publication delay
+
+M15 / P5–P6 / P8, historical model-probe PASS baseline
+`d10409d1887d6a81955adcfad5c10d4a7596d0dc`, failed candidate
+`6be8bee2cb42b324fb6c1328227c10bbfdd5d132`, diagnostic candidate based on
+`13d868efdc8c0ad3e0d5246b0a2907d4f1269351`. The original Linux model-probe
+run fails at `runtime.source.refreshConfiguration`'s existing 60-second RPC
+bound (87.882 seconds overall). Its INCOMPLETE receipt records zero model
+requests/native processes, catalog not started, and successful cleanup. The
+preceding native Host scenario passed, but it does not qualify this separate
+source-publication path. The source receipt was removed by the original cleanup;
+the failed global/project capture and its inner production phase are unknown.
+
+Record only closed local capture scope/stage around the existing calls. Profile
+the first original Host with the existing 50,000-microsecond sampler, and project
+it only after that Host exits, before the original disposable-root removal.
+Retain the existing 16 MiB profile limit and raw-file discard. Append one closed
+source-publication CPU family without moving existing category indices, and
+extend the nearest privacy controls. No additional RPC/store read, production
+edit, timer/assertion change, cleanup change, new tracing framework or native PASS.
+Estimate: 70–110 TEST/control lines plus this record; complexity 2/10,
+reliability 8/10 for the observer, confidence 4/10 in the unmeasured cause.
+Validate the original small projection/privacy controls, then require independent
+review and a separately coordinated original native run on the published source.
+
+The new closed-family control first fails on the original projector because the
+source-publication category is absent. With the diagnostic-only patch, the entire
+existing `native-host-close.test.ts` file passes 10/10, zero skips/cancellations,
+on Node 24.21.0 (1.107 seconds test time). It retains the 10/50 ms sampler,
+16 MiB refusal/raw-discard, old-category totals, process-close and privacy
+controls. Full CPU stays in the receipt; the unchanged 2048-byte failure line
+adds only closed scope/stage and CPU status. These initial controls do not include
+compiler or native qualification; the actual failure cause stays open.
+
+Independent review approved this four-file diagnostic scope. Root fast lint passes
+(3.298 seconds). The unchanged Host test typecheck project exits with signal 9
+after 18.185 seconds, peak child RSS 1,091,440 KiB, without TypeScript diagnostics;
+that compiler check remains INCOMPLETE. No native result is inferred from either
+control; the separately published original model-probe is the next measurement.
+
 ### Real provider count observation after `bf60412`
 
 Integration note: accept published `40e3c33584a03c87e93993c1b4a4ae0ec9d2b3ff`

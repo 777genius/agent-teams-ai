@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 import { fileHash, startHost, tick } from './fixtures/native-host.ts';
-import { createPassiveNativeDiagnosticCapture } from './fixtures/native-opencode-team/passive-diagnostics.ts';
+import { createPassiveNativeDiagnosticCapture, readOriginalHostCpuProfile } from './fixtures/native-opencode-team/passive-diagnostics.ts';
 import { assertNativeV1Build, buildNativeV1Host } from './opencode-v1-version-source.ts';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { ProviderManagementCatalog, ProviderModelProbeSnapshot } from '../dist/management/contracts.js';
@@ -60,6 +60,9 @@ test(
     const passive = createPassiveNativeDiagnosticCapture();
     let hostEpoch = 0;
     let host: ReturnType<typeof startHost> | undefined;
+    let originalProfiledHost: ReturnType<typeof startHost> | undefined;
+    let configurationCapture: { scope: 'global' | 'project';
+      stage: 'current' | 'refresh' | 'refresh-replay' | 'currentness' | 'complete' } | null = null;
     let originalFailure: unknown,
       passed = false,
       cleanup = false;
@@ -234,12 +237,15 @@ test(
       const start = () => {
         const epoch = ++hostEpoch;
         return startHost({ node, entry, root, profile: profilePath, profileHash,
+          ...(epoch === 1 ? { testCpuProfile: true as const, testCpuProfileIntervalUs: 50_000 as const } : {}),
           testImports: [new URL('./fixtures/native-opencode-team/passive-diagnostics.ts', import.meta.url).href],
           onDiagnostic: (chunk: Buffer) => passive.accept(chunk, epoch) });
       };
       host = start();
+      originalProfiledHost = host;
       await host.rpc('host.handshake', { protocolVersion: 1 });
       const capture = async (scope: 'global' | 'project') => {
+        configurationCapture = { scope, stage: 'current' };
         const seed = profile.management?.[0];
         assert.ok(seed && seed.provider === 'opencode');
         const placement = {
@@ -278,10 +284,14 @@ test(
         }
         const before = value<RuntimeSourceSummary>(await host!.rpc('runtime.source.current', { grant }));
         const command = { grant, commandId: `TEST-${scope}-configuration`, expectedRevision: before.revision };
+        configurationCapture.stage = 'refresh';
         const result = value<RuntimeSourcePublication>(await host!.rpc('runtime.source.refreshConfiguration', command));
         assert.equal(result.phase, 'published');
+        configurationCapture.stage = 'refresh-replay';
         assert.deepEqual(value(await host!.rpc('runtime.source.refreshConfiguration', command)), result);
+        configurationCapture.stage = 'currentness';
         assert.equal(value<RuntimeSourceSummary>(await host!.rpc('runtime.source.current', { grant })).configurationCurrent, true);
+        configurationCapture.stage = 'complete';
         return result.selection!;
       };
       const global = await capture('global'), project = await capture('project');
@@ -499,6 +509,10 @@ test(
         }
       if (failures.length) originalFailure ??= Error('TEST native model request refused');
       cleanup = cleanupErrors.length === 0;
+      const originalHostCpu = await readOriginalHostCpuProfile(originalProfiledHost?.testCpuProfilePath,
+        originalProfiledHost !== undefined &&
+        (originalProfiledHost.child.exitCode !== null || originalProfiledHost.child.signalCode !== null),
+        originalProfiledHost?.testCpuProfileIntervalUs);
       if (cleanup)
         try {
           await rm(root, { recursive: true, force: true });
@@ -527,6 +541,8 @@ test(
                 stdoutValid,
                 diagnosticBytes,
               })),
+              configurationCapture,
+              originalHostCpu,
               passiveNativeDiagnostics: passive.entries,
               vendorAuthQualified: false,
               desktopQualified: false,
@@ -545,6 +561,7 @@ test(
           const failure = passive.entries.find(row => row.event === 'metadata-read-failed');
           // Already twice-projected fixed fields only; never print the original error/receipt/entry.
           const line = JSON.stringify({ kind: 'TEST_NATIVE_V2_CATALOG_FAILURE', diagnosticOnly: true, sourceHead,
+            configurationCapture, cpuStatus: originalHostCpu.status,
             unknownProbeCancelled, catalogAttempted, catalogCompleted, catalogPhase, catalogReply,
             modelRequests: requests.length, cleanup, traceLimited: passive.limited,
             metadataFailure: failure ? { epoch: failure.epoch, stage: failure.stage, code: failure.code,
