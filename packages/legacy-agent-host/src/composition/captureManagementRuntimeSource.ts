@@ -207,6 +207,7 @@ export function captureManagementRuntimeSourceLauncherSelection(
           ? runtimeSourceProcessOriginSchema.parse({
               sourceId: record.grant.targetId,
               revision: record.revision,
+              ...(record.candidate.claudeConnection ? { claudeConnection: record.candidate.claudeConnection } : {}),
               origin: {
                 kind: 'management',
                 profileId: seed.profileId,

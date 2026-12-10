@@ -526,6 +526,11 @@ export class ProviderManagementCoordinator {
     return this.fingerprintIdentity();
   }
 
+  captureClaudeConnection(reference: import('../management/claudeConnection.js').ClaudeConnectionReference) {
+    this.assertCurrent();
+    return this.claude.captureConnection(reference);
+  }
+
   prepareProfileTarget(
     raw: ProviderManagementProfile,
     assertOperation: () => void,

@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+
+import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
+import { parseHostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
+import { openOriginalCreateForm } from '../legacy-agent-host/desktop-create-config-ui-smoke.ts';
+import { createDesktopUiControls, desktopJsLiteral } from '../legacy-agent-host/desktop-ui-controls.ts';
+import type { UiCdpPort } from '../legacy-agent-host/desktop-ui-controls.ts';
+
+type Row = Record<string, unknown>;
+export interface WindowsHostTeam {
+  readonly key: string;
+  readonly name: string;
+  readonly runId: string;
+  readonly launchId: string;
+}
+export interface WindowsHostTeamRead {
+  readonly data: Row;
+  readonly runtime: Row;
+  readonly alive: boolean;
+  readonly aliveTeams: string[];
+}
+const row = (value: unknown): Row => {
+  assert.ok(value && typeof value === 'object' && !Array.isArray(value));
+  return value as Row;
+};
+
+export function readWindowsHostMemberGeneration(value: unknown): string {
+  const member = row(value), generation = member.runtimeGeneration;
+  assert.equal(member.alive, true, 'Original addressed Host member must be alive');
+  assert.ok(typeof generation === 'string' && generation.length > 0 && generation.length <= 256 &&
+    !generation.includes('\0'), 'Original Host generation must remain an opaque string');
+  return generation;
+}
+
+/** Public canonical reads only. All writes in this fixture use the visible original controls. */
+export async function readWindowsHostTeam(
+  cdp: Pick<UiCdpPort, 'evaluate'>,
+  selection: Pick<WindowsHostTeam, 'key' | 'name'>
+): Promise<WindowsHostTeamRead> {
+  parseHostTeamSelectionKey(selection.key);
+  const value = row(await cdp.evaluate(`(async()=>{
+    const {api}=await import('/api/index.ts');
+    const key=${desktopJsLiteral(selection.key)};
+    const [data,runtime,alive,aliveTeams]=await Promise.all([
+      api.teams.getData(key),api.teams.getTeamAgentRuntime(key),
+      api.teams.processAlive(key),api.teams.aliveList()
+    ]);
+    return {data,runtime,alive,aliveTeams};
+  })()`));
+  const data = row(value.data), runtime = row(value.runtime);
+  assert.equal(row(data.config).name, selection.name, 'Read must retain the exact UI-created Team');
+  assert.equal(runtime.teamName, selection.key, 'Runtime read must retain the Host handle');
+  assert.equal(typeof value.alive, 'boolean');
+  assert.ok(Array.isArray(value.aliveTeams) && value.aliveTeams.every(key => typeof key === 'string'));
+  return { data, runtime, alive: value.alive as boolean, aliveTeams: value.aliveTeams as string[] };
+}
+
+/** Windows product proof: native focus is observed by Win32, never emulated by Chromium. */
+export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
+  projectPath: string;
+  assertOwnedRenderer(): void;
+  step(value: Row): void;
+  wait(label: string, read: () => Promise<unknown>, timeoutMs?: number): Promise<unknown>;
+}) {
+  const ui = createDesktopUiControls(cdp, { ...options, nativeFocus: true });
+  const known = new Map<string, WindowsHostTeam>();
+  const own = (team: WindowsHostTeam) => {
+    options.assertOwnedRenderer();
+    assert.equal(known.get(team.key), team, 'Only this fixture\'s original UI-created Teams are eligible');
+  };
+  const selected = async (team: WindowsHostTeam) => {
+    own(team);
+    assert.equal(await cdp.evaluate('window.__agentTeamsDevStore?.getState().selectedTeamName'),
+      team.key, 'Original Team selection changed before physical input');
+  };
+  const replace = async (selector: string, text: string, label: string) => {
+    await ui.scrollTo(selector, label);
+    await ui.click(selector, label);
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2, windowsVirtualKeyCode: 65,
+      commands: ['selectAll'],
+    });
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 2, windowsVirtualKeyCode: 65,
+    });
+    await cdp.send('Input.insertText', { text });
+  };
+  const checked = async (selector: string, desired: boolean, label: string) => {
+    await ui.scrollTo(selector, label);
+    const target = desired ? 'checked' : 'unchecked';
+    const state = await cdp.evaluate(`document.querySelector(${desktopJsLiteral(selector)})?.getAttribute('data-state')`);
+    assert.ok(state === 'checked' || state === 'unchecked', label);
+    if (state !== target) await ui.click(selector, label);
+    await ui.waitRead(`document.querySelector(${desktopJsLiteral(selector)})?.getAttribute('data-state')===${desktopJsLiteral(target)}`,
+      label + ' retained');
+  };
+  const sonnet = async (scope: string) => {
+    const toggle = scope + ' button[aria-label*=" provider,"]';
+    await ui.scrollTo(toggle, 'original Claude model selector');
+    if (!await cdp.evaluate(`Boolean(document.querySelector(${desktopJsLiteral(scope + ' [data-testid="team-model-selector-provider-nav-anthropic"]')}))`))
+      await ui.click(toggle, 'expand original Claude model selector');
+    const provider = scope + ' [data-testid="team-model-selector-provider-nav-anthropic"]';
+    await ui.scrollTo(provider, 'original Claude provider');
+    await ui.click(provider, 'select original Claude provider');
+    const selector = scope + ' [data-testid="team-model-selector-model-option"]';
+    const model = await cdp.evaluate(`(() => {
+      const ids=[...document.querySelectorAll(${desktopJsLiteral(selector)})].map(e=>e.getAttribute('data-model-id'));
+      return ids.includes('claude-sonnet-4-6')?'claude-sonnet-4-6':ids.includes('sonnet')?'sonnet':null;
+    })()`);
+    assert.ok(model === 'claude-sonnet-4-6' || model === 'sonnet', 'Original Sonnet 4.6 choice is required');
+    const choice = selector + '[data-model-id=' + desktopJsLiteral(model) + ']';
+    await ui.scrollTo(choice, 'original Sonnet 4.6 model');
+    await ui.click(choice, 'select original Sonnet 4.6 model');
+    await ui.waitRead(`document.querySelector(${desktopJsLiteral(choice)})?.getAttribute('aria-pressed')==='true'`,
+      'original Sonnet 4.6 retained');
+    await ui.scrollTo(toggle, 'original configured Claude selector');
+    await ui.click(toggle, 'collapse original configured Claude selector');
+    return model;
+  };
+  const selectTeam = async (team: WindowsHostTeam) => {
+    own(team);
+    if (await cdp.evaluate('window.__agentTeamsDevStore?.getState().selectedTeamName') !== team.key) {
+      await ui.click('button[aria-label="More actions"]', 'original application menu');
+      await ui.click('button', 'original Teams list', 'Teams');
+      const card = '[role="button"][data-team-name=' + desktopJsLiteral(team.key) + ']';
+      await ui.scrollTo(card, 'exact original Host Team card');
+      await ui.click(card, 'select exact original Host Team card');
+      await ui.waitRead(`window.__agentTeamsDevStore?.getState().selectedTeamName===${desktopJsLiteral(team.key)}`,
+        'exact Host Team selected');
+    }
+    await selected(team);
+    if (await cdp.evaluate('Boolean(document.querySelector(\'button[aria-label="Back to chats"]\'))'))
+      await ui.click('button[aria-label="Back to chats"]', 'original Back to chats');
+  };
+  const readTeam = async (team: WindowsHostTeam) => {
+    own(team);
+    const value = await readWindowsHostTeam(cdp, team);
+    own(team);
+    assert.equal(typeof value.runtime.runId, 'string');
+    const run = parseHostTeamRunId(value.runtime.runId as string);
+    assert.equal(run.handleId, parseHostTeamSelectionKey(team.key));
+    assert.equal(run.launchId, team.launchId, 'The original native run cannot be replaced');
+    return value;
+  };
+  const createTeam = async (name: string): Promise<WindowsHostTeam> => {
+    assert.match(name, /^test-opencode-[a-z0-9-]+$/);
+    await openOriginalCreateForm(cdp, ui, options.projectPath, name);
+    const create = '[data-testid="create-team-page"]';
+    await checked(create + ' #sync-models-with-lead', false, 'original independent member models');
+    await sonnet(create);
+    const optional = row(await ui.waitRead(`(() => {
+      const rows=[...document.querySelectorAll(${desktopJsLiteral(create + ' button[aria-controls]')})]
+        .filter(e=>e.textContent.includes('Optional launch settings'));
+      return rows.length===1?{id:rows[0].getAttribute('aria-controls'),expanded:rows[0].getAttribute('aria-expanded')}:null;
+    })()`, 'original optional launch settings'));
+    if (optional.expanded !== 'true')
+      await ui.click(create + ' button[aria-controls=' + desktopJsLiteral(optional.id) + ']', 'expand original launch settings');
+    await ui.scrollTo(create + ' #team-project-context-mode', 'original history mode');
+    await ui.click(create + ' #team-project-context-mode', 'choose original shared project history');
+    await ui.click('[role="option"]', 'original shared project mode', 'Shared across projects');
+    await ui.waitRead(`document.querySelector(${desktopJsLiteral(create + ' #team-project-context-mode')})?.textContent.includes('Shared across projects')`,
+      'original shared project history retained');
+    await checked(create + ' #create-skip-permissions', true, 'original disposable-project permissions');
+    await replace(create + ' #team-prompt',
+      'Disposable Windows product E2E. Do not use tools or access files unless an explicit WIN_NATIVE_TOOL directive arrives.',
+      'original disposable-project prompt');
+    await checked(create + ' #launch-team', true, 'original immediate launch');
+    await ui.scrollTo(create + ' button[aria-label="Edit as JSON"]', 'original member editor');
+    await ui.click(create + ' button[aria-label="Edit as JSON"]', 'open original member JSON editor');
+    await replace(create + ' .cm-editor .cm-content .cm-line:first-child', JSON.stringify([
+      { name: 'alice', providerId: 'anthropic', model: 'claude-sonnet-4-6',
+        role: 'Disposable Windows E2E teammate' },
+    ], null, 2), 'original Alice configuration');
+    await ui.waitRead(`document.querySelector(${desktopJsLiteral(create + ' [data-role="member-row"] input[aria-label="Member 1 name"]')})?.value==='alice'`,
+      'one original Alice definition');
+    await ui.scrollTo(create + ' button', 'original Create action', 'Create');
+    await ui.click(create + ' button', 'create original Host Team once', 'Create');
+    await ui.waitRead(`!document.querySelector(${desktopJsLiteral(create + ' #team-name')})`, 'original Create completed', 180_000);
+    const key = await ui.waitRead("(() => {const key=window.__agentTeamsDevStore?.getState().selectedTeamName;return typeof key==='string'&&key.startsWith('host-team:')?key:null;})()",
+      'normal Host-created Team selected');
+    assert.equal(typeof key, 'string');
+    parseHostTeamSelectionKey(key as string);
+    let state: WindowsHostTeamRead | undefined;
+    await options.wait('original Host launch becomes observable', async () => {
+      const observed = await readWindowsHostTeam(cdp, { key: key as string, name });
+      if (typeof observed.runtime.runId !== 'string' || !observed.alive) return false;
+      state = observed;
+      return true;
+    }, 180_000);
+    assert.ok(state);
+    assert.equal(typeof state.runtime.runId, 'string');
+    const run = parseHostTeamRunId(state.runtime.runId as string);
+    assert.equal(run.handleId, parseHostTeamSelectionKey(key as string));
+    const team = Object.freeze({ key: key as string, name, runId: state.runtime.runId as string,
+      launchId: run.launchId });
+    assert.ok(!known.has(team.key), 'Create must return a fresh ordinary Host owner');
+    known.set(team.key, team);
+    await options.wait('ordinary Host Team becomes alive', async () => (await readTeam(team)).alive, 180_000);
+    return team;
+  };
+  const addMember = async (team: WindowsHostTeam, name: string) => {
+    await selectTeam(team);
+    const before = await readTeam(team);
+    assert.equal(row(before.runtime.members)[name], undefined, 'Added member must be new');
+    await ui.scrollTo('[data-section-id="team"] button[aria-label="Add"]', 'original Add Members');
+    await selected(team);
+    await ui.click('[data-section-id="team"] button[aria-label="Add"]', 'open original Add Members');
+    await replace('[role="dialog"] input[aria-label="Member 1 name"]', name, 'original new member name');
+    await sonnet('[role="dialog"]');
+    await ui.scrollTo('[role="dialog"] > div:last-child > button', 'original Add submit', 'Add member');
+    await selected(team);
+    await ui.click('[role="dialog"] > div:last-child > button', 'add original member once', 'Add member');
+    await ui.waitRead('!document.querySelector(\'[role="dialog"] input[aria-label="Member 1 name"]\')',
+      'original Add completed', 180_000);
+    await options.wait('original added Host member ready', async () => {
+      const member = row((await readTeam(team)).runtime.members)[name];
+      return member && row(member).alive === true;
+    }, 180_000);
+  };
+  const sendMember = async (team: WindowsHostTeam, member: string, text: string) => {
+    await selectTeam(team);
+    const before = await readTeam(team);
+    assert.equal(row(row(before.runtime.members)[member]).alive, true, 'Original addressed member must be alive');
+    const label = member === 'team-lead' ? 'lead' : member;
+    await ui.click('button[aria-label^=' + desktopJsLiteral(label + ',') + ']', 'original addressed member thread');
+    await ui.click('.message-composer-action-modes button[role="radio"]', 'original Do mode', 'Do');
+    await selected(team);
+    await ui.click('.message-composer-flat-layout textarea', 'original addressed Composer');
+    await cdp.send('Input.insertText', { text });
+    await ui.waitRead(`document.querySelector('.message-composer-flat-layout textarea')?.value===${desktopJsLiteral(text)}`,
+      'original addressed input retained');
+    await selected(team);
+    await ui.click('button.message-composer-send-button', 'send original addressed input once', 'Send');
+    await ui.waitRead("document.querySelector('.message-composer-flat-layout textarea')?.value===''",
+      'original addressed input accepted', 60_000);
+  };
+  const stopTeam = async (team: WindowsHostTeam) => {
+    await selectTeam(team);
+    await ui.scrollTo('button[aria-label="Stop"]', 'original whole Team Stop');
+    await selected(team);
+    await ui.click('button[aria-label="Stop"]', 'stop original Host Team once', 'Stop');
+  };
+  return { createTeam, addMember, selectTeam, sendMember, stopTeam, readTeam };
+}

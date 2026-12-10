@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { claudeConnectionReferenceSchema } from './claudeConnection.js';
 
 import { nativeProcessProfileSchema, isNativeProfilePath } from '../composition/nativeProcessProfile.js';
 import { openCodeV2EmbeddedProfileSchema } from '../composition/openCodeV2EmbeddedProfile.js';
@@ -95,6 +96,7 @@ export const codexManagementProfileSchema = nativeProcessProfileSchema
 export const claudeManagementProfileSchema = nativeProcessProfileSchema
   .extend({
     provider: z.literal('claude'),
+    claudeConnection: claudeConnectionReferenceSchema.optional(),
     sdkRevision: z.literal('0.3.305'),
     modelProbeTimeoutMs: z.number().int().min(1).max(180000).optional(),
     profileId: z.string().min(1).max(256),

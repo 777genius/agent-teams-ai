@@ -651,7 +651,7 @@ export function captureCreatedTeamConversation(options: {
   contextId: string;
   guard: NonNullable<BoundBackendCommand['guard']>;
   requestTimeoutMs: number;
-  refreshSources(cwd: string, managementProfileId?: string): Promise<void>;
+  refreshSources(cwd: string, managementProfileId: string | undefined, providerIds: readonly string[]): Promise<void>;
   register(record: TeamRegistryRecord): Promise<void>;
 }) {
   let preparedSources: Promise<void> | undefined;
@@ -686,17 +686,23 @@ export function captureCreatedTeamConversation(options: {
     ) => {
       const captured = selected(input);
       let origin: CapturedReadinessOrigin | undefined;
+      if (action === 'prepare') {
+        if (hasOpenCode(captured)) {
+          if (!readiness) return held();
+          captureOrigin ??= capturedCreateReadiness(options.router, options.owner, () =>
+            assertBackendRequestGuard(options.guard));
+        }
+        const providers = [...new Set([captured.draft.savedSettings.providerId ?? 'anthropic',
+          ...captured.draft.members.map(row => row.memberSettings.providerId ?? captured.draft.savedSettings.providerId ?? 'anthropic')])];
+        if (providers.some(provider => provider === 'opencode' || provider === 'anthropic')) {
+          preparedSources ??= options.refreshSources(captured.draft.savedSettings.cwd,
+            captured.managementProfileId, providers);
+          await preparedSources;
+        }
+      }
       if (action === 'prepare' && hasOpenCode(captured)) {
-        if (!readiness) return held();
+        if (!readiness || !captureOrigin) return held();
         const budget = { remainingMs: readiness.remainingMs.bind(readiness) };
-        captureOrigin ??= capturedCreateReadiness(options.router, options.owner, () =>
-          assertBackendRequestGuard(options.guard)
-        );
-        preparedSources ??= options.refreshSources(
-          captured.draft.savedSettings.cwd,
-          captured.managementProfileId
-        );
-        await preparedSources;
         origin = createReadinessPreparation(await captureOrigin(captured, budget), budget);
       }
       return options.client.prepareCreation(

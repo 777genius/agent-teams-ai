@@ -57,15 +57,14 @@ export function createDesktopUiControls(
   options: {
     assertOwnedRenderer(): void;
     step(value: Record<string, unknown>): void;
+    nativeFocus?: true;
     prepareBlockedTarget?(deadline: number): Promise<void>;
   }
 ) {
   const step = options.step;
   const observeInput = async (): Promise<void> => {
-    // macOS occlusion can leave this TEST Electron page hidden after reload.
-    // Chromium then acknowledges Input commands without delivering DOM events.
-    // Focus emulation is confined to this captured TEST renderer, never app state.
-    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    // macOS occlusion can hide the TEST renderer; native Windows focus proofs opt out.
+    if (!options.nativeFocus) await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     // TEST-only passive observation; handlers never prevent, dispatch or mutate app state.
     await cdp.evaluate(`(() => {
       window.__TEST_desktopInputEvents=[];

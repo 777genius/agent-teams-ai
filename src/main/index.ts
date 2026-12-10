@@ -255,6 +255,7 @@ import { createDesktopHostStartup } from './composition/resolveDesktopHostSelect
 import { createDesktopProviderManagementFeatures } from './composition/createDesktopProviderManagementFeatures';
 import {
   captureDesktopAgentBackendHttpScope,
+  captureDesktopHostBudgetRuntime,
   captureDesktopStatusRequest,
   desktopHostSchedules,
   getDesktopProviderStatusPort,
@@ -2240,7 +2241,8 @@ async function initializeServices(): Promise<void> {
     () => tokenUsageFeature,
     teamProvisioningService,
     () => configManager.getConfig().notifications,
-    (message, error) => tokenUsageLogger.warn(message, error)
+    (message, error) => tokenUsageLogger.warn(message, error),
+    captureDesktopHostBudgetRuntime
   );
   tokenUsageFeature = createTokenUsageFeature({
     ledgerPath: join(getAppDataPath(), 'token-usage', 'ledger.json'),

@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute } from 'node:path';
 
 import { crossTeamTeamResourceRef } from '@agent-teams/legacy-agent-host/cross-team';
 
@@ -11,7 +11,7 @@ import { BackendOwnerRouter } from '../application/BackendOwnerRouter';
 import { createCapturedHostBackup } from '../application/createCapturedHostBackup';
 import { ForegroundModelChecks } from '../application/ForegroundModelChecks';
 import { prepareCapturedTeamModels } from '../application/prepareCapturedTeamModels';
-import { refreshCapturedRuntimeConfiguration } from '../application/refreshCapturedRuntimeConfiguration';
+import { refreshRequestedRuntimeSources } from '../application/refreshRequestedRuntimeSources';
 import { captureCreatedTeamConversation } from '../infrastructure/CapturedLocalModelReadiness';
 import { CapturedScheduledRuns } from '../infrastructure/CapturedScheduledRuns';
 import { CapturedTeamRegistry } from '../infrastructure/CapturedTeamRegistry';
@@ -211,7 +211,8 @@ export class DesktopBackendFeature {
         retainedDescriptor,
         router,
         this.clients,
-        this.hostClientOptions
+        this.hostClientOptions,
+        this.options.captureClaudeConnection
       );
       for (const handle of descriptor.handles) {
         if (this.sealed) return;
@@ -518,8 +519,8 @@ export class DesktopBackendFeature {
         contextId,
         guard,
         requestTimeoutMs: captured.client.profile.requestTimeoutMs,
-        refreshSources: (cwd, profileId) =>
-          this.refreshLaunchConfiguration(contextId, cwd, guard, undefined, profileId),
+        refreshSources: (cwd, profileId, providers) =>
+          this.refreshLaunchConfiguration(contextId, cwd, guard, undefined, profileId, providers),
         register: (record) => this.registerDynamic(record, target.owner, contextId, guard),
       })
     );
@@ -725,7 +726,8 @@ export class DesktopBackendFeature {
     projectPath: string,
     guard: BackendRequestGuard,
     handle?: BackendHandle,
-    managementProfileId?: string
+    managementProfileId?: string,
+    providerIds: readonly string[] = ['opencode']
   ): Promise<void> {
     if (!isAbsolute(projectPath) || projectPath.includes('\0'))
       throw new BackendRoutingError('invalid-binding');
@@ -738,22 +740,9 @@ export class DesktopBackendFeature {
       : this.descriptor?.creation?.owner;
     if (!owner || (handle && !this.authorizeHandle(contextId, handle)))
       throw new BackendRoutingError('forbidden');
-    const available =
-      this.descriptor?.management?.filter(
-        (row) =>
-          row.contextId === contextId &&
-          row.runtimeId === 'opencode' &&
-          ownerKey(row.owner) === ownerKey(owner)
-      ) ?? [];
-    const exact = available.filter((row) => row.projectPath === resolve(projectPath));
-    const matches = (
-      exact.length ? exact : available.filter((row) => row.projectPath === null)
-    ).filter((row) => !managementProfileId || row.profileId === managementProfileId);
-    // Existing captured Teams retain their original recipes; an ambiguous current catalog is no selector.
-    const selected = matches.length === 1 ? matches[0] : undefined;
-    if (!selected) return;
-    const sources = await this.managementTargets.captureSourceTarget(selected, guard);
-    if (sources) await refreshCapturedRuntimeConfiguration(sources, selected);
+    await refreshRequestedRuntimeSources({ management: this.descriptor?.management ?? [],
+      contextId, owner, projectPath, providerIds, ...(managementProfileId ? { managementProfileId } : {}),
+      capture: (selected, cwd) => this.managementTargets.captureSourceTarget(selected, guard, cwd) });
   }
 
   /** Main Skills choices derive solely from the original authorized descriptor, including optional runtimes. */

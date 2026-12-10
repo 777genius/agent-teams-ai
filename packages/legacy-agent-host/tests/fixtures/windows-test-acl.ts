@@ -5,7 +5,52 @@ import { lstat, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-export class WindowsTestAclError extends Error {}
+export class WindowsTestAclError extends Error {
+  /** Finite process metadata only; never include command, stderr, paths or credentials. */
+  static fromProcessFailure(error: unknown): WindowsTestAclError {
+    let phase = 'startup';
+    let reason = 'process_failure';
+    let errno = 'none';
+    let exit = 'none';
+    let detail = 'none';
+    if (typeof error === 'object' && error !== null) {
+      if ('stdout' in error && typeof error.stdout === 'string') {
+        for (const line of error.stdout.split(/\r?\n/)) {
+          if (/^phase:(owner|set_acl|read_acl|verify_acl)$/.test(line)) phase = line.slice(6);
+          if (/^detail:leaf-(dacl|owner|principal|access|rights|propagation)$/.test(line))
+            detail = line.slice(7);
+        }
+      }
+      if ('code' in error) {
+        if (typeof error.code === 'string' && /^E[A-Z0-9_]{1,48}$/.test(error.code)) {
+          errno = error.code;
+          reason =
+            error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'output_limit' : 'spawn_failure';
+        } else if (
+          typeof error.code === 'number' &&
+          Number.isInteger(error.code) &&
+          error.code >= -2147483648 &&
+          // Node preserves Windows GetExitCodeProcess DWORD values as numbers.
+          error.code <= 4294967295
+        ) {
+          reason = 'process_exit';
+          exit = String(error.code);
+        }
+      }
+      if (
+        reason === 'process_failure' &&
+        'killed' in error &&
+        error.killed === true &&
+        'signal' in error &&
+        error.signal === 'SIGTERM'
+      )
+        reason = 'timeout';
+    }
+    return new WindowsTestAclError(
+      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}; detail=${detail}`
+    );
+  }
+}
 
 /** Fresh Windows TEST directories need an explicit private DACL before auth is
  * written. POSIX mode bits alone do not enforce this boundary on Windows. */
@@ -63,46 +108,7 @@ async function runWindowsTestAcl(directory: string, script: string): Promise<str
     );
     return result.stdout;
   } catch (error: unknown) {
-    let phase = 'startup';
-    let reason = 'process_failure';
-    let errno = 'none';
-    let exit = 'none';
-    let detail = 'none';
-    if (typeof error === 'object' && error !== null) {
-      if ('stdout' in error && typeof error.stdout === 'string') {
-        for (const line of error.stdout.split(/\r?\n/)) {
-          if (/^phase:(owner|set_acl|read_acl|verify_acl)$/.test(line)) phase = line.slice(6);
-          if (/^detail:leaf-(dacl|owner|principal|access|rights|propagation)$/.test(line))
-            detail = line.slice(7);
-        }
-      }
-      if ('code' in error) {
-        if (typeof error.code === 'string' && /^E[A-Z0-9_]{1,48}$/.test(error.code)) {
-          errno = error.code;
-          reason =
-            error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'output_limit' : 'spawn_failure';
-        } else if (
-          typeof error.code === 'number' &&
-          Number.isInteger(error.code) &&
-          error.code >= -2147483648 &&
-          error.code <= 2147483647
-        ) {
-          reason = 'process_exit';
-          exit = String(error.code);
-        }
-      }
-      if (
-        reason === 'process_failure' &&
-        'killed' in error &&
-        error.killed === true &&
-        'signal' in error &&
-        error.signal === 'SIGTERM'
-      )
-        reason = 'timeout';
-    }
-    throw new WindowsTestAclError(
-      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}; detail=${detail}`
-    );
+    throw WindowsTestAclError.fromProcessFailure(error);
   }
 }
 

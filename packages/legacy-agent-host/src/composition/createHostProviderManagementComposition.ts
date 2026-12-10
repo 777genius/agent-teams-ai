@@ -171,6 +171,10 @@ export function createHostProviderManagementComposition(
     ? new RuntimeSourceIndex(profile, assertWriter, {
         assertCleanupWriter,
         captureFingerprintIdentity,
+        assertClaudeConnection: (reference) => {
+          if (!management) throw new ManagementCommandError('held');
+          management.claude.captureConnection(reference);
+        },
         ...(sourceAuthority ? { sourceAuthority } : {}),
         captureOriginalFingerprintIdentity: (saved) => {
           if (!identity) throw new ManagementCommandError('held');

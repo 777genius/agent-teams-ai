@@ -1,6 +1,14 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
+import { claudeConnectionReferenceSchema } from '../management/claudeConnection.js';
+export {
+  captureClaudeConnectionFile, assertClaudeConnectionFile, claudeConnectionMaterialSchema,
+  claudeConnectionReferenceSchema, PreparedClaudeConnection,
+} from '../management/claudeConnection.js';
+export type {
+  CapturedClaudeConnection, ClaudeConnectionMaterial, ClaudeConnectionReference,
+} from '../management/claudeConnection.js';
 export {
   getPreferredQualifiedCodexVersion,
   isQualifiedCodexVersion,
@@ -204,6 +212,7 @@ export const runtimeSourceCandidateSchema = z
     openCodeConfiguration: openCodeConfigurationReferenceSchema.optional(),
     openCodeDefault: openCodeConfiguredModelSchema.optional(),
     openCodePreferences: openCodeManagedPreferencesSchema.optional(),
+    claudeConnection: claudeConnectionReferenceSchema.optional(),
   })
   .strict();
 export type RuntimeSourceCandidate = z.infer<typeof runtimeSourceCandidateSchema>;
@@ -320,6 +329,7 @@ export const runtimeSourceSummarySchema = z
     configurationCurrent: z.boolean().optional(),
     /** Safe preference values remain private to the captured recipe. */
     preferencesDigest: hash.optional(),
+    claudeConnection: claudeConnectionReferenceSchema.optional(),
   })
   .strict();
 export type RuntimeSourceSummary = z.infer<typeof runtimeSourceSummarySchema>;
@@ -442,6 +452,7 @@ export const refreshRuntimeConfigurationSchema = z
     commandId: id,
     expectedRevision: hash,
     openCodePreferences: openCodeManagedPreferencesSchema.optional(),
+    claudeConnection: claudeConnectionReferenceSchema.nullable().optional(),
   })
   .strict();
 export const refreshRuntimeConfigurationInputSchema = refreshRuntimeConfigurationSchema.extend({

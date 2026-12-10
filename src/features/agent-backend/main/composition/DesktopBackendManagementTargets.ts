@@ -36,7 +36,7 @@ import type { BackendRequestGuard } from '../application/backendBinding';
 import type { CapturedProviderManagement } from '../infrastructure/CapturedProviderManagement';
 import type { DesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
 import type { DesktopBackendCompositionContext } from './DesktopBackendCompositionContext';
-import type { RuntimeSourceSummary } from '@agent-teams/legacy-agent-host/runtime-sources';
+import type { CapturedClaudeConnection,RuntimeSourceSummary } from '@agent-teams/legacy-agent-host/runtime-sources';
 import type {
   CapturedRuntimeProviderManagementDependencies,
   createCapturedRuntimeProviderManagementClient,
@@ -184,7 +184,7 @@ export class DesktopBackendManagementTargets {
         ? undefined
         : rows?.find((entry) => entry.projectPath === null));
     if (!selected) throw new BackendRoutingError('unavailable');
-    return this.captureCurrentManagementTarget(selected, guard);
+    return this.captureCurrentManagementTarget(selected, guard, selectedPath);
   }
 
   async identifyOriginalManagement(
@@ -416,7 +416,8 @@ export class DesktopBackendManagementTargets {
   captureManagementTarget(
     selected: NonNullable<DesktopBackendDescriptor['management']>[number] | undefined,
     guard?: BackendRequestGuard,
-    revision?: RuntimeSourceSummary
+    revision?: RuntimeSourceSummary,
+    claudeConnection?: CapturedClaudeConnection
   ): CapturedProviderManagement {
     const router = this.context.router;
     if (this.context.state !== 'ready' || !selected || !router)
@@ -430,13 +431,14 @@ export class DesktopBackendManagementTargets {
     const targetId = this.managementTargetId(selected, revision);
     return captureProviderManagement({
       targetId,
+      ...(claudeConnection ? { claudeConnection } : {}),
       ...(selected.runtimeId === 'opencode'
         ? { targetIdentity: { version: 1, kind: 'source-family' } as const }
         : {}),
       profileId,
       configRevision,
       ...(selected.preferences ? { preferences: selected.preferences } : {}),
-      refreshConfiguration: () => this.captureCurrentManagementTarget(selected, guard),
+      refreshConfiguration: () => this.captureCurrentManagementTarget(selected, guard, claudeConnection?.material.projectPath),
       client: owner.client,
       start: () => router.startOwner(selected.owner),
       ownerAvailable: () =>
@@ -452,14 +454,16 @@ export class DesktopBackendManagementTargets {
 
   async captureCurrentManagementTarget(
     selected: NonNullable<DesktopBackendDescriptor['management']>[number] | undefined,
-    guard?: BackendRequestGuard
+    guard?: BackendRequestGuard,
+    projectPath?: string | null
   ): Promise<CapturedProviderManagement> {
     if (this.accountIsBlocked(selected)) throw new BackendRoutingError('hold');
-    const sources = await this.captureSourceTarget(selected, guard);
+    const sources = await this.captureSourceTarget(selected, guard, projectPath);
     return this.captureManagementTarget(
       selected,
       guard,
-      sources ? await refreshCapturedRuntimeConfiguration(sources, selected) : undefined
+      sources ? await refreshCapturedRuntimeConfiguration(sources, selected) : undefined,
+      sources?.readClaudeConnection?.()
     );
   }
 
@@ -521,7 +525,8 @@ export class DesktopBackendManagementTargets {
 
   async captureSourceTarget(
     selected: NonNullable<DesktopBackendDescriptor['management']>[number] | undefined,
-    guard?: BackendRequestGuard
+    guard?: BackendRequestGuard,
+    projectPath?: string | null
   ) {
     assertBackendRequestGuard(guard);
     const router = this.context.router;
@@ -558,6 +563,10 @@ export class DesktopBackendManagementTargets {
     const nativeCurrent = () => ownerAvailable() && (guard?.isCurrent() ?? true);
     return captureRuntimeSources({
       grant,
+      ...(selected.runtimeId === 'claude' && this.context.options.captureClaudeConnection ? {
+        captureClaudeConnection: () => this.context.options.captureClaudeConnection!(
+          projectPath === undefined ? selected.projectPath : projectPath),
+      } : {}),
       client: owner.client,
       start: () => router.startOwner(selected.owner),
       ownerAvailable,

@@ -10,13 +10,14 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
+import { hostProcessEnvironment, hostProcessPath } from './hostProcessEnvironment';
 import { loadPreviousHostSelection, writeCurrentHostSelection } from './loadPreviousHostSelection';
 import { discoverOpenCodeHostAccounts } from './openCodeHostAccounts';
 import { preserveHostProfileSeedsWithAccountSettings } from './preserveHostProfileSeeds';
@@ -25,6 +26,7 @@ import { writeImmutableHostSnapshot } from './writeImmutableHostSnapshot';
 export { readUserOpenCodeSettings, stripProviderSecrets } from './openCodeHostAccounts';
 
 import type { HostOpenCodeV2, HostProfileFacts, PinnedFile } from './buildHostProfile';
+import type { HostProcessEnvironmentInput } from './hostProcessEnvironment';
 import type { HostAccountSettingsChange } from '@features/agent-backend/contracts';
 
 export interface PreparedHostSelection {
@@ -38,6 +40,8 @@ export interface HostSelectionInputs {
   userDataPath: string;
   nodePath: string;
   hostEntryPath: string;
+  /** Captured only from the app's verified Windows product delivery. */
+  windowsBroker?: HostProfileFacts['windowsBroker'];
   /** Optional pinned Claude CLI; unrelated providers do not require it. */
   claudePath?: string;
   /** Optional pinned Codex CLI; Codex gets its own home (CODEX_HOME defaults to ~/.codex). */
@@ -64,17 +68,10 @@ export interface HostSelectionInputs {
  * account's Keychain login (without them it reports "Not logged in"). The flags keep the process to the one
  * selected model, which the Host's model preflight requires of the terminal usage record.
  */
-export function claudeHostEnvironment(input: {
-  home: string;
-  tmp: string;
-  path: string;
-}): Record<string, string> {
+export function claudeHostEnvironment(input: HostProcessEnvironmentInput): Record<string, string> {
   const user = process.env.USER || userInfo().username;
   return {
-    HOME: input.home,
-    TMPDIR: input.tmp,
-    PATH: input.path,
-    SHELL: '/bin/sh',
+    ...hostProcessEnvironment(input),
     USER: user,
     LOGNAME: process.env.LOGNAME || user,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
@@ -202,10 +199,7 @@ export function openCodeHostEnvironment(input: {
   dataHome?: string;
 }): Record<string, string> {
   return {
-    HOME: input.home,
-    TMPDIR: input.tmp,
-    PATH: input.path,
-    SHELL: '/bin/sh',
+    ...hostProcessEnvironment(input),
     NO_COLOR: '1',
     XDG_CONFIG_HOME: input.configHome,
     XDG_DATA_HOME:
@@ -348,6 +342,16 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
     principalId: 'desktop-human',
     node: { ...node, version },
     hostEntry: pin(input.hostEntryPath),
+    ...(input.windowsBroker
+      ? {
+          windowsBroker: { ...input.windowsBroker },
+          hostEnvironment: hostProcessEnvironment({
+            home,
+            tmp: join(root, 'tmp'),
+            path: hostProcessPath(node.path),
+          }),
+        }
+      : {}),
     cwd: home,
     contextIds: input.contextIds ?? ['local'],
     ...(input.opencodePath
@@ -366,7 +370,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
               const dirs = openCodeHostEnvironment({
                 home: accountHome,
                 tmp: join(root, 'tmp'),
-                path: `${dirname(node.path)}:/usr/bin:/bin`,
+                path: hostProcessPath(node.path),
                 providerIds: account.settings.providerIds,
                 providers: account.settings.providers,
                 configHome: join(accountRoot, 'opencode-config'),
@@ -439,7 +443,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
               ...claudeHostEnvironment({
                 home,
                 tmp: join(root, 'tmp'),
-                path: `${dirname(node.path)}:/usr/bin:/bin`,
+                path: hostProcessPath(node.path),
               }),
               CODEX_HOME: codexHome,
             },
@@ -456,7 +460,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
             environment: claudeHostEnvironment({
               home,
               tmp: join(root, 'tmp'),
-              path: `${dirname(node.path)}:/usr/bin:/bin`,
+              path: hostProcessPath(node.path),
             }),
             model: input.model ?? 'claude-sonnet-4-6',
             accountBinding: 'desktop-claude-account',

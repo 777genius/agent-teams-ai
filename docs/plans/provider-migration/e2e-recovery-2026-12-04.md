@@ -4,6 +4,88 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Consolidated follow-through with `52374fa`
+
+Publish the reviewed Windows default/bootstrap and original UI custody work,
+existing Host monetary stop, Claude compatible connection handoff and transient
+credential-intent correction together. The source remains within the existing
+owners; no new registry, permission store, launch authority or Stage 2 scope is
+introduced. Each boundary's estimates and evidence are recorded below.
+
+The final strict Host production build also passes on the frozen source after
+all layout and equivalent staged-binding edits. All nine unmodified tooling type
+projects pass through the direct repository compiler: updater, release, four Sentry projects, Desktop E2E, npm tar and Host
+scripts. The Desktop project first found ten real diagnostics in the new catalog
+helper. A declared `never` function preserves control-flow narrowing, and the
+existing default capability object supplies the required extension fields while
+keeping launch/one-shot false. The corrected strict Desktop project passes.
+Final fast lint passes all 84 then-changed JS/TS files with zero errors and five
+existing warnings; source-size, architecture and whitespace guards also pass.
+The later budget test typing correction passes its own lint and all ten original
+tests. Source reviews cover each production boundary, including the actual Create
+prepare path and the Windows parsed-recipe restriction.
+
+Fresh CI `48580969045` exposed two test typing errors in the earlier monetary
+admission fixture: `startOwner` returned undefined instead of its handshake, and
+an inferred mock result union conflicted with `JsonValue`. Return the actual
+minimal handshake and explicitly type the JSON result; retain every branch,
+effect and assertion. This changes no product code. The corrected ten tests pass
+with the independent source review complete.
+
+Windows Host-process jobs `149274316254` and `149274317157` in run
+`48580969492` fail before installation/tests because global Corepack installation
+collides with the runner's existing Yarn shims. Install the same pinned Corepack
+in a fresh private runner-temp package and enable pnpm only in its own bin folder.
+Normalize the shell path before constructing PATH and publish its native form
+through GITHUB_PATH. Keep Corepack 0.36.0, pnpm 11.22.0, Node 26 installation,
+Node 24.21 Host execution, the full five-platform matrix and every native gate.
+The independently published `52374fa` correction is adopted byte-for-byte,
+including its direct pinned entry and isolated bin; the duplicate unpublished
+variant is withdrawn. Its net workflow delta is six lines. Independent source
+review approves the preserved boundaries; the separate recorded Linux bootstrap
+pass is not Windows-native qualification.
+
+The full application compiler and full Host-test compiler still terminate with
+137 and no local TypeScript diagnostics. Neither is a PASS. The canonical pnpm
+attempt also triggered an unexpected local auto-install and failed native rebuild.
+A read-only audit found only regenerated command shims, the local virtual-store
+lock and cpu-features buildcheck output with new mtimes; the latter and all three
+native libraries match distinct older donor copies. Subsequent local verification
+uses direct Node commands. This is no native rebuild proof. Preserve the original
+frontend aggregate failure and require the current candidate's full CI, Windows
+packaged compatible endpoint/SDK execution, native process and Electron UI gates.
+
+### Ordinary Windows Host bootstrap and original process custody
+
+The ordinary default profile omitted both the Windows broker selection and
+`main-windows-v1`, while native `WindowsCapturedProcess` requires that selection.
+Its provider and Host environment also used a Unix PATH and shell. The nearest
+producer/consumer controls fail 5/5 before correction: absent/changed broker was
+admitted, the verified broker was lost, and Windows OS directories/custody were absent.
+
+Use the existing scoped broker, staged manifest verifier and Main custody owner.
+Ordinary dev and package staging build it from this checkout; default selection
+pins its original bytes. All native templates share that pin. Windows receives
+OS directories through the existing base-directory and managed-Git helpers;
+provider secrets are not inherited. Estimated production delta 150–200 lines,
+complexity 4/10, reliability 8/10, confidence 7/10 before native execution.
+The original Windows product UI/tool/Stop/owner-exit gate remains required;
+cross-platform profile controls alone do not qualify native process ownership.
+
+Final executable delta is +177/-23 (net +154) across eight owning files. The
+five new controls plus all ten existing profile-builder controls pass 15/15,
+zero skips, on the integrated `d9a9ac4` working tree (Node 24.22.3, one worker,
+512 MiB heap, 12.42 s). They use inert PE fixtures only: no Windows binary is
+executed. Independent source review found no blocker in the original manifest,
+architecture/hash pin, shared custody, finite OS environment or build ordering.
+The Host export used after staging is imported only after the first Host build.
+POSIX descriptor fields retain their previous construction. Existing immutable
+Host originals are not silently replaced to repair an older TEST snapshot.
+
+Full type-aware lint exhausted its 512 MiB heap (exit 134); the later existing
+fast-lint command was killed with exit 137 and no diagnostics. Neither is a
+PASS. The full compiler/lint and original Windows native gates remain pending.
+
 ### Qualify the frontend fixture against the current source-gate caller
 
 On published `d9a9ac4c`, the original combined roster test spends one default
@@ -1828,6 +1910,33 @@ negative control. The existing provider report accepts only that finite new
 field. No SID, path, raw stderr or credential is added to failure output; no ACL
 is changed by observation. This diagnostic is not a Windows/privacy PASS.
 
+P7 Windows arm64 job `149189329021` in the same run failed its first
+`protectWindowsTestDirectory` call in 463.96 ms, before the first `phase:owner`
+marker and before credential publication. The next test used the same helper
+and passed the actual added-access negative oracle. Both Windows jobs passed
+their exact Node 24.21.0 architecture checks; both runner image manifests list
+PowerShell 7.6.10. The first arm64 process failure therefore does not establish
+a product leaf ACL failure, an architecture mismatch or the 15-second timeout.
+Its actual cause remains unknown. The original diagnostic cannot distinguish
+an unclassified failure from a numeric Windows status above `INT32_MAX`, which
+it discards; the historical log does not reveal which occurred.
+
+The bounded follow-up keeps the existing error formatter in the TEST fixture
+and preserves numeric statuses from `INT32_MIN` through `UINT32_MAX`. Node
+24.21.0's [Windows process implementation](https://github.com/nodejs/node/blob/v24.21.0/deps/uv/src/win/process.c)
+passes the unsigned `GetExitCodeProcess` result through its process callback;
+its [JS binding](https://github.com/nodejs/node/blob/v24.21.0/src/process_wrap.cc)
+and [execFile error handling](https://github.com/nodejs/node/blob/v24.21.0/lib/child_process.js)
+retain that nonnegative number. Errno strings stay separate. All ACL scripts,
+native assertions, environment selection and process deadlines are unchanged.
+
+The short diagnostic regression first passed 4/5 and failed specifically when
+`3221225477` was lost as `exit=none`. After the single upper-bound correction,
+5/5 passed with no skips, covering signed/unsigned boundaries, zero, invalid
+numbers, errno separation, the exact negative-control category and sanitized
+output. This proves the diagnostic contract only; it does not identify the
+historical arm64 failure or qualify Windows native acceptance.
+
 #### M01/M17 bounded ordinary Host budget correction
 
 The production-facade regression on `21f2876f` first reproduced a fresh Host
@@ -1902,6 +2011,56 @@ The independent unchanged Host test typecheck command also ended by signal 9
 after 34.33 seconds without diagnostics. The current source therefore still
 requires the original CI type gates; neither local process termination is
 reported as a source diagnostic or successful qualification.
+
+#### M17 existing live-budget stop: captured Host lifecycle parity
+
+The main `d7bfffd9` baseline and the migration candidate used the same
+`createTeamBudgetControls` observer composition: enumeration and Stop came only
+from the legacy provisioning run tracker. A normal Host family does not enter
+that tracker. A nearest composition regression on candidate `0a2c3bd` reproduced
+the gap without any provider: alpha's existing stop policy is 150/100, its
+captured Host runtime is alive, the legacy alive projection is empty, and no
+Host Stop is sent (one expected assertion failure, 2.02 s).
+
+The existing observer now accepts a captured runtime port from Desktop Main.
+Main uses its existing local context independently of the visible tab; only
+an explicit legacy selection uses the old runtime. A missing or unavailable
+selected owner refuses capture. Canonical product snapshots resolve the logical
+policy name to one authorized owner; an ambiguous name or foreign project child
+fails closed. All family launches and member generations are captured before
+effects. Ordinary UI lifecycle and family helpers were moved into shared core
+with their renderer exports retained; the budget path uses the same Host Stop
+and confirmed-release checks, never legacy escalation.
+
+The existing `unconfirmedStops` map remains the sole retry state owner. An
+uncertain Stop retains its original captured family and command identities.
+Only a future real policy publication may reconcile it; exact requests keep
+their original generation and command ID. Same-generation release can settle a
+lost reply without another effect. Unknown custody throws instead of becoming
+false. Replacement owner, family or generation cannot redirect the pending
+intent; unrelated catalog additions do not invalidate the original family.
+Policy is re-read after capture/ownership and before each remaining Stop.
+There is no new policy store, runtime ledger, watchdog, grant or timeout.
+
+The final five-file cohort on the integrated `d9a9ac4` working tree passed
+56/56 with no skips, exit 0, in 19.10 s (one worker, 768 MiB heap). It includes
+32 existing budget composition/observer cases, 13 ordinary lifecycle/project
+controls, and 11 new Main-capture/production-facade cases. The new cases cover
+local context, canonical name vs display labels, two project generations, a
+surviving foreign team, policy changes, same-command replay or confirmed release
+without another Stop, unrelated additions, original family/generation/shell
+drift, unknown custody and explicit-legacy-only selection. Authorized catalog
+metadata and native transport are controlled fixtures; these checks are not
+Windows/native/Electron E2E qualification.
+An initial fixture run used invalid fake feed UUIDs and was refused by the real
+projector; fixture values were corrected without relaxing product assertions.
+Independent source review of the capture, shared lifecycle, observer and local
+Main binding found no blocking issue. The first owning-file fast lint reported
+only three import/export sorting errors, corrected by a successful narrow autofix.
+The final 13-file lint, including the shared Main files, was killed with exit 137
+without diagnostics; it is not a lint PASS and was not retried. Whitespace and
+source caps passed (`agentBackend.ts` remains 800 lines).
+The original full typecheck and native E2E gates remain required.
 
 ### Native diagnostic catalog fixture: preserved UI obligations (10 December)
 
@@ -1996,6 +2155,72 @@ and preserved startup-cleanup contracts PASS within that finite scope. Actual
 Linux/Windows Desktop UI qualification remains PENDING; the separate 60-second
 cold UI bound remains UNQUALIFIED. These contract results do not qualify vendor
 login/inference, the native Desktop journey, or the complete integration branch.
+
+### Fresh credential intent comparison: remove transient fast digest (10 December)
+
+Read-only CodeQL source triage identified an independent fresh path in
+`CapturedProviderCredentials`: SHA-256 of the captured key, metadata and auth
+selection was used only to compare an existing in-flight request. Replace that
+digest with direct equality of the exact original JSON bytes in the same private
+pending entry. The `targetId:providerId` owner key, snapshot-before-await behavior,
+absent/undefined and field-order semantics, Promise reuse and finally deletion
+are unchanged. No durable command ID, receipt, KDF, stored fingerprint or legacy
+verification branch changes. The private original bytes live only for the same
+pending lifetime; they are not persisted or included in diagnostics.
+
+The existing credential test file now covers equal-input sharing, rejection of
+different secret/metadata/auth selection, independent owner/provider contexts,
+caller mutation, settlement cleanup and original lost-ACK/cold replay. The clean
+old-source run passed five controls and failed only the new no-fast-digest
+invariant (two SHA-256 calls), exit 1 in 11.29 seconds. The corrected production
+source passes all six tests, exit 0 in 10.17 seconds, with actual random UUIDs
+and a spy only on fast hashing. Logs: `credentials-inflight-before-clean.log`
+and `credentials-inflight-after.log` in the task scratch directory.
+Scoped two-file fast lint and whitespace checks pass; no full typecheck or
+native qualification is inferred from these finite checks.
+Independent root source review approves the unchanged owner, exact input bytes,
+pending lifetime and durable replay contracts; no additional rerun was required.
+
+Scope: one existing production adapter and one existing test file; net production
+change is -1 line, no new abstraction. Complexity 1/10, reliability 9/10,
+confidence 9/10 for this transient contract. The manual CodeQL run on `d9a9ac4`
+was still queued at the last checkpoint: this correction is not a clean scan,
+does not establish every flow of alert 628, and does not qualify native E2E.
+
+### Anthropic compatible connection handoff (10 December)
+
+M02/P4 parity gap: main `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`
+routes the existing saved compatible endpoint/token into catalog and native
+execution. Candidate `21f2876` packaged run `48557142381`, job `149189322069`,
+artifact `16413611900` instead retained the URL but recorded zero API requests.
+The independent Host seed omitted this connection. Preserve ApiKeyService as
+the only vault reader/decrypt owner; capture config/vault originals atomically,
+qualify one protected reference through the existing KDF/source owners, and
+retain its private material through SDK metadata, probe and member construction.
+Windows Main independently verifies the exact original credential record,
+project, protected reference and full ephemeral environment. Existing ephemeral
+launch chunk checksums remain transport integrity only; no new secret enters a
+durable profile, source/command fingerprint, journal or diagnostic.
+
+Scoped verification on the integrated `bf60412` working tree: strict Host build
+PASS with unchanged compiler options; Host handoff/SDK/cleanup 10/10 PASS;
+Main capture, vault, provider scoping, Windows environment and catalog 60 tests
+PASS across the original cohort and the corrected eight-test expectation rerun.
+The tests cover rotation before launch, during real pinned SDK initialization,
+and after the prepared source receipt; the last case cannot advance the index.
+Catalog verification does not grant model execution. Source-size/whitespace
+guards PASS. A final direct-Node 24.22.3 cohort passes 16/16: actual Create
+prepare refreshes only the requested Claude/OpenCode source; Windows requires
+the original parsed member recipe for the exact trusted prompt flag and refuses
+that flag for management; the compatible catalog retains its original guards.
+Fast lint over all 84 changed/new JS/TS files exits 0 with unchanged source
+hashes, no errors and five existing warnings. Strict desktop tooling also passes
+after the catalog narrowing/default-capability correction. The root compiler
+did not finish (exit 137); full typecheck, packaged Electron original gate and
+native Windows qualification remain separate gates, not inferred here.
+Scope: 45 existing/new production files, approximately net +589 LOC including
+the small catalog projection and shared wiring; no additional state owner.
+Complexity 6/10, reliability 8/10, confidence 8/10 for the checked boundaries.
 
 ### Peer observer fixture starts with an empty Runtime (10 December)
 

@@ -322,6 +322,7 @@ export class RuntimeSourceRecipeOriginal {
       if (!required || !reference) return undefined;
       const origin = runtimeSourceProcessOriginSchema.parse({
         ...reference,
+        ...(recipe.provider === 'claude' && recipe.claudeConnection ? { claudeConnection: recipe.claudeConnection } : {}),
         origin: {
           kind: 'runtime',
           scope: value.#selection.scope,
@@ -361,6 +362,7 @@ export class RuntimeSourceRecipeOriginal {
     value.assertPreparedOriginal();
     return runtimeSourceProcessOriginSchema.parse({
       ...value.#reference,
+      ...(recipe.provider === 'claude' && recipe.claudeConnection ? { claudeConnection: recipe.claudeConnection } : {}),
       origin: {
         kind: 'runtime',
         scope: value.#selection.scope,

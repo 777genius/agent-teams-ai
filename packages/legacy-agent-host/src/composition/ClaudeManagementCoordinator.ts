@@ -12,6 +12,9 @@ import { ClaudeManagementHost } from '../adapters/providers/ClaudeManagementHost
 import { assertManagementTarget, ManagementCommandError } from '../management/commandRecords.js';
 import { managementDigest, managementValuesEqual } from '../management/identity.js';
 import { claudeManagementProfileSchema } from '../management/profile.js';
+import { PreparedClaudeConnection, claudeConnectionMaterialSchema } from '../management/claudeConnection.js';
+import type { ClaudeConnectionReference } from '../management/claudeConnection.js';
+import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 
 import type { ClaudeMetadataSnapshot } from '../management/contracts.js';
 import type { ClaudeManagementProfile } from '../management/profile.js';
@@ -23,7 +26,7 @@ import type { CapturedNativeProcessFactory } from '../adapters/providers/capture
 
 /** Captured Claude mechanism selection. Durable model-test intents belong to ModelProbeOwner. */
 export class ClaudeManagementCoordinator {
-  private readonly profiles: Map<string, ClaudeManagementProfile>;
+  private readonly profiles: Map<string, { profile: ClaudeManagementProfile; connection?: PreparedClaudeConnection }>;
   private readonly live = new Map<string, ClaudeManagementHost>();
   private readonly metadataReads = new Map<string, Promise<void>>();
   private readonly held = new Set<string>();
@@ -36,7 +39,7 @@ export class ClaudeManagementCoordinator {
     private readonly createProcess?: CapturedNativeProcessFactory
   ) {
     this.profiles = new Map(
-      structuredClone(profiles).map((profile) => [profile.profileId, profile])
+      structuredClone(profiles).map((profile) => [profile.profileId, { profile }])
     );
   }
 
@@ -55,17 +58,48 @@ export class ClaudeManagementCoordinator {
     if (this.sealed) throw new ManagementCommandError('held');
     const profile = claudeManagementProfileSchema.parse(raw);
     const previous = this.profiles.get(profile.profileId);
-    if (previous && !managementValuesEqual(previous, profile))
+    if (previous && !managementValuesEqual(previous.profile, profile))
       throw new ManagementCommandError('conflict');
-    if (!previous) this.profiles.set(profile.profileId, structuredClone(profile));
+    if (!previous) this.profiles.set(profile.profileId, { profile: structuredClone(profile) });
   }
 
   private select(profileId: string, configRevision: string): ClaudeManagementProfile {
     this.assertWriter();
-    const profile = this.profiles.get(profileId);
+    const profile = this.profiles.get(profileId)?.profile;
     if (this.sealed || !profile || profile.configRevision !== configRevision)
       throw new ManagementCommandError('invalid');
     return profile;
+  }
+
+  /** A private finite Main capture, before source publication; the existing profile map owns its lifetime. */
+  async prepareConnection(raw: unknown, identity: CapturedHostFingerprintIdentity,
+    assertOperation: () => void): Promise<ClaudeConnectionReference> {
+    const input = z.object({ profileId: z.string(), configRevision: z.string(),
+      material: claudeConnectionMaterialSchema }).strict().parse(raw);
+    const original = this.select(input.profileId, input.configRevision);
+    if (original.claudeConnection) throw new ManagementCommandError('invalid');
+    const current = () => {
+      this.assertWriter();
+      if (this.sealed || this.select(input.profileId, input.configRevision) !== original)
+        throw new ManagementCommandError('held');
+    };
+    const connection = await PreparedClaudeConnection.prepare(input.material, identity, current, assertOperation);
+    current(); assertOperation();
+    const profileId = `claude-connection:${connection.reference.fingerprint}`;
+    const profile = { ...original, profileId, configRevision: profileId, claudeConnection: connection.reference };
+    const previous = this.profiles.get(profileId);
+    if (previous && (!managementValuesEqual(previous.profile, profile) ||
+      !previous.connection?.matches(connection.reference))) throw new ManagementCommandError('conflict');
+    if (!previous) this.profiles.set(profileId, { profile, connection });
+    return structuredClone(connection.reference);
+  }
+
+  captureConnection(reference: ClaudeConnectionReference | undefined): PreparedClaudeConnection | undefined {
+    if (!reference) return undefined;
+    this.assertWriter();
+    const connection = this.profiles.get(`claude-connection:${reference.fingerprint}`)?.connection;
+    if (this.sealed || !connection?.matches(reference)) throw new ManagementCommandError('held');
+    return connection;
   }
 
   async prepareTarget(
@@ -201,7 +235,7 @@ export class ClaudeManagementCoordinator {
             }
           };
           stage = 'probe-host';
-          host = new ClaudeManagementHost(profile, current, createProcess);
+          host = new ClaudeManagementHost(profile, current, createProcess, this.captureConnection(profile.claudeConnection));
           this.live.set(key, host);
           stage = 'probe-native';
           return await host.probe(input.modelId, signal, {
@@ -242,7 +276,8 @@ export class ClaudeManagementCoordinator {
           return false;
         }
       },
-      createProcess
+      createProcess,
+      this.captureConnection(profile.claudeConnection)
     );
     let finished!: () => void;
     const reading = new Promise<void>((resolve) => {

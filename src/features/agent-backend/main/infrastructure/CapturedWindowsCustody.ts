@@ -20,7 +20,9 @@ import {
   decodeDesktopBackendDescriptor,
   hostOwnerSchema,
 } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
+import { PreparedClaudeConnection } from '@agent-teams/legacy-agent-host/runtime-sources';
 
+import { captureNativePromptSettings } from './CapturedNativePromptOptions';
 import {
   bindMainWindowsRuntimeSources,
   CapturedWindowsRuntimeSources,
@@ -32,6 +34,7 @@ import {
 } from './matchesWindowsLaunchEnvironment';
 import { captureHostLauncherSource } from './selectedHostProfile';
 
+import type { NativePromptSettingsSelection } from './CapturedNativePromptOptions';
 import type {
   SelectedWindowsProcessProfile,
   WindowsSourceLaunchSelection,
@@ -39,7 +42,7 @@ import type {
 import type { CapturedDesktopOwnerOriginal } from './loadDesktopBackendDescriptor';
 import type { WindowsPolicyPlugin } from './matchesWindowsLaunchEnvironment';
 import type { SelectedHostProfile } from './selectedHostProfile';
-import type { RuntimeSourceGrant } from '@agent-teams/legacy-agent-host/runtime-sources';
+import type { CapturedClaudeConnection, ClaudeConnectionReference, RuntimeSourceGrant } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 function unavailable(): never {
   throw new Error('Captured Main custody unavailable');
@@ -168,11 +171,17 @@ export function captureMainWindowsCustody(
   sourceGrants:
     | readonly RuntimeSourceGrant[]
     | ((actualOriginal?: RuntimeSourceGrant) => readonly RuntimeSourceGrant[]) = [],
-  retained?: CapturedDesktopOwnerOriginal
+  retained?: CapturedDesktopOwnerOriginal,
+  captureConnection?: (projectPath: string | null, original: ClaudeConnectionReference) => Promise<CapturedClaudeConnection | undefined>,
+  nativePromptSettings: NativePromptSettingsSelection = {}
 ): RetainedWindowsCustody | undefined {
   const captured = readMainWindowsCustodySource(profile, retained);
   if (!captured) return;
   const { source, selected, rawOwner, assertOriginal } = captured;
+  if (captureNativePromptSettings(nativePromptSettings).providers.includes('claude'))
+    for (const value of selected)
+      if (value.provider === 'claude' && value.environmentRecipe && value.environmentRecipe.kind !== 'management')
+        value.claudePromptSuggestions = true;
   let identityReader: ReturnType<typeof captureExistingHostFingerprintIdentityReader> | undefined;
   const readFingerprintIdentity = () => {
     assertOriginal();
@@ -235,6 +244,21 @@ export function captureMainWindowsCustody(
     async verifyLaunch(spec, executableSha256, broker, admission) {
       // A changed source refuses new work without discarding original cleanup capabilities.
       assertOriginal();
+      const reference = admission.runtimeSourceOrigin
+        ? sources?.readPreparedConnection(admission.runtimeSourceOrigin)
+        : undefined;
+      let connection: PreparedClaudeConnection | undefined;
+      if (reference) {
+        const capturedConnection = await captureConnection?.(reference.projectPath, reference);
+        if (!capturedConnection) unavailable();
+        capturedConnection.assertCurrent();
+        assertOriginal();
+        connection = await PreparedClaudeConnection.prepare(
+          capturedConnection.material, readFingerprintIdentity(), assertOriginal,
+          capturedConnection.assertCurrent
+        );
+        if (!connection.matches(reference)) unavailable();
+      }
       const originalRecipe =
         admission.runtimeSourceOrigin === undefined
           ? recipes.find(
@@ -256,7 +280,7 @@ export function captureMainWindowsCustody(
                 unavailable();
             },
           }
-        : sources?.select(spec, executableSha256, broker, admission);
+        : sources?.select(spec, executableSha256, broker, admission, connection);
       if (!selectedRecipe) unavailable();
       selectedRecipe.assertCurrent();
       if ((await realpath(spec.cwd)) !== spec.cwd || !(await stat(spec.cwd)).isDirectory())

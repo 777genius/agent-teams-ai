@@ -31,6 +31,7 @@ import {
   matchesWindowsSourceAssociation,
   matchesWindowsSourceOrigin,
   matchesWindowsSourceSelection,
+  sameWindowsSourceCoordinates as sameSourceCoordinates,
 } from './capturedWindowsSourceAssociation';
 import {
   applyWindowsEnvironmentSource,
@@ -56,6 +57,8 @@ import type {
   RuntimeSourceProcessOrigin,
 } from '@agent-teams/legacy-agent-host/owned-process';
 import type {
+  ClaudeConnectionReference,
+  PreparedClaudeConnection,
   RuntimeConfigurationRefreshIntent,
   RuntimeSourceCandidate,
   RuntimeSourceGrant,
@@ -67,6 +70,7 @@ export type SelectedWindowsProcessProfile = NativeProcessProfile & {
   nativeGeneration?: 'v1';
   association?: WindowsOriginalSourceAssociation;
   environmentRecipe?: WindowsEnvironmentRecipe;
+  claudePromptSuggestions?: true;
 };
 export interface WindowsLaunchAdmission {
   capability: string;
@@ -127,20 +131,6 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 const specDigest = (spec: ResolvedLaunchSpec) =>
   createHash('sha256').update(encodeLaunch(spec)).digest('hex');
 const owners = new WeakMap<RetainedWindowsCustody, CapturedWindowsRuntimeSources>();
-const sameSourceCoordinates = (
-  selection: HostLauncherSourceSelection,
-  origin: RuntimeSourceProcessOrigin
-) =>
-  selection.sourceId === origin.sourceId &&
-  selection.revision === origin.revision &&
-  (selection.kind === 'management-source'
-    ? origin.origin.kind === 'management' &&
-      selection.profileId === origin.origin.profileId &&
-      selection.configRevision === origin.origin.configRevision
-    : origin.origin.kind === 'runtime' &&
-      selection.memberId === origin.origin.memberId &&
-      selection.projectPath === origin.origin.projectPath &&
-      isDeepStrictEqual(selection.scope, origin.origin.scope));
 
 /** Main-only lifetime sidecar; neither a renderer nor the replaceable Host can add an admission. */
 export function bindMainWindowsRuntimeSources(
@@ -666,30 +656,39 @@ export class CapturedWindowsRuntimeSources {
     });
   }
 
-  assertPreparedSelection(
+  private preparedConnection(
     raw: RuntimeSourceProcessOrigin,
-    identity: CapturedHostFingerprintIdentity
-  ): void {
+    identity?: CapturedHostFingerprintIdentity
+  ): ClaudeConnectionReference | undefined {
     const origin = runtimeSourceProcessOriginSchema.parse(raw);
     const selected = [...this.recipes.values()].filter(
       (cell): cell is SourceRecipe =>
         cell.kind === 'launcher' &&
         !cell.pending &&
         cell.value !== undefined &&
-        cell.identity.value === identity.value &&
+        (!identity || cell.identity.value === identity.value) &&
         sameSourceCoordinates(cell.selection, origin) &&
         matchesWindowsSourceOrigin(
           this.context,
           cell.value.selected,
           cell.original,
           origin,
-          cell.value.base ? { base: cell.value.base, identity } : undefined
+          cell.value.base ? { base: cell.value.base, identity: cell.identity } : undefined
         )
     );
     if (selected.length !== 1) unavailable();
-    identity.assertCurrent();
+    identity?.assertCurrent();
     selected[0].assertCurrent();
-    identity.assertCurrent();
+    identity?.assertCurrent();
+    return origin.claudeConnection && structuredClone(origin.claudeConnection);
+  }
+
+  assertPreparedSelection(raw: RuntimeSourceProcessOrigin, identity: CapturedHostFingerprintIdentity): void {
+    this.preparedConnection(raw, identity);
+  }
+
+  readPreparedConnection(raw: RuntimeSourceProcessOrigin): ClaudeConnectionReference | undefined {
+    return this.preparedConnection(raw);
   }
 
   sealPreparations(): void {
@@ -707,7 +706,8 @@ export class CapturedWindowsRuntimeSources {
     spec: ResolvedLaunchSpec,
     sha256: string,
     broker: NonNullable<NativeProcessProfile['windowsBroker']>,
-    admission: WindowsLaunchAdmission
+    admission: WindowsLaunchAdmission,
+    connection?: PreparedClaudeConnection
   ): WindowsSourceLaunchSelection | undefined {
     this.assertOriginal();
     const reference = windowsBrokerReference(broker);
@@ -739,7 +739,7 @@ export class CapturedWindowsRuntimeSources {
         if (
           value.launcher.executable.sha256 !== sha256 ||
           !matchesCapturedWindowsLauncher(value.launcher, spec) ||
-          !matchesWindowsLaunchEnvironment(value.profile, spec, this.plugin)
+          !matchesWindowsLaunchEnvironment(value.profile, spec, this.plugin, connection)
         )
           continue;
         return {
@@ -756,7 +756,7 @@ export class CapturedWindowsRuntimeSources {
                 origin,
                 value.base ? { base: value.base, identity: cell.identity } : undefined
               ) ||
-              !matchesWindowsLaunchEnvironment(value.profile, spec, this.plugin)
+              !matchesWindowsLaunchEnvironment(value.profile, spec, this.plugin, connection)
             )
               unavailable();
           },

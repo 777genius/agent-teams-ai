@@ -1,4 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
+  claudeConnectionMaterialSchema,
+  claudeConnectionReferenceSchema,
   refreshRuntimeConfigurationSchema,
   runtimeSourceCandidateSchema,
   runtimeSourceInputGrantSchema,
@@ -14,6 +18,8 @@ import { BackendRoutingError } from '../application/backendBinding';
 import type { CapturedHostClient } from './CapturedHostClient';
 import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 import type {
+  CapturedClaudeConnection,
+  ClaudeConnectionReference,
   OpenCodeManagedPreferences,
   RuntimeConfigurationRefreshIntent,
   RuntimeSourceGrant,
@@ -40,6 +46,8 @@ export class CapturedRuntimeSourceCurrentHeldError extends BackendRoutingError {
 
 /** Private Main port for an existing descriptor grant; it is never exposed through generic management invoke. */
 export interface CapturedRuntimeSources {
+  captureClaudeConnection?(): Promise<ClaudeConnectionReference | undefined>;
+  readClaudeConnection?(): CapturedClaudeConnection | undefined;
   readonly sourceAuthority?: Readonly<{ version: 1; kind: 'desktop' | 'host-profile' }>;
   readonly capturedSourceId?: string;
   capturePreferences?(): Promise<OpenCodeManagedPreferences>;
@@ -59,6 +67,7 @@ export function captureRuntimeSources(options: {
   ownerAvailable(): boolean;
   foregroundCurrent(): boolean;
   capturePreferences?(): Promise<OpenCodeManagedPreferences>;
+  captureClaudeConnection?(): Promise<CapturedClaudeConnection | undefined>;
   prepareNativePublication?(input: RuntimeSourcePublishIntent): () => void;
   prepareNativeRecovery?(): Promise<() => void> | (() => void);
   prepareNativeConfiguration?(
@@ -66,6 +75,7 @@ export function captureRuntimeSources(options: {
   ): Promise<() => void> | (() => void);
 }): CapturedRuntimeSources {
   const grant = runtimeSourceInputGrantSchema.parse(structuredClone(options.grant));
+  let claudeConnection: CapturedClaudeConnection | undefined;
   const summary = (raw: unknown) => {
     const selected = runtimeSourceSummarySchema.parse(raw);
     if (
@@ -153,6 +163,43 @@ export function captureRuntimeSources(options: {
     }
   };
   return Object.freeze({
+    ...(options.captureClaudeConnection ? {
+      readClaudeConnection: () => claudeConnection,
+      captureClaudeConnection: async () => {
+        if (!options.ownerAvailable() || !options.foregroundCurrent())
+          throw new BackendRoutingError('forbidden');
+        const original = await options.captureClaudeConnection!();
+        original?.assertCurrent();
+        const material = original ? claudeConnectionMaterialSchema.parse(structuredClone(original.material)) : undefined;
+        if (material) {
+          Object.freeze(material.configFile); Object.freeze(material.keyFile); Object.freeze(material.credential);
+          Object.freeze(material);
+        }
+        const captured = original && material ? { material, assertCurrent: () => original.assertCurrent() } : undefined;
+        if (!options.ownerAvailable() || !options.foregroundCurrent())
+          throw new BackendRoutingError('forbidden');
+        await options.start();
+        captured?.assertCurrent();
+        if (!options.ownerAvailable() || !options.foregroundCurrent())
+          throw new BackendRoutingError('forbidden');
+        if (!captured) { claudeConnection = undefined; return undefined; }
+        const reply = await options.client.request('management.claude.connection', {
+          profileId: grant.profileId, configRevision: grant.configRevision,
+          material: material as unknown as JsonValue,
+        }, { control: false });
+        captured.assertCurrent();
+        if (!options.ownerAvailable() || !options.foregroundCurrent())
+          throw new BackendRoutingError('forbidden', 'unknown');
+        if (!reply || typeof reply !== 'object' || Array.isArray(reply) || reply.ok !== true)
+          throw new BackendRoutingError('hold', 'unknown');
+        const reference = claudeConnectionReferenceSchema.parse(reply.value);
+        if (reference.projectPath !== material?.projectPath ||
+          !isDeepStrictEqual(reference.credential, material?.credential))
+          throw new BackendRoutingError('hold', 'unknown');
+        claudeConnection = captured;
+        return reference;
+      },
+    } : {}),
     ...('sourceAuthority' in grant
       ? {
           sourceAuthority: Object.freeze({ ...grant.sourceAuthority }),

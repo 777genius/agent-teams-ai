@@ -30,6 +30,7 @@ import {
   isAnthropicCompatibleBaseUrl,
   isUsableAnthropicCompatibleEndpoint,
 } from './anthropicCompatibleEndpoint';
+import { captureClaudeConnection } from './captureClaudeConnection';
 import { readClaudeUserAnthropicSettingsAuthEnv } from './claudeUserSettingsEnv';
 import { type CodexLaunchDialect, isCodexExecBinary } from './codexCliBinary';
 import { originalRuntimeProviderConnectionPort } from './OriginalRuntimeScope';
@@ -439,6 +440,11 @@ export class ProviderConnectionService {
 
   setApiKeyService(apiKeyService: ApiKeyService): void {
     this.apiKeyService = apiKeyService;
+  }
+
+  captureClaudeConnection(projectPath: string | null, original?: import('@agent-teams/legacy-agent-host/runtime-sources').ClaudeConnectionReference) {
+    return captureClaudeConnection({ keys: this.apiKeyService, config: this.configManager, projectPath, original,
+      externalToken: () => this.getExternalEnvValue(ANTHROPIC_AUTH_TOKEN_ENV_VAR) ?? undefined });
   }
 
   getConfiguredAuthMode(providerId: CliProviderId): CliProviderAuthMode | null {

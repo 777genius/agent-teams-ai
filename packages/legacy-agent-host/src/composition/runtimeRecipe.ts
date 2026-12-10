@@ -490,6 +490,8 @@ export function resolveRuntimeSourceRecipe(
     ...(recipe.provider === 'codex' && record.candidate.nativeCli
       ? { protocolRevision: record.candidate.nativeCli.version }
       : {}),
+    ...(recipe.provider === 'claude' && record.candidate.claudeConnection
+      ? { claudeConnection: record.candidate.claudeConnection } : {}),
     executable: record.candidate.executable,
     ...(seed.provider === 'codex'
       ? {
@@ -523,6 +525,8 @@ export function assembleRuntimeSourcePublication(
           : selection.nativeCli.executable,
       ...(embedded ? { embedded } : {}),
       nativeCli: selection.nativeCli,
+      ...(previous?.candidate.claudeConnection
+        ? { claudeConnection: previous.candidate.claudeConnection } : {}),
       ...(previous?.candidate.openCodeConfiguration
         ? { openCodeConfiguration: previous.candidate.openCodeConfiguration }
         : {}),
@@ -561,6 +565,7 @@ export function summarizeRuntimeSource(
           preferencesDigest: openCodeManagedPreferencesDigest(record.candidate.openCodePreferences),
         }
       : {}),
+    ...(record?.candidate.claudeConnection ? { claudeConnection: record.candidate.claudeConnection } : {}),
     ...(record?.candidate.nativeCli ? { cliVersion: record.candidate.nativeCli.version } : {}),
     ...(seed.provider === 'opencode'
       ? {
@@ -584,6 +589,8 @@ export function runtimeSourceManagementProfile(
     ...(seed.provider === 'codex' && record.candidate.nativeCli
       ? { protocolRevision: record.candidate.nativeCli.version }
       : {}),
+    ...(seed.provider === 'claude' && record.candidate.claudeConnection
+      ? { claudeConnection: record.candidate.claudeConnection } : {}),
     profileId: selected.profileId,
     configRevision: selected.configRevision,
     executable: record.candidate.executable,

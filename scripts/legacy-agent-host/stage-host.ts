@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { stageCandidateClosure } from './candidate-closure.ts';
 import type { CandidatePackage } from './candidate-closure.ts';
 import { stageNode } from './stage-node.ts';
+import { stageWindowsBroker } from './stage-windows-broker.ts';
 
 /** Relative to the packaged `legacy-agent-host` resource folder; read by resolveDefaultHostSelection. */
 export const PACKAGED_HOST_ENTRY = 'host/packages/0000/dist/cli.js';
@@ -55,6 +56,7 @@ export async function stageHost(platform = `${process.platform}-${process.arch}`
   }
   assert.ok((await lstat(join(resourceRoot, PACKAGED_HOST_ENTRY))).isFile());
   await stageNode(platform, resourceRoot, join(repository, '.legacy-host-download'));
+  await stageWindowsBroker(platform);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

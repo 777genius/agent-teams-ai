@@ -9,6 +9,7 @@ import {
   captureDefaultHostOpenCode,
   DefaultHostOpenCodeSupportUnavailable,
 } from './captureDefaultHostOpenCode';
+import { captureDefaultHostWindows } from './captureDefaultHostWindows';
 import { loadPreviousHostSelection } from './loadPreviousHostSelection';
 import { loadSavedOpenCodeProviderDefinitions } from './openCodeHostAccounts';
 import { prepareHostSelection } from './prepareHostSelection';
@@ -227,11 +228,13 @@ export async function resolveDefaultHostSelection(
             }).catch(() => ({}))),
           }
         : undefined;
+    const windowsBroker = captureDefaultHostWindows(resourceRoot, input.platform, input.arch);
     input.assertCurrent?.();
     const selected = (input.prepare ?? prepareHostSelection)({
       userDataPath: input.userDataPath,
       nodePath,
       hostEntryPath,
+      ...(windowsBroker ? { windowsBroker } : {}),
       ...(claudePath ? { claudePath } : {}),
       ...codex,
       ...opencode,

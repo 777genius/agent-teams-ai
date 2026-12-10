@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
   openCodeManagedPreferencesDigest,
@@ -44,7 +45,8 @@ async function refreshConfiguration(sources: CapturedRuntimeSources) {
       throw new CapturedRuntimeSourceError(recovered.reason ?? 'native-outcome-unknown');
   }
   let current = await sources.current();
-  if (current.configurationCurrent === undefined && !sources.capturePreferences) return current;
+  const connection = await sources.captureClaudeConnection?.();
+  if (current.configurationCurrent === undefined && !sources.capturePreferences && !sources.captureClaudeConnection) return current;
   if (!protectedFamily) {
     const recovered = await sources.recover();
     if (recovered && recovered.phase !== 'published')
@@ -55,7 +57,8 @@ async function refreshConfiguration(sources: CapturedRuntimeSources) {
   const preferencesDigest = preferences && openCodeManagedPreferencesDigest(preferences);
   if (
     current.configurationCurrent !== false &&
-    (!preferences || current.preferencesDigest === preferencesDigest)
+    (!preferences || current.preferencesDigest === preferencesDigest) &&
+    (!sources.captureClaudeConnection || isDeepStrictEqual(current.claudeConnection, connection))
   )
     return current;
   const commandId = randomUUID();
@@ -65,6 +68,7 @@ async function refreshConfiguration(sources: CapturedRuntimeSources) {
       commandId,
       expectedRevision: current.revision,
       ...(preferences ? { openCodePreferences: preferences } : {}),
+      ...(sources.captureClaudeConnection ? { claudeConnection: connection ?? null } : {}),
     });
   } catch (error) {
     // Lookup only this original intent after lost ACK; never adopt a later available selection.

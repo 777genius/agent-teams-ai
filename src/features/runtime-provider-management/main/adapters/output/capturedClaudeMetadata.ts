@@ -1,6 +1,7 @@
 import { createDefaultProviderStatus } from '@main/services/runtime/providerStatusCheckContract';
 
 import { readCapturedClaudeAuthentication } from './capturedClaudeAuthentication';
+import { readCapturedClaudeCompatibleStatus } from './capturedClaudeCompatibleCatalog';
 import { captureNativeExtensionSelection } from './captureNativeExtensionSelection';
 
 import type { ClaudeMetadataSnapshot } from '@agent-teams/legacy-agent-host/management/contracts';
@@ -91,6 +92,8 @@ export async function readCapturedClaudeStatus(
   now: number
 ) {
   const target = await capture(projectPath);
+  const connection = target.readClaudeConnection?.();
+  if (connection) return { target, status: await readCapturedClaudeCompatibleStatus(target, connection, now) };
   const raw = await target.request('claude.metadata', {});
   if (Buffer.byteLength(JSON.stringify(raw)) > 256 * 1024 || !Number.isFinite(now))
     throw new Error('Native Claude metadata is unavailable');

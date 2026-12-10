@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { isNativeProfilePath } from '../owned-process/nativePath.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
+import { claudeConnectionReferenceSchema } from '../management/claudeConnection.js';
 
 const id = z
   .string()
@@ -56,6 +57,7 @@ export const runtimeSourceProcessOriginSchema = z
   .object({
     sourceId: hash,
     revision: hash,
+    claudeConnection: claudeConnectionReferenceSchema.optional(),
     origin: z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('management'), profileId: id, configRevision: id }).strict(),
       z
@@ -135,6 +137,7 @@ export function legacyRuntimeSourceProcessOrigin(
   return runtimeSourceProcessOriginSchema.parse({
     sourceId: reference.sourceId,
     revision: reference.revision,
+    ...(recipe.provider === 'claude' && recipe.claudeConnection ? { claudeConnection: recipe.claudeConnection } : {}),
     origin: {
       kind: 'runtime',
       scope: { teamId: scope.teamId, projectId: scope.projectId, workspaceId: scope.workspaceId },
@@ -154,6 +157,7 @@ export function runtimeSourceManagementOrigin(
   return runtimeSourceProcessOriginSchema.parse({
     sourceId: record.grant.targetId,
     revision: record.revision,
+    ...(record.candidate.claudeConnection ? { claudeConnection: record.candidate.claudeConnection } : {}),
     origin: {
       kind: 'management',
       profileId: seed.profileId,

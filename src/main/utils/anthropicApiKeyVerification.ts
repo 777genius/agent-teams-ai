@@ -45,7 +45,7 @@ export function normalizeAnthropicApiKeyVerificationMessage(
   return 'unknown verification error';
 }
 
-function buildAnthropicModelsUrl(baseUrl?: string | null): string {
+export function buildAnthropicModelsUrl(baseUrl?: string | null): string {
   const url = new URL(baseUrl?.trim() || ANTHROPIC_DEFAULT_API_BASE_URL);
   let pathname = url.pathname;
   while (pathname.endsWith('/')) {

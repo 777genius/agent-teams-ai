@@ -65,6 +65,7 @@ function fail(code: 'invalid' | 'conflict' | 'held'): never {
   throw new ManagementCommandError(code);
 }
 export interface RuntimeSourceIndexOptions {
+  assertClaudeConnection?(reference: import('../management/claudeConnection.js').ClaudeConnectionReference): void;
   sourceAuthority?: InstalledRuntimeSourceAuthority;
   processCustody?: RegisteredProcessRootSource;
   captureFingerprintIdentity?(): CapturedHostFingerprintIdentity;
@@ -369,8 +370,11 @@ export async function publishRuntimeSourceCandidate(
     ? captureOpenCodeConfigurationSource(seed, input.candidate.openCodeConfiguration ?? fail('held'),
         undefined, undefined, undefined, entry.configuration.prepared)
     : undefined;
+  const freshClaudeConnection = !entry.receipt ? input.candidate.claudeConnection : undefined;
   const assertMaterial = () => {
     assertPreparedMaterial();
+    if (freshClaudeConnection)
+      (state.options.assertClaudeConnection ?? (() => fail('held')))(freshClaudeConnection);
     if (originalConfiguration && !originalConfiguration.isCurrent()) fail('held');
     assertPreparedMaterial();
   };
@@ -390,7 +394,7 @@ export async function publishRuntimeSourceCandidate(
   }
   assertRuntimeSourceQualification(seed, input.candidate);
   if (
-    (input.intent === 'configuration' &&
+    (input.intent === 'configuration' && seed.provider !== 'claude' &&
       !input.candidate.openCodeConfiguration &&
       !input.candidate.openCodePreferences) ||
     (input.candidate.openCodeConfiguration &&

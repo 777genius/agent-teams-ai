@@ -18,6 +18,7 @@ import type {
   RetainedDesktopBackendDescriptor,
 } from '../infrastructure/loadDesktopBackendDescriptor';
 import type { captureHostPromptSuggestions } from './captureHostPromptSuggestions';
+import type { DesktopBackendFeatureOptions } from './DesktopBackendOptions';
 
 /** Register the original descriptor owners in the feature's existing router and client map. */
 export function registerDesktopBackendOwners(
@@ -25,7 +26,8 @@ export function registerDesktopBackendOwners(
   retainedDescriptor: RetainedDesktopBackendDescriptor,
   router: BackendOwnerRouter,
   clients: Map<string, CapturedBackendOwner>,
-  hostClientOptions: ReturnType<typeof captureHostPromptSuggestions>
+  hostClientOptions: ReturnType<typeof captureHostPromptSuggestions>,
+  captureClaudeConnection?: DesktopBackendFeatureOptions['captureClaudeConnection']
 ): void {
   for (const owner of descriptor.owners) {
     const nativeCustody = captureMainWindowsCustody(
@@ -54,7 +56,9 @@ export function registerDesktopBackendOwners(
         assertRetainedDesktopBackendDescriptor(retainedDescriptor);
         return grants;
       },
-      readRetainedDesktopOwnerOriginal(retainedDescriptor, owner)
+      readRetainedDesktopOwnerOriginal(retainedDescriptor, owner),
+      captureClaudeConnection,
+      hostClientOptions(owner)
     );
     const captured = {
       ownerId: owner.ownerId,

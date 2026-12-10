@@ -1,3 +1,4 @@
+import type { NativeProcessProfile } from '@agent-teams/legacy-agent-host/owned-process';
 import type { RuntimeSourceNativeSelection } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 export type HostOpenCodeV2 = NonNullable<RuntimeSourceNativeSelection['embedded']> & {
@@ -27,6 +28,10 @@ export interface HostProfileFacts {
   principalId: string;
   node: PinnedFile & { version: string };
   hostEntry: PinnedFile;
+  /** The same verified Windows product broker for Main custody and every native process. */
+  windowsBroker?: NonNullable<NativeProcessProfile['windowsBroker']>;
+  /** OS-only environment for the Host itself; never a provider credential overlay. */
+  hostEnvironment?: Readonly<Record<string, string>>;
   /** Workspace used as the Host process cwd; teams carry their own project paths. */
   cwd: string;
   /** Context ids allowed to create teams through the Host (the app's active contexts). */
@@ -82,6 +87,9 @@ function requireProvider(facts: HostProfileFacts) {
 
 const TEMPLATE_ID = 'template';
 
+const nativeCustody = (facts: HostProfileFacts) =>
+  facts.windowsBroker ? { windowsBroker: { ...facts.windowsBroker } } : {};
+
 type ProviderKey = 'claude' | 'codex' | 'opencode';
 
 function revision(
@@ -118,6 +126,7 @@ const limits = {
 function claudeTemplate(facts: HostProfileFacts) {
   const claude = facts.claude!;
   return {
+    ...nativeCustody(facts),
     provider: 'claude' as const,
     teamId: TEMPLATE_ID,
     memberId: TEMPLATE_ID,
@@ -141,6 +150,7 @@ function claudeTemplate(facts: HostProfileFacts) {
 function claudeManagement(facts: HostProfileFacts) {
   const claude = facts.claude!;
   return {
+    ...nativeCustody(facts),
     provider: 'claude' as const,
     sdkRevision: claude.sdkRevision,
     profileId: managementProfileId(facts, 'claude'),
@@ -159,6 +169,7 @@ function claudeManagement(facts: HostProfileFacts) {
 function codexTemplate(facts: HostProfileFacts) {
   const codex = facts.codex!;
   return {
+    ...nativeCustody(facts),
     provider: 'codex' as const,
     protocolRevision: codex.protocolRevision,
     teamId: TEMPLATE_ID,
@@ -180,6 +191,7 @@ function codexTemplate(facts: HostProfileFacts) {
 function codexManagement(facts: HostProfileFacts) {
   const codex = facts.codex!;
   return {
+    ...nativeCustody(facts),
     provider: 'codex' as const,
     protocolRevision: codex.protocolRevision,
     profileId: managementProfileId(facts, 'codex'),
@@ -198,6 +210,7 @@ const OPENCODE_AGENT = 'agent-teams-member';
 function openCodeTemplate(facts: HostProfileFacts) {
   const opencode = facts.opencode!;
   return {
+    ...nativeCustody(facts),
     provider: 'opencode' as const,
     protocolRevision: opencode.protocolRevision,
     ...(opencode.v2 ? { nativeGeneration: 'v2' as const, embedded: opencode.v2 } : {}),
@@ -225,6 +238,7 @@ function openCodeTemplate(facts: HostProfileFacts) {
 function openCodeManagement(facts: HostProfileFacts) {
   const opencode = facts.opencode!;
   return {
+    ...nativeCustody(facts),
     provider: 'opencode' as const,
     profileId: managementProfileId(facts, 'opencode'),
     configRevision: facts.opencode?.profileId
@@ -257,6 +271,7 @@ export function buildHostProfile(facts: HostProfileFacts) {
   requireProvider(facts);
   return {
     schemaVersion: 1 as const,
+    ...(facts.windowsBroker ? { processCustody: { kind: 'main-windows-v1' as const } } : {}),
     owner: {
       ownerId: facts.ownerId,
       revision: facts.ownerRevision,
@@ -325,9 +340,11 @@ export function buildHostDescriptor(facts: HostProfileFacts, profileFile: Pinned
           expectedBuildId: facts.buildId,
           cwd: facts.cwd,
           env: {
-            HOME: provider.environment.HOME ?? facts.cwd,
-            TMPDIR: provider.environment.TMPDIR ?? facts.cwd,
-            PATH: `${facts.node.path.replace(/\/[^/]+$/, '')}:/usr/bin:/bin`,
+            ...(facts.hostEnvironment ?? {
+              HOME: provider.environment.HOME ?? facts.cwd,
+              TMPDIR: provider.environment.TMPDIR ?? facts.cwd,
+              PATH: `${facts.node.path.replace(/\/[^/]+$/, '')}:/usr/bin:/bin`,
+            }),
             LEGACY_AGENT_HOST_PROFILE_PATH: profileFile.path,
             LEGACY_AGENT_HOST_PROFILE_SHA256: profileFile.sha256,
           },
