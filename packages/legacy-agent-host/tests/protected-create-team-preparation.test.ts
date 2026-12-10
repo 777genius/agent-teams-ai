@@ -128,7 +128,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   const write = store.write.bind(store);
   t.mock.method(store, 'write', (row: Parameters<typeof store.write>[0]) => { writes++; return write(row); });
   const writeCancellation = store.writeCancellation.bind(store);
-  t.mock.method(store, 'writeCancellation', row => { writes++; return writeCancellation(row); });
+  t.mock.method(store, 'writeCancellation', (row: Parameters<typeof writeCancellation>[0]) => { writes++; return writeCancellation(row); });
   const pending = new Map<string, (ok: boolean) => void>();
   let legacyTarget: ManagementTarget | undefined;
   const select = (id: string, revision: string, original?: ManagementTarget) => {
@@ -572,7 +572,7 @@ test('lost unstarted cancellation acknowledgement remains terminal after a cold 
 test('partial cancellation publication retains absence as unknown until the original cancellation is retried', options, async t => {
   const f = await fixture(t), write = f.store.writeCancellation.bind(f.store);
   let writes = 0;
-  t.mock.method(f.store, 'writeCancellation', row => {
+  t.mock.method(f.store, 'writeCancellation', (row: Parameters<typeof write>[0]) => {
     if (++writes === 2) throw new Error('TEST second cancellation publication failed');
     return write(row);
   });

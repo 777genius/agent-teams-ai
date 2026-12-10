@@ -2,15 +2,17 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import os from 'node:os';
+import { dirname, join } from 'node:path';
 
 import { OpenCodeV2SupportInstaller } from '@features/opencode-runtime-installer/main';
+import { loadPreviousHostSelection } from '@main/composition/loadPreviousHostSelection';
 import { prepareHostSelection } from '@main/composition/prepareHostSelection';
 import {
   resolveDefaultHostSelection,
@@ -118,7 +120,7 @@ describe('resolveDefaultHostSelection', () => {
   });
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'host-selection-'));
+    root = mkdtempSync(join(os.tmpdir(), 'host-selection-'));
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -158,7 +160,7 @@ describe('resolveDefaultHostSelection', () => {
     );
   });
 
-  it('falls back to the captured OpenCode binary when the newly resolved candidate is unsupported', async () => {
+  const stageLocalOpenCode = () => {
     const platform = process.platform as 'darwin' | 'linux' | 'win32';
     const arch = process.arch as 'arm64' | 'x64';
     stage({ platform, arch });
@@ -188,51 +190,119 @@ describe('resolveDefaultHostSelection', () => {
     copyFileSync(selectedNode, nodePath);
     const homeDir = join(root, 'TEST-home');
     mkdirSync(homeDir);
+    vi.spyOn(os, 'homedir').mockReturnValue(homeDir);
     vi.stubEnv('XDG_CONFIG_HOME', join(homeDir, '.config'));
     vi.stubEnv('XDG_DATA_HOME', join(homeDir, '.local', 'share'));
     vi.stubEnv('XDG_STATE_HOME', join(homeDir, '.local', 'state'));
     vi.stubEnv('XDG_CACHE_HOME', join(homeDir, '.cache'));
+    vi.stubEnv('CLAUDE_MULTIMODEL_DATA_HOME', join(homeDir, 'managed'));
     const retainedBinary = join(root, 'native', 'opencode');
     mkdirSync(join(root, 'native'), { recursive: true });
     writeFileSync(retainedBinary, 'TEST-retained-opencode');
 
-    const first = await resolveDefaultHostSelection(
-      input({
+    return {
+      homeDir,
+      retainedBinary,
+      selection: input({
         platform,
         arch,
         resolveClaude: async () => null,
         resolveCodex: async () => null,
         resolveOpenCode: async () => ({ path: retainedBinary, version: '1.19.4' }),
-        prepare: (selection) =>
-          prepareHostSelection({ ...selection, homeDir, openCodePublicProviders: {} }),
-      })
-    );
-    expect(first.selected, JSON.stringify(first)).not.toBeNull();
+        prepare: undefined,
+      }),
+    };
+  };
 
-    const prepare = vi.fn((_selection: HostSelectionInputs) => ({
-      path: '/selected/retained-opencode.json',
-      sha256: 'b'.repeat(64),
-    }));
-    const second = await resolveDefaultHostSelection(
-      input({
-        platform,
-        arch,
-        resolveClaude: async () => null,
-        resolveCodex: async () => null,
-        resolveOpenCode: async () => ({ path: '/unsupported/opencode', version: '1.19.6-canary' }),
-        prepare,
-      })
-    );
-    expect(second).toEqual({
-      selected: { path: '/selected/retained-opencode.json', sha256: 'b'.repeat(64) },
-    });
-    expect(prepare).toHaveBeenCalledWith(
-      expect.objectContaining({
-        opencodePath: realpathSync(retainedBinary),
-        opencodeProtocolRevision: '1.19.4',
-      })
-    );
-  });
+  it.each(['1.18.35', '1.19.6', '1.19.6-canary'])(
+    'retains the captured OpenCode account when discovery returns %s at a different path',
+    async (version) => {
+      const { selection, retainedBinary } = stageLocalOpenCode();
+      const first = await resolveDefaultHostSelection(selection);
+      expect(first.selected, JSON.stringify(first)).not.toBeNull();
+      const hostRoot = join(selection.userDataPath, 'agent-backend', 'host');
+      const captured = loadPreviousHostSelection(hostRoot)!;
+      const originalProfile = readFileSync(captured.profileSelection.path);
+      const originalDescriptor = readFileSync(captured.selection.path);
+      const discoveredBinary = join(root, 'native', 'new-opencode');
+      writeFileSync(discoveredBinary, 'TEST-newly-discovered-opencode');
+
+      const second = await resolveDefaultHostSelection({
+        ...selection,
+        resolveOpenCode: async () => ({ path: discoveredBinary, version }),
+      });
+
+      expect(second).toEqual(first);
+      const restored = loadPreviousHostSelection(hostRoot)!;
+      expect(
+        restored.profile.runtime?.providerTemplates?.find((row) => row.provider === 'opencode')
+      ).toMatchObject({
+        executable: { path: realpathSync(retainedBinary) },
+        protocolRevision: '1.19.4',
+      });
+      expect(readFileSync(captured.profileSelection.path)).toEqual(originalProfile);
+      expect(readFileSync(captured.selection.path)).toEqual(originalDescriptor);
+      expect(restored.profileSelection).toEqual(captured.profileSelection);
+    }
+  );
+
+  it.each(['changed', 'missing', 'malformed'] as const)(
+    'preserves managed account originals while observing a %s current catalog',
+    async (catalogState) => {
+      const { selection, homeDir } = stageLocalOpenCode();
+      const writeJson = (path: string, value: unknown) => {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, JSON.stringify(value), { mode: 0o600 });
+      };
+      const authPath = join(homeDir, 'managed', 'opencode', 'auth.json');
+      const preferencesPath = join(
+        homeDir,
+        'managed',
+        'opencode',
+        'global-runtime-preferences.json'
+      );
+      const catalogPath = join(homeDir, '.cache', 'opencode', 'models.json');
+      const catalog = (api: string) => ({
+        kimi: { npm: '@ai-sdk/openai-compatible', api, models: { 'kimi-for-coding': {} } },
+      });
+      writeJson(authPath, { kimi: { type: 'api', key: 'TEST-managed-account' } });
+      writeJson(preferencesPath, { defaultModelId: 'kimi/kimi-for-coding' });
+      writeJson(catalogPath, catalog('https://route-a.example.test/v1'));
+      const credentialBytes = readFileSync(authPath);
+      const preferencesBytes = readFileSync(preferencesPath);
+      const first = await resolveDefaultHostSelection(selection);
+      expect(first.selected, JSON.stringify(first)).not.toBeNull();
+      const hostRoot = join(selection.userDataPath, 'agent-backend', 'host');
+      const captured = loadPreviousHostSelection(hostRoot)!;
+      const profileBytes = readFileSync(captured.profileSelection.path);
+      const descriptorBytes = readFileSync(captured.selection.path);
+      const managed = captured.profile.management!.find(
+        (row) => row.provider === 'opencode' && row.credentialSource === 'app-managed'
+      )!;
+
+      if (catalogState === 'changed')
+        writeJson(catalogPath, catalog('https://route-b.example.test/v1'));
+      else if (catalogState === 'missing') rmSync(catalogPath);
+      else writeFileSync(catalogPath, '{TEST-invalid-json');
+      const second = await resolveDefaultHostSelection(selection);
+
+      expect(second.selected, JSON.stringify(second)).not.toBeNull();
+      expect(second.selected?.accountSettingsChanged).toEqual(
+        catalogState === 'changed'
+          ? [{ profileId: managed.profileId, reason: 'provider-route', blocked: true }]
+          : undefined
+      );
+      const restored = loadPreviousHostSelection(hostRoot)!;
+      expect(restored.profileSelection).toEqual(captured.profileSelection);
+      expect(
+        restored.profile.management!.find((row) => row.profileId === managed.profileId)
+      ).toEqual(managed);
+      expect(readFileSync(captured.profileSelection.path)).toEqual(profileBytes);
+      expect(readFileSync(captured.selection.path)).toEqual(descriptorBytes);
+      expect(readFileSync(authPath)).toEqual(credentialBytes);
+      expect(readFileSync(preferencesPath)).toEqual(preferencesBytes);
+    }
+  );
 
   it('holds for missing V2 support when no other provider is usable', async () => {
     stage();

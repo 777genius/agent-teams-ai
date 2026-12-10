@@ -14,6 +14,83 @@ const prompt = 'TEST_CURRENT_LEGACY_SOLO_ONE';
 const deferredPrompt = 'You are "team-lead", the team lead.\nYour team is "test-stopped-legacy".\nUser instructions:\n' + prompt;
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 
+test('selection sidebar seed opens and reopens the real Host without inventing a Runtime launch',
+  { skip: process.platform === 'win32', timeout: 20_000 }, async t => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-selection-host-preparation-')));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    for (const name of ['home', 'tmp', 'corepack/dist/lib'])
+      await mkdir(join(root, name), { recursive: true, mode: 0o700 });
+    await writeFile(join(root, 'corepack/package.json'), JSON.stringify({ name: 'corepack', version: 'TEST' }), { mode: 0o600 });
+    for (const name of ['dist/pnpm.js', 'dist/lib/corepack.cjs'])
+      await writeFile(join(root, 'corepack', name), 'throw new Error("TEST must never execute Corepack");\n', { mode: 0o600 });
+    const repo = await realpath(join(import.meta.dirname, '../..'));
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+import assert from 'node:assert/strict';
+import { lstat, readFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { PassThrough } from 'node:stream';
+import { pathToFileURL } from 'node:url';
+const [repo, pnpmEntry, temporary] = process.argv.slice(1);
+const load = relative => import(pathToFileURL(join(repo, relative)).href);
+const { prepareDesktopEmulatedRuntimeFixture, verifyDesktopEmulatedRuntimeFixture } =
+  await load('scripts/legacy-agent-host/desktop-emulated-runtime-fixture.ts');
+const { createTeamHost } = await load('packages/legacy-agent-host/dist/composition/TeamHost.js');
+const { readTeamHostProfile } = await load('packages/legacy-agent-host/dist/composition/readProfile.js');
+const fixture = await prepareDesktopEmulatedRuntimeFixture(repo, pnpmEntry, 'codex', 'selection');
+assert.equal(dirname(fixture.root), temporary);
+await verifyDesktopEmulatedRuntimeFixture(fixture);
+const profile = readTeamHostProfile(fixture.profilePath, fixture.pins.profileSha256);
+const descriptor = JSON.parse(await readFile(fixture.descriptorPath, 'utf8'));
+const binding = { schemaVersion: 1, handleId: descriptor.handles[0].handleId,
+  owner: profile.owner, scope: profile.teams[0].scope };
+const source = { kind: 'file-desktop',
+  profile: { path: fixture.profilePath, sha256: fixture.pins.profileSha256 },
+  descriptor: { path: fixture.descriptorPath, sha256: fixture.pins.descriptorSha256 } };
+for (const phase of ['fresh', 'reopened']) {
+  const input = new PassThrough(), output = new PassThrough();
+  const host = createTeamHost(profile, { input, output }, undefined, source);
+  const lines = createInterface({ input: output }), frames = lines[Symbol.asyncIterator]();
+  let sequence = 0;
+  const rpc = async (method, params) => {
+    const id = ++sequence;
+    input.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\\n');
+    const line = await frames.next(); assert.equal(line.done, false);
+    const frame = JSON.parse(line.value); assert.equal(frame.id, id); assert.equal(frame.error, undefined);
+    return frame.result;
+  };
+  try {
+    assert.equal((await rpc('host.handshake', { protocolVersion: 1 })).buildId, profile.owner.buildId);
+    const snapshot = await rpc('team.snapshot', { commandId: 'TEST-' + phase + '-snapshot', binding, payload: {} });
+    assert.equal(snapshot.ok, true); assert.equal(snapshot.value.runtimeNeverLaunched, true);
+    const tasks = await rpc('team.tasks.list', { commandId: 'TEST-' + phase + '-sidebar', binding, payload: null });
+    assert.equal(tasks.ok, true); assert.equal(tasks.value.length, 1);
+    assert.equal(tasks.value[0].id, fixture.uiSeed.taskId); assert.equal(tasks.value[0].subject, fixture.uiSeed.subject);
+    assert.deepEqual(await rpc('team.launch.read', { commandId: 'TEST-' + phase + '-launch', binding, payload: {} }),
+      { ok: true, value: null });
+  } finally {
+    const closed = await host.dispose(); lines.close(); input.destroy(); output.destroy();
+    assert.equal(closed.cleanup, 'completed');
+  }
+}
+assert.deepEqual(profile.runtime.members, []); assert.equal(profile.runtime.providerTemplates.length, 1);
+assert.equal(profile.teams[0].members[0].delivery, undefined);
+for (const peer of fixture.emulatedRuntime.peers)
+  await assert.rejects(lstat(join(peer.root, 'effects.ndjson')), { code: 'ENOENT' });
+assert.equal(await readFile(fixture.sentinelLog, 'utf8'), '');
+await verifyDesktopEmulatedRuntimeFixture(fixture);
+process.stdout.write(JSON.stringify({ hostReads: 2, nativeEffects: 0, neverLaunched: true }));
+`, repo, join(root, 'corepack/dist/pnpm.js'), join(root, 'tmp')], {
+      cwd: repo, encoding: 'utf8', timeout: 15_000, maxBuffer: 128 * 1024,
+      env: { HOME: join(root, 'home'), TMPDIR: join(root, 'tmp'), PATH: dirname(process.execPath) + ':/usr/bin:/bin',
+        LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', LEGACY_DESKTOP_EMULATED_ONLY: '1',
+        LEGACY_DESKTOP_PROOF_MODE: 'emulated-selection-ui' },
+    });
+    assert.equal(result.error, undefined, result.stderr); assert.equal(result.signal, null);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { hostReads: 2, nativeEffects: 0, neverLaunched: true });
+  });
+
 test('finite import factory keeps only the explicit fresh-launch template and refuses unrelated Runtime seeds',
   { skip: process.platform === 'win32', timeout: 20_000 }, async t => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-finite-import-preparation-')));

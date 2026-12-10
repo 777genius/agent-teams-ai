@@ -1,10 +1,10 @@
 # Host + GetTok: повторное использование и совместимость runtime
 
-Статус: **объединённая реализация и исправления опубликованы; полный native E2E
-и merge qualification не подтверждены**. Дата: 9 декабря 2026.
-Текущий продуктовый checkpoint: [`8f3cbc6548b734aac2b41f884180821317944e2e`](https://github.com/777genius/agent-teams-ai/commit/8f3cbc6548b734aac2b41f884180821317944e2e).
-Включены Host `6f03b83f66caaa2383e05741333ca1693dc0010f`, Desktop/GetTok
-`a0eae9bb1b48e3dc77d29905545c1c736ca773eb` и параллельный Usage fix `0500b8ffd`.
+Статус: **реализация и исправления объединены; полный native E2E
+и merge qualification не подтверждены**. Дата: 10 декабря 2026.
+Источник текущего продолжения: [`13f860d5ea5b15398b50844582f11f6fe8ecb54e`](https://github.com/777genius/agent-teams-ai/commit/13f860d5ea5b15398b50844582f11f6fe8ecb54e).
+Включён свежий Host `8287fbe79a8a59e5bac2f1fcea3066ebf59b3e59`; ранее включённый
+Desktop/GetTok `a0eae9bb1b48e3dc77d29905545c1c736ca773eb` уже merged в main.
 Их исходники объединены в собственном [PR #1372](https://github.com/777genius/agent-teams-ai/pull/1372);
 ветки владельцев #982/#1362 не изменялись.
 
@@ -12,8 +12,8 @@
 connection custody и позднее завершение Create проверены локальными регрессиями.
 Точные результаты, воспроизведённые проблемы и E1–E12 находятся в
 [актуальной qualification record](../../validation/host-gettok-integration.md).
-Main/Preload, Host producer и целевые проверки типов прошли; полные Root TS7 и
-Renderer завершались из-за ресурсов среды. AF_UNIX/D-Bus остаются недоступны,
+Host producer и целевые строгие проверки Main/installer и Desktop E2E прошли;
+полная Root TS7 прервана с exit 137 без диагностики компилятора. AF_UNIX/D-Bus остаются недоступны,
 поэтому реальный joined native E2E не объявляется успешным.
 Финальный merge собственного PR — в main при выполнении условий
 [IMPLEMENTATION.md](IMPLEMENTATION.md); ожидание CI не заменяет локальную работу.

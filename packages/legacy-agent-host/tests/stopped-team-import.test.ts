@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { digest } from '../dist/team/identity.js';
 import { collectImportReferences } from '../dist/stopped-team-import/references.js';
@@ -33,8 +33,11 @@ import type {
   SnapshotHeader,
   StoppedTeamSource,
   StoppedImportContext,
+  StoppedTeamSnapshot,
+  StoppedTeamImportRequest,
 } from '../dist/stopped-team-import/contracts.js';
 import type { HostedTeamDefinition } from '../dist/team-registry/definition.js';
+import type { TeamRegistryRecord } from '../dist/team-registry/contracts.js';
 import type { TestContext } from 'node:test';
 
 function encoded(ref: { taskId: string; displayId: string; teamName: string }) {
@@ -395,7 +398,9 @@ test('complete detached snapshot preserves policy/content/blob/archive census wi
   assert.equal(importedInbox[0]!.messageId, 'TEST-old-message');
   assert.equal(importedInbox[0]!.taskRefs[0]!.teamName, 'TEST-imported');
   assert.ok(
-    existsSync(join(f.destination, 'teams/TEST-imported/.host-owner/import/archive/team/inboxes/user.json')),
+    existsSync(
+      join(f.destination, 'teams/TEST-imported/.host-owner/import/archive/team/inboxes/user.json')
+    ),
     'the original inbox remains in the immutable import archive'
   );
   assert.equal(
@@ -1212,7 +1217,7 @@ function assertRetainedStoppedV1Compatibility(
   };
   const heldIntentBytes = readFileSync(intentPath);
   const heldIntent = readIntent();
-  assert.equal(heldIntent.schemaVersion, 1);
+  assert.equal(heldIntent.schemaVersion, 2);
   // Proves this is the deliberate real attach failure after installation,
   // rather than an unrelated earlier failure that happened to return held.
   assert.equal(heldIntent.phase, 'installed');
@@ -1326,4 +1331,474 @@ function assertRetainedStoppedV1Compatibility(
 
 test('retained V1 bytes survive stage/cold held retry without source or staging', (t) => {
   assertRetainedStoppedV1Compatibility(t, stoppedSnapshotV1Original);
+});
+
+// Actual manifests produced by unchanged FileStoppedTeamImport.ts from 5202db02f7062b59a204e7e15c5288a557a0d643
+// (source blob d8fa3540a2e1d999aca96e04284d2876d527d991), using compatible current compiled helpers.
+// Captured after an actual attach failure/retry; the original source was then removed.
+// The private intent version is independent of the detached snapshot version.
+const retainedImportBeforeInboxProjection = String.raw`{
+  "schemaVersion": 1,
+  "ownerId": "TEST-host-owner",
+  "profileId": "TEST-profile",
+  "principalId": "TEST-human",
+  "commandId": "TEST-before-inbox-projection",
+  "fingerprint": "267d493d3320895725a436b3024e5d34920bd297fd0041a05492771bb3d0f348",
+  "request": {
+    "contextId": "TEST-context",
+    "sourceId": "TEST-source",
+    "snapshotDigest": "5f8b3d298f167fe9be33559ce9e45965d60ddfd760bd30d28f45bec4d32f6b2c",
+    "teamName": "TEST-imported"
+  },
+  "snapshot": {
+    "schemaVersion": 2,
+    "header": {
+      "sourceOwnerId": "TEST-legacy-owner",
+      "sourceId": "TEST-source",
+      "sourceTeamName": "TEST-before-projection",
+      "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "savedSettings": {
+        "cwd": "/TEST/workspace",
+        "model": "TEST-model",
+        "fastMode": "off",
+        "syncModelsWithLead": false,
+        "skipPermissions": false
+      },
+      "members": [
+        {
+          "memberId": "TEST-lead",
+          "name": "captain",
+          "role": "lead",
+          "settings": {
+            "model": "TEST-model"
+          }
+        }
+      ],
+      "obligations": {
+        "launch": "released",
+        "bootstrap": "released",
+        "lane": "released",
+        "session": "released",
+        "stop": "released",
+        "command": "released",
+        "delivery": "released",
+        "custody": "released",
+        "background": "released"
+      },
+      "gaps": []
+    },
+    "roots": [
+      {
+        "category": "team",
+        "exists": true,
+        "identity": "4e93671fe0e62c4945c91432c11d21607b1ba6f45ab1f79f80b55d5ea9aa1af2"
+      },
+      {
+        "category": "tasks",
+        "exists": true,
+        "identity": "b51a10ebc25756d966896b4146d2dd29e65c66355aa3bea850bd808b6b33159a"
+      },
+      {
+        "category": "attachments",
+        "exists": true,
+        "identity": "1863289a7fe514ce636d99e8bdc04988ad67afa66871e5ccf0c778f971b8fd6d"
+      },
+      {
+        "category": "task-attachments",
+        "exists": true,
+        "identity": "2ce6221910195bd3ec9e9104b74da1d76cdb690d1dd2da2afdc69ed6fdcde63f"
+      },
+      {
+        "category": "history",
+        "exists": true,
+        "identity": "0305fb36853b4f0ee2d323c19da0e374ed4abde0e113ac432fe570a5c7b809eb"
+      },
+      {
+        "category": "evidence",
+        "exists": true,
+        "identity": "fad5e5bca52c7d180afa634fe6e599909d64a77b19b933b6eff9c0c2889ecd51"
+      }
+    ],
+    "files": [
+      {
+        "category": "team",
+        "path": "config.json",
+        "size": 64,
+        "disposition": "archive",
+        "sha256": "9ae4a509521eb3bb4cbc4cb548116d18eee58a64d6f9a8e70fc2b273a1ddaf46",
+        "base64": "eyJuYW1lIjoiVEVTVC1iZWZvcmUtcHJvamVjdGlvbiIsIm1lbWJlcnMiOlt7Im5hbWUiOiJjYXB0YWluIn1dfQ=="
+      },
+      {
+        "category": "team",
+        "path": "inboxes/captain.json",
+        "size": 2,
+        "disposition": "archive",
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "base64": "W10="
+      },
+      {
+        "category": "team",
+        "path": "inboxes/user.json",
+        "size": 63,
+        "disposition": "archive",
+        "sha256": "26e41f7869c931e0a85c6b6c7443b00672fb5053e569b2e1c018c8553d4bc371",
+        "base64": "W3sibWVzc2FnZUlkIjoiVEVTVC1vbGQtcmVwbHkiLCJ0ZXh0IjoiUmV0YWluIG9yaWdpbmFsIHJlcGx5In1d"
+      },
+      {
+        "category": "tasks",
+        "path": "TEST-task.json",
+        "size": 70,
+        "disposition": "product",
+        "sha256": "7760e1c50a73d74670d36c714f3c7ab8705feaab43df4e64c3987e92246b28cc",
+        "base64": "eyJpZCI6IlRFU1QtdGFzayIsInN1YmplY3QiOiJSZXRhaW4gb3JpZ2luYWwgVGFzayIsInN0YXR1cyI6InBlbmRpbmcifQ=="
+      }
+    ],
+    "references": [],
+    "blobs": [],
+    "digest": "5f8b3d298f167fe9be33559ce9e45965d60ddfd760bd30d28f45bec4d32f6b2c"
+  },
+  "definition": {
+    "scope": {
+      "projectId": "TEST-context",
+      "workspaceId": "TEST-context",
+      "teamId": "c0850e8d-71a3-5980-9e5f-08cebb25376f",
+      "runId": "bcd1475f-fa88-5e44-aa04-0c6ca6cc9b82",
+      "memberId": "user",
+      "generation": "1"
+    },
+    "binding": {
+      "backendId": "TEST-host-owner",
+      "teamId": "c0850e8d-71a3-5980-9e5f-08cebb25376f",
+      "teamName": "TEST-imported"
+    },
+    "savedSettings": {
+      "cwd": "/TEST/workspace",
+      "model": "TEST-model",
+      "fastMode": "off",
+      "syncModelsWithLead": false,
+      "skipPermissions": false
+    },
+    "members": [
+      {
+        "memberId": "TEST-lead",
+        "name": "captain",
+        "role": "lead",
+        "settings": {
+          "model": "TEST-model"
+        }
+      }
+    ],
+    "grants": [
+      {
+        "principalId": "TEST-human",
+        "memberName": "user",
+        "permissions": [
+          "read",
+          "task.write",
+          "message.write",
+          "process.write",
+          "admin"
+        ]
+      }
+    ]
+  },
+  "record": {
+    "contextId": "TEST-context",
+    "teamId": "c0850e8d-71a3-5980-9e5f-08cebb25376f",
+    "teamName": "TEST-imported",
+    "members": [
+      {
+        "memberId": "TEST-lead",
+        "label": "captain"
+      }
+    ],
+    "binding": {
+      "schemaVersion": 1,
+      "handleId": "5b5374f7-908c-57ab-b808-4fcf229cef2e",
+      "scope": {
+        "projectId": "TEST-context",
+        "workspaceId": "TEST-context",
+        "teamId": "c0850e8d-71a3-5980-9e5f-08cebb25376f",
+        "runId": "bcd1475f-fa88-5e44-aa04-0c6ca6cc9b82",
+        "memberId": "user",
+        "generation": "1"
+      }
+    }
+  },
+  "files": [
+    {
+      "path": "teams/TEST-imported/.host-owner/import/archive/team/config.json",
+      "base64": "eyJuYW1lIjoiVEVTVC1iZWZvcmUtcHJvamVjdGlvbiIsIm1lbWJlcnMiOlt7Im5hbWUiOiJjYXB0YWluIn1dfQ==",
+      "sha256": "9ae4a509521eb3bb4cbc4cb548116d18eee58a64d6f9a8e70fc2b273a1ddaf46"
+    },
+    {
+      "path": "teams/TEST-imported/.host-owner/import/archive/team/inboxes/captain.json",
+      "base64": "W10=",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "path": "teams/TEST-imported/.host-owner/import/archive/team/inboxes/user.json",
+      "base64": "W3sibWVzc2FnZUlkIjoiVEVTVC1vbGQtcmVwbHkiLCJ0ZXh0IjoiUmV0YWluIG9yaWdpbmFsIHJlcGx5In1d",
+      "sha256": "26e41f7869c931e0a85c6b6c7443b00672fb5053e569b2e1c018c8553d4bc371"
+    },
+    {
+      "path": "tasks/TEST-imported/TEST-task.json",
+      "base64": "eyJpZCI6IlRFU1QtdGFzayIsInN1YmplY3QiOiJSZXRhaW4gb3JpZ2luYWwgVGFzayIsInN0YXR1cyI6InBlbmRpbmcifQ==",
+      "sha256": "7760e1c50a73d74670d36c714f3c7ab8705feaab43df4e64c3987e92246b28cc"
+    },
+    {
+      "path": "teams/TEST-imported/.host-owner/import/source.json",
+      "base64": "eyJzY2hlbWFWZXJzaW9uIjoxLCJzb3VyY2VPd25lcklkIjoiVEVTVC1sZWdhY3ktb3duZXIiLCJzb3VyY2VJZCI6IlRFU1Qtc291cmNlIiwic291cmNlVGVhbU5hbWUiOiJURVNULWJlZm9yZS1wcm9qZWN0aW9uIiwic291cmNlUmV2aXNpb24iOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwic25hcHNob3REaWdlc3QiOiI1ZjhiM2QyOThmMTY3ZmU5YmUzMzU1OWNlOWU0NTk2NWQ2MGRkZmQ3NjBiZDMwZDI4ZjQ1YmVjNGQzMmY2YjJjIiwiZGVzdGluYXRpb24iOnsic2NoZW1hVmVyc2lvbiI6MSwiaGFuZGxlSWQiOiI1YjUzNzRmNy05MDhjLTU3YWItYjgwOC00ZmNmMjI5Y2VmMmUiLCJzY29wZSI6eyJwcm9qZWN0SWQiOiJURVNULWNvbnRleHQiLCJ3b3Jrc3BhY2VJZCI6IlRFU1QtY29udGV4dCIsInRlYW1JZCI6ImMwODUwZThkLTcxYTMtNTk4MC05ZTVmLTA4Y2ViYjI1Mzc2ZiIsInJ1bklkIjoiYmNkMTQ3NWYtZmE4OC01ZTQ0LWFhMDQtMGM2Y2E2Y2M5YjgyIiwibWVtYmVySWQiOiJ1c2VyIiwiZ2VuZXJhdGlvbiI6IjEifX0sImdhcHMiOltdLCJyZWZlcmVuY2VzIjpbXSwiYmxvYnMiOltdLCJjZW5zdXMiOlt7ImNhdGVnb3J5IjoidGVhbSIsInBhdGgiOiJjb25maWcuanNvbiIsInNpemUiOjY0LCJkaXNwb3NpdGlvbiI6ImFyY2hpdmUiLCJzaGEyNTYiOiI5YWU0YTUwOTUyMWViM2JiNGNiYzRjYjU0ODExNmQxOGVlZTU4YTY0ZDZmOWE4ZTcwZmMyYjI3M2ExZGRhZjQ2In0seyJjYXRlZ29yeSI6InRlYW0iLCJwYXRoIjoiaW5ib3hlcy9jYXB0YWluLmpzb24iLCJzaXplIjoyLCJkaXNwb3NpdGlvbiI6ImFyY2hpdmUiLCJzaGEyNTYiOiI0ZjUzY2RhMThjMmJhYTBjMDM1NGJiNWY5YTNlY2JlNWVkMTJhYjRkOGUxMWJhODczYzJmMTExNjEyMDJiOTQ1In0seyJjYXRlZ29yeSI6InRlYW0iLCJwYXRoIjoiaW5ib3hlcy91c2VyLmpzb24iLCJzaXplIjo2MywiZGlzcG9zaXRpb24iOiJhcmNoaXZlIiwic2hhMjU2IjoiMjZlNDFmNzg2OWM5MzFlMGE4NWM2YjZjNzQ0M2IwMDY3MmZiNTA1M2U1NjliMmUxYzAxOGM4NTUzZDRiYzM3MSJ9LHsiY2F0ZWdvcnkiOiJ0YXNrcyIsInBhdGgiOiJURVNULXRhc2suanNvbiIsInNpemUiOjcwLCJkaXNwb3NpdGlvbiI6InByb2R1Y3QiLCJzaGEyNTYiOiI3NzYwZTFjNTBhNzNkNzQ2NzBkMzZjNzE0ZjNjN2FiODcwNWZlYWFiNDNkZjRlNjRjMzk4N2U5MjI0NmIyOGNjIn1dLCJyb290cyI6W3siY2F0ZWdvcnkiOiJ0ZWFtIiwiZXhpc3RzIjp0cnVlLCJpZGVudGl0eSI6IjRlOTM2NzFmZTBlNjJjNDk0NWM5MTQzMmMxMWQyMTYwN2IxYmE2ZjQ1YWIxZjc5ZjgwYjU1ZDVlYTlhYTFhZjIifSx7ImNhdGVnb3J5IjoidGFza3MiLCJleGlzdHMiOnRydWUsImlkZW50aXR5IjoiYjUxYTEwZWJjMjU3NTZkOTY2ODk2YjQxNDZkMmRkMjllNjVjNjYzNTVhYTNiZWE4NTBiZDgwOGI2YjMzMTU5YSJ9LHsiY2F0ZWdvcnkiOiJhdHRhY2htZW50cyIsImV4aXN0cyI6dHJ1ZSwiaWRlbnRpdHkiOiIxODYzMjg5YTdmZTUxNGNlNjM2ZDk5ZThiZGMwNDk4OGFkNjdhZmE2Njg3MWU1Y2NmMGM3NzhmOTcxYjhmZDZkIn0seyJjYXRlZ29yeSI6InRhc2stYXR0YWNobWVudHMiLCJleGlzdHMiOnRydWUsImlkZW50aXR5IjoiMmNlNjIyMTkxMDE5NWJkM2VjOWU5MTA0Yjc0ZGExZDc2Y2RiNjkwZDFkZDJkYTJhZmRjNjllZDZmZGNkZTYzZiJ9LHsiY2F0ZWdvcnkiOiJoaXN0b3J5IiwiZXhpc3RzIjp0cnVlLCJpZGVudGl0eSI6IjAzMDVmYjM2ODUzYjRmMGVlMmQzMjNjMTlkYTBlMzc0ZWQ0YWJkZTBlMTEzYWM0MzJmZTU3MGE1YzdiODA5ZWIifSx7ImNhdGVnb3J5IjoiZXZpZGVuY2UiLCJleGlzdHMiOnRydWUsImlkZW50aXR5IjoiZmFkNWU1YmNhNTJjN2QxODBhZmE2MzRmZTZlNTk5OTA5ZDY0YTc3YjE5YjkzM2I2ZWZmOWMwYzI4ODllY2Q1MSJ9XX0=",
+      "sha256": "715cb6fd1d66f1ab3df42a6eba705f437f8cdaa24e4ec9f118463b08c1ecaf51"
+    }
+  ],
+  "phase": "published"
+}`;
+
+const retainedInboxProjections = [
+  {
+    path: 'teams/TEST-imported/inboxes/captain.json',
+    base64: 'W10=',
+    sha256: '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945',
+  },
+  {
+    path: 'teams/TEST-imported/inboxes/user.json',
+    base64: 'W3sibWVzc2FnZUlkIjoiVEVTVC1vbGQtcmVwbHkiLCJ0ZXh0IjoiUmV0YWluIG9yaWdpbmFsIHJlcGx5In1d',
+    sha256: '26e41f7869c931e0a85c6b6c7443b00672fb5053e569b2e1c018c8553d4bc371',
+  },
+];
+
+interface RetainedImportIntent {
+  schemaVersion: number;
+  commandId: string;
+  request: StoppedTeamImportRequest;
+  snapshot: StoppedTeamSnapshot;
+  definition: HostedTeamDefinition;
+  record: TeamRegistryRecord;
+  files: { path: string; base64: string; sha256: string }[];
+  phase: 'installed' | 'published';
+}
+function retainedImportJson(projected = false, installed = false): string {
+  let json = retainedImportBeforeInboxProjection;
+  if (projected) {
+    const intent = JSON.parse(json) as RetainedImportIntent;
+    intent.files = intent.files.flatMap((file) => {
+      const projection = retainedInboxProjections.find(
+        (row) => row.path === file.path.replace('/.host-owner/import/archive/team/', '/')
+      );
+      return projection ? [file, projection] : [file];
+    });
+    json = JSON.stringify(intent, null, 2);
+  }
+  if (installed) json = json.replace('"phase": "published"', '"phase": "installed"');
+  assert.equal(
+    createHash('sha256').update(json).digest('hex'),
+    installed
+      ? '6cafeffb3c35d771a5ce98a54d2e02af301930aa18f49f176429908aeced7723'
+      : projected
+        ? '2965f6c642119761951af87bb3ebb5c9729da9780dbb0116fbace5f049be95c0'
+        : '727dd603b3610364658db646ee26dba3f93f9cd37d2698ac349594c26801cad0'
+  );
+  return json;
+}
+function retainedImportFixture(t: TestContext, originalJson: string) {
+  const f = fixture(t);
+  rmSync(f.sourceRoot, { recursive: true });
+  const intent = JSON.parse(originalJson) as RetainedImportIntent;
+  const { definition } = intent;
+  createFilesystemTeamOwner({
+    root: f.destination,
+    binding: definition.binding,
+    members: definition.members.map(({ memberId, name, role, settings }) => ({
+      memberId,
+      name,
+      role,
+      ...(settings === undefined ? {} : { settings }),
+    })),
+    savedSettings: definition.savedSettings!,
+    grants: definition.grants.map(({ principalId, memberName, permissions }) => ({
+      principalId,
+      memberName,
+      permissions,
+    })),
+  });
+  for (const file of intent.files) {
+    const path = join(f.destination, file.path);
+    const bytes = Buffer.from(file.base64, 'base64');
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), file.sha256);
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    writeFileSync(path, bytes, { mode: 0o600 });
+  }
+  const intentPath = join(
+    f.destination,
+    '.host-team-registry',
+    'imports',
+    digest(intent.commandId) + '.json'
+  );
+  mkdirSync(dirname(intentPath), { recursive: true, mode: 0o700 });
+  writeFileSync(intentPath, originalJson, { mode: 0o600 });
+  const assertOriginalFiles = () => {
+    for (const file of intent.files)
+      assert.deepEqual(
+        readFileSync(join(f.destination, file.path)),
+        Buffer.from(file.base64, 'base64')
+      );
+    assert.equal(existsSync(f.sourceRoot), false);
+    assert.equal(f.captures(), 0);
+  };
+  return { ...f, intent, intentPath, assertOriginalFiles };
+}
+
+for (const projected of [false, true]) {
+  test(
+    'retained schema1 ' +
+      (projected ? 'projected' : 'pre-projection') +
+      ' publication cold reopens without rewriting original bytes',
+    (t) => {
+      const originalJson = retainedImportJson(projected);
+      const f = retainedImportFixture(t, originalJson);
+      const { commandId, request, record } = f.intent;
+      const receipt = {
+        commandId,
+        phase: 'published',
+        record,
+        source: { sourceId: request.sourceId, snapshotDigest: request.snapshotDigest },
+      };
+      const cold = new FileStoppedTeamImport(f.options);
+      assert.deepEqual(cold.lookup(commandId, request.contextId), receipt);
+      assert.deepEqual(cold.catalog(), { teams: [record], held: [] });
+      cold.attachPublished();
+      assert.equal(f.attached.length, 1);
+      assert.deepEqual(f.attached[0], f.intent.definition);
+      assert.equal(
+        cold.readOrigin(record.teamId, request.contextId)!.snapshotDigest,
+        request.snapshotDigest
+      );
+      assert.deepEqual(cold.retry(commandId, request.contextId), receipt);
+      assert.deepEqual(cold.import(commandId, request, f.intent.snapshot), receipt);
+      assert.equal(readFileSync(f.intentPath, 'utf8'), originalJson);
+      for (const file of retainedInboxProjections)
+        assert.equal(existsSync(join(f.destination, file.path)), projected);
+      f.assertOriginalFiles();
+    }
+  );
+}
+
+test('retained schema1 installed import requires explicit retry and retains its pre-projection census', (t) => {
+  const originalJson = retainedImportJson(false, true);
+  const f = retainedImportFixture(t, originalJson);
+  const { commandId, request, record } = f.intent;
+  const held = {
+    commandId,
+    phase: 'held',
+    record,
+    source: { sourceId: request.sourceId, snapshotDigest: request.snapshotDigest },
+  };
+  const cold = new FileStoppedTeamImport(f.options);
+  assert.deepEqual(cold.lookup(commandId, request.contextId), held);
+  cold.attachPublished();
+  assert.equal(f.attached.length, 0);
+  assert.equal(readFileSync(f.intentPath, 'utf8'), originalJson);
+  f.assertOriginalFiles();
+  const published = { ...held, phase: 'published' };
+  assert.deepEqual(cold.retry(commandId, request.contextId), published);
+  assert.equal(f.attached.length, 1);
+  // The actual historical published capture differs only by its phase; no migration or backfill.
+  assert.equal(readFileSync(f.intentPath, 'utf8'), retainedImportJson());
+  assert.deepEqual(
+    new FileStoppedTeamImport(f.options).lookup(commandId, request.contextId),
+    published
+  );
+  for (const file of retainedInboxProjections)
+    assert.equal(existsSync(join(f.destination, file.path)), false);
+  f.assertOriginalFiles();
+});
+
+test('retained schema1 import rejects mixed projections, missing archives and changed product bytes', (t) => {
+  const changes: ((intent: RetainedImportIntent) => void)[] = [
+    (intent) => {
+      intent.files = intent.files.filter((file) => file.path !== retainedInboxProjections[0]!.path);
+    },
+    (intent) => {
+      intent.files = intent.files.filter(
+        (file) => !file.path.includes('/archive/team/inboxes/user.json')
+      );
+    },
+    (intent) => {
+      intent.files = intent.files.filter((file) => !file.path.startsWith('tasks/'));
+    },
+    (intent) => {
+      const file = intent.files.find((row) => row.path.startsWith('tasks/'))!;
+      const bytes = Buffer.from('{"id":"TEST-task","subject":"Changed","status":"pending"}');
+      file.base64 = bytes.toString('base64');
+      file.sha256 = createHash('sha256').update(bytes).digest('hex');
+    },
+    (intent) => {
+      intent.files.push({ ...intent.files[0]!, path: 'teams/TEST-imported/TEST-unexpected.json' });
+    },
+  ];
+  for (const change of changes) {
+    const f = retainedImportFixture(t, retainedImportJson(true));
+    const changed = structuredClone(f.intent);
+    change(changed);
+    const changedJson = JSON.stringify(changed, null, 2);
+    writeFileSync(f.intentPath, changedJson);
+    const cold = new FileStoppedTeamImport(f.options);
+    assert.throws(() => cold.lookup(changed.commandId, changed.request.contextId), {
+      code: 'hold',
+    });
+    assert.throws(() => cold.attachPublished(), { code: 'hold' });
+    assert.throws(() => cold.retry(changed.commandId, changed.request.contextId), { code: 'hold' });
+    assert.equal(readFileSync(f.intentPath, 'utf8'), changedJson);
+    assert.equal(f.attached.length, 0);
+    f.assertOriginalFiles();
+  }
+});
+
+test('new schema2 intent requires every inbox projection and never accepts the old census', (t) => {
+  const f = fixture(t);
+  rmSync(f.sourceRoot, { recursive: true });
+  const original = JSON.parse(retainedImportJson()) as RetainedImportIntent;
+  const { commandId, request, snapshot } = original;
+  const receipt = f.importer.import(commandId, request, snapshot);
+  assert.equal(receipt.phase, 'published');
+  const intentPath = join(
+    f.destination,
+    '.host-team-registry',
+    'imports',
+    digest(commandId) + '.json'
+  );
+  const originalJson = readFileSync(intentPath, 'utf8');
+  const intent = JSON.parse(originalJson) as RetainedImportIntent;
+  assert.equal(intent.schemaVersion, 2);
+  assert.equal(intent.snapshot.digest, snapshot.digest);
+  assert.deepEqual(
+    intent.files,
+    (JSON.parse(retainedImportJson(true)) as RetainedImportIntent).files
+  );
+  const cold = new FileStoppedTeamImport(f.options);
+  assert.deepEqual(cold.lookup(commandId, request.contextId), receipt);
+  const attachedBefore = f.attached.length;
+  for (const omitAll of [false, true]) {
+    const changed = structuredClone(intent);
+    changed.files = changed.files.filter((file) =>
+      omitAll
+        ? !file.path.startsWith('teams/TEST-imported/inboxes/')
+        : file.path !== retainedInboxProjections[0]!.path
+    );
+    const changedJson = JSON.stringify(changed, null, 2);
+    writeFileSync(intentPath, changedJson);
+    assert.throws(() => cold.lookup(commandId, request.contextId), { code: 'hold' });
+    assert.throws(() => cold.attachPublished(), { code: 'hold' });
+    assert.throws(() => cold.retry(commandId, request.contextId), { code: 'hold' });
+    assert.equal(readFileSync(intentPath, 'utf8'), changedJson);
+    for (const file of intent.files)
+      assert.deepEqual(
+        readFileSync(join(f.destination, file.path)),
+        Buffer.from(file.base64, 'base64')
+      );
+  }
+  assert.equal(f.attached.length, attachedBefore);
+  assert.equal(f.captures(), 0);
+  assert.equal(existsSync(f.sourceRoot), false);
 });

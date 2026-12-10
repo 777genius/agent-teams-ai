@@ -45,7 +45,7 @@ interface ProductFile {
   sha256: string;
 }
 interface ImportIntent {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   ownerId: string;
   profileId: string;
   principalId: string;
@@ -154,7 +154,7 @@ export class FileStoppedTeamImport {
     ) as ImportIntent;
     if (
       value.commandId !== commandId ||
-      value.schemaVersion !== 1 ||
+      (value.schemaVersion !== 1 && value.schemaVersion !== 2) ||
       value.ownerId !== this.options.ownerId ||
       value.profileId !== this.options.profileId ||
       value.principalId !== this.options.principalId ||
@@ -171,7 +171,16 @@ export class FileStoppedTeamImport {
       value.fingerprint !== expected.fingerprint ||
       digest(value.definition) !== digest(expected.definition) ||
       digest(value.record) !== digest(expected.record) ||
-      digest(value.files) !== digest(expected.files)
+      (digest(value.files) !== digest(expected.files) &&
+        // Schema 1 existed both before and after inbox projections were introduced.
+        // Accept only either complete census; retain the original intent and bytes.
+        (value.schemaVersion !== 1 ||
+          digest(value.files) !==
+            digest(
+              expected.files.filter(
+                (file) => !file.path.startsWith(`teams/${value.request.teamName}/inboxes/`)
+              )
+            )))
     )
       hold();
     return value;
@@ -371,7 +380,7 @@ export class FileStoppedTeamImport {
     if (new Set(files.map((file) => file.path)).size !== files.length)
       throw new TeamOwnerError('conflict');
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       ownerId: this.options.ownerId,
       profileId: this.options.profileId,
       principalId: this.options.principalId,

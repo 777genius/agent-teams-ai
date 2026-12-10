@@ -62,17 +62,13 @@ const memberSchema = z
   })
   .strict()
   .refine((value) => !value.delivery || value.delivery.memberId === value.memberId);
-const removedSchema = z
-  .object({
-    memberId,
-    name: memberId,
-    role: z.literal('member'),
-    settings: memberSettingsSchema.optional(),
-    delivery: deliverySchema.optional(),
+const removedSchema = memberSchema
+  .safeExtend({
     removedAt: id,
+    removalCommandId: id.optional(),
+    removalRevision: hash.optional(),
   })
-  .strict()
-  .refine((value) => !value.delivery || value.delivery.memberId === value.memberId);
+  .refine((row) => (row.removalCommandId === undefined) === (row.removalRevision === undefined));
 const version = z
   .number()
   .int()
@@ -352,8 +348,15 @@ export function validateLiveRosterMembership(state: OwnerState): void {
         digest(record.publication.removedBefore ?? null) !== digest(delta.removedBefore ?? null) ||
         (delta.kind === 'remove'
           ? !record.publication.removedAfter ||
-            digest({ ...record.publication.removedAfter, removedAt: undefined }) !==
-              digest(delta.before)
+            (record.publication.removedAfter.removalCommandId !== undefined &&
+              (record.publication.removedAfter.removalCommandId !== row.commandId ||
+                record.publication.removedAfter.removalRevision !== row.revision)) ||
+            digest({
+              ...record.publication.removedAfter,
+              removedAt: undefined,
+              removalCommandId: undefined,
+              removalRevision: undefined,
+            }) !== digest(delta.before)
           : record.publication.removedAfter !== undefined))
     )
       throw new TeamOwnerError('hold');
@@ -654,14 +657,12 @@ export class TeamLiveRosterMembership {
         row.liveMembership.selection = structuredClone(selection);
       }
       next.rosterVersion = (state.rosterVersion ?? 0) + 1;
+      const after = revision(next);
       if (removedAfter)
-        Object.assign(removedAfter, {
-          removalCommandId: source.commandId,
-          removalRevision: revision(next),
-        });
+        Object.assign(removedAfter, { removalCommandId: source.commandId, removalRevision: after });
       row.liveMembership.publication = {
         beforeRevision: original.revision,
-        afterRevision: revision(next),
+        afterRevision: after,
         beforeVersion: state.rosterVersion ?? 0,
         afterVersion: next.rosterVersion,
         before: structuredClone(delta.before),
@@ -671,7 +672,7 @@ export class TeamLiveRosterMembership {
         ...(removedAfter ? { removedAfter: structuredClone(removedAfter) } : {}),
       };
       row.liveMembership.phase = 'published';
-      row.revision = revision(next);
+      row.revision = after;
       this.publish(next, true);
       return structuredClone(row);
     });

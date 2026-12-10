@@ -120,7 +120,7 @@ for (const published of [false, true])
   test(`cancellation write failure ${published ? 'after' : 'before'} publication never acknowledges missing evidence`, (t) => {
     const f = fixture(t),
       write = f.store.writeCancellation.bind(f.store);
-    const stub = t.mock.method(f.store, 'writeCancellation', (row) => {
+    const stub = t.mock.method(f.store, 'writeCancellation', (row: Parameters<typeof write>[0]) => {
       if (published) write(row);
       throw new Error('TEST cancellation write failed');
     });
@@ -145,7 +145,7 @@ for (const failedResource of ['file', 'directory'] as const)
       const directory = join(f.root, 'management-commands');
       let unavailable = true,
         failedFlushes = 0;
-      const stub = t.mock.method(fs, 'fsyncSync', (fd) => {
+      const stub = t.mock.method(fs, 'fsyncSync', (fd: Parameters<typeof sync>[0]) => {
         const directoryHandle = fs.fstatSync(fd).isDirectory();
         const markerPublished = readdirSync(directory).some((name) => name.endsWith('.json'));
         if (

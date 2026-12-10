@@ -236,7 +236,7 @@ test('a lost Team settlement write can finish after reload using the same alread
   const f = fixture(t),
     write = f.store.write.bind(f.store);
   let fail = true;
-  t.mock.method(f.store, 'write', (path, value) => {
+  t.mock.method(f.store, 'write', (path: Parameters<typeof write>[0], value: Parameters<typeof write>[1]) => {
     if (path === 'state.json' && fail) {
       fail = false;
       throw new Error('TEST Team publication failed');

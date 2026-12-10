@@ -6,6 +6,7 @@ import {
   validProfileDigestPairs,
 } from '../management/commandIdentity.js';
 import type { TeamMember } from './contracts.js';
+import type { OwnerState } from './ownerState.js';
 import type { TeamSavedSettings } from './rosterSchema.js';
 import type { ProfileDigestIdentity } from '../management/commandIdentity.js';
 export type { TeamSavedSettings } from './rosterSchema.js';
@@ -100,13 +101,15 @@ export interface StoredRosterReceipt extends TeamRosterReceipt {
   liveMembership?: LiveRosterMembershipRecord;
 }
 
+type StoredRemovedMember = NonNullable<OwnerState['removedMembers']>[number];
+
 export interface LiveRosterDelta {
   kind: 'add' | 'remove' | 'restore';
   targetId: string;
   position: number;
   before: TeamMember | null;
   after: TeamMember | null;
-  removedBefore?: TeamMember & { removedAt: string };
+  removedBefore?: StoredRemovedMember;
   removedPosition?: number;
 }
 
@@ -119,8 +122,8 @@ export interface LiveRosterEdge {
   before: TeamMember | null;
   after: TeamMember | null;
   position: number;
-  removedBefore?: TeamMember & { removedAt: string };
-  removedAfter?: TeamMember & { removedAt: string };
+  removedBefore?: StoredRemovedMember;
+  removedAfter?: StoredRemovedMember;
 }
 
 export interface LiveRosterSelection {

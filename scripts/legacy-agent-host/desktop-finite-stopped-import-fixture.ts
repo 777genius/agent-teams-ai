@@ -142,12 +142,10 @@ export async function prepareDesktopFiniteStoppedImportFixture(repo: string, pnp
     peer.environment.TEST_DESKTOP_IMPORT_LIFECYCLE = 'current-solo-v1';
   for (const selected of [...profile.runtime!.members, ...profile.runtime!.providerTemplates!, ...profile.management!])
     selected.environment.TEST_DESKTOP_IMPORT_LIFECYCLE = 'current-solo-v1';
-  // Only the imported captured lead is runnable in this proof. Retain its explicit
-  // provider template without installing the unrelated sidebar seed as a Runtime entry.
-  assert.equal(profile.runtime!.members.length, 1);
+  // Only the imported captured lead is runnable in this proof. The shared saved
+  // sidebar seed already retains a template without an initial Runtime entry.
+  assert.deepEqual(profile.runtime!.members, []);
   assert.equal(profile.runtime!.providerTemplates!.length, 1);
-  assert.deepEqual(profile.runtime!.members[0], profile.runtime!.providerTemplates![0]);
-  profile.runtime!.members = [];
   await publishDesktopEmulatedClaudeSettingsProfile(fixture, profile, descriptor => {
     finiteImportRow(descriptor.creation).importAuthority = { principalId: profile.principalId };
   });

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
 import { clickControl, correlateReport, enterProviderSettings } from './catalog.mjs';
 import { v2SupportSnapshot, verifyV2SupportRepair } from './v2-support-repair.mjs';
+import { retainV2ColdInstallation, assertV2InstalledSelection, verifyV2ColdRestart } from './packaged-installation.mjs';
 import { hasExactVisibleOpenCodeCount, verifyCompleteConnectedSourceSummary } from './real-runtime.mjs';
 import {
   runtimeProvenance,
@@ -774,7 +775,8 @@ export async function verifyPackaged({
   scriptMetadata,
 }) {
   const v2Repair = data.runtimeSetup === 'app-install-v2-repair';
-  assert(['cold', 'warm-1', 'warm-2', ...(v2Repair ? ['support-repair', 'support-repair-restart'] : [])]
+  const coldInstall = v2Repair && data.run === 'cold-install';
+  assert(['cold', 'warm-1', 'warm-2', ...(v2Repair ? ['cold-install', 'support-repair', 'support-repair-restart'] : [])]
     .includes(data.run), 'Use the explicit packaged runner');
   const evidence = {
     passed: false,
@@ -853,7 +855,7 @@ export async function verifyPackaged({
     ));
     await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus()');
     let version = await probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
-    if (v2Repair && data.run === 'cold') {
+    if (coldInstall) {
       assert(!version.installed && version.source === 'missing', 'Published V2 cold profile must be empty');
       assert(/^2\.\d+\.\d+$/.test(version.compatibleV2Version ?? ''),
         'An explicit V2 support-repair run requires an actually qualified V2 release');
@@ -866,7 +868,7 @@ export async function verifyPackaged({
       !version.installed &&
       version.source === 'missing' &&
       ['app-install', 'app-install-v2-repair'].includes(data.runtimeSetup) &&
-      data.run === 'cold'
+      (coldInstall || (!v2Repair && data.run === 'cold'))
     ) {
       evidence.installerPublication = {
         records: [],
@@ -925,25 +927,36 @@ export async function verifyPackaged({
       evidence.v2Support = data.run.startsWith('support-repair')
         ? await verifyV2SupportRepair(data, data.run === 'support-repair-restart')
         : await v2SupportSnapshot(data);
-      if (data.run === 'cold') {
+      if (coldInstall) {
         assert.equal(evidence.v2Support.engineVersion, evidence.freshDefaultInstall.qualifiedV2Version,
           'Explicit V2 install changed the qualified execution engine');
         evidence.freshDefaultInstall.observedVersion = version.version;
         evidence.freshDefaultInstall.observedEngineVersion = evidence.v2Support.engineVersion;
       }
       assert.equal(version.version, evidence.v2Support.native.version);
-      assert.equal(version.binaryPath.toLowerCase(), evidence.v2Support.native.binaryPath.toLowerCase());
+      if (coldInstall) {
+        assert.equal(version.binaryPath.toLowerCase(), evidence.v2Support.native.binaryPath.toLowerCase());
+      } else {
+        assertV2InstalledSelection(data.coldInstallation, version, evidence.v2Support);
+        if (data.run === 'cold') {
+          evidence.coldRestart = verifyV2ColdRestart(data.coldInstallation, evidence);
+          evidence.freshDefaultInstall = data.coldInstallation.freshDefaultInstall;
+        }
+      }
     }
     if (!v2Repair && data.runtimeSetup === 'app-install') {
       assert(/^1\.\d+\.\d+$/.test(version.version ?? ''),
         'Default packaged installation must stay on stable OpenCode V1');
     }
+    evidence.selectedRuntime = version;
     if (version.binaryPath) evidence.opencode = await runtimeProvenance(version, data, 'opencode');
-    assert(
-      version.installed && version.version && version.state === 'ready' && !version.error,
-      'OpenCode version failed/missing; cold setup requires explicit --runtime-setup app-install'
-    );
-    assert(evidence.opencode, 'Managed OpenCode binary path missing from runtime status');
+    else if (v2Repair && !coldInstall) {
+      // Re-read the exact app-managed binary from the retained installation status.
+      // The current selected Host status above remains unchanged and must be ready.
+      evidence.opencode = await runtimeProvenance(data.coldInstallation.status, data, 'opencode');
+      assert.equal(evidence.opencode.sha256, evidence.v2Support.native.sha256);
+    }
+    assert(evidence.opencode, 'Managed OpenCode binary provenance missing');
     evidence.managedRuntime = JSON.parse(
       await readFile(path.join(data.userData, 'data/runtimes/opencode/current.json'), 'utf8')
     );
@@ -960,6 +973,16 @@ export async function verifyPackaged({
       await readFile(data.projectSentinel, 'utf8'),
       'preserve-existing-project\n',
       'Existing project sentinel changed before status'
+    );
+    if (coldInstall) {
+      evidence.installationCompleted = true;
+      retainV2ColdInstallation(evidence);
+      await shot('installed-restart-required');
+      return; // passed stays false; the runner must stop/drain before the full cold run.
+    }
+    assert(
+      version.installed && version.version && version.state === 'ready' && !version.error,
+      'OpenCode version failed/missing; cold setup requires explicit --runtime-setup app-install'
     );
     if (v2Repair) {
       // Prove a real app-installed V2 zero before any explicit project-status,

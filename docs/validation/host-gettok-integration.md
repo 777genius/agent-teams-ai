@@ -1,5 +1,127 @@
 # Host + GetTok integration qualification
 
+## Current continuation — 2026-12-10
+
+This continuation starts from published Desktop
+`13f860d5ea5b15398b50844582f11f6fe8ecb54e`. Merge
+`0b344b668dac8d29a07b555b17317ac9f92005c4` integrates Host
+`3396f12c9c971cfae09f65bef33b575af081013e`; the composed candidate also includes
+the owner's subsequent `8287fbe79a8a59e5bac2f1fcea3066ebf59b3e59` recovery fixes
+through a second ordinary merge.
+The child and parent histories are preserved. The parent branch is not modified.
+
+### Reproduced failures and corrections
+
+The joined native run
+[48549090610](https://github.com/777genius/agent-teams-ai/actions/runs/48549090610)
+on the original `13f860d5` failed at
+`main-managed-live-create-ordinary-team-verify-saved-ordinary-member-provider`.
+Its verified evidence archive SHA-256 is
+`cb3a6a0a9d17c0169df6cd7fac1d9dc9a0dea7412e566f8d8188ed7ba369a7ee`.
+The saved member correctly inherits the team's Anthropic provider. The harness
+now checks `member.providerId ?? team.providerId`, matching production effective
+provider semantics. An explicitly incorrect member provider still fails; the
+neighboring model, context, roster and funding assertions remain intact.
+
+The parent normal-installer harness and child GetTok qualification are composed
+without a forced native executable override. The ordinary Desktop bootstrap
+installs exactly OpenCode **1.19.5**. Version admission reuses the existing Host
+canonical stable V1 predicate instead of a separate two-version allowlist.
+Exact package metadata and integrity checks remain unchanged. Installation into
+an already captured Host still requires restart and does not prematurely publish
+a new runtime. The harness checks the selected native generation, exact version,
+manifest/binary hashes and Host source pins before and after the ordinary restart
+and cold reopen. All 15 existing completion phases and financial/retirement
+assertions remain present. Normal-Host failure diagnostics do not execute a
+replacement legacy runtime.
+
+The additional real-Host live-roster regression exposed a product error after
+successful Add and input delivery: Remove closed the original Runtime, then
+refused its own publication. The producer emitted `removalCommandId` and
+`removalRevision`, but the persisted strict schema and member comparison did not
+accept them. The existing owner now validates the complete optional pair against
+the original command/revision and excludes only receipt metadata from the member
+comparison. Historical rows without either field remain readable. Unknown fields,
+partial pairs, foreign command/revision and changed member data remain rejected;
+Restore retains the original removal receipt. The actual stored member type is
+reused, and the implementation stays within the original 800-line cap.
+
+The native workflow now uses that ordinary installer instead of separately
+staging an unused binary, and its path filters include the installer and its IPC
+owner. The existing Windows smoke command now includes the 22-case
+`JsonGetTokConnectionStore.test.ts` suite. Earlier Windows job
+[148849185741](https://github.com/777genius/agent-teams-ai/actions/runs/48448098115/job/148849185741)
+did not execute it at all. Adding the suite does not establish a Windows PASS;
+the outstanding Windows review requires its actual result.
+
+The same earlier Windows job's Stop projection failure is already addressed by
+the included `5cacaa1f` fixture correction (`explicit-stop`). Its separate native
+ACL failure is not yet explained by retained evidence: the old diagnostic only
+said `verify_acl`, exit 1. The test-only leaf checker now reports one allowlisted
+predicate code without returning ACL contents, paths, identities or raw stderr.
+All original ACL predicates and the directory helper remain unchanged. Six
+implicit-any errors that blocked other Host/Windows jobs are corrected with
+parameter types derived from the original mocked methods; their runtime behavior
+is unchanged. Neither source changes nor Linux execution imply a Windows PASS.
+
+### Executed local scopes
+
+The following results qualify the first composed source (`0b344b668`), before the
+subsequent Host recovery merge unless a later result below explicitly supersedes
+them. Repeated/subset tests are not additional distinct passes.
+
+| Scope | Observed result |
+| --- | --- |
+| Canonical ledger and Host strict build | **PASS** |
+| Complete native-harness Node controls | **143/143 PASS**, zero skipped |
+| Installer policy, runtime IPC, Host capture/restart/publication and GetTok store | **197/197 PASS**, eight files; includes Linux durability 22/22 |
+| Additional saved-team, member, retry, retirement and actual Host live-roster regressions | Initially **280/281 PASS**; the single Remove failure is fixed and its complete four-case file passed below |
+| Original-strict Main/installer scope and canonical Desktop E2E type scope | **PASS** |
+| Changed-source fast lint, formatting, source-size and Team Provisioning architecture guards | **PASS**; zero lint errors, no new size exceptions |
+| Full root typecheck | **INCOMPLETE**, compiler killed with exit 137 before diagnostics; measured peak process-tree RSS 3102332 KiB |
+
+Local logs are in `.git/checks/pr1372-*.log`, with the strict-scope result in
+`pr1372-main-types-result.json` and full-root resource observation in
+`pr1372-typecheck-resource.json`. The full root attempt is not replaced by the
+passing narrower scopes. No strict option, timeout or acceptance assertion was
+relaxed.
+
+After integrating Host `8287fbe7` and correcting removal receipts, the canonical
+ledger/Host strict build passed again. The resolved selection/restart merge passed
+**41/41** tests, and the complete Host roster suite passed **25/25**, including
+the previously failing real Remove publication, Restore, historical receipts and
+six corrupt-receipt refusals. Final changed-source fast lint passed with no
+warnings or errors; the source-size guard passed with the same 5829 files and
+139 frozen exceptions. Portable credential-scope controls passed **8/8**; the
+two native Windows cases were skipped on Linux and remain unqualified.
+
+The unchanged joined Main funding → actual Host → live Add → native input →
+Remove suite then passed **4/4**, including missing, foreign and stale origin
+refusals. The admitted path confirms exactly one target close, released/detached
+Runtime custody, unchanged peers, no retained Gateway binding and no unfinished
+run metadata. This completes passing coverage of all **281 distinct cases** in
+the earlier ten-file cohort; the three repeated negative cases are not additional
+passes. The joined run took 146.95 seconds and did not change its assertions or
+deadlines. It remains a controlled-provider Host integration test, not the full
+Electron/GetTok native journey.
+
+The canonical full Host test-type scope also received exit 137 without TypeScript
+diagnostics (`pr1372-host-test-types.log`); it is **INCOMPLETE**, not PASS. No
+repeated full-scope run or compiler-option relaxation followed.
+The five changed Host test/fixture files passed a bounded input scope extending
+the same strict test config (`pr1372-host-changed-test-types-result.json`), with
+no compiler diagnostics. This verifies the six corrected callback parameters
+and the new receipt/ACL controls, without claiming the full Host type gate.
+
+The previous native run passed browser PKCE/shared status, saved mixed funding,
+cold reopen without inference and saved managed Add/Cancel, then failed before
+live inference. Its zero upstream arrivals do not qualify the remaining native
+journey. This local executor rejects AF_UNIX socket creation with EPERM, so it
+cannot supply the genuine D-Bus/keyring custody qualification. Full native,
+Windows and required current-commit CI acceptance remain open. Final merge is
+into **main** after the parent dependencies are integrated by their owners,
+under the existing delivery policy.
+
 ## Completed local recovery qualification — 2026-12-10
 
 This follow-up starts from published `1df674374667fa0960b45fbf66f80dba6fbd8bbf`.

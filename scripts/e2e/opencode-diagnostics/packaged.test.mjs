@@ -52,6 +52,226 @@ import {
   qualifyUIRefresh,
   compareCatalogSnapshots,
 } from './packaged-verify.mjs';
+import {
+  retainV2ColdInstallation,
+  assertV2InstalledSelection,
+  verifyV2ColdRestart,
+} from './packaged-installation.mjs';
+
+function coldInstallationEvidence() {
+  const status = { installed: true, source: 'app-managed', state: 'failed', version: '2.1.4',
+    binaryPath: 'C:\\TEST\\user-data\\data\\runtimes\\opencode\\versions\\2.1.4\\bin\\opencode.exe',
+    v2Support: 'ready', compatibleV2Version: '2.1.4',
+    error: 'OpenCode support is installed. Restart the app to make it available for teams.' };
+  return {
+    run: 'cold-install', passed: false, installationCompleted: true,
+    artifact: { app: { path: 'C:\\TEST\\Agent Teams AI.exe', sha256: 'a'.repeat(64) } },
+    host: { source: 'bundled-host',
+      main: { pid: 101, birth: '2026-12-10T10:00:00.000Z' },
+      host: { pid: 102, birth: '2026-12-10T10:00:01.000Z' } },
+    outcomes: { opencodeInstalledVersion: { done: true, value: status } },
+    opencode: { path: status.binaryPath, sha256: 'b'.repeat(64), source: 'app-managed', version: '2.1.4' },
+    freshDefaultInstall: { requestedGeneration: 'v2', qualifiedV2Version: '2.1.4',
+      observedVersion: '2.1.4', observedEngineVersion: '2.1.4' },
+    v2Support: { engineVersion: '2.1.4', descriptor: { runtimeVersion: 'TEST-runtime' },
+      receipt: { instance: 'TEST-installed-instance' },
+      native: { binaryPath: status.binaryPath, version: '2.1.4', sha256: 'b'.repeat(64),
+        currentSha256: 'c'.repeat(64), integrity: 'sha512-TEST', platformPackage: '@opencode/cli-windows-x64' } },
+  };
+}
+
+test('V2 installation preserves restart-needed status as setup and refuses false qualification', () => {
+  const evidence = coldInstallationEvidence();
+  const installation = retainV2ColdInstallation(evidence);
+  assert.equal(installation.status.state, 'failed');
+  assert.equal(installation.status.error, evidence.outcomes.opencodeInstalledVersion.value.error);
+  assert.equal(evidence.passed, false);
+  for (const change of [
+    (copy) => { copy.passed = true; },
+    (copy) => { delete copy.installationCompleted; },
+    (copy) => { copy.qualification = 'transport-only'; },
+    (copy) => { copy.outcomes.opencodeInstalledVersion.value.error = 'Unexpected install failure'; },
+    (copy) => { copy.outcomes.opencodeInstalledVersion.value.source = 'path'; },
+    (copy) => { copy.opencode.sha256 = 'd'.repeat(64); },
+    (copy) => { copy.freshDefaultInstall.qualifiedV2Version = '2.1.5'; },
+  ]) {
+    const invalid = structuredClone(evidence);
+    change(invalid);
+    assert.throws(() => retainV2ColdInstallation(invalid));
+  }
+});
+
+test('cold installed V2 requires new app and Host identities and identical native/support bytes', () => {
+  const installation = retainV2ColdInstallation(coldInstallationEvidence());
+  const restarted = { run: 'cold', artifact: installation.artifact, v2Support: installation.v2Support,
+    host: { source: 'bundled-host',
+      main: { pid: 201, birth: '2026-12-10T10:01:00.000Z' },
+      host: { pid: 202, birth: '2026-12-10T10:01:01.000Z' } } };
+  assert.equal(verifyV2ColdRestart(installation, restarted).installationRun, 'cold-install');
+  for (const role of ['main', 'host']) {
+    const unchanged = structuredClone(restarted);
+    unchanged.host[role] = installation.host[role];
+    assert.throws(() => verifyV2ColdRestart(installation, unchanged), /new .* process/);
+    const reusedPid = structuredClone(restarted);
+    reusedPid.host[role].pid = installation.host[role].pid;
+    verifyV2ColdRestart(installation, reusedPid); // A PID can be reused, but its birth cannot.
+  }
+  for (const change of [
+    (copy) => { delete copy.host.main.birth; },
+    (copy) => { copy.artifact.app.sha256 = 'e'.repeat(64); },
+    (copy) => { copy.v2Support.native.sha256 = 'e'.repeat(64); },
+    (copy) => { copy.v2Support.receipt.instance = 'TEST-replacement'; },
+  ]) {
+    const invalid = structuredClone(restarted);
+    change(invalid);
+    assert.throws(() => verifyV2ColdRestart(installation, invalid));
+  }
+});
+
+test('captured V2 status qualifies only the ready original source beside unchanged installed bytes', () => {
+  const installation = retainV2ColdInstallation(coldInstallationEvidence());
+  const status = { installed: true, source: 'captured-host', nativeGeneration: 'v2', state: 'ready',
+    version: '2.1.4', engineVersion: '2.1.4', v2Support: 'ready', sourceRevision: 'd'.repeat(64) };
+  assertV2InstalledSelection(installation, status, installation.v2Support);
+  assert.throws(() => assertV2InstalledSelection(undefined, status, installation.v2Support));
+  for (const patch of [
+    { state: 'failed', error: installation.status.error }, { source: 'override' },
+    { sourceRevision: undefined }, { nativeGeneration: 'v1' }, { version: '2.1.5' },
+    { engineVersion: '2.1.5' }, { binaryPath: 'C:\\TEST-foreign\\opencode.exe' },
+  ]) assert.throws(() => assertV2InstalledSelection(installation, { ...status, ...patch }, installation.v2Support));
+  const changed = structuredClone(installation.v2Support);
+  changed.native.sha256 = 'e'.repeat(64);
+  assert.throws(() => assertV2InstalledSelection(installation, status, changed));
+});
+
+test('actual packaged runner drains setup before cold qualification and never passes setup alone', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'packaged-install-restart-test-'));
+  const runner = new URL('./run-packaged.mjs', import.meta.url);
+  const loader = path.join(root, 'loader.mjs'), mock = path.join(root, 'native-boundary.mjs');
+  const fixture = path.join(root, 'installation.json');
+  await writeFile(fixture, JSON.stringify(coldInstallationEvidence()));
+  await writeFile(mock, `
+    import assert from 'node:assert/strict';
+    import { EventEmitter } from 'node:events';
+    import { readFileSync, writeFileSync } from 'node:fs';
+    import path from 'node:path';
+    import { packagedArguments as parse, packagedDrainSnapshot, packagedOrphanObservation }
+      from ${JSON.stringify(new URL('./packaged.mjs', import.meta.url).href)};
+    export { packagedDrainSnapshot, packagedOrphanObservation };
+    export { sameIdentity, ownedTree } from ${JSON.stringify(new URL('./platform.mjs', import.meta.url).href)};
+    export { settingsRefreshFailureSummary } from ${JSON.stringify(new URL('./packaged-verify.mjs', import.meta.url).href)};
+    export { assertV2SupportWarmReuse } from ${JSON.stringify(new URL('./v2-support-repair.mjs', import.meta.url).href)};
+    export const packagedArguments = (args) => parse(args, 'win32');
+    const root = process.env.TEST_PACKAGED_ROOT, scenario = process.env.TEST_PACKAGED_CASE;
+    const file = path.join(root, 'manifest.json'), traceFile = path.join(root, 'trace.json');
+    const fixture = JSON.parse(readFileSync(${JSON.stringify(fixture)}, 'utf8'));
+    const trace = []; let live = [], sequence = 0;
+    const record = (event) => { trace.push(event); writeFileSync(traceFile, JSON.stringify(trace)); };
+    const read = () => JSON.parse(readFileSync(file, 'utf8'));
+    const write = (name, value) => writeFileSync(path.join(root, name), JSON.stringify(value));
+    const ok = {status:0, stdout:'', stderr:''};
+    export const processes = () => live;
+    export const listeners = () => [];
+    export const windowsCleanupEvidence = () => ({});
+    export const prepareV2SupportRepair = (data) => {
+      assert(!data.launcher); assert(data.v2SupportCold);
+      return {before:data.v2SupportCold};
+    };
+    export function spawn(_executable, args) {
+      assert.equal(args[1], 'start'); assert.equal(live.length, 0);
+      const data = read(); assert(!data.launcher);
+      record('start:' + data.run); sequence++;
+      const birth = new Date(1796896800000 + sequence * 1000).toISOString();
+      const pid = 100 + sequence * 10;
+      data.launcher = {pid, parent:1, birth, executable:'node'};
+      live = [data.launcher, {pid:pid+1, parent:pid, birth, executable:data.artifact.app.path},
+        {pid:pid+2, parent:pid+1, birth, executable:'TEST-host-node'}];
+      write('manifest.json', data);
+      const child = new EventEmitter(); child.unref = () => {}; return child;
+    }
+    export function spawnSync(executable, args) {
+      if (executable === 'powershell.exe') return {...ok, stdout:'{"observationOnly":true}'};
+      const mode = args[1];
+      if (mode === 'seed-packaged') {
+        write('manifest.json', {root, runtimeSetup:scenario === 'v1' ? 'app-install' : 'app-install-v2-repair',
+          artifact:fixture.artifact});
+        return {...ok, stdout:root};
+      }
+      const data = read();
+      if (mode === 'inspect') return ok;
+      record(mode + ':' + data.run);
+      if (mode === 'verify') {
+        let evidence = structuredClone(fixture);
+        evidence.host.main = live[1]; evidence.host.host = live[2];
+        if (data.run === 'cold-install') {
+          if (scenario === 'setup-missing') delete evidence.installationCompleted;
+          if (scenario === 'setup-qualified') evidence.passed = true;
+        } else {
+          if (scenario !== 'v1') {
+            assert(data.coldInstallation?.installationCompleted);
+            assert(trace.indexOf('stop:cold-install') < trace.indexOf('start:cold'));
+          }
+          evidence = {run:data.run, passed:true, qualification:'provider-inventory', providerQualified:true,
+            v2Support:fixture.v2Support};
+          if (scenario === 'cold-failed' && data.run === 'cold') {
+            evidence.passed = false; evidence.error = 'TEST cold Dashboard qualification failed';
+          }
+        }
+        write(data.run + '/evidence.json', evidence);
+        return evidence.error ? {...ok, status:1} : ok;
+      }
+      assert.equal(mode, 'stop');
+      if (scenario === 'cleanup-failed') return {...ok, status:1};
+      write('cleanup-identities.json', live);
+      live = []; return ok;
+    }
+  `);
+  await writeFile(loader, `
+    export async function resolve(specifier, context, next) {
+      const native = ['node:child_process', './packaged.mjs', './platform.mjs',
+        './packaged-verify.mjs', './v2-support-repair.mjs'];
+      return context.parentURL === ${JSON.stringify(runner.href)} && native.includes(specifier)
+        ? {url:${JSON.stringify(pathToFileURL(mock).href)}, shortCircuit:true} : next(specifier, context);
+    }
+  `);
+  try {
+    for (const scenario of ['pass', 'setup-missing', 'setup-qualified', 'cleanup-failed', 'cold-failed', 'v1']) {
+      await t.test(scenario, async () => {
+        const sandbox = path.join(root, scenario); await mkdir(sandbox);
+        const result = await new Promise((resolve) => execFile(process.execPath,
+          ['--experimental-loader', pathToFileURL(loader).href, fileURLToPath(runner),
+            '--packaged-executable', 'C:\\TEST\\Agent Teams AI.exe', '--runtime-setup',
+            scenario === 'v1' ? 'app-install' : 'app-install-v2-repair'],
+          {timeout:15000, env:{...process.env, TEST_PACKAGED_ROOT:sandbox, TEST_PACKAGED_CASE:scenario}},
+          (error, stdout, stderr) => resolve({error, stdout, stderr})));
+        const receipt = JSON.parse(await readFile(path.join(sandbox, 'packaged-runs.json'), 'utf8'));
+        const trace = JSON.parse(await readFile(path.join(sandbox, 'trace.json'), 'utf8'));
+        assert.equal(receipt.passed, scenario === 'pass' || scenario === 'v1', result.stderr);
+        assert.equal(Boolean(result.error), !receipt.passed, result.stderr);
+        if (scenario === 'pass' || scenario === 'v1') {
+          const runs = scenario === 'v1' ? ['cold', 'warm-1', 'warm-2']
+            : ['cold-install', 'cold', 'warm-1', 'warm-2', 'support-repair', 'support-repair-restart'];
+          assert.deepEqual(trace, runs.flatMap((run) => ['start', 'verify', 'stop'].map((mode) => mode + ':' + run)));
+          assert.equal(receipt.providerQualified, true);
+          if (scenario === 'pass') {
+            assert.equal(receipt.results[0].passed, false);
+            assert.equal(receipt.results[0].installationCompleted, true);
+            assert(receipt.results.slice(1).every((row) => row.passed && row.cleanup));
+          }
+        } else {
+          assert.equal(receipt.providerQualified, false);
+          assert.deepEqual(trace, (scenario === 'cold-failed' ? ['cold-install', 'cold'] : ['cold-install'])
+            .flatMap((run) => ['start', 'verify', 'stop'].map((mode) => mode + ':' + run)));
+          if (scenario === 'cleanup-failed') {
+            const manifest = JSON.parse(await readFile(path.join(sandbox, 'manifest.json'), 'utf8'));
+            assert.equal(manifest.coldInstallation, undefined);
+            assert(manifest.launcher, 'Failed cleanup must retain its original owner');
+          }
+        }
+      });
+    }
+  } finally { await rm(root, {recursive:true, force:true}); }
+});
 
 test('installer diagnostics detect V1 and V2 leaves independently of the requested default mode', async () => {
   const name = 'installing-123-TEST';
