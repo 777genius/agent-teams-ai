@@ -314,7 +314,18 @@ async function createOrdinaryTeam(
   await chooseClaude(desktop, create.locator('[data-role="lead-row"]'), (stage) =>
     reportStage(`lead-${stage}`)
   );
+  // The business oracle requires the concrete, unsuffixed model. The ordinary
+  // Create form otherwise applies the user's 1M Opus context preference.
+  reportStage('select-standard-claude-context');
+  const limitContext = create.locator('#lead-limit-context');
+  assert.equal(await limitContext.count(), 1);
+  if ((await limitContext.getAttribute('aria-checked')) !== 'true') await limitContext.click();
+  await poll(
+    'ordinary Claude standard context is selected',
+    async () => (await limitContext.getAttribute('aria-checked')) === 'true'
+  );
   await chooseClaude(desktop, rows.first(), (stage) => reportStage(`peer-${stage}`));
+  assert.equal(await limitContext.getAttribute('aria-checked'), 'true');
   reportStage('verify-empty-draft-funding');
   assert.deepEqual(await bindings(page, authoredName), []);
   const selection = await saveOnlyTeamThroughUi(desktop, authoredName, before, reportStage);
@@ -325,13 +336,22 @@ async function createOrdinaryTeam(
     'getSavedRequest',
     selection
   );
+  reportStage('verify-saved-ordinary-request');
   assert(saved && !saved.prompt?.trim());
+  reportStage('verify-saved-ordinary-lead-provider');
   assert.equal(saved.providerId, 'anthropic');
+  reportStage('verify-saved-ordinary-context');
+  assert.equal(saved.limitContext, true);
+  reportStage('verify-saved-ordinary-lead-model');
   assert.equal(saved.model, liveClaudeModel);
+  reportStage('verify-saved-ordinary-member-identity');
   assert.equal(saved.members.length, 1);
   assert.equal(saved.members[0]?.name, liveOrdinaryPeer);
+  reportStage('verify-saved-ordinary-member-provider');
   assert.equal(saved.members[0]?.providerId, 'anthropic');
+  reportStage('verify-saved-ordinary-member-model');
   assert.equal(saved.members[0]?.model, liveClaudeModel);
+  reportStage('verify-saved-ordinary-funding');
   assert.deepEqual(await bindings(page, selection), []);
   return { authoredName, selection };
 }
