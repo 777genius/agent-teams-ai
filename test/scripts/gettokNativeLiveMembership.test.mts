@@ -12,6 +12,7 @@ import {
   liveClaudeTokens,
   liveManagedToken,
   liveOrdinaryPeer,
+  observeLiveClaudeModelOption,
 } from '../../scripts/e2e/gettok-native/liveMembership.mts';
 import { assertFinalNativeUpstreamObservation } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import { assertNativeClaudeCapturedPins } from '../../scripts/e2e/gettok-native/support.mts';
@@ -55,10 +56,35 @@ await test('native Claude qualification rejects another PATH binary in execution
   assert.throws(() => assertNativeClaudeCapturedPins(selected, [original], []));
 });
 
+await test('Claude option readiness observes absence without waiting and requires one enabled exact model', async () => {
+  const options = '[data-testid="team-model-selector-model-option"]';
+  const target = `${options}[data-model-id="${liveClaudeModel}"]`;
+  for (const [targetCount, enabledTargetCount, ready] of [
+    [0, 0, false],
+    [1, 0, false],
+    [1, 1, true],
+    [2, 1, false],
+  ] as const) {
+    const counts = new Map([
+      [options, 3],
+      [target, targetCount],
+      [`${target}[aria-disabled="false"]`, enabledTargetCount],
+    ]);
+    assert.deepEqual(
+      await observeLiveClaudeModelOption(async (selector) => {
+        assert(counts.has(selector), 'Only exact model option counts may be read');
+        return counts.get(selector)!;
+      }),
+      { optionCount: 3, targetCount, enabledTargetCount, ready }
+    );
+  }
+});
+
 await test('Claude live fixture advertises the same exact model as its business oracle', async () => {
   const oracle = createLiveClaudeOracle();
   const server = await startGroupChatModelServer(devNull, oracle.respond, liveClaudeModel);
   try {
+    assert.equal(server.catalogRequestCount(), 0);
     const response = await fetch(`${server.baseUrl}/v1/models`, {
       signal: AbortSignal.timeout(5_000),
     });
@@ -70,6 +96,7 @@ await test('Claude live fixture advertises the same exact model as its business 
       last_id: liveClaudeModel,
     });
     assert.deepEqual(oracle.observations, []);
+    assert.equal(server.catalogRequestCount(), 1);
   } finally {
     await server.close();
   }

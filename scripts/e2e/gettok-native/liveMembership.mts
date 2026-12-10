@@ -198,6 +198,23 @@ async function sendClaudeTurn(
   await expectOutput(desktop, team, member, token, sent.messageId);
 }
 
+/** Non-waiting reads: a missing option must not terminate the enclosing readiness poll. */
+export async function observeLiveClaudeModelOption(count: (selector: string) => Promise<number>) {
+  const options = '[data-testid="team-model-selector-model-option"]';
+  const target = `${options}[data-model-id="${liveClaudeModel}"]`;
+  const [optionCount, targetCount, enabledTargetCount] = await Promise.all([
+    count(options),
+    count(target),
+    count(`${target}[aria-disabled="false"]`),
+  ]);
+  return {
+    optionCount,
+    targetCount,
+    enabledTargetCount,
+    ready: targetCount === 1 && enabledTargetCount === 1,
+  };
+}
+
 async function chooseClaude(
   desktop: DesktopFixture,
   row: Locator,
@@ -223,10 +240,21 @@ async function chooseClaude(
   const model = row.locator(
     `[data-testid="team-model-selector-model-option"][data-model-id="${liveClaudeModel}"]`
   );
-  await poll(
-    'the selected ordinary Claude model is available',
-    async () => (await model.getAttribute('aria-disabled')) === 'false'
-  );
+  let observation: Awaited<ReturnType<typeof observeLiveClaudeModelOption>> | null = null;
+  try {
+    await poll('the selected ordinary Claude model is available', async () => {
+      observation = await observeLiveClaudeModelOption((selector) =>
+        row.locator(selector).count()
+      );
+      assert(observation.targetCount <= 1, 'Duplicate ordinary Claude model option');
+      return observation.ready;
+    });
+  } catch (error) {
+    await desktop
+      .evidence('live-membership-claude-model-option-failure.json', { observation })
+      .catch(() => undefined);
+    throw error;
+  }
   reportStage('select-model');
   await model.click();
 }

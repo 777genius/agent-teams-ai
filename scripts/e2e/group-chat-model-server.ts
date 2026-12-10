@@ -55,6 +55,7 @@ function requestedTool(names: string[], suffix: string) {
 }
 export async function startGroupChatModelServer(receiptPath: string, override?: (body: Json) => Decision | undefined | Promise<Decision | undefined>, anthropicModelId?: string) {
   const receipts: ModelReceipt[] = [];
+  let modelCatalogRequests = 0;
   const stages = new Map<string, { stage: number; last: Decision }>();
   const errors: string[] = [];
   let persist = Promise.resolve();
@@ -183,6 +184,7 @@ export async function startGroupChatModelServer(receiptPath: string, override?: 
     let failedRequest: Json | undefined;
     try {
       if (request.method === 'GET' && /^\/v1\/models(?:\?.*)?$/.test(request.url ?? '')) {
+        modelCatalogRequests++;
         response.writeHead(200, { 'content-type': 'application/json' });
         const catalog = anthropicModelId
           ? {
@@ -232,5 +234,6 @@ export async function startGroupChatModelServer(receiptPath: string, override?: 
   });
   const address = server.address(); assert(address && typeof address !== 'string');
   return { baseUrl: `http://127.0.0.1:${address.port}`, receipts, errors,
+    catalogRequestCount: () => modelCatalogRequests,
     close: async () => { await persist; server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); } };
 }

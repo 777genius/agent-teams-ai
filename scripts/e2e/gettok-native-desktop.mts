@@ -862,6 +862,7 @@ async function run(): Promise<void> {
                   observation: 'after-listener-close',
                   observations: claude.oracle.observations,
                   errorCount: claude.errors.length,
+                  catalogRequestCount: claude.catalogRequestCount(),
                 });
                 if (pass) {
                   claude.oracle.assertCompleted();
