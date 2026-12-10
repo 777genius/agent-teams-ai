@@ -1129,7 +1129,8 @@
       "comments": "Opmerkingen",
       "description": "Beschrijving",
       "taskLogs": "Taaklogboeken",
-      "workflowHistory": "Workflowgeschiedenis"
+      "workflowHistory": "Workflowgeschiedenis",
+      "acceptanceCriteria": "Acceptatiecriteria"
     },
     "unassigned": "Niet toegewezen",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "Goedgekeurd",
       "needsFix": "Te herstellen",
       "inReview": "In review"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Niet beoordeeld",
+        "verified": "Geverifieerd",
+        "violated": "Geschonden",
+        "needs_evidence": "Meer bewijs nodig"
+      },
+      "recordedBy": "Vastgelegd door {{recordedBy}}",
+      "provenanceMissing": "Registratiebron niet vastgelegd",
+      "evidence": "Bewijs: {{evidenceReference}}",
+      "evidenceMissing": "Geen bewijsverwijzing vastgelegd",
+      "claimNotice": "Vastgelegde claim — niet onafhankelijk geverifieerd",
+      "idConflict": "Dubbele criterium-id — een ander vastgelegd criterium gebruikt deze id"
     }
   },
   "tasks": {

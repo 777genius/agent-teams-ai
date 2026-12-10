@@ -1129,7 +1129,8 @@
       "comments": "Komen",
       "description": "Penerangan",
       "taskLogs": "Log Tugasan",
-      "workflowHistory": "Sejarah Aliran Kerja"
+      "workflowHistory": "Sejarah Aliran Kerja",
+      "acceptanceCriteria": "Kriteria penerimaan"
     },
     "unassigned": "Tidak ditugaskan",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "Diluluskan",
       "needsFix": "Perlu pembetulan",
       "inReview": "Dalam semakan"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Belum dinilai",
+        "verified": "Disahkan",
+        "violated": "Dilanggar",
+        "needs_evidence": "Bukti lanjut diperlukan"
+      },
+      "recordedBy": "Direkod oleh {{recordedBy}}",
+      "provenanceMissing": "Sumber rakaman tidak direkodkan",
+      "evidence": "Bukti: {{evidenceReference}}",
+      "evidenceMissing": "Tiada rujukan bukti direkodkan",
+      "claimNotice": "Dakwaan direkodkan — tidak disahkan secara bebas",
+      "idConflict": "ID kriteria pendua — kriteria direkodkan lain juga menggunakan ID ini"
     }
   },
   "tasks": {

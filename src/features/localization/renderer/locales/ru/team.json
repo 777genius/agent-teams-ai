@@ -1262,7 +1262,8 @@
       "comments": "Комментарии",
       "description": "Описание",
       "taskLogs": "Логи задачи",
-      "workflowHistory": "История workflow"
+      "workflowHistory": "История workflow",
+      "acceptanceCriteria": "Критерии приёмки"
     },
     "unassigned": "Не назначено",
     "workflow": {
@@ -1322,6 +1323,20 @@
       "reviewed": "Проверено",
       "needsFix": "Нужны правки",
       "inReview": "На review"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Не оценено",
+        "verified": "Проверено",
+        "violated": "Нарушено",
+        "needs_evidence": "Требуется больше доказательств"
+      },
+      "recordedBy": "Записано: {{recordedBy}}",
+      "provenanceMissing": "Источник записи не указан",
+      "evidence": "Доказательство: {{evidenceReference}}",
+      "evidenceMissing": "Ссылка на доказательство не указана",
+      "claimNotice": "Зафиксированное утверждение — не проверено независимо",
+      "idConflict": "Дублирующийся ID критерия — другой зафиксированный критерий использует тот же ID"
     }
   },
   "tasks": {

@@ -1129,7 +1129,8 @@
       "comments": "نظرات",
       "description": "توضیح",
       "taskLogs": "گزارش‌های وظیفه",
-      "workflowHistory": "تاریخچه گردش‌کار"
+      "workflowHistory": "تاریخچه گردش‌کار",
+      "acceptanceCriteria": "معیارهای پذیرش"
     },
     "unassigned": "بدون تخصیص",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "تأییدشده",
       "needsFix": "نیازمند رفع",
       "inReview": "در حال بازبینی"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "ارزیابی نشده",
+        "verified": "تأیید شده",
+        "violated": "نقض شده",
+        "needs_evidence": "به شواهد بیشتری نیاز است"
+      },
+      "recordedBy": "ثبت‌شده توسط {{recordedBy}}",
+      "provenanceMissing": "منبع ثبت گزارش نشده است",
+      "evidence": "شواهد: {{evidenceReference}}",
+      "evidenceMissing": "هیچ مرجع شواهدی ثبت نشده است",
+      "claimNotice": "ادعای ثبت‌شده — به‌طور مستقل تأیید نشده است",
+      "idConflict": "شناسه معیار تکراری — معیار ثبت‌شده دیگری نیز از این شناسه استفاده می‌کند"
     }
   },
   "tasks": {

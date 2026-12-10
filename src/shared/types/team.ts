@@ -1,3 +1,4 @@
+import type { TaskAcceptanceCriterion } from './acceptanceCriteria';
 import type { KanbanState } from './kanbanReviewFlow';
 import type { NotificationTarget, TeamEventType } from './notifications';
 import type { OpenCodeStopHandshakeFailureFacts } from './openCodeStopHandshakeFailure';
@@ -148,43 +149,6 @@ export interface TeamSummary {
 
 export type TeamTaskStatus = 'pending' | 'in_progress' | 'completed' | 'deleted';
 export type TeamReviewState = 'none' | 'review' | 'needsFix' | 'reviewed' | 'approved';
-/** Recorded verification state of one acceptance criterion. Independent of task workflow status. */
-export type TaskCriterionVerificationStatus =
-  | 'not_assessed'
-  | 'verified'
-  | 'violated'
-  | 'needs_evidence';
-
-/** Stable machine-readable identifiers for the four criterion states. */
-export const TASK_CRITERION_STATUS_VALUES = [
-  'not_assessed',
-  'verified',
-  'violated',
-  'needs_evidence',
-] as const satisfies readonly TaskCriterionVerificationStatus[];
-
-export function isTaskCriterionVerificationStatus(
-  value: unknown
-): value is TaskCriterionVerificationStatus {
-  return (
-    typeof value === 'string' && (TASK_CRITERION_STATUS_VALUES as readonly string[]).includes(value)
-  );
-}
-
-/** Who or what recorded a criterion status claim, plus an optional evidence reference. */
-export interface TaskCriterionStatusProvenance {
-  recordedBy?: string;
-  recordedAt?: string;
-  evidenceReference?: string;
-}
-
-/** One recorded acceptance criterion. A recorded status is a claim, never independent proof. */
-export interface TaskAcceptanceCriterion {
-  id: string;
-  text: string;
-  status: TaskCriterionVerificationStatus;
-  provenance?: TaskCriterionStatusProvenance;
-}
 export interface TaskWorkInterval {
   /** ISO timestamp when task entered in_progress */
   startedAt: string;
@@ -413,10 +377,7 @@ export interface TeamTask {
    * e.g. "frontend task" ↔ "backend task" or a rare meta reminder ↔ the main work task.
    */
   related?: string[];
-  /**
-   * Recorded acceptance criteria with per-criterion verification status.
-   * Display/provenance only: never task lifecycle authority, and never inferred as verified.
-   */
+  /** Recorded criteria (display/provenance only; never lifecycle authority). */
   acceptanceCriteria?: TaskAcceptanceCriterion[];
   createdAt?: string;
   /** File modification time (mtime). Used for sorting by last activity. */
@@ -981,7 +942,6 @@ export interface TaskFieldUpdates {
   subject?: string;
   description?: string;
   groupChatId?: string | null;
-  /** Replaces the recorded criteria list; [] clears it. Never changes task status. */
   acceptanceCriteria?: TaskAcceptanceCriterion[];
 }
 

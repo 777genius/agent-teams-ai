@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { atomicWriteAsync } from './atomicWrite';
+import { MAX_TASK_FILE_BYTES } from './TeamTaskReader';
 
 import type {
   TaskAttachmentMeta,
@@ -516,7 +517,14 @@ export class TeamTaskWriter {
           task.acceptanceCriteria = fields.acceptanceCriteria;
         }
       }
-      await atomicWriteAsync(taskPath, JSON.stringify(task, null, 2));
+      const serializedTask = JSON.stringify(task, null, 2);
+      const serializedBytes = Buffer.byteLength(serializedTask, 'utf8');
+      if (serializedBytes > MAX_TASK_FILE_BYTES) {
+        throw new Error(
+          `Task file for ${taskId} would exceed the ${MAX_TASK_FILE_BYTES} byte limit (${serializedBytes} bytes)`
+        );
+      }
+      await atomicWriteAsync(taskPath, serializedTask);
     });
   }
 

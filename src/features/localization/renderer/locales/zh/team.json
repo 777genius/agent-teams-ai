@@ -1129,7 +1129,8 @@
       "comments": "评论",
       "description": "描述",
       "taskLogs": "任务日志",
-      "workflowHistory": "工作流程历史记录"
+      "workflowHistory": "工作流程历史记录",
+      "acceptanceCriteria": "验收标准"
     },
     "unassigned": "未分配",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "已批准",
       "needsFix": "需要修复",
       "inReview": "审核中"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "未评估",
+        "verified": "已验证",
+        "violated": "已违反",
+        "needs_evidence": "需要更多证据"
+      },
+      "recordedBy": "记录者 {{recordedBy}}",
+      "provenanceMissing": "未记录记录来源",
+      "evidence": "证据：{{evidenceReference}}",
+      "evidenceMissing": "未记录证据引用",
+      "claimNotice": "已记录的声明 — 未经独立验证",
+      "idConflict": "重复的标准 ID — 另一条已记录标准也使用此 ID"
     }
   },
   "tasks": {

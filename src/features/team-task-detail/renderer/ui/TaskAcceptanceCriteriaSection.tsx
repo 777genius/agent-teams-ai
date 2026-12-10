@@ -1,7 +1,15 @@
-import {
-  buildAcceptanceCriteriaView,
-  CRITERION_ID_CONFLICT_LABEL,
-} from '../../core/domain/taskAcceptanceCriteria';
+import { useAppTranslation } from '@features/localization/renderer';
+
+import { buildAcceptanceCriteriaView } from '../../core/domain/taskAcceptanceCriteria';
+
+import type { TaskCriterionVerificationStatus } from '@shared/types/acceptanceCriteria';
+
+const STATUS_LABEL_KEYS = {
+  not_assessed: 'taskDetail.acceptanceCriteria.status.not_assessed',
+  verified: 'taskDetail.acceptanceCriteria.status.verified',
+  violated: 'taskDetail.acceptanceCriteria.status.violated',
+  needs_evidence: 'taskDetail.acceptanceCriteria.status.needs_evidence',
+} as const satisfies Record<TaskCriterionVerificationStatus, string>;
 
 export interface TaskAcceptanceCriteriaSectionProps {
   /** Raw recorded criteria from the task (tolerated defensively). */
@@ -13,11 +21,14 @@ export interface TaskAcceptanceCriteriaSectionProps {
  *
  * Deliberately static: no editing affordance, no status inference, and no
  * colour-only state encoding — every state also carries its written label.
- * A task without recorded criteria renders nothing (R4).
+ * A task without recorded criteria renders nothing (R4). All wording comes
+ * from `taskDetail.acceptanceCriteria.*` catalog keys; the domain view only
+ * supplies structured fields.
  */
 export const TaskAcceptanceCriteriaSection = ({
   criteria,
 }: TaskAcceptanceCriteriaSectionProps): React.JSX.Element | null => {
+  const { t } = useAppTranslation('team');
   const rows = buildAcceptanceCriteriaView(criteria);
   if (rows.length === 0) return null;
 
@@ -36,23 +47,31 @@ export const TaskAcceptanceCriteriaSection = ({
               {row.text}
             </p>
             <span className="shrink-0 rounded-full border border-[var(--color-border-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-text-secondary)]">
-              {row.statusLabel}
+              {t(STATUS_LABEL_KEYS[row.status])}
             </span>
           </div>
           {row.idConflict ? (
             <p className="mt-1 text-[10px] font-medium text-[var(--color-text-secondary)]">
-              {CRITERION_ID_CONFLICT_LABEL}
+              {t('taskDetail.acceptanceCriteria.idConflict')}
             </p>
           ) : null}
-          <div className="mt-1 space-y-0.5 text-[10px] text-[var(--color-text-muted)]">
+          <div className="mt-1 space-y-0.5 break-words text-[10px] text-[var(--color-text-muted)]">
             <p>
               <span className="font-mono">{row.id}</span>
               {' · '}
-              {row.recordedByLabel}
+              {row.recordedBy
+                ? t('taskDetail.acceptanceCriteria.recordedBy', { recordedBy: row.recordedBy })
+                : t('taskDetail.acceptanceCriteria.provenanceMissing')}
               {row.recordedAt ? ` · ${row.recordedAt}` : ''}
             </p>
-            <p>{row.evidenceLabel}</p>
-            <p className="italic">{row.claimNotice}</p>
+            <p>
+              {row.evidenceReference
+                ? t('taskDetail.acceptanceCriteria.evidence', {
+                    evidenceReference: row.evidenceReference,
+                  })
+                : t('taskDetail.acceptanceCriteria.evidenceMissing')}
+            </p>
+            <p className="italic">{t('taskDetail.acceptanceCriteria.claimNotice')}</p>
           </div>
         </li>
       ))}

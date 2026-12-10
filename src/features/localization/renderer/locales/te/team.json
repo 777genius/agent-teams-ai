@@ -1129,7 +1129,8 @@
       "comments": "వ్యాఖ్యలు",
       "description": "వివరణ",
       "taskLogs": "టాస్క్ లాగ్‌లు",
-      "workflowHistory": "వర్క్‌ఫ్లో చరిత్ర"
+      "workflowHistory": "వర్క్‌ఫ్లో చరిత్ర",
+      "acceptanceCriteria": "ఆమోద ప్రమాణాలు"
     },
     "unassigned": "కేటాయించబడలేదు",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "ఆమోదించబడింది",
       "needsFix": "సరిదిద్దాలి",
       "inReview": "సమీక్షలో"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "మూల్యాంకనం చేయలేదు",
+        "verified": "ధృవీకరించబడింది",
+        "violated": "ఉల్లంఘించబడింది",
+        "needs_evidence": "మరింత సాక్ష్యం అవసరం"
+      },
+      "recordedBy": "{{recordedBy}} ద్వారా నమోదు చేయబడింది",
+      "provenanceMissing": "నమోదు మూలం నమోదు చేయబడలేదు",
+      "evidence": "సాక్ష్యం: {{evidenceReference}}",
+      "evidenceMissing": "ఎటువంటి సాక్ష్య సూచన నమోదు చేయబడలేదు",
+      "claimNotice": "నమోదు చేయబడిన దావా — స్వతంత్రంగా ధృవీకరించబడలేదు",
+      "idConflict": "నకిలీ ప్రమాణ ఐడి — నమోదు చేయబడిన మరొక ప్రమాణం కూడా ఈ ఐడిని ఉపయోగిస్తుంది"
     }
   },
   "tasks": {

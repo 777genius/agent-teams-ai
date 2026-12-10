@@ -1129,7 +1129,8 @@
       "comments": "टिप्पणियाँ",
       "description": "विवरण",
       "taskLogs": "कार्य लॉग",
-      "workflowHistory": "Workflow इतिहास"
+      "workflowHistory": "Workflow इतिहास",
+      "acceptanceCriteria": "स्वीकृति मानदंड"
     },
     "unassigned": "असाइन",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "स्वीकृत",
       "needsFix": "तय करना",
       "inReview": "समीक्षा"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "मूल्यांकन नहीं किया गया",
+        "verified": "सत्यापित",
+        "violated": "उल्लंघन किया गया",
+        "needs_evidence": "और साक्ष्य आवश्यक है"
+      },
+      "recordedBy": "{{recordedBy}} द्वारा रिकॉर्ड किया गया",
+      "provenanceMissing": "रिकॉर्डिंग स्रोत रिकॉर्ड नहीं किया गया",
+      "evidence": "साक्ष्य: {{evidenceReference}}",
+      "evidenceMissing": "कोई साक्ष्य संदर्भ रिकॉर्ड नहीं किया गया",
+      "claimNotice": "रिकॉर्ड किया गया दावा — स्वतंत्र रूप से सत्यापित नहीं",
+      "idConflict": "डुप्लिकेट मानदंड आईडी — एक अन्य रिकॉर्ड किया गया मानदंड भी इस आईडी का उपयोग करता है"
     }
   },
   "tasks": {

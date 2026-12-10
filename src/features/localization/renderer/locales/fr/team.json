@@ -1129,7 +1129,8 @@
       "comments": "Commentaires",
       "description": "Désignation des marchandises",
       "taskLogs": "Journaux des tâches",
-      "workflowHistory": "Historique des flux de travail"
+      "workflowHistory": "Historique des flux de travail",
+      "acceptanceCriteria": "Critères d'acceptation"
     },
     "unassigned": "Non attribué",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "Approuvé",
       "needsFix": "Correction des besoins",
       "inReview": "Examen"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Non évalué",
+        "verified": "Vérifié",
+        "violated": "Non respecté",
+        "needs_evidence": "Preuves supplémentaires requises"
+      },
+      "recordedBy": "Enregistré par {{recordedBy}}",
+      "provenanceMissing": "Source de l'enregistrement non consignée",
+      "evidence": "Preuve : {{evidenceReference}}",
+      "evidenceMissing": "Aucune référence de preuve consignée",
+      "claimNotice": "Affirmation consignée — non vérifiée de façon indépendante",
+      "idConflict": "ID de critère en double — un autre critère consigné utilise cet ID"
     }
   },
   "tasks": {

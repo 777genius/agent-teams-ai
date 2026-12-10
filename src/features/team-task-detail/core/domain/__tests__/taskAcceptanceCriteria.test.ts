@@ -1,14 +1,7 @@
-import { TASK_CRITERION_STATUS_VALUES } from '@shared/types/team';
+import { TASK_CRITERION_STATUS_VALUES } from '@shared/types/acceptanceCriteria';
 import { describe, expect, it } from 'vitest';
 
-import {
-  buildAcceptanceCriteriaView,
-  CRITERION_CLAIM_NOTICE,
-  CRITERION_EVIDENCE_MISSING_LABEL,
-  CRITERION_ID_CONFLICT_LABEL,
-  CRITERION_PROVENANCE_MISSING_LABEL,
-  TASK_CRITERION_STATUS_LABELS,
-} from '../taskAcceptanceCriteria';
+import { buildAcceptanceCriteriaView } from '../taskAcceptanceCriteria';
 
 const FOUR_STATES = [
   { id: 'c1', text: 'First criterion', status: 'not_assessed' },
@@ -30,7 +23,7 @@ describe('taskAcceptanceCriteria view model', () => {
     ]);
   });
 
-  it('maps the four frozen identifiers to the four contract labels', () => {
+  it('keeps the four frozen status identifiers, in order, as structured fields', () => {
     expect([...TASK_CRITERION_STATUS_VALUES]).toEqual([
       'not_assessed',
       'verified',
@@ -38,14 +31,15 @@ describe('taskAcceptanceCriteria view model', () => {
       'needs_evidence',
     ]);
     const rows = buildAcceptanceCriteriaView(FOUR_STATES);
-    expect(rows.map((row) => row.statusLabel)).toEqual([
-      'Not assessed',
-      'Verified',
-      'Violated',
-      'Needs more evidence',
+    expect(rows.map((row) => row.status)).toEqual([
+      'not_assessed',
+      'verified',
+      'violated',
+      'needs_evidence',
     ]);
-    expect(new Set(rows.map((row) => row.statusLabel)).size).toBe(4);
-    expect(TASK_CRITERION_STATUS_LABELS.verified).toBe('Verified');
+    expect(new Set(rows.map((row) => row.status)).size).toBe(4);
+    // Wording is composed by the renderer from catalog keys, never here.
+    expect(rows[1]).not.toHaveProperty('statusLabel');
   });
 
   it('never promotes unknown, missing or malformed statuses to a verified state', () => {
@@ -61,7 +55,7 @@ describe('taskAcceptanceCriteria view model', () => {
     expect(rows.some((row) => row.status === 'verified')).toBe(false);
   });
 
-  it('shows provenance and evidence when recorded, and marks their absence explicitly', () => {
+  it('shows provenance and evidence structurally, and marks their absence explicitly', () => {
     const [withProvenance, withoutProvenance] = buildAcceptanceCriteriaView([
       {
         id: 'p1',
@@ -75,24 +69,26 @@ describe('taskAcceptanceCriteria view model', () => {
       },
       { id: 'p2', text: 'without provenance', status: 'verified' },
     ]);
-    expect(withProvenance.recordedByLabel).toBe('Recorded by qa-reviewer');
+    expect(withProvenance.recordedBy).toBe('qa-reviewer');
     expect(withProvenance.recordedAt).toBe('2026-12-07T10:00:00.000Z');
     expect(withProvenance.evidenceReference).toBe('ci://run/42');
-    expect(withProvenance.evidenceLabel).toBe('Evidence: ci://run/42');
     expect(withProvenance.hasProvenance).toBe(true);
+    expect(withProvenance).not.toHaveProperty('recordedByLabel');
+    expect(withProvenance).not.toHaveProperty('evidenceLabel');
 
-    expect(withoutProvenance.recordedByLabel).toBe(CRITERION_PROVENANCE_MISSING_LABEL);
-    expect(withoutProvenance.evidenceLabel).toBe(CRITERION_EVIDENCE_MISSING_LABEL);
+    expect(withoutProvenance.recordedBy).toBeNull();
+    expect(withoutProvenance.recordedAt).toBeNull();
     expect(withoutProvenance.evidenceReference).toBeNull();
     expect(withoutProvenance.hasProvenance).toBe(false);
   });
 
-  it('always states that a recorded status is a claim, not independent verification', () => {
+  it('exposes claim attribution structurally without composing claim wording', () => {
     const rows = buildAcceptanceCriteriaView([
       { id: 'c1', text: 't', status: 'verified', provenance: { recordedBy: 'engineer' } },
     ]);
-    expect(rows[0].claimNotice).toBe(CRITERION_CLAIM_NOTICE);
-    expect(rows[0].claimNotice).toContain('not independently verified');
+    expect(rows[0].status).toBe('verified');
+    expect(rows[0].recordedBy).toBe('engineer');
+    expect(rows[0]).not.toHaveProperty('claimNotice');
   });
 
   it('treats absent, empty and malformed criteria as no criteria (legacy tasks)', () => {
@@ -137,14 +133,14 @@ describe('taskAcceptanceCriteria view model', () => {
     expect(new Set(rows.map((row) => row.viewKey)).size).toBe(4);
   });
 
-  it('states the identity conflict in words rather than implying verification', () => {
+  it('marks identity conflicts structurally without wording in the domain view', () => {
     const rows = buildAcceptanceCriteriaView([
       { id: 'dup', text: 'first', status: 'verified' },
       { id: 'dup', text: 'second', status: 'violated' },
     ]);
-    expect(CRITERION_ID_CONFLICT_LABEL).toContain('Duplicate criterion id');
-    expect(CRITERION_ID_CONFLICT_LABEL).not.toMatch(/verified|proven|confirmed/i);
-    expect(rows[0].claimNotice).toBe(CRITERION_CLAIM_NOTICE);
+    expect(rows.map((row) => row.idConflict)).toEqual([true, true]);
+    expect(rows.map((row) => row.status)).toEqual(['verified', 'violated']);
+    expect(rows[0]).not.toHaveProperty('claimNotice');
   });
 
   it('keeps duplicate ids that sit next to malformed entries', () => {

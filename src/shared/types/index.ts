@@ -25,6 +25,7 @@ export type * from './api';
 export type * from './ipc';
 
 // Re-export Team Management types
+export type * from './acceptanceCriteria';
 export type * from './openCodeStopHandshakeFailure';
 export type * from './team';
 

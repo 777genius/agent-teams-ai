@@ -1129,7 +1129,8 @@
       "comments": "コメント",
       "description": "コンテンツ",
       "taskLogs": "タスクログ",
-      "workflowHistory": "ワークフロー履歴"
+      "workflowHistory": "ワークフロー履歴",
+      "acceptanceCriteria": "受け入れ基準"
     },
     "unassigned": "非署名",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "承認済み",
       "needsFix": "ニーズの修正",
       "inReview": "レビュー"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "未評価",
+        "verified": "確認済み",
+        "violated": "違反",
+        "needs_evidence": "追加の証拠が必要"
+      },
+      "recordedBy": "{{recordedBy}} が記録",
+      "provenanceMissing": "記録元が記録されていません",
+      "evidence": "証拠: {{evidenceReference}}",
+      "evidenceMissing": "証拠参照が記録されていません",
+      "claimNotice": "記録された主張 — 独立に検証されていません",
+      "idConflict": "重複する基準ID — 別の記録済み基準もこのIDを使用しています"
     }
   },
   "tasks": {

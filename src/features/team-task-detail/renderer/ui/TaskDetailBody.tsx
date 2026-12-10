@@ -233,7 +233,7 @@ export const TaskDetailBody = ({
       {currentTask.acceptanceCriteria?.length ? (
         <CollapsibleTeamSection
           variant="flat"
-          title="Acceptance criteria"
+          title={t('taskDetail.sections.acceptanceCriteria')}
           icon={<ListChecks size={14} />}
           badge={currentTask.acceptanceCriteria.length}
           contentClassName="pl-2.5"

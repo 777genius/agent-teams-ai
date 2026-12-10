@@ -1131,7 +1131,8 @@
       "comments": "Maoni",
       "description": "Maelezo",
       "taskLogs": "Kumbukumbu za Kazi",
-      "workflowHistory": "Historia ya Mtiririko wa Kazi"
+      "workflowHistory": "Historia ya Mtiririko wa Kazi",
+      "acceptanceCriteria": "Vigezo vya kukubalika"
     },
     "unassigned": "Hawajakabidhiwa",
     "workflow": {
@@ -1187,6 +1188,20 @@
       "approved": "Imeidhinishwa",
       "needsFix": "Inahitaji marekebisho",
       "inReview": "Katika mapitio"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Haijatathminiwa",
+        "verified": "Imethibitishwa",
+        "violated": "Imekiukwa",
+        "needs_evidence": "Ushahidi zaidi unahitajika"
+      },
+      "recordedBy": "Imerekodiwa na {{recordedBy}}",
+      "provenanceMissing": "Chanzo cha kurekodi hakikurekodiwa",
+      "evidence": "Ushahidi: {{evidenceReference}}",
+      "evidenceMissing": "Hakuna marejeleo ya ushahidi yaliyorekodiwa",
+      "claimNotice": "Dai lililorekodiwa — halijathibitishwa kwa kujitegemea",
+      "idConflict": "Kitambulisho cha kigezo marambili — kigezo kingine kilichorekodiwa pia hutumia kitambulisho hiki"
     }
   },
   "tasks": {

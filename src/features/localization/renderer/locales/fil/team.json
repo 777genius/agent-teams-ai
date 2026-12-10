@@ -1129,7 +1129,8 @@
       "comments": "Mga Komento",
       "description": "Paglalarawan",
       "taskLogs": "Mga Task Log",
-      "workflowHistory": "Kasaysayan ng Workflow"
+      "workflowHistory": "Kasaysayan ng Workflow",
+      "acceptanceCriteria": "Pamantayan sa pagtanggap"
     },
     "unassigned": "Hindi nakatalaga",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "Inaprubahan",
       "needsFix": "Kailangang ayusin",
       "inReview": "Sinusuri"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Hindi pa nasuri",
+        "verified": "Na-verify",
+        "violated": "Nalabag",
+        "needs_evidence": "Kailangan ng higit pang ebidensya"
+      },
+      "recordedBy": "Naitala ni {{recordedBy}}",
+      "provenanceMissing": "Hindi naitala ang pinagmulan ng tala",
+      "evidence": "Ebidensya: {{evidenceReference}}",
+      "evidenceMissing": "Walang naitalang sanggunian ng ebidensya",
+      "claimNotice": "Naitalang pag-angkin — hindi independiyenteng na-verify",
+      "idConflict": "Dobleng criterion id — ginagamit din ito ng isa pang naitalang criterion"
     }
   },
   "tasks": {

@@ -9,7 +9,7 @@ import type { TaskAcceptanceCriterion, TeamTask } from '@shared/types';
 
 // Never touch the real ~/.claude task store.
 vi.mock('@main/utils/pathDecoder', () => ({
-  getTasksBasePath: () => process.env.TV_TEST_TASKS_BASE as string,
+  getTasksBasePath: () => process.env.TV_TEST_TASKS_BASE!,
 }));
 
 const TEAM = 'team-a';

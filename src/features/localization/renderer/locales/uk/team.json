@@ -1190,7 +1190,8 @@
       "comments": "Коментарі",
       "description": "Опис",
       "taskLogs": "Журнали завдання",
-      "workflowHistory": "Історія робочого процесу"
+      "workflowHistory": "Історія робочого процесу",
+      "acceptanceCriteria": "Критерії прийняття"
     },
     "unassigned": "Не призначено",
     "workflow": {
@@ -1250,6 +1251,20 @@
       "reviewed": "Перевірено",
       "needsFix": "Потребує виправлення",
       "inReview": "На перегляді"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Не оцінено",
+        "verified": "Перевірено",
+        "violated": "Порушено",
+        "needs_evidence": "Потрібно більше доказів"
+      },
+      "recordedBy": "Записано: {{recordedBy}}",
+      "provenanceMissing": "Джерело запису не вказано",
+      "evidence": "Доказ: {{evidenceReference}}",
+      "evidenceMissing": "Посилання на доказ не вказано",
+      "claimNotice": "Зафіксоване твердження — не перевірено незалежно",
+      "idConflict": "Дубльований ID критерію — інший зафіксований критерій також використовує цей ID"
     }
   },
   "tasks": {

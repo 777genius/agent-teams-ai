@@ -1129,7 +1129,8 @@
       "comments": "Komentar",
       "description": "Deskripsi",
       "taskLogs": "Log Tugas",
-      "workflowHistory": "Riwayat Workflow"
+      "workflowHistory": "Riwayat Workflow",
+      "acceptanceCriteria": "Kriteria penerimaan"
     },
     "unassigned": "Tak ditugaskan",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "Disetujui",
       "needsFix": "Perlu diperbaiki",
       "inReview": "Dalam ulasan"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Belum dinilai",
+        "verified": "Terverifikasi",
+        "violated": "Dilanggar",
+        "needs_evidence": "Perlu bukti lebih lanjut"
+      },
+      "recordedBy": "Dicatat oleh {{recordedBy}}",
+      "provenanceMissing": "Sumber pencatatan tidak dicatat",
+      "evidence": "Bukti: {{evidenceReference}}",
+      "evidenceMissing": "Tidak ada referensi bukti yang dicatat",
+      "claimNotice": "Klaim tercatat — tidak diverifikasi secara independen",
+      "idConflict": "ID kriteria duplikat — kriteria tercatat lain juga menggunakan ID ini"
     }
   },
   "tasks": {

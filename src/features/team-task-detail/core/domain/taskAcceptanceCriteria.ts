@@ -2,38 +2,17 @@ import {
   isTaskCriterionVerificationStatus,
   type TaskCriterionStatusProvenance,
   type TaskCriterionVerificationStatus,
-} from '@shared/types/team';
+} from '@shared/types/acceptanceCriteria';
 
 /**
- * Frozen display labels for the four criterion states (R2).
- * The machine-readable identifiers live in `TASK_CRITERION_STATUS_VALUES`.
+ * Structured display row for one recorded criterion. This core-domain view is
+ * locale-free: it carries machine-readable fields only, and the renderer
+ * composes translated labels from them (status text, claim notice, provenance
+ * and evidence wording all live in `taskDetail.acceptanceCriteria.*` catalog
+ * keys). A recorded status is a claim by whoever recorded it — never
+ * independent proof of verification — and missing provenance/evidence stays
+ * explicitly absent (`null`) instead of being rendered as verified.
  */
-export const TASK_CRITERION_STATUS_LABELS: Record<TaskCriterionVerificationStatus, string> = {
-  not_assessed: 'Not assessed',
-  verified: 'Verified',
-  violated: 'Violated',
-  needs_evidence: 'Needs more evidence',
-};
-
-/**
- * Every recorded status is a claim by whoever recorded it. This surface never
- * asserts independent verification (R3).
- */
-export const CRITERION_CLAIM_NOTICE = 'Recorded claim — not independently verified';
-
-/** Explicit absence marker: missing provenance is never rendered as verification (R3.4). */
-export const CRITERION_PROVENANCE_MISSING_LABEL = 'Recording source not recorded';
-
-/** Explicit absence marker for a missing evidence reference. */
-export const CRITERION_EVIDENCE_MISSING_LABEL = 'No evidence reference recorded';
-
-/**
- * Explicit identity-conflict marker. Two recorded criteria carrying the same
- * identifier are both shown; neither id is rewritten to make the pair unique.
- */
-export const CRITERION_ID_CONFLICT_LABEL =
-  'Duplicate criterion id — another recorded criterion uses this id';
-
 export interface AcceptanceCriterionView {
   /** Authoritative identifier as recorded; never rewritten to disambiguate. */
   id: string;
@@ -42,14 +21,13 @@ export interface AcceptanceCriterionView {
   /** True when another recorded criterion carries the same identifier. */
   idConflict: boolean;
   text: string;
+  /** Recorded verification state; unknown values degrade to `not_assessed`. */
   status: TaskCriterionVerificationStatus;
-  statusLabel: string;
-  /** e.g. "Recorded by qa" or the explicit missing marker. */
-  recordedByLabel: string;
+  /** Who recorded the status claim, or `null` when none was recorded. */
+  recordedBy: string | null;
   recordedAt: string | null;
+  /** Evidence reference recorded with the claim, or `null` when none was recorded. */
   evidenceReference: string | null;
-  evidenceLabel: string;
-  claimNotice: string;
   hasProvenance: boolean;
 }
 
@@ -118,16 +96,9 @@ export function buildAcceptanceCriteriaView(criteria: unknown): AcceptanceCriter
       idConflict: (idCounts.get(id) ?? 0) > 1,
       text,
       status,
-      statusLabel: TASK_CRITERION_STATUS_LABELS[status],
-      recordedByLabel: provenance?.recordedBy
-        ? `Recorded by ${provenance.recordedBy}`
-        : CRITERION_PROVENANCE_MISSING_LABEL,
+      recordedBy: provenance?.recordedBy ?? null,
       recordedAt: provenance?.recordedAt ?? null,
       evidenceReference: provenance?.evidenceReference ?? null,
-      evidenceLabel: provenance?.evidenceReference
-        ? `Evidence: ${provenance.evidenceReference}`
-        : CRITERION_EVIDENCE_MISSING_LABEL,
-      claimNotice: CRITERION_CLAIM_NOTICE,
       hasProvenance: Boolean(provenance),
     });
   }

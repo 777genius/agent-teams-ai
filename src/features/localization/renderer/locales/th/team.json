@@ -1129,7 +1129,8 @@
       "comments": "ความคิดเห็น",
       "description": "คำอธิบาย",
       "taskLogs": "บันทึกงาน",
-      "workflowHistory": "ประวัติเวิร์กโฟลว์"
+      "workflowHistory": "ประวัติเวิร์กโฟลว์",
+      "acceptanceCriteria": "เกณฑ์การยอมรับ"
     },
     "unassigned": "ยังไม่ได้มอบหมาย",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "อนุมัติแล้ว",
       "needsFix": "ต้องแก้ไข",
       "inReview": "กำลังรีวิว"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "ยังไม่ได้ประเมิน",
+        "verified": "ตรวจสอบแล้ว",
+        "violated": "ละเมิด",
+        "needs_evidence": "ต้องการหลักฐานเพิ่มเติม"
+      },
+      "recordedBy": "บันทึกโดย {{recordedBy}}",
+      "provenanceMissing": "ไม่ได้บันทึกแหล่งที่มาของการบันทึก",
+      "evidence": "หลักฐาน: {{evidenceReference}}",
+      "evidenceMissing": "ไม่มีการบันทึกการอ้างอิงหลักฐาน",
+      "claimNotice": "ข้อกล่าวอ้างที่บันทึกไว้ — ไม่ได้รับการตรวจสอบอย่างเป็นอิสระ",
+      "idConflict": "ID เกณฑ์ซ้ำ — เกณฑ์อื่นที่บันทึกไว้ก็ใช้ ID นี้เช่นกัน"
     }
   },
   "tasks": {

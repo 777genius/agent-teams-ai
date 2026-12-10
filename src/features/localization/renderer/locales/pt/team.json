@@ -1129,7 +1129,8 @@
       "comments": "Observações",
       "description": "Designação das mercadorias",
       "taskLogs": "Registos de Tarefas",
-      "workflowHistory": "Histórico de fluxo de trabalho"
+      "workflowHistory": "Histórico de fluxo de trabalho",
+      "acceptanceCriteria": "Critérios de aceitação"
     },
     "unassigned": "Não atribuído",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "Aprovado",
       "needsFix": "Precisa de correção",
       "inReview": "Em reexame"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Não avaliado",
+        "verified": "Verificado",
+        "violated": "Violado",
+        "needs_evidence": "É necessária mais evidência"
+      },
+      "recordedBy": "Registado por {{recordedBy}}",
+      "provenanceMissing": "Fonte do registo não registada",
+      "evidence": "Evidência: {{evidenceReference}}",
+      "evidenceMissing": "Nenhuma referência de evidência registada",
+      "claimNotice": "Afirmação registada — não verificada de forma independente",
+      "idConflict": "ID de critério duplicado — outro critério registado também usa este ID"
     }
   },
   "tasks": {

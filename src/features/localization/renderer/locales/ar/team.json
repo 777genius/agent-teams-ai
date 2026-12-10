@@ -1129,7 +1129,8 @@
       "comments": "التعليقات",
       "description": "الوصف",
       "taskLogs": "فرقة العمل",
-      "workflowHistory": "التاريخ"
+      "workflowHistory": "التاريخ",
+      "acceptanceCriteria": "معايير القبول"
     },
     "unassigned": "غير موقعة",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "الوظائف المعتمدة",
       "needsFix": "الحاجة إلى إصلاح",
       "inReview": "قيد الاستعراض"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "لم يتم التقييم",
+        "verified": "تم التحقق",
+        "violated": "تم الانتهاك",
+        "needs_evidence": "يحتاج إلى مزيد من الأدلة"
+      },
+      "recordedBy": "سجّله {{recordedBy}}",
+      "provenanceMissing": "لم يُسجَّل مصدر التسجيل",
+      "evidence": "الدليل: {{evidenceReference}}",
+      "evidenceMissing": "لم يُسجَّل مرجع دليل",
+      "claimNotice": "ادعاء مسجّل — لم يتم التحقق منه بشكل مستقل",
+      "idConflict": "معرّف معيار مكرر — يستخدمه معيار مسجّل آخر أيضًا"
     }
   },
   "tasks": {

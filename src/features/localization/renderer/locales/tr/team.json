@@ -1129,7 +1129,8 @@
       "comments": "Yorumlar",
       "description": "Açıklama",
       "taskLogs": "Görev Günlükleri",
-      "workflowHistory": "İş Akışı Geçmişi"
+      "workflowHistory": "İş Akışı Geçmişi",
+      "acceptanceCriteria": "Kabul kriterleri"
     },
     "unassigned": "Atanmamış",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "Onaylandı",
       "needsFix": "Düzeltme gerekir",
       "inReview": "İncelemede"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Değerlendirilmedi",
+        "verified": "Doğrulandı",
+        "violated": "İhlal edildi",
+        "needs_evidence": "Daha fazla kanıt gerekli"
+      },
+      "recordedBy": "{{recordedBy}} tarafından kaydedildi",
+      "provenanceMissing": "Kayıt kaynağı kaydedilmedi",
+      "evidence": "Kanıt: {{evidenceReference}}",
+      "evidenceMissing": "Kaydedilmiş kanıt başvurusu yok",
+      "claimNotice": "Kaydedilmiş iddia — bağımsız olarak doğrulanmadı",
+      "idConflict": "Yinelenen kriter kimliği — kayıtlı başka bir kriter de bu kimliği kullanıyor"
     }
   },
   "tasks": {

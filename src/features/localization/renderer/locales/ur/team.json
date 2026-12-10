@@ -1129,7 +1129,8 @@
       "comments": "تبصرے",
       "description": "تفصیل",
       "taskLogs": "فوری لاگس",
-      "workflowHistory": "کام کی تاریخ"
+      "workflowHistory": "کام کی تاریخ",
+      "acceptanceCriteria": "قبولیت کے معیارات"
     },
     "unassigned": "غیر متصل",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "غیر متصل",
       "needsFix": "ضرورت کو درست کریں",
       "inReview": "غور کریں"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "جائزہ نہیں لیا گیا",
+        "verified": "تصدیق شدہ",
+        "violated": "خلاف ورزی ہوئی",
+        "needs_evidence": "مزید ثبوت درکار ہے"
+      },
+      "recordedBy": "{{recordedBy}} نے ریکارڈ کیا",
+      "provenanceMissing": "ریکارڈنگ کا ذریعہ ریکارڈ نہیں کیا گیا",
+      "evidence": "ثبوت: {{evidenceReference}}",
+      "evidenceMissing": "کوئی ثبوت حوالہ ریکارڈ نہیں کیا گیا",
+      "claimNotice": "ریکارڈ شدہ دعویٰ — آزادانہ تصدیق نہیں کی گئی",
+      "idConflict": "ڈپلیکیٹ معیار ID — ایک اور ریکارڈ شدہ معیار بھی یہی ID استعمال کرتا ہے"
     }
   },
   "tasks": {

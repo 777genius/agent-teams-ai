@@ -252,6 +252,7 @@ import {
   validateTeamName,
 } from './guards';
 import {
+  parseAcceptanceCriteria,
   parseOptionalLaunchProviderBackendId,
   parseOptionalMemberEffort,
   parseOptionalMemberProviderId,
@@ -4216,96 +4217,17 @@ async function handleUpdateTaskFields(
     return { success: false, error: 'groupChatId must be a UUID string or null' };
   }
 
-  const { acceptanceCriteria: rawAcceptanceCriteria } = fields as {
-    acceptanceCriteria?: unknown;
-  };
-  let nextAcceptanceCriteria: NonNullable<TaskFieldUpdates['acceptanceCriteria']> | undefined;
-  if (rawAcceptanceCriteria !== undefined) {
-    if (!Array.isArray(rawAcceptanceCriteria)) {
-      return { success: false, error: 'acceptanceCriteria must be an array' };
-    }
-    if (rawAcceptanceCriteria.length > 100) {
-      return { success: false, error: 'acceptanceCriteria must contain at most 100 entries' };
-    }
-    const criterionStatuses = ['not_assessed', 'verified', 'violated', 'needs_evidence'] as const;
-    const seenCriterionIds = new Set<string>();
-    const parsedCriteria: NonNullable<TaskFieldUpdates['acceptanceCriteria']> = [];
-    for (const entry of rawAcceptanceCriteria) {
-      if (!entry || typeof entry !== 'object') {
-        return { success: false, error: 'Each acceptance criterion must be an object' };
-      }
-      const criterion = entry as Record<string, unknown>;
-      const criterionId = typeof criterion.id === 'string' ? criterion.id.trim() : '';
-      if (!criterionId || criterionId.length > 200) {
-        return {
-          success: false,
-          error: 'Criterion id must be a non-empty string of at most 200 characters',
-        };
-      }
-      if (seenCriterionIds.has(criterionId)) {
-        return { success: false, error: `Duplicate acceptance criterion id: ${criterionId}` };
-      }
-      seenCriterionIds.add(criterionId);
-      if (typeof criterion.text !== 'string' || !criterion.text.trim()) {
-        return { success: false, error: 'Criterion text must be a non-empty string' };
-      }
-      if (criterion.text.length > 4000) {
-        return { success: false, error: 'Criterion text must be 4000 characters or less' };
-      }
-      if (!criterionStatuses.includes(criterion.status as (typeof criterionStatuses)[number])) {
-        return {
-          success: false,
-          error: `Criterion status must be one of: ${criterionStatuses.join(', ')}`,
-        };
-      }
-      const rawProvenance = criterion.provenance;
-      let provenance:
-        | NonNullable<NonNullable<TaskFieldUpdates['acceptanceCriteria']>[number]['provenance']>
-        | undefined;
-      if (rawProvenance !== undefined && rawProvenance !== null) {
-        if (typeof rawProvenance !== 'object') {
-          return { success: false, error: 'Criterion provenance must be an object' };
-        }
-        const row = rawProvenance as Record<string, unknown>;
-        const next: {
-          recordedBy?: string;
-          recordedAt?: string;
-          evidenceReference?: string;
-        } = {};
-        for (const key of ['recordedBy', 'recordedAt', 'evidenceReference'] as const) {
-          const value = row[key];
-          if (value === undefined || value === null) continue;
-          if (typeof value !== 'string') {
-            return {
-              success: false,
-              error: `Criterion provenance field "${key}" must be a string`,
-            };
-          }
-          if (value.length > 1000) {
-            return {
-              success: false,
-              error: `Criterion provenance field "${key}" must be 1000 characters or less`,
-            };
-          }
-          next[key] = value;
-        }
-        if (Object.keys(next).length > 0) provenance = next;
-      }
-      parsedCriteria.push({
-        id: criterionId,
-        text: criterion.text,
-        status: criterion.status as (typeof criterionStatuses)[number],
-        ...(provenance ? { provenance } : {}),
-      });
-    }
-    nextAcceptanceCriteria = parsedCriteria;
-  }
+  const { acceptanceCriteria: rawAcceptanceCriteria } = fields as { acceptanceCriteria?: unknown };
   const validFields: TaskFieldUpdates = {};
   if (typeof subject === 'string') validFields.subject = subject.trim();
   if (typeof description === 'string') validFields.description = description;
   if (groupChatId === null || typeof groupChatId === 'string')
     validFields.groupChatId = groupChatId;
-  if (nextAcceptanceCriteria !== undefined) validFields.acceptanceCriteria = nextAcceptanceCriteria;
+  if (rawAcceptanceCriteria !== undefined) {
+    const parsedCriteria = parseAcceptanceCriteria(rawAcceptanceCriteria);
+    if (!parsedCriteria.valid) return { success: false, error: parsedCriteria.error };
+    validFields.acceptanceCriteria = parsedCriteria.value;
+  }
 
   if (Object.keys(validFields).length === 0) {
     return { success: false, error: 'At least one field must be provided' };

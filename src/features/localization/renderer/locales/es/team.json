@@ -1129,7 +1129,8 @@
       "comments": "Comentarios",
       "description": "Descripción",
       "taskLogs": "Logros de tareas",
-      "workflowHistory": "Historia del flujo de trabajo"
+      "workflowHistory": "Historia del flujo de trabajo",
+      "acceptanceCriteria": "Criterios de aceptación"
     },
     "unassigned": "No asignados",
     "workflow": {
@@ -1185,6 +1186,20 @@
       "approved": "Aprobado",
       "needsFix": "Necesidades arregladas",
       "inReview": "En examen"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "No evaluado",
+        "verified": "Verificado",
+        "violated": "Incumplido",
+        "needs_evidence": "Se necesita más evidencia"
+      },
+      "recordedBy": "Registrado por {{recordedBy}}",
+      "provenanceMissing": "Fuente del registro no registrada",
+      "evidence": "Evidencia: {{evidenceReference}}",
+      "evidenceMissing": "No se registró referencia de evidencia",
+      "claimNotice": "Afirmación registrada — no verificada de forma independiente",
+      "idConflict": "ID de criterio duplicado — otro criterio registrado usa este ID"
     }
   },
   "tasks": {

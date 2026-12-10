@@ -1,10 +1,35 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { describe, expect, it } from 'vitest';
-
-import { CRITERION_ID_CONFLICT_LABEL } from '../../core/domain/taskAcceptanceCriteria';
+import { describe, expect, it, vi } from 'vitest';
 
 import { TaskAcceptanceCriteriaSection } from './TaskAcceptanceCriteriaSection';
+
+vi.mock('@features/localization/renderer', () => ({
+  useAppTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) => {
+      const templates: Record<string, string> = {
+        'taskDetail.acceptanceCriteria.status.not_assessed': 'Not assessed',
+        'taskDetail.acceptanceCriteria.status.verified': 'Verified',
+        'taskDetail.acceptanceCriteria.status.violated': 'Violated',
+        'taskDetail.acceptanceCriteria.status.needs_evidence': 'Needs more evidence',
+        'taskDetail.acceptanceCriteria.recordedBy': 'Recorded by {{recordedBy}}',
+        'taskDetail.acceptanceCriteria.provenanceMissing': 'Recording source not recorded',
+        'taskDetail.acceptanceCriteria.evidence': 'Evidence: {{evidenceReference}}',
+        'taskDetail.acceptanceCriteria.evidenceMissing': 'No evidence reference recorded',
+        'taskDetail.acceptanceCriteria.claimNotice': 'Recorded claim — not independently verified',
+        'taskDetail.acceptanceCriteria.idConflict':
+          'Duplicate criterion id — another recorded criterion uses this id',
+      };
+      let text = templates[key] ?? key;
+      for (const [name, value] of Object.entries(options ?? {})) {
+        text = text.replaceAll(`{{${name}}}`, String(value));
+      }
+      return text;
+    },
+  }),
+}));
+
+const DUPLICATE_ID_LABEL = 'Duplicate criterion id — another recorded criterion uses this id';
 
 const render = (criteria: unknown): string =>
   renderToStaticMarkup(<TaskAcceptanceCriteriaSection criteria={criteria} />);
@@ -49,6 +74,10 @@ describe('TaskAcceptanceCriteriaSection', () => {
     expect(markup).toContain('Evidence: docs/evidence.md');
     expect(markup).toContain('not independently verified');
     expect(markup).not.toMatch(/independently (proven|confirmed)/i);
+    // Long unbroken criterion ids/provenance must wrap inside the clipped
+    // section container: criterion text and the metadata block both carry
+    // break-words.
+    expect(markup.match(/break-words/g)).toHaveLength(2);
   });
 
   it('marks missing provenance and missing evidence explicitly', () => {
@@ -91,7 +120,7 @@ describe('TaskAcceptanceCriteriaSection', () => {
       { id: 'dup', text: 'second', status: 'not_assessed' },
     ]);
     expect(markup.match(/data-criterion-id-conflict="true"/g)).toHaveLength(2);
-    expect(markup).toContain(CRITERION_ID_CONFLICT_LABEL);
+    expect(markup).toContain(DUPLICATE_ID_LABEL);
     expect(markup).not.toMatch(/all verified/i);
   });
 
@@ -101,6 +130,6 @@ describe('TaskAcceptanceCriteriaSection', () => {
       { id: 'c2', text: 'Beta', status: 'verified' },
     ]);
     expect(markup).not.toContain('data-criterion-id-conflict');
-    expect(markup).not.toContain(CRITERION_ID_CONFLICT_LABEL);
+    expect(markup).not.toContain(DUPLICATE_ID_LABEL);
   });
 });
