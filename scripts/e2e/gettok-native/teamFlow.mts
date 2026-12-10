@@ -78,11 +78,46 @@ export async function configureOrdinaryRuntime(
   await writeFile(
     path.join(desktop.dirs.claude, 'agent-teams-config.json'),
     JSON.stringify({
-      general: { appLocale: 'en', agentLanguage: 'en', theme: 'dark', defaultTab: 'dashboard' },
+      general: {
+        appLocale: 'en',
+        agentLanguage: 'en',
+        theme: 'dark',
+        defaultTab: 'dashboard',
+        // The disposable project has no session history before its first Launch.
+        customProjectPaths: [desktop.dirs.sandbox],
+      },
     }),
     { mode: 0o600 }
   );
 }
+/** Observe the actual persisted project catalog; never fabricate renderer project state. */
+async function waitForFixtureProject(desktop: DesktopFixture): Promise<void> {
+  const project = JSON.stringify(desktop.dirs.sandbox);
+  await withDeadline(
+    'load native fixture project catalog',
+    () =>
+      desktop.page.evaluate(`(() => {
+        const state = window.__agentTeamsDevStore.getState();
+        if (state.activeContextId !== 'local') throw new Error('Fixture requires local context');
+        return state.fetchRepositoryGroups();
+      })()`),
+    30_000
+  );
+  await poll(
+    'native fixture project in the committed catalog',
+    () =>
+      desktop.page.evaluate<boolean>(`(() => {
+        const state = window.__agentTeamsDevStore.getState();
+        if (state.activeContextId !== 'local' || state.repositoryGroupsError)
+          throw new Error('Fixture project catalog unavailable');
+        return !state.isContextSwitching &&
+          state.repositoryGroupsInitialized && !state.repositoryGroupsLoading &&
+          state.repositoryGroups.some(group => group.worktrees.some(worktree => worktree.path === ${project}));
+      })()`),
+    30_000
+  );
+}
+
 export function bindings(page: Page, team: string): Promise<GatewayMemberBindingDto[]> {
   return invokeBounded(page, 'gatewayProvider', 'listGatewayBindings', team);
 }
@@ -243,6 +278,8 @@ export async function prepareTeamThroughUi(
       });
     }
   })();
+  reportStage?.('wait-fixture-project-catalog');
+  await waitForFixtureProject(desktop);
   reportStage?.('open-create-team');
   // View navigation only. Connection/model mutations use actual rendered controls.
   await withDeadline(
@@ -800,6 +837,8 @@ async function openSavedTeamEditor(
   onStage?: (stage: string) => void
 ): Promise<Locator> {
   const page = desktop.page;
+  onStage?.('wait-fixture-project-catalog');
+  await waitForFixtureProject(desktop);
   onStage?.('open-team-tab');
   await withDeadline(
     'open team tab before edit member',
