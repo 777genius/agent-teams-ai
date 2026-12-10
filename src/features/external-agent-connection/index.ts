@@ -8,6 +8,7 @@ export {
 export {
   buildExternalAgentPrompt,
   buildMcpRegistrationCommand,
+  buildMcpRegistrationConfig,
 } from './core/domain/connectionPrompt';
 export {
   buildConnectionSetupPrompt,

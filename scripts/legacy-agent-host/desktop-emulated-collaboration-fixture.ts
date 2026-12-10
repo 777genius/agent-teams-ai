@@ -89,7 +89,6 @@ ${provider === 'codex' ? "if(process.argv.length===3&&process.argv[2]==='--versi
   const templates = selections.map(({ provider, memberName, executable, peers }) => {
     const memberId = `${memberName}-id`, principalId = `${memberName}-session`, environment = peers[0]!.environment;
     if (provider !== 'opencode') {
-      team.members.find(row => row.memberId === memberId)!.delivery = { ...team.binding, runId: team.scope.runId, memberId, generation: '1' };
       team.grants.push({ principalId, memberName, permissions: ['read', 'task.write', 'message.write'] });
     }
     return runtimeMemberProfileSchema.parse({ provider, teamId: team.binding.teamId, memberId, principalId,
@@ -103,7 +102,8 @@ ${provider === 'codex' ? "if(process.argv.length===3&&process.argv[2]==='--versi
       limits: { queuedInputs: 2, inputBytes: 65536, outputBytes: 1_000_000, outputEvents: 1500, pendingInteractions: 4, timeoutMs: 90_000 },
     });
   });
-  profile.runtime = { members: templates.slice(0, 2), providerTemplates: templates };
+  // This saved roster has no previous Runtime; original Launch captures these templates.
+  profile.runtime = { members: [], providerTemplates: templates };
   profile.management = selections.map(({ provider, executable, peers }) => providerManagementProfileSchema.parse({ provider,
     profileId: `TEST-collaboration-${provider}-management`, configRevision: `TEST-collaboration-${provider}-management`,
     accountBinding: 'TEST-no-vendor-account', cwd: team.savedSettings!.cwd, executable, environment: peers[1]!.environment,
@@ -131,6 +131,7 @@ ${provider === 'codex' ? "if(process.argv.length===3&&process.argv[2]==='--versi
     const connection = owner.connect(profile.principalId), subject = 'TEST mixed collaboration sidebar seed', commandId = 'TEST-collaboration-seed';
     const receipt = connection.execute({ commandId, operation: 'task.create', payload: { subject } });
     assert.equal(receipt.phase, 'completed'); const tasks = connection.listTasks(); assert.equal(tasks.length, 1);
+    assert.equal(record(connection.readSnapshot()).runtimeNeverLaunched, true);
     uiSeed = { taskId: tasks[0]!.id, subject, commandId };
     await writeFile(join(fixture.root, 'ui-seed-receipt.json'), JSON.stringify(receipt, null, 2), { mode: 0o600, flag: 'wx' });
   } finally { lease.release(); }
@@ -168,7 +169,11 @@ export async function verifyDesktopEmulatedCollaborationFixture(fixture: Desktop
   for (const path of selected.versionSentinel.versionPaths) assert.equal(await fileDigest(path), selected.versionSentinel.versionSha256);
   assert.equal(await fileDigest(fixture.descriptorPath), fixture.pins.descriptorSha256);
   const profile = readTeamHostProfile(fixture.profilePath, fixture.pins.profileSha256);
-  assert.equal(profile.runtime?.members.length, 2); assert.equal(profile.runtime?.providerTemplates?.length, 3); assert.equal(profile.management?.length, 3);
+  assert.equal(profile.runtime?.members.length, 0);
+  assert.equal(profile.teams[0]!.members.length, 2);
+  assert.ok(profile.teams[0]!.members.every(member => member.delivery === undefined));
+  assert.equal(profile.runtime?.providerTemplates?.length, 3);
+  assert.equal(profile.management?.length, 3);
   for (const row of [...profile.runtime!.members, ...profile.runtime!.providerTemplates!, ...profile.management!]) {
     const selection = selected.collaboration.selections.find(value => value.provider === row.provider); assert.ok(selection);
     assert.deepEqual(row.executable, selection.executable);

@@ -376,6 +376,7 @@ export function createTeamHost(
       ...(registry ? { registry } : {}),
       runtime: () => runtime,
       assertCurrent,
+      ...(imports ? { importOrigin: imports.origin } : {}),
     });
     const creationLaunch =
       registry && runtime && management

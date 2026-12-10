@@ -6,6 +6,9 @@ import {
   BOUND_CONTROL_CONTEXT_ENV,
   BOUND_CONTROL_URL_ENV,
   EXTERNAL_AGENT_CONNECTION_CHANNELS,
+  MCP_BACKEND_OWNER_ENV,
+  MCP_BRIDGE_TOKEN_ENV,
+  MCP_REGISTRATION_TOKEN_ENV,
 } from '../../contracts';
 import { hasReadyRendererAccess } from '../../core/domain/connectionSetupPrompt';
 import { BoundControlContext } from '../BoundControlContext';
@@ -18,16 +21,20 @@ import type {
   ExternalAgentConfirmation,
   ExternalAgentConnectionApi,
 } from '../../contracts';
+import type { McpRegistrationStore } from '../mcpRegistrationStore';
 import type { NativeRendererCdp } from '../NativeRendererCdp';
-import type { WebContents } from 'electron';
+import type { IpcMainInvokeEvent, WebContents } from 'electron';
 import type { FastifyInstance } from 'fastify';
 
 interface Dependencies {
   appInstanceId: string;
   userDataPath: string;
   cdp: NativeRendererCdp;
+  mcpCredentials: McpRegistrationStore;
+  captureBackendOwner(): { readonly selected: boolean; isCurrent(): boolean } | undefined;
   getRoot(): string;
   getMainContents(): WebContents | null;
+  isTrustedRenderer(url: string): boolean;
   getCdpEnabled(): boolean;
   getAppVersion(): string;
   isLocalContext(): boolean;
@@ -40,6 +47,9 @@ interface Dependencies {
     assertNoLiveConsumers?(): Promise<void>;
     stop(options?: { preventRestart?: boolean }): Promise<void>;
     appContext: { bind(env: Record<string, string | undefined>, httpEnabled: boolean): () => void };
+    configurePrivateChild(
+      factory: () => Promise<{ environment: Record<string, string>; revoke(): void }>
+    ): () => void;
   };
   httpEnabled: boolean;
   hasTeamManagement?(): boolean;
@@ -49,6 +59,11 @@ interface Dependencies {
 export interface DesktopExternalAgentConnection extends ExternalAgentConnectionApi {
   registerHttp(app: FastifyInstance): void;
   withExpectedContext<T>(expected: AppConnectionContext, operation: () => Promise<T>): Promise<T>;
+  withMcpBridge<T>(
+    headers: Record<string, string | string[] | undefined>,
+    operation: (isCurrent: () => boolean) => Promise<T>
+  ): Promise<T>;
+  assertMcpRegistrationSender(event: IpcMainInvokeEvent, expected?: AppConnectionContext): void;
   assertLaunchAdmission(): void;
   updateRoot(applyConfig: () => void): Promise<void>;
   changeContext(operation: () => Promise<void> | void): Promise<void>;
@@ -69,6 +84,12 @@ export function createDesktopExternalAgentConnection(
   let shutdownStop: Promise<void> | null = null;
   let shutdownDrain: Promise<void> | null = null;
   let revokeAuthority: (() => void) | null = null;
+  let registrationRotationRequired = false;
+  let privateOwner: {
+    selected: boolean;
+    context: AppConnectionContext;
+    isCurrent(): boolean;
+  } | null = null;
   const serialize = <T>(operation: () => Promise<T>): Promise<T> => {
     const result = tail.then(operation);
     tail = result.then(
@@ -88,13 +109,67 @@ export function createDesktopExternalAgentConnection(
     revokeAuthority = deps.mcp.appContext.bind(identity, deps.httpEnabled);
   };
   bindAuthority();
+  const revokePrivateFactory = deps.mcp.configurePrivateChild(async () => {
+    const original = context.snapshot(),
+      root = deps.getRoot(),
+      controlUrl = deps.getControlUrl(),
+      owner = deps.captureBackendOwner();
+    const selected = owner?.selected;
+    const ownerCurrent = () => {
+      try {
+        return owner?.isCurrent() === true;
+      } catch {
+        return false;
+      }
+    };
+    if (
+      stopping ||
+      !deps.isLocalContext() ||
+      !controlUrl ||
+      typeof selected !== 'boolean' ||
+      !ownerCurrent()
+    )
+      throw new Error('App connection unavailable.');
+    context.assertExpected(original);
+    const registration = selected
+      ? await deps.mcpCredentials.read(original.dataRootFingerprint)
+      : undefined;
+    context.assertExpected(original);
+    if (
+      stopping ||
+      !deps.isLocalContext() ||
+      !ownerCurrent() ||
+      root !== deps.getRoot() ||
+      controlUrl !== deps.getControlUrl()
+    )
+      throw new Error('App connection changed during preparation.');
+    const bridge =
+      registration === undefined ? undefined : context.captureMcpBridge(registration, ownerCurrent);
+    const captured = { selected, context: original, isCurrent: ownerCurrent };
+    privateOwner = captured;
+    return {
+      environment: {
+        [MCP_BACKEND_OWNER_ENV]: selected ? 'host' : 'legacy',
+        ...(bridge && registration !== undefined
+          ? {
+              [MCP_REGISTRATION_TOKEN_ENV]: registration,
+              [MCP_BRIDGE_TOKEN_ENV]: bridge.token,
+            }
+          : {}),
+      },
+      revoke: () => {
+        bridge?.revoke();
+        if (privateOwner === captured) privateOwner = null;
+      },
+    };
+  });
   const revokeEnvironment = configureDesktopMcpEnvironment(
     () => {
       const controlUrl = deps.getControlUrl();
       if (stopping || !context.isOpen || !deps.isLocalContext() || !controlUrl) {
         throw new Error('Desktop MCP control context is unavailable');
       }
-      // This factory is invoked only for a new owned child, never for discovery reads.
+      // Shared nonsecret context for existing provider consumers; private grants are separate.
       boundControlUrl = controlUrl;
       return Object.freeze({
         [BOUND_CONTROL_URL_ENV]: controlUrl,
@@ -113,6 +188,17 @@ export function createDesktopExternalAgentConnection(
   const connection = new ExternalAgentConnection({
     ...deps,
     context,
+    getMcpAuthentication: () => (privateOwner?.selected ? 'bearer' : undefined),
+    isMcpAdmissionCurrent: () => {
+      try {
+        if (!privateOwner?.isCurrent()) return false;
+        context.assertExpected(privateOwner.context);
+        if (privateOwner.selected) context.readMcpRegistration(privateOwner.context);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     getProfileFingerprint: () => profileFingerprint,
     getBoundControlUrl: () => boundControlUrl,
     startControl: async () => {
@@ -132,6 +218,10 @@ export function createDesktopExternalAgentConnection(
     await deps.reconfigureRoot();
     if (stopping) throw new Error('App connection is shutting down');
     bindAuthority();
+    if (registrationRotationRequired) {
+      await deps.mcpCredentials.rotate(context.snapshot().dataRootFingerprint);
+      registrationRotationRequired = false;
+    }
     context.rebind(deps.getRoot());
     return connection.retryConnection();
   };
@@ -157,6 +247,7 @@ export function createDesktopExternalAgentConnection(
       await deps.mcp.assertNoLiveConsumers?.();
       deps.assertNoLiveRuntimeConsumers?.();
       await context.closeAdmission();
+      registrationRotationRequired = true;
       clearConfirmation();
       if (stopping) throw new Error('App connection is shutting down');
       await deps.mcp.stop();
@@ -164,6 +255,8 @@ export function createDesktopExternalAgentConnection(
       revokeAuthority?.();
       revokeAuthority = null;
       try {
+        await deps.mcpCredentials.rotate(context.snapshot().dataRootFingerprint);
+        registrationRotationRequired = false;
         await operation();
         if (rootChanged) await deps.reconfigureRoot();
         if (stopping) throw new Error('App connection is shutting down');
@@ -185,6 +278,36 @@ export function createDesktopExternalAgentConnection(
     return shutdownDrain;
   };
   return {
+    withMcpBridge(headers, operation) {
+      if (stopping || !deps.isLocalContext()) throw new Error('Local app connection required.');
+      return context.withMcpBridge(headers, operation);
+    },
+    assertMcpRegistrationSender(event, expected) {
+      const contents = deps.getMainContents();
+      if (
+        !contents ||
+        contents.isDestroyed() ||
+        contents.isLoadingMainFrame() ||
+        event.sender !== contents ||
+        !event.senderFrame ||
+        event.senderFrame !== contents.mainFrame ||
+        !deps.isTrustedRenderer(event.senderFrame.url)
+      )
+        throw new Error('Original app window required.');
+      if (expected !== undefined) context.assertExpected(expected);
+    },
+    async getMcpRegistration(expected) {
+      if (stopping || !deps.isLocalContext()) throw new Error('Local app connection required.');
+      const captured = context.readMcpRegistration(expected);
+      const current = await deps.mcpCredentials.read(expected.dataRootFingerprint);
+      if (
+        current !== captured ||
+        context.readMcpRegistration(expected) !== captured ||
+        !deps.mcp.getCurrentHandle()
+      )
+        throw new Error('App connection changed. Refresh it before copying.');
+      return { token: captured, context: context.snapshot() };
+    },
     async withExpectedContext(expected, operation) {
       if (!deps.isLocalContext()) throw new Error('APP_CONTEXT_MISMATCH: Local context required');
       const release = context.admit(expected);
@@ -268,7 +391,10 @@ export function createDesktopExternalAgentConnection(
       revokeAuthority?.();
       revokeAuthority = null;
       // Teardown cannot wait behind a hung admitted request or lifecycle operation.
-      shutdownStop ??= deps.mcp.stop({ preventRestart: true }).finally(revokeEnvironment);
+      shutdownStop ??= deps.mcp.stop({ preventRestart: true }).finally(() => {
+        revokePrivateFactory();
+        revokeEnvironment();
+      });
       return shutdownStop;
     },
   };

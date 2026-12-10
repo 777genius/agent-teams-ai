@@ -1,5 +1,5 @@
 import { type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -231,31 +231,133 @@ describe('AgentTeamsMcpHttpServer', () => {
     // Synthetic private handoff refusal is separate from the original HTTP readiness.
     let refuse: ((error: Error) => void) | undefined, completeCleanup: (() => void) | undefined;
     const held = new FakeChildProcess(43124);
-    const observer = vi.spyOn(linuxLaunch, 'observeLinuxChildLaunchFailure').mockImplementation((original, listener) => {
-      expect(original).toBe(held); refuse = listener; return () => {};
-    });
-    hoisted.killProcessTreeAndWaitMock.mockImplementation(() => new Promise<void>(resolve => { completeCleanup = resolve; }));
+    const observer = vi
+      .spyOn(linuxLaunch, 'observeLinuxChildLaunchFailure')
+      .mockImplementation((original, listener) => {
+        expect(original).toBe(held);
+        refuse = listener;
+        return () => {};
+      });
+    hoisted.killProcessTreeAndWaitMock.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          completeCleanup = resolve;
+        })
+    );
     let readyLate: (() => void) | undefined;
     const selected = new AgentTeamsMcpHttpServer({
-      statePath: null, resolveLaunchSpec: async () => ({ command: 'node', args: ['/sandbox/mcp.js'] }),
-      allocatePort: async () => 41005, spawnProcess: () => held as unknown as ChildProcess,
-      waitForPort: () => new Promise<void>(resolve => { readyLate = resolve; }),
+      statePath: null,
+      resolveLaunchSpec: async () => ({ command: 'node', args: ['/sandbox/mcp.js'] }),
+      allocatePort: async () => 41005,
+      spawnProcess: () => held as unknown as ChildProcess,
+      waitForPort: () =>
+        new Promise<void>((resolve) => {
+          readyLate = resolve;
+        }),
     });
     try {
       let settled = false;
       const opening = selected.ensureStarted();
       const rejected = expect(opening).rejects.toMatchObject({ allocated: true, code: 'ENOENT' });
-      void opening.then(() => { settled = true; }, () => { settled = true; });
+      void opening.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        }
+      );
       await vi.waitFor(() => expect(refuse).toBeTypeOf('function'));
       refuse!(linuxChildLaunchFailure('exec', true, 2));
       await vi.waitFor(() => expect(completeCleanup).toBeTypeOf('function'));
       expect(hoisted.killProcessTreeAndWaitMock).toHaveBeenCalledExactlyOnceWith(held, 'SIGKILL');
-      expect(selected.getCurrentHandle()).toBeNull(); expect(settled).toBe(false);
-      readyLate!(); await Promise.resolve(); expect(selected.getCurrentHandle()).toBeNull();
-      held.emit('exit', 111, null); held.emit('close', 111, null); completeCleanup!();
+      expect(selected.getCurrentHandle()).toBeNull();
+      expect(settled).toBe(false);
+      readyLate!();
+      await Promise.resolve();
+      expect(selected.getCurrentHandle()).toBeNull();
+      held.emit('exit', 111, null);
+      held.emit('close', 111, null);
+      completeCleanup!();
       await rejected;
       expect(vi.mocked(console.warn)).not.toHaveBeenCalled();
-    } finally { observer.mockRestore(); }
+    } finally {
+      observer.mockRestore();
+    }
+  });
+
+  it('keeps private child grants outside launch identity and revokes the exact replaced child', async () => {
+    const children: FakeChildProcess[] = [],
+      environments: NodeJS.ProcessEnv[] = [];
+    const revocations: ReturnType<typeof vi.fn>[] = [];
+    const server = new AgentTeamsMcpHttpServer({
+      statePath: null,
+      allocatePort: async () => 41001,
+      resolveLaunchSpec: async () => ({
+        command: 'node',
+        args: ['/sandbox/mcp.js'],
+        env: { ORIGINAL: 'fixed' },
+      }),
+      spawnProcess: (_command, _args, env) => {
+        environments.push(env);
+        const child = new FakeChildProcess();
+        children.push(child);
+        return child as unknown as ChildProcess;
+      },
+      waitForPort: async () => undefined,
+    });
+    const revokeFactory = server.configurePrivateChild(async () => {
+      const revoke = vi.fn();
+      revocations.push(revoke);
+      return {
+        environment: {
+          AGENT_TEAMS_MCP_REGISTRATION_TOKEN: randomBytes(32).toString('base64url'),
+          AGENT_TEAMS_MCP_BRIDGE_TOKEN: randomBytes(32).toString('base64url'),
+        },
+        revoke,
+      };
+    });
+    const first = await server.ensureStarted();
+    expect(JSON.stringify(first).includes(environments[0]!.AGENT_TEAMS_MCP_BRIDGE_TOKEN!)).toBe(
+      false
+    );
+    children[0]!.emit('exit', 0, null);
+    expect(revocations[0]).toHaveBeenCalledOnce();
+    await server.ensureStarted();
+    expect(environments[0]!.AGENT_TEAMS_MCP_HTTP_LAUNCH_SPEC_HASH).toBe(
+      environments[1]!.AGENT_TEAMS_MCP_HTTP_LAUNCH_SPEC_HASH
+    );
+    expect(
+      environments[0]!.AGENT_TEAMS_MCP_BRIDGE_TOKEN !==
+        environments[1]!.AGENT_TEAMS_MCP_BRIDGE_TOKEN
+    ).toBe(true);
+    revokeFactory();
+    expect(revocations[1]).toHaveBeenCalledOnce();
+    children[1]!.emit('exit', 0, null);
+    await server.stop();
+    expect(vi.mocked(console.warn).mock.calls).toHaveLength(2);
+    expect(
+      vi
+        .mocked(console.warn)
+        .mock.calls.every((row) => row.join(' ').includes('exited after startup'))
+    ).toBe(true);
+    vi.mocked(console.warn).mockClear();
+  });
+
+  it('revokes a private grant when the actual spawn fails before a child exists', async () => {
+    const revoke = vi.fn();
+    const server = new AgentTeamsMcpHttpServer({
+      statePath: null,
+      allocatePort: async () => 41001,
+      resolveLaunchSpec: async () => ({ command: 'node', args: ['/sandbox/mcp.js'] }),
+      spawnProcess: () => {
+        throw new Error('Controlled spawn failure');
+      },
+    });
+    server.configurePrivateChild(async () => ({ environment: {}, revoke }));
+    await expect(server.ensureStarted()).rejects.toThrow('Controlled spawn failure');
+    expect(revoke).toHaveBeenCalledOnce();
+    expect(server.getCurrentHandle()).toBeNull();
   });
 
   it('starts the MCP server over HTTP with hidden app-owned process env', async () => {

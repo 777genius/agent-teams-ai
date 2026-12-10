@@ -3,6 +3,7 @@ import type { AttachmentReference } from '../attachments/uploadContracts.js';
 import type { CapturedCrossTeamIntent } from '../cross-team/contracts.js';
 import type { JsonValue } from '../contracts.js';
 export { modelSelectionSchema } from '../modelSelection.js';
+export { taskInventorySchema } from './readContracts.js';
 export type { AutonomousGoalOptions, GoalControl, GoalStatus } from './goalContracts.js';
 export type {
   ReplaceTeamRoster,

@@ -8,13 +8,13 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
+import { constants, createReadStream, type BigIntStats } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 // @ts-expect-error The existing shared CDP transport has no TypeScript declaration.
 import { CdpClient } from './comment-notification/cdp.mjs';
@@ -24,17 +24,26 @@ import { DefaultProcessLedger, stopUnregisteredApp, type ProcessIdentity } from 
 import { nativeIdentityCommand, captureWindowsNativeActor, readDefaultWindowsHostSelection } from './windows-product-native-identity.mjs';
 import { createDesktopUiControls, desktopJsLiteral } from '../legacy-agent-host/desktop-ui-controls.ts';
 import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
+import { parseHostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import type { BackendActivitySnapshot, BackendCommandReceipt, BackendLaunchSnapshot, BackendRosterConfiguration,
   BackendRuntimeSnapshot, BackendTeamSnapshot } from '../../src/features/agent-backend/contracts/index.ts';
+import type { BackendProjectContextSnapshot } from '../../src/features/agent-backend/contracts/projectContext.ts';
+import type { BackendReviewFlowView } from '../../src/features/agent-backend/contracts/reviewFlow.ts';
+import type { BackendQueuedUserMessages } from '../../src/features/agent-backend/contracts/teamLifecycle.ts';
+import type { ConnectionInfoV1 } from '../../src/features/external-agent-connection/contracts/index.ts';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const keep = process.env.PROJECT_TEAM_E2E_KEEP === '1';
 const logs: string[] = [];
 let app: ChildProcess | undefined;
 let debuggerPort: number | null = null;
+let originalBrowserWebSocket: string | null = null;
 let lastReconnectMs = 0;
 const nativeProcesses = new DefaultProcessLedger();
 let model: Awaited<ReturnType<typeof startGroupChatModelServer>> | undefined;
+let externalMcpClient: HistoryMcpClient | undefined;
+let externalMcpConnection: Awaited<ReturnType<typeof connectHistoryMcp>> | undefined;
+let neverCapturedMcpRefusal: string | undefined;
 let cdp: {
   evaluate(expression: string): Promise<unknown>;
   send(method: string, params?: Record<string, unknown>): Promise<unknown>;
@@ -284,7 +293,7 @@ interface NativeObservation {
 const nativeObservations: NativeObservation[] = [];
 const modelProbeObservations: string[] = [];
 let nativeSelection: {
-  nativePath: string; nativeSha256: string; nodePath: string; host: ProcessIdentity; main: ProcessIdentity;
+  nativePath: string; nativeSha256: string; nodePath: string; storageRoot: string; host: ProcessIdentity; main: ProcessIdentity;
   windows?: { native: { path: string }; broker: { path: string };
     readConnectionReference(projectPath: string): Promise<unknown> };
   assertCurrent(): Promise<void>;
@@ -293,6 +302,8 @@ let scheduledNativeProof: { nonce: string; marker: string; file: string; toolId:
   launchId: string; memberId: string; generation: string; inputId: string;
   actor?: ProcessIdentity; completed: boolean } | undefined;
 const nativeConnections = new Map<string, unknown>();
+let httpNativeSelection: Readonly<{ logical: HistoryHostTeam; projectPath: string }> | undefined;
+let httpNativeChild: HistoryHostTeam | undefined;
 const asRecord = (value: unknown): Record<string, unknown> => {
   assert(value && typeof value === 'object' && !Array.isArray(value));
   return value as Record<string, unknown>;
@@ -341,6 +352,23 @@ async function captureHistoryFamily(f: Fixture, logicalKey: string): Promise<His
   assert.notEqual(a.key, b.key); assert.notEqual(logicalKey, a.key); assert.notEqual(logicalKey, b.key);
   return Object.freeze({ logical: Object.freeze(logical), a, b });
 }
+async function captureHttpProject(): Promise<HistoryHostTeam> {
+  assert(httpNativeSelection);
+  const { logical, projectPath } = httpNativeSelection;
+  const context = await hostRead<BackendProjectContextSnapshot>(logical, 'team.project-context.read', { projectPath });
+  assert.equal(context.kind, 'team-project-context');
+  assert(context.view.mode === 'per_project' && context.view.state === 'ready');
+  assert.equal(await realpath(context.view.projectPath), await realpath(projectPath));
+  assert.deepEqual(context.histories, [{ executionTeamName: context.view.executionTeamName,
+    projectPath: context.view.projectPath, workContextId: context.view.workContextId }], 'Exactly one original HTTP project copy');
+  const key = hostKey(context.view.executionTeamName);
+  const snapshot = await hostRead<BackendTeamSnapshot>({ key, name: '' }, 'team.snapshot');
+  const child = Object.freeze({ key, name: snapshot.teamName, projectPath: context.view.projectPath,
+    workContextId: context.view.workContextId });
+  if (httpNativeChild) assert.deepEqual(child, httpNativeChild, 'An HTTP retry cannot rebind the original project copy');
+  else httpNativeChild = child;
+  return child;
+}
 async function fingerprint(file: string): Promise<string> {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);
@@ -371,6 +399,10 @@ async function captureNativeSelection(f: Fixture): Promise<void> {
   assert.equal(descriptor.owners.length, 1, 'One normal original Host owner required');
   const owner = descriptor.owners[0], env = owner.profile.env;
   const profile = await read(env.LEGACY_AGENT_HOST_PROFILE_PATH, env.LEGACY_AGENT_HOST_PROFILE_SHA256);
+  const storageRoot = await realpath(profile.owner.storageRoot), storageIdentity = await lstat(storageRoot, { bigint: true });
+  assert.equal(storageRoot, path.resolve(profile.owner.storageRoot));
+  assert(storageIdentity.isDirectory() && path.relative(f.root, storageRoot) &&
+    !path.relative(f.root, storageRoot).startsWith('..') && !path.isAbsolute(path.relative(f.root, storageRoot)));
   const templates = profile.runtime.providerTemplates.filter((row: { provider: string }) => row.provider === 'claude');
   assert.equal(templates.length, 1);
   const native = templates[0].executable, nativePath = await realpath(native.path);
@@ -389,9 +421,13 @@ async function captureNativeSelection(f: Fixture): Promise<void> {
   assert(main && (await executable(main))?.toLowerCase().includes('electron'), 'Host belongs to original Electron Main');
   const windows = process.platform === 'win32'
     ? await readDefaultWindowsHostSelection(f.env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, model!.baseUrl) : undefined;
-  nativeSelection = { nativePath, nativeSha256: native.sha256, nodePath: node, host, main, windows,
+  nativeSelection = { nativePath, nativeSha256: native.sha256, nodePath: node, storageRoot, host, main, windows,
     async assertCurrent() {
       for (const [file, hash] of witnesses) assert.equal(await fingerprint(file), hash);
+      assert.equal(await realpath(storageRoot), storageRoot);
+      const currentStore = await lstat(storageRoot, { bigint: true });
+      assert(currentStore.isDirectory() && currentStore.dev === storageIdentity.dev && currentStore.ino === storageIdentity.ino &&
+        currentStore.uid === storageIdentity.uid && currentStore.mode === storageIdentity.mode && currentStore.birthtimeNs === storageIdentity.birthtimeNs);
       const census = nativeProcesses.sample();
       for (const original of [host, main]) {
         const now = census.find(row => row.pid === original.pid);
@@ -463,7 +499,11 @@ async function observeNativeModel(f: Fixture, body: ModelRequest) {
   const [, member, role, teamName, project] = matches[0]!;
   assert.equal(role, member === 'team-lead' ? 'lead' : 'member');
   assert(f.host && nativeSelection, 'Native work cannot precede explicit family import');
-  const selected = [f.host.a, f.host.b].find(row => row.name === teamName);
+  let selected = [f.host.a, f.host.b].find(row => row.name === teamName);
+  if (!selected && httpNativeSelection) {
+    const child = await captureHttpProject();
+    if (child.name === teamName) selected = child;
+  }
   assert(selected, 'Native request must belong to an original selected project copy');
   assert.equal(await realpath(project!), await realpath(selected.projectPath!));
   await nativeSelection.assertCurrent();
@@ -671,7 +711,7 @@ async function captureSourceArchive(f: Fixture): Promise<void> {
       else { assert(entry.isFile(), 'Synthetic archive cannot contain links'); files.set(file, await fingerprint(file)); }
     }
   };
-  for (const name of [f.logical, f.nativeA, f.nativeB]) {
+  for (const name of [f.logical, f.nativeA, f.nativeB, f.partnerA, f.partnerC]) {
     await visit(path.join(f.rootTeams, name)); await visit(path.join(f.claudeRoot, 'tasks', name));
   }
   f.archive = files;
@@ -705,7 +745,7 @@ async function start(f: Fixture): Promise<void> {
       ANTHROPIC_MODEL: 'claude-sonnet-4-6',
       ANTHROPIC_SMALL_FAST_MODEL: 'claude-sonnet-4-6',
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      AGENT_TEAMS_MCP_HTTP: '0',
+      AGENT_TEAMS_MCP_HTTP: '1',
       AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
       ELECTRON_DISABLE_SANDBOX: '1',
       pnpm_config_verify_deps_before_run: 'false',
@@ -723,10 +763,10 @@ async function start(f: Fixture): Promise<void> {
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline) {
     if (app.exitCode !== null) throw new Error('Owned Electron exited: ' + app.exitCode);
-    const match = logs.join('').match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\/devtools\/browser\//);
+    const match = logs.join('').match(/DevTools listening on (ws:\/\/127\.0\.0\.1:(\d+)\/devtools\/browser\/[\w-]+)/);
     if (match) {
       try {
-        const targets = await fetch('http://127.0.0.1:' + match[1] + '/json/list')
+        const targets = await fetch('http://127.0.0.1:' + match[2] + '/json/list')
           .then((r) => r.json()) as {
             type: string; url: string; webSocketDebuggerUrl: string;
           }[];
@@ -734,7 +774,8 @@ async function start(f: Fixture): Promise<void> {
           (target) => target.type === 'page' && target.url.startsWith('http://localhost:')
         );
         if (renderer) {
-          debuggerPort = Number(match[1]);
+          debuggerPort = Number(match[2]);
+          originalBrowserWebSocket = match[1]!;
           cdp = observeEvaluations(await CdpClient.connect(renderer.webSocketDebuggerUrl));
           return;
         }
@@ -1717,6 +1758,8 @@ async function verifySchedules(f: Fixture) {
   // budget oracle before the first native turn, on this same explicitly imported family.
   noteStage('budget-enforcement');
   await verifyBudgetEnforcement(f);
+  noteStage('mcp-board');
+  await verifyMcpNeverCapturedMessage(f);
   noteStage('schedules');
   section = '[data-team-name="' + f.host.a.key + '"] [data-section-id="schedules"]';
   await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamTab(' +
@@ -1849,12 +1892,12 @@ async function verifySchedules(f: Fixture) {
 
 /**
  * Hosted web and MCP use the HTTP control API of the app: create a per-project team there (the
- * history mode is required), launch it in a project it never ran in, retry after the denied run,
- * and check that the copy is made by the launch of the app (index, copy files, progress named
- * after the team) and that refusals change nothing.
+ * history mode is required), launch it in a project it never ran in, retain the original retry,
+ * and check the same saved copy, review policy, logical progress and no-effect refusals through
+ * the actual public Host product. Detached legacy files remain unchanged.
  */
 async function verifyHttpCreateAndLaunch(f: Fixture) {
-  assert(cdp);
+  assert(cdp && f.host);
   const status = await cdp.evaluate('(async () => window.electronAPI.httpServer.start())()') as {
     running: boolean; port: number;
   };
@@ -1872,68 +1915,89 @@ async function verifyHttpCreateAndLaunch(f: Fixture) {
       body: await response.json().catch(() => null) as Record<string, unknown> | null,
     };
   };
-  const team = 'http-' + f.logical.slice('history-'.length);
-  const teamDir = path.join(f.rootTeams, team);
+  const canonicalName = 'http-' + f.logical.slice('history-'.length);
+  const teamDir = path.join(f.rootTeams, canonicalName);
+  const command = () => { const commandId = randomUUID(); return { commandId, idempotencyKey: commandId }; };
   // The contexts index keys a Windows project folder in lower case.
   const projectKey = (value: string) =>
     process.platform === 'win32' ? path.normalize(value).toLowerCase() : value;
 
   // 1. The history mode is required over HTTP; a per-project team is the same draft as in the app.
-  const withoutMode = await call('POST', '/api/teams', { teamName: team, cwd: f.projectA, members: [] });
+  const withoutMode = await call('POST', '/api/teams', { teamName: canonicalName, cwd: f.projectA, members: [], command: command() });
   assert.equal(withoutMode.status, 400, 'HTTP create without a mode: ' + JSON.stringify(withoutMode));
   assert.equal(withoutMode.body?.code, 'PROJECT_CONTEXT_MODE_REQUIRED');
-  // Anthropic, like the launch settings section: the denying runtime accepts the launch and then
-  // refuses it on every platform (an OpenCode lead meets the startup cleanup gate on Windows).
+  // The normal pinned SDK uses the same owned model boundary as the earlier project-affinity proof.
   const created = await call('POST', '/api/teams', {
-    teamName: team, projectContextMode: 'per_project', displayName: 'HTTP per-project team', cwd: f.projectA,
-    providerId: 'anthropic',
+    teamName: canonicalName, projectContextMode: 'per_project', displayName: 'HTTP per-project team', cwd: f.projectA,
+    providerId: 'anthropic', command: command(),
     members: [{ name: 'alice', role: 'Developer' }],
   });
   assert.equal(created.status, 201, 'HTTP create: ' + JSON.stringify(created));
   assert.equal(created.body?.projectContextMode, 'per_project');
-  assert.equal((await readJsonFile(path.join(teamDir, 'team.meta.json'))).projectContextMode, 'per_project');
+  assert.equal(typeof created.body?.teamName, 'string');
+  const team = hostKey(String(asRecord(created.body).teamName)), logical = Object.freeze({ key: team, name: canonicalName });
+  httpNativeSelection = Object.freeze({ logical, projectPath: f.projectC });
+  const route = '/api/teams/' + encodeURIComponent(team);
+  const detail = async (key = team) => {
+    const result = await call('GET', '/api/teams/' + encodeURIComponent(key) + '?configuration=1');
+    assert.equal(result.status, 200, 'Original HTTP configuration must remain readable');
+    return asRecord(result.body);
+  };
+  assert.equal(asRecord((await detail()).config).projectContextMode, 'per_project');
+  assert.equal(await hostRead(logical, 'team.launch.read'), null, 'The logical definition is never a native launch');
   await assert.rejects(readFile(path.join(teamDir, 'config.json')), { code: 'ENOENT' });
   // A review flow saved before the team ever ran: no board exists yet, the team keeps it.
   const teamFlow = { reviewFlow: 'lead_then_human', reviewFlowPrompt: 'E2E new copy' };
-  const flowSaved = await ipcOutcome('window.electronAPI.reviewFlow.setTeamOverride(' +
-    JSON.stringify(team) + ', ' + JSON.stringify(teamFlow) + ')');
+  const flowSaved = await ipcOutcome('(async()=>{const {api}=await import("/api/index.ts");return api.reviewFlow.setTeamOverride(' +
+    JSON.stringify(team) + ', ' + JSON.stringify(teamFlow) + ');})()');
   assert(flowSaved.ok, 'The review flow of a team that never ran must be saved: ' + JSON.stringify(flowSaved));
 
   // 2. Launch it in a project it never ran in: one copy, made from the definition, in that folder.
-  const launched = await call('POST', '/api/teams/' + team + '/launch', { cwd: f.projectC });
-  const index = await waitForJson<{ contexts: { projectPath: string; executionTeamName: string }[] }>(
-    path.join(teamDir, 'project-contexts.json'),
-    (value) => value.contexts?.length === 1,
-    'the project copy of the HTTP launch is registered'
-  );
-  const copy = index.contexts[0];
-  assert.equal(projectKey(copy.projectPath), projectKey(f.projectC),
+  const original = await detail(), saved = asRecord(original.savedRequest);
+  assert.match(String(saved.savedSettingsFingerprint), /^[a-f0-9]{64}$/);
+  const request = Object.freeze({ cwd: f.projectC, command: Object.freeze(command()),
+    savedSettingsFingerprint: saved.savedSettingsFingerprint });
+  const launched = await call('POST', route + '/launch', request);
+  assert.equal(launched.status, 200, 'HTTP launch: ' + JSON.stringify(launched));
+  const runIds = [String(launched.body?.runId)];
+  const replay = await call('POST', route + '/launch', request);
+  assert.equal(replay.status, 200); assert.equal(replay.body?.runId, launched.body?.runId,
+    'The exact original command/body must replay its one admitted run');
+  const copy = await captureHttpProject();
+  assert.equal(projectKey(copy.projectPath!), projectKey(f.projectC),
     'The copy must belong to the project of the launch');
-  assert.match(copy.executionTeamName, /^ptc-[a-f0-9]{24}$/);
-  const copyMeta = await readJsonFile(path.join(f.rootTeams, copy.executionTeamName, 'team.meta.json'));
-  assert.equal(copyMeta.projectContextMode, 'shared', 'A copy is an ordinary team');
-  assert(!('reviewFlowSettings' in copyMeta), 'The review flow of the team must not enter the copy metadata');
-  const copyBoard = await waitForJson(path.join(f.rootTeams, copy.executionTeamName, 'kanban-state.json'),
-    (board) => board.reviewFlow === 'lead_then_human', 'the new project copy takes the review flow of its team');
+  const copyMeta = await detail(copy.key);
+  assert.equal(asRecord(copyMeta.config).projectContextMode, 'shared', 'A copy is an ordinary team');
+  const copyPolicy = await hostRead<BackendReviewFlowView>(copy, 'team.review-flow.read');
+  assert.deepEqual(copyPolicy.settings, teamFlow, 'The child board reads its inherited review policy');
+  const childOverride = await ipcOutcome('(async()=>{const {api}=await import("/api/index.ts");return api.reviewFlow.setTeamOverride(' +
+    JSON.stringify(copy.key) + ',{reviewFlow:"human_approval",reviewFlowPrompt:"must not persist"});})()');
+  assert(!childOverride.ok && /read-only-project-history/.test(childOverride.error ?? ''),
+    'A project copy cannot gain an independent review-policy override');
+  assert.deepEqual(await hostRead(copy, 'team.review-flow.read'), copyPolicy, 'Rejected child override cannot change its policy');
+  const copyBoard = (await hostRead<BackendTeamSnapshot>(copy, 'team.snapshot')).kanbanState;
+  assert.equal(copyBoard.reviewFlow, 'lead_then_human', 'The new copy inherits its logical review flow');
   assert.equal(copyBoard.reviewFlowPrompt, 'E2E new copy');
   // Even before its first run is ready, the copy is reported as a project of the team (never its own entry).
-  const flowOverview = await ipcOutcome('window.electronAPI.reviewFlow.getOverview()');
+  const flowOverview = await ipcOutcome('(async()=>{const {api}=await import("/api/index.ts");return api.reviewFlow.getOverview();})()');
   const httpTeamFlow = (flowOverview.value?.projectTeams as Record<string, {
     projects: { executionTeamName: string }[];
   }> | undefined)?.[team];
-  assert(httpTeamFlow?.projects.some((project) => project.executionTeamName === copy.executionTeamName),
+  assert(httpTeamFlow?.projects.some((project) => project.executionTeamName === copy.key),
     'The review flow overview must fold the new copy into its team: ' + JSON.stringify(httpTeamFlow));
-  assert.equal(projectKey(String(copyMeta.cwd)), projectKey(f.projectC));
+  assert.equal(projectKey(String(asRecord(copyMeta.savedRequest).cwd)), projectKey(f.projectC));
+  assert.equal(await hostRead(logical, 'team.launch.read'), null);
+  assert.deepEqual((await hostRead<BackendTeamSnapshot>(logical, 'team.snapshot')).tasks, []);
   await assert.rejects(readFile(path.join(teamDir, 'config.json')), { code: 'ENOENT' },
     'The team itself must never become a runnable team');
-  // The fixture runtime denies every agent: the run is accepted, then fails.
-  assert.equal(launched.status, 200, 'HTTP launch: ' + JSON.stringify(launched));
+  // Only an actual terminal failed run permits a separately authored retry intent.
   const settle = async (runId: string) => {
     const deadline = Date.now() + 90_000;
     for (;;) {
       const progress = await call('GET', '/api/teams/provisioning/' + encodeURIComponent(runId));
       assert.equal(progress.status, 200, 'Provisioning status: ' + JSON.stringify(progress));
       assert.equal(progress.body?.teamName, team, 'The progress must name the team, not its copy');
+      assert.equal(progress.body?.runId, runId);
       const state = progress.body?.state;
       if (['ready', 'failed', 'cancelled', 'disconnected'].includes(String(state))) return state;
       assert(Date.now() < deadline, 'The HTTP launch did not settle: ' + JSON.stringify(progress.body));
@@ -1942,108 +2006,283 @@ async function verifyHttpCreateAndLaunch(f: Fixture) {
   };
   let finalState = await settle(String(launched.body?.runId));
   if (finalState !== 'ready') {
-    // A failed first run leaves the copy reserved; a retry in the same project reuses it.
-    const retry = await call('POST', '/api/teams/' + team + '/launch', { cwd: f.projectC });
+    assert.equal(finalState, 'failed', 'Cancellation or disconnection cannot authorize a new launch intent');
+    const failed = await hostRead<BackendLaunchSnapshot>(copy, 'team.launch.read');
+    assert.equal(failed.launchId, parseHostTeamRunId(runIds[0]!).launchId);
+    assert(failed.members.some(member => member.status === 'failed'));
+    const retry = await call('POST', route + '/launch', { ...request, command: command() });
     assert.equal(retry.status, 200, 'Retry in the same project: ' + JSON.stringify(retry));
     finalState = await settle(String(retry.body?.runId));
-    const retried = await readJsonFile<{ contexts: { executionTeamName: string }[] }>(
-      path.join(teamDir, 'project-contexts.json')
-    );
-    assert.deepEqual(retried.contexts.map((row) => row.executionTeamName), [copy.executionTeamName],
-      'The retry must reuse the copy of the project');
+    runIds.push(String(retry.body?.runId));
+    assert.deepEqual(await captureHttpProject(), copy, 'The retry must reuse the original project copy');
   }
+  const execution = await hostRead<BackendLaunchSnapshot>(copy, 'team.launch.read');
+  assert.equal(execution.launchId, parseHostTeamRunId(runIds.at(-1)!).launchId);
+  if (finalState === 'ready') {
+    assert.equal(execution.ready, 2); assert.equal(execution.expected, 2);
+    for (const member of execution.members) {
+      const runtime = await hostRead<BackendRuntimeSnapshot>(copy, 'runtime.read', {
+        memberId: member.memberId, expectedGeneration: member.generation });
+      assert.equal(runtime.generation, member.generation); assert.equal(runtime.custody, 'owned');
+      assert(runtime.attached && member.nativeReady && member.usable);
+    }
+  } else assert.equal(finalState, 'failed');
   await cdp.screenshot(path.join(f.screenshots, 'http-launch.png'));
 
   // 3. The app and HTTP list the same rows. A copy is folded into its team once it was ready;
   // a copy whose first run never got ready stays visible (the list hides only proven copies).
   const listTeams = async () => await cdp!.evaluate(
-    '(async () => (await window.electronAPI.teams.list()).map((t) => t.teamName))()'
+    '(async () => {const {api}=await import("/api/index.ts");return (await api.teams.list()).map((t) => t.teamName);})()'
   ) as string[];
   if (finalState === 'ready') {
     // Readiness of the copy is confirmed in the background after the run reports ready.
-    await waitFor('(async () => !(await window.electronAPI.teams.list()).some((t) => t.teamName === ' +
-      JSON.stringify(copy.executionTeamName) + '))()', 'the ready copy is folded into its team');
+    await waitFor('(async () => {const {api}=await import("/api/index.ts");return !(await api.teams.list()).some((t) => t.teamName === ' +
+      JSON.stringify(copy.key) + ');})()', 'the ready copy is folded into its team');
   }
   const listed = await listTeams();
   const httpList = await call('GET', '/api/teams');
   const httpNames = (httpList.body as unknown as { teamName: string }[]).map((t) => t.teamName);
   const ours = (names: string[]) =>
-    names.filter((name) => name === team || name === copy.executionTeamName).sort();
+    names.filter((name) => name === team || name === copy.key).sort();
   assert(listed.includes(team), 'The app must list the team created over HTTP');
   assert.deepEqual(ours(httpNames), ours(listed), 'HTTP and the app must list the same rows');
 
-  // 4. Refusals change nothing: a copy by its own name, a folder that does not exist, and a
-  // second project while the first copy is not reconciled (the failed run above).
-  const byCopyName = await call('POST', '/api/teams/' + f.nativeA + '/launch', { cwd: f.projectA });
+  // 4. Refusals change nothing. Native custody, not a terminal progress label, decides whether
+  // another project is blocked: a failed but fully released launch is not an unresolved owner.
+  const beforeRefusals = nativeObservations.length;
+  const byCopyName = await call('POST', '/api/teams/' + encodeURIComponent(f.host.a.key) + '/launch', { cwd: f.projectA, command: command() });
   assert.equal(byCopyName.status, 409, 'Copy by name: ' + JSON.stringify(byCopyName));
   assert.equal(byCopyName.body?.code, 'PROJECT_COPY_NOT_LAUNCHABLE');
   const fixtureIndex = await readFile(f.indexPath, 'utf8');
-  const missing = await call('POST', '/api/teams/' + f.logical + '/launch', {
-    cwd: path.join(f.root, 'no-such-project'),
+  const oldSettings = asRecord((await detail(f.host.logical.key)).savedRequest);
+  const missing = await call('POST', '/api/teams/' + encodeURIComponent(f.host.logical.key) + '/launch', {
+    cwd: path.join(f.root, 'no-such-project'), command: command(), savedSettingsFingerprint: oldSettings.savedSettingsFingerprint,
   });
   assert.equal(missing.status, 400, 'Missing folder: ' + JSON.stringify(missing));
   assert.equal(await readFile(f.indexPath, 'utf8'), fixtureIndex,
     'A refused launch must not touch the contexts index');
-  if (finalState !== 'ready') {
-    const elsewhere = await call('POST', '/api/teams/' + team + '/launch', { cwd: f.projectA });
+  const currentLaunch = await hostRead<BackendLaunchSnapshot>(copy, 'team.launch.read');
+  assert.equal(currentLaunch.launchId, execution.launchId);
+  const originalMembers = (launch: BackendLaunchSnapshot) => launch.members.map(({ memberId, generation, attemptId }) =>
+    ({ memberId, generation, attemptId }));
+  assert.deepEqual(originalMembers(currentLaunch), originalMembers(execution));
+  const currentRuntime = await Promise.all(currentLaunch.members.map(async member => {
+    if (member.generation === null) { assert(member.noAllocation); return null; }
+    const runtime = await hostRead<BackendRuntimeSnapshot>(copy, 'runtime.read', {
+      memberId: member.memberId, expectedGeneration: member.generation });
+    assert.equal(runtime.generation, member.generation); assert.notEqual(runtime.custody, 'unknown');
+    return runtime;
+  }));
+  const recheckedLaunch = await hostRead<BackendLaunchSnapshot>(copy, 'team.launch.read');
+  assert.equal(recheckedLaunch.launchId, execution.launchId);
+  assert.deepEqual(originalMembers(recheckedLaunch),
+    originalMembers(currentLaunch), 'The original HTTP attempt cannot change during its custody read');
+  const blockedByOriginal = recheckedLaunch.members.some(member => ['pending-bootstrap', 'pending-human'].includes(member.status)) ||
+    currentRuntime.some(runtime => runtime?.attached && runtime.custody === 'owned');
+  if (blockedByOriginal) {
+    const elsewhere = await call('POST', route + '/launch', { ...request, cwd: f.projectA, command: command() });
     assert.equal(elsewhere.status, 409, 'Second project: ' + JSON.stringify(elsewhere));
     assert.equal(elsewhere.body?.code, 'TEAM_PROJECT_CONTEXT_RUNNING');
-    const after = await readJsonFile<{ contexts: unknown[] }>(path.join(teamDir, 'project-contexts.json'));
-    assert.equal(after.contexts.length, 1, 'A refused launch must release its reservation');
+    assert.deepEqual(await captureHttpProject(), copy, 'A refused launch cannot retain another project reservation');
+  } else {
+    assert.equal(finalState, 'failed', 'A ready original must still have its observed native custody');
+    for (const [index, runtime] of currentRuntime.entries()) if (runtime) {
+      assert.equal(runtime.custody, 'released'); assert.equal(runtime.attached, false);
+      assert(['closed', 'unopened'].includes(runtime.phase));
+      if (runtime.phase === 'unopened') assert(recheckedLaunch.members[index]!.noAllocation && !runtime.sealed);
+      assert(runtime.inputs.every(input => input.phase === 'terminal' && input.terminal !== undefined));
+      assert(runtime.interactions.every(interaction => interaction.phase === 'resolved'));
+    }
   }
+  assert.equal(nativeObservations.length, beforeRefusals, 'Refused HTTP launch cannot deliver model input');
+  await assertSourceArchive(f);
   const shared = await call('POST', '/api/teams', {
-    teamName: team + '-shared', cwd: f.projectA, projectContextMode: 'shared', members: [],
+    teamName: canonicalName + '-shared', cwd: f.projectA, projectContextMode: 'shared', members: [], command: command(),
   });
   assert.equal(shared.status, 201, 'Explicit shared create: ' + JSON.stringify(shared));
   assert.equal(shared.body?.projectContextMode, 'shared');
-  return { team, launchStatus: launched.status, finalState, copy: copy.executionTeamName };
+  hostKey(String(shared.body?.teamName));
+  return { team, launchStatus: launched.status, finalState, copy: copy.name, copyKey: copy.key,
+    nativeLaunchIds: runIds.map(runId => {
+      const original = parseHostTeamRunId(runId);
+      assert.equal(original.handleId, parseHostTeamSelectionKey(copy.key)); return original.launchId;
+    }) };
 }
 
-interface McpTool {
-  name: string;
-  execute(args: Record<string, unknown>): Promise<unknown>;
+interface HistoryMcpClient {
+  connect(transport: unknown): Promise<void>;
+  callTool(input: { name: string; arguments: Record<string, unknown> }, schema: undefined,
+    options: { timeout: number }): Promise<{ isError?: boolean; content: { type: string; text?: string }[];
+      structuredContent?: { code?: string; outcome?: string } }>;
+  close(): Promise<void>;
 }
 
-/**
- * The MCP board tools of an external client on a per-project team, through the real tools of the
- * MCP server (its source), the controller package and the HTTP control API of this app: the board
- * of the project named by projectPath is used and no other; without a project, in a project without
- * history or while a launch is pending there, the call is refused with a code and writes nothing;
- * a project copy named exactly and an ordinary team work as before. The app shows what was written
- * in the project it belongs to. Nothing here reaches the runtime.
- */
-async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState: unknown }) {
-  assert(cdp);
-  const { registerTools } = await import(
-    pathToFileURL(path.join(repoRoot, 'mcp-server', 'src', 'tools', 'index.ts')).href
-  ) as { registerTools(server: { addTool(tool: McpTool): void }): void };
-  const tools = new Map<string, McpTool>();
-  registerTools({ addTool: (tool) => { tools.set(tool.name, tool); } });
-  const call = async (name: string, args: Record<string, unknown>) => {
-    const tool = tools.get(name);
-    assert(tool, 'Missing MCP tool ' + name);
-    const result = await tool.execute({ claudeDir: f.claudeRoot, ...args }) as {
-      content: { text: string }[];
-    };
-    return result.content[0].text;
+/** Actual trusted Copy and native clipboard, followed by the standard MCP SDK transport. */
+async function connectHistoryMcp() {
+  assert(cdp && nativeSelection && app && debuggerPort !== null && originalBrowserWebSocket);
+  await cdp.evaluate('window.__agentTeamsDevStore.getState().openSettingsTab("externalAgentConnection")');
+  await waitFor('(async()=>{const info=await window.electronAPI.externalAgentConnection.getConnectionInfo();' +
+    'return info.mcp.status==="ready"&&info.control.status==="ready";})()', 'actual authenticated MCP server');
+  const info = await cdp.evaluate('window.electronAPI.externalAgentConnection.getConnectionInfo()') as ConnectionInfoV1;
+  assert.equal(info.mcp.authentication, 'bearer'); assert(info.mcp.url);
+  assert(!/"(?:token|registrationToken|headers)"|Bearer /.test(JSON.stringify(info)), 'Public discovery must not expose registration');
+  await clickText('[role=tab]', 'Set up manually'); await clickText('[role=tab]', 'Other MCP client');
+  // Reuse only this harness's original debugger; Copy must not enable external renderer access.
+  await nativeSelection.assertCurrent();
+  assert.equal(app.exitCode, null); assert.equal(app.signalCode, null);
+  const versionResponse = await fetch('http://127.0.0.1:' + debuggerPort + '/json/version', { redirect: 'error' });
+  assert(versionResponse.ok);
+  const version = asRecord(await versionResponse.json());
+  assert.equal(version.webSocketDebuggerUrl, originalBrowserWebSocket, 'The original browser debugger cannot be replaced');
+  await nativeSelection.assertCurrent();
+  assert.equal(app.exitCode, null); assert.equal(app.signalCode, null);
+  const browser = await CdpClient.connect(originalBrowserWebSocket);
+  let authorization = '';
+  try {
+    await browser.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    await cdp.send('Page.bringToFront');
+    const previousClipboard = await cdp.evaluate('navigator.clipboard.readText()');
+    try {
+      await clickText('button', 'Copy setup');
+      await waitFor('Array.from(document.querySelectorAll("[role=status]")).some(e=>e.getClientRects().length&&' +
+        'e.textContent.includes("Copied. Complete the setup in your agent."))', 'real native Copy completed');
+      let config: Record<string, unknown>;
+      try { config = asRecord(JSON.parse(String(await cdp.evaluate('navigator.clipboard.readText()')))); }
+      catch { throw new Error('Actual Copy did not produce its registration config'); }
+      assert.equal(config.url, info.mcp.url); authorization = String(asRecord(config.headers).Authorization);
+      assert(/^Bearer [\w-]{43}$/.test(authorization), 'Actual Copy must supply a private registration credential');
+    } finally { await cdp.evaluate('navigator.clipboard.writeText(' + desktopJsLiteral(previousClipboard) + ')'); }
+  } finally { try { await browser.send('Browser.resetPermissions'); } finally { await browser.close(); } }
+  const sdk = createRequire(path.join(repoRoot, 'packages/legacy-agent-host/package.json'));
+  const { Client } = sdk('@modelcontextprotocol/sdk/client/index.js') as { Client: new(info: {name:string;version:string}) => HistoryMcpClient };
+  const { StreamableHTTPClientTransport } = sdk('@modelcontextprotocol/sdk/client/streamableHttp.js') as {
+    StreamableHTTPClientTransport: new(url: URL, options: {requestInit:{headers:{Authorization:string}}}) => unknown };
+  const client = externalMcpClient = new Client({ name: 'TEST-project-history', version: '1' });
+  try { await client.connect(new StreamableHTTPClientTransport(new URL(info.mcp.url), { requestInit: { headers: { Authorization: authorization } } })); }
+  catch { throw new Error('Actual copied registration could not connect to its original MCP server'); }
+  const assertCurrent = async () => {
+    const current = await cdp!.evaluate('window.electronAPI.externalAgentConnection.getConnectionInfo()') as ConnectionInfoV1;
+    assert.deepEqual(current.context, info.context, 'No silent MCP context retarget');
+    assert.equal(current.mcp.generation, info.mcp.generation, 'The original MCP server cannot be replaced');
+    assert.equal(current.mcp.url, info.mcp.url); assert.equal(current.mcp.status, 'ready');
   };
+  const call = async (name: string, args: Record<string, unknown>) => {
+    await assertCurrent();
+    const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 120_000 });
+    await assertCurrent();
+    const text = result.content.filter(row=>row.type==='text').map(row=>row.text ?? '').join('\n');
+    if (result.isError) throw Object.assign(new Error(text), result.structuredContent);
+    return text;
+  };
+  const discovery = JSON.parse(await call('app_get_connection_info', {})) as ConnectionInfoV1;
+  assert.deepEqual(discovery.context, info.context); assert.equal(discovery.mcp.url, info.mcp.url);
+  assert(!JSON.stringify(discovery).includes(authorization.slice(7)), 'MCP discovery must not disclose its credential');
   const refusal = async (name: string, args: Record<string, unknown>) => {
-    const outcome = await call(name, args).then(() => null, (error: Error & { code?: string }) => error);
+    const outcome = await call(name, args).then(() => null, (error: Error & { code?: string; outcome?: string }) => error);
     assert(outcome, name + ' must be refused: ' + JSON.stringify(args));
     return outcome;
   };
-  const taskFiles = async (team: string) =>
-    (await readdir(path.join(f.claudeRoot, 'tasks', team)).catch(() => [] as string[])).sort();
-  const inbox = (team: string, member: string) =>
-    readFile(path.join(f.rootTeams, team, 'inboxes', member + '.json'), 'utf8').catch(() => '');
+  return { call, refusal, assertCurrent };
+}
+/** Complete original outbox, including entries deliberately hidden by the user queue projection. */
+async function readMcpOutbox(teamName: string) {
+  assert(nativeSelection && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(teamName));
+  await nativeSelection.assertCurrent();
+  const parent = path.join(nativeSelection.storageRoot, 'teams', teamName, '.host-owner');
+  assert.equal(await realpath(parent), parent);
+  const parentBefore = await lstat(parent, { bigint: true }), directory = path.join(parent, 'outbox');
+  assert(parentBefore.isDirectory());
+  const identity = (stat: BigIntStats) => [stat.dev, stat.ino, stat.uid, stat.mode, stat.birthtimeNs];
+  const stable = (stat: BigIntStats) => [...identity(stat), stat.nlink, stat.size, stat.mtimeNs, stat.ctimeNs];
+  const checkParent = async () => { assert.equal(await realpath(parent), parent);
+    assert.deepEqual(identity(await lstat(parent, { bigint: true })), identity(parentBefore)); await nativeSelection!.assertCurrent(); };
+  const before = await lstat(directory, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null; throw error;
+  });
+  if (!before) { await checkParent(); return { present: false, ownerIdentity: identity(parentBefore), files: [] }; }
+  assert(before.isDirectory() && !before.isSymbolicLink()); assert.equal(await realpath(directory), directory);
+  const entries = (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+  assert(entries.length <= 256 && entries.every(entry => entry.isFile() && !entry.isSymbolicLink()));
+  const files = []; let bytes = 0;
+  for (const entry of entries) {
+    const file = path.join(directory, entry.name), stat = await lstat(file, { bigint: true });
+    assert(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 1024n * 1024n); assert.equal(await realpath(file), file);
+    bytes += Number(stat.size); assert(bytes <= 8 * 1024 * 1024);
+    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      assert.deepEqual(stable(await handle.stat({ bigint: true })), stable(stat));
+      const data = await handle.readFile(); assert.equal(data.length, Number(stat.size));
+      assert.deepEqual(stable(await handle.stat({ bigint: true })), stable(stat));
+      assert.deepEqual(stable(await lstat(file, { bigint: true })), stable(stat));
+      files.push({ name: entry.name, identity: identity(stat), digest: createHash('sha256').update(data).digest('hex') });
+    } finally { await handle.close(); }
+  }
+  assert.deepEqual(stable(await lstat(directory, { bigint: true })), stable(before)); await checkParent();
+  return { present: true, ownerIdentity: identity(parentBefore), identity: identity(before), files };
+}
+async function readMcpInboxes(team: HistoryHostTeam) {
+  const snapshot = await hostRead<BackendTeamSnapshot>(team, 'team.snapshot');
+  assert.equal(snapshot.teamName, team.name);
+  const queues = await Promise.all(snapshot.members.map(async member => {
+    const value = await hostRead<BackendQueuedUserMessages>(team, 'team.queue.read', { member: member.name });
+    assert.equal(value.nextCursor ?? null, null); return { member: member.name, messages: value.messages };
+  }));
+  return { messages: snapshot.messages, queues, outbox: await readMcpOutbox(snapshot.teamName) };
+}
+/** Before the first original native turn; later launch-settings deliberately captures B. */
+async function verifyMcpNeverCapturedMessage(f: Fixture) {
+  assert(f.host && !externalMcpConnection);
+  externalMcpConnection = await connectHistoryMcp();
+  const original = await Promise.all([f.host.a, f.host.b].map(readMcpInboxes));
+  const generations = async () => Promise.all([f.host!.a, f.host!.b].map(async team => {
+    const launch = await hostRead<BackendLaunchSnapshot | null>(team, 'team.launch.read');
+    assert(!launch || launch.members.every(member=>member.generation===null && member.noAllocation));
+    return launch && { launchId: launch.launchId, members: launch.members.map(({memberId,generation,attemptId})=>({memberId,generation,attemptId})) };
+  }));
+  assert.equal((await hostRead<BackendTeamSnapshot>(f.host.b, 'team.snapshot')).runtimeNeverLaunched, true);
+  const before = await generations(), nativeBefore = nativeObservations.length;
+  const offline = await externalMcpConnection.refusal('message_send', { teamName: f.host.logical.key,
+    projectPath: f.projectB, expectedBoard: f.host.b.key, commandId: randomUUID(),
+    from: 'user', to: 'alice', text: 'MCP_BOARD_MESSAGE_PROJECT_B' });
+  assert.equal(offline.code, 'invalid'); assert.equal(offline.outcome, 'rejected');
+  assert.deepEqual(await Promise.all([f.host.a, f.host.b].map(readMcpInboxes)), original);
+  assert.deepEqual(await generations(), before); assert.equal(nativeObservations.length, nativeBefore);
+  neverCapturedMcpRefusal = offline.code; await assertSourceArchive(f);
+}
+
+/** Authenticated external board tools retain original project affinity and visible UI effects. */
+async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState: unknown }) {
+  assert(cdp && f.host && externalMcpConnection && externalMcpClient && neverCapturedMcpRefusal);
+  await externalMcpConnection.assertCurrent();
+  const { call, refusal } = externalMcpConnection;
+  // Import the same stopped shared partner through its original Launch dialog, then Close.
+  await selectProject(f, 'project-a'); await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamsTab()');
+  await clickSelector('div[role=button][data-team-name="' + f.partnerA + '"] button[aria-label="Launch Team"]', 'original shared partner Launch');
+  const selectedHost = 'Array.from(document.querySelector("[role=dialog]")?.querySelectorAll("span") ?? [])' +
+    '.map(span=>span.textContent?.trim()).find(text=>text?.startsWith("host-team:"))';
+  await waitFor('Boolean(' + selectedHost + ')', 'shared partner captured selection');
+  const shared: HistoryHostTeam = { key: hostKey(String(await cdp.evaluate(selectedHost))), name: f.partnerA };
+  assert.equal((await hostRead<BackendTeamSnapshot>(shared, 'team.snapshot')).teamName, f.partnerA);
+  await clickText('[role=dialog] button', 'Close');
+  assert.equal((await hostRead<BackendTeamSnapshot>(shared, 'team.snapshot')).runtimeNeverLaunched, true);
+  await assertSourceArchive(f);
+  const taskFiles = async (team: HistoryHostTeam) => (await hostRead<BackendTeamSnapshot>(team, 'team.snapshot')).tasks;
   const indexBefore = await readFile(f.indexPath, 'utf8');
-  const logicalTasksBefore = await taskFiles(f.logical);
-  const copyBTasksBefore = await taskFiles(f.nativeB);
-  const logical = { teamName: f.logical };
+  const logicalTasksBefore = await taskFiles(f.host.logical);
+  const copyBTasksBefore = await taskFiles(f.host.b);
+  const logical = { teamName: f.host.logical.key };
+  const control = await cdp.evaluate('window.electronAPI.httpServer.getStatus()') as {running:boolean;port:number};
+  assert(control.running);
+  for (const team of [f.host.a, f.host.b]) {
+    const response = await fetch('http://127.0.0.1:' + control.port + '/api/teams/' + encodeURIComponent(logical.teamName) +
+      '/board-target?projectPath=' + encodeURIComponent(team.projectPath!), { signal: AbortSignal.timeout(120_000) });
+    assert.equal(response.status, 200); assert.equal(asRecord(await response.json()).teamName, team.key);
+  }
 
   // 1. The board of the project named by projectPath, and only that one.
   await call('task_create', {
-    ...logical, projectPath: f.projectA, subject: 'MCP_BOARD_PROJECT_A', createdBy: 'user',
+    ...logical, projectPath: f.projectA, expectedBoard: f.host.a.key, commandId: randomUUID(),
+    subject: 'MCP_BOARD_PROJECT_A', createdBy: 'user',
   });
   const listA = await call('task_list', { ...logical, projectPath: f.projectA });
   const listB = await call('task_list', { ...logical, projectPath: f.projectB });
@@ -2051,25 +2290,27 @@ async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState:
     'task_list of project A: ' + listA.slice(0, 400));
   assert(listB.includes('PROJECT_B_TASK_ONLY') && !listB.includes('MCP_BOARD_PROJECT_A'),
     'A task written for project A is listed in project B: ' + listB.slice(0, 400));
-  assert.deepEqual(await taskFiles(f.nativeB), copyBTasksBefore, 'Project B got a task file');
-  await call('message_send', {
-    ...logical, projectPath: f.projectB, from: 'lead', to: 'alice', text: 'MCP_BOARD_MESSAGE_PROJECT_B',
-  });
-  assert((await inbox(f.nativeB, 'alice')).includes('MCP_BOARD_MESSAGE_PROJECT_B'));
-  assert(!(await inbox(f.nativeA, 'alice')).includes('MCP_BOARD_MESSAGE_PROJECT_B'),
-    'A message for project B reached project A');
+  assert.deepEqual(await taskFiles(f.host.b), copyBTasksBefore, 'Project B got a task');
+  const inboxBefore = await Promise.all([f.host.a, f.host.b].map(readMcpInboxes));
+  const message = { ...logical, projectPath: f.projectB, expectedBoard: f.host.b.key,
+    commandId: randomUUID(), to: 'alice', text: 'MCP_BOARD_MESSAGE_PROJECT_B' };
+  const spoofed = await refusal('message_send', { ...message, from: 'lead' });
+  assert.equal(spoofed.code, 'MCP_ACTOR_MISMATCH'); assert.equal(spoofed.outcome, 'not-dispatched');
+  assert.deepEqual(await Promise.all([f.host.a, f.host.b].map(readMcpInboxes)), inboxBefore,
+    'Impersonation may not publish inbox or outbox effects');
 
   // 2. Unchanged: a project copy by its exact name, and an ordinary team (a project is ignored).
   // A copy named with a project must be the copy of that project.
-  assert((await call('task_list', { teamName: f.nativeA })).includes('MCP_BOARD_PROJECT_A'));
-  assert((await call('task_list', { teamName: f.nativeA, projectPath: f.projectA }))
+  assert((await call('task_list', { teamName: f.host.a.key })).includes('MCP_BOARD_PROJECT_A'));
+  assert((await call('task_list', { teamName: f.host.a.key, projectPath: f.projectA }))
     .includes('MCP_BOARD_PROJECT_A'));
-  const mismatch = await refusal('task_list', { teamName: f.nativeB, projectPath: f.projectA });
+  const mismatch = await refusal('task_list', { teamName: f.host.b.key, projectPath: f.projectA });
   assert.equal(mismatch.code, 'PROJECT_MISMATCH', String(mismatch));
   await call('task_create', {
-    teamName: f.partnerA, projectPath: f.projectB, subject: 'MCP_BOARD_SHARED_TEAM', createdBy: 'user',
+    teamName: shared.key, projectPath: f.projectB, expectedBoard: shared.key, commandId: randomUUID(),
+    subject: 'MCP_BOARD_SHARED_TEAM', createdBy: 'user',
   });
-  assert((await call('task_list', { teamName: f.partnerA })).includes('MCP_BOARD_SHARED_TEAM'));
+  assert((await call('task_list', { teamName: shared.key })).includes('MCP_BOARD_SHARED_TEAM'));
 
   // 3. Refused, never guessed, and nothing written or reserved.
   const noProject = await refusal('task_create', { ...logical, subject: 'MCP_NO_PROJECT', createdBy: 'user' });
@@ -2083,30 +2324,31 @@ async function verifyMcpBoardTools(f: Fixture, http: { team: string; finalState:
   });
   assert.equal(noHistory.code, 'NO_PROJECT_HISTORY', String(noHistory));
   if (http.finalState !== 'ready') {
-    // The HTTP section left its copy reserved after a failed launch: no launch runs there now,
-    // so waiting would not help and the refusal says to launch again.
+    // That original attempt never established a ready original cohort. Released native custody
+    // does not manufacture the board-ready proof required by this separate read contract.
     const pending = await refusal('task_list', { teamName: http.team, projectPath: f.projectC });
     assert.equal(pending.code, 'PROJECT_LAUNCH_INCOMPLETE', String(pending));
   }
   assert.equal(await readFile(f.indexPath, 'utf8'), indexBefore, 'A board call changed the contexts index');
-  assert.deepEqual(await taskFiles(f.logical), logicalTasksBefore, 'The per-project team got a task of its own');
+  assert.deepEqual(await taskFiles(f.host.logical), logicalTasksBefore, 'The per-project team got a task of its own');
   for (const own of ['config.json', path.join('inboxes', 'alice.json')]) {
     await assert.rejects(readFile(path.join(f.rootTeams, f.logical, own)), { code: 'ENOENT' },
       'The per-project team got a board file: ' + own);
   }
 
   // 4. The app shows the task in project A, never in project B.
-  await waitFor('(async () => (await window.electronAPI.teams.getData(' + JSON.stringify(f.nativeA) +
-    ')).tasks.some((t) => t.subject === "MCP_BOARD_PROJECT_A"))()', 'the MCP task in the project A board');
-  const subjectsB = await cdp.evaluate('(async () => (await window.electronAPI.teams.getData(' +
-    JSON.stringify(f.nativeB) + ')).tasks.map((t) => t.subject))()') as string[];
+  assert((await hostProductRead<{tasks:{subject:string}[]}>('getData', f.host.a.key)).tasks.some(t=>t.subject==='MCP_BOARD_PROJECT_A'));
+  const subjectsB = (await hostProductRead<{tasks:{subject:string}[]}>('getData', f.host.b.key)).tasks.map(t=>t.subject);
   assert(!subjectsB.includes('MCP_BOARD_PROJECT_A'), 'The app shows the project A task in project B');
   await selectProject(f, 'project-a');
   await cdp.evaluate('(() => window.__agentTeamsDevStore.getState().openTeamTab(' +
-    JSON.stringify(f.logical) + ', ' + JSON.stringify(f.projectA) + '))()');
-  await waitFor(visibleTask(f.nativeA, 'MCP_BOARD_PROJECT_A'), 'the MCP task on the project A board');
+    JSON.stringify(f.host.logical.key) + ', ' + JSON.stringify(f.projectA) + '))()');
+  await waitFor(visibleTask(f.host.a.key, 'MCP_BOARD_PROJECT_A'), 'the MCP task on the project A board');
   await cdp.screenshot(path.join(f.screenshots, 'mcp-board-project-a.png'));
-  return { refusals: [noProject.code, noHistory.code, mismatch.code] };
+  await externalMcpClient.close(); externalMcpClient = undefined; externalMcpConnection = undefined;
+  return { transport: 'real Copy / private native credential / authenticated HTTP',
+    messageScope: 'never-captured B refusal before any Schedule/launch-settings capture; later spoofed actor refusal; no inbox/outbox/native effects; positive native peer delivery is qualified separately',
+    refusals: [noProject.code, noHistory.code, mismatch.code, spoofed.code, neverCapturedMcpRefusal] };
 }
 
 /**
@@ -2556,8 +2798,8 @@ async function run() {
     noteStage('http-create-launch');
     const httpLaunch = await verifyHttpCreateAndLaunch(f);
     const afterHttp = nativeObservations.slice(beforeHttp);
-    assert(new Set(afterHttp.map(row => row.launch.launchId)).size <= 2,
-      'The HTTP launch and its retry may reach the runtime only for their one project copy');
+    assert(afterHttp.every(row => httpLaunch.nativeLaunchIds.includes(row.launch.launchId)),
+      'Each native HTTP observation must belong to its exact admitted original intent');
     assert(afterHttp.every(row => row.team === httpLaunch.copy), 'No other copy may receive HTTP launch input');
     const beforeBoard = nativeObservations.length;
     noteStage('mcp-board');
@@ -2590,6 +2832,7 @@ async function run() {
       console.error('[project-history-e2e] lingering handles after teardown; exiting harness');
       process.exit(teardownFinished && success ? 0 : 1);
     }, 15_000);
+    try { await externalMcpClient?.close(); } catch (error) { cleanupError = error; success = false; }
     try {
       if (nativeProcesses.roots.length) await nativeProcesses.stop();
       else if (app) await stopUnregisteredApp(app);

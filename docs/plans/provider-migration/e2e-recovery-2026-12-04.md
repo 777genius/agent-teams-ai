@@ -3133,6 +3133,17 @@ physical native PID/birth/cwd and actual model/input effects; readiness remains
 separate. No registration-only success, new unrelated replacement team, timeout
 change or weakened assertion is accepted.
 
+The final history harness attribution revision is 962 changed TEST LOC and has
+independent source review. Its nonce tool executes inside the same original
+scheduled lead input; the tool result, launch/member/generation/input, terminal
+success and native SDK PID/birth are joined to the original Host ancestry on
+POSIX or the existing broker/Main custody witness on Windows. Alice retains
+readiness/owned-custody and no-input checks without assigning her a PID by
+exclusion. Physical Stop waits for every actually observed SDK/broker identity.
+The original strict scoped harness types, fast lint and diff check pass. Native
+CI is still pending; the retained HTTP/MCP body awaits its owning compatibility
+batch and is not qualified by this source review.
+
 Family source validation before publication: original strict Host production
 build succeeds; the existing stopped-import/project-context cohort passes 58/58
 without skips, including real route Retry after source/staging removal, held
@@ -3212,6 +3223,15 @@ This is a bounded presentation correction, estimated below ten production LOC
 plus one focused control; no E2E selector, timeout, launch proof or status authority
 is changed. The real packaged workflow must still qualify the resulting commit.
 
+The original label helper was mechanically moved to a 37-line owner-local module
+to preserve normal formatting and the frozen dialog size cap (3059/3088 lines).
+On those final bytes, four targeted dialog controls pass: captured compatible
+status with both authentication outcomes, existing catalog checking and existing
+API-key mode. The other 52 cases were deliberately filtered, not claimed as
+passed. Scoped fast lint passes; no selector or provider-status contract changed.
+Receipt: `evidence/anthropic-status-label-final/receipt.json`. Actual packaged native
+qualification remains pending on the published candidate.
+
 ### M18: preserve the external MCP board contract with a captured Desktop actor
 
 The published external MCP registration and original history scenario expose
@@ -3250,6 +3270,15 @@ to the existing `team.tasks.list` RPC and Main read facade, mechanically reuse
 its existing schema, and keep signed-page/bounded DTO checks. No additional Host
 method, capability, filesystem writer or selector is needed. Other board tools
 keep explicit old-owner eligibility until separately qualified.
+Host writes also retain the original opaque execution selection as
+`expectedBoard`; the existing logical/project resolution must match it on every
+attempt, so purge/recreation cannot redirect the same command to another copy.
+The existing controller currently handles HTTP 503 before reading the machine
+code and retains only object outcomes. Preserve status-based retryability while
+also carrying the validated bridge code and finite string outcome through that
+same error and client refusal. A real wrapper control must prove one POST, no
+fallback, and an explicit retry with identical command/target/body after an
+uncertain response; this adds no endpoint, automatic replay or owner.
 
 The authentication portion is estimated at 450–650 production LOC and 250–350
 focused test LOC; the complete three-tool batch is approximately 800–1100 new
@@ -3259,6 +3288,761 @@ Complexity 7/10, reliability 8/10, confidence 7/10 pending original-registration
 restart/revocation, forged-actor, stale-child/context, request-currentness and
 actual external board controls. Source reviews and focused controls do not
 replace the original native HTTP/MCP journey on the final candidate.
+
+Review confirmed an existing explicit-legacy consumer: its native OpenCode HTTP
+client receives the shared MCP URL and public profile context, with no Desktop
+credential. Preserve that intentional old-path baseline without weakening Host
+admission. Capture the existing Main backend owner (`selected`, `isCurrent`)
+before preparing the dedicated child and recheck it after any vault await. The
+child's immutable `AGENT_TEAMS_MCP_BACKEND_OWNER` is `host` or `legacy`; missing or
+stale Main capture is held, and missing Host grants never imply legacy. Host
+mode requires both private grants and refuses any legacy board response, even
+when that response is positive. Explicit legacy mode receives neither grant and
+retains its original ingress behavior. The same captured mode feeds ingress and
+controller routing, while unbound standalone and bound STDIO retain their
+existing paths. Include original owner currentness in bridge capture, read and
+after-await admission. This reuses the existing owner and supervisor, adds no
+backend switch, registry, service or common-environment credential, and requires
+focused missing-grant, owner-drift and explicit-legacy transport controls.
+
+Explicit legacy startup needs no new grant or secure-store read. Every explicit
+root/context change still performs strict registration rotation, including in
+legacy mode: locked storage truthfully holds that transition. This prevents a
+legacy-only A→B→A transition from resurrecting an earlier Host registration,
+without a second tombstone or credential owner.
+
+### M18: retain the original aggregate-ready board witness
+
+Host project-context publication currently reports a materialized child as ready
+even when its first launch never reached native aggregate ready; the existing
+legacy project-context launcher publishes board history only at progress state
+`ready`. Retained per-member `everReady` flags can describe disjoint ready
+intervals and are insufficient. Add one optional bounded original-cohort witness
+to the existing `TeamLaunchRecord`, written by its existing owner only after one
+coherent aggregate-ready observation and the unchanged original definition,
+attempt and generation fence. Preserve the witness through Stop, failed relaunch,
+later live additions and restart; validate its original captured cohort,
+team/project and capture scope.
+
+The existing `board: true` read exposes readonly `boardReady` derived from that
+retained witness or the already validated published stopped-import origin. GET
+never writes or qualifies history; absent historical proof remains incomplete.
+There is no new journal, registry, signature, process or owner. Approved scope is
+145–220 production LOC (70–110 original writer/validator and 75–110 readonly
+projection/schema) plus 120–170 test LOC; complexity 6/10, reliability 8/10,
+confidence 7/10 pending controls. Negatives cover disjoint `everReady`, first
+failure and poisoned/foreign/stale capture. Positives cover a complete original
+cohort followed by Stop, relaunch failure, live addition and restart, plus the
+valid imported-ready origin. This M18 compatibility correction does not qualify
+the native E2E journey by itself.
+
+The existing HTTP launch contract inherits its provider when an effort override
+omits `providerId`. The Host adapter currently validates that effort as Anthropic
+before capturing the original source and can reject valid Codex `xhigh`. Move
+the existing pure effort-level utility (approximately 80 LOC) to the Host's
+public pure module and keep Main's shared re-export. Only a trusted captured
+per-project Host launch without an explicit provider defers the provider-specific
+check; it still admits only the existing finite effort union. Legacy/shared
+parsers retain their behavior, and shared launch uses its original caller roster.
+The existing definition-settings owner validates source plus override before any
+selection/index/registry write, and same-command replay retains the original
+selection rather than reading newer defaults. Approved delta: 20–35 behavior LOC,
+approximately 80 mechanical LOC and focused Codex-positive/Anthropic-negative
+controls, including zero effects and original source/retry preservation.
+
+The existing UI launch helper turns an uncertain transport/result into a plain
+Error, losing the original unknown outcome and command at the HTTP boundary.
+Retain its human messages through the existing `HostTeamOperationError` with an
+optional display message, and type only unknown capture/start results. A context
+loss after committed Create or project preparation must retain HTTP 503,
+`unknown` and the original command; it must not become an ordinary 409 refusal.
+This approved 15–25 behavior LOC exception to the mechanical helper move uses
+the existing error and adapter owners, without automatic replay, a new protocol
+or message-string parsing. Add late committed Create/prepare/start controls and
+strengthen same-intent lost-ACK assertions to include status, outcome and command.
+
+The private MCP credential dependencies also require explicit TEST-only ports in
+the existing shutdown and provisioning composition fixtures. Preserve their
+original admission, drain, child-stop and zero-native-launch assertions; these
+seams do not qualify secure storage or authenticated transport. The separate
+strict-vault/IPC/Copy and real HTTP-ingress controls remain the auth evidence.
+
+Independent bridge review requires accurate post-effect outcomes: a malformed
+result after an observed completed write, or original authority closing after
+the callback has dispatched that write, retains HTTP 503, `unknown` and the
+original command. Initial authorization/admission refusals remain no-effect.
+The dedicated private MCP child must also refuse an unavailable/null board
+lookup before any legacy file handler; a missing response does not establish an
+old owner. Preserve explicit old-owner behavior through captured composition
+policy, rather than treating a request name or a public context header as
+authority. Controls retain one original POST and explicit same-command retry.
+
+The controller error and MCP refusal must also retain the original command ID:
+copy only the existing bounded 1–256-character string without NUL/CR/LF at both
+boundaries, and extend the existing lost-ACK assertion. This approximately
+eight-line correction adds no protocol or retry operation.
+
+A write whose original POST loses its response through network, timeout or
+empty transport also retains `unknown` and its validated original command at
+the existing app-routing catch. Keep known structured refusals and read behavior
+unchanged; approximately ten LOC plus the existing one-POST lost-response
+control cover this boundary without automatic replay or another owner.
+
+The original project-history HTTP assertion needs a 25–35 TEST LOC correction:
+failed status alone does not establish unresolved native ownership. A fresh
+same-generation alive/pending observation retains the original HTTP 409 and
+zero reservation. Otherwise require exact failed/released/not-attached state,
+terminal inputs and resolved interactions, or proven no allocation; unknown
+ownership still fails. Preserve the original project-copy and launch assertions.
+
+For the existing MCP portion of that native journey, use ordinary Settings
+Other Copy, the actual clipboard configuration kept in private test memory,
+and the SDK StreamableHTTP client with its Bearer registration on the same app
+context. Keep the existing project A/B, shared-board and UI isolation assertions.
+The old external `from: lead` becomes an explicit forged-actor negative with no
+effects; the legitimate Desktop user targeting never-captured B must receive a
+definite refusal with unchanged A/B inbox/outbox/native effects. This does not
+claim external offline enqueue; positive native peer delivery remains the
+original Alice/Bob scenario. Linux uses the existing disposable D-Bus/GNOME
+keyring and `ownedKeyringReady` contract, without `basic_text`, gate or deadline
+changes. No registration credential enters public evidence or common runtime env.
+
+Keep the never-captured B negative immediately after the original family import
+and budget check, before the first scheduled native turn: the later launch
+settings scenario creates real captures for B. Move only actual Copy/auth client
+setup and this negative; do not move task writes or add a native input. The later
+MCP section retains forged-lead, A/B tasks, shared-board and UI assertions. Pin
+the same client/context throughout and fail on context change instead of
+retargeting automatically.
+
+### Preserve the approved cutover scope after the main documentation merge
+
+Incoming `e8d2477` merges main `314f7aff` onto `b86764a` and changes only three
+documentation files. Its conflict resolution omitted the explicit Stage 1 §0
+and #982 acceptance pointers from AGENTS.md/CLAUDE.md. Restore those exact
+owner-scope paragraphs from `b86764a` while retaining main's new node-or-bun
+guidance. This corrects a documentation merge regression, with no runtime,
+workflow, scenario or product-scope expansion.
+
+### Preserve the original catalog audit deadline while integrating the external test fix
+
+External `40ec92a` changes only `catalog.test.mjs` for the same response-finish
+audit race. Combine its exact 16/4 endpoint-per-scenario and native-response
+assertions with the already scoped 4/4-tested audit join inside the original
+12-second request deadline. Do not retain the separate additional five seconds;
+keep delayed, never-finished and replaced-request controls. Capture the current
+test bytes before editing and leave the other three diagnostic TEST files
+unchanged. This does not qualify actual Windows CI: its known isolated build
+failure reports a missing C++ compiler, while the particular absent environment
+key remains unestablished.
+
+The diagnostic five-file snapshot records 176 changed HTTP TEST LOC, successful
+fast lint, original strict history type closure and diff checks. Its merged
+catalog controls pass 2/2 under the original 12-second deadline with the stronger
+exact endpoint assertions; unchanged platform controls pass 2/2. Receipt:
+`evidence/http-diagnostics-40ec-final/receipt.json`. Independent root source review
+and actual native qualification remain separate.
+
+### Alice/Bob: bind the post-restart witness to the current original Host
+
+Before edits, approve a bounded 90–130 TEST LOC correction in the existing
+environment helper and original Alice/Bob script. Retain the initial actual
+installer version 1.19.4 and canonical executable hash/device/inode evidence.
+Replace only the post-restart installer-cache version/path assertion with ready
+V1 plus the real original Main PID/birth, live Host argv/profile, current pointer
+and descriptor/profile digests, and the same pinned native management/template
+path/hash/protocol 1.19.4. Match any published public source revision to its live
+index and recheck original identities. There is no new wait, input, production
+actor or package selection. Negatives cover wrong digest/owner, stale pointer
+and wrong pin; the original native scenario must still qualify the result.
+
+Independent source review found that digest-only rechecks would accept a
+same-byte replacement of an original selection file. Retain its original file
+identity in the same witness map and add a same-byte replacement negative,
+without changing the scenario, deadline or production selection.
+
+Final frozen three-file witness: 11/11 file/protocol controls pass with no skips,
+the original strict helper type closure and scoped fast lint pass, and diff
+checks are clean. Lint retains one unchanged cleanup warning. Independent source
+review approved the original metadata retention and actual Main/Host binding.
+Receipt: `evidence/alice-source-witness-final/receipt.json`. These controls do not
+qualify the pending original native Alice/Bob journey.
+
+### Retain the existing scheduler outcome type in its test fixture
+
+Current `40ec92a` updater jobs `149471413747` and `149471418152` both report
+the same strict TypeScript failure at `SchedulerService.test.ts:616`: a mock
+widens the existing `skipped` outcome kind to `string`. Narrow that TEST literal
+to the existing `SmartScheduleOutcome` contract without changing production,
+assertions or scheduling behavior. The earlier 95 owner controls remain scoped
+runtime evidence; they did not establish full test typing.
+
+The final scoped lint also reports three existing explicit-any sites in that
+same owned scheduler test (lines 221/318/319). Type the fake executor from
+`ConstructorParameters<typeof SchedulerService>[1]`, remove the two unnecessary
+`saveSchedule` casts and await the typed calls. This is a three-site TEST-only
+correction; production, assertions and lint policy are unchanged. Verify the
+existing focused lifecycle control and rerun scoped lint.
+
+That correction passes the existing start-lifecycle case (other cases filtered)
+and final 16-file fast lint with zero diagnostics, with all 16 source hashes
+unchanged. Receipt: `/tmp/pr982-root-batch-final-checks.json`. The separate
+canonical full root type attempt ended by SIGKILL after 47 seconds without
+diagnostics, retaining all 9,533 input hashes; it is not a typecheck PASS.
+
+### External MCP connection: frozen scoped qualification
+
+The auth portion is frozen in 32 files at
+`evidence/external-mcp-auth-final/receipt.json`: production +682/-119 LOC
+(including the 79-line mechanical health extraction), TEST +1098/-195 and docs
++42/-3. The larger TEST delta includes captured-owner controls and parameterizing
+the original bound HTTP case: explicit legacy retains its successful work-sync,
+report and heartbeat assertions, while Host refuses a non-Host board target
+without fallback. Supervisor remains 1380/1400 lines.
+
+Direct Node 26.12.1 qualification passes: current vault/owner/IPC plus original
+shutdown 27/27; fresh original MCP bundle and real HTTP transport 10/10; unchanged
+canonical MCP production and test type configurations; named provisioning
+admission 2/2 (480 filtered); final scoped fast lint with two unchanged renderer
+warnings, controller syntax and diff checks. Earlier Copy/IPC 34/34 and original
+supervisor/core 51/51 remain separately scoped, overlapping evidence. Native
+Electron Copy with the real OS keychain and canonical full root typing remain
+separate pending gates; no native result is inferred from these controlled tests.
+
+The native history negatives also need a complete outbox observation: public
+inbox/queue projections omit orphaned or `not_admitted` delivery records. Add
+35–45 TEST LOC using the same captured profile `owner.storageRoot`, retained
+canonical-root identity and original Main/Host currentness. Bind each A/B path
+to its exact snapshot team name, enumerate the whole bounded outbox, refuse
+links/non-regular or changing files, and compare names/digests plus absence
+versus empty-directory state. Retain the existing inbox/queue/native assertions;
+no new API, mutation or private-content diagnostic is introduced.
+
+Final history auth/prerequisite source (history SHA `96df8f6330dfec65`) passes
+independent review. The unchanged strict history/Linux-session type closure,
+two-file fast lint, Node syntax, YAML/actual SDK-export and diff checks pass in
+6.2 seconds with source hashes unchanged. Actual Copy uses the original owned
+debugger and native clipboard, without enabling public CDP. These checks do not
+qualify the pending native journey; current `40ec92a` history fails earlier at
+the original stopped-import `source-unreadable` refusal, before this new MCP path.
+
+### Add Schedule: admit the original saved-product forms without weakening custody
+
+Current `40ec92a` native history jobs `149471409827` and `149471410307` fail
+Add Schedule with `source-unreadable` before Host publication or a native turn.
+Source diagnosis identifies three original writer outputs rejected by import:
+`TeamDataService.replaceMembers` preserves a canonical retained `team-lead` in
+the config-less logical roster; `updateTeamConfiguration` uses `config.name` as
+the display label; `TeamMetaStore` persists parsed `reviewFlowSettings` or null.
+Correct only `LegacySavedTeamNativeIdentity.ts` and
+`createLegacyStoppedTeamSource.ts`, with actual writer/source-family controls.
+Estimate 35–65 production LOC and 100–160 TEST LOC, low-to-moderate complexity
+and high confidence in the source diagnosis, pending native qualification.
+Keep directory/owner/native-session identities and release custody unchanged;
+require one bounded canonical lead and the existing valid label/review-flow
+shapes. Foreign native IDs, duplicate/removed lead and malformed metadata remain
+negative controls. A source-level correction is not a whole native PASS.
+
+The original two-file source-family cohort now passes 62/62 with zero skips in
+18.637 seconds after two intended actual-writer RED cases; three-file fast lint
+passes in 2.319 seconds, with source hashes unchanged. Root and independent
+source review approve the bounded admission correction. Receipt:
+`evidence/import-format40ec/receipt.json`. These controls establish valid saved
+records and immutable board staging, not the separate logical-policy inheritance
+fix below or a native history PASS.
+
+### Windows Create: retain a bounded observation of the original failed action
+
+The current `40ec92a` Windows Restart artifact reaches `create-real-team`, accepts
+the member JSON, then times out reading the exact original `Create` button before
+any Create click. Its retained UI steps contain no final button state; source
+alone does not prove an alternate label. Add a failure-only diagnostic to
+`windows-product-host-ui.ts` and its existing control file: one guarded CDP read,
+closed bounded button/status facts in the existing `uiSteps` artifact, then
+rethrow the original error. Unknown/read failure remains unavailable, not a
+fabricated absent button. Estimate 45–65 TEST implementation LOC and 35–55 control
+LOC. No raw DOM text, secret, environment/profile content, new wait/timer,
+mutation retry or selector/label acceptance change. Controls must preserve the
+original error, zero mutations and finite private-data-free projection.
+
+Final two-file diagnostic is independently approved: original Node controls
+pass 10/10 with zero skips in 1.73 seconds; scoped fast lint passes in 2.45
+seconds, source hashes unchanged and diff check clean. Immutable receipt:
+`evidence/windows-create-failure-final/receipt.json`. The exact Create selector,
+physical input, original error and native deadlines are unchanged. The pending
+native Windows result must establish the actual unavailable-button cause.
+
+### Imported logical review policy: retain the original saved state and inheritance
+
+The D7/`314f7aff` baseline persists the logical team's review policy through
+`TeamMetaStore` and applies that saved policy to future project copies. Read-only
+review of the candidate import found the logical board metadata retained but
+`HostProjectReviewFlow.setting()` reports `saved: false` when its native setting
+journal is absent; `synchronizeHistory()` then returns without inheritance.
+Correct this existing behavior through the validated stopped-import snapshot/
+`importOrigin` and the existing `HostProjectReviewFlow` owner. No new store,
+synthetic command or GET-side migration is authorized. The concrete bounded
+file/LOC plan is recorded before its implementation. Required controls distinguish
+absent, explicit null and nondefault policy; retain read-only GET, future-copy
+inheritance, original restart/replay and precedence of an actual later command.
+Malformed, foreign or unavailable original import proof remains held. This is
+source parity work, not a claim that native history has passed.
+
+Concrete bounded plan: `createLegacyStoppedTeamSource.ts`, existing stopped-import
+`contracts.ts`/`FileStoppedTeamImport.ts`, `HostProjectReviewFlow.ts` and its
+composition, about 60–95 production LOC. Carry one optional nullable known policy
+only for the logical per-project snapshot through its existing digest/intent
+origin; retain `readOrigin` authorization, publication and destination guards.
+Missing native setting may consult that original proof, while a real later
+command remains authoritative and missing/corrupt later state must not resurrect
+the imported policy. Reuse current history synchronization/context preparation
+for effects. About 140–220 TEST LOC in existing stopped-import/source controls
+cover absent/null/nondefault import, read-only GET, actual future preparation,
+cold replay and real overrides/refusals. No new file, journal, store or owner.
+
+The original imported baseline is also readable while the first policy journal
+is `prepared` with sequence 1: keep that pending original command visible so
+ordinary Retry can finish it. Missing native setting with any completed journal,
+or a prepared sequence greater than 1, remains held; it cannot resurrect the
+imported baseline. The existing project-team test fixture may forward its
+optional `importOrigin` port in 4–5 TEST lines, so future-copy controls execute
+the real preparation path rather than a substitute policy writer.
+
+The first frozen policy validation attempt using the canonical strict Host TS7
+compiler exits SIGKILL (-9) after 111.16 seconds without diagnostics. The installed
+JavaScript TypeScript 5.9 compiler with the same strict project and a 512 MiB heap
+then exits -6 after 12.45 seconds with an explicit V8 heap-limit failure. The 740
+source hashes and tsconfig remain unchanged. Neither attempt qualifies the new
+policy; partial emitted files are not a successful compiler gate, and its actual
+behavior controls remain pending a valid build.
+
+The unchanged strict Host project then completes with the installed JavaScript
+TypeScript 5.9 compiler at a bounded 768 MiB heap: exit 0 in 23.16 seconds, all
+740 source hashes and config unchanged. This produces current artifacts for the
+focused behavior controls; the canonical TS7 CI compiler gate remains required.
+
+Final policy delta is five production files (+36/-1) and three existing TEST
+files (+149/-2), independently approved by root and the HTTP owner. With that
+strict build, 45 original Host cases pass; the remaining new foreign-child
+negative passes after correcting its empty-directory assertion to require no
+target products/records, for 46 distinct passing cases. Main source controls
+pass 36/36. The unchanged strict TS7 closure for the two affected Host test files
+passes in 2.378 seconds; eight-file fast lint passes without diagnostics in
+3.357 seconds, and diff check is clean. Frozen source/evidence receipt:
+`evidence/imported-review-policy-40ec/final/receipt.json`. The canonical full TS7
+gate and original native history journey remain unqualified by these controls.
+
+### Fresh Anthropic packaged evidence repeats the pending usage-label correction
+
+On `40ec92a`, run `48635716019` / job `149471415159` fails the original Settings
+verified-status predicate before Create. Its final observed summary is
+`AnthropicUsing API keyRuntime: Anthropic-compatible`, with the compatible card
+selected, cleared token input, one authorized `/v1/models` request and no renderer
+errors. This is the same mismatch addressed by the frozen three-file usage-label
+correction and its scoped 4/4 controls; no new source fix or timeout/selector
+change is justified. Later status/Create/launch checks were not reached and
+remain required on the published corrected candidate.
+
+### Packaged OpenCode V1: join the current Host source to the original installation
+
+On `40ec92a`, run `48635716131` installs the actual app-managed OpenCode 1.19.4,
+retains its binary and manifest hashes, exits cleanly, then the cold restart
+returns ready `captured-host` V1 with a source revision and intentionally no
+installer version/path fields. The old version-field assertion fails before
+catalog qualification. Correct only `packaged-installation.mjs`,
+`packaged-verify.mjs` and their existing `packaged.test.mjs`: about 100–145 TEST
+implementation LOC and 70–110 focused control LOC. Retain an original physical
+binary/manifest pin at installation; reuse the unchanged read-only
+`readPeerInstalledSelection` file witness, the existing captured status owner
+checks, and the existing packaged Main/Host PID/birth bracket. Require the current
+descriptor/profile, management/template native pin and any published source
+revision to match that original installation and the staged Host artifacts.
+The initial unpublished seed stays immutable; do not recompute credential
+fingerprints. Preserve raw status and derive a separate qualified V1 version
+only after this join. Keep the original cold-new-process, installer, cleanup and
+V2 assertions; add no public API, wait, retry, launch or new process-environment
+reader. Controls must reject missing/mismatched current source and same-byte
+binary/manifest replacement. Native Windows qualification remains pending.
+
+The named V1 control reproduces the original missing-version refusal, then the
+focused existing-file cohort passes 15/15 with zero skips in 0.867 seconds.
+Three-file fast lint passes in 4.36 seconds; syntax and diff checks pass, with
+source hashes unchanged. The finite controls exercise actual temporary file
+identity reads and the existing packaged ownership observer, including missing
+proof, foreign staged owner, stale publication and identical-byte replacement.
+Immutable source/evidence receipt:
+`evidence/opencode-v1-current-source-final/receipt.json`. Root independently
+approves the final three frozen files; the original native Windows packaged run
+remains required.
+
+### Captured Team preparation: keep the existing unit fixture at its owner boundary
+
+Current `40ec92a` frontend2 job `149471429468` fails three existing
+`desktopTeamPreparation.test.ts` cases before their probe assertions. The fixture
+mocks feature initialization, bindings, authorization and facade effects, but
+leaves the newly required Anthropic `refreshLaunchConfiguration` owner real;
+its uninitialized descriptor/handle map correctly refuses the request. Add only
+the missing owner spy to this existing TEST fixture. Preserve supersession,
+navigation and original cleanup assertions; verify the exact captured context,
+handle, project/provider inputs and guard revocation across an awaited refresh.
+About 35–55 TEST LOC, no production change, timer increase or synthesized native
+outcome. A deferred-refresh context-change control must reach no facade effect.
+
+The unchanged original file plus one new guard case passes 14/14 with zero skips
+in 10.462 seconds; one-file fast lint passes without diagnostics in 1.609 seconds,
+and diff check is clean. All four recorded source inputs remain unchanged. The
+patch is 35 TEST lines; receipt:
+`evidence/desktop-team-preparation-fixture-final/receipt.json`. This repairs the
+unit fixture contract and does not claim native provider qualification. Root
+independently approves the exact frozen 35-line TEST change.
+
+### M18/P8: repair the original team lane's scoped lint gate
+
+On `40ec92a`, Host Emulated team/Linux job `149471429983` stops before UI at
+four scoped lint errors: the live getter closure in `RuntimeTeamCoordinator.ts`
+uses a forbidden `this` alias, and two existing TEST files have unsorted import
+blocks. From candidate `df7142b`, replace only that alias with explicit local
+arrow readers, preserving all five getters' dynamic reads of the same owner;
+sort only the existing imports in `capturedRuntimeSourceNativeAdmission.test.ts`
+and `useRuntimeProviderManagement.test.ts`. About ten changed production lines,
+no policy suppression, broad formatting, timer or runtime behavior change.
+Check the existing coordinator operations control, three-file lint and the
+nearest unchanged strict typing closure. This repairs an actual pre-UI gate;
+it does not qualify the original Team journey.
+
+The initial five-reader correction passes the unchanged strict Host production
+configuration with the installed JS compiler in 21.376 seconds; the two
+existing first-saved-capture/attached-held controls pass in 4.054 seconds, and
+four-file lint passes in 2.687 seconds. The existing source-size guard then
+finds 803 lines against the unchanged 800-line cap. Before the final edit,
+independent source inspection establishes that `runtime`, `captures`,
+`initialization` and `interactionControls` are private readonly instances, each
+assigned exactly once before operations construction. Pass these same stable
+instances directly, retaining the live callback/getter only for mutable
+`pumping`. This is a single-file reduction with no helper, port, signature,
+owner or cap change; internal object mutations still reach the same instances.
+Final validation of this smaller form remains pending, and the JS build is
+not a claim that the canonical native TypeScript gate completed.
+
+The final smaller form is frozen and independently approved by both reviewers.
+The unchanged strict Host configuration with installed JS 5.9 passes in
+24.126 seconds; the same two actual first-saved-capture/attached-held controls
+pass in 4.424 seconds. Four-file lint passes in 4.38 seconds; the existing
+source-size guard and diff check pass, with coordinator size 791/800 and all
+recorded source hashes unchanged. Receipt:
+`evidence/root-followup-df714/final/receipt.json`. Coordinator SHA:
+`4e3bee36fa0a73f4bd87e116a9cec3f7284a875b2e746c9b3ac5c283c861a3bc`;
+saved collaboration fixture SHA:
+`90afa216e3152676b022ab7bd37a722121f88f7143bb2c42e8a1bff20a315b8d`.
+Canonical native TypeScript and the original native journeys remain required.
+
+### M15/P8: retain the original OpenCode Retry failure observations
+
+The original Linux diagnostics on `40ec92a`, run `48635716192` / job
+`149471420260` / artifact `16454812520`, observe successful ready `--version`
+but fail the generic Retry assertion without catalog requests. The retained
+image belongs to the preceding version-timeout scenario; existing preload
+status and invalidation observations were discarded. From `df7142b`, add only
+a failure-time projection in `diagnostic-restart.mjs`, one CDP read of the
+already collected observer before the unchanged assertion in
+`opencode-diagnostics-desktop.mjs`, and controls in existing `platform.test.mjs`.
+Estimate 40–50 TEST projection lines, 12–20 call-site lines and 20–30 control
+lines. Keep finite status/source/pin-match and ordering/settlement facts, at most
+16 latest records, and existing version/counter/notice flags; omit raw messages,
+paths, credentials and absolute timestamps. No new Main/Host/provider RPC,
+probe, click, wait, retry or deadline. Product cause remains unproven; test
+pending/rejected observations, bounded output and privacy, then independently
+review before publication.
+
+Final Retry projection controls pass 5/5 without skips; three-file fast lint,
+syntax and diff checks pass with unchanged hashes. Independent review verifies
+the original boolean recovery predicate and sole failure-only observer read;
+an unperformed restart-notice read retains `null`. The frozen three-file patch
+is +88/-5; receipt: `evidence/diagnostic-retry-df7142/final/receipt.json`.
+No new provider operation or native result is claimed, and the original Retry
+failure cause remains unknown until its next retained observation.
+
+### M13/M18, P6/P8: qualify provider-free original Review receipts without invented calls
+
+On `40ec92a`, Linux Host Emulated review job `149471429826` / artifact
+`16456653915` records PASS for both `review-ui` and `review-readback-ui`, no
+configured runtime or management provider, an existing empty sentinel journal,
+zero legacy-fork calls and clean physical cleanup. The original scenario uses
+the synthetic two-hunk Task ledger for real Keep/Reject, Undo/Redo, History,
+renderer reload and separate Host restart/stale-file guard; it explicitly does
+not qualify native attribution or inference. Only the workflow's unconditional
+positive invocation assertion fails. From `df7142b`, add exactly those two
+existing modes to the existing full real-file census branch, preserving file
+existence/canonical-path, complete journal equality, pre/post-Quit counts,
+allowed observations and zero refused/fork calls. Other modes keep their
+positive-provider requirement. Exercise the actual workflow branch against
+real empty/nonempty temporary journals, missing files, mismatched census and
+forbidden observations. No scenario action, timeout or product assertion changes.
+
+### M03/M04/M17, P7/P8: declare the original Darwin V2 TEST candidate tuple
+
+On the same `40ec92a`, Darwin attachments job `149471429907` / artifact
+`16455518373` fails before UI in `prepare-opencode-v2-native.ts`: actual runner
+build `24H241` is not product admitted and the required explicit candidate-build
+environment value is absent. The existing V2 preflight already carries its
+matrix's exact candidate build through `OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD`;
+the five existing macOS 15 V2 Host Emulated rows omit this input. Declare the
+observed `24H241` only for those existing rows and wire that same matrix field to
+the existing prepare step. Do not infer permission from the current OS, change
+the product tuple allowlist, expand platforms, or claim qualification: this
+tuple remains a TEST candidate with `productTupleAdmitted: false`. Verify the
+closed matrix and environment wiring alongside the Review branch controls.
+Combined scope: one existing workflow (about eight lines) and its existing
+workflow TEST file (about 70–100 lines), no production changes. Complexity low;
+source diagnosis high confidence; subsequent native candidate results remain
+required. Root approves this bounded plan before edits.
+
+The two new controls reproduce the old positive-census and missing-candidate
+failures, then pass 2/2 without skips after the eight-line workflow correction.
+One preliminary control-only VM realm mismatch was corrected before recording
+that semantic RED. Syntax, unique-key YAML parsing and diff checks pass.
+Scoped lint reveals 28 `no-regex-spaces` findings, all outside the new cases;
+linting the exact `df7142b` file through stdin independently reproduces the same
+28 findings. Root approves only the equivalent repeated-literal-space to `{N}`
+notation in those existing regex literals, followed by the whole existing
+workflow-control file and one-file lint. No rule/configuration change or broad
+formatter is authorized; this is a concrete gate cleanup, not new behavior.
+
+Final existing workflow controls pass 31/31 with zero skips in 0.351 seconds;
+one-file fast lint passes without diagnostics in 2.327 seconds. An AST/span
+comparison verifies exactly 28 equivalent regex-literal substitutions and all
+other pre-lint file bytes unchanged. Syntax, unique-key YAML and diff checks
+pass. The two source files are frozen in
+`evidence/host-emulated-workflow40-final/receipt.json`; the observed CI inputs
+are separately hashed there. Root independently approves the bounded workflow
+and actual-branch controls. These local validations do not claim a fresh native
+Review or Darwin V2 attachments qualification on the candidate.
+
+### M01/M02, P5/P8: keep the collaboration seed genuinely never launched
+
+On `40ec92a`, Linux collaboration artifact `16456188729` selects the saved Host
+Team but has no Launch control: its captured runtime owner is unknown, with
+clean cleanup. `desktop-emulated-collaboration-fixture.ts` assigns initial
+member delivery and runtime members despite its saved-roster-only contract;
+the existing Team initializer therefore correctly omits `runtimeNeverLaunched`.
+The already working generic emulated-runtime fixture leaves runtime members
+empty and supplies only templates. From `df7142b`, remove that initial delivery
+assignment and use an empty initial runtime-members list, retaining all three
+provider templates, saved roster and grants. Add the actual seeded snapshot's
+affirmative `runtimeNeverLaunched` and no-initial-capture assertion. About four
+TEST behavior lines, no production, selector or deadline change; original UI
+Launch and actual subsequent provider effects remain required. Independent
+source review confirms the same existing initializer contract; no native
+qualification is inferred from this seed correction.
+
+Independent review also finds the existing seed verifier still demanding two
+initial runtime members. Correct that same-file assertion to zero and retain
+explicit checks for the original two-member logical roster with no delivery,
+three provider templates and three management profiles. This verifies the
+actual saved-only shape, without discarding the original template/native
+launch requirements. Post-review collaboration/management-file lint passes in
+2.273 seconds; syntax and diff checks pass. The original collaboration UI
+journey remains unqualified until its native run.
+
+### M15/M18, P5/P8: retain the original captured-management timeout phase
+
+Actual `40ec92a` Host Emulated frontend3 job `149471429420` times out after
+60,012 ms in `capturedManagement.safe-e2e.test.ts:96`: its startup receipt is
+logged at 21:08:07, before connection, and timeout at 21:09:07. The final native
+receipt resides in `/tmp` outside the existing shard artifact; the same test,
+fixture, OAuth and probe owners are unchanged through `df7142b`. Add only at
+most 16 fixed phase labels immediately before the existing awaits, with
+monotonic elapsed duration in the existing stdout artifact. About 25–40 TEST
+lines in that same file, no paths, identifiers, results, credentials, new RPC,
+wait, timer, cleanup or scope change. Keep the original timeout and all
+assertions. Root approves this bounded diagnostic to identify the stalled
+phase; it is neither a runtime fix nor native qualification.
+
+Final diagnostic is one TEST file with 20 added lines and 16 fixed labels.
+Removing only the helper and markers recovers the original bytes exactly.
+Node 26 syntax, root's combined two-file lint (2.273 seconds) and diff checks
+pass with unchanged source hashes; root independently approves the final
+source. Receipt: `evidence/management-phase40ec/final-receipt.json`, source SHA
+`c366fd064918d0b470acf29347f7f67c81902f43eb9fdf042909ac20c71d4df4`.
+The native test was not rerun, and the original timeout cause remains unproven.
+
+### M15/M18, P8: retain closed method-level CPU observations for the original V2 failure
+
+Actual `40ec92a` Windows x64 run `48635716461` / job `149471508303` / artifact
+`16458620626` fails the original native input after its ACK within the existing
+120-second limit. The current closed CPU family summary and intentional raw
+profile discard do not identify method-level cost. From `df7142b`, extend only
+the existing TEST projector in `passive-diagnostics.ts` and its nearest
+`native-host-close.test.ts` controls, about 30–60 implementation lines. Emit a
+fixed allowlist of known-file/known-method rows and a fixed unknown category,
+with sample counts and measured sample time, never invocation counts. Preserve
+all old metrics, sampling interval, profile size/identity/shape/privacy checks,
+raw discard and functional deadlines. No raw method, file, path or profile
+content is exported; no provider operation or performance/cache fix is added.
+Root approves this bounded evidence improvement before edits; controls must
+reject invented attribution and preserve unknown frames and existing totals.
+Original native success and any runtime cause remain unproven by CPU samples.
+
+The final two-file CPU projection is independently source-approved. Existing
+bounded frame validation precedes the new classifier; fixed aliases use only
+the nearest known method ancestry, with every sample and its actual delta
+assigned once, including an explicit unknown row. The seven selected original
+and new controls pass 7/7 without skips in 1.027 seconds; two-file fast lint
+passes in 4.269 seconds, and diff check passes with unchanged source hashes.
+Receipt: `evidence/cpu-method-df7142/final/receipt.json`. The next native method
+distribution has not been measured; neither a dominant method nor a product
+cause or performance improvement is asserted.
+
+### M15, P8: prepare the current Stage 1 / PR 1330 integration
+
+Baseline main is `314f7affc9eb0c9feaac419c3896e103b11969c3`. The read-only
+merge preview of Stage 1 `f67c041ad53647cd02668f9feb78c35e0a5e15ac` and PR 1330
+`ab60f57bc0cfb1ca3252ca98f3282e5e541fec63` reports five conflicts; receipt is
+`evidence/f67-ab60-integration-preview/receipt.json`. Prepare their resolutions
+in a separate integration worktree, preserving both accepted changes. The
+delegated scope is the three existing PR Monitor files `accuracy-scenario.ts`,
+`scope-scenario.ts` and `desktopJsLiteral.ts`: retain inert literal encoding,
+fixed-selector identity comparisons, original viewport/anchor corrections and
+the actual project-isolation assertions, with one helper import. Root owns the
+lockfile and native-tar test conflicts, including the existing Stage 1 patch
+entries and both EOF/gzip controls. This is an integration of existing behavior,
+not a new scenario or policy. Record exact input/resolution hashes, run the
+nearest meaningful controls and scoped lint, and review the resulting source.
+No new head or CI is published by this preparation; final integration and its
+qualification still require the actual accepted main merge and source tree.
+
+The isolated integration resolves all five conflicts with independent source
+review. The three PR Monitor files retain the new restart-storage diagnostic
+and scoped targets together with the original exact persisted/rendered anchor
+oracle; original visual-driver controls pass 10/10 without skips, with scoped
+lint and syntax checks passing. The native-tar resolution is byte-exact Stage
+1 and keeps both additional EOF/gzip controls. Readiness controls pass 11/11;
+the native-tar cohort has three passes, two failures and its original optional
+native-build skip, not a full PASS. Root's seven-file owner typing closure
+passes with the pinned TypeScript 7 compiler and unchanged strict options;
+the initial out-of-repository temporary configuration only failed type-root
+resolution, corrected by placing it at the repository root. Source-size and
+staged/working diff checks pass. Receipts are
+`evidence/integration-f67-ab60-monitor/receipt.json`,
+`evidence/integration-f67-ab60-native-tar/receipt.json` and
+`evidence/f67-ab60-root-validation/receipt.json`. Canonical merged-tree CI and
+native Electron acceptance remain required.
+
+The two native-tar failures are a demonstrated configured-dispatcher dependency
+gap, before archive processing: Node 26.12.1's built-in fetch uses Undici 8.12.2
+handler methods, while node-gyp 12.3.0 supplies Undici 6.29.1's
+`EnvHttpProxyAgent`. Its old handler contract rejects the new callback object.
+Proxy environment or an explicit proxy/custom-CA option activates this path;
+NO_PROXY route selection does not repair the handler interface. Main
+`314f7aff`, PR 1330 `ab60f57b` and Stage 1 `f67c041a` share this dependency edge;
+their existing node-gyp patches do not modify `lib/download.js`. Actual
+`40ec92a` CI run `48635716147`, job `149471416023`, used Node 26.12.1 and passed
+all six native-tar controls including compilation, but does not qualify the
+configured-dispatcher path. Keep both local failures visible. Root assigns the
+minimal paired Undici fetch/dispatcher correction and a public-CA forced-path
+consumer regression to the existing PR 1330 dependency owner, with its own
+pre-edit record and isolated package-copy verification. No proxy/environment
+removal, dependency upgrade, shared installed-module mutation or gate change
+is authorized by this diagnosis; the correction is not yet claimed to pass.
+
+
+The PR 1330 owner has now verified the bounded correction in genuine isolated
+package copies on the same Node 26.12.1 runtime. The original forced-dispatcher
+cold HTTP consumer fails with the expected handler error before the patch
+(0.591 seconds) and passes after it (1.529 seconds), using identical test bytes
+and inherited environment. The byte-identical Stage 1 concatenated-gzip/HTTP
+EOF consumer also passes (1.015 seconds). Canonical native-tar typing and scoped
+lint pass; the final patch-context whitespace correction leaves the executed
+`download.js` bytes unchanged, and final diff check passes. Final patch SHA is
+`9e42a232e34e558088958eb03b0349123bc1f7cb891892f7bb579535738cfcef`.
+Independent review verifies all old patch hunks as an exact suffix, three
+matching lock references, the unchanged workspace manifest, 122 original
+node-gyp files and 77 original resolution-anchor files unchanged in the shared
+installation, and only `lib/download.js` changed in the private node-gyp copy.
+The public-CA regression preserves every original archive, checksum, filtering,
+socket and rollback assertion. Review receipt:
+`evidence/integration-f67-ab60-native-tar/node26-paired-fetch-independent-review.json`.
+This closes the reproduced local dispatcher defect for these scoped consumers;
+publication, current-head native/package CI and final merged-tree qualification
+remain required. The prior failed integration cohort is retained as RED evidence,
+not relabelled as a full successful run.
+
+### M15, P8: retain the separate Darwin V2 pending-open Quit failure
+
+The original `40ec92a` run `48635716011`, job `149471430316`, artifact
+`16457591818`, is not explained by the missing `24H241` candidate input found in
+a different attachments job. Its preparation actually admits macOS build
+`24H232` on Node 24.21.0. The receipt has a CDP `Runtime.evaluate` timeout before
+native setup/launch proof and records zero model observations or probes. The
+explicit-provider catalog returns after about 41 seconds; a later permissions
+read reports `transport_failure` after 5.533 seconds with neither deadline
+expiry nor abort. That does not identify which pending CDP await timed out or
+prove the cause. The checked owners are unchanged through `f67c041a`. Cleanup
+reports zero remaining processes and a normal app exit; `capturedHostObserved:
+false` is not proof that no Host started, because the existing trace records a
+started Host. Preserve this as incomplete native qualification without changing
+product admission, waits or cleanup authority. Receipt:
+`evidence/ci40-final-native/quit-pending-open-40ec/finite-receipt.json`.
+
+
+### M15, P8: qualify the consolidated integration before either final merge
+
+Root authorizes one two-parent integration of Stage 1
+`f67c041ad53647cd02668f9feb78c35e0a5e15ac` and PR 1330
+`db8ace5903e933158e0dde3f383ec869c1a08652` in the existing #982 branch now,
+against main `314f7affc9eb0c9feaac419c3896e103b11969c3`, to avoid a second
+serial full-CI cycle. The five prepared conflict resolutions preserve both
+accepted inputs and have independent source review. All 23 Stage 1 patches,
+both additional EOF controls, PR Monitor contracts and the incoming paired
+Undici fetch/dispatcher and recorded readiness/quit corrections remain intact.
+The original scoped typing and lint checks pass; integrated native and full
+qualification remain pending.
+
+An ordinary #982-to-main merge is permitted only after BOTH the original
+`db8ace59` required checks, native E09 and reviews, AND the current integrated
+head's required checks, native scenarios, reviews and normal Host-default
+Desktop acceptance pass against the applicable current base. No TEST selector
+or manually supplied descriptor substitutes for ordinary startup acceptance.
+The final integration must retain the actual accepted inputs, satisfy unchanged
+branch protection, and be checked for both PRs' actual merged states and the
+resulting main checks. Stage 1 section 0 supersedes historical keep-open
+handoffs; indirect inclusion does not bypass #1330 qualification. This entry
+records the authorized integration strategy, not all-PASS or completed merge.
+
+### M15, M17, P8: collect the existing Darwin custody candidate on the observed build
+
+Against main `314f7aff` and integrated head `7d791ff9`, the original `40ec92a`
+Host Emulated job `149471429907`, artifact `16455518373`, records actual
+macOS 15 arm64 build `24H241` and selection HOLD. The existing
+`opencode-v2-stage1-preflight.yml` native matrix still supplies candidate build
+`24H232`; the original preparation guard rejects actual `24H241` against that
+input before this lane can collect the required candidate custody evidence.
+This is a demonstrated harness input gap, not product qualification or a new
+OS/provider capability.
+
+Root will change only that existing macOS 15 candidate input to `24H241` and
+extend the existing Darwin control in `ciOptionalWorkflows.test.mts` to exercise
+the actual preflight matrix input through the original staging guard: the old
+input must fail and the corrected input must pass that candidate boundary.
+Product allowlist and loader, native business conditions, final
+`PRODUCT_ADMITTED` assertion, versions, platforms and deadlines remain intact.
+Already admitted `24H232` remains admitted independently of the candidate input.
+The scope is two existing workflow/test files with one configuration value and
+a focused control; complexity 2/10, reliability 9/10, confidence 9/10 on this
+source-proven mismatch. Scoped checks and independent review precede one normal
+publication. Actual candidate custody, cleanup and final native/product
+qualification remain pending; this change neither promotes the build nor
+claims a business PASS.
+
+The original guard control fails with `24H241 !== 24H232` before the correction;
+the existing full workflow-control file then passes 31/31 with zero skips
+(0.376 seconds of test execution). Scoped lint, unique-key YAML parsing and
+diff checks pass. The final change is exactly one existing workflow input and
+seven lines in its existing control. Receipt:
+`evidence/darwin-candidate-preflight-7d/receipt.json`. Production qualification
+allowlist, loader and native test owners are unchanged. Independent source
+review is in progress; actual candidate custody, business/native acceptance
+and current full CI remain pending.
 
 ### 2026-12-10 — dependent GetTok live Add: original roster fence
 

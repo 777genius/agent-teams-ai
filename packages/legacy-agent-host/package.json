@@ -11,6 +11,10 @@
     "README.md"
   ],
   "exports": {
+    "./effort-levels": {
+      "types": "./dist/team/effortLevels.d.ts",
+      "import": "./dist/team/effortLevels.js"
+    },
     "./lifecycle": {
       "types": "./dist/lifecycle.d.ts",
       "import": "./dist/lifecycle.js"

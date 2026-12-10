@@ -14,6 +14,7 @@ import {
   readBackendMessageAttachments,
 } from '../../../contracts/attachments';
 import { readAutonomousGoalStatus } from '../../../contracts/autonomousGoal';
+import { projectTaskInventory } from '../../../contracts/taskInventory';
 import { isBackendReviewOperation } from '../input/reviewValues';
 import { projectResumePreparation, resumeChoices } from '../resumeValues';
 
@@ -551,6 +552,8 @@ export function projectBackendResult(
   if (request.operation === 'team.messages.page')
     return { ok: true, value: projectTeamMessagesPage(source.value) };
   if (request.operation === 'task.get') return { ok: true, value: task(source.value) };
+  if (request.operation === 'tasks.inventory')
+    return { ok: true, value: projectTaskInventory(source.value) };
   if (request.operation === 'tasks.list')
     return {
       ok: true,

@@ -170,6 +170,7 @@ export class BackendOperationsFacade {
         const read =
           request.operation === 'task.get' ||
           request.operation === 'tasks.list' ||
+          request.operation === 'tasks.inventory' ||
           request.operation === 'team.review-flow.read' ||
           request.operation === 'team.snapshot' ||
           request.operation === 'team.messages.page';
@@ -194,21 +195,23 @@ export class BackendOperationsFacade {
         const command: BoundBackendCommand = {
           commandId: request.commandId,
           method,
-          payload: (goal ||
-          group ||
-          crossTeam ||
-          process ||
-          review ||
-          runtime ||
-          launch ||
-          memberAction ||
-          changes ||
-          read ||
-          roster ||
-          attachment ||
-          activity
-            ? request.payload
-            : { operation: request.operation, payload: request.payload }) as JsonValue,
+          payload: (request.operation === 'tasks.inventory'
+            ? { inventory: request.payload }
+            : goal ||
+                group ||
+                crossTeam ||
+                process ||
+                review ||
+                runtime ||
+                launch ||
+                memberAction ||
+                changes ||
+                read ||
+                roster ||
+                attachment ||
+                activity
+              ? request.payload
+              : { operation: request.operation, payload: request.payload }) as JsonValue,
           control:
             goal ||
             (group &&

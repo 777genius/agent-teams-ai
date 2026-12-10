@@ -41,6 +41,8 @@ import {
 import { TeamBackupService } from '../../../src/main/services/team/TeamBackupService';
 import { TeamDataService } from '../../../src/main/services/team/TeamDataService';
 import { TeamLaunchStateStore } from '../../../src/main/services/team/TeamLaunchStateStore';
+import { TeamMembersMetaStore } from '../../../src/main/services/team/TeamMembersMetaStore';
+import { TeamMetaStore } from '../../../src/main/services/team/TeamMetaStore';
 import { TeamProvisioningService } from '../../../src/main/services/team/TeamProvisioningService';
 import {
   recordOwnedUnixProcessGroup,
@@ -770,6 +772,100 @@ describe('actual legacy source owners and existing fences', () => {
     expect(await prepareStoppedLegacyImport(f.options)).toEqual(request);
     expect(readdirSync(snapshotDirectory).sort()).toEqual(staged);
     for (const [path, contents] of f.unchanged) expect(readFileSync(path, 'utf8')).toBe(contents);
+  });
+
+  it.each([null, { reviewFlow: 'human_approval' as const, reviewFlowPrompt: 'TEST saved review' }])(
+    'prepares the actual edited project family with its retained product lead and review settings %j',
+    async (reviewFlowSettings) => {
+      const f = await savedProjectFamilyFixture();
+      const members = new TeamMembersMetaStore(), meta = new TeamMetaStore();
+      for (const teamName of [f.teamName, ...f.projects.map(project => project.teamName)]) {
+        const team = join(f.root, 'claude/teams', teamName);
+        const lead = { name: 'team-lead', agentType: 'team-lead', agentId: `team-lead@${teamName}` };
+        await members.writeMembers(teamName, [lead, { name: 'alice', role: 'TEST original member' }]);
+        if (teamName !== f.teamName) {
+          writeFileSync(join(team, 'config.json'), JSON.stringify({
+            name: teamName, leadAgentId: `team-lead@${teamName}`, members: [lead],
+          }));
+        }
+        // The ordinary editor preserves the existing lead, directory identity and removed roster.
+        await f.data.replaceMembers(teamName, { members: [{ name: 'alice' }, { name: 'carol' }] });
+        await f.data.replaceMembers(teamName, { members: [{ name: 'alice' }] });
+        expect(await members.getMembers(teamName)).toEqual(expect.arrayContaining([lead]));
+        await f.data.updateConfig(teamName, { name: 'TEST edited display label' });
+        await meta.updateMeta(teamName, current => ({ ...current!, reviewFlowSettings }));
+      }
+      expect(existsSync(join(f.team, 'config.json'))).toBe(false);
+      const before = new Map<string, string>();
+      for (const teamName of [f.teamName, ...f.projects.map(project => project.teamName)]) {
+        for (const name of ['config.json', 'team.meta.json', 'members.meta.json']) {
+          const path = join(f.root, 'claude/teams', teamName, name);
+          if (existsSync(path)) before.set(path, readFileSync(path, 'utf8'));
+        }
+      }
+      const request = await prepareStoppedLegacyImport(f.options);
+      const resolver = new FileStoppedSnapshotResolver(f.options.target);
+      const snapshots = [resolver.read(request), ...request.family!.map(child => resolver.read({
+        contextId: request.contextId, sourceId: child.sourceId,
+        snapshotDigest: child.snapshotDigest, teamName: child.teamName,
+      }))];
+      expect(snapshots.map(snapshot => snapshot.header.sourceTeamName)).toEqual([
+        f.teamName, ...f.projects.map(project => project.teamName),
+      ]);
+      for (const snapshot of snapshots) {
+        expect(snapshot.header.savedSettings.displayName).toBe('TEST edited display label');
+        if (snapshot.header.sourceTeamName === f.teamName)
+          expect(snapshot.header).toHaveProperty('reviewFlowSettings', reviewFlowSettings);
+        else expect(snapshot.header).not.toHaveProperty('reviewFlowSettings');
+        expect(snapshot.header.members.map(member => [member.name, member.role])).toEqual([
+          ['team-lead', 'lead'], ['alice', 'member'],
+        ]);
+        expect(snapshot.header.removedMembers).toMatchObject([{ name: 'carol' }]);
+        expect(snapshot.files.some(file => file.category === 'team' && file.path === 'team.meta.json' &&
+          file.disposition === 'archive')).toBe(true);
+      }
+      for (const [path, contents] of before) expect(readFileSync(path, 'utf8')).toBe(contents);
+      for (const [path, contents] of f.unchanged) {
+        if (path.endsWith('1.json')) expect(readFileSync(path, 'utf8')).toBe(contents);
+      }
+    }
+  );
+
+  it('refuses malformed saved labels, review settings and noncanonical config-less leads before staging', async () => {
+    const f = await savedProjectFamilyFixture();
+    const metaPath = join(f.team, 'team.meta.json'), rosterPath = join(f.team, 'members.meta.json');
+    const originalMeta = JSON.parse(readFileSync(metaPath, 'utf8'));
+    const originalRoster = JSON.parse(readFileSync(rosterPath, 'utf8'));
+    const lead = { name: 'team-lead', agentType: 'team-lead', agentId: `team-lead@${f.teamName}` };
+    const stage = vi.spyOn(FileStoppedSnapshotResolver.prototype, 'stage');
+    try {
+      for (const changed of [
+        { ...lead, agentId: 'team-lead@TEST-foreign' }, { ...lead, agentType: 'developer' },
+        { ...lead, removedAt: 1 }, { ...lead, name: 'other-lead' },
+      ]) {
+        writeFileSync(rosterPath, JSON.stringify({ ...originalRoster,
+          members: [changed, ...originalRoster.members] }));
+        await expect(prepareStoppedLegacyImport(f.options)).rejects.toBeInstanceOf(LegacyStoppedImportHold);
+      }
+      writeFileSync(rosterPath, JSON.stringify({ ...originalRoster, members: [lead, lead] }));
+      await expect(prepareStoppedLegacyImport(f.options)).rejects.toMatchObject({ reason: 'source-unreadable' });
+      writeFileSync(rosterPath, JSON.stringify(originalRoster));
+      for (const reviewFlowSettings of [
+        { reviewFlow: 'unknown', reviewFlowPrompt: '' }, { unreadable: {} },
+        { reviewFlow: 'human_approval', reviewFlowPrompt: '', extra: true },
+        { reviewFlow: 'human_approval', reviewFlowPrompt: 'x'.repeat(1001) },
+      ]) {
+        writeFileSync(metaPath, JSON.stringify({ ...originalMeta, reviewFlowSettings }));
+        await expect(prepareStoppedLegacyImport(f.options)).rejects.toMatchObject({ reason: 'source-unreadable' });
+      }
+      writeFileSync(metaPath, JSON.stringify(originalMeta));
+      const child = f.projects[0]!, configPath = join(f.root, 'claude/teams', child.teamName, 'config.json');
+      writeFileSync(configPath, JSON.stringify({ name: 'TEST unexplained label',
+        members: [{ name: 'team-lead', agentType: 'team-lead' }] }));
+      await expect(prepareStoppedLegacyImport(f.options)).rejects.toMatchObject({ reason: 'source-unreadable' });
+      expect(stage).not.toHaveBeenCalled();
+      expect(readdirSync(f.options.target.root)).toEqual([]);
+    } finally { stage.mockRestore(); }
   });
 
   it('refuses one retained native child before staging any member of the saved project family', async () => {

@@ -18,6 +18,7 @@ import {
 import { runtimeDigest } from '../runtime/identity.js';
 import { canFinalizeWorktreeLaunch, finalizedWorktreeCapture } from './worktreePreparation.js';
 import { validateLaunchRecord } from './validateLaunchRecord.js';
+import { retainLaunchCohortReady } from './launchCohortReady.js';
 import {
   publishLaunchPreparation,
   readLaunchPreparation,
@@ -592,6 +593,7 @@ export class TeamLaunchOwner {
         if (target.currentAttemptId !== member.currentAttemptId) continue; // Late old attempt cannot improve its replacement.
         target.attempts[target.attempts.length - 1] = this.current(member);
       }
+      retainLaunchCohortReady(current, projected, this.options.hostIncarnation);
       if (runtimeDigest(current) !== runtimeDigest(this.load())) this.write(current);
     });
   }

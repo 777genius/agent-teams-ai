@@ -40,6 +40,9 @@ function fixture() {
   let context = 'TEST-original-context';
   const handle = { handleId: 'TEST-original' };
   const initialize = vi.spyOn(DesktopBackendFeature.prototype, 'initialize').mockResolvedValue();
+  const refresh = vi
+    .spyOn(DesktopBackendFeature.prototype, 'refreshLaunchConfiguration')
+    .mockResolvedValue();
   vi.spyOn(DesktopBackendFeature.prototype, 'listBindings').mockReturnValue({
     state: 'ready',
     bindings: [{ handle, label: 'TEST', members: [] }],
@@ -124,6 +127,7 @@ function fixture() {
     request,
     prepare,
     initialize,
+    refresh,
     invoke,
     setContext: (value: string) => {
       context = value;
@@ -215,6 +219,7 @@ describe('existing preparation captured shell port', () => {
       (await prepareDesktopCapturedTeam(f.event, hostTeamSelectionKey('TEST-forged'), f.request))
         .ready
     ).toBe(false);
+    expect(f.refresh).not.toHaveBeenCalled();
     expect(f.invoke).not.toHaveBeenCalled();
   });
 
@@ -230,7 +235,16 @@ describe('existing preparation captured shell port', () => {
     f.request.cwd = '/TEST/late-mutation';
     release();
     expect((await first).ready).toBe(true);
+    expect(f.refresh).toHaveBeenCalledExactlyOnceWith(
+      'TEST-original-context',
+      '/TEST/workspace',
+      { isCurrent: expect.any(Function) },
+      f.handle,
+      undefined,
+      ['anthropic']
+    );
     f.invoke.mockClear();
+    f.refresh.mockClear();
     f.initialize.mockReturnValueOnce(
       new Promise<void>((resolve) => {
         release = resolve;
@@ -240,6 +254,27 @@ describe('existing preparation captured shell port', () => {
     f.setContext('TEST-replacement-context');
     release();
     expect((await second).ready).toBe(false);
+    expect(f.refresh).not.toHaveBeenCalled();
+    expect(f.invoke).not.toHaveBeenCalled();
+  });
+
+  it('retains the original foreground guard across an awaited source refresh', async () => {
+    const f = fixture();
+    let release!: () => void;
+    f.refresh.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      })
+    );
+    const pending = f.prepare();
+    await vi.waitFor(() => expect(f.refresh).toHaveBeenCalledTimes(1));
+    const guard = f.refresh.mock.calls[0]![2];
+    expect(guard.isCurrent()).toBe(true);
+    expect(f.invoke).not.toHaveBeenCalled();
+    f.setContext('TEST-replacement-context');
+    expect(guard.isCurrent()).toBe(false);
+    release();
+    expect((await pending).ready).toBe(false);
     expect(f.invoke).not.toHaveBeenCalled();
   });
 

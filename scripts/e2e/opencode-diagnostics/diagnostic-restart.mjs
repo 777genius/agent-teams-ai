@@ -61,6 +61,43 @@ export function retainDiagnosticRestart({ pins, statuses, invalidations, overflo
     probe: { pid: success.pid, at: success.at }, started };
 }
 
+/** Failure-only projection of the existing observer; never exports status text or private paths. */
+export function projectDiagnosticRetryFailure({ observation, refreshStarted, refreshClicked,
+  diagnosticsVisible, freshVersionProbe, connectedCountReady, exactRestartNotice, originalBinary, platform, mode }) {
+  const flag = value => typeof value === 'boolean' ? value : null;
+  const time = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  const after = (value, anchor) => time(value) && time(anchor) ? value >= anchor : null;
+  const statuses = Array.isArray(observation?.statuses) ? observation.statuses : null;
+  const invalidations = Array.isArray(observation?.invalidations) ? observation.invalidations : null;
+  const lastInvalidation = invalidations?.at(-1);
+  const project = row => ({ global: flag(row?.global),
+    phase: !time(row?.startedAt) ? 'invalid' : row?.completedAt === undefined ? 'pending'
+      : !time(row.completedAt) || row.completedAt < row.startedAt ? 'invalid'
+        : row.rejected === true ? 'rejected' : 'fulfilled',
+    startedAfterRefresh: after(row?.startedAt, refreshStarted) });
+  return { schemaVersion: 1, phase: 'ready-retry', mode: ['verify', 'verify-retry'].includes(mode) ? mode : null,
+    refreshClicked: flag(refreshClicked),
+    diagnosticsVisible: flag(diagnosticsVisible), freshVersionProbe: flag(freshVersionProbe),
+    connectedCountReady: flag(connectedCountReady), exactRestartNotice: flag(exactRestartNotice),
+    observationAvailable: statuses !== null && invalidations !== null,
+    overflow: observation?.statusOverflow === true || (statuses?.length ?? 0) > 128 ||
+      (invalidations?.length ?? 0) > 128,
+    statusCount: statuses === null ? null : Math.min(statuses.length, 129),
+    invalidationCount: invalidations === null ? null : Math.min(invalidations.length, 129),
+    invalidations: invalidations?.slice(-16).map(project) ?? null,
+    statuses: statuses?.slice(-16).map(row => ({ ...project(row),
+      afterLastInvalidation: after(row?.startedAt, lastInvalidation?.completedAt),
+      installed: flag(row?.status?.installed),
+      state: ['ready', 'failed', 'checking', 'idle'].includes(row?.status?.state) ? row.status.state : null,
+      source: ['override', 'app-managed', 'captured-host', 'path', 'missing'].includes(row?.status?.source)
+        ? row.status.source : null,
+      pinnedVersion: row?.status?.version === '1.19.4',
+      originalBinary: typeof row?.status?.binaryPath === 'string' && row.status.binaryPath.length <= 8192 &&
+        samePath(row.status.binaryPath, originalBinary, platform),
+      restartRequired: flag(row?.status?.restartRequired), diagnosticsPresent: flag(row?.status?.diagnosticsPresent),
+    })) ?? null };
+}
+
 /** Do not retire the manifest until this exact owned launch has exited without a signal. */
 export function retireDiagnosticLauncher(checkpoint, before, current, shutdown, snapshot, listenerPids) {
   assert(checkpoint?.passed === false && checkpoint.restartRequired === true);

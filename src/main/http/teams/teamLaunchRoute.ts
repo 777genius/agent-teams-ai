@@ -35,7 +35,10 @@ import {
   parseLaunchRequest,
 } from '../teamRouteParsers';
 
+import { hostTeamHttpFailure } from './createHostTeamHttp';
+
 import type { HttpServices } from '../index';
+import type { HostTeamHttp } from './createHostTeamHttp';
 import type { TeamLifecycleRouteDeps } from './teamLifecycleRoutes';
 import type { ProjectTeamLaunch, TeamKind } from '@features/team-project-context/main';
 import type { TeamPromptManagement } from '@features/team-prompt-management/main';
@@ -61,6 +64,7 @@ export interface TeamLaunchRouteDeps extends TeamLifecycleRouteDeps {
   getDraftSavedRequest(teamName: string): Promise<TeamCreateRequest | null>;
   getTeamDataApi(): TeamHttpDataApi;
   management?: Pick<TeamPromptManagement, 'runLaunch'>;
+  host?: HostTeamHttp;
 }
 
 class ProjectCopyLaunchRefusedError extends Error {
@@ -273,6 +277,8 @@ export function registerTeamLaunchRoute(
     '/api/teams/:teamName/launch',
     async (request, reply) => {
       try {
+        if (deps.host)
+          return reply.send(await deps.host.launch(request.params.teamName, request.body));
         const validatedTeamName = validateTeamName(request.params.teamName);
         if (!validatedTeamName.valid) {
           return reply.status(400).send({ error: validatedTeamName.error });
@@ -286,6 +292,11 @@ export function registerTeamLaunchRoute(
         TeamConfigReader.invalidateListTeamsCache();
         return reply.send(response);
       } catch (error) {
+        const hostFailure = hostTeamHttpFailure(error);
+        if (hostFailure) {
+          const { statusCode, ...body } = hostFailure;
+          return reply.status(statusCode).send(body);
+        }
         const code = projectLaunchRefusalCode(error);
         const statusCode = code ? 409 : getStatusCode(error);
         if (code === null && shouldLogError(error)) {

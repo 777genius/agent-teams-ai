@@ -34,6 +34,22 @@ test('readonly project navigation never materializes a history or substitutes sh
   assert.throws(() => f.contexts.assertLaunchAllowed(target), { code: 'forbidden' });
 });
 
+test('board read distinguishes a published child from qualified history without changing prepare or navigation', t => {
+  let ready = false, reads = 0;
+  const f = projectTeamFixture(t, { readBoardReadiness(team) {
+    reads++; assert.equal(team.definition.scope.projectId, f.contextId); return ready;
+  } }), logical = f.create().record, target = f.target(logical);
+  f.prepare(logical, 'TEST-board');
+  const original = f.contexts.read(target, { projectPath: f.project });
+  assert.equal(original.view.state, 'ready'); assert.equal(reads, 0);
+  assert.equal(f.contexts.read(target, { projectPath: f.project, board: true }).boardReady, false);
+  ready = true;
+  const qualified = f.contexts.read(target, { projectPath: f.project, board: true });
+  assert.equal(qualified.boardReady, true); assert.deepEqual(qualified.view, original.view);
+  assert.deepEqual(f.contexts.read(target, { projectPath: f.project }), original);
+  assert.equal(reads, 2); assert.equal(f.registry.list(f.contextId).teams.length, 2);
+});
+
 test('project prepare publishes only the exact original owner child and readonly alias relation', t => {
   const f = projectTeamFixture(t), logical = f.create().record;
   const value = f.prepare(logical, 'TEST-launch');
@@ -153,6 +169,28 @@ test('definition model choices change by original CAS while project permissions 
   assert.equal(child.savedSettings!.extraCliArgs, undefined);
   assert.deepEqual(f.contexts.prepare(target, 'TEST-selected', input), prepared);
   assert.throws(() => f.contexts.prepare(target, 'TEST-selected', { ...input, launchSettings: { ...input.launchSettings, model: 'TEST-other' } }), { code: 'conflict' });
+});
+
+test('project launch inherits effort provider from its original source before any first effect', t => {
+  for (const providerId of ['codex', 'anthropic'] as const) {
+    const f = projectTeamFixture(t), logical = f.create('TEST-effort', 'per_project', { providerId }).record;
+    const target = f.target(logical), store = f.stores.get(logical.teamId)!;
+    const original = target.team.connection.readRoster();
+    const input = { projectPath: f.project, expectedRevision: original.revision, launchSettings: { effort: 'xhigh' as const } };
+    if (providerId === 'anthropic') {
+      assert.throws(() => f.contexts.prepare(target, 'TEST-effort-original', input), { code: 'invalid' });
+      assert.deepEqual(target.team.connection.readRoster(), original);
+      assert.equal(store.read('project-context-launch-index.json'), undefined);
+      assert.equal(f.registry.list(f.contextId).teams.length, 1);
+    } else {
+      const prepared = f.contexts.prepare(target, 'TEST-effort-original', input);
+      assert.equal(target.team.connection.readRoster().savedSettings!.effort, 'xhigh');
+      assert.deepEqual(f.contexts.prepare(target, 'TEST-effort-original', input), prepared);
+      assert.throws(() => f.contexts.prepare(target, 'TEST-effort-original', {
+        ...input, launchSettings: { effort: 'high' },
+      }), { code: 'conflict' });
+    }
+  }
 });
 
 test('later definition projection retains the existing project flags and changed authored source closes old launch', async t => {

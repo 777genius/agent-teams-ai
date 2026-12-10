@@ -22,6 +22,7 @@ export function projectProjectContext(value: unknown): BackendProjectContextSnap
   return {
     kind: 'team-project-context',
     view,
+    ...(source.boardReady === undefined ? {} : { boardReady: source.boardReady }),
     histories: source.histories.map((row) => ({
       executionTeamName: hostTeamSelectionKey(row.executionHandleId),
       projectPath: row.projectPath,

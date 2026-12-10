@@ -7,6 +7,28 @@ import { performance } from 'node:perf_hooks';
 import { isMainThread, MessageChannel, receiveMessageOnPort, Worker, workerData } from 'node:worker_threads';
 
 const windows = process.platform === 'win32';
+const windowsBuildDiscoveryKeys = [
+  'programdata', 'allusersprofile', 'systemdrive', 'vsinstalldir', 'vcinstalldir',
+  'vctoolsinstalldir', 'vctoolsversion', 'visualstudioversion', 'windowssdkdir',
+  'windowssdkversion', 'windowssdkbinpath', 'windowssdkverbinpath', 'windowssdklibversion',
+  'universalcrtsdkdir', 'ucrtversion', 'include', 'lib', 'libpath',
+  'vs170comntools', 'vs180comntools', 'vscmd_arg_host_arch', 'vscmd_arg_tgt_arch',
+];
+export function windowsBuildEnvironmentPresence(env) {
+  return Object.fromEntries(windowsBuildDiscoveryKeys.map(key => [key,
+    Object.entries(env).some(([name, value]) => name.toLowerCase() === key &&
+      typeof value === 'string' && value.length > 0)]));
+}
+/** Closed projection of the original build log; it never establishes native readiness. */
+export function projectWindowsBuildResult(log) {
+  const text = typeof log === 'string' ? log.slice(0, 2 * 1024 * 1024) : '';
+  return { diagnosticOnly: true,
+    compiler: text.includes('-- The CXX compiler identification is MSVC') ? 'msvc'
+      : text.includes('-- The CXX compiler identification is unknown') ? 'unknown' : 'unobserved',
+    configure: text.includes('No CMAKE_CXX_COMPILER could be found') ? 'compiler-missing'
+      : text.includes('-- Configuring done') && text.includes('-- Generating done') ? 'configured' : 'unobserved',
+    staging: text.includes('Host native staging could not finish;') ? 'failed' : 'unobserved' };
+}
 const windowsProcessQuery =
   "@(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,ExecutablePath | Where-Object CreationDate | ForEach-Object { [pscustomobject]@{pid=[int]$_.ProcessId; parent=[int]$_.ParentProcessId; birth=$_.CreationDate.ToUniversalTime().ToString('o'); executable=$_.ExecutablePath} }) | ConvertTo-Json -Compress";
 const windowsListenerQuery = port =>
@@ -472,6 +494,7 @@ export function isolatedEnvironment(data, inherited = process.env) {
   const env = {};
   // OS/build/display plumbing only; never forward provider keys or configuration overrides.
   const allowed = new Set([
+    ...windowsBuildDiscoveryKeys,
     'path',
     'systemroot',
     'windir',

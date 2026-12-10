@@ -13,8 +13,10 @@ import { ownedKeyringReady } from './keyring-readiness.ts';
 
 const exec = promisify(execFile);
 const deviceFlow = process.argv.includes('--device-flow');
+const projectHistory = process.argv.includes('--project-team-history');
+const secureStore = deviceFlow || projectHistory;
 if (process.platform !== 'linux') throw new Error('This harness requires Linux.');
-if (deviceFlow && !process.env.DBUS_SESSION_BUS_ADDRESS)
+if (secureStore && !process.env.DBUS_SESSION_BUS_ADDRESS)
   throw new Error('Start this harness with dbus-run-session.');
 const root = await mkdtemp(path.join(os.tmpdir(), 'pr-monitor-native-TEST-'));
 const env = {
@@ -66,7 +68,7 @@ try {
   }
   if (!/^\d+\s*$/.test(display)) throw new Error('Private Xvfb did not expose a display.');
   env.DISPLAY = `:${display.trim()}`;
-  if (deviceFlow) {
+  if (secureStore) {
     // D-Bus activation inherits the bus's environment, not this child's env.
     // Update only the disposable session bus, never the systemd/user manager.
     await exec(
@@ -111,7 +113,8 @@ try {
     if (!ready) throw new Error('Private system keyring was not ready.');
   }
   const harness = start(process.execPath, [
-    fileURLToPath(new URL('../pr-monitor-desktop.ts', import.meta.url)),
+    ...(projectHistory ? ['--import', 'tsx'] : []),
+    fileURLToPath(new URL(projectHistory ? '../project-scoped-team-history-desktop.ts' : '../pr-monitor-desktop.ts', import.meta.url)),
     ...(deviceFlow ? ['--device-flow'] : []),
     ...(process.argv.includes('--packaged') ? ['--packaged'] : []),
     ...(process.argv.includes('--visual') ? ['--visual'] : []),

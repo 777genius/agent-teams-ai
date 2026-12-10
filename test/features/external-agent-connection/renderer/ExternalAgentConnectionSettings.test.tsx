@@ -120,6 +120,52 @@ describe('external agent setup', () => {
     expect(openTeams).toHaveBeenCalledOnce();
   });
 
+  it('copies authenticated client setup through the private IPC without putting credentials in public discovery or previews', async () => {
+    const current = snapshot();
+    current.mcp.authentication = 'bearer';
+    state.info = current;
+    vi.mocked(api.getConnectionInfo).mockResolvedValue(current);
+    const token = 'r'.repeat(43);
+    api.getMcpRegistration = vi.fn(async () => ({ context: current.context, token }));
+    await render();
+    await selectTab('Set up manually');
+    expect(host.textContent?.includes(token)).toBe(false);
+    expect(host.textContent).toContain('TOML section');
+    await click('Copy setup');
+    expect(api.getMcpRegistration).toHaveBeenCalledWith(current.context);
+    expect(
+      String(writeText.mock.calls.at(-1)?.[0]).includes(`Authorization = "Bearer ${token}"`)
+    ).toBe(true);
+    expect(String(writeText.mock.calls.at(-1)?.[0])).not.toContain('codex mcp add');
+    await selectTab('Claude Code');
+    await click('Copy setup');
+    expect(
+      String(writeText.mock.calls.at(-1)?.[0]).includes(`--header 'Authorization: Bearer ${token}'`)
+    ).toBe(true);
+    await selectTab('Other MCP client');
+    await click('Copy setup');
+    const config = JSON.parse(String(writeText.mock.calls.at(-1)?.[0]));
+    expect(config.headers.Authorization === `Bearer ${token}`).toBe(true);
+    expect(host.textContent?.includes(token)).toBe(false);
+  });
+
+  it('refuses authenticated Copy when the original credential is unavailable or belongs to a replaced context', async () => {
+    const current = snapshot();
+    current.mcp.authentication = 'bearer';
+    state.info = current;
+    vi.mocked(api.getConnectionInfo).mockResolvedValue(current);
+    await render();
+    await selectTab('Set up manually');
+    await click('Copy setup');
+    expect(writeText).not.toHaveBeenCalled();
+    api.getMcpRegistration = vi.fn(async () => ({
+      token: 'r'.repeat(43),
+      context: { ...current.context, connectionGeneration: 99 },
+    }));
+    await click('Copy setup');
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it('copies a fresh setup prompt that verifies discovery and asks for a confirmation', async () => {
     await render();
     await click('Copy connection prompt');

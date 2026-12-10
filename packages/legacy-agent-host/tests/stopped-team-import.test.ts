@@ -40,6 +40,7 @@ import type { HostedTeamDefinition } from '../dist/team-registry/definition.js';
 import type { TeamRegistryRecord } from '../dist/team-registry/contracts.js';
 import type { TestContext } from 'node:test';
 import { openProjectTeamFixture } from './projectTeamFixture.ts';
+import { readHostProjectBoardReadiness } from '../dist/composition/readHostProjectBoardReadiness.js';
 
 function encoded(ref: { taskId: string; displayId: string; teamName: string }) {
   const alphabet = ['\u200b', '\u200c', '\u200d', '\u2060'];
@@ -303,9 +304,14 @@ test('saved project context mode survives publication and a cold import catalog 
   }
 });
 
-async function projectFamilyFixture(t: TestContext) {
+async function projectFamilyFixture(t: TestContext, reviewFlowSettings?: SnapshotHeader['reviewFlowSettings']) {
   const logical = fixture(t), children = [fixture(t), fixture(t)];
   logical.header.savedSettings.projectContextMode = 'per_project';
+  if (reviewFlowSettings !== undefined) {
+    logical.header.reviewFlowSettings = structuredClone(reviewFlowSettings);
+    writeFileSync(logical.path('team', 'team.meta.json'), JSON.stringify({ version: 1,
+      projectContextMode: 'per_project', reviewFlowSettings }));
+  }
   const contexts = children.map((child, index) => {
     const teamName = `test-copy-${index}`, projectPath = join(logical.root, `project-${index}`);
     mkdirSync(projectPath);
@@ -472,6 +478,10 @@ test('existing Host project preparation reuses the imported selected copy withou
   let importer: FileStoppedTeamImport | undefined;
   const host = openProjectTeamFixture(f.logical.destination, {
     additionalCatalog: () => importer?.catalog() ?? { teams: [], held: [] },
+    readBoardReadiness: team => readHostProjectBoardReadiness({ profile: host.profile,
+      assertCurrent: () => host.lease.assertCurrent(),
+      importOrigin: (teamId, contextId) => importer!.readOrigin(teamId, contextId),
+    }, team),
   });
   try {
   let refuse = true;
@@ -495,6 +505,9 @@ test('existing Host project preparation reuses the imported selected copy withou
   const selected = importer.records('TEST-context').find(row => row.teamName === f.contexts[0]!.executionTeamName)!;
   const before = host.contexts.read(host.target(original.record), { projectPath: f.contexts[0]!.projectPath, scheduleAdmission: true });
   assert.equal(before.view.state, 'ready');
+  assert.equal(host.contexts.read(host.target(original.record), {
+    projectPath: f.contexts[0]!.projectPath, board: true,
+  }).boardReady, true, 'validated published imported history needs no invented native launch');
   assert.equal('executionHandleId' in before.view && before.view.executionHandleId, selected.binding.handleId);
   assert.equal('workContextId' in before.view && before.view.workContextId, f.contexts[0]!.id);
   const first = host.prepare(original.record, 'TEST-original-scheduled-project', f.contexts[0]!.projectPath);
@@ -507,6 +520,142 @@ test('existing Host project preparation reuses the imported selected copy withou
   } finally {
     host.close();
   }
+});
+
+const importedReviewPolicy = { reviewFlow: 'human_approval' as const, reviewFlowPrompt: 'TEST imported logical policy' };
+function originalFileCensus(root: string): Map<string, string> {
+  const result = new Map<string, string>();
+  const visit = (directory: string) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) visit(path);
+      else { assert.ok(entry.isFile()); result.set(path, createHash('sha256').update(readFileSync(path)).digest('hex')); }
+    }
+  };
+  visit(root); return result;
+}
+function openImportedReviewHost(f: Awaited<ReturnType<typeof projectFamilyFixture>>) {
+  let importer: FileStoppedTeamImport | undefined = undefined;
+  const host = openProjectTeamFixture(f.logical.destination, {
+    additionalCatalog: () => importer?.catalog() ?? { teams: [], held: [] },
+    importOrigin: (teamId, contextId) => importer!.readOrigin(teamId, contextId),
+  });
+  importer = new FileStoppedTeamImport({ ...f.logical.options, ownerId: host.profile.owner.ownerId,
+    profileId: host.profile.owner.profileId, principalId: host.principalId,
+    assertWriter: () => host.lease.assertCurrent(), attach: host.attach });
+  importer.attachPublished();
+  return { ...host, importer };
+}
+function importedReviewView(host: ReturnType<typeof openImportedReviewHost>, logical: TeamRegistryRecord) {
+  const view = host.review.read(host.target(logical));
+  assert.ok('projectTeam' in view);
+  return view;
+}
+for (const policy of [undefined, null, importedReviewPolicy] as const) {
+  test(`published imported logical review policy ${JSON.stringify(policy)} survives cold reads, replay and future project preparation`, async t => {
+    const f = await projectFamilyFixture(t, policy);
+    const sources = [f.logical, ...f.children].map(source => originalFileCensus(source.sourceRoot));
+    let host = openImportedReviewHost(f);
+    try {
+      const published = host.importer.import('TEST-import-policy', f.request, f.snapshot, f.snapshots);
+      assert.equal(published.phase, 'published');
+      const before = originalFileCensus(f.logical.destination);
+      const view = importedReviewView(host, published.record);
+      assert.equal(view.projectTeam.saved, policy !== undefined);
+      assert.deepEqual(view.projectTeam.settings, policy ?? null);
+      assert.equal(view.settings, null, 'A legacy logical definition has no physical board override');
+      assert.deepEqual(originalFileCensus(f.logical.destination), before, 'Reading the retained import cannot write policy or command receipts');
+      host.close(); host = openImportedReviewHost(f);
+      assert.deepEqual(host.importer.retry('TEST-import-policy', f.request.contextId), published);
+      assert.deepEqual(importedReviewView(host, published.record).projectTeam, view.projectTeam);
+      const future = join(f.logical.root, 'TEST-future-project'); mkdirSync(future);
+      const prepared = host.prepare(published.record, 'TEST-import-future-project', future);
+      assert.deepEqual(host.prepare(published.record, 'TEST-import-future-project', future), prepared);
+      const child = host.child(published.record, future);
+      assert.deepEqual(host.target(child).team.connection.readQueries!.getReviewFlowSettings().settings, policy ?? null);
+      assert.equal(host.registry.list(f.request.contextId).teams.length, 4);
+      for (const [index, source] of [f.logical, ...f.children].entries())
+        assert.deepEqual(originalFileCensus(source.sourceRoot), sources[index]);
+    } finally { host.close(); }
+  });
+}
+
+test('imported policy preserves first prepared recovery and never replaces later missing or corrupt command authority', async t => {
+  const f = await projectFamilyFixture(t, importedReviewPolicy);
+  let host = openImportedReviewHost(f);
+  try {
+    const published = host.importer.import('TEST-import-policy-recovery', f.request, f.snapshot, f.snapshots);
+    const target = host.target(published.record), store = host.stores.get(published.record.teamId)!;
+    const first = { commandId: 'TEST-first-policy', operation: 'task.board.review-flow' as const, payload: { settings: null } };
+    const write = store.write.bind(store);
+    const interrupt = (commandId: string) => {
+      store.write = (path, value) => {
+        write(path, value);
+        if (path === 'project-review-flow/current.json' && (value as { commandId?: string }).commandId === commandId)
+          throw new Error('TEST interrupted original policy before effects');
+      };
+    };
+    interrupt(first.commandId);
+    assert.throws(() => host.review.execute(target, first)); store.write = write;
+    const before = originalFileCensus(f.logical.destination), pending = importedReviewView(host, published.record);
+    assert.deepEqual(pending.projectTeam.settings, importedReviewPolicy);
+    assert.equal(pending.projectTeam.saved, true);
+    assert.deepEqual(pending.pending, { commandId: first.commandId, settings: null });
+    assert.deepEqual(originalFileCensus(f.logical.destination), before);
+    assert.throws(() => host.prepare(published.record, 'TEST-not-pending-continuation'), { code: 'hold' });
+    assert.equal(host.review.execute(target, first)?.phase, 'completed');
+    assert.deepEqual(importedReviewView(host, published.record).projectTeam.settings, null, 'The real later command overrides imported policy');
+    const saved = store.read('project-review-flow/setting.json');
+    const settingPath = join(store.directory, 'project-review-flow/setting.json');
+    rmSync(settingPath);
+    assert.throws(() => host.review.read(target), { code: 'hold' }, 'Completed policy with a lost setting cannot resurrect the import');
+    store.write('project-review-flow/setting.json', saved);
+    const second = { commandId: 'TEST-second-policy', operation: 'task.board.review-flow' as const,
+      payload: { settings: { reviewFlow: 'lead_then_human' as const, reviewFlowPrompt: 'TEST real later policy' } } };
+    interrupt(second.commandId);
+    assert.throws(() => host.review.execute(target, second)); store.write = write;
+    rmSync(settingPath);
+    assert.throws(() => host.review.read(target), { code: 'hold' }, 'A later prepared sequence cannot recover an older imported baseline');
+    store.write('project-review-flow/setting.json', saved);
+    assert.equal(host.review.execute(target, second)?.phase, 'completed');
+    const valid = store.read('project-review-flow/setting.json');
+    store.write('project-review-flow/setting.json', { invalid: true });
+    const corrupt = importedReviewView(host, published.record);
+    assert.equal(corrupt.projectTeam.unreadable, true); assert.equal(corrupt.projectTeam.settings, null);
+    store.write('project-review-flow/setting.json', valid);
+    const coldSettings = importedReviewView(host, published.record).projectTeam.settings;
+    host.close(); host = openImportedReviewHost(f);
+    assert.deepEqual(importedReviewView(host, published.record).projectTeam.settings, coldSettings);
+    assert.deepEqual(host.importer.retry('TEST-import-policy-recovery', f.request.contextId), published);
+    assert.deepEqual(importedReviewView(host, published.record).projectTeam.settings, second.payload.settings);
+  } finally { host.close(); }
+});
+
+test('imported logical review policy rejects a shared child tag, malformed settings and changed snapshot identity', async t => {
+  const f = await projectFamilyFixture(t, importedReviewPolicy);
+  for (const [index, mutate] of [
+    (snapshot: StoppedTeamSnapshot) => { snapshot.header.savedSettings.projectContextMode = 'shared'; },
+    (snapshot: StoppedTeamSnapshot) => { snapshot.header.reviewFlowSettings!.reviewFlowPrompt = 'x'.repeat(1001); },
+    (snapshot: StoppedTeamSnapshot) => { snapshot.header.reviewFlowSettings = null; },
+  ].entries()) {
+    const changed = structuredClone(f.snapshot); mutate(changed);
+    if (index < 2) {
+      const { digest: _digest, ...body } = changed;
+      changed.digest = digest(body);
+    }
+    assert.throws(() => validateStoppedSnapshot(changed), { code: 'hold' });
+  }
+  const changedChild = structuredClone(f.snapshots[0]!);
+  changedChild.header.savedSettings.projectContextMode = 'per_project';
+  changedChild.header.reviewFlowSettings = importedReviewPolicy;
+  const { digest: _digest, ...body } = changedChild; changedChild.digest = digest(body);
+  const request = structuredClone(f.request); request.family[0]!.snapshotDigest = changedChild.digest;
+  assert.throws(() => f.logical.importer.import('TEST-copied-child-policy', request, f.snapshot,
+    [changedChild, f.snapshots[1]!]), { code: 'hold' });
+  assert.equal(existsSync(join(f.logical.destination, 'teams')), false);
+  assert.equal(existsSync(join(f.logical.destination, 'tasks')), false);
+  assert.deepEqual(originalFileCensus(f.logical.destination), new Map());
+  assert.deepEqual(f.logical.importer.records(f.request.contextId), []);
 });
 
 test('removed import rows reject active identity conflicts and source native authority', async (t) => {

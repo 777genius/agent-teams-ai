@@ -23,6 +23,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 
 /** Captured by the server composition, never selected by an HTTP body/query/current-default lookup. */
 export interface HttpAgentBackendScope {
+  readonly selected?: boolean;
   readonly feature: DesktopBackendFeature;
   readonly contextId: string;
   readonly isCurrent: () => boolean;

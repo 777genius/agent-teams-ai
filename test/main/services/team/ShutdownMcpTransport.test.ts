@@ -248,6 +248,8 @@ describe('shutdown MCP transport authority', () => {
         read: async () => ({ cdp: { status: 'disabled' }, reason: null }),
       } as unknown as NativeRendererCdp,
       getMainContents: () => null,
+      getRendererUrl: () => undefined,
+      captureBackendOwner: () => ({ selected: false, isCurrent: () => true }),
       isLocalContext: () => true,
       getControlUrl: () => 'http://127.0.0.1:41000',
       startControl: async () => undefined,
@@ -354,6 +356,11 @@ describe('shutdown MCP transport authority', () => {
         ) => {
           connection = createDesktopExternalAgentConnection({
             ...options,
+            mcpCredentials: {
+              read: async () => 'a'.repeat(43),
+              rotate: async () => 'b'.repeat(43),
+            },
+            isTrustedRenderer: () => false,
             userDataPath: '/sandbox/app-profile',
             getRoot: getClaudeBasePath,
             getAppVersion: () => 'test',
@@ -373,6 +380,7 @@ describe('shutdown MCP transport authority', () => {
         startPreparedMemberWorkSyncFeature,
         memberWorkSyncStallObservation: { attach: vi.fn() },
         mainWindow: null,
+        prMonitorRendererUrl: undefined,
         openCodeManagedHostInstanceId: 'review-host',
         nativeRendererCdp: {
           read: async () => ({ cdp: { status: 'disabled' }, reason: null }),
@@ -380,6 +388,7 @@ describe('shutdown MCP transport authority', () => {
         contextRegistry: { getActiveContextId: () => 'local' },
         sshConnectionManager: { getStatus: () => ({ state: 'disconnected' }) },
         getTeamControlApiBaseUrl: () => controlUrl,
+        captureDesktopAgentBackendHttpScope: () => ({ selected: false, isCurrent: () => true }),
         startHttpServer: async () => {
           controlUrl = 'http://127.0.0.1:41000';
         },
@@ -602,6 +611,12 @@ describe('shutdown MCP transport authority', () => {
       const start = vi.spyOn(server, 'ensureStarted').mockResolvedValue(handle);
       const teardown = vi.spyOn(server, 'stop').mockResolvedValue(undefined);
       const connection = createDesktopExternalAgentConnection({
+        captureBackendOwner: () => ({ selected: false, isCurrent: () => true }),
+        mcpCredentials: {
+          read: async () => 'a'.repeat(43),
+          rotate: async () => 'b'.repeat(43),
+        },
+        isTrustedRenderer: () => false,
         appInstanceId: 'review-host',
         userDataPath: '/sandbox/app-profile',
         cdp: {
@@ -822,8 +837,7 @@ describe('shutdown MCP transport authority', () => {
         expect(
           logger.diagnostic.mock.calls.filter(
             ([message]) =>
-              typeof message === 'string' &&
-              message.startsWith('Shutdown stop all teams took ')
+              typeof message === 'string' && message.startsWith('Shutdown stop all teams took ')
           )
         ).toEqual([
           [

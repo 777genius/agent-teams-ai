@@ -238,7 +238,16 @@ declare module 'agent-teams-controller' {
   export interface ControllerAppRoutingApi {
     /** The team holding this team's board in a project, as the app answers. */
     getBoardTarget(projectPath?: string): Promise<Record<string, unknown> | null>;
+    invokeBoardTool(input: Record<string, unknown>): Promise<unknown>;
   }
+  export function createAppRoutingClient(
+    options: ControllerContextOptions
+  ): ControllerAppRoutingApi & {
+    readonly desktopBound: boolean;
+    readonly mcpBridgeBound: boolean;
+    readonly backendOwner: 'host' | 'legacy' | undefined;
+  };
+  export function getDesktopMcpBackendOwner(): 'host' | 'legacy' | undefined;
 
   export interface ControllerWorkSyncApi {
     memberWorkSyncStatus(flags: Record<string, unknown>): Promise<unknown>;

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { CdpClient } from './comment-notification/cdp.mjs';
-import { prepareNativeDesktopEnvironment, removeDisposablePeerRoot } from './opencode-native-desktop-environment.ts';
+import { capturePeerInstalledHost, prepareNativeDesktopEnvironment, removeDisposablePeerRoot } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
 import { createPeerModelFixture } from './opencode-peer-model-fixture.ts';
 import { hasCommittedHostPeerRead } from './opencode-peer-read-proof.ts';
@@ -302,12 +302,11 @@ async function run() {
     const originalVersion = installed.version, originalBinaryPath = installed.binaryPath;
     port = await startDesktop();
     installed = await api('window.electronAPI.openCodeRuntime.getStatus()');
-    assert.equal(installed.installed, true); assert.equal(installed.version, originalVersion);
-    assert.equal(installed.binaryPath, originalBinaryPath);
-    assert.deepEqual(await pinInstalled(installed.binaryPath), before, 'New normal Host captures the same installed native bytes');
+    const capturedHost = await capturePeerInstalledHost(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, app.pid, before, installed);
+    assert.deepEqual(await pinInstalled(originalBinaryPath), before, 'New normal Host captures the same installed native bytes');
     setupRestart = { reason: 'normal installation requires first Host restart', originalPid: original.pid,
       originalExitCode: original.exitCode, originalSignal: original.signalCode, originalGroupRetired: true,
-      originalPortClosed: true, native: before, version: originalVersion, newLauncherPid: app.pid,
+      originalPortClosed: true, native: before, version: originalVersion, capturedHost, newLauncherPid: app.pid,
       sameProfile: root, cdpPort: port, qualifiesBusinessRelaunch: false };
   }
   assert.equal(installed.state, 'ready', 'Actual captured OpenCode status must be ready before Create');

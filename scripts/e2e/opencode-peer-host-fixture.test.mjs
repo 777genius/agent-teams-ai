@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { createPeerModelFixture } from './opencode-peer-model-fixture.ts';
+import { readPeerInstalledSelection } from './opencode-native-desktop-environment.ts';
 const nonce='57d2b81b-c0c0-4921-be92-968a2d0b7739', teamName='test-host-peer', seed='TEST-seed';
 function fixture() {
   const candidates=new Map([[nonce,{from:'alice',to:'bob'}]]), actions=new Map(), seedReports=new Map(), observations=new Map();
@@ -106,4 +111,69 @@ test('Host human reply proof is correlated to its exact original seed command, n
   value.replies=[report]; assert.equal(hasCommittedHostPeerRead(value),true);
   value.replyAction.sourceMessageId='other-seed';assert.equal(hasCommittedHostPeerRead(value),false);
   value.replyAction.sourceMessageId=seed;value.replies.push(report);assert.equal(hasCommittedHostPeerRead(value),false);
+});
+
+async function selectedHostFiles(t) {
+  const root=await mkdtemp(path.join(os.tmpdir(),'TEST-peer-selection-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const host=path.join(root,'agent-backend/host'),store=path.join(host,'store');
+  await mkdir(path.join(store,'runtime-sources'),{recursive:true});
+  const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+  const json=async(file,value)=>{const bytes=JSON.stringify(value);await writeFile(file,bytes);return hash(bytes);};
+  const binary=path.join(root,'TEST-native-never-executed'),nativeBytes='TEST fixture bytes, not a native runtime';
+  await writeFile(binary,nativeBytes);const info=await lstat(binary,{bigint:true});
+  const pin={path:binary,sha256:hash(nativeBytes),device:String(info.dev),inode:String(info.ino),size:String(info.size)};
+  const ownerRef={ownerId:'TEST-owner',revision:'TEST-owner-revision'},profileId='TEST-profile';
+  const executable={path:pin.path,sha256:pin.sha256};
+  const profile={owner:{...ownerRef,storageRoot:store,profileId,nodeSha256:'a'.repeat(64),hostEntrySha256:'b'.repeat(64)},
+    runtime:{providerTemplates:[{provider:'opencode',protocolRevision:'1.19.4',executable}]},
+    management:[{provider:'opencode',profileId:'TEST-management',configRevision:'TEST-config',protocolRevision:'1.19.4',executable}]};
+  const profilePath=path.join(host,'profile.json'),descriptorPath=path.join(host,'descriptor.json'),pointerPath=path.join(host,'current-selection.json');
+  const descriptor={defaultOwner:ownerRef,owners:[{...ownerRef,storageRoot:store,profile:{profileId,
+    nodeExecutable:'/TEST/staged-node',nodeSha256:'a'.repeat(64),hostEntry:'/TEST/host.js',hostEntrySha256:'b'.repeat(64),
+    env:{LEGACY_AGENT_HOST_PROFILE_PATH:profilePath,LEGACY_AGENT_HOST_PROFILE_SHA256:''}}}],
+    management:[{owner:ownerRef,runtimeId:'opencode',contextId:'local',projectPath:null,profileId:'TEST-management',configRevision:'TEST-config'}]};
+  const publish=async()=>{descriptor.owners[0].profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256=await json(profilePath,profile);
+    await json(pointerPath,{version:1,descriptor:{path:descriptorPath,sha256:await json(descriptorPath,descriptor)}});};
+  await publish();
+  const status={installed:true,state:'ready',nativeGeneration:'v1',source:'captured-host',sourceRevision:'c'.repeat(64)};
+  return {root,host,store,pin,status,profile,descriptor,pointerPath,profilePath,publish,json};
+}
+test('peer source file witness preserves the exact installed pin when captured status omits installer fields',async t=>{
+  const f=await selectedHostFiles(t),proof=await readPeerInstalledSelection(f.root,f.pin,f.status);
+  assert.equal(proof.owner.ownerId,'TEST-owner');assert.equal(proof.publication,null);await proof.assertCurrent();
+  await f.json(f.pointerPath,{version:1,descriptor:{path:f.profilePath,sha256:'f'.repeat(64)}});
+  await assert.rejects(proof.assertCurrent(),/digest changed/);
+});
+test('peer source file witness refuses foreign owner, wrong digest and changed installed pin',async t=>{
+  for(const kind of ['owner','digest','pin']) {
+    const f=await selectedHostFiles(t);
+    if(kind==='owner'){f.profile.owner.ownerId='FOREIGN';await f.publish();}
+    if(kind==='digest')await f.json(f.pointerPath,{version:1,descriptor:{path:path.join(f.host,'descriptor.json'),sha256:'f'.repeat(64)}});
+    if(kind==='pin')f.pin={...f.pin,sha256:'e'.repeat(64)};
+    await assert.rejects(readPeerInstalledSelection(f.root,f.pin,f.status),
+      kind==='owner'?/owner changed/:kind==='digest'?/digest changed/:/native pin changed/);
+  }
+});
+test('peer source file witness refuses replacement of the original pointer by identical bytes',async t=>{
+  const f=await selectedHostFiles(t),proof=await readPeerInstalledSelection(f.root,f.pin,f.status);
+  const replacement=f.pointerPath+'.replacement';
+  await writeFile(replacement,await readFile(f.pointerPath));await rename(replacement,f.pointerPath);
+  await assert.rejects(proof.assertCurrent(),/Original Host file identity changed/);
+});
+test('peer source file witness requires the current publication and retains an originally absent index',async t=>{
+  const f=await selectedHostFiles(t),proof=await readPeerInstalledSelection(f.root,f.pin,f.status);
+  const {runtimeSourceFamilyAddress}=await import('../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js');
+  const {runtimeDigest}=await import('../../packages/legacy-agent-host/dist/runtime/identity.js');
+  const {sourceId}=runtimeSourceFamilyAddress({version:1,kind:'desktop',owner:{ownerId:'TEST-owner',profileId:'TEST-profile',storageRoot:f.store},
+    slot:{runtimeId:'opencode',contextId:'local',projectPath:null}});
+  const revision='d'.repeat(64),commandId='TEST-source',index={schemaVersion:2,current:[{sourceId,revision,commandId}],records:[{
+    revision,commandId,grant:{targetId:sourceId,ownerId:'TEST-owner',ownerRevision:'TEST-owner-revision',runtimeId:'opencode',
+      contextId:'local',projectPath:null,profileId:'TEST-management',configRevision:'TEST-config'},candidate:{executable:{path:f.pin.path,sha256:f.pin.sha256}}}]};
+  await f.json(path.join(f.store,'runtime-sources/index.json'),{...index,digest:runtimeDigest(index)});
+  await assert.rejects(proof.assertCurrent(),/absent source index/);
+  await assert.rejects(readPeerInstalledSelection(f.root,f.pin,f.status),/current publication/);
+  const current=await readPeerInstalledSelection(f.root,f.pin,{...f.status,sourceRevision:revision});assert.equal(current.publication,revision);
+  index.current=[];await f.json(path.join(f.store,'runtime-sources/index.json'),{...index,digest:runtimeDigest(index)});
+  await assert.rejects(readPeerInstalledSelection(f.root,f.pin,{...f.status,sourceRevision:revision}),/Historical publication/);
 });

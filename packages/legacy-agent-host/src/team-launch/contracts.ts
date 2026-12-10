@@ -106,6 +106,8 @@ export interface LaunchMemberRecord {
 }
 export interface TeamLaunchRecord {
   schemaVersion: 1;
+  /** One observed ready original cohort, retained in this same launch record after Stop or retry. */
+  cohortReady?: import('./launchCohortReady.js').LaunchCohortReady;
   readiness?: import('./launchReadiness.js').LaunchReadiness;
   liveMembership?: import('./liveRosterMembership.js').LiveLaunchMembership[];
   nativeAdditions?: import('./nativeLaunchAddition.js').NativeLaunchAddition[];

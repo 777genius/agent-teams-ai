@@ -3,9 +3,12 @@ import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { readImportBytes } from '@agent-teams/legacy-agent-host/stopped-team-import';
+import { parseReviewFlowSettings } from '@features/review-flow';
 import { peekAutoResumeService } from '@main/services/team/AutoResumeService';
 import {
   classifyLegacySavedTeamNativeRecords,
+  isCanonicalLegacySavedDraftLead,
+  isLegacySavedTeamConfigName,
   isLegacySavedTeamProductRecords,
 } from '@main/services/team/LegacySavedTeamNativeIdentity';
 import { readLegacyNativeStopRelease } from '@main/services/team/provisioning/LegacyNativeStopRelease';
@@ -188,7 +191,7 @@ export function createLegacyStoppedTeamSource(
           return hold('source-unreadable');
         boundary = 'record-shape';
         if (
-          (config !== null && config.name !== binding.teamName) ||
+          (config !== null && !isLegacySavedTeamConfigName(binding.teamName, config.name, meta)) ||
           meta.version !== 1 ||
           roster.version !== 1 ||
           !Array.isArray(roster.members) ||
@@ -226,7 +229,14 @@ export function createLegacyStoppedTeamSource(
             };
           });
         boundary = 'draft-roster';
-        if (config === null && members.some((member) => member.name === leadName))
+        if (
+          config === null &&
+          members.some(
+            (member) =>
+              (member.name === leadName || member.agentType === 'team-lead') &&
+              !isCanonicalLegacySavedDraftLead(binding.teamName, member)
+          )
+        )
           return hold('source-unreadable');
         const nonLead = members.filter((member) => member.name !== leadName);
         boundary = 'saved-settings';
@@ -239,6 +249,15 @@ export function createLegacyStoppedTeamSource(
             ...pick(member, memberSettings),
           })),
         });
+        let reviewFlowSettings: SnapshotHeader['reviewFlowSettings'];
+        if (meta.projectContextMode === 'per_project' && Object.hasOwn(meta, 'reviewFlowSettings')) {
+          if (meta.reviewFlowSettings === null) reviewFlowSettings = null;
+          else {
+            const parsed = parseReviewFlowSettings(meta.reviewFlowSettings);
+            if (!parsed.ok) return hold('source-unreadable');
+            reviewFlowSettings = parsed.settings;
+          }
+        }
         const lead = members.find((member) => member.name === leadName) ?? leads[0];
         boundary = 'native-identity';
         const nativeIdentity = classifyLegacySavedTeamNativeRecords(binding.teamName, {
@@ -341,6 +360,7 @@ export function createLegacyStoppedTeamSource(
           }),
           ...(config === null ? { sourceKind: 'saved-draft' as const } : {}),
           savedSettings: draft.savedSettings,
+          ...(reviewFlowSettings === undefined ? {} : { reviewFlowSettings }),
           members: [
             {
               memberId: leadName,

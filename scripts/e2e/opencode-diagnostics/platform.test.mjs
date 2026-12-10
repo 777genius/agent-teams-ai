@@ -22,6 +22,8 @@ import {
   assertListenerOwnership,
   fixtureShim,
   isolatedEnvironment,
+  windowsBuildEnvironmentPresence,
+  projectWindowsBuildResult,
   launchCommand,
   allocateIsolatedCdpPort,
   assertPortAvailable,
@@ -34,7 +36,40 @@ import {
 } from './platform.mjs';
 import { retainPackagedLineage, packagedOrphanObservation } from './packaged.mjs';
 import { diagnosticRestartMessage, diagnosticRestartPins, retainDiagnosticRestart,
-  retireDiagnosticLauncher, clickDiagnosticWindowClose } from './diagnostic-restart.mjs';
+  retireDiagnosticLauncher, clickDiagnosticWindowClose, projectDiagnosticRetryFailure } from './diagnostic-restart.mjs';
+
+test('diagnostic Retry failure retains bounded settlement evidence without private status content', () => {
+  const secret = 'DO_NOT_COPY_THIS_SECRET', originalBinary = '/TEST/private/opencode';
+  const status = { installed: true, state: 'failed', source: 'override', version: '1.19.4',
+    binaryPath: originalBinary, restartRequired: true, diagnosticsPresent: false, error: secret };
+  const input = { refreshStarted: 10, refreshClicked: true, diagnosticsVisible: true,
+    freshVersionProbe: true, connectedCountReady: null, exactRestartNotice: true,
+    originalBinary, platform: 'linux', mode: 'verify-retry', observation: { statusOverflow: false,
+      invalidations: [{ global: true, startedAt: 11, completedAt: 12 }],
+      statuses: [{ global: true, startedAt: 13, completedAt: 14, status },
+        { global: true, startedAt: 9, completedAt: 10, rejected: true, error: secret },
+        { global: false, startedAt: 15 }], records: [{ secret }] } };
+  const original = structuredClone(input), value = projectDiagnosticRetryFailure(input);
+  assert.deepEqual(input, original);
+  assert.deepEqual(value.statuses.map(row => row.phase), ['fulfilled', 'rejected', 'pending']);
+  assert.deepEqual(value.statuses.map(row => row.afterLastInvalidation), [true, false, true]);
+  assert.equal(value.statuses[0].pinnedVersion, true); assert.equal(value.statuses[0].originalBinary, true);
+  assert.equal(value.connectedCountReady, null); assert.equal(value.exactRestartNotice, true);
+  assert.equal(value.mode, 'verify-retry');
+  const changed = structuredClone(input); changed.observation.statuses = Array.from({ length: 130 }, () =>
+    ({ global: true, startedAt: NaN, completedAt: Infinity, status: { ...status, state: secret, source: secret,
+      binaryPath: originalBinary + '-changed', version: secret } }));
+  const bounded = projectDiagnosticRetryFailure(changed);
+  assert.equal(bounded.statusCount, 129); assert.equal(bounded.statuses.length, 16); assert.equal(bounded.overflow, true);
+  assert.equal(bounded.statuses[0].phase, 'invalid'); assert.equal(bounded.statuses[0].source, null);
+  assert.equal(bounded.statuses[0].pinnedVersion, false); assert.equal(bounded.statuses[0].originalBinary, false);
+  const unavailable = projectDiagnosticRetryFailure({});
+  assert.equal(unavailable.observationAvailable, false); assert.equal(unavailable.statuses, null);
+  assert.equal(unavailable.exactRestartNotice, null);
+  for (const result of [value, bounded, unavailable])
+    for (const excluded of [secret, originalBinary, 'startedAt', 'completedAt'])
+      assert(!JSON.stringify(result).includes(excluded));
+});
 
 for (const platform of ['linux', 'win32']) test('diagnostic restart binds the actual Retry override on ' + platform, () => {
   const binaryPath = platform === 'win32' ? 'C:\\TEST\\bin\\opencode.cmd' : '/TEST/bin/opencode';
@@ -290,6 +325,10 @@ test('environment drops inherited provider/config and runtime overrides', () => 
     Path: '/tools',
     ProgramFiles: 'C:\\Program Files',
     PSModulePath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules',
+    ProgramData: 'C:\\ProgramData', ALLUSERSPROFILE: 'C:\\ProgramData', SystemDrive: 'C:',
+    VSINSTALLDIR: 'C:\\Build\\VS', VCToolsInstallDir: 'C:\\Build\\MSVC',
+    WindowsSdkDir: 'C:\\Build\\SDK', INCLUDE: 'C:\\Build\\include', LIB: 'C:\\Build\\lib',
+    SOME_UNRELATED_CREDENTIAL: 'private', HOME: '/real-home',
     OPENAI_API_KEY: 'secret',
     OPENCODE_CONFIG: '/real',
     CLAUDE_DEV_RUNTIME_ROOT: '/real',
@@ -300,6 +339,9 @@ test('environment drops inherited provider/config and runtime overrides', () => 
   });
   assert.equal(env.ProgramFiles, 'C:\\Program Files');
   assert.equal(env.PSModulePath, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules');
+  for (const key of ['ProgramData', 'ALLUSERSPROFILE', 'SystemDrive', 'VSINSTALLDIR',
+    'VCToolsInstallDir', 'WindowsSdkDir', 'INCLUDE', 'LIB']) assert.equal(typeof env[key], 'string');
+  assert.equal(env.SOME_UNRELATED_CREDENTIAL, undefined);
   assert.equal(env.OPENAI_API_KEY, undefined);
   assert.equal(env.OPENCODE_CONFIG, undefined);
   assert.equal(env.NODE_OPTIONS, undefined);
@@ -309,6 +351,21 @@ test('environment drops inherited provider/config and runtime overrides', () => 
   assert.equal(env.OPENCODE_BIN_PATH, data.opencode);
   assert.equal(env.HOME, data.home);
   assert(env.APPDATA.startsWith(path.normalize(data.home)));
+});
+test('Windows build diagnostics retain presence and actual closed CMake outcomes without environment values', () => {
+  const present = windowsBuildEnvironmentPresence({ pRoGrAmDaTa: 'private-path',
+    VSINSTALLDIR: 'private-path', INCLUDE: '', OPENAI_API_KEY: 'private-secret' });
+  assert.equal(present.programdata, true); assert.equal(present.vsinstalldir, true);
+  assert.equal(present.include, false); assert.equal(present.openai_api_key, undefined);
+  assert(!JSON.stringify(present).includes('private'));
+  assert.deepEqual(projectWindowsBuildResult('-- The CXX compiler identification is unknown\n' +
+    'No CMAKE_CXX_COMPILER could be found\nHost native staging could not finish; private-path'),
+  { diagnosticOnly: true, compiler: 'unknown', configure: 'compiler-missing', staging: 'failed' });
+  assert.deepEqual(projectWindowsBuildResult('-- The CXX compiler identification is MSVC 19.52\n' +
+    '-- Configuring done\n-- Generating done\nprivate-secret'),
+  { diagnosticOnly: true, compiler: 'msvc', configure: 'configured', staging: 'unobserved' });
+  assert.deepEqual(projectWindowsBuildResult(undefined),
+    { diagnosticOnly: true, compiler: 'unobserved', configure: 'unobserved', staging: 'unobserved' });
 });
 test('real diagnostic seed stages its closed peer in the normal private vendor slot', async () => {
   const seeded = spawnSync(

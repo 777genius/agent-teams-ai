@@ -212,7 +212,7 @@ export function readRuntimeCaptureSourceOriginal(
   profile: TeamHostProfile,
   team: HostedTeam,
   registration: TeamRuntimeCapture,
-  withSource?: (source: RuntimeCaptureSource) => undefined
+  withSource?: (source: RuntimeCaptureSource, record: TeamLaunchRecord) => undefined
 ) {
   const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName, {
     createNamespace: false,
@@ -243,7 +243,7 @@ export function readRuntimeCaptureSourceOriginal(
     )
       throw new TeamLaunchError('hold', 'capture-binding');
     // The sole captured composition continues its original binding read under this same fence.
-    withSource?.(source);
+    withSource?.(source, record);
     return source;
   });
 }

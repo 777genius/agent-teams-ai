@@ -18,6 +18,7 @@ export interface BackendProjectContextSnapshot {
   kind: 'team-project-context';
   view: TeamProjectContextView;
   histories: { executionTeamName: string; workContextId: string; projectPath: string }[];
+  boardReady?: boolean;
   prepared?: { executionHandle: BackendHandle; rosterCommandId: string; sourceRevision: string };
 }
 export interface BackendProjectLaunchSource {
@@ -28,7 +29,7 @@ export interface BackendProjectLaunchSource {
   roster: { commandId: string; expected: BackendRosterReplacement };
 }
 export interface BackendProjectContextOperations {
-  'team.project-context.read': { projectPath?: string; scheduleAdmission?: true };
+  'team.project-context.read': { projectPath?: string; scheduleAdmission?: true; board?: true };
   'team.project-context.prepare': BackendProjectContextPrepare;
   'team.project-context.launch-source.read': BackendProjectReadinessLocator;
 }

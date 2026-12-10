@@ -11,6 +11,7 @@ export {
 } from './desktopMcpEnvironment';
 export { ExternalAgentConnection } from './ExternalAgentConnection';
 export { ExternalAgentRunService } from './ExternalAgentRunService';
+export { createMcpRegistrationStore } from './mcpRegistrationStore';
 export { prepareNativeAgentRun } from './nativeAgentRun';
 export { NativeRendererCdp, prepareNativeRendererCdp } from './NativeRendererCdp';
 export { registerBoundControlHttp } from './registerBoundControlHttp';

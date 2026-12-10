@@ -32,7 +32,13 @@ function assertConnectionContext(value) {
 function readBinding() {
   const controlUrl = process.env.AGENT_TEAMS_BOUND_CONTROL_URL;
   const rawContext = process.env.AGENT_TEAMS_BOUND_CONTEXT_JSON;
-  if (controlUrl === undefined && rawContext === undefined) return null;
+  const backendOwner = process.env.AGENT_TEAMS_MCP_BACKEND_OWNER;
+  const bridge = process.env.AGENT_TEAMS_MCP_BRIDGE_TOKEN;
+  if (controlUrl === undefined && rawContext === undefined) {
+    if (backendOwner !== undefined || bridge !== undefined)
+      throw mismatch('private backend owner requires the original desktop binding');
+    return null;
+  }
   try {
     const url = new URL(controlUrl);
     const claudeDir = process.env.AGENT_TEAMS_MCP_CLAUDE_DIR;
@@ -52,11 +58,22 @@ function readBinding() {
       throw mismatch('invalid desktop control binding');
     }
     const context = assertConnectionContext(JSON.parse(rawContext));
+    if (backendOwner !== undefined && backendOwner !== 'host' && backendOwner !== 'legacy')
+      throw mismatch('invalid captured desktop backend owner');
+    if (
+      (bridge !== undefined && (!/^[\w-]{43}$/.test(bridge) || backendOwner !== 'host')) ||
+      (backendOwner === 'host' && bridge === undefined)
+    )
+      throw mismatch('invalid private desktop bridge');
     return Object.freeze({
       controlUrl,
       claudeDir: path.resolve(claudeDir),
       context,
-      headers: Object.freeze({ 'x-agent-teams-app-context': JSON.stringify(context) }),
+      backendOwner,
+      headers: Object.freeze({
+        'x-agent-teams-app-context': JSON.stringify(context),
+        ...(bridge ? { 'x-agent-teams-mcp-bridge': bridge } : {}),
+      }),
     });
   } catch (error) {
     if (error.code === 'APP_CONTEXT_MISMATCH') throw error;
@@ -129,4 +146,6 @@ module.exports = {
   assertConnectionExpectation,
   assertManagementExpectation,
   isDesktopBound: () => binding !== null,
+  hasDesktopMcpBridge: () => Boolean(binding?.headers['x-agent-teams-mcp-bridge']),
+  getDesktopMcpBackendOwner: () => binding?.backendOwner,
 };

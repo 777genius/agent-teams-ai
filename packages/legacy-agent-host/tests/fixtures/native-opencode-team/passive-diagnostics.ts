@@ -342,6 +342,37 @@ const cpuControllerLockFunctions = ['codeOf', 'statOrMissing', 'readOrMissing', 
   'removeEmptyGate', 'isProcessAlive', 'parsePid', 'writeComplete', 'recoverGate', 'acquireGate',
   'readLockInfo', 'sameLock', 'recoverDataLock', 'releaseLock', 'tryAcquire', 'sleepSync',
   'resolveLockOptions', 'acquireFileLockSync'];
+const cpuMethodRules = [
+  { file: 'header', path: /\/adapters\/profile\/FileHostFingerprintIdentity\.[jt]s$/,
+    names: { read: 'read', checkDirectory: 'directory', capture: 'capture', createInitial: 'create' } },
+  { file: 'team', path: /\/adapters\/team\/TeamOwnerStore\.[jt]s$/,
+    names: { fenced: 'fence', validateNamespace: 'namespace', directoryPath: 'directory',
+      scanDirectoryTree: 'scan', productFingerprint: 'product' } },
+  { file: 'lock', path: /\/agent-teams-controller\/(?:src|dist)\/internal\/fileLock\.js$/,
+    names: { acquireFileLockSync: 'acquire', tryAcquire: 'attempt', acquireGate: 'gate', writeComplete: 'write',
+      statOrMissing: 'stat', readOrMissing: 'read', unlinkOrMissing: 'unlink', removeEmptyGate: 'remove-gate',
+      readLockInfo: 'identity', releaseLock: 'release', recoverGate: 'recover-gate',
+      recoverDataLock: 'recover-data', sleepSync: 'wait', resolveLockOptions: 'options' } },
+  { file: 'credential', path: /\/adapters\/providers\/OpenCodeV2CredentialScope\.[jt]s$/,
+    names: { selected: 'select', read: 'read', check: 'check', checkRoots: 'roots',
+      isCurrent: 'current', readKey: 'value' } },
+  { file: 'session-credential', path: /\/adapters\/providers\/OpenCodeV2SessionCredential\.[jt]s$/,
+    names: { check: 'check', assertBinding: 'binding', current: 'current' } },
+] as const;
+const cpuMethodLabels = [{ file: 'unknown', method: 'unknown' }, ...cpuMethodRules.flatMap(rule =>
+  Object.values(rule.names).map(method => ({ file: rule.file, method })))];
+/** Fixed method ancestry only; native descendants inherit it, never raw names or paths. */
+function cpuMethod(frame: Record<string, unknown>): number | undefined {
+  if (typeof frame.url !== 'string' || typeof frame.functionName !== 'string') return undefined;
+  const path = frame.url.replaceAll('\\', '/');
+  let offset = 1;
+  for (const rule of cpuMethodRules) {
+    const names = Object.keys(rule.names), index = names.indexOf(frame.functionName);
+    if (rule.path.test(path)) return index < 0 ? undefined : offset + index;
+    offset += names.length;
+  }
+  return undefined;
+}
 type CpuUnavailable = 'not-started' | 'host-not-exited' | 'missing' | 'stat-failed' | 'file-shape' |
   'empty-profile' | 'profile-over-limit' | 'open-failed' | 'read-failed' | 'incomplete-read' |
   'changed-file' | 'invalid-profile' | 'discard-failed';
@@ -364,6 +395,7 @@ type CpuControllerLockTotals = { phase: typeof cpuControllerLockPhases[number]; 
   exclusiveSampledUs: number };
 type CpuRuntimeSourceTotals = { family: typeof cpuRuntimeSourceFamilies[number]; exclusiveSamples: number;
   exclusiveSampledUs: number; inclusiveSamples: number; inclusiveSampledUs: number };
+type CpuMethodTotals = typeof cpuMethodLabels[number] & { exclusiveSamples: number; exclusiveSampledUs: number };
 export type OriginalHostCpuProfile = CpuFileSize & ({ status: 'unavailable'; reason: CpuUnavailable; rawDiscarded: boolean;
   samplingIntervalUs?: CpuSamplingIntervalUs } | {
   status: 'available'; rawDiscarded: boolean; samplingIntervalUs: CpuSamplingIntervalUs; profileDurationUs: number;
@@ -380,6 +412,8 @@ export type OriginalHostCpuProfile = CpuFileSize & ({ status: 'unavailable'; rea
   /** Exclusive rows partition category 9. Inclusive rows span all categories and overlap: never sum them.
    * Header descendants in the writer category are visible only in inclusive source-owner rows. */
   runtimeSourceDetails: { attribution: 'closed-source-owner-families'; rows: CpuRuntimeSourceTotals[] };
+  /** Partitions sampled time by nearest known method ancestry, not function self-time or invocation counts. */
+  methodDetails: { attribution: 'nearest-allowlisted-method-on-sampled-stack'; rows: CpuMethodTotals[] };
 });
 
 /** Closed source families only. No frame name, source URL, path or stack leaves this projection. */
@@ -495,7 +529,7 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: CpuSamplingInterval
   const duration = end - start;
   const nodes = new Map<number, { category: number | undefined; writerFamily: number | undefined;
     namespaceFamily: number | undefined; controllerLockPhase: number | undefined;
-    writerCaller: number | undefined; sourceFamily: number | undefined; children: number[] }>();
+    writerCaller: number | undefined; sourceFamily: number | undefined; method: number | undefined; children: number[] }>();
   for (const rawNode of value.nodes) {
     const node = record(rawNode), id = integer(node.id, 1_000_000);
     if (id === null || id < 1 || nodes.has(id) ||
@@ -509,16 +543,17 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: CpuSamplingInterval
     const callFrame = record(node.callFrame);
     nodes.set(id, { category: cpuCategory(callFrame), writerFamily: cpuWriterFamily(callFrame),
       namespaceFamily: cpuNamespaceFamily(callFrame), controllerLockPhase: cpuControllerLockPhase(callFrame),
-      writerCaller: cpuWriterCaller(callFrame), sourceFamily: cpuRuntimeSourceFamily(callFrame), children });
+      writerCaller: cpuWriterCaller(callFrame), sourceFamily: cpuRuntimeSourceFamily(callFrame),
+      method: cpuMethod(callFrame), children });
   }
   const first = integer(record(value.nodes[0]).id, 1_000_000)!;
   type StackAttribution = { exclusive: number; inclusive: number; writerFamily: number;
     namespaceFamily: number; controllerLockPhase: number; writerCaller: number | undefined;
-    sourceFamily: number; sourceInclusive: number };
+    sourceFamily: number; sourceInclusive: number; method: number };
   const frames = new Map<number, StackAttribution>();
   const pending: (StackAttribution & { id: number })[] = [
     { id: first, exclusive: 5, inclusive: 0, writerFamily: 6, namespaceFamily: 3,
-      controllerLockPhase: 4, writerCaller: undefined, sourceFamily: 6, sourceInclusive: 0 },
+      controllerLockPhase: 4, writerCaller: undefined, sourceFamily: 6, sourceInclusive: 0, method: 0 },
   ];
   while (pending.length) {
     const current = pending.pop()!, node = nodes.get(current.id);
@@ -540,7 +575,7 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: CpuSamplingInterval
     const sourceFamily = node.sourceFamily ?? current.sourceFamily;
     const sourceInclusive = current.sourceInclusive | (node.sourceFamily === undefined ? 0 : 1 << node.sourceFamily);
     const attribution = { exclusive, inclusive, writerFamily, namespaceFamily, controllerLockPhase, writerCaller,
-      sourceFamily, sourceInclusive };
+      sourceFamily, sourceInclusive, method: node.method ?? current.method };
     frames.set(current.id, attribution);
     for (const id of node.children) pending.push({ id, ...attribution });
   }
@@ -557,6 +592,8 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: CpuSamplingInterval
     exclusiveSamples: 0, exclusiveSampledUs: 0 }));
   const sourceRows: CpuRuntimeSourceTotals[] = cpuRuntimeSourceFamilies.map(family => ({ family,
     exclusiveSamples: 0, exclusiveSampledUs: 0, inclusiveSamples: 0, inclusiveSampledUs: 0 }));
+  const methodRows: CpuMethodTotals[] = cpuMethodLabels.map(label => ({ ...label,
+    exclusiveSamples: 0, exclusiveSampledUs: 0 }));
   let sampledUs = 0;
   for (let index = 0; index < value.samples.length; index++) {
     const id = integer(value.samples[index], 1_000_000), delta = integer(value.timeDeltas[index], duration);
@@ -565,6 +602,8 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: CpuSamplingInterval
     sampledUs += delta;
     const exclusive = categories[frame.exclusive]!;
     exclusive.exclusiveSamples++; exclusive.exclusiveSampledUs += delta;
+    const method = methodRows[frame.method]!;
+    method.exclusiveSamples++; method.exclusiveSampledUs += delta;
     if (frame.exclusive === 9) {
       const source = sourceRows[frame.sourceFamily]!;
       source.exclusiveSamples++; source.exclusiveSampledUs += delta;
@@ -600,6 +639,7 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: CpuSamplingInterval
     nodeCount: nodes.size, sampleCount: value.samples.length,
     attribution: 'nearest-allowlisted-stack-frame', categories, teamWriterDetails, namespaceFenceDetails,
     controllerLockDetails,
+    methodDetails: { attribution: 'nearest-allowlisted-method-on-sampled-stack', rows: methodRows },
     runtimeSourceDetails: { attribution: 'closed-source-owner-families', rows: sourceRows },
     teamWriterCallers: { attribution: 'outermost-allowlisted-caller-on-sampled-stack', rows: callerRows } };
 }

@@ -10,6 +10,7 @@ import { HostProjectTeamRelations } from './HostProjectTeamRelations.js';
 import type { ProjectTeamTarget, ProjectTeamRelationsOptions } from './HostProjectTeamRelations.js';
 import type { HostedTeam } from '../composition/MemberEntry.js';
 import type { TeamStore } from '../team/ports.js';
+import type { StoppedImportContext } from '../stopped-team-import/contracts.js';
 import type { TeamCommand, CommandReceipt, TeamReviewFlowSettings } from '../team/contracts.js';
 
 const id = z.string().min(1).max(256).refine(value => !!value.trim() && !value.includes('\0'));
@@ -52,6 +53,7 @@ export class HostProjectReviewFlow {
   readonly relations: HostProjectTeamRelations;
   constructor(private readonly options: ProjectTeamRelationsOptions & {
     stores: ReadonlyMap<string, TeamStore>;
+    importOrigin?(teamId: string, contextId: string): StoppedImportContext | null;
   }) { this.relations = new HostProjectTeamRelations(options); }
 
   private store(team: HostedTeam): TeamStore {
@@ -75,7 +77,17 @@ export class HostProjectReviewFlow {
   }
   private setting(team: HostedTeam): { saved: boolean; settings: TeamReviewFlowSettings | null; unreadable?: true } {
     const raw = this.store(team).read(`${directory}/setting.json`);
-    if (raw === undefined) return { saved: false, settings: null };
+    if (raw === undefined) {
+      const current = this.journal(team).current();
+      // The first prepared command still has its imported baseline and original pending Retry.
+      // A later missing setting is lost authority, never permission to resurrect that baseline.
+      if (current && (current.phase === 'completed' || current.sequence !== 1)) throw new TeamOwnerError('hold');
+      this.options.assertCurrent();
+      const origin = this.options.importOrigin?.(team.definition.binding.teamId, team.definition.scope.projectId);
+      if (origin?.reviewFlowSettings !== undefined)
+        return { saved: true, settings: structuredClone(origin.reviewFlowSettings) };
+      return { saved: false, settings: null };
+    }
     const parsed = settingSchema.safeParse(raw);
     if (!parsed.success) return { saved: true, settings: null, unreadable: true };
     const value = parsed.data;

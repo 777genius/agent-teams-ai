@@ -10,7 +10,9 @@ import {
   findProtectedUserFlags,
 } from '@shared/utils/cliArgsParser';
 import {
+  formatEffortLevelList,
   formatEffortLevelListForProvider,
+  isTeamEffortLevel,
   isTeamEffortLevelForProvider,
 } from '@shared/utils/effortLevels';
 import { isTeamProviderBackendId, migrateProviderBackendId } from '@shared/utils/providerBackend';
@@ -24,6 +26,7 @@ import {
 import { isAbsolute } from 'path';
 
 import type {
+  ApplicationCommandRequestIdentity,
   EffortLevel,
   TeamCreateConfigRequest,
   TeamCreateRequest,
@@ -34,6 +37,30 @@ import type { CliArgsValidationResult } from '@shared/utils/cliArgsParser';
 
 const PROVIDER_BACKEND_ERROR =
   'providerBackendId must be valid for the selected provider (auto, adapter, api, cli-sdk, codex-native, or opencode-cli)';
+
+/** Preserve a client's original intent across transport retries; never mint one in a route. */
+export function parseOptionalTeamCommand(
+  value: unknown
+): ApplicationCommandRequestIdentity | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new TeamRequestValidationError(
+      'command must contain one stable commandId and idempotencyKey'
+    );
+  const command = value as Record<string, unknown>;
+  if (
+    Object.keys(command).sort().join(',') !== 'commandId,idempotencyKey' ||
+    typeof command.commandId !== 'string' ||
+    !command.commandId.trim() ||
+    command.commandId.length > 240 ||
+    /[\0\r\n]/u.test(command.commandId) ||
+    command.commandId !== command.idempotencyKey
+  )
+    throw new TeamRequestValidationError(
+      'commandId and idempotencyKey must be the same stable intent'
+    );
+  return { commandId: command.commandId, idempotencyKey: command.commandId };
+}
 
 export class TeamRequestValidationError extends Error {
   readonly name = 'TeamRequestValidationError';
@@ -326,16 +353,26 @@ export function parseCreateMembers(
 export function parseLaunchRequest(
   teamName: string,
   body: unknown,
-  savedProviderId?: TeamLaunchRequest['providerId']
+  savedProviderId?: TeamLaunchRequest['providerId'],
+  options?: { inheritedEffortFromHostSource?: true }
 ): TeamLaunchRequest {
   const payload = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const command = parseOptionalTeamCommand(payload.command);
   const bootstrapError = validateBootstrapOnlyLaunchRequest(payload);
   if (bootstrapError) throw new TeamRequestValidationError(bootstrapError);
   const providerId = payload.providerId == null ? undefined : parseProviderId(payload.providerId);
   const prompt = assertOptionalString(payload.prompt, 'prompt');
   const providerBackendId = parseLaunchProviderBackendId(providerId, payload.providerBackendId);
   const model = assertOptionalString(payload.model, 'model');
-  const effort = assertOptionalEffort(payload.effort, providerId ?? savedProviderId ?? 'anthropic');
+  let effort: EffortLevel | undefined;
+  if (options?.inheritedEffortFromHostSource && !providerId && !savedProviderId) {
+    if (payload.effort != null && payload.effort !== '') {
+      if (!isTeamEffortLevel(payload.effort))
+        throw new TeamRequestValidationError(`effort must be one of: ${formatEffortLevelList()}`);
+      effort = payload.effort;
+    }
+  } else
+    effort = assertOptionalEffort(payload.effort, providerId ?? savedProviderId ?? 'anthropic');
   const fastMode = assertOptionalFastMode(payload.fastMode);
   const limitContext = assertOptionalBoolean(payload.limitContext, 'limitContext');
   const clearContext = assertOptionalBoolean(payload.clearContext, 'clearContext');
@@ -349,6 +386,23 @@ export function parseLaunchRequest(
 
   return {
     teamName,
+    ...(command ? { command } : {}),
+    ...(payload.savedSettingsFingerprint !== undefined
+      ? {
+          savedSettingsFingerprint: assertOptionalString(
+            payload.savedSettingsFingerprint,
+            'savedSettingsFingerprint'
+          ),
+        }
+      : {}),
+    ...(payload.savedRosterCommandId !== undefined
+      ? {
+          savedRosterCommandId: assertOptionalString(
+            payload.savedRosterCommandId,
+            'savedRosterCommandId'
+          ),
+        }
+      : {}),
     runtimeSelectionVersion: normalizeRuntimeSelectionVersion(payload.runtimeSelectionVersion),
     cwd: assertAbsoluteCwd(payload.cwd),
     providerId,
@@ -391,6 +445,7 @@ export function parseLaunchRequest(
 
 export function parseCreateTeamRequest(body: unknown): TeamCreateConfigRequest {
   const payload = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const command = parseOptionalTeamCommand(payload.command);
   const runtimeSelectionVersion = normalizeRuntimeSelectionVersion(payload.runtimeSelectionVersion);
   if (
     runtimeSelectionVersion === 1 &&
@@ -423,6 +478,7 @@ export function parseCreateTeamRequest(body: unknown): TeamCreateConfigRequest {
   }
   const request: TeamCreateConfigRequest = {
     teamName,
+    ...(command ? { command } : {}),
     projectContextMode,
     runtimeSelectionVersion,
     members: parseCreateMembers(payload.members, providerId ?? 'anthropic'),

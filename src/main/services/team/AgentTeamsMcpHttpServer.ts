@@ -1,7 +1,6 @@
 import { type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
-import http from 'node:http';
 import net from 'node:net';
 import * as path from 'node:path';
 
@@ -30,6 +29,11 @@ import { forceKillProcessByPidNoWait, killProcessByPid } from '@main/utils/proce
 import { createLogger } from '@shared/utils/logger';
 
 import { createOpenCodeMcpAppContext } from './opencode/bridge/OpenCodeMcpBridgeEnv';
+import {
+  MCP_HTTP_READY_POLL_MS,
+  probeMcpHttpHealth,
+  waitForMcpHttpHealth,
+} from './AgentTeamsMcpHttpHealth';
 import { type FileLockOptions, withFileLock } from './fileLock';
 import {
   assertNoLiveMcpConsumers,
@@ -46,13 +50,11 @@ const MCP_HTTP_HOST = '127.0.0.1';
 const MCP_HTTP_ENDPOINT = '/mcp';
 const MCP_HTTP_READY_TIMEOUT_MS = 60_000;
 const MCP_HTTP_EXISTING_HANDLE_READY_TIMEOUT_MS = 3_000;
-const MCP_HTTP_READY_POLL_MS = 100;
 const MCP_HTTP_PORT_RELEASE_TIMEOUT_MS = 3_000;
 const MCP_HTTP_STABLE_PORT_BASE = 43_100;
 const MCP_HTTP_STABLE_PORT_SPAN = 700;
 const MCP_HTTP_STABLE_PORT_SCAN_LIMIT = 20;
 const MCP_HTTP_PORT_ENV = 'CLAUDE_TEAM_OPENCODE_MCP_HTTP_PORT';
-const MCP_HTTP_HEALTH_BODY_MAX_BYTES = 8 * 1024;
 const MCP_HTTP_IDENTITY_SERVICE = 'agent-teams-mcp-http';
 const MCP_HTTP_IDENTITY_SERVICE_ENV = 'AGENT_TEAMS_MCP_HTTP_IDENTITY_SERVICE';
 const MCP_HTTP_CLAUDE_DIR_HASH_ENV = 'AGENT_TEAMS_MCP_HTTP_CLAUDE_DIR_HASH';
@@ -274,69 +276,10 @@ function parseHealthIdentity(raw: string): AgentTeamsMcpHttpIdentity | null {
   }
 }
 
-async function probeLoopbackHealth(
-  host: string,
-  port: number
-): Promise<AgentTeamsMcpHttpHealthProbe> {
-  return new Promise((resolve) => {
-    let settled = false;
-    let body = '';
-    const finish = (probe: AgentTeamsMcpHttpHealthProbe): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      resolve(probe);
-    };
-
-    const request = http.get(
-      {
-        host,
-        port,
-        path: '/health',
-        timeout: MCP_HTTP_READY_POLL_MS,
-      },
-      (response) => {
-        response.setEncoding('utf8');
-        response.on('data', (chunk: string) => {
-          if (body.length >= MCP_HTTP_HEALTH_BODY_MAX_BYTES) {
-            return;
-          }
-          body += chunk.slice(0, MCP_HTTP_HEALTH_BODY_MAX_BYTES - body.length);
-        });
-        response.on('end', () => {
-          const statusCode = response.statusCode ?? null;
-          const healthy = statusCode !== null && statusCode >= 200 && statusCode < 300;
-          finish({
-            healthy,
-            statusCode,
-            identity: healthy ? parseHealthIdentity(body) : null,
-          });
-        });
-      }
-    );
-    request.once('timeout', () => {
-      request.destroy();
-      finish({ healthy: false, statusCode: null, identity: null });
-    });
-    request.once('error', () => {
-      finish({ healthy: false, statusCode: null, identity: null });
-    });
-  });
-}
-
-async function waitForLoopbackPort(host: string, port: number, timeoutMs: number): Promise<void> {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    if ((await probeLoopbackHealth(host, port)).healthy) {
-      return;
-    }
-    await sleep(MCP_HTTP_READY_POLL_MS);
-  }
-  throw new Error(
-    `Agent Teams MCP HTTP server did not become healthy at ${host}:${port} in ${timeoutMs}ms`
-  );
-}
+const probeLoopbackHealth = (host: string, port: number) =>
+  probeMcpHttpHealth(host, port, parseHealthIdentity);
+const waitForLoopbackPort = (host: string, port: number, timeoutMs: number) =>
+  waitForMcpHttpHealth(host, port, timeoutMs, parseHealthIdentity);
 
 function defaultSpawnProcess(
   command: string,
@@ -662,7 +605,26 @@ export class AgentTeamsMcpHttpServer {
   private readonly startedAtMs = Date.now();
   private preventFutureStarts = false;
   private stopping = 0;
+  private preparePrivateChild?: () => Promise<{
+    environment: Record<string, string>;
+    revoke(): void;
+  }>;
+  private revokePrivateChild: (() => void) | null = null;
   constructor(private readonly deps: AgentTeamsMcpHttpServerDeps = {}) {}
+  configurePrivateChild(
+    factory: NonNullable<AgentTeamsMcpHttpServer['preparePrivateChild']>
+  ): () => void {
+    if (this.child || this.handle || this.startPromise)
+      throw new Error('MCP child is already active');
+    this.preparePrivateChild = factory;
+    return () => {
+      if (this.preparePrivateChild === factory) {
+        this.preparePrivateChild = undefined;
+        this.revokePrivateChild?.();
+        this.revokePrivateChild = null;
+      }
+    };
+  }
   async ensureStarted(): Promise<AgentTeamsMcpHttpServerHandle> {
     this.throwIfStartsPrevented();
     if (this.startPromise) {
@@ -692,6 +654,8 @@ export class AgentTeamsMcpHttpServer {
   }
 
   private async stopCurrentChild(): Promise<void> {
+    this.revokePrivateChild?.();
+    this.revokePrivateChild = null;
     const child = this.child;
     const handle = this.handle;
     this.child = null;
@@ -840,6 +804,7 @@ export class AgentTeamsMcpHttpServer {
     if (
       probe.healthy &&
       probe.identity &&
+      !this.preparePrivateChild &&
       identityMatchesExpected(probe.identity, expectedIdentity, port)
     ) {
       return { kind: 'owned', identity: probe.identity };
@@ -853,6 +818,8 @@ export class AgentTeamsMcpHttpServer {
     expectedIdentity: AgentTeamsMcpExpectedHttpIdentity,
     diagnostics: string[]
   ): Promise<AgentTeamsMcpHttpServerHandle | null> {
+    // Public health cannot prove possession of the original private child admission.
+    if (this.preparePrivateChild) return null;
     const state = await this.readStateSafe(statePath, diagnostics);
     if (!state) {
       return null;
@@ -1084,24 +1051,36 @@ export class AgentTeamsMcpHttpServer {
       launchSpecHash: expectedIdentity.launchSpecHash,
       ownerInstanceId: expectedIdentity.ownerInstanceId,
     };
-    const childEnv = applyAgentTeamsIdentityEnv({
-      ...process.env,
-      ...getDesktopMcpChildEnvironment(launchSpec.env),
-      AGENT_TEAMS_MCP_CLAUDE_DIR: getClaudeBasePath(),
-      AGENT_TEAMS_MCP_TRANSPORT: 'httpStream',
-      AGENT_TEAMS_MCP_HTTP_HOST: MCP_HTTP_HOST,
-      AGENT_TEAMS_MCP_HTTP_PORT: String(port),
-      AGENT_TEAMS_MCP_HTTP_ENDPOINT: MCP_HTTP_ENDPOINT,
-      [MCP_HTTP_IDENTITY_SERVICE_ENV]: MCP_HTTP_IDENTITY_SERVICE,
-      [MCP_HTTP_CLAUDE_DIR_HASH_ENV]: expectedIdentity.claudeDirHash,
-      [MCP_HTTP_LAUNCH_SPEC_HASH_ENV]: expectedIdentity.launchSpecHash,
-      [MCP_HTTP_OWNER_INSTANCE_ID_ENV]: expectedIdentity.ownerInstanceId,
-    });
-    ensureMinimumNodeOldSpaceEnv(childEnv);
-    const child = spawnProcess(launchSpec.command, args, childEnv);
+    const privateChild = await this.preparePrivateChild?.();
+    let child: ChildProcess;
+    try {
+      this.throwIfStartsPrevented();
+      const childEnv = applyAgentTeamsIdentityEnv({
+        ...process.env,
+        ...getDesktopMcpChildEnvironment(launchSpec.env),
+        AGENT_TEAMS_MCP_CLAUDE_DIR: getClaudeBasePath(),
+        AGENT_TEAMS_MCP_TRANSPORT: 'httpStream',
+        AGENT_TEAMS_MCP_HTTP_HOST: MCP_HTTP_HOST,
+        AGENT_TEAMS_MCP_HTTP_PORT: String(port),
+        AGENT_TEAMS_MCP_HTTP_ENDPOINT: MCP_HTTP_ENDPOINT,
+        [MCP_HTTP_IDENTITY_SERVICE_ENV]: MCP_HTTP_IDENTITY_SERVICE,
+        [MCP_HTTP_CLAUDE_DIR_HASH_ENV]: expectedIdentity.claudeDirHash,
+        [MCP_HTTP_LAUNCH_SPEC_HASH_ENV]: expectedIdentity.launchSpecHash,
+        [MCP_HTTP_OWNER_INSTANCE_ID_ENV]: expectedIdentity.ownerInstanceId,
+        ...privateChild?.environment,
+      });
+      ensureMinimumNodeOldSpaceEnv(childEnv);
+      child = spawnProcess(launchSpec.command, args, childEnv);
+    } catch (error) {
+      privateChild?.revoke();
+      throw error;
+    }
+    this.revokePrivateChild = privateChild?.revoke ?? null;
 
     const clearIfCurrent = (): void => {
       if (this.child === child) {
+        this.revokePrivateChild?.();
+        this.revokePrivateChild = null;
         this.child = null;
         this.handle = null;
       }
@@ -1159,6 +1138,7 @@ export class AgentTeamsMcpHttpServer {
         throw new Error('Agent Teams MCP HTTP server exited before startup completed');
       }
     } catch (error) {
+      privateChild?.revoke();
       startupSettled = true;
       if (this.child === child && !isLinuxChildLaunchFailure(error)) {
         this.child = null;

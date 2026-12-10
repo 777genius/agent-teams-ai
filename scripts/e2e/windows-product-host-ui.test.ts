@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { createDesktopUiControls } from '../legacy-agent-host/desktop-ui-controls.ts';
 import { readWindowsHostMemberGeneration, readWindowsHostRestartGeneration,
-  readWindowsHostTeam } from './windows-product-host-ui.ts';
+  readWindowsHostTeam, retainWindowsCreateFailure } from './windows-product-host-ui.ts';
 
 test('native Windows focus observation never enables Chromium focus emulation', async () => {
   const calls: string[] = [];
@@ -75,5 +75,56 @@ test('Restart cannot accept an unchanged generation, retired member or redirecte
   ]) {
     const after = runtime('generation:2'); change(after);
     assert.throws(() => readWindowsHostRestartGeneration(runtime('generation:1'), after, 'worker'));
+  }
+});
+
+const createObservation = () => ({ pageCount: 1, buttonCount: 20, launch: 'checked',
+  actions: Object.fromEntries(['create', 'skipPreflight', 'queued', 'creating', 'finishSetup']
+    .map(key => [key, { count: key === 'skipPreflight' ? 1 : 0,
+      visible: key === 'skipPreflight' ? 1 : 0, disabled: 0 }])),
+  alerts: 0, invalid: 0, authorityNotices: 1, spinners: 1,
+});
+
+test('failed Create retains only closed button facts and the same error without mutations', async () => {
+  const original = new Error('original Create lookup failed'), rows: unknown[] = [];
+  let reads = 0, guards = 0, mutations = 0;
+  const source = { ...createObservation(), privateText: 'PRIVATE_NOT_FOR_ARTIFACT' };
+  const cdp = { evaluate: async (expression: string) => {
+    reads++; assert(!/\.click\(|dispatch|writeText|setAttribute|innerHTML|scrollIntoView/.test(expression));
+    return source;
+  }, send: async () => { mutations++; } };
+  await assert.rejects(retainWindowsCreateFailure(cdp, {
+    assertOwnedRenderer() { guards++; }, step(value) { rows.push(value); },
+  }, original), error => error === original);
+  assert.equal(reads, 1); assert.equal(guards, 2); assert.equal(mutations, 0);
+  assert.deepEqual(rows, [{ action: 'create-action-unavailable', schemaVersion: 1,
+    status: 'observed', ...createObservation() }]);
+  assert(!JSON.stringify(rows).includes(source.privateText));
+});
+
+test('malformed or oversized observations stay unknown instead of inventing absent buttons', async () => {
+  for (const value of [null, { pageCount: 257 }, { ...createObservation(), buttonCount: 257 },
+    { ...createObservation(), launch: ['checked'] }, { ...createObservation(), alerts: 'PRIVATE' },
+    { ...createObservation(), actions: { create: { count: 0, visible: 1, disabled: 0 } } }]) {
+    const original = new Error('original failure'), rows: unknown[] = [];
+    await assert.rejects(retainWindowsCreateFailure({ evaluate: async () => value }, {
+      assertOwnedRenderer() {}, step(row) { rows.push(row); },
+    }, original), error => error === original);
+    assert.deepEqual(rows, [{ action: 'create-action-unavailable', schemaVersion: 1, status: 'unavailable' }]);
+  }
+});
+
+test('read, owner and evidence failures never replace the original Create error', async () => {
+  for (const phase of ['before', 'read', 'after', 'step']) {
+    const original = new Error('original failure'), rows: unknown[] = [];
+    let guards = 0, reads = 0;
+    await assert.rejects(retainWindowsCreateFailure({ evaluate: async () => {
+      reads++; if (phase === 'read') throw new Error('PRIVATE'); return createObservation();
+    } }, {
+      assertOwnedRenderer() { guards++; if (phase === 'before' || phase === 'after' && guards === 2) throw new Error('owner changed'); },
+      step(row) { rows.push(row); if (phase === 'step') throw new Error('retention failed'); },
+    }, original), error => error === original);
+    assert.equal(reads, phase === 'before' ? 0 : 1);
+    if (phase !== 'step') assert.deepEqual(rows, [{ action: 'create-action-unavailable', schemaVersion: 1, status: 'unavailable' }]);
   }
 });

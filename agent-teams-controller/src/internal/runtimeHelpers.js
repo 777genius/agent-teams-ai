@@ -760,6 +760,7 @@ module.exports = {
   assertExplicitTeamMemberName,
   collectExplicitTeamMembers,
   getPaths,
+  getClaudeDir,
   inferLeadName,
   isSafeMemberFileSegment,
   isCanonicalLeadMember,

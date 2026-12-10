@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { rootCertificates } from 'node:tls';
 import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import test from 'node:test';
@@ -256,6 +257,9 @@ test(
 test('node-gyp cold HTTP headers preserve checksum validation and filtering', async () => {
   await isolated(async (directory) => {
     const tar = tarFor(gypRequire);
+    const cafile = join(directory, 'download-ca.pem');
+    assert.ok(rootCertificates[0], 'the configured dispatcher requires a valid public CA');
+    await writeFile(cafile, rootCertificates[0]);
     const version = '26.12.1';
     const source = join(directory, `node-v${version}`);
     await mkdir(join(source, 'include/node'), { recursive: true });
@@ -307,6 +311,7 @@ test('node-gyp cold HTTP headers preserve checksum validation and filtering', as
         'install',
         `--target=${version}`,
         `--dist-url=http://127.0.0.1:${address.port}`,
+        `--cafile=${cafile}`,
         `--devdir=${join(directory, 'valid')}`,
       ];
       await execute(process.execPath, args, { timeout: 30_000 });

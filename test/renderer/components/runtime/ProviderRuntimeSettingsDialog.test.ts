@@ -1409,6 +1409,49 @@ describe('ProviderRuntimeSettingsDialog', () => {
     expectSingleCheckedCard(host, 'connection-method-auto');
   });
 
+  it.each([true, false])(
+    'shows captured compatible usage without a legacy connection DTO, authenticated=%s',
+    async (authenticated) => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const provider: CliProviderStatus = {
+        ...createAnthropicProvider({
+          backend: { kind: 'anthropic-compatible', label: 'Anthropic-compatible' },
+          authenticated,
+          authMethod: 'api_key',
+        }),
+        connection: null,
+        verificationState: authenticated ? 'verified' : 'unknown',
+        statusCheckOutcome: 'authoritative',
+      };
+      await act(async () => {
+        root.render(
+          React.createElement(ProviderRuntimeSettingsDialog, {
+            open: true,
+            onOpenChange: vi.fn(),
+            providers: [provider],
+            initialProviderId: 'anthropic',
+            onSelectBackend: vi.fn(),
+            onRefreshProvider: vi.fn(() => Promise.resolve(undefined)),
+          })
+        );
+        await Promise.resolve();
+      });
+      const summary = host.querySelector('[data-testid="provider-runtime-summary"]');
+      const usage = [...(summary?.querySelectorAll('span') ?? [])].find(
+        (span) => span.textContent === 'Using compatible endpoint'
+      );
+      expect(usage).toBeDefined();
+      expect(usage?.style.color).toBe(
+        authenticated ? 'var(--color-positive-text)' : 'var(--color-text-muted)'
+      );
+      await act(async () => {
+        root.unmount();
+      });
+    }
+  );
+
   it('shows a compatible endpoint as checking while its full catalog loads', async () => {
     const host = document.createElement('div');
     document.body.appendChild(host);

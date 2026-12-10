@@ -4,8 +4,8 @@ export class HostTeamOperationError extends Error {
   readonly outcome: string;
   readonly commandId?: string;
 
-  constructor(code: string, outcome: string, commandId?: string) {
-    super(`Host team operation ${code} (${outcome})`);
+  constructor(code: string, outcome: string, commandId?: string, message?: string) {
+    super(message ?? `Host team operation ${code} (${outcome})`);
     this.code = code;
     this.outcome = outcome;
     this.commandId = commandId;

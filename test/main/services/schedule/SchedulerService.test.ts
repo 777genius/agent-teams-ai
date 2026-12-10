@@ -218,7 +218,11 @@ describe('SchedulerService', () => {
   });
 
   function createService() {
-    const service = new SchedulerService(repo, executor as any, warmUpFn);
+    const service = new SchedulerService(
+      repo,
+      executor as unknown as ConstructorParameters<typeof SchedulerService>[1],
+      warmUpFn
+    );
     service.setChangeEmitter((event) => events.push(event));
     return service;
   }
@@ -315,8 +319,8 @@ describe('SchedulerService', () => {
   it('start() loads schedules and creates cron jobs for active ones', async () => {
     const active = makeSchedule({ status: 'active' });
     const paused = makeSchedule({ status: 'paused' });
-    (repo.saveSchedule as any)(active);
-    (repo.saveSchedule as any)(paused);
+    await repo.saveSchedule(active);
+    await repo.saveSchedule(paused);
 
     const service = createService();
     await service.start();
@@ -613,7 +617,7 @@ describe('SchedulerService', () => {
       };
       const dispatcher: ScheduleDispatcher = {
         supportsHost: true, assertCanSchedule: vi.fn(async () => {}),
-        dispatch: vi.fn(async () => ({ kind: 'skipped', summary: 'TEST unused' })),
+        dispatch: vi.fn(async () => ({ kind: 'skipped' as const, summary: 'TEST unused' })),
       };
       const allow = vi.fn(async () => true);
       const service = new SchedulerService(repo, executor, warmUpFn, dispatcher, allow);

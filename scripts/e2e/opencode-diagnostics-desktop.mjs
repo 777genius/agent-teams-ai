@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +21,7 @@ import { verifyPackaged } from './opencode-diagnostics/packaged-verify.mjs';
 import { installObservedCatalogBridge } from './opencode-diagnostics/catalog-observation.mjs';
 import {
   diagnosticRestartPins, retainDiagnosticRestart, readDiagnosticRestartMessage,
-  clickDiagnosticWindowClose,
+  clickDiagnosticWindowClose, projectDiagnosticRetryFailure,
 } from './opencode-diagnostics/diagnostic-restart.mjs';
 import {
   prepareRealRuntimeFixture,
@@ -47,6 +47,8 @@ import {
   fixtureShim,
   launchCommand,
   isolatedEnvironment,
+  windowsBuildEnvironmentPresence,
+  projectWindowsBuildResult,
   assertNoInstalledOpenCode,
   assertLauncherCommand,
 } from './opencode-diagnostics/platform.mjs';
@@ -449,6 +451,8 @@ if (mode === 'seed-packaged') {
   const data = await manifest();
   assert(!data.launcher, 'Sandbox already started; seed a new sandbox');
   const env = data.packaged ? await preparePackagedProfile(data) : isolatedEnvironment(data);
+  if (process.platform === 'win32' && data.fixture && !data.realRuntime)
+    data.windowsBuildEnvironment = windowsBuildEnvironmentPresence(env);
   if (data.realRuntime) Object.assign(env, realRuntimeEnvironment(data));
   if (data.packaged) {
     assert.equal(process.platform, 'win32');
@@ -759,6 +763,7 @@ if (mode === 'seed-packaged') {
         let refreshStarted;
         let recovered = false;
         let restart;
+        let freshVersionProbe = null, connectedCountReady = null, exactRestartNotice = null;
         const verifyStarted = Date.now();
         for (let attempt = 0; attempt < 90; attempt++) {
           if (attempt === 0) {
@@ -790,12 +795,14 @@ if (mode === 'seed-packaged') {
               .trim()
               .split('\n')
               .map(JSON.parse);
-            recovered = !found &&
-              events.some(
+            freshVersionProbe = events.some(
                 (e) =>
                   e.scenario === 'ready' && e.event === 'version-success' && e.at >= verifyStarted
-              ) && await hasReadyCatalogConnection(evaluate);
+              );
+            connectedCountReady = !found && freshVersionProbe ? await hasReadyCatalogConnection(evaluate) : null;
+            recovered = !found && freshVersionProbe && connectedCountReady === true;
             const visible = mode === 'verify-retry' && found && await readDiagnosticRestartMessage(evaluate);
+            exactRestartNotice = mode === 'verify-retry' && found ? typeof visible === 'string' : null;
             if (visible) {
               const observation = await observe('globalThis.__packagedCatalogObservation');
               if (observation.statuses?.filter(row => row.global && row.startedAt >= refreshStarted).at(-1)?.completedAt)
@@ -820,6 +827,16 @@ if (mode === 'seed-packaged') {
             console.log(JSON.stringify({ passed: false, restartRequired: true, scenario }));
             ws.close();
             process.exit(0);
+          }
+          if (!(refreshClicked && recovered && !found)) {
+            try {
+              const observation = await observe('globalThis.__packagedCatalogObservation');
+              await writeFile(path.join(root, 'ready-retry-failure.json'), JSON.stringify(projectDiagnosticRetryFailure({
+                observation, refreshStarted, refreshClicked, diagnosticsVisible: Boolean(found),
+                freshVersionProbe, connectedCountReady, exactRestartNotice,
+                originalBinary: data.opencode, platform: data.platform, mode,
+              }), null, 2));
+            } catch { /* Failure diagnostics cannot change the original Retry assertion. */ }
           }
           assert(
             refreshClicked && recovered && !found,
@@ -903,6 +920,16 @@ if (mode === 'seed-packaged') {
       await writeFile(path.join(root, `${mode}.png`), Buffer.from(screenshot.data, 'base64'));
     }
   } catch (error) {
+    if (process.platform === 'win32' && data.fixture && !data.realRuntime) {
+      try {
+        const file = path.join(root, 'desktop.log'), stat = await lstat(file);
+        const log = stat.isFile() && !stat.isSymbolicLink() && stat.size <= 2 * 1024 * 1024
+          ? await readFile(file, 'utf8') : undefined;
+        await writeFile(path.join(root, 'windows-build-diagnostic.json'), JSON.stringify({
+          ...projectWindowsBuildResult(log), present: data.windowsBuildEnvironment ?? null,
+        }, null, 2));
+      } catch { /* Preserve the original verification failure when diagnostic evidence is absent. */ }
+    }
     if (data.packaged && ['cold', 'warm-1', 'warm-2'].includes(data.run)) {
       try {
         const screenshot = await send('Page.captureScreenshot');

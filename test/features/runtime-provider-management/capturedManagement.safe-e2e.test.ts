@@ -97,6 +97,11 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   // Observe only the original calls: fixed stages, bounded counts/timings, no IPC data.
   const startedAt = performance.now();
   const elapsed = () => Math.max(0, Math.round(performance.now() - startedAt));
+  const reportPhase = (name: string) => {
+    try {
+      console.log('TEST management E2E phase:', JSON.stringify({ phase: name, elapsedMs: elapsed() }));
+    } catch { /* Preserve the original operation. */ }
+  };
   const stages = new Map<string, string>([
     [CLI_INSTALLER_GET_STATUS, 'status'],
     [CLI_INSTALLER_GET_PROVIDER_STATUS, 'provider-status'],
@@ -153,6 +158,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     catch { /* Preserve the original timeout/assertion even if observation fails. */ }
   });
   const repo = resolve(import.meta.dirname, '../../..');
+  reportPhase('source-capture');
   const hostTrees = {
     sourceSha256: await treeHash(join(repo, 'packages/legacy-agent-host/src'), '.ts'),
     distSha256: await treeHash(join(repo, 'packages/legacy-agent-host/dist'), '.js'),
@@ -379,6 +385,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     connect();
     const invokeStatus = <T>(channel: string, ...payload: unknown[]) =>
       observe(channel, () => handlers.get(channel)!(sender, ...payload) as Promise<IpcResult<T>>);
+    reportPhase('native-status');
     const status = await invokeStatus<CliInstallationStatus>(CLI_INSTALLER_GET_STATUS);
     expect(status.success).toBe(true);
     if (!status.success || !status.data) throw new Error('TEST native status unavailable');
@@ -425,6 +432,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       }
     );
     vi.mocked(console.warn).mockClear();
+    reportPhase('catalog-api-auth');
     const directory = await invoke<Dto.RuntimeProviderManagementDirectoryResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_DIRECTORY,
       { runtimeId: 'opencode' }
@@ -473,6 +481,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       root,
     ])
       expect(publicText).not.toContain(forbidden);
+    reportPhase('oauth-code-start');
     const oauthSetup = await invoke<Dto.RuntimeProviderManagementSetupFormResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_SETUP_FORM,
       { runtimeId: 'opencode', providerId: 'TEST-oauth-code' }
@@ -507,6 +516,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       },
       { timeout: 10000 }
     );
+    reportPhase('oauth-code-complete');
     expect(
       await invoke(RUNTIME_PROVIDER_MANAGEMENT_OAUTH_CODE, {
         operationId: codeInput.oauthOperationId,
@@ -546,6 +556,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       providerId: 'TEST-oauth-auto',
       oauthOperationId: 'TEST-main-auto-flow',
     };
+    reportPhase('oauth-auto-start');
     const autoPending = invoke<Dto.RuntimeProviderManagementProviderResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_CONNECT,
       autoInput
@@ -584,6 +595,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const autoPid = autoEffects[0]!.pid;
     expect(Number.isSafeInteger(autoPid) && autoPid > 1).toBe(true);
     expect(autoEffects.every((event) => event.pid === autoPid)).toBe(true);
+    reportPhase('oauth-auto-cancel');
     expect(
       await invoke(RUNTIME_PROVIDER_MANAGEMENT_OAUTH_CANCEL, {
         operationId: autoInput.oauthOperationId,
@@ -618,6 +630,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const safeProgress = JSON.stringify(oauthProgress);
     for (const forbidden of ['TEST-private', 'TEST-correct-code', 'authorizationUrl', root])
       expect(safeProgress).not.toContain(forbidden);
+    reportPhase('model-probe-start');
     const tested = await invoke<Dto.RuntimeProviderManagementModelTestResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_TEST_MODEL,
       {
@@ -629,6 +642,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     );
     expect(tested.result).toMatchObject({ ok: true, availability: 'available' });
     expect(JSON.stringify(tested)).not.toContain('TEST-private-model-response');
+    reportPhase('blocked-model-probe-start');
     const blocked = invoke<Dto.RuntimeProviderManagementModelTestResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_TEST_MODEL,
       {
@@ -647,6 +661,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         ).toBe(true),
       { timeout: 10000 }
     );
+    reportPhase('blocked-model-probe-cancel');
     expect(
       await invoke(RUNTIME_PROVIDER_MANAGEMENT_CANCEL_MODEL_TEST, {
         requestGroupId: 'TEST-probe-blocked',
@@ -666,6 +681,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const preservedLimits = {
       'TEST-api/TEST-model': { contextTokens: 2048, outputTokens: 256, updatedAt: null },
     };
+    reportPhase('preferences-save');
     await writeFile(
       globalPreferencePath,
       JSON.stringify({
@@ -750,6 +766,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     expect(
       preferenceModels.models?.models.find((model) => model.modelId === 'TEST-api/TEST-model')
     ).toMatchObject({ default: true, managedContextTokens: 2048, managedOutputTokens: 256 });
+    reportPhase('model-limits-configure');
     const configured = await invoke<Dto.RuntimeProviderManagementModelLimitsResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_CONFIGURE_MODEL_LIMITS,
       {
@@ -794,9 +811,11 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       expect.objectContaining({ effectiveLimits: { context: 3072, output: 192 } }),
       expect.objectContaining({ effectiveLimits: { context: 3072, output: 192 } }),
     ]);
+    reportPhase('shutdown-before-reconnect');
     await close();
     connect();
     // Original control is restored from the private Main journal after process restart.
+    reportPhase('restore-after-reconnect');
     expect(
       await invoke(RUNTIME_PROVIDER_MANAGEMENT_OAUTH_CANCEL, {
         operationId: autoInput.oauthOperationId,
@@ -841,6 +860,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       managedContextTokens: 3072,
       managedOutputTokens: 192,
     });
+    reportPhase('restored-native-verification');
     const verified = await invokeStatus<CliProviderStatus>(
       CLI_INSTALLER_VERIFY_PROVIDER_MODELS,
       'opencode'
@@ -876,6 +896,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
   } finally {
     try {
       try {
+        reportPhase('final-shutdown');
         await close();
       } finally {
         vi.unstubAllEnvs();

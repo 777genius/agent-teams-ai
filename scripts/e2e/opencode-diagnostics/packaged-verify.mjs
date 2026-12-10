@@ -11,6 +11,7 @@ export { observeCatalogBridge, bridgeObservationLocation, waitForPackagedPreload
 import { v2SupportSnapshot, verifyV2SupportRepair } from './v2-support-repair.mjs';
 import {
   retainV1ColdInstallation, assertV1InstalledSelection, verifyV1ColdRestart,
+  captureV1InstalledFiles, prepareV1InstalledSelection,
   retainV2ColdInstallation, assertV2InstalledSelection, verifyV2ColdRestart,
 } from './packaged-installation.mjs';
 import { hasExactVisibleOpenCodeCount, verifyCompleteConnectedSourceSummary } from './real-runtime.mjs';
@@ -720,13 +721,24 @@ export async function verifyPackaged({
       'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})'
     );
     assert(discovery.installed && !discovery.launchError, 'Selected Host resolution failed');
-    evidence.host = await packagedHostProvenance(data, () => probe(
-      'hostHealth',
-      'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})',
-      10000
-    ));
-    await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
-    let version = await probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
+    const readOriginalVersion = async () => {
+      await probe('invalidateVersion', 'window.electronAPI.openCodeRuntime.invalidateStatus("cache-only")');
+      return probe('opencodeVersion', 'window.electronAPI.openCodeRuntime.getStatus()');
+    };
+    let version, v1Selection;
+    evidence.host = await packagedHostProvenance(data, async () => {
+      const health = await probe('hostHealth',
+        'window.electronAPI.cliInstaller.getStatus({providerStatusMode:"defer"})', 10000);
+      if (v1Install && !coldInstall) {
+        version = await readOriginalVersion();
+        v1Selection = await prepareV1InstalledSelection(data, version);
+      }
+      return health;
+    });
+    if (v1Selection) {
+      await v1Selection.assertCurrent();
+      evidence.v1Selection = { ...v1Selection.proof, main: evidence.host.main, host: evidence.host.host };
+    } else version = await readOriginalVersion();
     if (coldInstall && v1Install)
       assert(!version.installed && version.source === 'missing', 'Published V1 cold profile must be empty');
     if (coldInstall && v2Repair) {
@@ -818,8 +830,9 @@ export async function verifyPackaged({
         }
       }
     }
+    const selectedVersion = v1Selection?.proof.version ?? version.version;
     if (!v2Repair && data.runtimeSetup === 'app-install') {
-      assert.equal(version.version, DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION,
+      assert.equal(selectedVersion, DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION,
         'Default packaged installation must use the qualified OpenCode V1 bootstrap');
     }
     evidence.selectedRuntime = version;
@@ -838,7 +851,7 @@ export async function verifyPackaged({
       evidence.managedRuntime.binaryPath.toLowerCase(),
       evidence.opencode.path.toLowerCase()
     );
-    assert.equal(evidence.managedRuntime.version, version.version);
+    assert.equal(evidence.managedRuntime.version, selectedVersion);
     assert(
       evidence.managedRuntime.integrity &&
         evidence.managedRuntime.platformPackage !== 'diagnostics-fixture'
@@ -847,7 +860,9 @@ export async function verifyPackaged({
       evidence.installedManifest = await fingerprint(
         path.join(data.userData, 'data/runtimes/opencode/current.json')
       );
+      evidence.installedFiles = await captureV1InstalledFiles(evidence.opencode, evidence.installedManifest);
       if (!coldInstall) {
+        await v1Selection.assertCurrent();
         assertV1InstalledSelection(data.coldInstallation, version, evidence);
         if (data.run === 'cold')
           evidence.coldRestart = verifyV1ColdRestart(data.coldInstallation, evidence);
@@ -866,7 +881,7 @@ export async function verifyPackaged({
       return; // passed stays false; the runner must stop/drain before the full cold run.
     }
     assert(
-      version.installed && version.version && version.state === 'ready' && !version.error,
+      version.installed && selectedVersion && version.state === 'ready' && !version.error,
       'OpenCode version failed/missing; cold setup requires explicit --runtime-setup app-install'
     );
     if (v2Repair) {

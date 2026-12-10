@@ -19,6 +19,7 @@ import type { HostedTeamDefinition } from '../dist/team-registry/definition.js';
 import type { TeamRegistryList, TeamRegistryRecord } from '../dist/team-registry/contracts.js';
 import type { TeamSavedSettings } from '../dist/team/rosterSchema.js';
 import type { LiveRosterOperation } from '../dist/composition/executeLiveRosterMembership.js';
+import type { StoppedImportContext } from '../dist/stopped-team-import/contracts.js';
 import type { TestContext } from 'node:test';
 
 /** Creation definitions cannot carry active process custody into a fixture owner. */
@@ -33,6 +34,8 @@ export function openProjectTeamFixture(root: string, options: {
   executeLive?(input: LiveRosterOperation): Promise<unknown>;
   synchronizeHistory?(logical: HostedTeam, execution: HostedTeam, commandId: string): void;
   additionalCatalog?(): TeamRegistryList;
+  readBoardReadiness?(team: HostedTeam): boolean;
+  importOrigin?(teamId: string, contextId: string): StoppedImportContext | null;
 } = {}) {
   const contextId = 'TEST-context', principalId = 'TEST-user';
   const lease = acquireProfileWriterLease(root), teams = new Map<string, HostedTeam>();
@@ -61,11 +64,13 @@ export function openProjectTeamFixture(root: string, options: {
     assertWriter: assertCurrent, admit: (definition, fresh, published) => admitRegistryTeamNamespace(root, definition.binding, fresh, published), attach,
     ...(options.additionalCatalog ? { additionalCatalog: options.additionalCatalog } : {}) });
   registry.restore();
-  const review = createHostProjectReviewFlowComposition({ profile, teams, stores, registry: () => registry, assertCurrent });
+  const review = createHostProjectReviewFlowComposition({ profile, teams, stores, registry: () => registry, assertCurrent,
+    ...(options.importOrigin ? { importOrigin: options.importOrigin } : {}) });
   const target = (record: TeamRegistryRecord) => ({ team: teams.get(record.teamId)!, handleId: record.binding.handleId });
   const contexts = new HostTeamProjectContexts({ principalId, registry, team: id => teams.get(id),
     store: team => stores.get(team.definition.binding.teamId)!, assertCurrent, assertStopped,
     synchronizeHistory: options.synchronizeHistory ?? review.synchronizeHistory,
+    ...(options.readBoardReadiness ? { readBoardReadiness: options.readBoardReadiness } : {}),
     reconcileDefinition: target => definitions.reconcileStopped(target) });
   const definitions = new HostProjectDefinitionEdits({ principalId, teams, stores, registry: () => registry,
     assertCurrent, assertStopped, assertNotLaunching: target => contexts.assertDefinitionAdmission(target),

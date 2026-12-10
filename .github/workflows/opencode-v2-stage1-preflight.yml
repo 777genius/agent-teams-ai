@@ -357,7 +357,7 @@ jobs:
             candidate-build: ''
           - os: macos-15
             platform: darwin-arm64
-            candidate-build: 24H232
+            candidate-build: 24H241
           - os: macos-15-intel
             platform: darwin-x64
             candidate-build: 24G830

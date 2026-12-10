@@ -7,7 +7,8 @@ export type { ProjectLaunchSettings } from './projectLaunchSettings.js';
 const id = z.string().min(1).max(256).refine(value => !!value.trim() && !/[\0\r\n]/u.test(value));
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const path = z.string().min(1).max(8192).refine(value => !/[\0\r\n]/u.test(value));
-export const projectContextReadSchema = z.object({ projectPath: path.optional(), scheduleAdmission: z.literal(true).optional() }).strict();
+export const projectContextReadSchema = z.object({ projectPath: path.optional(), scheduleAdmission: z.literal(true).optional(),
+  board: z.literal(true).optional() }).strict();
 export const projectContextPrepareSchema = z.object({ projectPath: path, expectedRevision: hash.optional(),
   rosterCommandId: id.optional(), launchSettings: projectLaunchSettingsSchema.optional() }).strict();
 export const projectReadinessLocatorSchema = z.object({ logicalHandleId: id, commandId: id }).strict();
@@ -21,6 +22,7 @@ export const projectContextViewSchema = z.union([
   z.object({ mode: z.literal('per_project'), state: z.literal('redirect'), logicalHandleId: id, projectPath: path }).strict(),
 ]);
 export const hostProjectContextSnapshotSchema = z.object({ kind: z.literal('team-project-context'), view: projectContextViewSchema,
+  boardReady: z.boolean().optional(),
   histories: z.array(z.object({ executionHandleId: id, workContextId: id, projectPath: path }).strict()).max(256),
   prepared: z.object({ executionHandleId: id, rosterCommandId: id, sourceRevision: hash }).strict().optional(),
 }).strict();

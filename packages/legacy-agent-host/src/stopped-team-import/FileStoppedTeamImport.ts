@@ -188,6 +188,7 @@ export class FileStoppedTeamImport {
         sourceId: header.sourceId,
         sourceTeamName: header.sourceTeamName,
         snapshotDigest,
+        ...(header.reviewFlowSettings === undefined ? {} : { reviewFlowSettings: header.reviewFlowSettings }),
         references: references.map((ref) => ({
           ...ref,
           canonicalTeamName: importedReferenceTeam(intent.snapshot, ref, intent.record.teamName),
@@ -448,6 +449,7 @@ export class FileStoppedTeamImport {
       sourceId: header.sourceId,
       sourceTeamName: header.sourceTeamName,
       snapshotDigest,
+      ...(header.reviewFlowSettings === undefined ? {} : { reviewFlowSettings: header.reviewFlowSettings }),
       references: references.map((ref) => ({
         ...ref,
         canonicalTeamName: importedReferenceTeam(intent.snapshot, ref, intent.record.teamName),

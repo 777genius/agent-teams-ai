@@ -119,6 +119,15 @@ function buildLaunchRequest(flags = {}) {
 
   return {
     cwd,
+    ...(flags.command !== undefined ? { command: flags.command } : {}),
+    ...(flags.roster !== undefined ? { roster: flags.roster } : {}),
+    ...(flags.savedSettingsFingerprint !== undefined
+      ? { savedSettingsFingerprint: flags.savedSettingsFingerprint }
+      : {}),
+    ...(flags.savedRosterCommandId !== undefined
+      ? { savedRosterCommandId: flags.savedRosterCommandId }
+      : {}),
+    ...(flags.modelPreparation !== undefined ? { modelPreparation: flags.modelPreparation } : {}),
     ...(providerId ? { providerId } : {}),
     ...(providerBackendId ? { providerBackendId } : {}),
     ...(typeof flags.prompt === 'string' && flags.prompt.trim()
@@ -421,6 +430,7 @@ async function createTeam(context, flags = {}) {
     body: {
       teamName: context.teamName,
       ...compactBody(flags, [
+        'command',
         'runtimeSelectionVersion',
         'projectContextMode',
         'expectedContext',
