@@ -4008,3 +4008,38 @@ branch protection, and be checked for both PRs' actual merged states and the
 resulting main checks. Stage 1 section 0 supersedes historical keep-open
 handoffs; indirect inclusion does not bypass #1330 qualification. This entry
 records the authorized integration strategy, not all-PASS or completed merge.
+
+### M15, M17, P8: collect the existing Darwin custody candidate on the observed build
+
+Against main `314f7aff` and integrated head `7d791ff9`, the original `40ec92a`
+Host Emulated job `149471429907`, artifact `16455518373`, records actual
+macOS 15 arm64 build `24H241` and selection HOLD. The existing
+`opencode-v2-stage1-preflight.yml` native matrix still supplies candidate build
+`24H232`; the original preparation guard rejects actual `24H241` against that
+input before this lane can collect the required candidate custody evidence.
+This is a demonstrated harness input gap, not product qualification or a new
+OS/provider capability.
+
+Root will change only that existing macOS 15 candidate input to `24H241` and
+extend the existing Darwin control in `ciOptionalWorkflows.test.mts` to exercise
+the actual preflight matrix input through the original staging guard: the old
+input must fail and the corrected input must pass that candidate boundary.
+Product allowlist and loader, native business conditions, final
+`PRODUCT_ADMITTED` assertion, versions, platforms and deadlines remain intact.
+Already admitted `24H232` remains admitted independently of the candidate input.
+The scope is two existing workflow/test files with one configuration value and
+a focused control; complexity 2/10, reliability 9/10, confidence 9/10 on this
+source-proven mismatch. Scoped checks and independent review precede one normal
+publication. Actual candidate custody, cleanup and final native/product
+qualification remain pending; this change neither promotes the build nor
+claims a business PASS.
+
+The original guard control fails with `24H241 !== 24H232` before the correction;
+the existing full workflow-control file then passes 31/31 with zero skips
+(0.376 seconds of test execution). Scoped lint, unique-key YAML parsing and
+diff checks pass. The final change is exactly one existing workflow input and
+seven lines in its existing control. Receipt:
+`evidence/darwin-candidate-preflight-7d/receipt.json`. Production qualification
+allowlist, loader and native test owners are unchanged. Independent source
+review is in progress; actual candidate custody, business/native acceptance
+and current full CI remain pending.

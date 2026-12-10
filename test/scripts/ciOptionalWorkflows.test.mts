@@ -194,6 +194,13 @@ test('existing Darwin V2 UI lanes declare an exact TEST candidate without produc
       process: { arch: 'arm64', env: { OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD: candidate } } });
     return { env, evidence };
   };
+  const nativeWorkflow = workflow('opencode-v2-stage1-preflight');
+  const nativeJob = nativeWorkflow.split('\n  embedded-v2-native-host:\n')[1]?.split('\n    env:\n')[0];
+  assert.ok(nativeJob);
+  const nativeCandidate = nativeJob.match(
+    /\n {10}- os: macos-15\n {12}platform: darwin-arm64\n {12}candidate-build: (\S+)\n/
+  )?.[1];
+  assert.equal(qualify(nativeCandidate).env.OPENCODE_V2_EMBEDDED_PRODUCT_ADMITTED, '0');
   for (const candidate of [undefined, '24H232']) assert.throws(() => qualify(candidate), { code: 'ERR_ASSERTION' });
   assert.deepEqual(qualify('24H241'), { env: {
     OPENCODE_V2_EMBEDDED_PRODUCT_ADMITTED: '0', OPENCODE_V2_EMBEDDED_DARWIN_CANDIDATE_BUILD: '24H241',
