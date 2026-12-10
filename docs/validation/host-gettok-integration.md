@@ -837,3 +837,29 @@ Add/Cancel helper remains unchanged for the separate live-membership journey.
 Keep the original receipt, retirement, exact-source, no-inference and later
 financial assertions unchanged. This is a source-grounded harness correction,
 not a successful rerun; the exact next native result must confirm the route.
+
+### 2026-12-10 — cold editor navigation failure
+
+[Native push run 48491525860](https://github.com/777genius/agent-teams-ai/actions/runs/48491525860)
+executed Desktop `6ac92a7c25b78b893543a8624e48e226701f84e0`. Its [artifact 16375976938](https://github.com/777genius/agent-teams-ai/actions/runs/48491525860/artifacts/16375976938)
+(SHA-256 `d36094ee78b285a1a64aeeecf9dc835d80e4204040104e22173f2792f362aaed`)
+contains 35 files. Browser PKCE/shared status, saved mixed funding and cold
+reopen with exact saved models and receipts passed. The editor correction did
+not complete: `main-managed-saved-add-cancel-open-saved-editor`, 30,001 ms,
+zero upstream arrivals and zero runtime events. The precise cause is not yet
+proven; the English UI labels match the harness. The cold navigation action
+returns void and can decline navigation before activating the intended tab;
+separately, the project-context view can withhold the editor action when its
+read is unavailable or its state is not editable. Record only bounded fixed
+navigation facts, owner context mode/state and editor-action count on failure;
+separate the roster wait from the click. No operation is retried, no assertion
+or original deadline is weakened, and the original error is rethrown.
+
+The full, non-truncated trees at child `6ac92a7c25b78b893543a8624e48e226701f84e0`,
+common parent `87e4da1d0695a484129db08ff48ac4e3e330e56a` and new Host
+`48ecb50409bb2b47f343dadd4b29653e23a0aae4` contain 395 child changes,
+71 parent changes and 13 distinct overlapping changed paths. In particular,
+the new parent requires app-managed/captured Host installer provenance and
+source pins, while the child qualifies the exact staged OpenCode 1.19.5
+binary. These must be composed without weakening either proof; no blind
+selection of either file and no parent-branch write. Merge not yet performed.

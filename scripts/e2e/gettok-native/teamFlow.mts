@@ -809,11 +809,75 @@ async function openSavedTeamEditor(
       ),
     30_000
   );
-  onStage?.('open-saved-editor');
-  await page.getByRole('button', { name: 'Edit team', exact: true }).click();
+  const editor = page.getByRole('button', { name: 'Edit team', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Edit Team', exact: true });
-  await dialog.locator('[data-role="member-row"]').first().waitFor({ timeout: 60_000 });
-  return dialog;
+  try {
+    onStage?.('open-saved-editor');
+    await editor.click();
+    onStage?.('wait-saved-editor-roster');
+    await dialog.locator('[data-role="member-row"]').first().waitFor({ timeout: 60_000 });
+    return dialog;
+  } catch (error) {
+    // The cold openTeamTab action returns void and may decline navigation.
+    // Observe only fixed facts, without retrying navigation or recording UI text.
+    const [navigation, ownerContext, actionCount] = await Promise.all([
+      withDeadline(
+        'saved editor navigation evidence',
+        () =>
+          page.evaluate(
+            `(() => {
+              const s = window.__agentTeamsDevStore.getState();
+              const team = ${JSON.stringify(team)};
+              const project = ${JSON.stringify(desktop.dirs.sandbox)};
+              const pane = s.paneLayout.panes.find(p => p.id === s.paneLayout.focusedPaneId);
+              const tab = pane?.tabs.find(t => t.id === pane.activeTabId);
+              const summary = s.teamByName[team];
+              return {
+                focusedTeam: tab?.type === 'team' && tab.teamName === team,
+                summaryPresent: Boolean(summary),
+                savedProjectMatches: summary?.projectPath === project,
+                perProject: summary?.projectContextMode === 'per_project',
+                localContext: s.activeContextId === 'local',
+                contextSwitching: Boolean(s.isContextSwitching),
+                teamsLoading: Boolean(s.teamsLoading),
+                teamsError: Boolean(s.teamsError),
+                catalogLoading: Boolean(s.repositoryGroupsLoading),
+                catalogInitialized: Boolean(s.repositoryGroupsInitialized),
+                catalogError: Boolean(s.repositoryGroupsError),
+                fixtureProjectListed:
+                  s.projects.some(p => p.path === project) ||
+                  s.repositoryGroups.some(g => g.worktrees.some(w => w.path === project))
+              };
+            })()`
+          ),
+        5_000
+      ).catch(() => null),
+      withDeadline(
+        'saved editor owner context evidence',
+        async () => {
+          const view = await invoke<TeamProjectContextView>(
+            page,
+            'teams',
+            'getProjectContextView',
+            team,
+            desktop.dirs.sandbox
+          );
+          return {
+            mode: view.mode === 'per_project' ? 'per_project' : 'shared',
+            state: ['empty', 'needs_project', 'pending', 'ready', 'redirect'].includes(view.state)
+              ? view.state
+              : 'unknown',
+          };
+        },
+        5_000
+      ).catch(() => null),
+      withDeadline('saved editor action evidence', () => editor.count(), 5_000).catch(() => null),
+    ]);
+    await desktop
+      .evidence('saved-editor-navigation-failure.json', { navigation, ownerContext, actionCount })
+      .catch(() => undefined);
+    throw error;
+  }
 }
 
 /** A saved-only per-project team edits its logical definition, not a live roster. */
