@@ -60,7 +60,7 @@ export function useGatewayMemberBindings(
   ): Promise<T>;
   markSaved(
     names: readonly string[],
-    options?: { includeTeamLead?: boolean; teamName?: string }
+    options?: { includeTeamLead?: boolean; teamName?: string; savedSelection?: string }
   ): Promise<void>;
   releaseRetained(): void;
   discardRetained(): void;
@@ -235,7 +235,7 @@ export function useGatewayMemberBindings(
   const markSaved = useCallback(
     async (
       names: readonly string[],
-      options?: { includeTeamLead?: boolean; teamName?: string }
+      options?: { includeTeamLead?: boolean; teamName?: string; savedSelection?: string }
     ): Promise<void> => {
       // A named save belongs to the team that submitted it, even if its
       // acknowledgement arrives after the editor switches teams. Only an
@@ -246,9 +246,18 @@ export function useGatewayMemberBindings(
       const includeTeamLead = options?.includeTeamLead !== false;
       const savedNames =
         currentMode === 'roster' && includeTeamLead ? [...names, 'team-lead'] : [...names];
-      await reconcileGatewayDraftBindings(currentName, savedNames);
-      const bindings = await listGatewayBindings(currentName);
-      session.reconcile(currentName, savedNames, bindings);
+      // Save-only Host Create returns the canonical owner selection. The draft
+      // session still owns the authored name; use the selected owner for IPC only.
+      const savedSelection = options?.savedSelection ?? currentName;
+      await reconcileGatewayDraftBindings(savedSelection, savedNames);
+      const bindings = await listGatewayBindings(savedSelection);
+      session.reconcile(
+        currentName,
+        savedNames,
+        savedSelection === currentName
+          ? bindings
+          : bindings.map((binding) => ({ ...binding, teamName: currentName }))
+      );
       session.markSaved(
         currentName,
         savedNames,

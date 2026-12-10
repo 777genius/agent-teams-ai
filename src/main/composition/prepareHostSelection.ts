@@ -18,11 +18,11 @@ import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host'
 import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
+import { hostOpenCodeArtifactPaths } from './hostOpenCodeArtifactPaths';
 import { loadPreviousHostSelection, writeCurrentHostSelection } from './loadPreviousHostSelection';
 import { discoverOpenCodeHostAccounts } from './openCodeHostAccounts';
 import { preserveHostProfileSeedsWithAccountSettings } from './preserveHostProfileSeeds';
 import { writeImmutableHostSnapshot } from './writeImmutableHostSnapshot';
-import { hostOpenCodeArtifactPaths } from './hostOpenCodeArtifactPaths';
 
 export { readUserOpenCodeSettings, stripProviderSecrets } from './openCodeHostAccounts';
 
@@ -335,7 +335,11 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
     throw new Error('OpenCode V2 requires its verified support delivery');
   if (!input.claudePath && !input.codexPath && !input.opencodePath)
     throw new Error('No supported Host provider is available');
-  if (input.opencodePath && !input.opencodeV2 && (!input.opencodeProtocolRevision || !isCanonicalOpenCodeV1Version(input.opencodeProtocolRevision)))
+  if (
+    input.opencodePath &&
+    !input.opencodeV2 &&
+    (!input.opencodeProtocolRevision || !isCanonicalOpenCodeV1Version(input.opencodeProtocolRevision))
+  )
     throw new Error('A measured supported OpenCode V1 version is required');
   const root = join(input.userDataPath, 'agent-backend', 'host');
   mkdirSync(join(root, 'store'), { recursive: true, mode: 0o700 });
@@ -377,7 +381,10 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
                 path: `${dirname(node.path)}:/usr/bin:/bin`,
                 providerIds: account.settings.providerIds,
                 providers: account.settings.providers,
-                configHome: account.kind === 'native' ? hostOpenCodeArtifactPaths(input.userDataPath).configHome : join(accountRoot, 'opencode-config'),
+                configHome:
+                  account.kind === 'native'
+                    ? hostOpenCodeArtifactPaths(input.userDataPath).configHome
+                    : join(accountRoot, 'opencode-config'),
                 npmCache: join(accountRoot, 'opencode-npm-cache'),
                 dataHome: account.dataHome,
               });

@@ -486,6 +486,54 @@ describe('current team identity for saved binding reconciliation', () => {
     expect(list).toHaveBeenCalledWith(allocated.teamName);
   });
 
+  it('reconciles a saved Host owner without changing the authored draft receipt identity', async () => {
+    await mount('roster');
+    const savedSelection = 'host:accepted-owner';
+    const route = 'gateway-test-ordinary/gpt-5.1';
+    const managed: GatewayMemberBindingDto = {
+      ...allocated,
+      managed: {
+        kind: 'gettok',
+        accountId: 'account',
+        grantId: 'grant',
+        bindingId: 'binding',
+        keyId: 'key',
+        revision: 1,
+        runtimeId: 'opencode',
+        modelId: 'gpt-5.1',
+      },
+      managedModelRoute: route,
+      managedDraftChange: 'replacement',
+    };
+    await act(async () => {
+      await latest.runBinding!(async () => managed);
+      latest.markDetached!(managed);
+    });
+    // A saved Host read returns the owner-qualified selection in the DTO.
+    // The detached member has disappeared; the other member remains saved.
+    const retained: GatewayMemberBindingDto = {
+      ...existing,
+      teamName: savedSelection,
+      managed: { ...managed.managed!, bindingId: 'retained', keyId: 'retained-key' },
+      managedModelRoute: 'gateway-test-retained/gpt-5.1',
+      managedSaved: true,
+    };
+    list.mockClear();
+    list.mockResolvedValue([retained]);
+    await act(async () =>
+      latest.markSaved(memberNames, { teamName: allocated.teamName, savedSelection })
+    );
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith(savedSelection, [
+      ...memberNames,
+      'team-lead',
+    ]);
+    expect(list).toHaveBeenCalledExactlyOnceWith(savedSelection);
+    expect(latest.isManagedModelRoute!(retained.managedModelRoute!)).toBe(true);
+    expect(latest.isManagedModelRoute!(route)).toBe(false);
+    await close();
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
   it('finishes an accepted creation for its original team after the editor identity changes', async () => {
     await act(async () => root!.render(<Harness mode="roster" teamName="created-team" />));
     const savedCallback = latest.markSaved;

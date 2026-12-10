@@ -2292,7 +2292,10 @@ export const CreateTeamDialog = ({
               assertCompletionCurrent();
               await gatewayBindings.markSaved(
                 request.members.map((member) => member.name),
-                { teamName: request.teamName }
+                {
+                  teamName: request.teamName,
+                  savedSelection: created?.teamName,
+                }
               );
               await complete();
             };
