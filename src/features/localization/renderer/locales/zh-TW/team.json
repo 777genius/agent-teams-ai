@@ -1308,7 +1308,8 @@
       "comments": "留言",
       "description": "描述",
       "taskLogs": "任務記錄",
-      "workflowHistory": "工作流程歷史記錄"
+      "workflowHistory": "工作流程歷史記錄",
+      "acceptanceCriteria": "驗收標準"
     },
     "unassigned": "未分配",
     "workflow": {
@@ -1365,6 +1366,20 @@
       "approved": "已核准",
       "needsFix": "需要修復",
       "inReview": "審查中"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "未評估",
+        "verified": "已驗證",
+        "violated": "已違反",
+        "needs_evidence": "需要更多證據"
+      },
+      "recordedBy": "記錄者 {{recordedBy}}",
+      "provenanceMissing": "未記錄記錄來源",
+      "evidence": "證據：{{evidenceReference}}",
+      "evidenceMissing": "未記錄證據引用",
+      "claimNotice": "已記錄的聲明 — 未經獨立驗證",
+      "idConflict": "重複的標準 ID — 另一條已記錄標準也使用此 ID"
     }
   },
   "tasks": {

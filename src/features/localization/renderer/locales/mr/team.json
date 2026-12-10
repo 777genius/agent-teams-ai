@@ -1130,7 +1130,8 @@
       "comments": "टिप्पण्या",
       "description": "वर्णन",
       "taskLogs": "टास्क लॉग्स",
-      "workflowHistory": "वर्कफ्लो इतिहास"
+      "workflowHistory": "वर्कफ्लो इतिहास",
+      "acceptanceCriteria": "स्वीकृती निकष"
     },
     "unassigned": "नियुक्त नाही",
     "workflow": {
@@ -1186,6 +1187,20 @@
       "approved": "मंजूर",
       "needsFix": "दुरुस्ती आवश्यक",
       "inReview": "पुनरावलोकनात"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "मूल्यांकन केले नाही",
+        "verified": "सत्यापित",
+        "violated": "उल्लंघन केले",
+        "needs_evidence": "आणखी पुरावा आवश्यक आहे"
+      },
+      "recordedBy": "{{recordedBy}} यांनी नोंदवले",
+      "provenanceMissing": "नोंदणी स्रोत नोंदवलेला नाही",
+      "evidence": "पुरावा: {{evidenceReference}}",
+      "evidenceMissing": "कोणताही पुरावा संदर्भ नोंदवलेला नाही",
+      "claimNotice": "नोंदवलेला दावा — स्वतंत्रपणे सत्यापित नाही",
+      "idConflict": "डुप्लिकेट निकष आयडी — नोंदवलेला दुसरा निकष देखील हा आयडी वापरतो"
     }
   },
   "tasks": {

@@ -252,6 +252,7 @@ import {
   validateTeamName,
 } from './guards';
 import {
+  parseAcceptanceCriteria,
   parseOptionalLaunchProviderBackendId,
   parseOptionalMemberEffort,
   parseOptionalMemberProviderId,
@@ -4215,11 +4216,18 @@ async function handleUpdateTaskFields(
   if (groupChatId !== undefined && groupChatId !== null && typeof groupChatId !== 'string') {
     return { success: false, error: 'groupChatId must be a UUID string or null' };
   }
+
+  const { acceptanceCriteria: rawAcceptanceCriteria } = fields as { acceptanceCriteria?: unknown };
   const validFields: TaskFieldUpdates = {};
   if (typeof subject === 'string') validFields.subject = subject.trim();
   if (typeof description === 'string') validFields.description = description;
   if (groupChatId === null || typeof groupChatId === 'string')
     validFields.groupChatId = groupChatId;
+  if (rawAcceptanceCriteria !== undefined) {
+    const parsedCriteria = parseAcceptanceCriteria(rawAcceptanceCriteria);
+    if (!parsedCriteria.valid) return { success: false, error: parsedCriteria.error };
+    validFields.acceptanceCriteria = parsedCriteria.value;
+  }
 
   if (Object.keys(validFields).length === 0) {
     return { success: false, error: 'At least one field must be provided' };
@@ -4235,6 +4243,7 @@ async function handleUpdateTaskFields(
       if (validFields.subject) changedParts.push('title');
       if (validFields.description !== undefined) changedParts.push('description');
       if (validFields.groupChatId !== undefined) changedParts.push('group chat');
+      if (validFields.acceptanceCriteria !== undefined) changedParts.push('acceptance criteria');
       const message =
         `Task #${tid} has been updated by the user (changed: ${changedParts.join(', ')}). ` +
         `New title: "${validFields.subject ?? '(unchanged)'}".`;

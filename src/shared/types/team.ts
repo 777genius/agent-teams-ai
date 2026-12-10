@@ -1,3 +1,4 @@
+import type { TaskAcceptanceCriterion } from './acceptanceCriteria';
 import type { KanbanState } from './kanbanReviewFlow';
 import type { NotificationTarget, TeamEventType } from './notifications';
 import type { OpenCodeStopHandshakeFailureFacts } from './openCodeStopHandshakeFailure';
@@ -376,6 +377,8 @@ export interface TeamTask {
    * e.g. "frontend task" ↔ "backend task" or a rare meta reminder ↔ the main work task.
    */
   related?: string[];
+  /** Recorded criteria (display/provenance only; never lifecycle authority). */
+  acceptanceCriteria?: TaskAcceptanceCriterion[];
   createdAt?: string;
   /** File modification time (mtime). Used for sorting by last activity. */
   updatedAt?: string;
@@ -939,6 +942,7 @@ export interface TaskFieldUpdates {
   subject?: string;
   description?: string;
   groupChatId?: string | null;
+  acceptanceCriteria?: TaskAcceptanceCriterion[];
 }
 
 export interface CreateTaskRequest {

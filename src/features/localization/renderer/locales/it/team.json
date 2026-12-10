@@ -1130,7 +1130,8 @@
       "comments": "Commenti",
       "description": "Descrizione",
       "taskLogs": "Log del task",
-      "workflowHistory": "Cronologia del flusso di lavoro"
+      "workflowHistory": "Cronologia del flusso di lavoro",
+      "acceptanceCriteria": "Criteri di accettazione"
     },
     "unassigned": "Non assegnato",
     "workflow": {
@@ -1186,6 +1187,20 @@
       "approved": "Approvato",
       "needsFix": "Da correggere",
       "inReview": "In revisione"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Non valutato",
+        "verified": "Verificato",
+        "violated": "Violato",
+        "needs_evidence": "Necessarie ulteriori prove"
+      },
+      "recordedBy": "Registrato da {{recordedBy}}",
+      "provenanceMissing": "Fonte della registrazione non registrata",
+      "evidence": "Prova: {{evidenceReference}}",
+      "evidenceMissing": "Nessun riferimento alla prova registrato",
+      "claimNotice": "Affermazione registrata — non verificata in modo indipendente",
+      "idConflict": "ID criterio duplicato — un altro criterio registrato usa questo ID"
     }
   },
   "tasks": {

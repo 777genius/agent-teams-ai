@@ -1130,7 +1130,8 @@
       "comments": "Comentarii",
       "description": "Descriere",
       "taskLogs": "Jurnale sarcină",
-      "workflowHistory": "Istoric flux de lucru"
+      "workflowHistory": "Istoric flux de lucru",
+      "acceptanceCriteria": "Criterii de acceptare"
     },
     "unassigned": "Neatribuit",
     "workflow": {
@@ -1186,6 +1187,20 @@
       "approved": "Aprobată",
       "needsFix": "Necesită remediere",
       "inReview": "În revizuire"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Neevaluat",
+        "verified": "Verificat",
+        "violated": "Încălcat",
+        "needs_evidence": "Este necesară mai multă dovadă"
+      },
+      "recordedBy": "Înregistrat de {{recordedBy}}",
+      "provenanceMissing": "Sursa înregistrării nu a fost înregistrată",
+      "evidence": "Dovadă: {{evidenceReference}}",
+      "evidenceMissing": "Nicio referință de dovadă înregistrată",
+      "claimNotice": "Afirmație înregistrată — neverificată independent",
+      "idConflict": "ID de criteriu duplicat — un alt criteriu înregistrat folosește și acest ID"
     }
   },
   "tasks": {

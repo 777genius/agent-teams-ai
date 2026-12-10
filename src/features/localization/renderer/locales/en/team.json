@@ -1308,7 +1308,8 @@
       "comments": "Comments",
       "description": "Description",
       "taskLogs": "Task Logs",
-      "workflowHistory": "Workflow History"
+      "workflowHistory": "Workflow History",
+      "acceptanceCriteria": "Acceptance criteria"
     },
     "unassigned": "Unassigned",
     "workflow": {
@@ -1368,6 +1369,20 @@
       "reviewed": "Reviewed",
       "needsFix": "Needs fix",
       "inReview": "In review"
+    },
+    "acceptanceCriteria": {
+      "status": {
+        "not_assessed": "Not assessed",
+        "verified": "Verified",
+        "violated": "Violated",
+        "needs_evidence": "Needs more evidence"
+      },
+      "recordedBy": "Recorded by {{recordedBy}}",
+      "provenanceMissing": "Recording source not recorded",
+      "evidence": "Evidence: {{evidenceReference}}",
+      "evidenceMissing": "No evidence reference recorded",
+      "claimNotice": "Recorded claim — not independently verified",
+      "idConflict": "Duplicate criterion id — another recorded criterion uses this id"
     }
   },
   "tasks": {

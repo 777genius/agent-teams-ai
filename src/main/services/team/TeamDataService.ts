@@ -88,6 +88,7 @@ import { TeamMetaStore } from './TeamMetaStore';
 import { applyDistinctRosterColors } from './teamRosterColors';
 import { TeamSentMessagesStore } from './TeamSentMessagesStore';
 import { mapLimitLocal } from './teamSnapshotReadConcurrency';
+import { updateTaskFieldsWithAcceptanceCriteria } from './teamTaskAcceptanceCriteriaUpdate';
 import {
   getTeamTaskWorkflowColumn,
   isTeamTaskActivelyWorked,
@@ -2439,16 +2440,13 @@ export class TeamDataService {
     taskId: string,
     fields: TaskFieldUpdates
   ): Promise<void> {
-    const taskBoard = this.getTaskBoard(teamName);
-    if (fields.groupChatId !== undefined && fields.groupChatId !== null) {
-      await assertTaskGroupChatAssociation(
-        teamName,
-        fields.groupChatId,
-        (taskBoard.getTask(taskId) as TeamTask).groupChatId,
-        this.taskGroupChatCatalog
-      );
-    }
-    taskBoard.updateTaskFields(taskId, fields);
+    await updateTaskFieldsWithAcceptanceCriteria({
+      taskBoard: this.getTaskBoard(teamName),
+      teamName,
+      taskId,
+      fields,
+      groupChatCatalog: this.taskGroupChatCatalog,
+    });
     this.invalidateGlobalTaskProjectionCache();
   }
 
