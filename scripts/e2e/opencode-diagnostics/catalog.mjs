@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { processes } from './platform.mjs';
+import { sameIdentity } from './platform.mjs';
 
 export async function readPendingArtifact(file) {
   try {
@@ -42,126 +42,202 @@ export async function hasReadyCatalogConnection(evaluate) {
   return match?.[1] === String(sources.filter((source) => source !== 'opencode').length);
 }
 
-// Fixture records are append ordered. A response belongs only to the latest start of
-// its PID (Windows can reuse PIDs), and only to that start's operation/source.
-function catalogFixtureRequests(calls) {
-  const requests = [];
-  const latest = new Map();
-  for (const [index, event] of calls.entries()) {
-    if (event.event === 'start') {
-      const args = event.args ?? [];
-      const scoped = (flag, value) => args[args.indexOf(flag) + 1] === value && args.includes(flag);
-      const operation =
-        args[0] === 'runtime' &&
-        args[1] === 'status' &&
-        args.includes('--summary') &&
-        scoped('--provider', 'opencode')
-          ? 'status'
-          : args[0] === 'runtime' &&
-              args[1] === 'providers' &&
-              scoped('--runtime', 'opencode') &&
-              ['directory', 'models'].includes(args[2])
-            ? args[2]
-            : null;
-      const request = {
-        start: event,
-        index,
-        operation,
-        source: operation === 'models' ? args[args.indexOf('--provider') + 1] : null,
-      };
-      latest.set(event.pid, request);
-      if (operation) requests.push(request);
-    } else if (event.event === 'response') {
-      const request = latest.get(event.pid);
-      if (
-        request?.operation &&
-        request.operation === event.operation &&
-        event.scenario === request.start.scenario &&
-        event.at >= request.start.at &&
-        (event.operation !== 'models' || event.source === request.source)
-      )
-        request.response = { ...event, index };
+// Native V1 exposes all-provider snapshots, not HTTP source/filter/page selectors.
+// Pair only the original service incarnation and request, never a reused numeric PID.
+export function nativeCatalogRequests(calls) {
+  const requests = new Map();
+  for (const event of calls) {
+    if (!['native-request', 'native-response', 'native-aborted'].includes(event.event)) continue;
+    assert(typeof event.serviceId === 'string' && event.serviceId.length > 0);
+    assert(Number.isSafeInteger(event.requestId) && event.requestId > 0);
+    assert(Number.isSafeInteger(event.pid) && event.pid > 0 && Number.isFinite(event.at));
+    assert.equal(event.method, 'GET');
+    assert(['/provider', '/config/providers', '/provider/auth', '/config'].includes(event.path));
+    const key = `${event.serviceId}:${event.requestId}`;
+    if (event.event === 'native-request') {
+      assert(!requests.has(key), 'Duplicate native request identity');
+      requests.set(key, { start: event });
+    } else {
+      const request = requests.get(key);
+      assert(request && !request.end, 'Native completion has no unique original request');
+      for (const field of ['pid', 'scenario', 'method', 'path'])
+        assert.equal(event[field], request.start[field], 'Native completion changed its context');
+      assert(event.at >= request.start.at, 'Native completion predates its request');
+      request.end = event;
     }
   }
-  return requests;
+  return [...requests.values()];
 }
 
-export function catalogRefreshEvidence(calls, { requireSummary = false } = {}) {
-  const requests = catalogFixtureRequests(calls);
-  const summary = requests.filter((r) => r.operation === 'status').at(-1);
-  if (requireSummary && (!summary?.response || summary.response.failed)) return null;
-  const directory = requests
-    .filter(
-      (r) =>
-        r.operation === 'directory' &&
-        // Connected-only probes are count evidence, not model catalog pages.
-        (!r.start.args.includes('--filter') ||
-          r.start.args[r.start.args.indexOf('--filter') + 1] === 'all') &&
-        (!requireSummary || (r.index > summary.response.index && r.start.at >= summary.response.at))
-    )
-    .at(-1);
-  if (
-    !directory?.response ||
-    directory.response.failed ||
-    !directory.start.args.includes('--summary')
-  )
-    return null;
-  const expectedSources = calls.some((call) => call.scenario === 'connected-summary')
-    ? [...sources, 'fixture-connected']
-    : sources;
-  const models = expectedSources.map((source) =>
-    requests
-      .filter(
-        (r) =>
-          r.operation === 'models' &&
-          r.source === source &&
-          r.index > directory.response.index &&
-          r.start.at >= directory.response.at
-      )
-      .at(-1)
-  );
-  if (
-    models.some(
-      (r) =>
-        !r?.response || r.response.failed || r.response.response?.models?.catalogState !== 'fresh'
-    )
-  )
-    return null;
-  if (requests.some((r) => !r.response)) return null;
-  return { summary, directory, models };
+function selectScenarioCalls(calls, scenario, started) {
+  const selected = new Set(nativeCatalogRequests(calls).filter((request) =>
+    request.start.scenario === scenario && request.start.at >= started)
+    .map((request) => `${request.start.serviceId}:${request.start.requestId}`));
+  return calls.filter((event) => event.scenario === scenario && event.at >= started &&
+    (!['native-request', 'native-response', 'native-aborted'].includes(event.event) ||
+      selected.has(`${event.serviceId}:${event.requestId}`)));
 }
 
-export async function waitForReadyCatalog({ root, started, evaluate, send }) {
+const observationExpression = 'globalThis.__packagedCatalogObservation';
+async function observation(observe) {
+  assert.equal(typeof observe, 'function', 'Actual UI completion observation is required');
+  const value = await observe(observationExpression);
+  assert(value && !value.overflow && Array.isArray(value.records), 'UI completion observation failed');
+  return value;
+}
+async function fixtureCalls(root) {
+  return (await readPendingArtifact(path.join(root, 'calls.ndjson')))
+    .trim().split('\n').filter(Boolean).map(JSON.parse);
+}
+const settled = (record) => Number.isFinite(record.startedAt) &&
+  Number.isFinite(record.completedAt) && record.completedAt >= record.startedAt;
+const scoped = (record) => record.input?.runtimeId === 'opencode' &&
+  record.input.projectPath == null && !record.error && settled(record);
+function directoryPage(record) {
+  const page = record.response?.directory;
+  return scoped(record) && record.method === 'loadProviderDirectory' &&
+    record.response?.schemaVersion === 1 && record.response.runtimeId === 'opencode' &&
+    !record.response.error && page?.runtimeId === 'opencode' &&
+    page.filter === record.input.filter && page.query == null &&
+    page.cursor === (record.input.cursor ?? null) && page.limit === record.input.limit &&
+    Number.isSafeInteger(page.totalCount) && page.totalCount >= 0 &&
+    Array.isArray(page.entries) && page.returnedCount === page.entries.length &&
+    Array.isArray(page.diagnostics) && page.diagnostics.length === 0 ? page : null;
+}
+function freshModels(record, source) {
+  const page = record.response?.models;
+  return scoped(record) && record.method === 'loadModels' && record.input.providerId === source &&
+    record.response?.schemaVersion === 1 && record.response.runtimeId === 'opencode' &&
+    !record.response.error && page?.runtimeId === 'opencode' && page.providerId === source &&
+    page.catalogState === 'fresh' && page.cursor === null && page.nextCursor === null &&
+    page.totalCount === 1 && page.returnedCount === 1 && Array.isArray(page.models) &&
+    page.models.length === 1 && page.models[0].providerId === source &&
+    page.models[0].modelId === `${source}/fixture-model` &&
+    page.models[0].displayName === `Fixture ${source} model` &&
+    Array.isArray(page.diagnostics) && page.diagnostics.length === 0;
+}
+function nativeSnapshot(record, requests, accept) {
+  const own = requests.filter((request) => request.start.at >= record.startedAt &&
+    request.end?.status === 200 && request.end.at <= record.completedAt);
+  return own.some((candidate) => candidate.start.path === '/provider' && accept(candidate.end.value) &&
+    ['/provider', '/config/providers', '/provider/auth', '/config'].every((endpoint) =>
+      own.some((request) => request.start.path === endpoint &&
+        request.start.serviceId === candidate.start.serviceId && request.start.pid === candidate.start.pid)));
+}
+
+/** Actual UI completions qualify their own fresh generation; later direct IPC does not. */
+export function catalogRefreshEvidence(records, calls, { scenario = 'ready' } = {}) {
+  const requests = nativeCatalogRequests(calls);
+  if (!requests.length || requests.some((request) => !request.end || request.start.scenario !== scenario) ||
+      !requests.some((request) => request.start.path === '/provider' && request.end.status === 200) ||
+      !records.length || records.some((record) => !settled(record))) return null;
+  const expected = scenario === 'connected-summary' ? [...sources, 'fixture-connected'] : sources;
+  const modelReads = records.filter((record) => record.method === 'loadModels');
+  const group = modelReads.at(-1)?.input?.requestGroupId?.match(/^(dashboard-connected-catalog:\d+):/u)?.[1];
+  if (!group) return null;
+  const models = modelReads.filter((record) => record.input.requestGroupId?.startsWith(group + ':'));
+  if (models.length !== expected.length || expected.some((source) =>
+    models.filter((record) => freshModels(record, source)).length !== 1)) return null;
+  const firstModelAt = Math.min(...models.map((record) => record.startedAt));
+  const all = records.filter((record) => record.input?.filter === 'all' &&
+    record.input.summary === true && directoryPage(record) && record.completedAt <= firstModelAt);
+  const last = all.filter((record) => record.response.directory.nextCursor === null).at(-1);
+  if (!last) return null;
+  const first = last.input.cursor == null ? last : all.filter((record) =>
+    record.input.cursor == null && record.response.directory.nextCursor === last.input.cursor &&
+    record.completedAt <= last.startedAt).at(-1);
+  if (!first) return null;
+  const directory = first === last ? [first] : [first, last];
+  const entries = directory.flatMap((record) => record.response.directory.entries);
+  const total = scenario === 'connected-summary' ? 105 : 4;
+  const wanted = scenario === 'connected-summary' ? [
+    ...Array.from({ length: 100 }, (_, index) => `fixture-available-${String(index).padStart(3, '0')}`),
+    ...expected,
+  ] : expected;
+  if (entries.length !== total || directory.some((record) => record.response.directory.totalCount !== total) ||
+      JSON.stringify(entries.map((entry) => entry.providerId)) !== JSON.stringify(wanted) ||
+      entries.some((entry) => entry.state !== (expected.includes(entry.providerId) ? 'connected' : 'not-connected')))
+    return null;
+  if (directory.some((record) => !nativeSnapshot(record, requests, (value) =>
+    JSON.stringify(value?.all?.map((entry) => entry.id)) === JSON.stringify(wanted) &&
+    JSON.stringify(value.connected) === JSON.stringify(expected))) ||
+    models.some((record) => !nativeSnapshot(record, requests, (value) => value?.all?.some((provider) =>
+      provider.id === record.input.providerId && provider.models?.['fixture-model']?.name ===
+      record.response.models.models[0].displayName)))) return null;
+  return { directory, models, group };
+}
+
+/** An independent filtered completion must explain the count before the full walk does. */
+export function connectedCountEvidence(records, transition, completedCatalog) {
+  if (!transition || !completedCatalog || completedCatalog.directory.length !== 2) return null;
+  const [first, second] = completedCatalog.directory;
+  const connected = records.find((record) => directoryPage(record) &&
+    record.input.filter === 'connected' && record.input.summary === true &&
+    record.input.cursor == null && record.completedAt === transition.connectedCompletedAt);
+  const page = connected?.response.directory;
+  if (!page || page.totalCount !== 5 || page.returnedCount !== 5 || page.nextCursor !== null ||
+      page.entries.some((entry) => entry.state !== 'connected') ||
+      first.response.directory.returnedCount !== 100 ||
+      first.response.directory.entries.some((entry) => entry.state === 'connected') ||
+      second.input.cursor !== '100' || second.response.directory.returnedCount !== 5 ||
+      second.response.directory.entries.some((entry) => entry.state !== 'connected') ||
+      transition.before.at < first.completedAt || transition.before.at >= connected.completedAt ||
+      transition.after.at < connected.completedAt || transition.after.at >= second.completedAt ||
+      /^\D*4\D*$/u.test(transition.before.label.trim()) ||
+      !/^\D*4\D*$/u.test(transition.after.label.trim())) return null;
+  return { first, second, connected, transition };
+}
+
+export function nativeFailureEvidence(record, calls, scenario) {
+  if (!scoped(record) || !['loadProviderDirectory', 'loadModels'].includes(record.method) ||
+      record.response?.schemaVersion !== 1 || record.response.runtimeId !== 'opencode' ||
+      !record.response.error) return null;
+  const detail = record.response.error.diagnostics;
+  if (!detail || detail.stage !== 'unknown' || detail.operation !== 'management.catalog' ||
+      detail.binaryRole !== 'opencode' || !/^oc-[a-f0-9]{32}$/u.test(detail.reportId) ||
+      detail.command !== null || detail.exitCode !== null ||
+      ['timeoutMs', 'timedOut', 'signal', 'httpMethod', 'endpoint', 'httpStatus'].some((key) =>
+        Object.hasOwn(detail, key))) return null;
+  const source = record.method === 'loadModels' ? record.input.providerId : null;
+  if ((detail.providerId ?? null) !== source) return null;
+  const reads = nativeCatalogRequests(calls).filter((request) => request.start.path === '/provider' &&
+    request.start.at >= record.startedAt && request.end && request.end.at <= record.completedAt);
+  const request = reads.filter((candidate) => scenario === 'catalog-timeout'
+    ? candidate.end.event === 'native-aborted' && candidate.end.at - candidate.start.at >= 14_500 &&
+      candidate.end.at - candidate.start.at <= 20_000
+    : source
+      ? candidate.end.status === 200 && candidate.end.value?.all?.some((provider) =>
+        provider.id === source && provider.models?.['fixture-model']?.name === '')
+      : candidate.end.status === 503).at(-1);
+  return request ? { record, request } : null;
+}
+
+export function qualifyNativeTimeoutOwner(request, captured, owned) {
+  assert(captured && captured.capturedAt >= request.start.at && captured.capturedAt < request.end.at,
+    'Native timeout owner was not captured before request settlement');
+  for (const field of ['serviceId', 'requestId', 'pid'])
+    assert.equal(captured.start[field], request.start[field], 'Native timeout owner changed request');
+  assert.equal(captured.identity.pid, request.start.pid, 'Native timeout owner changed process');
+  const current = owned.find((process) => process.pid === captured.identity.pid);
+  sameIdentity(captured.identity, current);
+  return { captured, current };
+}
+
+export async function waitForReadyCatalog({ root, started, evaluate, send, observe, readOwnedProcesses }) {
   for (let attempt = 0; attempt < 240; attempt++) {
-    const calls = (await readPendingArtifact(path.join(root, 'calls.ndjson')))
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map(JSON.parse)
-      .filter((c) => c.scenario === 'ready' && c.at >= started);
-    const requests = catalogFixtureRequests(calls);
-    // Drain the superseded work, which need not itself form a fresh generation.
-    // Two overlapping directories may straddle the first source's model request.
-    const drained =
-      requests.some((r) => r.operation === 'directory' && r.response) &&
-      sources.every((source) =>
-        requests.some((r) => r.operation === 'models' && r.source === source && r.response)
-      ) &&
-      requests.every((r) => r.response);
-    if (drained) {
-      await writeFile(
-        path.join(root, 'ready-catalog-subprocess.json'),
-        JSON.stringify(calls, null, 2)
-      );
-      // A superseded overlapping generation may have painted a stale warning.
-      // Recover through the real UI only after its requests drain, keeping the
-      // scenario fixed until this new summary and catalog have both completed.
-      await verifyCatalog({ root, scenario: 'ready', evaluate, send, requireSummary: true });
+    const calls = selectScenarioCalls(await fixtureCalls(root), 'ready', started);
+    const reads = nativeCatalogRequests(calls);
+    const snapshot = await observation(observe);
+    // Superseded UI generations may drain without qualifying a fresh current generation.
+    if (reads.some((read) => read.start.path === '/provider' && read.end) &&
+        reads.every((read) => read.end) && snapshot.records.every(settled)) {
+      await writeFile(path.join(root, 'ready-catalog-native.json'), JSON.stringify(calls, null, 2));
+      await verifyCatalog({ root, scenario: 'ready', evaluate, send, observe, readOwnedProcesses });
       return;
     }
     await pause(500);
   }
-  assert.fail('Ready scenario catalog requests did not settle before the next fixture scenario');
+  assert.fail('Ready native catalog requests did not settle before the next fixture scenario');
 }
 
 export async function clickControl(evaluate, send, expression, preparePoint) {
@@ -227,13 +303,7 @@ export function correlateReport(copied, logs) {
   return ids;
 }
 
-export async function verifyCatalog({
-  root,
-  scenario,
-  evaluate,
-  send,
-  requireSummary = scenario === 'delayed8s',
-}) {
+export async function verifyCatalog({ root, scenario, evaluate, send, observe, readOwnedProcesses }) {
   const save = (name, value) => writeFile(path.join(root, `${scenario}-${name}`), value);
   const screenshot = async (name) => {
     const shot = await send('Page.captureScreenshot');
@@ -241,68 +311,67 @@ export async function verifyCatalog({
   };
   const click = (expression) => clickControl(evaluate, send, expression);
   const alert = `document.querySelector('[data-testid="opencode-catalog-error"]')`;
+  const requiredModelFailures = scenario === 'models-four-errors' ? sources
+    : scenario === 'partial-success' ? sources.filter((source) => source !== 'opencode') : [];
+  const expectedFailures = requiredModelFailures.length ||
+    (['directory-error', 'catalog-timeout'].includes(scenario) ? 1 : 0);
+  let calls = [], records = [], text = '', copied = '';
+  const timeoutOwners = new Map();
   const started = Date.now();
   try {
-    // Existing dashboard action. No replacement APIs, synthetic responses or clipboard shims.
+    await observation(observe);
+    await observe(`${observationExpression}.records = []; ${observationExpression}.active = true`);
+    // Existing actual UI action. Observation does not replace calls, responses or clipboard.
     await click(`[...document.querySelectorAll('button')].find(b =>
       /re-?check.*opencode|opencode.*re-?check/i.test(b.getAttribute('title') || ''))`);
     const previousClipboard = await evaluate('navigator.clipboard.readText()');
-    const requiredModelFailures =
-      scenario === 'models-four-errors'
-        ? sources
-        : scenario === 'partial-success'
-          ? sources.filter((source) => source !== 'opencode')
-          : [];
-    const expectedFailures =
-      requiredModelFailures.length || (['directory-error', 'catalog-timeout'].includes(scenario) ? 1 : 0);
-    let calls = [];
-    let text = '';
-    let copied = '';
-    let loadingCaptured = false;
-    let completedCatalog;
-    let beforeFilteredCount = null;
-    let filteredBeforeSecondPage = null;
-    const maxAttempts = scenario === 'catalog-timeout' ? 660 : 240;
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    let loadingCaptured = false, settledOutcome = false, completedCatalog, completedFailures;
+    let beforeFilteredCount = null, transition = null;
+    // Retain the original 120-second finite UI polling budget. Native timeout is 15 seconds.
+    for (let attempt = 0; attempt < 240; attempt++) {
       await pause(500);
-      calls = (await readPendingArtifact(path.join(root, 'calls.ndjson')))
-        .trim()
-        .split('\n')
-        .filter(Boolean)
-        .map(JSON.parse)
-        .filter((c) => c.scenario === scenario && c.at >= started);
-      completedCatalog = catalogRefreshEvidence(calls, {
-        requireSummary,
-      });
-      if (scenario === 'connected-summary' && !filteredBeforeSecondPage) {
-        const reads = catalogFixtureRequests(calls).filter((r) => r.operation === 'directory');
-        const first = reads.find((r) => r.response?.response.directory?.filter === 'all' &&
-          r.response.response.directory.nextCursor === '100');
-        const connected = reads.find((r) => r.response?.response.directory?.filter === 'connected' &&
-          r.start.args.includes('--summary'));
-        const second = reads.find((r) => r.start.args.includes('--cursor') &&
-          r.start.args[r.start.args.indexOf('--cursor') + 1] === '100');
+      calls = selectScenarioCalls(await fixtureCalls(root), scenario, started);
+      const requests = nativeCatalogRequests(calls);
+      if (scenario === 'catalog-timeout') {
+        const pending = requests.filter((request) => request.start.path === '/provider' && !request.end &&
+          !timeoutOwners.has(`${request.start.serviceId}:${request.start.requestId}`));
+        if (pending.length) {
+          assert.equal(typeof readOwnedProcesses, 'function', 'Original manifest-owned tree required');
+          const owned = await readOwnedProcesses();
+          for (const request of pending) {
+            const identity = owned.find((process) => process.pid === request.start.pid);
+            assert(identity?.birth, 'Pending native request is outside the original owned process tree');
+            timeoutOwners.set(`${request.start.serviceId}:${request.start.requestId}`,
+              { start: request.start, identity: { ...identity }, capturedAt: Date.now() });
+          }
+        }
+      }
+      records = (await observation(observe)).records;
+      completedCatalog = catalogRefreshEvidence(records, calls, { scenario });
+      if (scenario === 'connected-summary' && !transition) {
+        const first = records.find((record) => directoryPage(record) &&
+          record.input.filter === 'all' && record.input.cursor == null &&
+          record.response.directory.nextCursor === '100');
+        const connected = records.find((record) => record.method === 'loadProviderDirectory' &&
+          record.input.filter === 'connected' && record.input.summary === true);
+        const second = records.find((record) => record.method === 'loadProviderDirectory' &&
+          record.input.filter === 'all' && record.input.cursor === '100');
         const label = await evaluate(
-          `document.querySelector('[data-testid="dashboard-opencode-provider-count"]')?.textContent || ''`
+          `document.querySelector('[data-testid="provider-settings-page"] [data-testid="dashboard-opencode-provider-count"]')?.textContent || ''`
         );
-        // Read-only DOM observation on opposite sides of a held filtered response.
-        if (first?.response && !connected?.response && !second?.response &&
-            !/^\D*4\D*$/.test(label.trim())) {
-          beforeFilteredCount = { label, at: Date.now(), firstPageAt: first.response.at };
-        }
-        if (beforeFilteredCount && connected?.response && !second?.response &&
-            /^\D*4\D*$/.test(label.trim())) {
-          filteredBeforeSecondPage = {
-            before: beforeFilteredCount, after: { label, at: Date.now() },
-            connectedResponseAt: connected.response.at,
-          };
-        }
+        if (first && !settled(connected ?? {}) && !settled(second ?? {}) &&
+            !/^\D*4\D*$/u.test(label.trim()))
+          beforeFilteredCount = { label, at: Date.now() };
+        if (beforeFilteredCount && directoryPage(connected ?? {}) && !settled(second ?? {}) &&
+            /^\D*4\D*$/u.test(label.trim()))
+          transition = { before: beforeFilteredCount, after: { label, at: Date.now() },
+            connectedCompletedAt: connected.completedAt };
       }
       text = await evaluate('document.body.innerText');
       const visible = await evaluate(`${alert}?.innerText || ''`);
       if (scenario === 'delayed8s' && Date.now() - started < 7000) {
-        assert(!visible, 'Delayed successful summary displayed an error before completion');
-        if (!loadingCaptured && calls.some((c) => c.args?.[2] === 'directory')) {
+        assert(!visible, 'Delayed successful native read displayed an error before completion');
+        if (!loadingCaptured && requests.some((request) => request.start.path === '/provider' && !request.end)) {
           await screenshot('loading');
           loadingCaptured = true;
         }
@@ -311,201 +380,113 @@ export async function verifyCatalog({
         await click(`${alert}.querySelector('button')`);
         await pause(150);
         copied = await evaluate('navigator.clipboard.readText()');
-        const ids = [...copied.matchAll(/origin=main reportId=(oc-[a-f0-9]{32})/g)];
-        // Clipboard and subprocess audit are emitted independently. Do not stop
-        // just because the fourth report is visible before its audit row is read.
-        if (
-          ids.length === expectedFailures &&
-          copied !== previousClipboard &&
-          requiredModelFailures.every((source) =>
-            calls.some((c) => c.event === 'response' && c.source === source && c.failed)
-          )
-        ) break;
-      } else if (
-        !expectedFailures &&
-        !visible &&
-        completedCatalog &&
-        (scenario !== 'delayed8s' ||
-          completedCatalog.summary.response.at - completedCatalog.summary.start.at >= 7900) &&
-        /fixture-model|Fixture .* model/.test(text)
-      )
-        break;
-    }
-    if (scenario === 'connected-summary') {
-      // This is a *real Electron -> preload -> IPC -> CLI subprocess* proof.
-      // >100 available-only rows force the active QuickConnect hook to probe
-      // --summary --filter connected; model catalog still walks all pages.
-      let proof = null;
-      for (let attempt = 0; attempt < 80; attempt++) {
-        const recorded = (await readPendingArtifact(path.join(root, 'calls.ndjson')))
-          .trim().split('\n').filter(Boolean).map(JSON.parse)
-          .filter((event) => event.scenario === scenario && event.at >= started);
-        const records = catalogFixtureRequests(recorded);
-        const directoryReads = records.filter((record) => record.operation === 'directory');
-        // Anchor both pages to the refresh that actually qualified all model reads.
-        // An unrelated later background refresh must not replace that evidence.
-        const allSecond = completedCatalog?.directory;
-        const allFirst = directoryReads.filter((record) =>
-          record.response?.response.directory?.filter === 'all' &&
-          record.response.response.directory.nextCursor === '100' &&
-          record.response.index < (allSecond?.index ?? -1)).at(-1);
-        const connected = directoryReads.filter((record) =>
-          record.start.args.includes('--summary') &&
-          record.start.args.includes('--filter') &&
-          record.start.args[record.start.args.indexOf('--filter') + 1] === 'connected' &&
-          record.response?.response.directory?.filter === 'connected' &&
-          record.response.index > (allFirst?.response?.index ?? -1)).at(-1);
-        const renderedCount = await evaluate(
-          `document.querySelector('[data-testid="dashboard-opencode-provider-count"]')?.textContent || ''`
-        );
-        // Only one numeric token, independent of the translated count label.
-        if (allFirst && allSecond &&
-          allSecond.response.response.directory.cursor === '100' &&
-          allSecond.response.response.directory.nextCursor === null &&
-          connected && /^\D*4\D*$/.test(renderedCount.trim())) {
-          proof = { allFirst, allSecond, connected, renderedCount };
+        const ids = [...copied.matchAll(/origin=main reportId=(oc-[a-f0-9]{32})/gu)].map((m) => m[1]);
+        const failed = ids.map((id) => records.find((record) =>
+          record.response?.error?.diagnostics?.reportId === id));
+        completedFailures = failed.map((record) => record && nativeFailureEvidence(record, calls, scenario));
+        const failuresMatch = ids.length === expectedFailures && new Set(ids).size === expectedFailures &&
+          completedFailures.every(Boolean) && copied !== previousClipboard &&
+          requiredModelFailures.every((source) => failed.some((record) => record?.input.providerId === source));
+        const partialModel = scenario !== 'partial-success' || records.some((record) => freshModels(record, 'opencode'));
+        if (failuresMatch && partialModel && requests.every((request) => request.end) && records.every(settled)) {
+          settledOutcome = true;
           break;
         }
-        await pause(250);
+      } else if (!expectedFailures && !visible && completedCatalog &&
+          /fixture-model|Fixture .* model/u.test(text)) {
+        settledOutcome = true;
+        break;
       }
-      assert(proof, 'Filtered connected-summary subprocess and live header were not observed');
-      assert(filteredBeforeSecondPage, 'Connected summary did not update the UI before page two completed');
-      assert(filteredBeforeSecondPage.after.at >= proof.connected.response.at);
-      assert(filteredBeforeSecondPage.after.at < proof.allSecond.response.at);
-      proof.filteredBeforeSecondPage = filteredBeforeSecondPage;
-      assert.equal(proof.allFirst.response.response.directory.totalCount, 105);
-      assert.equal(proof.allFirst.response.response.directory.returnedCount, 100);
-      assert.equal(proof.allFirst.response.response.directory.entries.filter(
-        (entry) => entry.state === 'connected').length, 0);
-      assert.equal(proof.allSecond.response.response.directory.returnedCount, 5);
-      assert.equal(proof.allSecond.response.response.directory.entries.filter(
-        (entry) => entry.state === 'connected').length, 5);
-      assert.equal(proof.connected.response.response.directory.totalCount, 5);
-      assert.equal(proof.connected.response.response.directory.returnedCount, 5);
-      assert.equal(proof.connected.response.response.directory.nextCursor, null);
-      assert(proof.connected.response.response.directory.entries.every(
-        (entry) => entry.state === 'connected'
-      ));
-      await save('connected-count-proof.json', JSON.stringify(proof, null, 2));
     }
     await save('ui.txt', text);
-    await save('subprocess.json', JSON.stringify(calls, null, 2));
-    const directoryStart = calls.find((c) => c.event === 'start' && c.args[2] === 'directory');
-    assert(
-      directoryStart?.args.includes('--summary'),
-      'Dashboard did not request a real summary subprocess'
-    );
+    await save('native.json', JSON.stringify(calls, null, 2));
+    await save('ui-completions.json', JSON.stringify(records, null, 2));
+    assert(settledOutcome, 'Measured native UI refresh did not settle within the original budget');
+    assert(!calls.some((event) => event.event === 'start' && event.binary === 'orchestrator' &&
+      event.args?.[0] === 'runtime' && ['providers', 'status'].includes(event.args[1])),
+    'Native catalog proof invoked the legacy catalog/status transport');
+    assert(nativeCatalogRequests(calls).length > 0, 'No real native requests observed');
     if (scenario === 'delayed8s') {
-      assert(
-        completedCatalog?.summary,
-        'No completed provider summary and subsequent catalog refresh'
-      );
-      assert(
-        completedCatalog.summary.response.at - completedCatalog.summary.start.at >= 7900,
-        '8s status summary delay not observed'
-      );
+      assert(loadingCaptured, 'Delayed loading was not observed in the actual UI');
+      assert(completedCatalog && nativeCatalogRequests(calls).some((request) =>
+        request.start.path === '/provider' && request.end?.status === 200 &&
+        request.end.at - request.start.at >= 7900 &&
+        request.end.at <= completedCatalog.directory[0].startedAt),
+      'No completed 8-second native status read before the fresh UI catalog');
     }
-    if (expectedFailures)
-      assert.notEqual(copied, previousClipboard, 'Copy retained previous scenario report');
+    if (scenario === 'connected-summary') {
+      const proof = connectedCountEvidence(records, transition, completedCatalog);
+      assert(proof, 'Actual filtered completion did not update count 4 before page two completed');
+      await save('connected-count-proof.json', JSON.stringify(proof, null, 2));
+    }
     const logs = await readPendingArtifact(path.join(root, 'user-data/logs/app-errors.ndjson'));
     assert(!logs.includes('DO_NOT_COPY_THIS_SECRET'));
     if (expectedFailures) {
-      const ids = [...copied.matchAll(/origin=main reportId=(oc-[a-f0-9]{32})/g)].map((m) => m[1]);
-      assert.equal(
-        new Set(ids).size,
-        expectedFailures,
-        'Missing distinct main report IDs in actual clipboard'
-      );
-      correlateReport(copied, logs);
-      if (scenario === 'models-four-errors' || scenario === 'partial-success') {
-        for (const source of requiredModelFailures) {
-          assert(copied.includes(`provider_models source=${source}`));
-          assert(calls.some((c) => c.event === 'response' && c.source === source && c.failed));
-        }
-      } else assert(copied.includes('provider_directory source=null'));
-      if (scenario === 'catalog-timeout') {
-        assert.match(copied, /timedOut: true/);
-        assert.match(copied, /timeoutMs: 300000/);
-        assert(Date.now() - directoryStart.at >= 299000);
-        assert(!calls.some((c) => c.event === 'response' && c.pid === directoryStart.pid));
-        const snapshot = processes();
-        await save('timeout-processes.json', JSON.stringify(snapshot, null, 2));
-        assert(
-          !snapshot.some((p) => p.pid === directoryStart.pid),
-          'Timed-out fixture subprocess is still present'
-        );
-      }
-      assert.match(copied, /stage: runtime_command/);
-      assert.match(copied, /Command: runtime providers (directory|models)/);
-      assert.match(copied, /timeoutMs: 300000/);
+      assert(completedFailures?.length === expectedFailures && completedFailures.every(Boolean),
+        'UI errors lack corresponding native failures and their own Main completions');
+      const ids = correlateReport(copied, logs);
+      assert.equal(new Set(ids).size, expectedFailures);
+      assert.notEqual(copied, previousClipboard, 'Copy retained the previous scenario report');
+      for (const source of requiredModelFailures)
+        assert(copied.includes(`provider_models source=${source}`));
+      if (!requiredModelFailures.length) assert(copied.includes('provider_directory source=null'));
+      assert.match(copied, /stage: unknown/u);
+      assert.match(copied, /operation: management\.catalog/u);
+      assert(!/Command: runtime providers|timeoutMs: 300000|timedOut: true/u.test(copied),
+        'Native report invented legacy command or timeout evidence');
       assert(!copied.includes('DO_NOT_COPY_THIS_SECRET'));
+      if (scenario === 'catalog-timeout') {
+        const failure = completedFailures[0];
+        assert(failure.record.completedAt - failure.record.startedAt >= 14_500);
+        const snapshot = await readOwnedProcesses();
+        const ownership = qualifyNativeTimeoutOwner(failure.request, timeoutOwners.get(
+          `${failure.request.start.serviceId}:${failure.request.start.requestId}`), snapshot);
+        await save('timeout-processes.json', JSON.stringify(snapshot, null, 2));
+        await save('timeout-proof.json', JSON.stringify({ endpointTimeoutMs: 15000,
+          outerAdmissionTimeoutMs: 60000, outerColdUiQualified: false,
+          request: failure.request, ownership, uiStartedAt: failure.record.startedAt,
+          uiCompletedAt: failure.record.completedAt }, null, 2));
+      }
       await save('clipboard.txt', copied);
-      await save(
-        'main-log.ndjson',
-        logs
-          .split('\n')
-          .filter((line) => ids.some((id) => line.includes(id)))
-          .join('\n')
-      );
+      await save('main-log.ndjson', logs.split('\n').filter((line) => ids.some((id) => line.includes(id))).join('\n'));
     } else {
-      assert(completedCatalog, 'No completed fresh catalog refresh');
+      assert(completedCatalog, 'No complete fresh catalog from the actual measured UI calls');
       assert.equal(await evaluate(`${alert}?.innerText || ''`), '', 'Stale catalog error retained');
-      assert.equal(
-        new Set(
-          calls
-            .filter((c) => c.event === 'response' && c.operation === 'models' && !c.failed)
-            .map((c) => c.source)
-        ).size,
-        scenario === 'connected-summary' ? 5 : 4
-      );
     }
     if (scenario === 'partial-success' || !expectedFailures)
-      assert.match(
-        text,
-        /fixture-model|Fixture .* model/,
-        'Successful models missing from real dashboard'
-      );
+      assert.match(text, /fixture-model|Fixture .* model/u, 'Successful models missing from the real UI');
     await screenshot('dashboard');
     if (expectedFailures) {
       await click(`${alert}?.querySelector('button[aria-expanded="false"]')`);
       let expanded = false;
       for (let attempt = 0; attempt < 20 && !expanded; attempt++) {
         expanded = await evaluate(`(() => {
-        const trigger = ${alert}?.querySelector('button[aria-expanded="true"]');
-        const content = trigger && document.getElementById(trigger.getAttribute('aria-controls'));
-        if (!content || !content.getClientRects().length || !content.innerText.trim()) return false;
-        for (let element = content; element; element = element.parentElement) {
-          const style = getComputedStyle(element);
-          if (style.visibility !== 'visible' || Number(style.opacity) === 0) return false;
-        }
-        return true;
+          const trigger = ${alert}?.querySelector('button[aria-expanded="true"]');
+          const content = trigger && document.getElementById(trigger.getAttribute('aria-controls'));
+          if (!content || !content.getClientRects().length || !content.innerText.trim()) return false;
+          for (let element = content; element; element = element.parentElement) {
+            const style = getComputedStyle(element);
+            if (style.visibility !== 'visible' || Number(style.opacity) === 0) return false;
+          }
+          return true;
         })()`);
         if (!expanded) await pause(50);
       }
       assert.equal(expanded, true, 'Diagnostic details are missing, collapsed, or empty');
       await screenshot('details');
     }
-
-    // Independent normal preload IPC probe, explicitly a separate attempt from the UI.
-    // Record its own IDs and correlate those to main logs, never substitute it into UI state.
-    const inputs = expectedFailures > 1 ? sources : [null];
+    // Separate ordinary IPC corroboration cannot qualify measured UI freshness or clipboard IDs.
+    await observe(`${observationExpression}.active = false`);
     const ipc = [];
-    for (const source of inputs) {
-      const input = source
-        ? { runtimeId: 'opencode', providerId: source, projectPath: null, refresh: true }
-        : {
-            runtimeId: 'opencode',
-            projectPath: null,
-            summary: true,
-            filter: 'all',
-            limit: 100,
-            refresh: true,
-          };
+    for (const source of expectedFailures > 1 ? sources : [null]) {
+      const input = source ? { runtimeId: 'opencode', providerId: source, projectPath: null, refresh: true }
+        : { runtimeId: 'opencode', projectPath: null, summary: true, filter: 'all', limit: 100, refresh: true };
+      const probeStarted = Date.now();
       await evaluate(`window.__catalogProbe = {done:false};
         window.electronAPI.runtimeProviderManagement.${source ? 'loadModels' : 'loadProviderDirectory'}(${JSON.stringify(input)})
         .then(value => window.__catalogProbe = {done:true,value}, error => window.__catalogProbe = {done:true,error:String(error)}); void 0`);
       let result;
-      for (let i = 0; i < maxAttempts; i++) {
+      for (let attempt = 0; attempt < 240; attempt++) {
         result = await evaluate('window.__catalogProbe');
         if (result.done) break;
         await pause(500);
@@ -513,29 +494,37 @@ export async function verifyCatalog({
       assert(result?.done && !result.error, 'Normal preload IPC probe failed');
       assert.equal(result.value.schemaVersion, 1);
       const id = result.value.error?.diagnostics?.reportId;
-      const shouldFail = source
-        ? scenario === 'models-four-errors' ||
-          (scenario === 'partial-success' && source !== 'opencode')
+      const shouldFail = source ? requiredModelFailures.includes(source)
         : ['directory-error', 'catalog-timeout'].includes(scenario);
-      assert.equal(Boolean(id), shouldFail, 'IPC error outcome differs from fixture scenario');
-      if (scenario === 'catalog-timeout')
-        assert.equal(result.value.error.diagnostics.timedOut, true);
-      if (id)
-        assert(
-          (await readPendingArtifact(path.join(root, 'user-data/logs/app-errors.ndjson'))).includes(
-            id
-          )
-        );
+      assert.equal(Boolean(id), shouldFail, 'IPC error outcome differs from the fixture scenario');
+      if (id) {
+        assert((await readPendingArtifact(path.join(root, 'user-data/logs/app-errors.ndjson'))).includes(id));
+        assert(nativeFailureEvidence({ input, method: source ? 'loadModels' : 'loadProviderDirectory',
+          response: result.value, startedAt: probeStarted, completedAt: Date.now() },
+        selectScenarioCalls(await fixtureCalls(root), scenario, probeStarted), scenario),
+        'Independent IPC failure lacks its own native request evidence');
+      }
       ipc.push({ input, ...result });
     }
     await save('ipc.json', JSON.stringify(ipc, null, 2));
-    console.log(JSON.stringify({ passed: true, scenario, root }));
+    // Do not relabel outstanding native work when run.mjs selects the next scenario.
+    for (let attempt = 0; attempt < 240; attempt++) {
+      const pending = nativeCatalogRequests(await fixtureCalls(root)).filter((request) => !request.end);
+      if (!pending.length) {
+        console.log(JSON.stringify({ passed: true, scenario, root }));
+        return;
+      }
+      await pause(500);
+    }
+    assert.fail('Native catalog requests did not drain before scenario change');
   } catch (error) {
     try {
+      await save('native.json', JSON.stringify(await fixtureCalls(root), null, 2));
+      await save('ui-completions.json', JSON.stringify((await observation(observe)).records, null, 2));
       await screenshot('failure');
-    } catch {
-      /* Preserve original failure. */
-    }
+    } catch { /* Preserve the original failure. */ }
     throw error;
+  } finally {
+    await observe(`${observationExpression}.active = false`);
   }
 }

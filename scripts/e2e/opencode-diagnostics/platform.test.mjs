@@ -252,7 +252,7 @@ test('real fixture permits diagnostic queries only, and Unix shim handles spaces
     await writeFile(path.join(root, 'scenario'), 'ready');
     const run = (role, ...args) =>
       spawnSync(process.execPath, [script, role, ...args], { encoding: 'utf8' });
-    assert.equal(run('opencode', '--version').stdout.trim(), '1.16.0');
+    assert.equal(run('opencode', '--version').stdout.trim(), '1.19.4');
     for (const role of ['opencode', 'orchestrator', 'unknown']) {
       for (const args of [['run'], ['--version', 'run'], ['runtime', 'launch'], ['auth', 'login']])
         assert.equal(run(role, ...args).status, 64);

@@ -18,6 +18,7 @@ import {
   retainPackagedLineage,
 } from './opencode-diagnostics/packaged.mjs';
 import { verifyPackaged } from './opencode-diagnostics/packaged-verify.mjs';
+import { installObservedCatalogBridge } from './opencode-diagnostics/catalog-observation.mjs';
 import {
   prepareRealRuntimeFixture,
   realRuntimeEnvironment,
@@ -280,7 +281,7 @@ if (mode === 'seed-packaged') {
     data.openCodeManifest,
     JSON.stringify({
       schemaVersion: 1,
-      version: '1.14.24',
+      version: seededScenario === cleanupScenario ? '1.14.24' : '1.19.4',
       platformPackage: 'diagnostics-fixture',
       binaryPath: data.opencode,
       integrity: 'disposable-fixture',
@@ -560,7 +561,7 @@ if (mode === 'seed-packaged') {
   ws.on('message', (raw) => {
     const response = JSON.parse(String(raw));
     if (
-      data.packaged &&
+      (data.packaged || data.fixture) &&
       response.method === 'Debugger.scriptParsed' &&
       (response.params.url === '' || /[\\/]preload[\\/]index\.js$/.test(response.params.url))
     )
@@ -658,6 +659,12 @@ if (mode === 'seed-packaged') {
       await verifyPackaged({ root, data, evaluate, send, preloadScripts, scriptMetadata });
     } else {
       const scenario = (await readFile(path.join(root, 'scenario'), 'utf8')).trim();
+      let observe;
+      if (scenario === 'ready' || catalogScenarios.includes(scenario)) {
+        const expected = await readFile(path.join(repo, 'dist-electron/preload/index.js'), 'utf8');
+        observe = await installObservedCatalogBridge(send, preloadScripts, expected, { reuse: true });
+        await observe('globalThis.__packagedCatalogObservation.records = []; globalThis.__packagedCatalogObservation.active = true');
+      }
       // A real-runtime cold count must be proven before Settings can seed the cache.
       const coldDashboard = scenario === 'real-connected'
         ? await verifyColdDashboardConnectedCount({ root, evaluate, send })
@@ -728,7 +735,7 @@ if (mode === 'seed-packaged') {
       } else if (scenario === cleanupScenario) {
         await verifyStartupCleanup({ root, evaluate, send });
       } else if (catalogScenarios.includes(scenario)) {
-        await verifyCatalog({ root, scenario, evaluate, send });
+        await verifyCatalog({ root, scenario, evaluate, send, observe, readOwnedProcesses: ownedProcesses });
       } else {
         let found;
         let refreshClicked = false;
@@ -783,7 +790,8 @@ if (mode === 'seed-packaged') {
             'Retry did not complete a fresh successful version probe'
           );
           // Do not relabel still-running catalog children when the recipe switches fixtures.
-          await waitForReadyCatalog({ root, started: verifyStarted, evaluate, send });
+          await waitForReadyCatalog({ root, started: verifyStarted, evaluate, send, observe,
+            readOwnedProcesses: ownedProcesses });
           console.log(JSON.stringify({ passed: true, scenario, platform: process.platform }));
           const screenshot = await send('Page.captureScreenshot');
           await writeFile(path.join(root, 'ready.png'), Buffer.from(screenshot.data, 'base64'));

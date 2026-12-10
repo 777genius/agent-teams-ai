@@ -1773,3 +1773,97 @@ The independent unchanged Host test typecheck command also ended by signal 9
 after 34.33 seconds without diagnostics. The current source therefore still
 requires the original CI type gates; neither local process termination is
 reported as a source diagnostic or successful qualification.
+
+### Native diagnostic catalog fixture: preserved UI obligations (10 December)
+
+M15/P8 diagnostic continuation; main baseline remains
+`d7bfffd974ce465fdc10af9ec9af9fb8673c6392`, integrated candidate
+`2458081` includes `73869096892a44abc973236c48ac0282ff99d474` and first
+explicit Retry selection. Original diagnostic artifact `16397995043` from
+run `48523866119` passes version exit and the real 30-second version timeout,
+then cannot establish native Connected: fixture reports unsupported `1.16.0`,
+refuses native `serve`, and catalog proof still classifies legacy CLI commands.
+The ordinary selected Host instead reads four native HTTP endpoints; Main owns
+provider filtering and pagination. Keep the current visible Settings ready-count
+reader and initial packaged cache-only invalidation published in `7386909`.
+
+Approved harness-only correction: supported fixture V1 `1.19.4`; strict owned
+native server returning its actual Host configuration witness; per-request
+scenario/request identity with response/abort observations; actual UI promise
+completion observation extracted from the existing passive packaged preload
+observer (same calls, promises, outcomes and bounded records). Validate the exact
+development preload bytes; no product hook, injected descriptor, legacy fallback,
+synthetic UI success, credentials, new provider combination or deadline change.
+Keep startup-cleanup behavior and actual UI navigation, input ownership, Copy,
+OS clipboard, Main report correlation/redaction and final owned cleanup.
+
+| Existing obligation | Current native proof |
+| --- | --- |
+| Version failure / timeout / Retry | Same exit 9, 30-second probe, real Copy and fresh success; ordinary first Host selection and visible settled count 3. |
+| Delayed loading | Actual 8-second native provider response, no premature UI error, completed fresh UI catalog. |
+| Directory error | Actual failed native directory snapshot and Main-origin UI/clipboard/log error. |
+| Four source errors / partial success | Valid provider envelopes with invalid selected model bodies; directory remains valid; four failures or one real fresh OpenCode model plus three failures. |
+| Recovery | Fresh real UI directory/model completions replace errors under ordinary Host ownership; legitimate profile changes may retire a native subprocess. |
+| Connected pagination | Actual Main all pages 100 + 5, filtered page 5, visible count 4 after filtered completion and before page two completes. |
+| Catalog deadline | Actual warm native HTTP request reaches the unchanged 15-second client deadline, aborts, and produces the real UI/clipboard/log error; original service remains owned until final cleanup. |
+
+The normal Host profile has a separate 60-second outer admission/startup bound.
+A warm single-endpoint hang reaches the installed native client's 15-second
+endpoint limit first. This change must not label it a 60-second proof or retain
+old CLI claims of 300 seconds/timedOut metadata. A separate 60-second cold UI
+proof is UNQUALIFIED and is not added by changing this test's lifecycle.
+Native reports truthfully use management.catalog / stage unknown and omit
+unobserved subprocess, HTTP-cause and timeout fields. Fixture request timing and
+abort evidence establish the exercised endpoint bound independently.
+
+Scope before edits: fixture.cjs, opencode-diagnostics-desktop.mjs, catalog.mjs,
+catalog.test.mjs, packaged-verify.mjs (observer move/import only), README.md and
+this ledger, plus one focused shared observation helper. Estimated executable
+diff 450-700 added / 200-350 replaced lines including contract tests and the
+existing observer move; complexity 5/10, reliability 7/10, confidence 7/10 before
+execution. Preserve original assertion obligations and add native fixture/parser
+refusal controls. Start with syntax and finite dependency-free contracts; actual
+Linux/Windows Desktop qualification remains pending and requires the original
+owned UI run on the integrated immutable snapshot. Initial implementation and
+finite controls were coordinated around the occupied CPU slot; actual UI follows
+once the separate measured build releases the required resources.
+
+Implemented scope remains those files plus `catalog-observation.mjs`; the one
+direct `platform.test.mjs` ready-version assertion was approved and aligned to
+`1.19.4`, without removing it. Startup-cleanup retains its historical `1.16.0`
+fixture version and `1.14.24` manifest. Actual executable diff is +1,018 / -1,016
+lines (net +2), including +411 / -527 in the native contract tests and the
+155-line extraction of the existing observer. Documentation is separate from
+that count. The larger replacement count reflects replacing CLI-specific
+evidence/tests rather than adding a parallel acceptance path.
+
+Independent review corrected the actual Main DTO expectations to qualified
+`provider/fixture-model` IDs and `not-connected`. Observation now timestamps
+immediately before its original IPC call, retaining the same call, receiver,
+arguments, promise and outcome. Snapshot evidence requires all four native
+endpoints from one service incarnation/PID. Warm timeout evidence requires a
+14.5–20-second observed endpoint lifetime, excluding 55/60-second outer aborts;
+the original manifest-owned process birth is captured while that request is
+pending and checked again with `sameIdentity` after settlement. No global
+native-service singleton is required across legitimate profile transitions.
+Controls reject mixed-service evidence, early/outer aborts, reused/missing PIDs,
+a different request, and owner capture only after settlement.
+
+Final finite controls: the complete original platform, catalog, packaged and
+startup-cleanup test files under pinned Node 24.21.0 passed 184 of 186 tests in
+16.612 seconds, with zero failures/cancellations and the two existing
+Windows-only skips. Log: `ci-audit/native-diagnostics-controls-reviewed.log`.
+Scoped fast lint exits 0 with zero errors and six CommonJS require-style
+warnings (`ci-audit/native-diagnostics-fastlint-reviewed.log`); the first lint
+attempt exposed missing Node globals in the CJS fixture. Its final explicit
+Node-global declaration is comment-only and changes no tested execution; no
+lint rules were disabled. Syntax and scoped whitespace checks pass. Independent
+source review of the corrected native transport, UI evidence and ownership
+mapping passes. Final file/section hashes are in
+`ci-audit/native-diagnostics-final-sha256.json`.
+
+Verdict: native fixture, evidence-parser, passive-observer, packaged regression
+and preserved startup-cleanup contracts PASS within that finite scope. Actual
+Linux/Windows Desktop UI qualification remains PENDING; the separate 60-second
+cold UI bound remains UNQUALIFIED. These contract results do not qualify vendor
+login/inference, the native Desktop journey, or the complete integration branch.
