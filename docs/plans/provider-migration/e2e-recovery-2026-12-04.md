@@ -2709,3 +2709,28 @@ Receipts and complete logs are under `/workspace/scratch/3925cb05adb3/ci-audit/`
 | `transfer-original-node26-current/results.json` | `532070b5f644a844185aeb0886188d9a8ed3f454e2106edf387daf1df8ac5617` |
 
 All earlier FAIL observations remain recorded, including the supported-Node management journey's original 60-second timeout. This PASS covers only the captured 52374fa inputs; it is not extrapolated to incoming `67dbc9e2`/`fa34d709`, their changed Host sources or stale pre-integration dist. Fresh integrated-Host qualification and actual Desktop acceptance remain separate gates.
+
+### Correct the captured Claude launch fixture after `e677aa3`
+
+M01/M15, main baseline `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`,
+candidate `e677aa3f6a35127547003da48508f04474de2340`. The typed launch
+request has no `env`; the production process factory captures its selected
+profile environment. The incoming fixture correction properly observes that
+profile, but also compares it with the base environment before the compatible
+connection overlay. The original positive metadata test fails (0/1, exit 1,
+2.018 s). Remove only that incorrect extra comparison. Keep allocation,
+command/cwd, the actual selected environment snapshot, the independent exact
+overlay assertion for both launches, all three rotation checks, and durable
+secret-absence checks. No production change or native acceptance relaxation.
+The original two-file cohort passes 10/10 with no skips (Node 24.21.0,
+SHA256 `7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c`,
+6.268 s). Independent source review and whitespace check pass. Delta: one test
+line removed; complexity 1/10, reliability 9/10, confidence 9/10 for this
+fixture correction. Actual vendor/native UI qualification remains separate.
+
+The unchanged management facade/Host/native-process E2E on `0fef58fb` reaches
+terminal API-key/OAuth and successful/cancelled probe records, then fails the
+original 60-second whole-test bound during the precommit model-limits probe.
+All 7,549 captured source/dist/test inputs and both Node binaries are unchanged.
+Its final receipt is absent; restart and cleanup are unqualified. Preserve that
+local FAIL without rerun or timeout changes; ordinary CI includes the same case.

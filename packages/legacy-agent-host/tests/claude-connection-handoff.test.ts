@@ -81,7 +81,6 @@ function fixture(t: TestContext) {
         assert.equal(canAllocate(), true);
         assert.equal(request.command, selected.executable.path);
         assert.equal(request.cwd, selected.cwd);
-        assert.deepEqual(selected.environment, base.environment);
         launches.push({ environment: { ...selected.environment }, args: [...request.args] });
         return child;
       },
