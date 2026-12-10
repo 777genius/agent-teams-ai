@@ -956,7 +956,7 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           import { createHash } from 'node:crypto';
-          import { readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+          import { lstatSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
           import { captureLinuxNodeExecArtifact } from './src/main/utils/linuxNodeExecArtifact.ts';
           import { verifyLinuxChildExecInput } from './src/main/utils/linuxChildLaunchSelection.ts';
           import { basename, dirname, join } from 'node:path';
@@ -1088,7 +1088,25 @@ jobs:
             assert.deepEqual(receipt.selectedSourceHashesAfterFlow, receipt.selectedSourceHashesBeforeApp);
             if (skills) assert.ok(receipt.finalSentinelCensus.refusedInvocations.every(isSkillsMetadataRefusal), 'only exact original metadata refusals');
             else assert.deepEqual(receipt.finalSentinelCensus.refusedInvocations, []);
-            assert.ok(receipt.finalSentinelCensus.invocations.length > 0);
+            // Provider-free original UI proofs may legitimately perform no sentinel calls.
+            if (mode === 'task-board-ui' || mode === 'process-cold-ui') {
+              const census = receipt.finalSentinelCensus;
+              const log = join(root, 'sentinel-invocations.ndjson');
+              assert.ok(lstatSync(log).isFile());
+              assert.equal(realpathSync(log), log);
+              const actual = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+              assert.deepEqual(census.invocations, actual);
+              assert.equal(census.legacyForkInvocations, 0);
+              assert.ok(actual.every(row => row && typeof row === 'object' && !Array.isArray(row) && row.executable !== 'claude-multimodel' && row.allowed === true));
+              assert.equal(receipt.sentinelCensusFailure, undefined);
+              assert.ok(Array.isArray(receipt.sentinel));
+              assert.equal(census.preQuitCount, receipt.preQuitSentinelCount);
+              assert.equal(census.preQuitCount, receipt.sentinel.length);
+              assert.deepEqual(actual.slice(0, census.preQuitCount), receipt.sentinel);
+              assert.deepEqual(census.postQuitOrCleanupInvocations, actual.slice(census.preQuitCount));
+              assert.deepEqual(census.refusedInvocations, actual.filter(row => row.allowed !== true));
+              assert.deepEqual(census.refusedInvocations, []);
+            } else assert.ok(receipt.finalSentinelCensus.invocations.length > 0);
             const proof = mode === 'team-ui' ? receipt.userControlProof : taskboard ? receipt.taskBoardUiProof : skills ? receipt.skillsUiProof :
               collaboration ? receipt.emulatedCollaborationUiProof : extensions ? receipt.nativeExtensionsUi : retainedOriginal ? receipt.retainedOriginalUiProof : finiteImport ? receipt.finiteStoppedImportUiProof : savedImport ? receipt.stoppedImportUiProof :
               codexLogin ? receipt.codexLoginUi : lifecycle ? receipt.emulatedLifecycleUiProof : mode === 'emulated-management-ui' ? receipt.emulatedManagementUiProof : selection ? receipt.emulatedSelectionUiProof :
