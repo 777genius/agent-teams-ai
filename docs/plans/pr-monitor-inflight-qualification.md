@@ -1953,3 +1953,32 @@ are successful; Notification executes on the pinned Ubuntu 24.04 runner. Full CI
 and the complete packaged matrix still require successful completion. PR #1330
 remains unmerged until all current mandatory gates pass; exact-main artifact and
 Pages verification follow the normal merge.
+
+
+### Packaged macOS Intel restart persistence — current c793 qualification
+
+On `c793e709dd3672f19c94cfd3f822c4635c0ceddb`, packaged run
+[48619131654, job149438274521](https://github.com/777genius/agent-teams-ai/actions/runs/48619131654/job/149438274521)
+completed **FAILED** on macOS Intel. The other four packaged platforms passed.
+Artifact `16457335058`, SHA-256
+`6271895143040ab34efd1f0d98fb9d53254fc86706edec88b02325108a4a8528`,
+retains 15 successful PR Monitor checks. E09 then rejected a missing scoped
+view-preference value after a real app restart. The value was a valid string
+before shutdown; native history and scored accuracy files survived the restart.
+The original app retired naturally with exit code 0, no signal and a quiet
+owned-process census. The same launch specification and disposable userData
+were reused. This establishes a persistence defect, but the existing artifact
+does not identify the Chromium session path or origin before and after it.
+
+The bounded correction uses the existing, already-approved native quit path:
+flush pending DOMStorage only for its original live persistent window sessions
+before the existing hide/service-drain/quit sequence. A declined close does not
+flush or hide anything. No new shutdown owner, IPC, storage format, polling,
+retry or deadline is introduced. The existing hide loop may be moved
+mechanically into a small owner-local helper to preserve the source-size cap.
+The native E09 fixture gains read-only, scoped preference/origin and TEST-session
+file metadata diagnostics before its existing assertion; it never flushes,
+repairs or rewrites preferences. Estimated scope: 25–40 production lines,
+60–100 control-test lines and 40–60 diagnostic lines. The engine's precise
+failure mechanism is not yet proven. Current native E09 and all mandatory
+checks must pass before this PR can merge.

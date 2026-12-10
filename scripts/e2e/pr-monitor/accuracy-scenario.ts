@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { lstat, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
@@ -20,6 +21,44 @@ import { isRecord, pause, VisualBoard } from './visual-driver.ts';
 import type { InflightEstimateLog } from '@pr-monitor/core';
 import type { NativeScenario } from './scenario.ts';
 import type { LocalRestartInput } from './local-history-scenario.ts';
+
+/** Only the owned TEST preference and session-directory metadata; never other storage values. */
+async function restartStorageDiagnostic(s: NativeScenario, userData: string, prefs: string) {
+  const observed = await s
+    .client()
+    .evaluate(
+      `(()=>({url:location.href,origin:location.origin,prefs:${prefs},keyCount:localStorage.length}))()`
+    );
+  assert(isRecord(observed) && typeof observed.url === 'string');
+  const value = observed.prefs;
+  const storage = [];
+  for (const directory of ['Local Storage/leveldb', 'Partitions/dev/Local Storage/leveldb']) {
+    try {
+      const entry = await lstat(path.join(userData, directory));
+      storage.push({
+        directory,
+        exists: true,
+        isDirectory: entry.isDirectory(),
+        isSymbolicLink: entry.isSymbolicLink(),
+        modifiedAt: entry.mtimeMs,
+      });
+    } catch (error) {
+      if (!isRecord(error) || error.code !== 'ENOENT') throw error;
+      storage.push({ directory, exists: false });
+    }
+  }
+  return {
+    protocol: new URL(observed.url).protocol,
+    documentUrlSha256: createHash('sha256').update(observed.url).digest('hex'),
+    origin: observed.origin === 'null' ? 'null' : new URL(observed.url).origin,
+    preferencePresent: typeof value === 'string',
+    preferenceSha256:
+      typeof value === 'string' ? createHash('sha256').update(value).digest('hex') : null,
+    preferenceBytes: typeof value === 'string' ? Buffer.byteLength(value) : 0,
+    localStorageKeyCount: observed.keyCount,
+    storage,
+  };
+}
 
 async function ledgers(directory: string): Promise<{ file: string; value: InflightEstimateLog }[]> {
   const files = await readdir(directory).catch((error: unknown) => {
@@ -378,6 +417,13 @@ export async function qualifyObservedAccuracy(
   await pause(350);
   const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
   const previousPrefs = await s.client().evaluate(prefs);
+  const restartStorage = {
+    before: await restartStorageDiagnostic(s, input.userData, prefs),
+    after: null as Awaited<ReturnType<typeof restartStorageDiagnostic>> | null,
+    restart: null as Awaited<ReturnType<typeof input.restart>> | null,
+  };
+  const storageReceipt = path.join(s.output, 'e09-restart-storage.json');
+  await writeFile(storageReceipt, JSON.stringify(restartStorage, null, 2));
   assert(typeof previousPrefs === 'string');
   const saved: unknown = JSON.parse(previousPrefs);
   assert(
@@ -390,6 +436,9 @@ export async function qualifyObservedAccuracy(
       Number.isFinite(saved.leftBeforeNowMs)
   );
   const restarted = await input.restart();
+  restartStorage.restart = restarted;
+  restartStorage.after = await restartStorageDiagnostic(s, input.userData, prefs);
+  await writeFile(storageReceipt, JSON.stringify(restartStorage, null, 2));
   assert.equal(
     (await s.audit()).length,
     restarted.readsBeforeLaunch,
