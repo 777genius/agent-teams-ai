@@ -2139,8 +2139,16 @@ async function run() {
     const isReadOnly = (args: string[]) =>
       (args[0] === 'runtime' && ['status', 'providers', 'opencode-command'].includes(args[1])) ||
       isAuthStatusQuery(args) || (args[0] === 'model' && args[1] === 'list');
-    assert.equal(afterSchedule.filter(isLaunch).length, 1,
-      'The scheduled run must reach the runtime with exactly one launch of the project copy');
+    const scheduledLaunchCount = afterSchedule.filter(isLaunch).length;
+    const runtimeCommandHeads = afterSchedule.map((args) => args.slice(0, 2).map((token) =>
+      /^(?:--?)?[a-zA-Z][a-zA-Z0-9-]{0,32}$/.test(token) ? token : '[redacted]'));
+    const summary = scheduledRun.summary ?? '';
+    const summaryClass = summary.startsWith('Task saved; selected agent did not become ready')
+      ? 'agent-not-ready'
+      : summary.startsWith('Task saved; team launch failed') ? 'team-launch-failed' : 'other';
+    assert.equal(scheduledLaunchCount, 1,
+      'The scheduled run must reach the runtime with exactly one launch of the project copy; ' +
+      JSON.stringify({ status: scheduledRun.status, summaryClass, runtimeCommandHeads }));
     const unexpectedAfter = afterSchedule.filter((args) => !isLaunch(args) && !isReadOnly(args));
     assert.equal(unexpectedAfter.length, 0, 'Unexpected runtime calls after the scheduled run: ' +
       JSON.stringify(unexpectedAfter.map((args) => args.slice(0, 2).map((token) =>
