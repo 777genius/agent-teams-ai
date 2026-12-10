@@ -740,7 +740,61 @@ test('TEST CPU source publication attribution is closed and preserves existing c
   assert.equal(projected.categories[0]!.exclusiveSamples, 1);
   assert.equal(projected.categories[2]!.exclusiveSamples, 1);
   assert.equal(projected.categories[5]!.exclusiveSamples, negative.length);
+  assert.deepEqual(projected.runtimeSourceDetails.rows.map(row => [row.family, row.exclusiveSamples]), [
+    ['prepared-identity', 1], ['source-preparation', 3], ['source-custody', 3],
+    ['executable-qualification', 1], ['publication-transition', 4], ['physical-header', 0], ['residual', 0],
+  ]);
   for (const secret of [...paths, ...negative, privateFunction, 'TEST-secret', 'node-fs.js'])
+    assert.equal(JSON.stringify(projected).includes(secret), false);
+});
+
+test('TEST CPU source owner details partition source samples and retain overlapping Header descendants', async () => {
+  const privateName = 'TEST-private-source-owner-token', frame = (path: string, name = privateName) =>
+    controlledCpuFrame(path, name);
+  const prepared = frame('composition/PreparedRuntimeSourceSeed.js'),
+    preparation = frame('composition/RuntimeSourcePreparation.ts'),
+    custody = frame('composition/RuntimeSourceIndex.js'),
+    qualification = frame('composition/runtimeSourceQualification.ts'),
+    transition = frame('composition/runtimeRecipe.js'),
+    header = frame('adapters/profile/FileHostFingerprintIdentity.ts'),
+    writer = frame('adapters/profile/ProfileWriterLease.js'),
+    receipt = frame('adapters/providers/FileManagementCommandStore.js'), leaf = frame('node-fs.js');
+  const native = (name: string) => frame('adapters/providers/RuntimeSourceNativeVersion.js', name);
+  const negative = ['foreign/FileHostFingerprintIdentity.js',
+    'adapters/profile/FileHostFingerprintIdentity.js?TEST-secret',
+    'composition/runtimeSourceQualification.js.map', 'composition/PreparedRuntimeSourceSeedExtra.js',
+    'composition/runtimesourcequalification.js', 'adapters/profile/FileHostFingerprintIdentity.js.map'];
+  const projected = await projectControlledCpuStacks([
+    [prepared, leaf], [preparation, leaf], [custody, leaf], [qualification, leaf], [transition, leaf],
+    [prepared, header, leaf], [prepared, header, writer, leaf], [custody, receipt, writer, leaf],
+    [transition, prepared, preparation, prepared, leaf],
+    [native('assertRuntimeSourceOriginal'), leaf], [native('qualifyRuntimeSourcePublication'), leaf],
+    [frame('adapters\\profile\\FileHostFingerprintIdentity.js'), leaf],
+    ...negative.slice(0, 5).map(path => [frame(path), leaf]),
+    [native(privateName + '-assertRuntimeSourceOriginal'), leaf], [frame(negative[5]!), leaf],
+  ]);
+  assert.equal(projected.runtimeSourceDetails.attribution, 'closed-source-owner-families');
+  const rows = projected.runtimeSourceDetails.rows;
+  assert.deepEqual(rows.map(row => [row.family, row.exclusiveSamples, row.exclusiveSampledUs,
+    row.inclusiveSamples, row.inclusiveSampledUs]), [
+    ['prepared-identity', 2, 100, 4, 230], ['source-preparation', 1, 20, 2, 110],
+    ['source-custody', 2, 130, 3, 210], ['executable-qualification', 1, 40, 1, 40],
+    ['publication-transition', 3, 340, 4, 430], ['physical-header', 1, 60, 3, 250],
+    ['residual', 0, 0, 0, 0],
+  ]);
+  assert.deepEqual(projected.categories.map(row => [row.exclusiveSamples, row.exclusiveSampledUs,
+    row.inclusiveSamples, row.inclusiveSampledUs]), [
+    [0, 0, 0, 0], [0, 0, 0, 0], [2, 150, 2, 150], [0, 0, 0, 0], [0, 0, 0, 0],
+    [7, 1060, 7, 1060], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [10, 690, 12, 840],
+  ], 'adding source-owner detail must not change any original category total');
+  assert.equal(rows.reduce((sum, row) => sum + row.exclusiveSamples, 0), projected.categories[9]!.exclusiveSamples);
+  assert.equal(rows.reduce((sum, row) => sum + row.exclusiveSampledUs, 0), projected.categories[9]!.exclusiveSampledUs);
+  assert.equal(rows[5]!.inclusiveSampledUs - rows[5]!.exclusiveSampledUs, 190,
+    'Header descendants include 70 writer-category units and 120 units with no source-category ancestor');
+  assert.ok(rows.reduce((sum, row) => sum + row.inclusiveSampledUs, 0) > projected.categories[9]!.inclusiveSampledUs,
+    'inclusive families overlap across parents and other categories; they are not additive');
+  for (const secret of [...negative, privateName, 'TEST-secret', 'node-fs.js', 'FileHostFingerprintIdentity',
+    'FileManagementCommandStore', 'assertRuntimeSourceOriginal', 'qualifyRuntimeSourcePublication'])
     assert.equal(JSON.stringify(projected).includes(secret), false);
 });
 

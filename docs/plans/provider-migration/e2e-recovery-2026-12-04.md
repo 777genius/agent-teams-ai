@@ -4,6 +4,37 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Distinguish original publication identity and custody costs
+
+M15 / P5–P6 / P8; current main baseline `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`,
+original Host qualification contract, failed source `e569978176b35ec5a5a7d5f3d53fa233e580f1a3`.
+Its source/dist/provider/Node/Bun/manifest digests match the preceding `6be8bee` failure.
+The unchanged original model-probe fails in 89.209 seconds at the first global
+configuration refresh, before replay/project/catalog; the original 60-second RPC
+limit and cleanup pass. The bounded 50 ms profile is available and raw discarded.
+Of 61.239 sampled seconds, source-publication accounts for 37.958 exclusive seconds
+and writer authority for 12.347. Their ancestry overlaps with configuration reads;
+these observations prove active publication cost, not a particular optimization.
+The retained-material nominal 20-to-4 control does not describe this fresh holder:
+its proposed substitution would remove three seed guards but add two custody guards.
+No production replacement is justified by the current coarse projection.
+
+Extend only the existing CPU receipt with closed source-owner family totals,
+partitioning unchanged source-publication exclusive samples and separately marking
+one-per-stack overlapping inclusive families (including physical Header descendants).
+Retain existing category totals, sampler, 16 MiB limit, raw discard, timers, RPC,
+assertions and cleanup. Controls cover the partition, inclusive overlap across
+writer/config categories, sibling reset, exact path admission and privacy. Estimate:
+120–170 TEST/control lines; complexity 2/10, reliability 8/10, confidence 5/10 in a
+useful narrower attribution. After independent review, repeat one original model-probe
+on the committed source; choose a production fix only from the resulting evidence.
+
+The two TEST-file refinement adds 98 and removes 5 lines. Its new projection control
+first fails without the detail, then the full original close/privacy file passes
+11/11 (1.512 seconds, no skips/cancellations). Original category attribution and
+the bounded profile reader are byte-identical; root review and fast lint pass.
+This is diagnostic validation only; the fresh publication remains unqualified.
+
 ### Locate the original native model-probe source publication delay
 
 M15 / P5–P6 / P8, historical model-probe PASS baseline
