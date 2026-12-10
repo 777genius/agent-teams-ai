@@ -1,8 +1,13 @@
+import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import {
   captureHostProjectScheduleContext,
   captureHostScheduleTarget,
+  captureLegacyStoppedProjectFamily,
+  captureLegacyStoppedSource,
   HostSmartScheduleRuntimeAdapter,
   restoreHostScheduleTarget,
+  stoppedLegacyImportCommandId,
+  validateStoppedImportAction,
 } from '@features/agent-backend/main';
 
 import { runCapturedScheduledTask } from './runCapturedScheduledTask';
@@ -10,6 +15,7 @@ import { runCapturedScheduledTask } from './runCapturedScheduledTask';
 import type { CapturedScheduleRunPort } from './runCapturedScheduledTask';
 import type { DesktopBackendFeature } from '@features/agent-backend/main';
 import type { HostScheduleRuntimeFactory } from '@main/services/schedule/SelectedScheduleDispatcher';
+import type { Schedule } from '@shared/types';
 import type { IpcMainInvokeEvent } from 'electron';
 
 interface DesktopScheduleScope {
@@ -32,20 +38,68 @@ export function createDesktopHostSchedules(current: () => DesktopScheduleScope |
   };
   return {
     /** Only the authenticated foreground may create/rebind a background schedule target. */
-    async capture(event: IpcMainInvokeEvent, teamName: string) {
+    async capture(event: IpcMainInvokeEvent, teamName: string, originalSchedule?: Schedule) {
       const original = current(),
         selection = original?.captureSelection(),
         contextId = original?.captureSender(event);
+      const stoppedOriginal =
+        originalSchedule && !isHostTeamSelectionKey(teamName)
+          ? structuredClone(originalSchedule)
+          : undefined;
+      // The original backend remains available only when it was selected before this foreground action.
+      if (stoppedOriginal && !original?.selected) return undefined;
       if (!original?.selected || !contextId || contextId !== selection?.contextId)
         throw new Error('Captured Host schedule context unavailable');
-      const isCurrent = () =>
+      const scopeCurrent = () =>
         current() === original &&
         selection.isCurrent() &&
         original.captureSender(event) === contextId;
-      const target = await captureHostScheduleTarget(original.feature, contextId, teamName, {
+      let isCurrent = scopeCurrent,
+        selectedTeam = teamName;
+      if (stoppedOriginal) {
+        if (stoppedOriginal.teamName !== teamName || stoppedOriginal.hostTarget)
+          throw new Error('Original schedule target changed');
+        validateStoppedImportAction({ teamName, action: 'lookup' });
+        let source: ReturnType<typeof captureLegacyStoppedSource>;
+        try {
+          source = captureLegacyStoppedSource(teamName, contextId, scopeCurrent);
+        } catch {
+          throw new Error('Original stopped source is unavailable for this schedule');
+        }
+        isCurrent = () => scopeCurrent() && source.isCurrent();
+        const captured = await original.feature.captureStoppedImport(contextId, { isCurrent });
+        const receipts = await captured.client.list(
+          stoppedLegacyImportCommandId(source, contextId, teamName),
+          contextId,
+          { isCurrent }
+        );
+        const same = receipts.filter((receipt) => receipt.record.teamName === teamName);
+        const receipt = same[0];
+        if (
+          !isCurrent() ||
+          same.length !== 1 ||
+          receipt?.phase !== 'published' ||
+          receipt.record.contextId !== contextId ||
+          receipt.record.projectContext ||
+          receipt.source.sourceId !== source.sourceId
+        )
+          throw new Error('Original stopped import is unavailable for this schedule');
+        selectedTeam = hostTeamSelectionKey(receipt.record.binding.handleId);
+        if (!receipt.family) {
+          const family = await captureLegacyStoppedProjectFamily(source);
+          if (!isCurrent() || family?.entries.length)
+            throw new Error('Original single-team import cannot replace this project family');
+        }
+      }
+      const target = await captureHostScheduleTarget(original.feature, contextId, selectedTeam, {
         isCurrent,
       });
-      return { target, isCurrent };
+      if (!isCurrent()) throw new Error('Captured Host schedule context changed');
+      return {
+        target,
+        isCurrent,
+        ...(stoppedOriginal ? { stoppedImport: { original: stoppedOriginal } } : {}),
+      };
     },
     /** Cron restores its original owner independently of the currently visible tab. */
     create: (async (options) => {

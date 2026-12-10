@@ -3,12 +3,15 @@
  * concurrency locks, auto-pause on consecutive failures, and recovery.
  */
 
+import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ExecutionRequest, ScheduledTaskResult } from '../../../../src/main/services/schedule/ScheduledTaskExecutor';
 import type { ScheduleRepository } from '../../../../src/main/services/schedule/ScheduleRepository';
 import type { WarmUpFn } from '../../../../src/main/services/schedule/SchedulerService';
+import type { ScheduleTargetAdmission } from '@main/services/schedule/scheduledTeamTarget';
+import type { ScheduleDispatcher } from '@main/services/schedule/SelectedScheduleDispatcher';
 import type { Schedule, ScheduleChangeEvent, ScheduleRun } from '@shared/types';
 
 // ---------------------------------------------------------------------------
@@ -595,6 +598,139 @@ describe('SchedulerService', () => {
     expect(cleared.maxTurns).toBe(100);
 
     await service.stop();
+  });
+
+  describe('explicit stopped-import schedule update', () => {
+    async function fixture() {
+      const original = makeSchedule({ teamName: 'TEST-stopped-source', status: 'paused',
+        warmUpMinutes: 0, lastRunAt: '2026-01-02T00:00:00.000Z' });
+      await repo.saveSchedule(original);
+      const admission: ScheduleTargetAdmission = {
+        target: { kind: 'host', handleId: 'TEST-original-handle', contextId: 'TEST-project',
+          ownerResourceRef: 'TEST-original-owner', teamResourceRef: 'TEST-original-team' },
+        stoppedImport: { original: structuredClone(original) },
+        isCurrent: vi.fn(() => true),
+      };
+      const dispatcher: ScheduleDispatcher = {
+        supportsHost: true, assertCanSchedule: vi.fn(async () => {}),
+        dispatch: vi.fn(async () => ({ kind: 'skipped', summary: 'TEST unused' })),
+      };
+      const allow = vi.fn(async () => true);
+      const service = new SchedulerService(repo, executor, warmUpFn, dispatcher, allow);
+      service.setChangeEmitter((event) => events.push(event));
+      return { original, admission, dispatcher, allow, service };
+    }
+
+    it('retains the same record and history while deriving its target only from Main admission', async () => {
+      const f = await fixture();
+      const history: ScheduleRun = { id: 'TEST-original-history', scheduleId: f.original.id,
+        teamName: f.original.teamName, status: 'completed', retryCount: 0,
+        scheduledFor: f.original.createdAt, startedAt: f.original.createdAt };
+      await repo.saveRun(history);
+      const patch = { label: 'TEST reviewed schedule', teamName: 'TEST-foreign',
+        hostTarget: { ...f.admission.target, handleId: 'TEST-foreign-handle' } };
+      const updated = await f.service.updateSchedule(f.original.id, patch, f.admission);
+      expect(updated).toEqual({ ...f.original, label: patch.label, maxBudgetUsd: undefined,
+        teamName: hostTeamSelectionKey(f.admission.target.handleId),
+        hostTarget: f.admission.target, updatedAt: expect.any(String) });
+      expect(await repo.getSchedule(f.original.id)).toEqual(updated);
+      expect(await repo.listRuns(f.original.id)).toEqual([history]);
+      expect(f.allow).toHaveBeenCalledWith(updated.teamName, { from: f.original.launchConfig.cwd });
+      expect(f.dispatcher.dispatch).not.toHaveBeenCalled();
+      expect(executor.execute).not.toHaveBeenCalled();
+      await f.service.stop();
+    });
+
+    it('keeps ordinary legacy Update unchanged and refuses a Host target without stopped-import proof', async () => {
+      const f = await fixture();
+      const ordinary = await f.service.updateSchedule(f.original.id, { label: 'TEST ordinary' });
+      expect(ordinary.teamName).toBe(f.original.teamName);
+      expect(ordinary.hostTarget).toBeUndefined();
+      await expect(f.service.updateSchedule(f.original.id, {}, {
+        target: f.admission.target, isCurrent: f.admission.isCurrent,
+      })).rejects.toThrow('require owner-aware scheduling');
+      expect(await repo.getSchedule(f.original.id)).toEqual(ordinary);
+      await f.service.stop();
+    });
+
+    it('refuses a stale full snapshot before admission even when id, name and timestamp match', async () => {
+      const f = await fixture();
+      const changed = { ...f.original, launchConfig: { ...f.original.launchConfig,
+        allowedTools: ['TEST-new-tool'] } };
+      await repo.saveSchedule(changed);
+      await expect(f.service.updateSchedule(f.original.id, {}, f.admission))
+        .rejects.toThrow('Scheduled team context changed');
+      expect(f.allow).not.toHaveBeenCalled();
+      expect(await repo.getSchedule(f.original.id)).toEqual(changed);
+      await f.service.stop();
+    });
+
+    it('does not use a stopped-import proof to replace an existing Host owner', async () => {
+      const f = await fixture();
+      const existing = { ...f.original, teamName: hostTeamSelectionKey('TEST-existing-handle'),
+        hostTarget: { ...f.admission.target, handleId: 'TEST-existing-handle' } };
+      await repo.saveSchedule(existing);
+      const admission = { ...f.admission, stoppedImport: { original: structuredClone(existing) } };
+      await expect(f.service.updateSchedule(existing.id, {}, admission))
+        .rejects.toThrow('Scheduled team context changed');
+      expect(await repo.getSchedule(existing.id)).toEqual(existing);
+      await f.service.stop();
+    });
+
+    it.each(['metadata', 'deleted', 'revoked'] as const)(
+      'rechecks the original record and authority after awaited admission: %s', async (change) => {
+        const f = await fixture();
+        const changed = { ...f.original, launchConfig: { ...f.original.launchConfig,
+          prompt: 'TEST concurrent saved prompt' } };
+        vi.mocked(f.dispatcher.assertCanSchedule).mockImplementationOnce(async () => {
+          if (change === 'metadata') await repo.saveSchedule(changed);
+          else if (change === 'deleted') await repo.deleteSchedule(f.original.id);
+          else vi.mocked(f.admission.isCurrent).mockReturnValue(false);
+        });
+        await expect(f.service.updateSchedule(f.original.id, {}, f.admission)).rejects.toThrow(
+          change === 'deleted' ? 'Schedule no longer exists' : 'Scheduled team context changed'
+        );
+        expect(await repo.getSchedule(f.original.id)).toEqual(
+          change === 'deleted' ? null : change === 'metadata' ? changed : f.original
+        );
+        expect(events).toEqual([]);
+        await f.service.stop();
+      }
+    );
+
+    it.each(['before-admission', 'during-admission'] as const)(
+      'preserves an active original occurrence %s instead of rebinding it', async (when) => {
+        const f = await fixture();
+        executor.execute.mockImplementation(() => new Promise(() => {}));
+        let active: ScheduleRun | undefined;
+        if (when === 'before-admission') active = await f.service.triggerNow(f.original.id);
+        else f.allow.mockImplementationOnce(async () => {
+          active = await f.service.triggerNow(f.original.id);
+          return true;
+        });
+        await expect(f.service.updateSchedule(f.original.id, {}, f.admission))
+          .rejects.toThrow('Scheduled team context changed');
+        expect(active?.teamName).toBe(f.original.teamName);
+        expect(await repo.getSchedule(f.original.id)).toEqual(f.original);
+        expect((await repo.listRuns(f.original.id)).map(run => run.id)).toContain(active!.id);
+        expect(events.filter(event => event.type === 'schedule-updated')).toEqual([]);
+        await f.service.stop();
+      }
+    );
+
+    it('checks currentness again inside the original metadata write fence', async () => {
+      const f = await fixture();
+      const update = vi.mocked(repo.updateSchedule).getMockImplementation()!;
+      vi.mocked(repo.updateSchedule).mockImplementationOnce(async (id, change) => {
+        vi.mocked(f.admission.isCurrent).mockReturnValue(false);
+        return update(id, change);
+      });
+      await expect(f.service.updateSchedule(f.original.id, {}, f.admission))
+        .rejects.toThrow('Scheduled team context changed');
+      expect(await repo.getSchedule(f.original.id)).toEqual(f.original);
+      expect(events).toEqual([]);
+      await f.service.stop();
+    });
   });
 
   it('deleteSchedule() removes schedule and emits event', async () => {

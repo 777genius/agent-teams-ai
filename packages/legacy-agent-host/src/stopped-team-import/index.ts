@@ -7,6 +7,7 @@ export type {
   StoppedTeamSource,
   StoppedImportContext,
   StoppedTeamImportRequest,
+  StoppedImportFamilyEntry,
 } from './contracts.js';
 export {
   importCategories,
@@ -14,7 +15,7 @@ export {
   importRequestSchema,
   stoppedImportReceiptSchema,
 } from './contracts.js';
-export { exportStoppedTeam, readImportBytes, validateStoppedSnapshot } from './snapshot.js';
+export { exportStoppedTeam, readImportBytes, validateStoppedSnapshot, STOPPED_IMPORT_LIMITS } from './snapshot.js';
 export { FileStoppedTeamImport } from './FileStoppedTeamImport.js';
 export type { StoppedImportReceipt, StoppedImportOptions } from './FileStoppedTeamImport.js';
 export { FileStoppedSnapshotResolver } from './FileStoppedSnapshotResolver.js';

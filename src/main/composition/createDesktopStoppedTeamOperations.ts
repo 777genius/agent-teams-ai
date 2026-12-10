@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  captureLegacyStoppedProjectFamily,
   captureLegacyStoppedSource,
   createRetainedLegacyLaunchScope,
   createRetainedLegacyOpenDiagnostic,
@@ -184,6 +185,7 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
             request: input,
             guard: { isCurrent },
             owners: captured.value,
+            captureFamily: captureLegacyStoppedProjectFamily,
             observeFailure: observeImportFailure,
             captureSource: () => {
               if (!source)

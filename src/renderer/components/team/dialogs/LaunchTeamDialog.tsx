@@ -158,6 +158,7 @@ import {
   updateProviderCheck,
 } from './ProvisioningProviderStatusList';
 import { readLaunchPrepareModelIssues } from './readLaunchPrepareModelIssues';
+import { stoppedTeamScheduleSelection } from './stoppedTeamLaunch';
 import { TeamLaunchConflictNotice } from './TeamLaunchConflictNotice';
 import {
   analyzeTeammateRuntimeCompatibility,
@@ -258,6 +259,15 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   // Team name: always present for launch mode, may be absent in schedule mode (standalone page)
   const propsTeamName = props.teamName ?? '';
   const [selectedTeamName, setSelectedTeamName] = useState('');
+  const [scheduleSelectionPending, setScheduleSelectionPending] = useState(false);
+  const scheduleSelection = useRef<AbortController | null>(null);
+  useEffect(() => {
+    setScheduleSelectionPending(false);
+    return () => {
+      scheduleSelection.current?.abort();
+      scheduleSelection.current = null;
+    };
+  }, [open]);
   const { teamByName, openDashboard } = useStore(
     useShallow((s) => ({
       teamByName: s.teamByName,
@@ -2110,7 +2120,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
 
   const handleSubmit = (): void => {
     if (gatewayBindings.pending) return;
-    if (ownerHydrationPending) return;
+    if (ownerHydrationPending || scheduleSelectionPending) return;
     if (resume.selected) {
       void resume
         .submit()
@@ -2194,6 +2204,23 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
           openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
           closeDialog();
         } else {
+          if (isEditing && !isHostTeamSelectionKey(effectiveTeamName)) {
+            const controller = new AbortController();
+            scheduleSelection.current?.abort();
+            scheduleSelection.current = controller;
+            setScheduleSelectionPending(true);
+            try {
+              const selection = await stoppedTeamScheduleSelection(
+                effectiveTeamName,
+                'prepare',
+                controller.signal
+              );
+              if (!selection || controller.signal.aborted) return;
+            } finally {
+              if (scheduleSelection.current === controller) scheduleSelection.current = null;
+              if (!controller.signal.aborted) setScheduleSelectionPending(false);
+            }
+          }
           // Whole-team schedules must use the saved team launch profile, never
           // a legacy one-shot cwd or unsaved renderer project selection.
           const savedTeam = usesSavedTeamRuntime
@@ -2348,6 +2375,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   };
 
   const isDisabled =
+    scheduleSelectionPending ||
     gatewayBindings.pending ||
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
@@ -2512,8 +2540,8 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
             />
           ) : null}
           <fieldset
-            disabled={ownerHydrationPending}
-            aria-busy={ownerHydrationPending}
+            disabled={ownerHydrationPending || scheduleSelectionPending}
+            aria-busy={ownerHydrationPending || scheduleSelectionPending}
             className="space-y-4"
           >
             {needsTeamSelector ? (
@@ -2521,9 +2549,29 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                 teamByName={teamByName}
                 selectedTeamName={selectedTeamName}
                 onValueChange={(name) => {
-                  setSelectedTeamName(name);
+                  scheduleSelection.current?.abort();
+                  const controller = new AbortController();
+                  scheduleSelection.current = controller;
+                  setSelectedTeamName('');
+                  setScheduleSelectionPending(true);
                   setScheduleFormTouched(true);
                   setLocalError(null);
+                  void stoppedTeamScheduleSelection(name, 'prepare', controller.signal)
+                    .then((selected) => {
+                      if (selected && !controller.signal.aborted) setSelectedTeamName(selected);
+                    })
+                    .catch((error) => {
+                      if (!controller.signal.aborted)
+                        setLocalError(
+                          error instanceof Error ? error.message : 'Stopped team import unavailable'
+                        );
+                    })
+                    .finally(() => {
+                      if (scheduleSelection.current === controller) {
+                        scheduleSelection.current = null;
+                        setScheduleSelectionPending(false);
+                      }
+                    });
                 }}
               />
             ) : null}

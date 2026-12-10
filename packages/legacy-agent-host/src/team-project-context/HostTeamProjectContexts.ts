@@ -262,7 +262,7 @@ export class HostTeamProjectContexts {
     let definitionReceipt = definition ? target.team.connection.lookupRoster(definition.commandId, definition.roster) : undefined;
     if (source.revision !== (definitionReceipt?.revision ?? selection.sourceRevision)) throw new TeamOwnerError('conflict');
     if (prior && (!definition || definitionReceipt)) {
-      const creation = this.options.registry.lookup(effectId('project-context-create', target.team.definition.binding.teamId, project.key), target.team.definition.scope.projectId);
+      const creation = this.retainedHistory(target, project);
       if (!creation || creation.phase !== 'published' || creation.record.projectContext?.logicalHandleId !== target.handleId ||
           creation.record.projectContext.logicalTeamId !== target.team.definition.binding.teamId || creation.record.projectContext.projectKey !== project.key)
         throw new TeamOwnerError('hold');
@@ -307,9 +307,18 @@ export class HostTeamProjectContexts {
       rosterCommandId: record.rosterCommandId, sourceRevision: record.sourceRevision } };
   }
 
-  ensureHistory(target: HostProjectTarget, project: { key: string; path: string }, source = this.current(target.team, true)): TeamRegistryReceipt {
+  private retainedHistory(target: HostProjectTarget, project: { key: string; path: string }): History | undefined {
+    const source = this.logical(target);
+    const history = this.histories(target, source.all).find(row => row.record.projectContext!.projectKey === project.key);
+    if (history && history.record.projectContext!.projectPath !== project.path) throw new TeamOwnerError('conflict');
+    return history;
+  }
+
+  ensureHistory(target: HostProjectTarget, project: { key: string; path: string }, source = this.current(target.team, true)): Pick<TeamRegistryReceipt, 'record' | 'phase'> {
     if (source.savedSettings?.projectContextMode !== 'per_project') throw new TeamOwnerError('invalid');
     const logicalTeamId = target.team.definition.binding.teamId, contextId = target.team.definition.scope.projectId;
+    const retained = this.retainedHistory(target, project);
+    if (retained) return retained;
     const commandId = effectId('project-context-create', logicalTeamId, project.key);
     const original = this.options.registry.lookup(commandId, contextId);
     if (original) {

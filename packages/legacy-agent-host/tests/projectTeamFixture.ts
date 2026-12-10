@@ -16,7 +16,7 @@ import { replaceRosterPayloadSchema } from '../dist/team/rosterSchema.js';
 import type { HostedTeam } from '../dist/composition/MemberEntry.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { HostedTeamDefinition } from '../dist/team-registry/definition.js';
-import type { TeamRegistryRecord } from '../dist/team-registry/contracts.js';
+import type { TeamRegistryList, TeamRegistryRecord } from '../dist/team-registry/contracts.js';
 import type { TeamSavedSettings } from '../dist/team/rosterSchema.js';
 import type { LiveRosterOperation } from '../dist/composition/executeLiveRosterMembership.js';
 import type { TestContext } from 'node:test';
@@ -32,6 +32,7 @@ export function stoppedDefinitionMembers(members: HostedTeamDefinition['members'
 export function openProjectTeamFixture(root: string, options: {
   executeLive?(input: LiveRosterOperation): Promise<unknown>;
   synchronizeHistory?(logical: HostedTeam, execution: HostedTeam, commandId: string): void;
+  additionalCatalog?(): TeamRegistryList;
 } = {}) {
   const contextId = 'TEST-context', principalId = 'TEST-user';
   const lease = acquireProfileWriterLease(root), teams = new Map<string, HostedTeam>();
@@ -57,7 +58,8 @@ export function openProjectTeamFixture(root: string, options: {
   };
   const registry = new TeamRegistry({ ownerId: profile.owner.ownerId, profileId: profile.owner.profileId,
     principalId, contextIds: [contextId], staticTeams: [], store: new FileTeamRegistryStore(root, assertCurrent),
-    assertWriter: assertCurrent, admit: (definition, fresh, published) => admitRegistryTeamNamespace(root, definition.binding, fresh, published), attach });
+    assertWriter: assertCurrent, admit: (definition, fresh, published) => admitRegistryTeamNamespace(root, definition.binding, fresh, published), attach,
+    ...(options.additionalCatalog ? { additionalCatalog: options.additionalCatalog } : {}) });
   registry.restore();
   const review = createHostProjectReviewFlowComposition({ profile, teams, stores, registry: () => registry, assertCurrent });
   const target = (record: TeamRegistryRecord) => ({ team: teams.get(record.teamId)!, handleId: record.binding.handleId });
@@ -90,7 +92,7 @@ export function openProjectTeamFixture(root: string, options: {
     return registry.list(contextId).teams.find(row => row.binding.handleId === view.executionHandleId)!;
   };
   return { root, profile, contextId, principalId, lease, registry, teams, stores, live, review, contexts, definitions,
-    project, target, create, prepare, child, close: () => lease.release() };
+    project, target, create, prepare, child, attach, close: () => lease.release() };
 }
 export function projectTeamFixture(t: TestContext, options: Parameters<typeof openProjectTeamFixture>[1] = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-project-team-')));

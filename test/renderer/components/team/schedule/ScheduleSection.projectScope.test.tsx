@@ -12,7 +12,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Schedule } from '@shared/types';
 
-const mocks = vi.hoisted(() => ({ schedules: [] as Schedule[] }));
+const mocks = vi.hoisted(() => ({ schedules: [] as Schedule[], select: vi.fn(), hold: vi.fn() }));
+vi.mock('@renderer/components/team/dialogs/stoppedTeamLaunch', () => ({
+  stoppedTeamScheduleSelection: mocks.select,
+  showStoppedTeamLaunchHold: mocks.hold,
+}));
 
 vi.mock('@features/localization/renderer', () => ({
   useAppTranslation: () => ({ t: (key: string) => key, resolvedLanguage: 'en' }),
@@ -39,7 +43,9 @@ vi.mock('@renderer/components/team/schedule/ScheduleRunLogDialog', () => ({
   ScheduleRunLogDialog: () => null,
 }));
 vi.mock('@renderer/components/team/CollapsibleTeamSection', () => ({
-  CollapsibleTeamSection: ({ children }: { children?: React.ReactNode }) => <section>{children}</section>,
+  CollapsibleTeamSection: ({ children }: { children?: React.ReactNode }) => (
+    <section>{children}</section>
+  ),
 }));
 vi.mock('@renderer/components/ui/tooltip', () => {
   const Slot = ({ children }: { children?: React.ReactNode }) => <>{children}</>;
@@ -51,7 +57,11 @@ vi.mock('@renderer/components/ui/popover', () => {
 });
 vi.mock('@renderer/components/team/dialogs/LaunchTeamDialog', () => ({
   LaunchTeamDialog: (props: { teamName?: string; projectScope?: unknown }) => (
-    <div data-testid="dialog" data-team={props.teamName} data-scope={JSON.stringify(props.projectScope ?? null)} />
+    <div
+      data-testid="dialog"
+      data-team={props.teamName}
+      data-scope={JSON.stringify(props.projectScope ?? null)}
+    />
   ),
 }));
 vi.mock('@renderer/components/team/dialogs/LaunchTeamDialogLoadingFallback', () => ({
@@ -81,6 +91,12 @@ describe('schedules of a team with separate history per project', () => {
   let root: ReturnType<typeof createRoot>;
 
   beforeEach(() => {
+    mocks.select
+      .mockReset()
+      .mockImplementation(async (teamName: string, action: string) =>
+        action === 'lookup' ? undefined : teamName
+      );
+    mocks.hold.mockReset();
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     mocks.schedules = [
       schedule('s1', 'builders', '/work/project-a'),
@@ -100,7 +116,9 @@ describe('schedules of a team with separate history per project', () => {
 
   it('lists one list under the team and names the project of every schedule', async () => {
     await act(async () => {
-      root.render(<ScheduleSection teamName="builders" projectScope={{ projectPath: '/work/project-a' }} />);
+      root.render(
+        <ScheduleSection teamName="builders" projectScope={{ projectPath: '/work/project-a' }} />
+      );
     });
     expect(host.textContent).toContain('project-a');
     expect(host.textContent).toContain('project-b');
@@ -117,27 +135,75 @@ describe('schedules of a team with separate history per project', () => {
 
   it('hands the shown project to the schedule dialog as the default', async () => {
     await act(async () => {
-      root.render(<ScheduleSection teamName="builders" projectScope={{ projectPath: '/work/project-a' }} />);
+      root.render(
+        <ScheduleSection teamName="builders" projectScope={{ projectPath: '/work/project-a' }} />
+      );
     });
-    const add = [...host.querySelectorAll('button')].find(
-      (button) => button.textContent?.includes('schedule.actions.addSchedule')
+    const add = [...host.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('schedule.actions.addSchedule')
     );
     await act(async () => add?.click());
     await vi.waitFor(() => expect(host.querySelector('[data-testid="dialog"]')).not.toBeNull());
     const dialog = host.querySelector('[data-testid="dialog"]');
     expect(dialog?.getAttribute('data-team')).toBe('builders');
-    expect(JSON.parse(dialog?.getAttribute('data-scope') ?? 'null')).toEqual({ projectPath: '/work/project-a' });
+    expect(JSON.parse(dialog?.getAttribute('data-scope') ?? 'null')).toEqual({
+      projectPath: '/work/project-a',
+    });
   });
 
   it('shows the schedules of the logical team, not of the project copy shown on screen', async () => {
     await act(async () => {
       root.render(
-        <TeamScheduleSection teamName="ptc-token-a" logicalTeamName="builders" projectPath="/work/project-a" />
+        <TeamScheduleSection
+          teamName="ptc-token-a"
+          logicalTeamName="builders"
+          projectPath="/work/project-a"
+        />
       );
     });
     expect(host.textContent).toContain('project-a');
     expect(host.textContent).not.toContain('other-team');
     expect(host.textContent).not.toContain('perProjectUnavailable');
+  });
+
+  it('creates against the exact imported logical selection and shows its project schedule on reopen', async () => {
+    mocks.select.mockResolvedValue('host-team:TEST-original-family');
+    mocks.schedules.push(
+      schedule('host-original', 'host-team:TEST-original-family', '/work/project-a')
+    );
+    await act(async () => {
+      root.render(
+        <TeamScheduleSection
+          teamName="ptc-token-a"
+          logicalTeamName="builders"
+          projectPath="/work/project-a"
+        />
+      );
+    });
+    const add = [...host.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('schedule.actions.addSchedule')
+    );
+    await act(async () => add?.click());
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="dialog"]')).not.toBeNull());
+    expect(host.querySelector('[data-testid="dialog"]')?.getAttribute('data-team')).toBe(
+      'host-team:TEST-original-family'
+    );
+    expect(mocks.select).toHaveBeenCalledWith('builders', 'prepare', expect.any(AbortSignal));
+    expect(host.querySelectorAll('[title^="/work/"]')).toHaveLength(3);
+  });
+
+  it('a held family never opens the schedule dialog with its legacy name', async () => {
+    mocks.select.mockImplementation(async (_teamName: string, action: string) => {
+      if (action === 'lookup') return undefined;
+      throw new Error('TEST original family custody unverified');
+    });
+    await act(async () => root.render(<ScheduleSection teamName="builders" />));
+    const add = [...host.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('schedule.actions.addSchedule')
+    );
+    await act(async () => add?.click());
+    expect(mocks.hold).toHaveBeenCalledOnce();
+    expect(host.querySelector('[data-testid="dialog"]')).toBeNull();
   });
 
   it('keeps ordinary teams on their own name without a project scope', async () => {
@@ -174,7 +240,9 @@ describe('schedules of a team with separate history per project', () => {
     });
 
     it('leaves ordinary teams and launches alone', () => {
-      expect(scheduleScope({ mode: 'schedule' }, { projectPath: '/p' }).projectScope).toBeUndefined();
+      expect(
+        scheduleScope({ mode: 'schedule' }, { projectPath: '/p' }).projectScope
+      ).toBeUndefined();
       expect(scheduleScope({ mode: 'schedule' }, undefined).projectScope).toBeUndefined();
       expect(scheduleScope({ mode: 'launch', defaultProjectPath: '/p' }, perProject)).toEqual({
         projectScope: undefined,
@@ -185,16 +253,27 @@ describe('schedules of a team with separate history per project', () => {
 
   it('a schedule of a per-project team can not be saved without a project folder', () => {
     const base = {
-      isSchedule: true, mode: 'agent' as const, targetMember: '', teamName: 'builders',
-      prompt: 'go', cronExpression: '0 9 * * 1-5', timezone: 'UTC', selectedProjectPathDeleted: false,
-      isCustomCwd: false, customFolderBlocksSubmit: false, worktreeGitBlockingMessage: null,
-      rosterUnavailable: 'roster', recipientUnavailable: 'recipient',
+      isSchedule: true,
+      mode: 'agent' as const,
+      targetMember: '',
+      teamName: 'builders',
+      prompt: 'go',
+      cronExpression: '0 9 * * 1-5',
+      timezone: 'UTC',
+      selectedProjectPathDeleted: false,
+      isCustomCwd: false,
+      customFolderBlocksSubmit: false,
+      worktreeGitBlockingMessage: null,
+      rosterUnavailable: 'roster',
+      recipientUnavailable: 'recipient',
     };
     // A scoped team is validated like a one-shot schedule: the folder is its own, not the saved one.
     expect(validateScheduleForm({ ...base, usesSavedTeamRuntime: false, cwd: '' })).toContain(
       'Working directory is required'
     );
-    expect(validateScheduleForm({ ...base, usesSavedTeamRuntime: false, cwd: '/work/a' })).toEqual([]);
+    expect(validateScheduleForm({ ...base, usesSavedTeamRuntime: false, cwd: '/work/a' })).toEqual(
+      []
+    );
   });
 
   describe('scheduleCwd: the folder a saved schedule is made for', () => {
@@ -208,7 +287,9 @@ describe('schedules of a team with separate history per project', () => {
 
     it('keeps the saved folder of an ordinary team', () => {
       expect(scheduleCwd({ cwd: '/team' }, null, '/picked')).toBe('/team');
-      expect(scheduleCwd({ cwd: '/team', projectContextMode: 'shared' }, existing, '/x')).toBe('/team');
+      expect(scheduleCwd({ cwd: '/team', projectContextMode: 'shared' }, existing, '/x')).toBe(
+        '/team'
+      );
     });
 
     it('a per-project team keeps the project of its schedule, never the folder it was created in', () => {
@@ -222,7 +303,9 @@ describe('schedules of a team with separate history per project', () => {
     });
 
     it('fails closed for a new schedule when the dialog did not know the team keeps history per project', () => {
-      expect(() => scheduleCwd(created, null, '/first-in-list')).toThrow(/separate history per project/);
+      expect(() => scheduleCwd(created, null, '/first-in-list')).toThrow(
+        /separate history per project/
+      );
     });
   });
 });

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   loadExistingTeamLaunchDialog,
   stoppedTeamLaunchSelection,
+  stoppedTeamScheduleSelection,
 } from '../../../../../src/renderer/components/team/dialogs/stoppedTeamLaunch';
 import { useStoppedTeamLaunchDialog } from '../../../../../src/renderer/components/team/dialogs/useStoppedTeamLaunchDialog';
 import {
@@ -65,6 +66,43 @@ beforeEach(() => {
   }));
 });
 describe('existing stopped Team Launch dialog handoff', () => {
+  it('Schedule uses the stopped import without ever offering an original-runtime choice', async () => {
+    expect(await stoppedTeamScheduleSelection('TEST-legacy')).toBe('host-team:TEST-import');
+    expect(f.fetchTeams).toHaveBeenCalledOnce();
+    expect(f.stoppedImport).toHaveBeenCalledExactlyOnceWith({
+      teamName: 'TEST-legacy',
+      action: 'prepare',
+    });
+    expect(f.confirm).not.toHaveBeenCalled();
+    f.stoppedImport.mockResolvedValueOnce({
+      ok: false,
+      reason: 'native-custody-unverified',
+      outcome: 'not-dispatched',
+    });
+    await expect(stoppedTeamScheduleSelection('TEST-legacy')).rejects.toThrow(
+      'not proven released'
+    );
+    expect(f.confirm).not.toHaveBeenCalled();
+  });
+
+  it('Schedule reopening only looks up the original import and never hydrates or migrates a new source', async () => {
+    expect(await stoppedTeamScheduleSelection('TEST-legacy', 'lookup')).toBe(
+      'host-team:TEST-import'
+    );
+    expect(f.stoppedImport).toHaveBeenCalledExactlyOnceWith({
+      teamName: 'TEST-legacy',
+      action: 'lookup',
+    });
+    expect(f.getData).not.toHaveBeenCalled();
+    expect(f.fetchTeams).not.toHaveBeenCalled();
+  });
+
+  it('Schedule refuses stale UI capture after the original import has already completed', async () => {
+    f.fetchTeams.mockImplementationOnce(async () => invalidateContextScopedRequestEpoch());
+    await expect(stoppedTeamScheduleSelection('TEST-legacy')).rejects.toThrow('context changed');
+    expect(f.stoppedImport).toHaveBeenCalledOnce();
+    expect(f.confirm).not.toHaveBeenCalled();
+  });
   it('actual metadata-only draft imports before list fallback and keeps source HOLD visible', async () => {
     const importedData = {
       teamName: 'host-team:TEST-import',

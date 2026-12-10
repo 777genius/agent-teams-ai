@@ -11,6 +11,7 @@ import type {
   StoppedTeamImportResult,
 } from '../../contracts/stoppedImport';
 import type { DesktopBackendFeature } from '../composition/DesktopBackendFeature';
+import type { CapturedLegacyStoppedProjectFamily } from '../infrastructure/stopped-import/captureLegacyStoppedProjectFamily';
 import type {
   CapturedLegacyStoppedSource,
   LegacyStoppedSourceOwners,
@@ -21,6 +22,45 @@ import type {
   StoppedImportPrepareObservation,
 } from '../infrastructure/stopped-import/createStoppedImportDiagnostic';
 import type { BackendRequestGuard } from './backendBinding';
+import type {
+  StoppedImportFamilyEntry,
+  StoppedImportReceipt,
+} from '@agent-teams/legacy-agent-host/stopped-team-import';
+
+/** Retry carries the same immutable children; it never recaptures a newer source family. */
+function retainedFamilyRequest(
+  receipt: StoppedImportReceipt,
+  contextId: string
+): StoppedImportFamilyEntry[] | undefined {
+  const ids = new Set([receipt.record.teamId]),
+    handles = new Set([receipt.record.binding.handleId]);
+  const sources = new Set([receipt.source.sourceId]),
+    contexts = new Set<string>();
+  return receipt.family?.map((child) => {
+    const relation = child.record.projectContext;
+    if (
+      receipt.record.contextId !== contextId ||
+      child.record.contextId !== contextId ||
+      relation?.logicalHandleId !== receipt.record.binding.handleId ||
+      relation.logicalTeamId !== receipt.record.teamId ||
+      ids.has(child.record.teamId) ||
+      handles.has(child.record.binding.handleId) ||
+      sources.has(child.source.sourceId) ||
+      contexts.has(relation.workContextId)
+    )
+      throw new LegacyStoppedImportHold('source-changed');
+    ids.add(child.record.teamId);
+    handles.add(child.record.binding.handleId);
+    sources.add(child.source.sourceId);
+    contexts.add(relation.workContextId);
+    return {
+      ...child.source,
+      teamName: child.record.teamName,
+      workContextId: relation.workContextId,
+      projectPath: relation.projectPath,
+    };
+  });
+}
 
 export function validateStoppedImportAction(value: unknown): StoppedTeamImportAction {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('invalid');
@@ -41,6 +81,9 @@ export async function importStoppedLegacyTeam(options: {
   request: unknown;
   guard: BackendRequestGuard;
   captureSource(teamName: string): CapturedLegacyStoppedSource;
+  captureFamily?(
+    source: CapturedLegacyStoppedSource
+  ): Promise<CapturedLegacyStoppedProjectFamily | undefined>;
   owners: LegacyStoppedSourceOwners;
   observeFailure?: StoppedImportDiagnosticSink;
 }): Promise<StoppedTeamImportResult> {
@@ -85,8 +128,18 @@ export async function importStoppedLegacyTeam(options: {
       observe(phase, undefined, 'not-dispatched', 'receipt-conflict');
       return { ok: false, reason: 'held', outcome: 'not-dispatched' };
     }
+    // A historical single-product intent is immutable; it cannot be enlarged on reopen.
+    if (
+      receipt &&
+      !receipt.family &&
+      source &&
+      options.captureFamily &&
+      (await options.captureFamily(source))?.entries.length
+    )
+      return { ok: false, reason: 'held', outcome: 'not-dispatched' };
     if (receipt?.phase === 'held' && input.action === 'retry') {
       phase = 'retry';
+      const family = retainedFamilyRequest(receipt, options.contextId);
       effect = true;
       receipt = await target.client.retry(
         receipt.commandId,
@@ -95,19 +148,24 @@ export async function importStoppedLegacyTeam(options: {
           sourceId: receipt.source.sourceId,
           snapshotDigest: receipt.source.snapshotDigest,
           teamName: receipt.record.teamName,
+          ...(family ? { family } : {}),
         },
         guard
       );
     } else if (!receipt && input.action === 'prepare') {
       phase = 'prepare';
       if (!source) throw new LegacyStoppedImportHold('source-unreadable');
-      const live = { isCurrent: () => guard.isCurrent() && source.isCurrent() };
+      const family = await options.captureFamily?.(source);
+      const live = {
+        isCurrent: () => guard.isCurrent() && source.isCurrent() && (!family || family.isCurrent()),
+      };
       const request = await prepareStoppedLegacyImport({
         source,
         owners: options.owners,
         target: target.authority,
         destinationTeamName: input.teamName,
         observation: prepareObservation,
+        ...(family ? { family } : {}),
       });
       phase = 'publish-guard';
       assertBackendRequestGuard(live);
@@ -137,7 +195,12 @@ export async function importStoppedLegacyTeam(options: {
     phase = 'published-source';
     if (source && !source.isCurrent()) throw new LegacyStoppedImportHold('source-changed');
     phase = 'register';
+    retainedFamilyRequest(receipt, options.contextId);
     await target.registerPublished(receipt.record);
+    for (const child of receipt.family ?? []) {
+      assertBackendRequestGuard(guard, 'unknown');
+      await target.registerPublished(child.record);
+    }
     phase = 'final-guard';
     assertBackendRequestGuard(guard, 'unknown');
     return { ok: true, selection: hostTeamSelectionKey(receipt.record.binding.handleId) };

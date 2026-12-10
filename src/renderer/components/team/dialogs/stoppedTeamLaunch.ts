@@ -361,3 +361,42 @@ export function showStoppedTeamLaunchHold(error: unknown): void {
     variant: 'danger',
   });
 }
+
+/** Schedule is an explicit stopped-product handoff; it never acquires an original-runtime choice. */
+export async function stoppedTeamScheduleSelection(
+  teamName: string,
+  action: 'prepare' | 'lookup' = 'prepare',
+  signal?: AbortSignal
+): Promise<string | undefined> {
+  if (isHostTeamSelectionKey(teamName) || !api.agentBackend) return teamName;
+  const epoch = captureContextScopedRequestEpoch();
+  const current = () => !signal?.aborted && isContextScopedRequestEpochCurrent(epoch);
+  const check = () => {
+    if (!current()) throw new StoppedTeamLaunchHold('Team context changed. Reopen Schedule.');
+  };
+  if (action === 'lookup') {
+    const result = await api.agentBackend.stoppedImport?.({ teamName, action });
+    check();
+    if (!result?.ok) return undefined;
+    parseHostTeamSelectionKey(result.selection);
+    return result.selection;
+  }
+  let alive: boolean;
+  try {
+    const data = await api.teams.getData(teamName, { includeMemberBranches: false });
+    if (typeof data.isAlive !== 'boolean')
+      throw new StoppedTeamLaunchHold('Stopped team state is unavailable. Reopen Schedule.');
+    alive = data.isAlive;
+  } catch (error) {
+    if (!(error instanceof Error && error.message.includes('TEAM_DRAFT'))) throw error;
+    alive = false;
+  }
+  check();
+  const selected = await stoppedTeamLaunchSelection(teamName, alive, undefined, signal);
+  check();
+  if (selected !== teamName) {
+    await useStore.getState().fetchTeams();
+    check();
+  }
+  return selected;
+}

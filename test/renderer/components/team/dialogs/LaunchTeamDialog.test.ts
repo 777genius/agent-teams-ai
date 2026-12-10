@@ -30,6 +30,19 @@ const fetchCliProviderStatus = vi.fn<
 >(async () => true);
 const createSchedule = vi.fn();
 const updateSchedule = vi.fn();
+const stoppedScheduleSelection = vi.hoisted(() => ({
+  prepare:
+    vi.fn<
+      (
+        teamName: string,
+        action: 'prepare' | 'lookup',
+        signal?: AbortSignal
+      ) => Promise<string | undefined>
+    >(),
+}));
+vi.mock('@renderer/components/team/dialogs/stoppedTeamLaunch', () => ({
+  stoppedTeamScheduleSelection: stoppedScheduleSelection.prepare,
+}));
 const retainedLaunchTeam = vi.fn<
   (request: TeamLaunchRequest, dispatch?: TeamsAPI['launchTeam']) => Promise<void>
 >(async (request, dispatch) => {
@@ -3820,6 +3833,7 @@ describe('LaunchTeamDialog', () => {
   );
 
   beforeEach(() => {
+    stoppedScheduleSelection.prepare.mockReset().mockImplementation(async (teamName) => teamName);
     provisioningActivity.active = false;
     retainedAccountControls.fast = false;
     retainedAccountControls.models = false;
@@ -7256,6 +7270,14 @@ describe('LaunchTeamDialog', () => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       storeState.teamByName = perProjectTeam;
       vi.mocked(api.teams.getSavedRequest).mockResolvedValue(savedFromCreationProject as any);
+      let releaseSelection: (selection: string) => void = () => {
+        throw new Error('TEST selection not captured');
+      };
+      stoppedScheduleSelection.prepare.mockReturnValueOnce(
+        new Promise((resolve) => {
+          releaseSelection = resolve;
+        })
+      );
       // No projectScope: this is how the global Schedules page opens the dialog.
       const dialog = await renderScheduleDialog({
         schedule: {
@@ -7278,7 +7300,19 @@ describe('LaunchTeamDialog', () => {
       try {
         await flushCustomFolderProbe();
         await click(dialog.host, 'Save Changes');
+        expect(updateSchedule).not.toHaveBeenCalled();
+        expect(stoppedScheduleSelection.prepare).toHaveBeenCalledExactlyOnceWith(
+          'team-alpha',
+          'prepare',
+          expect.any(AbortSignal)
+        );
+        await act(async () => {
+          releaseSelection('host-team:TEST-imported-original');
+          await flush();
+        });
         expect(updateSchedule).toHaveBeenCalledTimes(1);
+        expect(updateSchedule.mock.calls[0]?.[0]).toBe('schedule-b');
+        expect(updateSchedule.mock.calls[0]?.[1]).not.toHaveProperty('teamName');
         expect(updateSchedule.mock.calls[0]?.[1]).toMatchObject({
           launchConfig: { cwd: '/tmp/project-b' },
         });
