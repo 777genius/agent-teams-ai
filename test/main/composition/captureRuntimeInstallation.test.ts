@@ -9,7 +9,7 @@ describe('Main runtime package acquisition scope', () => {
     const captureRuntimeSources = vi.fn(async () => {
       throw new Error('no source');
     });
-    const feature = { runtimeInstallationMode, captureRuntimeSources };
+    const feature = { runtimeInstallationMode, captureRuntimeSources, initializeFirstSelection: vi.fn() };
     const context = { contextId: 'local', isCurrent: () => true };
     await expect(captureRuntimeInstallation(feature, context, null, 'opencode')).rejects.toThrow(
       'sender'
@@ -31,7 +31,7 @@ describe('Main runtime package acquisition scope', () => {
     const captureRuntimeSources = vi.fn(async () => {
       throw new Error('Original account changed');
     });
-    const feature = { runtimeInstallationMode, captureRuntimeSources };
+    const feature = { runtimeInstallationMode, captureRuntimeSources, initializeFirstSelection: vi.fn() };
     const context = { contextId: 'local', isCurrent: () => true };
     const options = {
       projectPath: '/tmp/TEST-project',
@@ -58,6 +58,7 @@ describe('Main runtime package acquisition scope', () => {
 
   it('does not recover a failed configured source through package-only acquisition', async () => {
     const feature = {
+      initializeFirstSelection: vi.fn(),
       runtimeInstallationMode: vi.fn(async (): Promise<'captured' | 'package-only'> => 'captured'),
       captureRuntimeSources: vi.fn(async () => {
         throw new Error('Original source changed');
@@ -79,11 +80,40 @@ describe('Main runtime package acquisition scope', () => {
 it('retains support-only admission without borrowing a configured source', async () => {
   const captureRuntimeSources = vi.fn();
   const result = await captureRuntimeInstallation(
-    { runtimeInstallationMode: async () => 'support-only', captureRuntimeSources },
+    { runtimeInstallationMode: async () => 'support-only', captureRuntimeSources, initializeFirstSelection: vi.fn() },
     { contextId: 'local', isCurrent: () => true },
     () => true,
     'opencode'
   );
   expect(result.kind).toBe('support-only');
   expect(captureRuntimeSources).not.toHaveBeenCalled();
+});
+
+it('offers first selection only for unscoped OpenCode and retains the original context guard', async () => {
+  let current = true;
+  let capturedGuard: { isCurrent(): boolean } | undefined;
+  const feature = {
+    runtimeInstallationMode: vi.fn(async () => 'package-only' as const),
+    captureRuntimeSources: vi.fn(),
+    initializeFirstSelection: vi.fn(async (guard: { isCurrent(): boolean }) => {
+      capturedGuard = guard;
+      return guard.isCurrent();
+    }),
+  };
+  const context = { contextId: 'local', isCurrent: () => current };
+  const scope = await captureRuntimeInstallation(feature, context, () => true, 'opencode');
+  if (scope.kind !== 'package-only') throw new Error('Expected package-only installation');
+  expect(feature.initializeFirstSelection).not.toHaveBeenCalled();
+  await expect(scope.initializeFirstSelection!()).resolves.toBe(true);
+  current = false;
+  expect(capturedGuard!.isCurrent()).toBe(false);
+  current = true;
+  const codex = await captureRuntimeInstallation(feature, context, () => true, 'codex');
+  expect(codex).not.toHaveProperty('initializeFirstSelection');
+  const scoped = await captureRuntimeInstallation(feature, context, () => true, 'opencode', {
+    connectionContextToken: 'TEST-account',
+  });
+  expect(scoped.kind).toBe('captured');
+  expect(scoped).not.toHaveProperty('initializeFirstSelection');
+  expect(feature.initializeFirstSelection).toHaveBeenCalledTimes(1);
 });

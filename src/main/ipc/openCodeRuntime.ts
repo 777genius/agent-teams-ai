@@ -342,6 +342,18 @@ async function handleInvalidateStatus(
       const status = await capturedInstaller!.selectInstalled(await installation.captureSources());
       if (status.state !== 'ready')
         throw new Error(status.error ?? 'OpenCode selection could not be confirmed.');
+    } else if (installation.kind === 'package-only' && installation.initializeFirstSelection) {
+      const status = await requireService().getReadinessStatus('captured-host');
+      if (!installation.isCurrent()) throw new Error('Native runtime status context changed');
+      const supported =
+        status.version &&
+        (isSupportedDefaultHostOpenCodeVersion(status.version) ||
+          (getOpenCodeV2EngineVersion(status.version) &&
+            getLatestQualifiedOpenCodeV2Version(process.platform, process.arch) &&
+            status.v2Support === 'ready'));
+      if (status.installed && status.state === 'ready' && supported)
+        await installation.initializeFirstSelection();
+      if (!installation.isCurrent()) throw new Error('Native runtime status context changed');
     }
     return { success: true, data: undefined };
   } catch (error) {

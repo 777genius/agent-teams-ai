@@ -24,7 +24,10 @@ export function captureRuntimeSource(
 
 /** Retain one sender, context and Host generation for acquisition; no replacement on source failure. */
 export async function captureRuntimeInstallation(
-  feature: Pick<DesktopBackendFeature, 'runtimeInstallationMode' | 'captureRuntimeSources'>,
+  feature: Pick<
+    DesktopBackendFeature,
+    'runtimeInstallationMode' | 'captureRuntimeSources' | 'initializeFirstSelection'
+  >,
   context: { contextId: string; isCurrent(): boolean },
   current: (() => boolean) | null,
   runtimeId: 'opencode' | 'codex',
@@ -42,7 +45,14 @@ export async function captureRuntimeInstallation(
       : await feature.runtimeInstallationMode(context.contextId, runtimeId, { isCurrent });
   if (!isCurrent()) throw new Error('Runtime installation context changed');
   if (mode === 'support-only') return { kind: 'support-only' as const, isCurrent };
-  if (mode === 'package-only') return { kind: 'package-only' as const, isCurrent };
+  if (mode === 'package-only')
+    return {
+      kind: 'package-only' as const,
+      isCurrent,
+      ...(runtimeId === 'opencode'
+        ? { initializeFirstSelection: () => feature.initializeFirstSelection({ isCurrent }) }
+        : {}),
+    };
   const captureSources = async () => {
     if (!isCurrent()) throw new Error('Runtime installation context changed');
     const sources = await feature.captureRuntimeSources(

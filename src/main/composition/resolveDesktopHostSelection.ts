@@ -22,7 +22,7 @@ import type {
 export function resolveDesktopHostSelection(
   input: Pick<
     DefaultHostSelectionInput,
-    'userDataPath' | 'appRoot' | 'packaged' | 'platform' | 'arch' | 'env'
+    'userDataPath' | 'appRoot' | 'packaged' | 'platform' | 'arch' | 'env' | 'assertCurrent'
   >
 ) {
   return resolveDefaultHostSelection({
@@ -45,16 +45,19 @@ export function resolveDesktopHostSelection(
  */
 export function createDesktopHostStartup() {
   let selection: DefaultHostSelection = { selected: null, reason: 'selection-failed' };
+  const resolveSelection = (assertCurrent?: () => void) =>
+    resolveDesktopHostSelection({
+      userDataPath: app.getPath('userData'),
+      appRoot: app.isPackaged ? process.resourcesPath : app.getAppPath(),
+      packaged: app.isPackaged,
+      platform: process.platform,
+      arch: process.arch,
+      env: process.env,
+      assertCurrent,
+    });
   return {
     async select(): Promise<void> {
-      selection = await resolveDesktopHostSelection({
-        userDataPath: app.getPath('userData'),
-        appRoot: app.isPackaged ? process.resourcesPath : app.getAppPath(),
-        packaged: app.isPackaged,
-        platform: process.platform,
-        arch: process.arch,
-        env: process.env,
-      });
+      selection = await resolveSelection();
       if (!selection.selected && selection.reason !== 'disabled')
         createLogger('HostStartup').warn('Host unavailable; team launch remains disabled', {
           reason: selection.reason,
@@ -69,6 +72,12 @@ export function createDesktopHostStartup() {
         ),
         ...(!selection.selected && selection.reason !== 'disabled'
           ? { hostUnavailableReason: selection.reason }
+          : {}),
+        ...(!selection.selected && selection.reason === 'providers-unavailable'
+          ? {
+              resolveFirstSelection: async (assertCurrent: () => void) =>
+                (await resolveSelection(assertCurrent)).selected,
+            }
           : {}),
       };
     },

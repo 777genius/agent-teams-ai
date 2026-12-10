@@ -141,6 +141,7 @@ import type { LaunchIoGovernor } from '../services/team/LaunchIoGovernor';
 import type { TeamBackupService } from '../services/team/TeamBackupService';
 import type { ResolveOpenCodeInputDeclaration } from '@features/agent-attachments';
 import type { HostUnavailableReason } from '@features/agent-backend/contracts';
+import type { DesktopBackendFeatureOptions } from '@features/agent-backend/main';
 import type {
   NativeNextPromptCandidate,
   NativeNextPromptProvider,
@@ -158,6 +159,7 @@ export function initializeAgentBackendConnection(
     nativeNextPromptProviders?: readonly NativeNextPromptProvider[];
     hostSelection?: { path: string; sha256: string } | null;
     hostUnavailableReason?: HostUnavailableReason;
+    resolveFirstSelection?: DesktopBackendFeatureOptions['resolveFirstSelection'];
   }
 ): void {
   registerDesktopAgentBackend({

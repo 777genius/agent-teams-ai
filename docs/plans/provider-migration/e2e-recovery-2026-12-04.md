@@ -1549,3 +1549,99 @@ for all 1,466 strictly emitted files.
 This later strict qualification resolves the local build limitation recorded
 above for this correction; the other migration E2E gates retain their own
 verdicts.
+
+### First Host selection after explicit OpenCode Retry (10 December)
+
+Existing provider-management diagnostic Retry, main reference `d7bfffd9`,
+candidate `21f2876f`: CI run `48523866119`, artifact `16397995043`, retains
+passing version-exit and original 30-second version-timeout observations.
+Its ready attempt records `version-success` at `1796898896758` without the
+required Connected result. The fixture also still advertises unsupported
+`1.16.0` and lacks the current native HTTP conversation; that separate fixture
+work cannot repair the production first-selection gap by repinning alone.
+Source review confirms that `8287fbe` only preserved retained provider routes.
+Startup with every native provider unavailable still leaves a null descriptor,
+and explicit Retry currently has no package-only path to normal initialization.
+
+Narrow the earlier cold-Retry proposal to explicit Retry only. After the
+existing captured-host readiness probe reports an installed, ready and already
+supported OpenCode version (with qualified V2 support where applicable), reuse
+the same feature's initialization flight for its first normal Host selection.
+Admission requires its original null descriptor and `providers-unavailable`
+reason, no descriptor/retained descriptor/router/clients, and an unsealed
+feature. Publish that flight before asynchronous discovery so concurrent
+Retry joins the initiating request's original guard. Recheck sender/context
+before discovery, immediately before the existing synchronous prepare writes,
+after discovery, and across descriptor/handle reads before publication and
+ready projection. Only a failed flight with no adopted selection may be
+released for a later explicit Retry. An adopted or failed configured owner
+remains terminal. Adopt account-settings holds into the existing options
+object so the already-created management/status ports observe them.
+
+Planned production scope: `resolveDefaultHostSelection.ts` (+3 lines),
+`resolveDesktopHostSelection.ts` (about +12), `handlers.ts` (+2),
+`agentBackend.ts` (net at most 0 by reusing its identical sender-guard helper),
+`DesktopBackendOptions.ts` (+6), `DesktopBackendFeature.ts` (net at most +7),
+`captureRuntimeInstallation.ts` (about +14), and `openCodeRuntime.ts`
+(about +20). Extract only the existing owner-registration loop into
+`registerDesktopBackendOwners.ts` (about 90 lines) to keep the feature under
+its 800-line cap; preserve its original checks, router, client map and custody
+callbacks. Add a short feature note. No new IPC, owner registry, transport,
+version qualification, deadline, install activation or captured-source fallback.
+The normal saved-provider discovery path must remain active; a `prepare`
+wrapper would incorrectly bypass it, so the guard is a separate optional input.
+
+Independent source review precedes implementation. Focused additions in the
+existing feature, shell, capture, resolver and OpenCode IPC test files will
+cover coalescing, late context/shutdown refusal, no replacement of configured
+owners, account-settings adoption, unsupported/failed probes and unchanged
+install/cache-only behavior. Run those original suites and the source-size/
+lint/type gates once the shared CPU slot and complete Host output are ready.
+Original Desktop diagnostics remain the acceptance gate; no unit pass alone
+qualifies Connected. Complexity 5/10, reliability 8/10, confidence 8/10 before
+implementation and execution.
+
+The reviewed First Retry patch passed all five complete focused files:
+118/118 cases in 58.92 seconds, without skips/failures. These cover actual
+feature initialization, shell/capture authority, IPC behavior and the original
+normal resolver/retained-account checks. Independent exact-diff review,
+changed-file fast lint, whitespace and source-size guards passed; the feature
+is 794 lines, shell 800 and extracted owner helper 74. Full unchanged
+`pnpm typecheck` completed the Host/task-ledger prebuild, then the root
+compiler ended 137 with only `Killed` and no TypeScript diagnostic, under
+GOMAXPROCS=2, GOMEMLIMIT=1200MiB and GOGC=50. Full application typing and
+actual native Desktop Connected remain unqualified.
+
+One concrete pre-publication await gap was identified before final delivery:
+after guarded load reads a handle and checks currentness, `createHandle`
+performs its own second `store.read` before `store.create`. Add an optional
+existing `BackendRequestGuard` as its fourth argument, pass it only from
+guarded load, and assert immediately before the existing first durable
+publication dispatch. Preserve defaults, existing-retain and race-winner
+branches, partial-owner retention and post-load refusal. This is not
+cancellation of an atomic write already dispatched. Scope: three production
+lines in the existing router/load plus extending the current negative to
+revoke on read 1 and read 2 and require zero `create` calls. Parent and
+independent source review approved this narrower fence; requalify the final
+affected feature/router tests and changed-file gates afterward.
+
+Final affected feature/router qualification passed 56/56 cases in 60.00
+seconds, without skips or failures: all 43 feature cases and all 13 original
+router cases, including retained-owner/default-switch/no-clobber/shutdown
+controls. The read-2 negative reaches the original inner await and observes
+no durable publication after sender revocation. Independent final source
+review, final changed-file fast lint, whitespace and the original source-size
+guard passed; router 721, feature 794 and shell 800 lines. All 16 owned
+production/test/note files had identical SHA256 before and after the final
+run. The ordered source manifest SHA256 is
+`669bfab3fe3332f3fa574dddff5fdde56e745af8bf64c4d7577a836d20ef8103`.
+
+One final full-scope typing attempt retained every original root/config
+compiler argument and added only `--singleThreaded` scheduling with
+GOMAXPROCS=1, GOMEMLIMIT=768MiB and GOGC=20. The already-passing unchanged
+Host prebuild was not repeated. The root compiler was killed by signal 9
+(wrapper exit 137) without diagnostics before later config scopes ran.
+Application typing remains unqualified. No compiler scope, strictness,
+deadline, assertion or qualification policy was relaxed. Actual native
+diagnostic UI acceptance still requires the separate fixture adaptation and
+its original error/timeout/Retry/Connected obligations.

@@ -68,6 +68,7 @@ import type {
   CapturedReviewWatch,
   CapturedRuntimeSources,
   CapturedTeamModelRequest,
+  DesktopBackendFeatureOptions,
 } from '@features/agent-backend/main';
 import type { ApplicationCommandRunner } from '@features/application-command-ledger';
 import type { CodexAccountAuthMode } from '@features/codex-account/contracts';
@@ -103,6 +104,7 @@ interface BackendShellOptions {
     accountSettingsChanged?: readonly HostAccountSettingsChange[];
   } | null;
   hostUnavailableReason?: HostUnavailableReason;
+  resolveFirstSelection?: DesktopBackendFeatureOptions['resolveFirstSelection'];
   publishHttpNativePromptSuggestion?: (candidate: NativeNextPromptCandidate) => void;
   /** Per-provider opt-ins captured from trusted Main config before first Host spawn. */
   nativeNextPromptProviders?: readonly NativeNextPromptProvider[];
@@ -530,10 +532,7 @@ export function captureDesktopStatusRequest(event: IpcMainInvokeEvent): (() => b
     contextId &&
     contextId === contextSelection?.contextId &&
     contextSelection.isCurrent()
-    ? () =>
-        active === original &&
-        original.captureSender(event) === contextId &&
-        contextSelection?.isCurrent() === true
+    ? createCapturedSenderGuard(original, event, contextId, contextSelection)
     : null;
 }
 
@@ -597,6 +596,7 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
   const feature = new DesktopBackendFeature({
     // Partial/invalid configuration must fail closed, not select another backend.
     descriptor: path || sha256 ? { path: path ?? '', sha256: sha256 ?? '' } : null,
+    resolveFirstSelection: options.resolveFirstSelection,
     ...(!env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH &&
     !env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 &&
     options.hostSelection?.accountSettingsChanged

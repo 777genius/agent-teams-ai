@@ -134,6 +134,13 @@ handle/context/scope definitions. `initialize()` durably publishes immutable han
 bindings before discovery. It starts no host; the existing captured client starts
 lazily on an admitted finite operation. Null selection returns safe empty state.
 
+When normal startup found no available providers and never selected a descriptor,
+an explicit successful OpenCode Retry may perform that feature's first normal
+selection. It uses the existing initialization flight and captured sender/context,
+including the guard immediately before preparation writes. Existing owners and
+failed configured selections remain terminal. Background status, cache refresh and
+installation keep their existing behavior; installation still requires a restart.
+
 `listBindings(contextId)` exposes only opaque handles, labels and member IDs for the
 trusted current context. `authorizeHandle(contextId, handle)` is the per-context
 gate for the existing finite operation handler. Its `ready` snapshot state means
