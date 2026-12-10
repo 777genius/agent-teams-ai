@@ -2,6 +2,7 @@ import { CapturedRuntimeSourceError } from '@features/agent-backend/main';
 import { createLogger } from '@shared/utils/logger';
 
 import { validManagedModelLimits } from '../../../core/domain/managedProviderPreferences';
+import { RuntimeProviderCatalogDiagnostics } from '../../infrastructure/runtimeProviderCatalogDiagnostics';
 
 import {
   connection,
@@ -334,6 +335,12 @@ export function createCapturedRuntimeProviderManagementClient(
     },
     async loadProviderDirectory(input) {
       const captured = { ...input };
+      const attempt = new RuntimeProviderCatalogDiagnostics(
+        'provider_directory',
+        captured.projectPath ?? null,
+        null,
+        'native'
+      );
       try {
         const target = await capture(captured),
           providers = await catalog(target);
@@ -372,11 +379,17 @@ export function createCapturedRuntimeProviderManagementClient(
           },
         };
       } catch (error) {
-        return unavailable(error);
+        return attempt.finish(unavailable(error));
       }
     },
     async loadModels(input) {
       const captured = { ...input };
+      const attempt = new RuntimeProviderCatalogDiagnostics(
+        'provider_models',
+        captured.projectPath ?? null,
+        captured.providerId,
+        'native'
+      );
       const controller = new AbortController();
       const group = captured.requestGroupId;
       if (group) {
@@ -416,7 +429,8 @@ export function createCapturedRuntimeProviderManagementClient(
           },
         };
       } catch (error) {
-        return unavailable(error);
+        const result = unavailable(error);
+        return controller.signal.aborted ? result : attempt.finish(result);
       } finally {
         if (group) {
           const entries = modelLoads.get(group);

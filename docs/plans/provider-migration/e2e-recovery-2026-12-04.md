@@ -1096,3 +1096,114 @@ Changed-file fast lint passed after the existing banner test's import ordering
 was normalized. Source-size guard passed5791 files with its unchanged800-line
 limit and139 frozen exceptions; Team Provisioning architecture guard passed.
 These static results do not replace the incomplete full root typecheck.
+
+### Native catalog reporting and remaining fixture prerequisites on 5cacaa1f
+
+The unchanged original AnthropicModelCatalogPicker safe E2E passed5/5 on clean
+5cacaa1f (10.023s runner); original assertions and deadlines were retained.
+The two actual local retained-original Electron attempts remained incomplete
+before CDP: the first SSR build was killed, and the existing no-sourcemaps
+resource option reached a separately killed native TypeScript prebuild. Both
+owned cleanup receipts had no remaining processes. Neither attempt qualifies UI
+or proves an OOM cause.
+
+The next reviewed correction reuses RuntimeProviderCatalogDiagnostics for
+normal native catalog failures. It must provide one sanitized Main-correlated
+report per public directory/model attempt while preserving original refusal,
+currentness, retry and cancellation behavior. Native reports explicitly have
+unknown source/stage and no fabricated CLI, HTTP, exit or timeout facts. The
+existing RPC and diagnostics owner remain unchanged. Planned scope is two
+production files and one focused test, about50 production lines; complexity4/10,
+reliability8/10, confidence8/10 before execution. Original legacy/native catalog
+controls remain required; this does not qualify the full Desktop diagnostic UI.
+
+Two separately source-reviewed TEST prerequisites accompany that correction.
+The same closed startup diagnostic peer is staged in the ordinary private
+Claude vendor slot, with its obsolete CLI override keys removed; metadata,
+allowed commands, cleanup and original UI deadlines remain unchanged. The
+existing Windows credential-leaf step moves immediately after build so a later
+long process cohort cannot prevent its evidence from being collected. All26
+steps, both test bodies, commands, conditions and time limits remain unchanged;
+Windows native execution is still required.
+
+The passive original management diagnostic still timed out at60.016s and all
+nine temporary source/build changes were restored. Its67 actual KDF callbacks
+totaled15.420s, but the last5.948s followed prepared-candidate completion without
+a new KDF or native process. The third probe belongs to the first all-projects
+setDefaultModel, not the later saved-limits operation. A narrower publication
+measurement is planned; no KDF/guard/cache/deadline change is justified yet.
+
+Original startup/platform/catalog controls passed89 with two existing Windows
+skips (18.078s). The first native/legacy diagnostics run passed134 and failed10
+old negative cases only on newly emitted expected warnings; the new suite also
+failed to import because its logger mock lost prototype methods. TEST supplement
+d67a1a48 uses the real logger and existing sink, then checks each entire expected
+warning list against returned report IDs/DTOs before consuming it. Extra warnings
+still fail the unchanged global guard. Production code and original behavioral
+assertions are unchanged; independent source review approved the supplement.
+
+The corrected four original/new diagnostic files passed149/149 (15.491s), with
+an identical source snapshot before/after. Fast lint and both unchanged source
+size/Team Provisioning guards passed. The original pnpm typecheck completed its
+Host and task-ledger prebuild, then the root compiler was killed with exit137
+after42.867s and no compiler diagnostics. Only process resource environment was
+bounded (one Go worker,1GiB, GOGC50); compiler arguments and project scope were
+unchanged. Full typecheck remains unqualified and is not replaced by unit PASS.
+
+Provider-management cold Retry remains a separate reproduced boundary. The
+original diagnostic journey starts with failed/timed-out OpenCode version
+observations and requires successful explicit Retry to clear that error. Normal
+Host startup currently selects once: when every native provider is unavailable,
+the same feature has no descriptor/client/owner and later supported status still
+asks for an application restart. The maintenance claude-multimodel fixture is
+not a native Claude candidate. The proposed correction may perform only that
+feature's FIRST normal selection on an authorized successful explicit Retry or
+install, through its existing initialization flight. Background/cache-only reads
+stay read-only; existing descriptors, owners, scoped sources, invalid startup or
+shutdown cannot be replaced. No new IPC method, source selector, version policy
+or owner is planned. Source plan8b3c6665 precedes implementation; actual first
+error,30s timeout, Retry, currentness/no-allocation controls and native UI outcome
+must retain their original gates. Main baseline is d7bfffd9, candidate5cacaa1f.
+
+One approved passive publication-tail observation on unchanged87e4 retained
+89 assertions/86 awaits/60000ms and again timed out; all15 temporary TEST/dist
+files and complete source/support snapshots were restored. Four actual tails
+were182/234/1530/5598ms. Outer publicationMaterial calls stayed43, while nested
+candidateIdentity calls grew44/44/175/437 and depth1/1/2/3; Index.assertOriginal
+grew251/251/1168/3002. Last physical Header reads totaled107ms, while original
+index validation totaled4958ms. Inclusive nested durations overlap. This proves
+repeated retained-parent traversal in the measured tail, not a license to cache
+authority or omit fences. A fix must preserve actual Header/currentness checks,
+sticky loss and all pre/post effect/await boundaries. Diagnostic patch3a69eeed
+and its result remain unqualified; the canonical management/Transfer deadlines
+and all ownership negatives remain required after a reviewed correction.
+
+### GetTok installed OpenCode: preserve the actual failed boundary
+
+Genuine joined run48458140211/job148851394071 used GetTok317d8f38 and Desktop5cacaa1f.
+Secure storage was actual gnome_libsecret; both ordinary Desktop starts were
+ready, including the one installer-required restart. The journey failed at
+opencode-install before any upstream request. Its23,692-byte artifact SHA256
+6e31aae6eea1b2ccfd3369c5c0f4eb442f7bc33ef919c4c0e9cf306fa3dc29c5
+has only a generic failure at that boundary. It does not prove an unsupported
+version or any particular production defect; bootstrap requests qualified1.19.4.
+
+TEST-only patchcc9f5d4f records the finite failing substep, bounded projections of
+already returned public status/selection, existing comparison-completion flags
+and static refusal class. It records no raw exception/path/configuration/secret
+or source revision. There are no additional RPC/file reads, successful-path
+awaits, retries or timers. Failure-evidence persistence is contained, then the
+same original error is thrown. All30 original assertions and38 awaits retain
+their order, including original pin/manifest/currentness, one-restart, native
+journey,32,000-token/262,144-byte, Stop and cleanup gates. Independent source
+review approved; seven new controls in the existing evidence test verify exact
+failure stages, bounded secret-free receipts, original RPC order and preservation
+of the error when writing evidence also fails. Original four suites, script types
+and the genuine joined journey remain required. This patch is observability,
+not a native PASS or a production fix.
+
+All four original GetTok evidence/failure/lifecycle/launch-diagnostic files
+passed74/74 with no skips (24.619s runner). The complete unchanged Desktop E2E
+script type project passed in7.986s. Each execution retained identical source
+snapshots before and after; full root typecheck and genuine joined native
+qualification remain separate and are not claimed by these scoped results.

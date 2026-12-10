@@ -10,6 +10,8 @@ import { createRuntimeProviderManagementFeature } from '../../../src/features/ru
 import * as logging from '../../../src/shared/utils/logger';
 import { parseOpenCodeQualifiedModelRef } from '../../../src/shared/utils/opencodeModelRef';
 
+import { assertExpectedNativeCatalogReports } from './assertExpectedNativeCatalogReports';
+
 import type {
   CapturedProviderManagement,
   ProviderManagementOperation,
@@ -127,6 +129,9 @@ it('source capture and native catalog failures keep scoped configuration guidanc
       'OpenCode configuration changed during this action. Refresh provider settings and try again.',
   });
   expect(JSON.stringify(result)).not.toContain('TEST-private-config-or-token-must-not-escape');
+  assertExpectedNativeCatalogReports([
+    { operation: 'provider_models', sourceProviderId: 'TEST-provider', error: result.error },
+  ]);
 });
 
 it('maps native catalogs/models without private metadata or invented model execution/default proof', async () => {
@@ -242,9 +247,11 @@ it('filters/paginates a directory and reports malformed responses as unavailable
     (await f.port.loadProviderDirectory({ runtimeId: 'opencode', query: 'TEST', limit: 1 }))
       .directory?.returnedCount
   ).toBe(1);
-  expect(
-    (await f.port.loadProviderDirectory({ runtimeId: 'opencode', cursor: '1e0' })).error?.code
-  ).toBe('runtime-unhealthy');
+  const malformed = await f.port.loadProviderDirectory({ runtimeId: 'opencode', cursor: '1e0' });
+  expect(malformed.error?.code).toBe('runtime-unhealthy');
+  assertExpectedNativeCatalogReports([
+    { operation: 'provider_directory', sourceProviderId: null, error: malformed.error },
+  ]);
   expect(() =>
     parseManagementCatalog(
       { ok: true, value: { ...binding, configRevision: 'wrong', providers: [] } },
@@ -520,6 +527,13 @@ it.each(['retired', 'current'] as const)(
         expect((await joining).models?.models).toHaveLength(1);
       }
       expect((await next).models?.models).toHaveLength(1);
+      assertExpectedNativeCatalogReports([
+        {
+          operation: 'provider_models',
+          sourceProviderId: 'TEST-provider',
+          error: (await retired).error,
+        },
+      ]);
     } finally {
       draining = true;
       for (const release of releases) release();
@@ -558,7 +572,16 @@ it.each(['targetId', 'profileId', 'configRevision', 'providerId'] as const)(
       expect((await first).models?.models).toHaveLength(1);
       const result = await second;
       if (field === 'targetId') expect(result.models?.models).toHaveLength(1);
-      else expect(result.models).toBeUndefined();
+      else {
+        expect(result.models).toBeUndefined();
+        assertExpectedNativeCatalogReports([
+          {
+            operation: 'provider_models',
+            sourceProviderId: field === 'providerId' ? 'TEST-other-provider' : input.providerId,
+            error: result.error,
+          },
+        ]);
+      }
     } finally {
       release();
       await Promise.allSettled([first, second]);
@@ -591,6 +614,13 @@ it.each(['before joining', 'after the native read'] as const)(
       expect((await first).models?.models).toHaveLength(1);
       expect((await second).models).toBeUndefined();
       expect(f.calls).toHaveLength(1);
+      assertExpectedNativeCatalogReports([
+        {
+          operation: 'provider_models',
+          sourceProviderId: input.providerId,
+          error: (await second).error,
+        },
+      ]);
     } finally {
       release();
       await Promise.allSettled([first, second]);
@@ -627,6 +657,13 @@ it('retires a rejected shared model read before a fresh request without exposing
     reject = false;
     expect((await f.port.loadModels(input)).models?.models).toHaveLength(1);
     expect(f.calls).toHaveLength(2);
+    assertExpectedNativeCatalogReports(
+      results.map((result) => ({
+        operation: 'provider_models',
+        sourceProviderId: input.providerId,
+        error: result.error,
+      }))
+    );
   } finally {
     release();
     await Promise.allSettled([first, second]);

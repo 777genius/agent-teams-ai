@@ -1236,6 +1236,10 @@ await test('normal Host native installation restarts once and observes pathless 
       ),
       observed
     );
+    await assert.rejects(
+      readFile(path.join(fixture.desktop.dirs.evidence, 'opencode-install-failure.json')),
+      { code: 'ENOENT' }
+    );
   } finally {
     await rm(fixture.root, { recursive: true, force: true });
   }
@@ -1268,10 +1272,192 @@ await test('a restart-required status after the one normal restart still fails w
       /become ready after the ordinary restart/
     );
     assert.deepEqual(fixture.trace, ['status', 'install', 'stop', 'start', 'status']);
+    const receipt = JSON.parse(
+      await readFile(
+        path.join(fixture.desktop.dirs.evidence, 'opencode-install-failure.json'),
+        'utf8'
+      )
+    );
+    assert.equal(receipt.step, 'ready-status');
+    assert.equal(receipt.lastStatus.read, 'post-restart');
+    assert.equal(receipt.lastStatus.value.refusal, 'restart-required');
+    assert.equal(receipt.lastSelection, null);
   } finally {
     await rm(fixture.root, { recursive: true, force: true });
   }
 });
+
+await test('native install failure evidence rejects private or malformed public fields', async () => {
+  const fixture = await nativeHostPinFixture();
+  const secret = 'PRIVATE_INSTALL_PATH_TOKEN_CONFIG_AND_ERROR';
+  try {
+    Object.assign(fixture.state.runtime, {
+      state: secret,
+      version: `1.19.4-${secret}`,
+      nativeGeneration: secret,
+      source: secret,
+      sourceRevision: secret,
+      binaryPath: secret,
+      error: secret.repeat(256),
+      environment: { TEST_TOKEN: secret },
+      config: { apiKey: secret },
+    });
+    await assert.rejects(
+      installActualOpenCode(fixture.desktop, fixture.repository),
+      /become ready after the ordinary restart/
+    );
+    const raw = await readFile(
+      path.join(fixture.desktop.dirs.evidence, 'opencode-install-failure.json'),
+      'utf8'
+    );
+    assert(!raw.includes(secret));
+    assert(raw.length < 1024, 'Failure evidence must remain bounded independently of raw status');
+    const receipt = JSON.parse(raw);
+    assert.equal(receipt.passed, false);
+    assert.equal(receipt.step, 'ready-status');
+    assert.equal(receipt.errorClass, 'ERR_ASSERTION');
+    assert.deepEqual(receipt.lastStatus, {
+      read: 'initial',
+      value: {
+        installed: true,
+        state: 'other',
+        version: null,
+        nativeGeneration: null,
+        source: 'other',
+        sourceRevisionPresent: true,
+        refusal: 'other',
+      },
+    });
+    assert.equal(receipt.lastSelection, null);
+    assert.equal(receipt.sourcePinsMatched, false);
+    assert.deepEqual(fixture.trace, ['status']);
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+for (const evidenceFails of [false, true]) {
+  await test(`native install preserves the original RPC error when failure evidence ${evidenceFails ? 'fails' : 'succeeds'}`, async () => {
+    const fixture = await nativeHostPinFixture();
+    try {
+      fixture.state.installed = false;
+      const secret = 'PRIVATE_INSTALL_EXCEPTION';
+      const refusal = evidenceFails
+        ? 'Provider management outcome unavailable'
+        : 'Native runtime status context changed';
+      const original = Object.assign(new Error(`${secret}: ${refusal}`), { code: secret });
+      fixture.state.onStatus = (read) => {
+        if (read === 2) throw original;
+      };
+      let receipt: unknown;
+      const persist = fixture.desktop.evidence.bind(fixture.desktop);
+      fixture.desktop.evidence = async (name, value) => {
+        fixture.trace.push('failure-evidence');
+        assert.equal(name, 'opencode-install-failure.json');
+        receipt = value;
+        if (evidenceFails)
+          throw Object.assign(new Error('TEST evidence write refused'), { code: 'ENOSPC' });
+        await persist(name, value);
+      };
+      await assert.rejects(
+        installActualOpenCode(fixture.desktop, fixture.repository),
+        (error) => error === original
+      );
+      assert.deepEqual(fixture.trace, [
+        'status',
+        'install',
+        'stop',
+        'start',
+        'status',
+        'failure-evidence',
+      ]);
+      const raw = JSON.stringify(receipt);
+      assert(!raw.includes(secret));
+      const observed = JSON.parse(raw);
+      assert.equal(observed.step, 'post-restart-status');
+      assert.equal(
+        observed.errorClass,
+        evidenceFails ? 'management-outcome-unavailable' : 'status-context-changed'
+      );
+      assert.equal(observed.lastStatus.read, 'install');
+      assert.equal(observed.lastStatus.value.refusal, 'restart-required');
+      assert.equal(observed.lastSelection, null);
+      await assert.rejects(
+        readFile(path.join(fixture.desktop.dirs.evidence, 'opencode-runtime.json')),
+        { code: 'ENOENT' }
+      );
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true });
+    }
+  });
+}
+
+for (const failure of [
+  'source-pins-match',
+  'manifest-schema',
+  'selection-match',
+  'installation-match',
+] as const) {
+  await test(`native install failure evidence identifies the original ${failure} boundary`, async () => {
+    const fixture = await nativeHostPinFixture();
+    try {
+      if (failure === 'source-pins-match')
+        await writeFile(
+          path.join(fixture.desktop.dirs.evidence, 'source-pins.json'),
+          JSON.stringify({
+            schemaVersion: 2,
+            backendMode: 'normal-host',
+            host: null,
+          })
+        );
+      if (failure === 'manifest-schema')
+        await writeFile(
+          fixture.manifestPath,
+          JSON.stringify({ ...fixture.manifest, version: '1.19.5' })
+        );
+      fixture.state.onStatus = async (read) => {
+        if (read !== 3) return;
+        if (failure === 'selection-match') fixture.state.runtime.sourceRevision = 'TEST-source-2';
+        if (failure === 'installation-match')
+          await writeFile(fixture.nativeBinary, 'TEST changed native');
+      };
+      await assert.rejects(installActualOpenCode(fixture.desktop, fixture.repository));
+      const receipt = JSON.parse(
+        await readFile(
+          path.join(fixture.desktop.dirs.evidence, 'opencode-install-failure.json'),
+          'utf8'
+        )
+      );
+      assert.equal(receipt.step, failure);
+      assert.equal(receipt.errorClass, 'ERR_ASSERTION');
+      assert.equal(receipt.lastStatus.read, 'initial');
+      assert.equal(receipt.sourcePinsMatched, failure !== 'source-pins-match');
+      assert.equal(receipt.selectionMatched, failure === 'installation-match');
+      assert.equal(receipt.installationMatched, false);
+      assert.equal(receipt.hostInputsMatched, false);
+      const selectionTrace = ['connections', 'host-status', 'status'];
+      assert.deepEqual(fixture.trace, [
+        'status',
+        ...(failure === 'source-pins-match' ? [] : selectionTrace),
+        ...(['selection-match', 'installation-match'].includes(failure) ? selectionTrace : []),
+      ]);
+      assert.equal(
+        receipt.lastSelection?.read ?? null,
+        failure === 'source-pins-match' ? null : failure === 'manifest-schema' ? 'before' : 'after'
+      );
+      assert.equal(
+        receipt.installationRead,
+        failure === 'source-pins-match'
+          ? null
+          : failure === 'installation-match'
+            ? 'repeat'
+            : 'first'
+      );
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true });
+    }
+  });
+}
 
 for (const changed of [
   'newer-staged-node',

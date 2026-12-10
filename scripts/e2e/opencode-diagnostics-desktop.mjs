@@ -261,9 +261,15 @@ if (mode === 'seed-packaged') {
   );
   for (const [role, name] of [
     ['opencode', 'opencode'],
-    ['orchestrator', 'fixture-runtime'],
+    ['orchestrator', 'claude-multimodel'],
   ]) {
-    data[role] = path.join(data.bin, name + (process.platform === 'win32' ? '.cmd' : ''));
+    // Normal Desktop discovery owns this private vendor slot; dev clears CLI overrides.
+    const directory =
+      role === 'orchestrator'
+        ? path.join(data.home, '.claude', 'local', 'node_modules', '.bin')
+        : data.bin;
+    await mkdir(directory, { recursive: true });
+    data[role] = path.join(directory, name + (process.platform === 'win32' ? '.cmd' : ''));
     await writeFile(data[role], fixtureShim(data.node, data.fixture, role), { mode: 0o755 });
   }
   // PATH .cmd candidates are intentionally rejected by the production native-runtime
