@@ -3,14 +3,15 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { captureRuntimeSource, compileRuntimeCapture } from '../dist/composition/runtimeCaptureSource.js';
+import { captureRuntimeSource, captureRuntimeSourceMaterial, compileRuntimeCapture } from '../dist/composition/runtimeCaptureSource.js';
+import type { RuntimeCaptureSource } from '../dist/composition/runtimeCaptureSource.js';
 import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import type { ClaudeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { TeamRosterConfiguration } from '../dist/team/rosterContracts.js';
 
-import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
+import { prepareRuntimeProfileFixture, prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
 
 type SettingSources = NonNullable<NonNullable<ClaudeMemberProfile['nativeOptions']>['settingSources']>;
 async function fixture(settingSources: SettingSources | undefined) {
@@ -50,8 +51,20 @@ async function fixture(settingSources: SettingSources | undefined) {
   const identity = new FileHostFingerprintIdentity(root,
     { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, () => {}).createInitial(() => {});
   const templates = await prepareRuntimeTemplateFixture(profile, () => identity);
-  const source = () => captureRuntimeSource(profile, team, 'TEST-capture', 'TEST-roster', roster, { ...(templates ? { templates } : {}) });
-  return { root, profile, roster, team, source, identity, templates };
+  const prepared = await prepareRuntimeProfileFixture(captureRuntimeSourceMaterial(profile, team,
+    'TEST-capture', 'TEST-roster', roster, { templates }).recipes, () => identity);
+  let original: RuntimeCaptureSource | undefined;
+  const source = () => {
+    const captured = captureRuntimeSource(profile, team, 'TEST-capture', 'TEST-roster', roster,
+      { templates, ...prepared });
+    original = structuredClone(captured);
+    return captured;
+  };
+  const context = { ...prepared, readOriginal() {
+    assert.ok(original, 'TEST capture must precede reconstruction');
+    return structuredClone(original);
+  } };
+  return { root, profile, roster, team, source, identity, templates, context };
 }
 
 for (const sources of [undefined, [], ['project'], ['user', 'local']] as const) {
@@ -61,7 +74,7 @@ for (const sources of [undefined, [], ['project'], ['user', 'local']] as const) 
     t.after(() => rmSync(f.root, { recursive: true, force: true }));
     const expected = sources === undefined ? ['user', 'project', 'local'] : [...sources];
     const original = structuredClone(f.profile), source = f.source();
-    const compiled = compileRuntimeCapture(f.profile, f.team, source, 'launch', undefined, f.templates);
+    const compiled = compileRuntimeCapture(f.profile, f.team, source, 'launch', undefined, f.templates, f.context);
     for (const selected of compiled.profiles) {
       assert.equal(selected.provider, 'claude');
       if (selected.provider !== 'claude') throw new Error('TEST expected Claude');
@@ -75,7 +88,7 @@ for (const sources of [undefined, [], ['project'], ['user', 'local']] as const) 
     assert.match(worker.nativeOptions?.projectInstructions?.append ?? '', /TEST role/);
     assert.match(worker.nativeOptions?.projectInstructions?.append ?? '', /TEST workflow/);
     assert.deepEqual(f.profile, original, 'native recipes are never rewritten by a product MCP selection');
-    assert.deepEqual(compileRuntimeCapture(structuredClone(f.profile), f.team, structuredClone(source), 'launch', undefined, f.templates), compiled,
+    assert.deepEqual(compileRuntimeCapture(structuredClone(f.profile), f.team, structuredClone(source), 'launch', undefined, f.templates, f.context), compiled,
       'cold capture reconstruction uses exactly the same preserved private sources');
     assert.equal(JSON.stringify(source).includes('settingSources'), false, 'private sources are not copied into product payload');
   });

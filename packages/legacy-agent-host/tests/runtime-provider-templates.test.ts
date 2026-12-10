@@ -6,10 +6,11 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
-import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
+import { prepareRuntimeProfileFixture, prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
 
 import {
   captureRuntimeSource,
+  captureRuntimeSourceMaterial,
   compileRuntimeCapture,
   runtimeCaptureSourceSchema,
   runtimeCaptureUsesTemplates,
@@ -17,7 +18,6 @@ import {
 import { nativeMemberRuntimeCaptureSchema } from '../dist/composition/nativeMemberRuntimeCapture.js';
 import { resolveRuntimeRecipe } from '../dist/composition/runtimeRecipe.js';
 import { runtimeProfileSchema } from '../dist/composition/runtimeProfile.js';
-import { runtimeDigest } from '../dist/runtime/identity.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
@@ -127,10 +127,27 @@ async function fixture(t: TestContext) {
   };
   const templates = await prepareRuntimeTemplateFixture(profile, captureIdentity);
   assert.ok(templates);
-  const capture = () => captureRuntimeSource(profile, team, 'TEST-capture', 'TEST-roster', roster, { templates });
+  const prepareProfiles = async (selected = profile, selectedTemplates = templates) =>
+    prepareRuntimeProfileFixture(captureRuntimeSourceMaterial(selected, team, 'TEST-capture',
+      'TEST-roster', roster, { templates: selectedTemplates }).recipes, captureIdentity);
+  let context = await prepareProfiles();
+  let original: RuntimeCaptureSource | undefined;
+  const capture = () => {
+    const source = captureRuntimeSource(profile, team, 'TEST-capture', 'TEST-roster', roster,
+      { templates, ...context });
+    original = structuredClone(source);
+    return source;
+  };
+  const readOriginal = () => {
+    assert.ok(original, 'TEST capture must precede reconstruction');
+    return structuredClone(original);
+  };
   const compile = (source: RuntimeCaptureSource, selected = profile) =>
-    compileRuntimeCapture(selected, team, source, 'launch', undefined, templates);
-  return { profile, roster, team, capture, compile, templates, captureIdentity,
+    compileRuntimeCapture(selected, team, source, 'launch', undefined, templates,
+      { ...context, readOriginal });
+  return { profile, roster, team, capture, compile, templates, captureIdentity, prepareProfiles, readOriginal,
+    prepareCapture: async () => { context = await prepareProfiles(); },
+    recipeDigest: (recipe: RuntimeMemberProfile) => context.profileIdentity(recipe).digest(recipe),
     headerBytes: () => readFileSync(join(root, '.host-fingerprint-identity.json')) };
 }
 const refusal = (code: string, reason: string) => (error: unknown) =>
@@ -152,6 +169,7 @@ test('a saved definition without a workspace cannot read runtime sources until a
   }
   Object.defineProperty(f.profile, 'runtime', { configurable: true, value: runtime });
   f.roster.savedSettings!.cwd = '/TEST/explicit-project';
+  await f.prepareCapture();
   const compiled = f.compile(f.capture());
   assert.equal(compiled.profiles.length, 2);
   assert.ok(compiled.profiles.every(profile => profile.cwd === '/TEST/explicit-project'));
@@ -189,6 +207,7 @@ test('saved lead provider change and teammate inheritance use explicit templates
   f.roster.savedSettings!.providerId = 'codex';
   f.roster.savedSettings!.model = 'TEST-selected-model';
   f.roster.members[1]!.settings = {};
+  await f.prepareCapture();
   const compiled = f.compile(f.capture());
   for (const selected of compiled.profiles) {
     assert.equal(selected.provider, 'codex');
@@ -198,6 +217,7 @@ test('saved lead provider change and teammate inheritance use explicit templates
   assert.notEqual(compiled.profiles[0]!.sessionId, compiled.profiles[1]!.sessionId);
   delete f.roster.savedSettings!.providerId;
   f.roster.members[0]!.settings.providerId = 'codex';
+  await f.prepareCapture();
   assert.equal(
     f.compile(f.capture()).profiles[0]!.provider,
     'codex'
@@ -212,11 +232,12 @@ test('same-provider exact member recipe keeps its private account and defaults a
     ...claude('template'),
     accountBinding: 'TEST-other-account',
   });
+  await f.prepareCapture();
   const source = f.capture();
   assert.equal(source.mcpCaptureVersion, 1);
   assert.equal(
     source.members[0]!.recipeDigest,
-    runtimeDigest({ ...exact, capturedMcpServers: {} })
+    f.recipeDigest({ ...exact, capturedMcpServers: {} })
   );
   const selected = f.compile(source).profiles[0]!;
   assert.equal(selected.accountBinding, exact.accountBinding);
@@ -300,11 +321,13 @@ test('saved ordered argv enters private recipe digest and final captured configu
   const f = await fixture(t);
   f.roster.members = f.roster.members.slice(0, 1);
   f.roster.savedSettings!.extraCliArgs = '--max-turns 5 --json-schema "" --max-turns=7';
+  await f.prepareCapture();
   const source = f.capture();
   const selected = f.compile(source).profiles[0]!;
   assert.deepEqual(selected.extraArgs, ['--max-turns', '5', '--json-schema', '', '--max-turns=7']);
   const before = selected.configRevision;
   f.roster.savedSettings!.extraCliArgs = '--max-turns 6';
+  await f.prepareCapture();
   const changed = f.capture();
   const after = f.compile(changed).profiles[0]!;
   assert.notEqual(source.members[0]!.recipeDigest, changed.members[0]!.recipeDigest);
@@ -342,7 +365,9 @@ test('protected capture retains one Header descriptor across cold reconstruction
   const reopened = await prepareRuntimeTemplateFixture(coldProfile, f.captureIdentity);
   assert.ok(reopened);
   assert.notEqual(reopened, f.templates);
-  assert.deepEqual(compileRuntimeCapture(coldProfile, f.team, structuredClone(source), 'launch', undefined, reopened),
+  const coldContext = await f.prepareProfiles(coldProfile, reopened);
+  assert.deepEqual(compileRuntimeCapture(coldProfile, f.team, structuredClone(source), 'launch', undefined, reopened,
+    { ...coldContext, readOriginal: f.readOriginal }),
     f.compile(source));
   assert.throws(() => compileRuntimeCapture(coldProfile, f.team, source), refusal('hold', 'capture-recipe-changed'));
   const foreign = await fixture(t);
@@ -359,6 +384,7 @@ test('an exact member capture remains usable when an unused template proof is un
   f.profile.runtime!.providerTemplates![0]!.accountBinding = 'TEST-unavailable-unused-template';
   assert.throws(() => f.templates.assertCurrent(), refusal('hold', 'TEST-template-original-changed'));
   assert.equal(runtimeCaptureUsesTemplates(f.profile, f.team.definition.binding.teamId, f.roster), false);
+  await f.prepareCapture();
   const source = f.capture();
   assert.equal(source.templateIdentity, undefined);
   assert.equal(f.compile(source).profiles[0]!.accountBinding, exact.accountBinding);

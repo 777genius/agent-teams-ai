@@ -1312,6 +1312,77 @@ script type project passed in7.986s. Each execution retained identical source
 snapshots before and after; full root typecheck and genuine joined native
 qualification remain separate and are not claimed by these scoped results.
 
+### Host capture fixtures: actual profile identity prerequisite on 3396f12
+
+The original Host package job149091038797 in run48523865960 on3396f12 records
+ten runtime-provider-templates failures with `capture-profile-unprepared`.
+These saved-Launch/MCP selection controls call the original synchronous capture
+and compile APIs without the now-required actual PreparedRuntimeProfileIdentity.
+Main baseline is d7bfffd9; this is a demonstrated TEST prerequisite mismatch,
+not a new product behavior. The first correction is limited to the existing
+template fixture helper and original template suite: prepare the actual recipe
+proofs against its existing physical Header, pass their context to capture and
+compile, and retain original selection, private-data, cold/refusal assertions.
+No production guard, deadline or qualified provider policy changes. Estimated
+TEST delta100–150 lines; complexity3/10, reliability8/10, confidence8/10 before
+execution. The original complete suite and Host test typing remain required.
+
+The original template suite passed12/12 on pinned Node24.21.0. The same missing
+profile prerequisite was then corrected in the original Claude setting-sources,
+MCP policy and model-selection suites. All four complete files passed26/26
+without skips or cancellations (15.913s). Capture retains an independent original;
+cold compile cannot nominate its own input as the original. The MCP legacy
+fixture explicitly persists its historical unversioned/descriptor-absent source
+before reconstruction, and the changed-source case still refuses the original
+receipt against the newly observed private material. Delta125 added/28 removed
+TEST lines across five files; production remains unchanged by this correction.
+Changed-file fast lint and whitespace checks passed. The first complete original
+Host test typing attempt was killed with exit137 without compiler diagnostics;
+it remains incomplete and is not replaced by these functional results.
+
+### Original authority fixture keeps its real aggregate journal on 3396f12
+
+Six original runtime-control-authority cases fail in job149091038797 because
+their default-launch helper deletes the historical Launch after qualifying its
+MemberEntries. The current original-loss guard correctly refuses that deletion
+before the intended authority check. These cases test default allocation locks,
+not removal of a journal. The bounded TEST correction gives the existing shared
+fixture an explicit fresh-aggregate option: qualify absent originals, create the
+real aggregate once, then retain that journal when opening its measured wrapper.
+The default historical fixture and original refusal/namespace/grant assertions
+remain unchanged. Planned scope is two TEST files, about40 lines; complexity3/10,
+reliability8/10, confidence8/10 before the original complete authority suite.
+
+The current aggregate calls the synchronous Runtime preparation boundary. The
+TEST observer now forwards that complete call, and the selected-restore case
+qualifies its new entry through the existing owner instead of mutating a
+qualified entry. The first journal-only correction still failed its obsolete
+openSession observer; an intermediate asynchronous preparation spy also failed
+with after-test rejections and was corrected to the actual synchronous contract.
+The original authority, namespace, grant, source and refusal assertions remain.
+
+After integration of 8287fbe and a restored frozen MAIN install, all 26 original
+capture cases and all 10 original authority cases passed on pinned Node 24.21.0.
+The six-file serial cohort also retained the complete unchanged native-member
+actions suite: 11/12 passed, with its original first profile-admin-revocation
+case failing `Team operation forbidden` at the existing fixture qualification
+guard. The same test and stack already fail in the original 3396f12 CI
+[job 149091038797](https://github.com/777genius/agent-teams-ai/actions/runs/48523865960/job/149091038797).
+That default fixture path does not opt into the new aggregate setup. Its
+assertion deliberately requires native control without profile-admin authority
+and is unchanged; this remaining failure is not called PASS. Overall result:
+47/48, zero skipped/cancelled, 128.763 s, using the original serial/600000 ms runner
+options. An earlier integrated run was interrupted with exit 130 during shared
+dependency relinking and is not qualification evidence.
+
+The complete original Host test typing project then passed with the unchanged
+compiler scope and GOMAXPROCS=2, GOMEMLIMIT=1200MiB, GOGC=50 resource settings.
+All seven changed TEST files passed fast lint and whitespace checks, and their
+source hashes were identical before and after the final tests and typing.
+Final TEST delta: 163 added/63 removed lines across seven files; this correction
+changes no production source. The earlier unbounded exit 137 is superseded only
+for typing by this successful complete-project run, not by a reduced check.
+
 ### V1 packaged install continuation on 8287fbe (10 December)
 
 M15/P7 baseline: main `d7bfffd9`, parent candidate `8287fbe`. Exact Windows
