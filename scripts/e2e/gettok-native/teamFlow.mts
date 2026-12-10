@@ -95,8 +95,10 @@ async function chooseGetTok(
   row: Locator,
   fixture: NativeFixture,
   team: string,
-  member: string
+  member: string,
+  onStage?: (stage: string) => void
 ): Promise<GatewayMemberBindingDto> {
+  onStage?.('open-model-selector');
   const unresolved = row.getByRole('combobox', { name: 'Choose team provider', exact: true });
   if (await unresolved.count()) {
     await unresolved.click();
@@ -106,17 +108,22 @@ async function chooseGetTok(
     );
     await page.getByRole('option', { name: 'GetTok', exact: true }).click();
   } else await openModel(row);
+  onStage?.('verify-provider-tabs');
   const tabs = row.locator('[data-testid="team-model-selector-provider-tabs"]');
   assert(
     (await tabs.getByRole('tab').first().textContent())?.includes('GetTok'),
     'GetTok must be first in the existing provider list'
   );
+  onStage?.('open-gettok-models');
   await row.locator('[data-testid="team-model-selector-provider-nav-gettok"]').click();
   const option = row.locator(
     `[data-testid="gettok-model-option"][data-model-id=${JSON.stringify(fixture.modelId)}][data-group-id=${JSON.stringify(fixture.groupId)}]`
   );
+  onStage?.('wait-eligible-model');
   await poll('eligible native model enabled', async () => !(await option.isDisabled()));
+  onStage?.('choose-model');
   await option.click();
+  onStage?.('wait-managed-receipt');
   return poll(`managed ${member} receipt`, async () =>
     (await bindings(page, team)).find(
       (binding) => binding.memberName === member && binding.managed?.modelId === fixture.modelId
@@ -760,9 +767,11 @@ export async function addManagedMemberThroughUi(
   fixture: NativeFixture,
   team: string,
   member: string,
-  cancel = false
+  cancel = false,
+  onStage?: (stage: string) => void
 ): Promise<GatewayMemberBindingDto> {
   const page = desktop.page;
+  onStage?.('open-team-tab');
   await withDeadline(
     'open team tab before add member',
     () =>
@@ -771,12 +780,16 @@ export async function addManagedMemberThroughUi(
       ),
     30_000
   );
+  onStage?.('open-add-dialog');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add Members', exact: true });
   const row = dialog.locator('[data-role="member-row"]').first();
+  onStage?.('fill-member-name');
   await row.getByRole('textbox').first().fill(member);
-  const receipt = await chooseGetTok(page, row, fixture, team, member);
+  const receipt = await chooseGetTok(page, row, fixture, team, member, onStage);
+  onStage?.(cancel ? 'click-cancel' : 'click-add');
   await dialog.getByRole('button', { name: cancel ? 'Cancel' : 'Add member', exact: true }).click();
+  onStage?.('wait-dialog-close');
   await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
   return receipt;
 }

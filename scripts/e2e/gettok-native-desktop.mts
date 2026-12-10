@@ -91,7 +91,11 @@ async function run(): Promise<void> {
   let claude: Awaited<ReturnType<typeof startLiveMembershipClaude>> | undefined;
   const completed: string[] = [];
   let stage = 'upstream-listener';
-  let savedTeamStage: { name: string; startedAt: number } | undefined;
+  let timedStage: { name: string; startedAt: number } | undefined;
+  const beginTimedStage = (name: string): void => {
+    stage = name;
+    timedStage = { name, startedAt: performance.now() };
+  };
   let pendingPass:
     | {
         team: string;
@@ -155,8 +159,7 @@ async function run(): Promise<void> {
 
     const savedOnlyCalls = upstream.arrivalCount;
     const owner = await prepareTeamThroughUi(desktop, fixture, authoredTeam, (phase) => {
-      stage = `saved-team-${phase}`;
-      savedTeamStage = { name: stage, startedAt: performance.now() };
+      beginTimedStage(`saved-team-${phase}`);
     });
     team = owner.selection;
     const owned = owner.bindings;
@@ -185,7 +188,7 @@ async function run(): Promise<void> {
     );
     completed.push('saved-only-cold-reopen-retains-exact-funding-without-inference');
 
-    stage = 'main-managed-saved-add-cancel';
+    beginTimedStage('main-managed-saved-add-cancel-read-original');
     // The existing Host refuses live roster changes with an OpenCode lead.
     // Exercise the supported saved-team editor; do not bypass that admission policy.
     const originalBindings = await bindings(desktop.page, team);
@@ -199,14 +202,18 @@ async function run(): Promise<void> {
       fixture,
       team,
       canceledName,
-      true
+      true,
+      (phase) => beginTimedStage(`main-managed-saved-add-cancel-${phase}`)
     );
+    beginTimedStage('main-managed-saved-add-cancel-wait-unbound');
     await poll(
       'cancel retires only its provisional managed receipt',
       async () =>
         !(await bindings(desktop.page, team)).some((binding) => binding.memberName === canceledName)
     );
+    beginTimedStage('main-managed-saved-add-cancel-retirement');
     await expectRecipientRetirement(desktop, canceledReceipt);
+    beginTimedStage('main-managed-saved-add-cancel-verify-original');
     assert.deepEqual(
       (await bindings(desktop.page, team)).map(sourceIdentity).sort(),
       originalSources
@@ -215,7 +222,15 @@ async function run(): Promise<void> {
     await assertColdSavedTeam(desktop, owner);
 
     const addedName = 'saved-added';
-    const addedReceipt = await addManagedMemberThroughUi(desktop, fixture, team, addedName);
+    const addedReceipt = await addManagedMemberThroughUi(
+      desktop,
+      fixture,
+      team,
+      addedName,
+      false,
+      (phase) => beginTimedStage(`main-managed-saved-add-${phase}`)
+    );
+    beginTimedStage('main-managed-saved-add-verify-persisted');
     assert(addedReceipt.managed && addedReceipt.managedModelRoute);
     assert(
       !originalBindings.some((binding) => binding.managed?.keyId === addedReceipt.managed?.keyId)
@@ -785,8 +800,8 @@ async function run(): Promise<void> {
       passed: false,
       team,
       stage,
-      ...(savedTeamStage?.name === stage
-        ? { stageElapsedMs: Math.round(performance.now() - savedTeamStage.startedAt) }
+      ...(timedStage?.name === stage
+        ? { stageElapsedMs: Math.round(performance.now() - timedStage.startedAt) }
         : {}),
       completed,
       error: 'NATIVE_GETTOK_JOINED_SCENARIO_FAILED',
