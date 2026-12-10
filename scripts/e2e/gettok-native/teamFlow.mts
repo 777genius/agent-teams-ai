@@ -10,7 +10,10 @@ import {
   readNativeGatewayStore,
   type NativeGatewayDetach,
 } from './gatewayDraftProof.mts';
-import { captureNativeLaunchDiagnostics } from './launchDiagnostics.mts';
+import {
+  captureNativeLaunchAcceptanceFailure,
+  captureNativeLaunchDiagnostics,
+} from './launchDiagnostics.mts';
 import {
   invoke,
   invokeBounded,
@@ -691,6 +694,9 @@ export async function launchOwnedTeam(
       `window.__agentTeamsDevStore.getState().currentProvisioningRunIdByTeam[${JSON.stringify(team)}]`
     );
     return isHostTeamRunId(value) && value !== previous.runId ? value : false;
+  }).catch(async (error: unknown) => {
+    await captureNativeLaunchAcceptanceFailure(desktop, team, previous.runId).catch(() => undefined);
+    throw error;
   });
   const launched = { runId };
   try {

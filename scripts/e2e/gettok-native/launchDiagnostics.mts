@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { serializedFunction } from '../release-updater/serialized-function.mts';
 import { isHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 import { parseHostTeamRunId } from '../../../src/features/agent-backend/contracts/teamRunSelection.ts';
-import { invoke, poll } from './support.mts';
+import { invoke, poll, withDeadline } from './support.mts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
-import type { TeamLaunchFailureDiagnosticsBundle } from '../../../src/shared/types/team.ts';
+import type {
+  TeamAgentRuntimeSnapshot,
+  TeamLaunchFailureDiagnosticsBundle,
+} from '../../../src/shared/types/team.ts';
 import type { DesktopFixture, Page } from './support.mts';
 
 type Classification =
@@ -219,4 +222,62 @@ export async function captureNativeLaunchDiagnostics(
   }
   const observation = await nativeLaunchDiagnostics(desktop.page, teamName, runId);
   await desktop.evidence('launch-failure-diagnostics.json', observation);
+}
+
+type AcceptanceInput = {
+  teamName: string;
+  previousRunId: TeamAgentRuntimeSnapshot['runId'];
+};
+
+function readAcceptanceUi(input: AcceptanceInput) {
+  const store = (
+    window as unknown as {
+      __agentTeamsDevStore: {
+        getState(): { currentProvisioningRunIdByTeam: Record<string, unknown> };
+      };
+    }
+  ).__agentTeamsDevStore;
+  const runId = store.getState().currentProvisioningRunIdByTeam[input.teamName];
+  const dialog = document.querySelector('[role="dialog"][data-state="open"]');
+  const submit = dialog?.querySelector<HTMLButtonElement>('button.h-11.min-w-40');
+  return {
+    runIdPresent: typeof runId === 'string',
+    runIdChanged: typeof runId === 'string' && runId !== input.previousRunId,
+    dialogOpen: Boolean(dialog),
+    submitDisabled: submit?.disabled ?? null,
+    submitBusy: submit ? Boolean(submit.querySelector('.animate-spin')) : null,
+    redNoticePresent: Boolean(dialog?.querySelector('[class~="border-red-500/40"]')),
+    alertPresent: Boolean(dialog?.querySelector('[role="alert"]')),
+  };
+}
+
+async function readAcceptanceRuntime(input: AcceptanceInput) {
+  const api = (window as unknown as { electronAPI: ElectronAPI }).electronAPI;
+  const runtime = await api.teams.getTeamAgentRuntime(input.teamName);
+  return {
+    runIdPresent: typeof runtime.runId === 'string',
+    runIdChanged: typeof runtime.runId === 'string' && runtime.runId !== input.previousRunId,
+  };
+}
+
+/** One failure-only observation of each existing read surface, before Stop. */
+export async function captureNativeLaunchAcceptanceFailure(
+  desktop: Pick<DesktopFixture, 'page' | 'evidence'>,
+  teamName: string,
+  previousRunId: AcceptanceInput['previousRunId']
+): Promise<void> {
+  const input = JSON.stringify({ teamName, previousRunId });
+  const [ui, runtime] = await Promise.all([
+    withDeadline(
+      'launch acceptance UI observation',
+      () => desktop.page.evaluate(`(${serializedFunction(readAcceptanceUi)})(${input})`),
+      5_000
+    ).catch(() => null),
+    withDeadline(
+      'launch acceptance runtime observation',
+      () => desktop.page.evaluate(`(${serializedFunction(readAcceptanceRuntime)})(${input})`),
+      5_000
+    ).catch(() => null),
+  ]);
+  await desktop.evidence('launch-acceptance-failure.json', { ui, runtime });
 }

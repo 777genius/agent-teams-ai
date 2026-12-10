@@ -3,7 +3,10 @@ import test, { type TestContext } from 'node:test';
 import { setImmediate as flush } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 
-import { nativeLaunchDiagnostics } from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
+import {
+  captureNativeLaunchAcceptanceFailure,
+  nativeLaunchDiagnostics,
+} from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
 import { launchOwnedTeam } from '../../scripts/e2e/gettok-native/teamFlow.mts';
 import { serializedFunction } from '../../scripts/e2e/release-updater/serialized-function.mts';
 import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
@@ -398,4 +401,68 @@ await test('a rejected launch before acceptance does not query another latest pa
     (error) => error === original
   );
   assert.equal(reads, 0);
+});
+
+await test('failed acceptance observes UI and runtime once without exporting identities or raw notices', async () => {
+  let reads = 0;
+  const outputs: unknown[] = [];
+  const realm = {
+    window: {
+      __agentTeamsDevStore: {
+        getState: () => ({ currentProvisioningRunIdByTeam: { [hostTeam]: secret } }),
+      },
+      electronAPI: {
+        teams: {
+          getTeamAgentRuntime: (name: string) => {
+            assert.equal(name, hostTeam);
+            reads += 1;
+            return { runId: hostRun, error: secret };
+          },
+        },
+      },
+    },
+    document: {
+      querySelector: () => ({
+        querySelector: (selector: string) =>
+          selector.startsWith('button')
+            ? { disabled: true, querySelector: () => ({ textContent: secret }) }
+            : { textContent: secret },
+      }),
+    },
+  };
+  const page = {
+    evaluate: async (source: string) => {
+      // eslint-disable-next-line sonarjs/code-eval
+      const value: unknown = await runInNewContext(source, realm, { timeout: 1000 });
+      const projected: unknown = JSON.parse(JSON.stringify(value));
+      outputs.push(projected);
+      return projected;
+    },
+  } as unknown as Page;
+  await captureNativeLaunchAcceptanceFailure(
+    {
+      page,
+      evidence: async (name, value) => {
+        assert.equal(name, 'launch-acceptance-failure.json');
+        assert.deepEqual(value, {
+          ui: {
+            runIdPresent: true,
+            runIdChanged: true,
+            dialogOpen: true,
+            submitDisabled: true,
+            submitBusy: true,
+            redNoticePresent: true,
+            alertPresent: true,
+          },
+          runtime: { runIdPresent: true, runIdChanged: true },
+        });
+      },
+    },
+    hostTeam,
+    null
+  );
+  assert.equal(reads, 1);
+  assert.equal(outputs.length, 2);
+  assert(!JSON.stringify(outputs).includes(secret));
+  assert(!JSON.stringify(outputs).includes(hostRun));
 });
