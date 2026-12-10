@@ -1,3 +1,21 @@
+diff --git a/lib/download.js b/lib/download.js
+--- a/lib/download.js
++++ b/lib/download.js
+@@ -1,4 +1,4 @@
+ const { Readable } = require('stream')
+-const { EnvHttpProxyAgent } = require('undici')
++const { EnvHttpProxyAgent, fetch } = require('undici')
+ const { promises: fs } = require('graceful-fs')
+ const log = require('./log')
+@@ -18,7 +18,7 @@
+   try {
+     res = await fetch(url, requestOpts)
+   } catch (err) {
+-    // Built-in fetch wraps low-level errors in "TypeError: fetch failed" with
++    // Undici fetch wraps low-level errors in "TypeError: fetch failed" with
+     // the underlying error on .cause. Callers inspect .code (e.g. ENOTFOUND).
+     if (err.cause) {
+       throw err.cause
 diff --git a/lib/install.js b/lib/install.js
 --- a/lib/install.js
 +++ b/lib/install.js

@@ -1908,3 +1908,120 @@ Final qualification is tied to the exact source, cohort, receipts and main verif
 | E18 | Pinned source replay, conflict/tamper/rollback and coherent packed consumer | PASS — qualified producer cohort, native isolated current → previous → recovered receipt and main no-op verifier. |
 
 Protected merges and resulting-main verification are complete for the product chain. Historical failures and checkpoints above remain retained for diagnosis. No production account grant or live deployment is implied by fixture-provider evidence.
+
+## PR #1330 requalification — 2026-12-10
+
+The historical product-chain receipts above do not qualify the current PR head. On
+`ac1bbd96de58ca7192e95b25bbbf7d024cbc79df`, [native OpenCode run
+48579061901](https://github.com/777genius/agent-teams-ai/actions/runs/48579061901)
+finished **FAILED: 28/29 tests passed**, including two of three actual native cases.
+The exact source receipt identifies SDK `275251d2b4d0d3258149040a3f5936ff50e1f686`,
+candidate runtime `0.0.162`, Bun `1.4.4`, OpenCode `2.1.4`, Node `26.12.1`, and
+`darwin-x64`; no packaged delivery or external-provider inference is inferred.
+
+The offline restart preflight refused in 55 ms and preserved the original active
+lane. After restoring the local provider, the new run
+`dafecdc3-fdfa-4a75-831e-6dc78ba96f2b` failed with
+`runtime_not_ready: run_readiness_unknown`; the final app snapshot had no active
+lane and neither member was alive. The subsequent 30-second recovery assertion
+therefore correctly failed. Increasing that waiter or suppressing its warnings
+would not establish a recovered runtime.
+
+Artifact `16430396405` (SHA-256
+`86f8ece924aeccf76d65e02a4fbe1d779ea1f71ba7e1fda33f3178bf2aad01fc`)
+contains the exact failed `publicationRunId`, app launch state and bridge ledger.
+Its two owner diagnostic receipts report `target_unavailable`: failed launch
+retired the lane before fixture cleanup could capture its manifest. macOS stores
+the SDK data outside the uploaded case directories, so the original SDK owner
+failure cannot be recovered from this artifact. The closed SDK error can mean
+owner failure or deadline exhaustion; the current evidence does not distinguish
+those causes.
+
+The bounded follow-up repairs diagnostic target capture only: when the original
+primary lane is absent, read this TEST team's exact failed OpenCode publication
+and feed its run ID to the existing owner receipt projection. Existing manifests,
+unsafe paths, foreign teams, malformed or nonfailed publications cannot select a
+replacement owner. Launch behavior, SDK/native pins, readiness predicates,
+timeouts, Stop assertions and the three-native-case gate stay unchanged. This
+repair is not a native E2E pass or a claim that the underlying cause is fixed.
+
+The current real Electron [PR Monitor run
+48579061372](https://github.com/777genius/agent-teams-ai/actions/runs/48579061372)
+and [Notification Channels run
+48579061436](https://github.com/777genius/agent-teams-ai/actions/runs/48579061436)
+are successful; Notification executes on the pinned Ubuntu 24.04 runner. Full CI
+and the complete packaged matrix still require successful completion. PR #1330
+remains unmerged until all current mandatory gates pass; exact-main artifact and
+Pages verification follow the normal merge.
+
+
+### Packaged macOS Intel restart persistence — current c793 qualification
+
+On `c793e709dd3672f19c94cfd3f822c4635c0ceddb`, packaged run
+[48619131654, job149438274521](https://github.com/777genius/agent-teams-ai/actions/runs/48619131654/job/149438274521)
+completed **FAILED** on macOS Intel. The other four packaged platforms passed.
+Artifact `16457335058`, SHA-256
+`6271895143040ab34efd1f0d98fb9d53254fc86706edec88b02325108a4a8528`,
+retains 15 successful PR Monitor checks. E09 then rejected a missing scoped
+view-preference value after a real app restart. The value was a valid string
+before shutdown; native history and scored accuracy files survived the restart.
+The original app retired naturally with exit code 0, no signal and a quiet
+owned-process census. The same launch specification and disposable userData
+were reused. This establishes a persistence defect, but the existing artifact
+does not identify the Chromium session path or origin before and after it.
+
+The bounded correction uses the existing, already-approved native quit path:
+flush pending DOMStorage only for its original live persistent window sessions
+before the existing hide/service-drain/quit sequence. A declined close does not
+flush or hide anything. No new shutdown owner, IPC, storage format, polling,
+retry or deadline is introduced. The existing hide loop may be moved
+mechanically into a small owner-local helper to preserve the source-size cap.
+The native E09 fixture gains read-only, scoped preference/origin and TEST-session
+file metadata diagnostics before its existing assertion; it never flushes,
+repairs or rewrites preferences. Estimated scope: 25–40 production lines,
+60–100 control-test lines and 40–60 diagnostic lines. The engine's precise
+failure mechanism is not yet proven. Current native E09 and all mandatory
+checks must pass before this PR can merge.
+
+### Node 26 configured-dispatcher native consumer prerequisite
+
+The read-only Stage 1 / `ab60f57bc0cfb1ca3252ca98f3282e5e541fec63`
+integration qualification exposed a dependency prerequisite before archive
+processing: Node 26.12.1's built-in fetch used its bundled Undici 8 handler with
+the installed node-gyp 12.3.0 / Undici 6.29.1 `EnvHttpProxyAgent`, which rejected
+the call with `InvalidArgumentError: invalid onError method`. The existing
+downloader selects that dispatcher when a proxy or CA option, or a proxy
+environment variable, is present. Its default path can still pass: the original
+[40ec native consumer job149471416023](https://github.com/777genius/agent-teams-ai/actions/runs/48635716147/job/149471416023)
+completed 6/6 controls on Node 26.12.1. The same downloader is present in main
+`314f7affc9eb0c9feaac419c3896e103b11969c3`; this is a shared dependency
+prerequisite, not evidence of a provider-migration regression.
+
+The bounded correction imports `fetch` and `EnvHttpProxyAgent` from the same
+already-pinned Undici dependency in the existing node-gyp patch. The existing
+catch comment is updated to describe that implementation. No package versions,
+workspace dependency declarations, proxy/CA handling, archive/checksum/EOF
+logic or gates change; the lockfile's three patch-hash references follow the
+new patch bytes. The original cold HTTP consumer adds a valid public CA in its
+own TEST directory and passes node-gyp's existing `--cafile` option, forcing
+the actual dispatcher path independently of ambient proxy settings while
+retaining every corruption, rollback and filtering assertion. Validation uses
+an isolated node-gyp copy and a byte-identical package-resolution anchor with
+read-only dependency links; shared installed packages remain unchanged.
+Required evidence is original-consumer RED before the patch and GREEN after,
+independent source review, then the ordinary current-head native and packaged
+qualification. The existing E09 persistence qualification remains required.
+
+Scoped validation reproduced the configured-dispatcher failure with the original
+cold HTTP consumer on Node 26.12.1 (RED, 0.591 s), then passed that same test and
+all its original archive/filter/checksum/rollback assertions after the paired
+fetch correction (GREEN, 1/1, 1.529 s). The separately retained Stage 1
+concatenated-gzip/HTTP-EOF control also passed against the same isolated patched
+consumer (1/1, 1.015 s); its source bytes were unchanged. The canonical native-tar
+TypeScript configuration passed in 0.693 s and the fixture's fast lint passed in
+2.393 s. Reversing the old full patch and applying the new full patch changed
+only `lib/download.js`; shared installed packages remained byte-identical.
+The final patch SHA-256 is
+`9e42a232e34e558088958eb03b0349123bc1f7cb891892f7bb579535738cfcef`.
+This does not replace the required fresh native compilation, full CI, packaged
+matrix or Electron E09 qualification on the subsequently published commit.

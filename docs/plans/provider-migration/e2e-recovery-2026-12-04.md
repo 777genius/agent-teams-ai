@@ -3892,3 +3892,119 @@ passes in 4.269 seconds, and diff check passes with unchanged source hashes.
 Receipt: `evidence/cpu-method-df7142/final/receipt.json`. The next native method
 distribution has not been measured; neither a dominant method nor a product
 cause or performance improvement is asserted.
+
+### M15, P8: prepare the current Stage 1 / PR 1330 integration
+
+Baseline main is `314f7affc9eb0c9feaac419c3896e103b11969c3`. The read-only
+merge preview of Stage 1 `f67c041ad53647cd02668f9feb78c35e0a5e15ac` and PR 1330
+`ab60f57bc0cfb1ca3252ca98f3282e5e541fec63` reports five conflicts; receipt is
+`evidence/f67-ab60-integration-preview/receipt.json`. Prepare their resolutions
+in a separate integration worktree, preserving both accepted changes. The
+delegated scope is the three existing PR Monitor files `accuracy-scenario.ts`,
+`scope-scenario.ts` and `desktopJsLiteral.ts`: retain inert literal encoding,
+fixed-selector identity comparisons, original viewport/anchor corrections and
+the actual project-isolation assertions, with one helper import. Root owns the
+lockfile and native-tar test conflicts, including the existing Stage 1 patch
+entries and both EOF/gzip controls. This is an integration of existing behavior,
+not a new scenario or policy. Record exact input/resolution hashes, run the
+nearest meaningful controls and scoped lint, and review the resulting source.
+No new head or CI is published by this preparation; final integration and its
+qualification still require the actual accepted main merge and source tree.
+
+The isolated integration resolves all five conflicts with independent source
+review. The three PR Monitor files retain the new restart-storage diagnostic
+and scoped targets together with the original exact persisted/rendered anchor
+oracle; original visual-driver controls pass 10/10 without skips, with scoped
+lint and syntax checks passing. The native-tar resolution is byte-exact Stage
+1 and keeps both additional EOF/gzip controls. Readiness controls pass 11/11;
+the native-tar cohort has three passes, two failures and its original optional
+native-build skip, not a full PASS. Root's seven-file owner typing closure
+passes with the pinned TypeScript 7 compiler and unchanged strict options;
+the initial out-of-repository temporary configuration only failed type-root
+resolution, corrected by placing it at the repository root. Source-size and
+staged/working diff checks pass. Receipts are
+`evidence/integration-f67-ab60-monitor/receipt.json`,
+`evidence/integration-f67-ab60-native-tar/receipt.json` and
+`evidence/f67-ab60-root-validation/receipt.json`. Canonical merged-tree CI and
+native Electron acceptance remain required.
+
+The two native-tar failures are a demonstrated configured-dispatcher dependency
+gap, before archive processing: Node 26.12.1's built-in fetch uses Undici 8.12.2
+handler methods, while node-gyp 12.3.0 supplies Undici 6.29.1's
+`EnvHttpProxyAgent`. Its old handler contract rejects the new callback object.
+Proxy environment or an explicit proxy/custom-CA option activates this path;
+NO_PROXY route selection does not repair the handler interface. Main
+`314f7aff`, PR 1330 `ab60f57b` and Stage 1 `f67c041a` share this dependency edge;
+their existing node-gyp patches do not modify `lib/download.js`. Actual
+`40ec92a` CI run `48635716147`, job `149471416023`, used Node 26.12.1 and passed
+all six native-tar controls including compilation, but does not qualify the
+configured-dispatcher path. Keep both local failures visible. Root assigns the
+minimal paired Undici fetch/dispatcher correction and a public-CA forced-path
+consumer regression to the existing PR 1330 dependency owner, with its own
+pre-edit record and isolated package-copy verification. No proxy/environment
+removal, dependency upgrade, shared installed-module mutation or gate change
+is authorized by this diagnosis; the correction is not yet claimed to pass.
+
+
+The PR 1330 owner has now verified the bounded correction in genuine isolated
+package copies on the same Node 26.12.1 runtime. The original forced-dispatcher
+cold HTTP consumer fails with the expected handler error before the patch
+(0.591 seconds) and passes after it (1.529 seconds), using identical test bytes
+and inherited environment. The byte-identical Stage 1 concatenated-gzip/HTTP
+EOF consumer also passes (1.015 seconds). Canonical native-tar typing and scoped
+lint pass; the final patch-context whitespace correction leaves the executed
+`download.js` bytes unchanged, and final diff check passes. Final patch SHA is
+`9e42a232e34e558088958eb03b0349123bc1f7cb891892f7bb579535738cfcef`.
+Independent review verifies all old patch hunks as an exact suffix, three
+matching lock references, the unchanged workspace manifest, 122 original
+node-gyp files and 77 original resolution-anchor files unchanged in the shared
+installation, and only `lib/download.js` changed in the private node-gyp copy.
+The public-CA regression preserves every original archive, checksum, filtering,
+socket and rollback assertion. Review receipt:
+`evidence/integration-f67-ab60-native-tar/node26-paired-fetch-independent-review.json`.
+This closes the reproduced local dispatcher defect for these scoped consumers;
+publication, current-head native/package CI and final merged-tree qualification
+remain required. The prior failed integration cohort is retained as RED evidence,
+not relabelled as a full successful run.
+
+### M15, P8: retain the separate Darwin V2 pending-open Quit failure
+
+The original `40ec92a` run `48635716011`, job `149471430316`, artifact
+`16457591818`, is not explained by the missing `24H241` candidate input found in
+a different attachments job. Its preparation actually admits macOS build
+`24H232` on Node 24.21.0. The receipt has a CDP `Runtime.evaluate` timeout before
+native setup/launch proof and records zero model observations or probes. The
+explicit-provider catalog returns after about 41 seconds; a later permissions
+read reports `transport_failure` after 5.533 seconds with neither deadline
+expiry nor abort. That does not identify which pending CDP await timed out or
+prove the cause. The checked owners are unchanged through `f67c041a`. Cleanup
+reports zero remaining processes and a normal app exit; `capturedHostObserved:
+false` is not proof that no Host started, because the existing trace records a
+started Host. Preserve this as incomplete native qualification without changing
+product admission, waits or cleanup authority. Receipt:
+`evidence/ci40-final-native/quit-pending-open-40ec/finite-receipt.json`.
+
+
+### M15, P8: qualify the consolidated integration before either final merge
+
+Root authorizes one two-parent integration of Stage 1
+`f67c041ad53647cd02668f9feb78c35e0a5e15ac` and PR 1330
+`db8ace5903e933158e0dde3f383ec869c1a08652` in the existing #982 branch now,
+against main `314f7affc9eb0c9feaac419c3896e103b11969c3`, to avoid a second
+serial full-CI cycle. The five prepared conflict resolutions preserve both
+accepted inputs and have independent source review. All 23 Stage 1 patches,
+both additional EOF controls, PR Monitor contracts and the incoming paired
+Undici fetch/dispatcher and recorded readiness/quit corrections remain intact.
+The original scoped typing and lint checks pass; integrated native and full
+qualification remain pending.
+
+An ordinary #982-to-main merge is permitted only after BOTH the original
+`db8ace59` required checks, native E09 and reviews, AND the current integrated
+head's required checks, native scenarios, reviews and normal Host-default
+Desktop acceptance pass against the applicable current base. No TEST selector
+or manually supplied descriptor substitutes for ordinary startup acceptance.
+The final integration must retain the actual accepted inputs, satisfy unchanged
+branch protection, and be checked for both PRs' actual merged states and the
+resulting main checks. Stage 1 section 0 supersedes historical keep-open
+handoffs; indirect inclusion does not bypass #1330 qualification. This entry
+records the authorized integration strategy, not all-PASS or completed merge.
