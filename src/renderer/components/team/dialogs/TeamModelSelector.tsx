@@ -2745,8 +2745,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                 }
                 if (isProviderSelectable(nextValue)) {
                   setInspectedProviderId(inspectManaged ? nextValue : null);
-                  if (!inspectManaged && selectedProviderId !== nextValue)
-                    onProviderChange(nextValue);
+                  if (!inspectManaged && providerId !== nextValue) onProviderChange(nextValue);
                   return;
                 }
                 if (isProviderInspectable(nextValue)) {

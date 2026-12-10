@@ -435,7 +435,12 @@ describe('TeamModelSelector disabled Codex models', () => {
     await act(async () => {
       picker!.click();
     });
-    expect(host.querySelector('[data-testid="team-model-selector-refresh-providers"]')).toBeNull();
+    // Keep the opened editor mounted for pending GetTok receipts, but hidden on collapse.
+    const collapsedRefresh = host.querySelector(
+      '[data-testid="team-model-selector-refresh-providers"]'
+    );
+    expect(collapsedRefresh).not.toBeNull();
+    expect(collapsedRefresh?.closest('[hidden]')).not.toBeNull();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(200);
     });

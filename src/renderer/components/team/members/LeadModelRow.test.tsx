@@ -269,6 +269,9 @@ describe('LeadModelRow', () => {
       onSyncModelsWithTeammatesChange,
       onRuntimeSelectionChange,
     });
+    act(() =>
+      host.querySelector<HTMLButtonElement>('[aria-label="anthropic provider, opus"]')!.click()
+    );
     const choice = Array.from(host.querySelectorAll('button')).find(
       (button) => button.textContent === 'choose-gettok'
     );
