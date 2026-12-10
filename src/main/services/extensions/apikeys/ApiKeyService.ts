@@ -15,6 +15,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { assertClaudeConnectionFile, captureClaudeConnectionFile } from '@agent-teams/legacy-agent-host/runtime-sources';
 import { withFileLock } from '@main/services/team/fileLock';
 import { atomicWriteAsync, syncDirectoryDurably } from '@main/utils/atomicWrite';
 import { syncFile } from '@main/utils/durableFileSync';
@@ -252,6 +253,24 @@ export class ApiKeyService {
       envVarName: preferred.envVarName,
       value: this.decrypt(preferred),
     };
+  }
+
+  /** Main-only exact snapshot. This service alone selects, decrypts and owns persisted credentials. */
+  async capturePreferredOriginal(envVarName: string, projectPath?: string, originalId?: string | null) {
+    const original = captureClaudeConnectionFile(this.filePath);
+    return this.withSharedStoreLock(async () => {
+      const keys = await this.loadStore(false, true);
+      assertClaudeConnectionFile(original);
+      const selected = originalId === undefined
+        ? this.pickPreferredKey(keys.filter(key => key.envVarName === envVarName), projectPath)
+        : originalId === null ? null : keys.find(key => key.id === originalId);
+      if (originalId && (!selected || selected.envVarName !== envVarName ||
+        selected.scope === 'project' && selected.projectPath !== projectPath))
+        throw new Error('Captured credential unavailable');
+      const value = selected ? this.decryptStored(selected, this.policy.requireSecureBackend) : null;
+      assertClaudeConnectionFile(original);
+      return Object.freeze({ id: selected?.id ?? null, value, file: Object.freeze(original) });
+    });
   }
 
   async hasPreferred(envVarName: string, projectPath?: string): Promise<boolean> {

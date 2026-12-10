@@ -22,6 +22,12 @@ import type { MemberProvider, MemberProviderContext } from './MemberProvider.js'
 export function createClaudeMemberProvider(context: MemberProviderContext): MemberProvider {
   const { profile } = context;
   if (profile.provider !== 'claude') throw new Error('Invalid Claude profile');
+  if (profile.claudeConnection ? !context.claudeConnection?.matches(profile.claudeConnection) : context.claudeConnection)
+    throw new Error('Captured Claude connection unavailable');
+  const profileCurrent = () => {
+    try { context.claudeConnection?.assertCurrent(); return capturedMcpSourceCurrent(profile); }
+    catch { return false; }
+  };
   if (!capturedMcpSourceCurrent(profile)) throw new Error('Captured MCP source changed');
   const selectedBinding = context.endpoint.binding;
   const childLogs = new ClaudeSubagentLogProjection({
@@ -33,24 +39,25 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
   });
   // Claude only emits next-prompt suggestions while its own account/time dependent rollout flag is on.
   // When the user's setting selected Claude for this Host, request them explicitly in the launch environment.
+  const baseEnvironment = context.claudeConnection?.environment(profile.environment) ?? profile.environment;
   const environment = context.promptSuggestions
-    ? { ...profile.environment, CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }
-    : { ...profile.environment };
+    ? { ...baseEnvironment, CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }
+    : { ...baseEnvironment };
   const launchProfile = Object.freeze({ ...profile, environment: Object.freeze(environment) });
   const custody = new CapturedProcess(
     launchProfile,
-    () => context.canAllocate() && capturedMcpSourceCurrent(profile),
+    () => context.canAllocate() && profileCurrent(),
     context.processCustody,
     () =>
       (context.canCaptureRegisteredProcess?.() ?? context.canAllocate()) &&
-      capturedMcpSourceCurrent(profile),
+      profileCurrent(),
     undefined,
     capturedWindowsProcessPort(
       context.retainedWindowsLaunch,
       launchProfile,
-      () => context.canAllocate() && capturedMcpSourceCurrent(profile),
+      () => context.canAllocate() && profileCurrent(),
       context.canCaptureRegisteredProcess
-        ? () => context.canCaptureRegisteredProcess!() && capturedMcpSourceCurrent(profile)
+        ? () => context.canCaptureRegisteredProcess!() && profileCurrent()
         : undefined,
       context.processOrigin,
       context.preparedLauncher
@@ -113,7 +120,7 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
     ],
     mcpServers: claudeMcpServers(profile, context.endpoint),
     requiredTools: { team: required },
-    probe: async () => !sealed && context.isCurrent() && capturedMcpSourceCurrent(profile),
+    probe: async () => !sealed && context.isCurrent() && profileCurrent(),
     limits: { ...profile.limits },
     sessionExists: async (nativeSession) => {
       const directory =
@@ -137,7 +144,7 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
     resolveConfiguration: async (request) =>
       !sealed &&
       context.isCurrent() &&
-      capturedMcpSourceCurrent(profile) &&
+      profileCurrent() &&
       JSON.stringify(request) === JSON.stringify(context.request)
         ? config
         : undefined,
@@ -193,11 +200,11 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
     ...(profile.windowsBroker?.capability === 'service-scopes-v1' && context.retainedWindowsLaunch
       ? { prepareRegisteredWindowsProcess: custody.prepareRegisteredWindowsProcess.bind(custody) }
       : {}),
-    isReady: () => ready && !sealed && context.isCurrent(),
+    isReady: () => ready && !sealed && context.isCurrent() && profileCurrent(),
     sessionCommands: () =>
-      ready && !sealed && context.isCurrent() && capturedMcpSourceCurrent(profile) ? commands : [],
+      ready && !sealed && context.isCurrent() && profileCurrent() ? commands : [],
     initialContextEvidence: () =>
-      ready && !sealed && context.isCurrent()
+      ready && !sealed && context.isCurrent() && profileCurrent()
         ? {
             kind: 'native-configuration',
             contextDigest: initialContextDigest(context.instructions),

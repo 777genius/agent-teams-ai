@@ -5,7 +5,57 @@ import { lstat, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-export class WindowsTestAclError extends Error {}
+export class WindowsTestAclError extends Error {
+  /** Finite process metadata only; never include command, stderr, paths or credentials. */
+  static fromProcessFailure(error: unknown): WindowsTestAclError {
+    let phase = 'startup';
+    let reason = 'process_failure';
+    let errno = 'none';
+    let exit = 'none';
+    let detail = 'none';
+    let leafCheck: string | undefined;
+    if (typeof error === 'object' && error !== null) {
+      if ('stdout' in error && typeof error.stdout === 'string') {
+        for (const line of error.stdout.split(/\r?\n/)) {
+          if (/^phase:(owner|set_acl|read_acl|verify_acl)$/.test(line)) phase = line.slice(6);
+          if (/^detail:leaf-(dacl|owner|principal|access|rights|propagation)$/.test(line))
+            detail = line.slice(7);
+          if (
+            /^check:(leaf_dacl_missing|leaf_raw_ace_count|leaf_rule_count|leaf_owner_mismatch|leaf_principal_count|leaf_access_type|leaf_rights|leaf_propagation)$/.test(line)
+          )
+            leafCheck = line.slice(6);
+        }
+      }
+      if ('code' in error) {
+        if (typeof error.code === 'string' && /^E[A-Z0-9_]{1,48}$/.test(error.code)) {
+          errno = error.code;
+          reason =
+            error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'output_limit' : 'spawn_failure';
+        } else if (
+          typeof error.code === 'number' &&
+          Number.isInteger(error.code) &&
+          error.code >= -2147483648 &&
+          // Node preserves Windows GetExitCodeProcess DWORD values as numbers.
+          error.code <= 4294967295
+        ) {
+          reason = 'process_exit';
+          exit = String(error.code);
+        }
+      }
+      if (
+        reason === 'process_failure' &&
+        'killed' in error &&
+        error.killed === true &&
+        'signal' in error &&
+        error.signal === 'SIGTERM'
+      )
+        reason = 'timeout';
+    }
+    return new WindowsTestAclError(
+      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}; detail=${detail}${leafCheck === undefined ? '' : `; check=${leafCheck}`}`
+    );
+  }
+}
 
 /** Fresh Windows TEST directories need an explicit private DACL before auth is
  * written. POSIX mode bits alone do not enforce this boundary on Windows. */
@@ -63,52 +113,7 @@ async function runWindowsTestAcl(directory: string, script: string): Promise<str
     );
     return result.stdout;
   } catch (error: unknown) {
-    let phase = 'startup';
-    let reason = 'process_failure';
-    let errno = 'none';
-    let exit = 'none';
-    let leafCheck: string | undefined;
-    if (typeof error === 'object' && error !== null) {
-      if ('stdout' in error && typeof error.stdout === 'string') {
-        for (const line of error.stdout.split(/\r?\n/)) {
-          if (/^phase:(owner|set_acl|read_acl|verify_acl)$/.test(line)) phase = line.slice(6);
-          // Only fixed TEST leaf predicates may enter the diagnostic. Never
-          // retain PowerShell stderr, native ACL contents or the target path.
-          if (
-            /^check:(leaf_dacl_missing|leaf_raw_ace_count|leaf_rule_count|leaf_owner_mismatch|leaf_principal_count|leaf_access_type|leaf_rights|leaf_propagation)$/.test(
-              line
-            )
-          )
-            leafCheck = line.slice(6);
-        }
-      }
-      if ('code' in error) {
-        if (typeof error.code === 'string' && /^E[A-Z0-9_]{1,48}$/.test(error.code)) {
-          errno = error.code;
-          reason =
-            error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'output_limit' : 'spawn_failure';
-        } else if (
-          typeof error.code === 'number' &&
-          Number.isInteger(error.code) &&
-          error.code >= -2147483648 &&
-          error.code <= 2147483647
-        ) {
-          reason = 'process_exit';
-          exit = String(error.code);
-        }
-      }
-      if (
-        reason === 'process_failure' &&
-        'killed' in error &&
-        error.killed === true &&
-        'signal' in error &&
-        error.signal === 'SIGTERM'
-      )
-        reason = 'timeout';
-    }
-    throw new WindowsTestAclError(
-      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}${leafCheck === undefined ? '' : `; check=${leafCheck}`}`
-    );
+    throw WindowsTestAclError.fromProcessFailure(error);
   }
 }
 
@@ -134,16 +139,16 @@ $observed = Get-Acl -LiteralPath $env:OPENCODE_TEST_AUTH_DIRECTORY
 $raw = [System.Security.AccessControl.RawSecurityDescriptor]::new($observed.GetSecurityDescriptorBinaryForm(), 0)
 $rules = @($observed.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
 [Console]::Out.WriteLine('phase:verify_acl')
-if ($null -eq $raw.DiscretionaryAcl) { [Console]::Out.WriteLine('check:leaf_dacl_missing'); throw 'Private TEST file ACL missing' }
-if ($raw.DiscretionaryAcl.Count -ne 2) { [Console]::Out.WriteLine('check:leaf_raw_ace_count'); throw 'Private TEST file ACL missing' }
-if ($rules.Count -ne 2) { [Console]::Out.WriteLine('check:leaf_rule_count'); throw 'Private TEST file ACL missing' }
-if ($observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { [Console]::Out.WriteLine('check:leaf_owner_mismatch'); throw 'Private TEST file ACL missing' }
+if ($null -eq $raw.DiscretionaryAcl) { [Console]::Out.WriteLine('detail:leaf-dacl'); [Console]::Out.WriteLine('check:leaf_dacl_missing'); throw 'Private TEST file ACL missing' }
+if ($raw.DiscretionaryAcl.Count -ne 2) { [Console]::Out.WriteLine('detail:leaf-dacl'); [Console]::Out.WriteLine('check:leaf_raw_ace_count'); throw 'Private TEST file ACL missing' }
+if ($rules.Count -ne 2) { [Console]::Out.WriteLine('detail:leaf-dacl'); [Console]::Out.WriteLine('check:leaf_rule_count'); throw 'Private TEST file ACL missing' }
+if ($observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { [Console]::Out.WriteLine('detail:leaf-owner'); [Console]::Out.WriteLine('check:leaf_owner_mismatch'); throw 'Private TEST file ACL missing' }
 foreach ($principal in @($sid, $system)) {
   $selected = @($rules | Where-Object { $_.IdentityReference.Value -eq $principal.Value })
-  if ($selected.Count -ne 1) { [Console]::Out.WriteLine('check:leaf_principal_count'); throw 'Unexpected TEST file access rule' }
-  if ($selected[0].AccessControlType -ne 'Allow') { [Console]::Out.WriteLine('check:leaf_access_type'); throw 'Unexpected TEST file access rule' }
-  if ($selected[0].FileSystemRights -ne 'FullControl') { [Console]::Out.WriteLine('check:leaf_rights'); throw 'Unexpected TEST file access rule' }
-  if ($selected[0].PropagationFlags -ne 'None') { [Console]::Out.WriteLine('check:leaf_propagation'); throw 'Unexpected TEST file access rule' }
+  if ($selected.Count -ne 1) { [Console]::Out.WriteLine('detail:leaf-principal'); [Console]::Out.WriteLine('check:leaf_principal_count'); throw 'Unexpected TEST file access rule' }
+  if ($selected[0].AccessControlType -ne 'Allow') { [Console]::Out.WriteLine('detail:leaf-access'); [Console]::Out.WriteLine('check:leaf_access_type'); throw 'Unexpected TEST file access rule' }
+  if ($selected[0].FileSystemRights -ne 'FullControl') { [Console]::Out.WriteLine('detail:leaf-rights'); [Console]::Out.WriteLine('check:leaf_rights'); throw 'Unexpected TEST file access rule' }
+  if ($selected[0].PropagationFlags -ne 'None') { [Console]::Out.WriteLine('detail:leaf-propagation'); [Console]::Out.WriteLine('check:leaf_propagation'); throw 'Unexpected TEST file access rule' }
 }
 $receipt = @{ ownerSid = $sid.Value; rules = @($rules | ForEach-Object { @{ sid = $_.IdentityReference.Value; rights = $_.FileSystemRights.ToString(); propagation = $_.PropagationFlags.ToString(); inherited = $_.IsInherited } }) }
 [Console]::Out.WriteLine('receipt:' + ($receipt | ConvertTo-Json -Depth 4 -Compress))
@@ -211,7 +216,7 @@ Set-Acl -LiteralPath $env:OPENCODE_TEST_AUTH_DIRECTORY -AclObject $acl
       (error: unknown) =>
         error instanceof WindowsTestAclError &&
         error.message ===
-          'Private Windows TEST ACL qualification failed: reason=process_exit; phase=verify_acl; errno=none; exit=1; check=leaf_raw_ace_count'
+          'Private Windows TEST ACL qualification failed: reason=process_exit; phase=verify_acl; errno=none; exit=1; detail=leaf-dacl; check=leaf_raw_ace_count'
     );
   } finally {
     await rm(file);

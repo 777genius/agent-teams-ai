@@ -41,42 +41,24 @@ export async function seedNativeBudgetStopLedger({root,userDataRoot,teamName}){
   return{teamName,runId,eventId,ledgerPath,amount:150};
 }
 
-export async function proveNativeBudgetStop({client,api,wait,getProcess,ownedStillAlive,root,userDataRoot,request,foreignIdentity,expected,heldToolPidPath,waitForOwnedPowerShellDescendant,seed,budgetOwnedProcesses,findOriginalTeammateJobLauncher,mainBirth}){
-  const nativeTeamName = request.teamName + '-budget';
+export async function proveNativeBudgetStop({api,wait,ownedStillAlive,root,userDataRoot,teamName,hostUi,captureMemberProcess,foreignIdentity,expected,heldToolPidPath,waitForOwnedPowerShellDescendant,seed,budgetOwnedProcesses}){
+  const nativeTeamName = teamName + '-budget';
   assert(seed?.teamName===nativeTeamName && seed?.amount===150,
     'Budget test must use the pre-start, owned 150-token fixture');
   const userData = path.resolve(userDataRoot);
   const fixtureRoot = path.resolve(root);
   assert(userData.startsWith(fixtureRoot + path.sep),
     'Budget E2E must never write outside the disposable profile');
-  let created = false, qualified = false;
+  let created, qualified = false;
   try {
-    const createRequest = {...request,teamName:nativeTeamName};
-    await client.evaluate(`(() => {
-      window.__nativeBudgetTeam={done:false};
-      window.electronAPI.teams.createTeam(${JSON.stringify(createRequest)}).then(
-        value => window.__nativeBudgetTeam={done:true,value},
-        error => window.__nativeBudgetTeam={done:true,error:String(error)}
-      );return true;
-    })()`);
-    const launch = await wait('genuine budget team creation',
-      () => client.evaluate('window.__nativeBudgetTeam?.done ? window.__nativeBudgetTeam : null'),
-      180000);
-    if (launch.error) throw Error('Budget team native create failed: ' + launch.error);
-    assert.equal(typeof launch.value?.runId,'string','Budget team lacked real product runId');
-    created=true;
-    const original = await wait('genuine budget team direct-process native worker',async()=>{
-      const snapshot=await api(`window.electronAPI.teams.getTeamAgentRuntime(${JSON.stringify(nativeTeamName)})`);
-      const worker=snapshot?.members?.alice,pid=worker?.runtimePid;
-      if(snapshot?.runId!==launch.value.runId || !worker?.alive ||
-         !worker.historicalBootstrapConfirmed || worker.backendType!=='process' ||
-         !Number.isSafeInteger(pid) || pid<=0)return false;
-      const identity=await getProcess(pid);
-      return identity?.creation&&identity.command.includes(nativeTeamName)?identity:false;
-    },180000);
-    budgetOwnedProcesses.push({identity:original,marker:nativeTeamName});
-    const launcher=await findOriginalTeammateJobLauncher(original,mainBirth);
-    budgetOwnedProcesses.push({identity:launcher,marker:'teammate.exe'});
+    created = await hostUi.createTeam(nativeTeamName);
+    const lead = await captureMemberProcess(created, 'team-lead');
+    const captured = await captureMemberProcess(created, 'alice');
+    const original = captured.member, launcher = captured.launcher;
+    for (const actor of [lead, captured]) {
+      budgetOwnedProcesses.push({identity:actor.member,marker:'claude.exe'});
+      budgetOwnedProcesses.push({identity:actor.launcher,marker:'owned-process-broker.exe'});
+    }
     assert(await ownedStillAlive(original),'Budget native worker exited before policy was configured');
     assert(await ownedStillAlive(foreignIdentity),'Unrelated baseline worker unavailable before budget stop');
     // Prove budget Stop retires a live descendant tool, not an idle worker
@@ -84,8 +66,7 @@ export async function proveNativeBudgetStop({client,api,wait,getProcess,ownedSti
     await rm(heldToolPidPath,{force:true});
     const holdToken=randomUUID(),holdKey='hold:'+holdToken;
     expected.set(holdKey,'WIN_BUDGET_HOLD_'+holdToken);
-    await api(`window.electronAPI.teams.sendMessage(${JSON.stringify(nativeTeamName)},
-      ${JSON.stringify({member:'alice',from:'user',text:'WIN_NATIVE_TOOL:'+holdKey})})`);
+    await hostUi.sendMember(created, 'alice', 'WIN_NATIVE_TOOL:' + holdKey);
     const held=await waitForOwnedPowerShellDescendant(original.pid,
       'real held PowerShell descendant of budget-owned teammate',90000);
     budgetOwnedProcesses.push({identity:held,marker:'powershell.exe'});
@@ -117,14 +98,16 @@ export async function proveNativeBudgetStop({client,api,wait,getProcess,ownedSti
          !Number.isFinite(metric?.value)||metric.value<150)return false;
       const nativeAlive=await ownedStillAlive(original);
       const toolAlive=await ownedStillAlive(held);
-      const teamAlive=await api(`window.electronAPI.teams.processAlive(${JSON.stringify(nativeTeamName)})`);
-      const aliveTeams=await api('window.electronAPI.teams.aliveList()');
-      return !nativeAlive&&!toolAlive&&teamAlive===false&&
-        Array.isArray(aliveTeams)&&!aliveTeams.includes(nativeTeamName)
+      const state=await hostUi.readTeam(created);
+      const otherOriginalAlive=await ownedStillAlive(lead.member)||await ownedStillAlive(lead.launcher)||
+        await ownedStillAlive(launcher);
+      return !nativeAlive&&!toolAlive&&!otherOriginalAlive&&state.alive===false&&
+        !state.aliveTeams.includes(created.key)
         ? {memberPid:original.pid,memberBirth:original.creation,
            heldToolPid:held.pid,heldToolBirth:held.creation,heldToolRetired:true,
            used:metric.value,limit:metric.limit,
-           settingsRevision:saved.updatedAt,ownedRuntimeStopped:true}
+           settingsRevision:saved.updatedAt,ownedRuntimeStopped:true,
+           selection:created.key,runId:created.runId,memberGeneration:captured.generation}
         : false;
     },180000);
     // Verify this exact synthetic event survived through native app imports.
@@ -143,8 +126,7 @@ export async function proveNativeBudgetStop({client,api,wait,getProcess,ownedSti
       modelBoundary:'synthetic local ledger, genuine native team lifecycle'};
   }finally{
     if(created&&!qualified){
-      await api(`window.electronAPI.teams.stop(${JSON.stringify(nativeTeamName)})`)
-        .catch(()=>undefined);
+      await hostUi.stopTeam(created).catch(()=>undefined);
     }
   }
 }

@@ -8,6 +8,7 @@ import {
   TeamCreationRefusal,
 } from '@features/agent-backend/contracts';
 import {
+  capturedTeamModelRequestProviders,
   createCapturedReviewWatch,
   createConfiguredHostTeam,
   createLaunchedHostTeam,
@@ -27,6 +28,7 @@ import {
   FileCodexAuthIntentStore,
   FileProviderOAuthIntentStore,
 } from '@features/runtime-provider-management/main';
+import { providerConnectionService } from '@main/services/runtime/ProviderConnectionService';
 import { getClaudeBasePath } from '@main/utils/pathDecoder';
 import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
 import { createLogger } from '@shared/utils/logger';
@@ -44,6 +46,7 @@ import {
 } from '../composition/captureRuntimeInstallation';
 export { captureBackendSenderContext } from '../composition/captureBackendSenderContext';
 import { createAvailableHostBackupCallbacks } from '../composition/createAvailableHostBackupCallbacks';
+import { createDesktopHostBudgetRuntime } from '../composition/createDesktopHostBudgetRuntime';
 import { createDesktopHostSchedules } from '../composition/createDesktopHostSchedules';
 import { createDesktopProviderStatusPort } from '../composition/createDesktopProviderStatusPort';
 import { createDesktopStoppedTeamOperations } from '../composition/createDesktopStoppedTeamOperations';
@@ -232,10 +235,10 @@ export function isDesktopAgentBackendSelected(): boolean {
 }
 
 export const desktopHostSchedules = createDesktopHostSchedules(() => active);
+export const captureDesktopHostBudgetRuntime = createDesktopHostBudgetRuntime(() => active);
 export const captureDesktopHostSchedule = desktopHostSchedules.capture;
 export const createDesktopHostScheduleRuntime = desktopHostSchedules.create;
 
-/** Existing notification IPC retains the authenticated foreground and original Host handle. */
 export async function captureDesktopHostNotification(event: IpcMainInvokeEvent, data: unknown) {
   const original = active,
     contextSelection = original?.captureSelection(),
@@ -280,7 +283,6 @@ export async function captureDesktopHostNotification(event: IpcMainInvokeEvent, 
   );
 }
 
-/** Existing Create-config IPC captures the same selected shell, never a renderer owner selector. */
 export async function createDesktopCapturedTeamConfiguration(
   event: IpcMainInvokeEvent,
   request: unknown
@@ -396,18 +398,13 @@ export async function prepareDesktopCapturedTeam(
         if (!connection) return denied;
         const isCurrent = () =>
           isLatest() && current() && original.feature.authorizeHandle(contextId, connection.handle);
-        const requestedProviders = [
-          capturedRequest.providerId,
-          ...(capturedRequest.providerIds ?? []),
-          ...(capturedRequest.modelChecks ?? []).map((row) => row.providerId),
-          ...(capturedRequest.selectedModelChecks ?? []).map((row) => row.providerId),
-        ];
-        if (capturedRequest.cwd && requestedProviders.includes('opencode'))
+        const requestedProviders = capturedTeamModelRequestProviders(capturedRequest);
+        if (capturedRequest.cwd && requestedProviders.some(id => id === 'opencode' || id === 'anthropic'))
           await original.feature.refreshLaunchConfiguration(
             contextId,
             capturedRequest.cwd,
             { isCurrent },
-            connection.handle
+            connection.handle, undefined, requestedProviders
           );
         return await original.feature.prepareCapturedModels(connection.handle, capturedRequest, {
           isCurrent,
@@ -601,6 +598,7 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
   const selected = Boolean(path || sha256) || env.AGENT_TEAMS_BACKEND !== 'legacy';
   initializeLinuxChildLaunch(env);
   const feature = new DesktopBackendFeature({
+    captureClaudeConnection: (projectPath, original) => providerConnectionService.captureClaudeConnection(projectPath, original),
     // Partial/invalid configuration must fail closed, not select another backend.
     descriptor: path || sha256 ? { path: path ?? '', sha256: sha256 ?? '' } : null,
     resolveFirstSelection:

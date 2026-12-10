@@ -444,6 +444,7 @@ export function startHost(options: {
   testImports?: readonly string[];
   /** Source-only observation of the original TEST Host; never propagated to native children. */
   testCpuProfile?: true;
+  testCpuProfileIntervalUs?: 10_000 | 50_000;
   gitBinDirectory?: string;
   onNotification?(method: string, params: unknown): void;
 }) {
@@ -456,7 +457,10 @@ export function startHost(options: {
   const testCpuProfilePath = options.testCpuProfile
     ? join(options.root, 'TEST-original-host.cpuprofile')
     : undefined;
-  const testCpuProfileIntervalUs = testCpuProfilePath ? (10_000 as const) : undefined;
+  const selectedCpuInterval = options.testCpuProfileIntervalUs;
+  assert.ok(selectedCpuInterval === undefined || testCpuProfilePath !== undefined &&
+    (selectedCpuInterval === 10_000 || selectedCpuInterval === 50_000), 'closed TEST CPU sampling interval');
+  const testCpuProfileIntervalUs = testCpuProfilePath ? selectedCpuInterval ?? 10_000 : undefined;
   if (testCpuProfilePath)
     assert.equal(existsSync(testCpuProfilePath), false, 'fresh original TEST CPU profile');
   const child = spawn(

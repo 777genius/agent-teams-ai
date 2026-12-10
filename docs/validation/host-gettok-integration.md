@@ -73,6 +73,118 @@ uses the existing source caller's 60-second request input while retaining the
 aggregate case remains explicitly unqualified; its reported control passes are
 not counted as new child executions.
 
+The next ordinary merge starts from published child
+`25c7843856328655a80430c15cf6fed7bfec2bf6` and includes published Host
+`fa34d7096af59a3888276c65d0cbc1981732be7e`. The seven shared-file resolutions
+retain child GetTok capture, original operation receipts, logical/execution
+identity and the canonical OpenCode V1 path while adopting the parent's
+provider-scoped Claude connection refresh, captured budget Stop and native
+Windows Host bootstrap. Independent source reviews found no blocking regression
+in those compositions. The Windows console follows the parent's normal Host
+Create/Add path and native SDK/Job ancestry proof; its synthetic catalog retains
+the exact requested Anthropic model. The bounded ACL diagnostic accepts the
+parent's finite detail code together with the child's individual predicate code.
+No ACL predicate, source pin, financial assertion or provider call is relaxed.
+The parent's Windows V2 outer budget change is inherited as published; it is not
+a child native result.
+
+Review of the automatically merged files found a concrete credential-store
+integration error: the new `capturePreferredOriginal` called a helper removed by
+the child's shared-vault implementation. It now uses that implementation's
+existing `withSharedStoreLock` and fresh `loadStore(false, true)`. No second lock
+owner, read fallback or legacy migration is introduced. The original physical
+file checks, exact record/scope selection and checks around decryption remain.
+The complete API-key service suite passed **31/31**, and Claude connection capture
+passed **8/8**. The other affected Main suites passed **44/44** across budget Stop,
+budget admission, GetTok team operations, provider-scoped refresh, Claude source
+boundaries, Windows environment and bootstrap. These current-source controls use
+the ordinary Vitest configuration with one temporary alias for the new Host
+`runtime-sources` entrypoint; other Host imports still use existing package
+artifacts. They do not qualify a fresh complete Host build.
+The bounded credential typecheck initially encountered ten missing
+`claudeConnection` fields in older compiled Host declarations. Selecting the
+corresponding current Host entrypoints then exited 137 without diagnostics;
+neither typecheck attempt is recorded as PASS.
+
+The portable Windows ACL/Host-UI/native-identity contracts passed **16/16**, with
+zero skips. Additional finite-field controls preserve all eight leaf predicate
+codes and reject unknown output. Changed-source fast lint passed for 38 files;
+the final source-size guard passed for 5845 production files with the original 139
+exceptions and 800-line limit. The provisioning architecture guard also passed.
+These results do not replace actual Windows or installed Desktop execution.
+
+A subsequent ordinary merge includes Host
+`40e3c33584a03c87e93993c1b4a4ae0ec9d2b3ff`. Its diagnostic-only restart remains
+unavailable to real-runtime/GetTok execution, retains the original pins and
+natural process retirement, and requires the original full verification after
+one same-profile restart. The merged runner keeps the child's passive bounded
+management diagnostic collection after the original awaited stop. The incoming
+external-provider count excludes the native built-in OpenCode entry consistently
+with product policy; malformed, partial and duplicate observations still refuse.
+Independent source review and syntax checks passed. The three affected Node
+contract files completed with **76 passed, zero failed, two Windows-only cases
+skipped** on this Linux executor.
+
+The final parent checkpoint is
+`e677aa3f6a35127547003da48508f04474de2340`. Its subsequent changes are limited to
+fixtures and passive failure evidence. All four new cold-failure log controls
+passed. The two CPU controls were attempted on local Node 24.22.3, where their
+unchanged observer requires exactly 24.21.0 and therefore does not subscribe;
+they failed before the sampling-interval assertions and are not qualified here.
+The exact pinned interpreter was not present in the available local caches.
+The published native workflow retains its real 24.21.0 interpreter.
+
+The parent's handoff fixture also incorrectly compared the prepared Claude
+environment with the unmodified base. The corrected expectation retains exact
+command/cwd checks and requires the base plus the original connection's three
+Anthropic values, matching the real captured-process contract and the later
+original assertion. All **4/4** existing protocol cases passed against current
+Host source using a process-local loader: exact private environment, refusal
+after rotation, no user input after initialization-time rotation, and no source
+publication after prepared-receipt rotation. The loader used 251 Host source
+modules, aggregate SHA-256
+`430e94d2451d8db468e19f778f8c7a35759cc5e41b61b7824ef8042650db0e91`, without
+changing shared build artifacts or dependencies. This is not a complete Host
+typecheck/build or an installed native execution.
+
+The concurrent child publication
+`e6a53942a3f4a9a51351975d1b7ef961533e18ec` is retained through an ordinary merge.
+Its additional fixed live-Add stage observations and canonical formatting are
+preserved. The actual submit-selector correction remains in this candidate;
+the merged stage observations add no operation, retry or deadline change.
+
+### Native execution on published `25c78438`
+
+[Run 48583003945](https://github.com/777genius/agent-teams-ai/actions/runs/48583003945)
+executed Desktop `25c7843856328655a80430c15cf6fed7bfec2bf6` with the pinned server
+`c1bead001e314169544e94de979b36b9536d0e2f`. The source/client/TLS/build steps
+passed. Artifact `16427990185` was verified against SHA-256
+`d9db7b07bb9d74ccb64330976cd7bdc6ee471f4792d07cd7c1ca5bb342a35da1`.
+Its actual runtime receipt confirms ordinary installation/Refresh now reaches
+app-managed V1 **1.19.5** with exact manifest, binary and Host pins. The first four
+completion phases passed: browser PKCE/shared status, managed saved roster,
+cold saved reopen and saved Add/Cancel. The live ordinary Claude team launched;
+both original participants answered, its two probes completed, and its final
+oracle recorded zero Claude errors. Live Cancel retired its original receipt.
+
+The journey then failed during `main-managed-live-add-managed-member` with
+`failureKind: operation` after 9616 ms. GetTok upstream arrivals remained zero
+before and after cleanup. The artifact does not retain the original exception
+text, so it does not by itself establish the precise failing call. Source
+inspection found a concrete harness ambiguity in that path: both the real
+editor's plus-row button and the footer submit have accessible name `Add member`,
+while the helper used one unscoped strict role selector. The correction gives the
+actual submit button a stable test identifier and selects it explicitly for
+non-cancel Add. Cancel, product admission, native checks, financial assertions,
+source pins and deadlines remain unchanged. A complete native result for the
+corrected candidate is still required.
+The actual Dialog/Editor DOM control reproduces both same-named buttons, verifies
+one distinct submit target and one original `onAdd` call with one member. The
+complete existing editor suite passed **27/27**, including this control, and the
+live-membership oracle contracts passed **10/10**, both without skips. Existing
+stage callbacks now distinguish live Add/Cancel UI actions from subsequent
+runtime/receipt verification without changing their operations or deadlines.
+
 ### Completed child CI evidence and current corrections
 
 The actual child Windows smoke
@@ -135,9 +247,15 @@ changed from `ready:false` with zero inputs to `ready:true` with exactly one
 NDJSON; the Main preparation, Host dispatch and finite provider process are real.
 This is not the installed Electron/native GetTok journey. Independent review
 approved the production change. The final combined Vitest attempt failed before
-collection with `ERR_IPC_CHANNEL_CLOSED`; it gives no verdict for the final six
-alias cases or the pending installer/OpenDesign/dialog cases. The scoped Main
-typecheck was terminated with exit 137 without compiler diagnostics.
+collection with `ERR_IPC_CHANNEL_CLOSED`. Subsequent separate single-file runs
+on published `25c7843856328655a80430c15cf6fed7bfec2bf6` completed the affected
+cases: **6/6** lead-alias controls, **4/4** installer controls, **1/1** OpenDesign
+control and **7/7** saved-dialog controls passed; the unrelated cases were
+filtered. These 18 scoped passes supersede the earlier missing local verdict,
+not the required native journey. The scoped Main typecheck was terminated with
+exit 137 without compiler diagnostics. A subsequent complete root typecheck and
+Host compiler attempt, each restricted to two Go workers with bounded memory,
+also exited 137 without a compiler diagnostic; the ledger prebuild passed.
 
 Windows credential staging passed the canonical ledger build, four new
 publication/collision/cleanup/guard controls, one existing guarded-create control

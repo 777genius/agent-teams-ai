@@ -75,7 +75,7 @@ export function createRuntimeMemberProviderFactory(options: {
   modelReadiness?: Pick<
     ProviderManagementCoordinator,
     'probes' | 'readinessTarget' | 'prepareProfileTarget' | 'captureFingerprintIdentity'
-  >;
+  > & Partial<Pick<ProviderManagementCoordinator, 'captureClaudeConnection'>>;
   readinessLaunch?(entry: MemberEntry): TeamLaunchOwner | undefined;
   processCustody?: ProcessCustody;
   retainedWindowsLaunch?: HostWindowsLaunch;
@@ -151,6 +151,12 @@ export function createRuntimeMemberProviderFactory(options: {
       );
       if (!entry || options.isSealed() || entry.provider || !assertAllocation)
         throw new RuntimeOwnerError('hold');
+      const claudeConnection = entry.profile.provider === 'claude' && entry.profile.claudeConnection
+        ? options.modelReadiness?.captureClaudeConnection?.(entry.profile.claudeConnection) : undefined;
+      if (entry.profile.provider === 'claude' && entry.profile.claudeConnection && !claudeConnection)
+        throw new RuntimeOwnerError('hold');
+      claudeConnection?.assertScope(entry.team.connection.readRoster().savedSettings?.cwd ??
+        entry.team.definition.savedSettings?.cwd ?? entry.profile.cwd);
       if (
         options.retainedWindowsLaunch &&
         (entry.profile.provider !== 'opencode' || entry.profile.nativeGeneration !== 'v2')
@@ -452,6 +458,7 @@ export function createRuntimeMemberProviderFactory(options: {
                 : createOpenCodeMemberProvider)
         )({
           profile: entry.profile,
+          ...(claudeConnection ? { claudeConnection } : {}),
           ...(prepared
             ? {
                 preparedOpenCodeAccount: prepared.account,

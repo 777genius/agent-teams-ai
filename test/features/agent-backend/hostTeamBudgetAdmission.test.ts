@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { DEFAULT_HOST_LIMITS } from '@agent-teams/legacy-agent-host/contracts';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { BackendOwnerRouter } from '../../../src/features/agent-backend/main/application/BackendOwnerRouter';
@@ -9,6 +10,7 @@ import { createTeamBudgetAdmission } from '../../../src/main/services/team/budge
 import type { DesktopBackendCompositionContext } from '../../../src/features/agent-backend/main/composition/DesktopBackendCompositionContext';
 import type { DesktopBackendFeature } from '../../../src/features/agent-backend/main/composition/DesktopBackendFeature';
 import type { TokenUsageBudgetStatusDto } from '../../../src/features/token-usage/contracts';
+import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 
 // Only the legacy alias storage and native effect boundary are doubled. Admission,
 // ordinary Main facade, launch-readiness routing and monetary policy are production code.
@@ -143,7 +145,13 @@ function fixture(
   };
   const admission = vi.fn(createTeamBudgetAdmission(() => reader));
   const router = new BackendOwnerRouter({ read: async () => null, create: async () => true });
-  vi.spyOn(router, 'startOwner').mockResolvedValue(undefined);
+  vi.spyOn(router, 'startOwner').mockResolvedValue({
+    protocolVersion: 1,
+    buildId: 'TEST-build',
+    hostIncarnation: 'TEST-incarnation',
+    capabilities: [],
+    limits: { ...DEFAULT_HOST_LIMITS },
+  });
   vi.spyOn(router, 'ownerDisplayRef').mockReturnValue('TEST-budget-owner-resource');
   vi.spyOn(router, 'ownerBinding').mockReturnValue({
     ...owner,
@@ -166,39 +174,44 @@ function fixture(
     ok: true,
     expiresAt: Date.now() + 60000,
   };
-  const request = vi.spyOn(router, 'request').mockImplementation(async (_handle, command) => {
-    if (command.method === 'team.snapshot') return { ok: true, value: { teamName: 'alpha' } };
-    if (command.method === 'team.launch.configuration.read')
-      return options.unknownRead
-        ? { ok: false, code: 'hold', outcome: 'unknown' }
-        : {
-            ok: true,
-            value: {
-              ...structuredClone(view),
-              launch: { ...structuredClone(launch), ...(admitted ? { admission: admitted } : {}) },
-            },
-            localModelReadinessCapture: null,
-          };
-    if (command.method === 'team.launch.probe.read')
-      return options.unknownProbe
-        ? { ok: false, code: 'hold', outcome: 'unknown' }
-        : { ok: true, value: options.retainedProbe ? retainedProbe : null };
-    if (command.method === 'team.launch.probe.start') {
-      if (!options.retainedProbe) effects.push(command.commandId);
-      return { ok: true, value: retainedProbe };
-    }
-    if (command.method === 'team.launch.start') {
-      if (!admitted) {
-        effects.push(command.commandId);
-        admitted = {
-          commandId: command.commandId,
-          sourceRosterRevision: launch.rosterRevision,
-        };
+  const request = vi
+    .spyOn(router, 'request')
+    .mockImplementation(async (_handle, command): Promise<JsonValue> => {
+      if (command.method === 'team.snapshot') return { ok: true, value: { teamName: 'alpha' } };
+      if (command.method === 'team.launch.configuration.read')
+        return options.unknownRead
+          ? { ok: false, code: 'hold', outcome: 'unknown' }
+          : {
+              ok: true,
+              value: {
+                ...structuredClone(view),
+                launch: {
+                  ...structuredClone(launch),
+                  ...(admitted ? { admission: admitted } : {}),
+                },
+              },
+              localModelReadinessCapture: null,
+            };
+      if (command.method === 'team.launch.probe.read')
+        return options.unknownProbe
+          ? { ok: false, code: 'hold', outcome: 'unknown' }
+          : { ok: true, value: options.retainedProbe ? retainedProbe : null };
+      if (command.method === 'team.launch.probe.start') {
+        if (!options.retainedProbe) effects.push(command.commandId);
+        return { ok: true, value: retainedProbe };
       }
-      return { ok: true, value: { ...structuredClone(launch), admission: admitted } };
-    }
-    throw new Error('Unexpected TEST method ' + command.method);
-  });
+      if (command.method === 'team.launch.start') {
+        if (!admitted) {
+          effects.push(command.commandId);
+          admitted = {
+            commandId: command.commandId,
+            sourceRosterRevision: launch.rosterRevision,
+          };
+        }
+        return { ok: true, value: { ...structuredClone(launch), admission: admitted } };
+      }
+      throw new Error('Unexpected TEST method ' + command.method);
+    });
   const definitions = [
     definition,
     ...(options.project

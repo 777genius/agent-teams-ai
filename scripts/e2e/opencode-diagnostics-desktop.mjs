@@ -20,6 +20,10 @@ import {
 import { verifyPackaged } from './opencode-diagnostics/packaged-verify.mjs';
 import { installObservedCatalogBridge } from './opencode-diagnostics/catalog-observation.mjs';
 import {
+  diagnosticRestartPins, retainDiagnosticRestart, readDiagnosticRestartMessage,
+  clickDiagnosticWindowClose,
+} from './opencode-diagnostics/diagnostic-restart.mjs';
+import {
   prepareRealRuntimeFixture,
   realRuntimeEnvironment,
   verifyColdDashboardConnectedCount,
@@ -515,9 +519,12 @@ if (mode === 'seed-packaged') {
   child.on('exit', (code) => {
     process.exitCode = code ?? 1;
   });
-} else if (mode === 'inspect' || mode === 'verify') {
+} else if (['inspect', 'verify', 'verify-retry', 'quit'].includes(mode)) {
   const { default: WebSocket } = await import('ws');
   const data = await manifest();
+  if (mode === 'verify-retry' || mode === 'quit')
+    assert(data.fixture && !data.packaged && !data.realRuntime,
+      'Conditional restart belongs only to the ordinary diagnostic fixture');
   const cdpPort = data.cdpPort ?? 9222;
   await assertOwnedDebugEndpoint();
   const targets = await (
@@ -592,7 +599,7 @@ if (mode === 'seed-packaged') {
       }
     }
   });
-  const send = (method, params = {}) =>
+  const send = (method, params = {}, onWritten) =>
     new Promise((resolve, reject) => {
       if (transportError || ws.readyState !== WebSocket.OPEN) {
         failTransport(transportError ?? new Error('CDP connection closed'));
@@ -608,6 +615,7 @@ if (mode === 'seed-packaged') {
       try {
         ws.send(JSON.stringify({ id: key, method, params }), (error) => {
           if (error) failTransport(new Error('CDP connection error'));
+          else onWritten?.();
         });
       } catch {
         failTransport(new Error('CDP connection error'));
@@ -636,12 +644,19 @@ if (mode === 'seed-packaged') {
     assert.equal(await evaluate('window.innerWidth'), 1440, 'Unexpected test viewport width');
     if (data.packaged)
       assert.equal(await evaluate('window.innerHeight'), 1000, 'Unexpected test viewport height');
-    if (mode === 'verify')
+    if (mode === 'verify' || mode === 'verify-retry')
       await send('Browser.grantPermissions', {
         ...(data.packaged ? {} : { origin: new URL(target.url).origin }),
         permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'],
       });
-    if (mode === 'inspect') {
+    if (mode === 'quit') {
+      const checkpoint = JSON.parse(await readFile(path.join(root, 'retry-checkpoint.json'), 'utf8'));
+      assert(checkpoint.passed === false && checkpoint.restartRequired === true);
+      assert.equal((await readFile(path.join(root, 'scenario'), 'utf8')).trim(), 'ready');
+      assert.deepEqual(await diagnosticRestartPins(data), checkpoint.pins);
+      assert(await readDiagnosticRestartMessage(evaluate), 'Original restart notice is no longer visible');
+      console.log(JSON.stringify({ requested: await clickDiagnosticWindowClose({ evaluate, send }) }));
+    } else if (mode === 'inspect') {
       console.log(await evaluate('document.body.innerText'));
       console.log(
         await evaluate(
@@ -659,11 +674,13 @@ if (mode === 'seed-packaged') {
       await verifyPackaged({ root, data, evaluate, send, preloadScripts, scriptMetadata });
     } else {
       const scenario = (await readFile(path.join(root, 'scenario'), 'utf8')).trim();
+      if (mode === 'verify-retry')
+        assert(data.fixture && !data.realRuntime && scenario === 'ready', 'Retry checkpoint requires the ordinary ready fixture');
       let observe;
       if (scenario === 'ready' || catalogScenarios.includes(scenario)) {
         const expected = await readFile(path.join(repo, 'dist-electron/preload/index.js'), 'utf8');
         observe = await installObservedCatalogBridge(send, preloadScripts, expected, { reuse: true });
-        await observe('globalThis.__packagedCatalogObservation.records = []; globalThis.__packagedCatalogObservation.active = true');
+        await observe('globalThis.__packagedCatalogObservation.records = []; globalThis.__packagedCatalogObservation.statuses = []; globalThis.__packagedCatalogObservation.invalidations = []; globalThis.__packagedCatalogObservation.active = true');
       }
       // A real-runtime cold count must be proven before Settings can seed the cache.
       const coldDashboard = scenario === 'real-connected'
@@ -739,7 +756,9 @@ if (mode === 'seed-packaged') {
       } else {
         let found;
         let refreshClicked = false;
+        let refreshStarted;
         let recovered = false;
+        let restart;
         const verifyStarted = Date.now();
         for (let attempt = 0; attempt < 90; attempt++) {
           if (attempt === 0) {
@@ -748,6 +767,7 @@ if (mode === 'seed-packaged') {
             );
             if (refresh) {
               refreshClicked = true;
+              refreshStarted = Date.now();
               await send('Input.dispatchMouseEvent', {
                 type: 'mousePressed',
                 button: 'left',
@@ -765,26 +785,42 @@ if (mode === 'seed-packaged') {
           found = await evaluate(
             `document.querySelector('[data-testid="opencode-version-diagnostics"]')?.innerText`
           );
-          if (scenario === 'ready' && refreshClicked && !found) {
+          if (scenario === 'ready' && refreshClicked) {
             const events = (await readFile(path.join(root, 'calls.ndjson'), 'utf8'))
               .trim()
               .split('\n')
               .map(JSON.parse);
-            recovered =
+            recovered = !found &&
               events.some(
                 (e) =>
                   e.scenario === 'ready' && e.event === 'version-success' && e.at >= verifyStarted
               ) && await hasReadyCatalogConnection(evaluate);
+            const visible = mode === 'verify-retry' && found && await readDiagnosticRestartMessage(evaluate);
+            if (visible) {
+              const observation = await observe('globalThis.__packagedCatalogObservation');
+              if (observation.statuses?.filter(row => row.global && row.startedAt >= refreshStarted).at(-1)?.completedAt)
+                restart = retainDiagnosticRestart({ pins: await diagnosticRestartPins(data),
+                  statuses: observation.statuses, overflow: observation.statusOverflow,
+                  invalidations: observation.invalidations, calls: events, started: refreshStarted, visible });
+            }
           }
           if (
             scenario === 'ready'
-              ? recovered
+              ? recovered || restart
               : found && (scenario !== 'version-timeout' || found.includes('timed out'))
           )
             break;
           await delay(1000);
         }
         if (scenario === 'ready') {
+          if (restart) {
+            await writeFile(path.join(root, 'retry-checkpoint.json'), JSON.stringify(restart, null, 2));
+            const screenshot = await send('Page.captureScreenshot');
+            await writeFile(path.join(root, 'retry-restart-required.png'), Buffer.from(screenshot.data, 'base64'));
+            console.log(JSON.stringify({ passed: false, restartRequired: true, scenario }));
+            ws.close();
+            process.exit(0);
+          }
           assert(
             refreshClicked && recovered && !found,
             'Retry did not complete a fresh successful version probe'
@@ -792,6 +828,8 @@ if (mode === 'seed-packaged') {
           // Do not relabel still-running catalog children when the recipe switches fixtures.
           await waitForReadyCatalog({ root, started: verifyStarted, evaluate, send, observe,
             readOwnedProcesses: ownedProcesses });
+          if (mode === 'verify-retry')
+            await writeFile(path.join(root, 'retry-checkpoint.json'), JSON.stringify({ passed: true }));
           console.log(JSON.stringify({ passed: true, scenario, platform: process.platform }));
           const screenshot = await send('Page.captureScreenshot');
           await writeFile(path.join(root, 'ready.png'), Buffer.from(screenshot.data, 'base64'));
@@ -860,8 +898,10 @@ if (mode === 'seed-packaged') {
         );
       }
     }
-    const screenshot = await send('Page.captureScreenshot');
-    await writeFile(path.join(root, `${mode}.png`), Buffer.from(screenshot.data, 'base64'));
+    if (mode !== 'quit') {
+      const screenshot = await send('Page.captureScreenshot');
+      await writeFile(path.join(root, `${mode}.png`), Buffer.from(screenshot.data, 'base64'));
+    }
   } catch (error) {
     if (data.packaged && ['cold', 'warm-1', 'warm-2'].includes(data.run)) {
       try {
@@ -880,5 +920,5 @@ if (mode === 'seed-packaged') {
   }
 } else
   throw new Error(
-    'Usage: seed [startup-cleanup] | seed-real | seed-packaged --packaged-executable <exe> [--runtime-setup app-install] | start <sandbox> | inspect <sandbox> | verify <sandbox> | stop <sandbox>'
+    'Usage: seed [startup-cleanup] | seed-real | seed-packaged --packaged-executable <exe> [--runtime-setup app-install] | start <sandbox> | inspect <sandbox> | verify <sandbox> | verify-retry <sandbox> | quit <sandbox> | stop <sandbox>'
   );

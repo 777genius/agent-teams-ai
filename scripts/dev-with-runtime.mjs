@@ -31,6 +31,7 @@ import { spawnSyncWithWindowsShell } from './lib/windows-shell-spawn.mjs';
 import { resolveElectronViteArgs } from './lib/dev-remote-debugging.ts';
 import { stageLinuxNodeExec } from './build/buildLinuxNodeExec.mjs';
 import { stageNode } from './legacy-agent-host/stage-node.ts';
+import { stageWindowsBroker } from './legacy-agent-host/stage-windows-broker.ts';
 
 const runAndCapture = createRuntimeCommandCapture(spawnSyncWithWindowsShell);
 
@@ -712,11 +713,11 @@ async function main() {
     });
     try {
       await stageNode();
+      await stageWindowsBroker();
     } catch (error) {
-      // Keep Electron available so the Host recovery notice can explain node-missing.
-      // Successful staging still requires the exact pinned archive and binary checks.
+      // Keep Settings available; normal selection independently verifies the staged resources.
       console.error(
-        'Host Node staging is unavailable; opening the desktop with Host held:',
+        'Host native staging could not finish; opening the desktop to report resource availability:',
         error instanceof Error ? error.message : String(error)
       );
     }

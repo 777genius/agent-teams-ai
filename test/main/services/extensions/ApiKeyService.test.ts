@@ -1,3 +1,4 @@
+import { renameSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -333,6 +334,67 @@ describe('ApiKeyService', () => {
 
     await expect(service.hasPreferred('ANTHROPIC_API_KEY')).resolves.toBe(true);
     expect(safeStorage.decryptString).not.toHaveBeenCalled();
+  });
+
+  describe('captured original credentials', () => {
+    const authKey = (value: string, projectPath?: string) => ({
+      name: 'TEST compatible connection', envVarName: 'ANTHROPIC_AUTH_TOKEN', value,
+      scope: projectPath ? 'project' as const : 'user' as const,
+      ...(projectPath ? { projectPath } : {}),
+    });
+
+    it('captures the preferred exact project key from the same physical vault snapshot', async () => {
+      const projectPath = path.join(tempDir, 'project-a');
+      await service.save(authKey('TEST-user-key'));
+      await service.save(authKey('TEST-other-project-key', path.join(tempDir, 'project-b')));
+      const project = await service.save(authKey('TEST-project-key', projectPath));
+      const captured = await service.capturePreferredOriginal('ANTHROPIC_AUTH_TOKEN', projectPath);
+      expect(captured.id).toBe(project.id);
+      expect(captured.value).toBe('TEST-project-key');
+      expect(captured.file).toMatchObject({ state: 'present', path: path.join(tempDir, 'api-keys.json') });
+    });
+
+    it('retains an exact original user record or explicit absence when a preferred project record appears', async () => {
+      const projectPath = path.join(tempDir, 'project-a');
+      const user = await service.save(authKey('TEST-user-key'));
+      await service.save(authKey('TEST-project-key', projectPath));
+      await expect(service.capturePreferredOriginal('ANTHROPIC_AUTH_TOKEN', projectPath, user.id))
+        .resolves.toMatchObject({ id: user.id, value: 'TEST-user-key' });
+      await expect(service.capturePreferredOriginal('ANTHROPIC_AUTH_TOKEN', projectPath, null))
+        .resolves.toMatchObject({ id: null, value: null });
+    });
+
+    it('rejects a missing original or a record from another environment or project scope', async () => {
+      const projectPath = path.join(tempDir, 'project-a');
+      const project = await service.save(authKey('TEST-project-key', projectPath));
+      await expect(service.capturePreferredOriginal('OTHER_AUTH_TOKEN', projectPath, project.id))
+        .rejects.toThrow('Captured credential unavailable');
+      await expect(service.capturePreferredOriginal('ANTHROPIC_AUTH_TOKEN', path.join(tempDir, 'project-b'), project.id))
+        .rejects.toThrow('Captured credential unavailable');
+      await expect(service.capturePreferredOriginal('ANTHROPIC_AUTH_TOKEN', undefined, project.id))
+        .rejects.toThrow('Captured credential unavailable');
+      await expect(service.capturePreferredOriginal('ANTHROPIC_AUTH_TOKEN', projectPath, 'TEST-missing-record'))
+        .rejects.toThrow('Captured credential unavailable');
+    });
+
+    it('refuses a physical vault replacement during decryption without returning a mixed snapshot', async () => {
+      vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true);
+      vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
+      vi.mocked(safeStorage.encryptString).mockReturnValue(Buffer.from('TEST-encrypted-key'));
+      const user = await service.save(authKey('TEST-user-key'));
+      const file = path.join(tempDir, 'api-keys.json');
+      const bytes = await fs.readFile(file);
+      vi.mocked(safeStorage.decryptString).mockImplementation(() => {
+        // Identical contents in a different physical file cannot replace the captured owner.
+        renameSync(file, file + '.original');
+        writeFileSync(file, bytes, { mode: 0o600 });
+        return 'TEST-user-key';
+      });
+      await expect(service.capturePreferredOriginal('ANTHROPIC_AUTH_TOKEN', undefined, user.id))
+        .rejects.toThrow('Captured Claude connection unavailable');
+      expect(safeStorage.decryptString).toHaveBeenCalledTimes(1);
+      expect(await fs.readFile(file)).toEqual(bytes);
+    });
   });
 
   it('does not print decrypt failures to the normal console', async () => {

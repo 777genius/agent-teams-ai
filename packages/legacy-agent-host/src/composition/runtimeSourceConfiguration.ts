@@ -66,6 +66,10 @@ async function observeCurrentConfiguration(state: RuntimeSourcePublicationPorts,
 /** An old witness may be inherited only from the same actual original; fresh capture always marks. */
 export function assertRuntimeSourceConfigurationAdmission(state: RuntimeSourcePublicationPorts,
   input: PublishRuntimeSource, seed: ProviderManagementProfile, entry: RuntimeSourceCustody): void {
+  if (input.candidate.claudeConnection && !entry.receipt) {
+    if (seed.provider !== 'claude' || !state.options.assertClaudeConnection) fail('held');
+    state.options.assertClaudeConnection(input.candidate.claudeConnection);
+  }
   const reference = input.candidate.openCodeConfiguration;
   if (entry.receipt || !reference || 'version' in reference) return;
   state.assertOriginal(entry);
@@ -115,6 +119,8 @@ export async function refreshRuntimeSourceConfiguration(
       if (
         original.intent !== 'configuration' ||
         original.expectedRevision !== input.expectedRevision ||
+        (Object.hasOwn(input, 'claudeConnection') &&
+          !isDeepStrictEqual(input.claudeConnection ?? undefined, original.candidate.claudeConnection)) ||
         (publishedOriginal &&
           !isDeepStrictEqual(
             input.openCodePreferences ?? previous?.candidate.openCodePreferences,
@@ -126,7 +132,8 @@ export async function refreshRuntimeSourceConfiguration(
         return completedRuntimeSourceReplay(state, original, entry) ?? fail('held');
       return state.publish(original, admit);
     }
-    if (seed.provider !== 'opencode') fail('invalid');
+    if (seed.provider !== 'opencode' && !(seed.provider === 'claude' && Object.hasOwn(input, 'claudeConnection')))
+      fail('invalid');
     if (
       state.currentPrepared({ grant: input.grant }, input.commandId).revision !==
       input.expectedRevision
@@ -145,6 +152,14 @@ export async function refreshRuntimeSourceConfiguration(
     const candidate: RuntimeSourceCandidate = {
       ...(previous?.candidate ?? { sourceKind: 'captured', executable: seed.executable }),
     };
+    if (seed.provider === 'claude') {
+      if (input.openCodePreferences) fail('invalid');
+      delete candidate.claudeConnection;
+      if (input.claudeConnection) candidate.claudeConnection = input.claudeConnection;
+      return state.publish({ grant: input.grant, commandId: input.commandId,
+        expectedRevision: input.expectedRevision, intent: 'configuration', candidate }, admit);
+    }
+    if (Object.hasOwn(input, 'claudeConnection')) fail('invalid');
     if (input.openCodePreferences) candidate.openCodePreferences = input.openCodePreferences;
     if (seed.nativeGeneration === 'v2' && seed.embedded) {
       const proof = state.preparation.current(seed, input.grant);

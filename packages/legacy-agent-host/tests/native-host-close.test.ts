@@ -173,7 +173,8 @@ test('native Host keeps ordinary frame bounds and accepts only an exact request-
   ]) assert.throws(() => readNativeHostFrame(line, new Map([[7, captured]])));
 });
 
-test('a failed original Node child retains CPU evidence and bounded file refusals stay distinguishable', {
+for (const selectedIntervalUs of [undefined, 50_000] as const)
+test(`a failed original Node child retains CPU evidence and bounded file refusals stay distinguishable (${selectedIntervalUs ?? 10_000}us)`, {
   timeout: 10000,
 }, async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-cpu-exit1-')));
@@ -259,8 +260,14 @@ const end = Date.now() + 50; while (Date.now() < end) Math.sqrt(Date.now());
 // Flush only these synthetic diagnostic bytes; the existing parent test keeps its original bound.
 process.stderr.write('', () => process.exit(1));
 `, { mode: 0o600 });
+  const selection = { node: process.execPath, entry, root, profile: join(root, 'TEST-profile.json'),
+    profileHash: 'a'.repeat(64) };
+  assert.throws(() => startHost({ ...selection, testCpuProfileIntervalUs: 50_000 }), /closed TEST CPU sampling interval/);
+  assert.throws(() => startHost({ ...selection, testCpuProfile: true,
+    testCpuProfileIntervalUs: 50_001 as 50_000 }), /closed TEST CPU sampling interval/);
   const host = startHost({ node: process.execPath, entry, root, profile: join(root, 'TEST-profile.json'),
     profileHash: 'a'.repeat(64), testCpuProfile: true,
+    ...(selectedIntervalUs === undefined ? {} : { testCpuProfileIntervalUs: selectedIntervalUs }),
     testImports: [new URL('./fixtures/native-opencode-team/passive-diagnostics.ts', import.meta.url).href],
     onDiagnostic: chunk => originalTrace.accept(chunk, 1) });
   const originalClose = once(host.child, 'close');
@@ -324,28 +331,33 @@ process.stderr.write('', () => process.exit(1));
     assert.equal(JSON.stringify(originalTrace.entries).includes('TEST-private-undici-token'), false);
     assert.equal(JSON.stringify(originalTrace.entries).includes(root), false);
     const path = host.testCpuProfilePath!;
-    assert.equal(host.testCpuProfileIntervalUs, 10000);
-    assert.ok(host.child.spawnargs.includes('--cpu-prof-interval=10000'));
+    const expectedIntervalUs = selectedIntervalUs ?? 10_000;
+    assert.equal(host.testCpuProfileIntervalUs, expectedIntervalUs);
+    assert.ok(host.child.spawnargs.includes(`--cpu-prof-interval=${expectedIntervalUs}`));
     const result = await readOriginalHostCpuProfile(path, true, host.testCpuProfileIntervalUs);
     assert.equal(result.status, 'available');
-    assert.equal(result.samplingIntervalUs, 10000);
+    assert.equal(result.samplingIntervalUs, expectedIntervalUs);
     assert.equal(result.rawDiscarded, true);
     assert.equal(result.fileOverLimit, false);
     assert.ok(result.fileBytes !== undefined && result.fileBytes > 0 && result.fileBytes <= 16 * 1024 * 1024);
     assert.equal(JSON.stringify(result).includes(root), false, 'closed evidence has no source URLs or paths');
     assert.equal(existsSync(path), false);
-    assert.deepEqual(await readOriginalHostCpuProfile(path, true), {
-      status: 'unavailable', reason: 'missing', rawDiscarded: true,
+    assert.deepEqual(await readOriginalHostCpuProfile(undefined, false, expectedIntervalUs), {
+      status: 'unavailable', reason: 'not-started', rawDiscarded: true,
+    }, 'no original child means no invented observed sampling interval');
+    assert.deepEqual(await readOriginalHostCpuProfile(path, true, expectedIntervalUs), {
+      status: 'unavailable', reason: 'missing', rawDiscarded: true, samplingIntervalUs: expectedIntervalUs,
     });
     writeFileSync(path, '', { mode: 0o600 });
-    assert.deepEqual(await readOriginalHostCpuProfile(path, true), {
+    assert.deepEqual(await readOriginalHostCpuProfile(path, true, expectedIntervalUs), {
       status: 'unavailable', reason: 'empty-profile', rawDiscarded: true, fileBytes: 0, fileOverLimit: false,
+      samplingIntervalUs: expectedIntervalUs,
     });
     const fd = openSync(path, 'w', 0o600);
     try { ftruncateSync(fd, 32 * 1024 * 1024); } finally { closeSync(fd); }
-    assert.deepEqual(await readOriginalHostCpuProfile(path, true), {
+    assert.deepEqual(await readOriginalHostCpuProfile(path, true, expectedIntervalUs), {
       status: 'unavailable', reason: 'profile-over-limit', rawDiscarded: true,
-      fileBytes: 16 * 1024 * 1024 + 1, fileOverLimit: true,
+      fileBytes: 16 * 1024 * 1024 + 1, fileOverLimit: true, samplingIntervalUs: expectedIntervalUs,
     });
     assert.equal(existsSync(path), false);
 

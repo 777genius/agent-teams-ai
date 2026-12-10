@@ -825,7 +825,11 @@ export async function addManagedMemberThroughUi(
   await row.getByRole('textbox').first().fill(member);
   const receipt = await chooseGetTok(page, row, fixture, team, member, onStage);
   onStage?.(cancel ? 'click-cancel' : 'click-add');
-  await dialog.getByRole('button', { name: cancel ? 'Cancel' : 'Add member', exact: true }).click();
+  await (
+    cancel
+      ? dialog.getByRole('button', { name: 'Cancel', exact: true })
+      : dialog.locator('[data-testid="add-members-submit"]')
+  ).click();
   onStage?.('wait-dialog-close');
   await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
   return receipt;

@@ -4,6 +4,192 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Real provider count observation after `bf60412`
+
+Integration note: accept published `40e3c33584a03c87e93993c1b4a4ae0ec9d2b3ff`
+unchanged for the count verifier and its broader built-in-provider controls;
+withdraw the duplicate unpublished count fix. This follow-up adds only the
+failure-only finite-log observer and its four controls to those files.
+The earlier 18/18 receipt below describes the pre-integration local cohort.
+
+After adopting `40e3c3`, the combined real-runtime Node control file passes
+12/12 with no skips (Node 24.22.3, 0.317 s wall time); two-file fast lint
+passes. Independent review of all seven final files finds no blocker and
+confirms the published verifier and upstream controls remain unchanged.
+
+M15/M18 provider management, baseline main `d7bfffd9`, candidate `bf60412`:
+the Linux Electron artifact in run `48580969666` proves the cold Dashboard
+count is one before Settings (17 ms). The later IPC assertion rejects native
+rows `opencode` and `deepinfra`, although both the existing main UI policy and
+CLI verifier exclude the reserved OpenCode host from the connection count.
+Keep every raw-row, completeness and duplicate check; compare the remaining
+identities exactly with the single controlled provider. Qualify both row orders
+and retain built-in-only, additional-provider, duplicate and partial refusals.
+
+The Windows lane instead fails the unchanged 90-second cold count check. Its
+generic management error does not establish a cause: the finite Main outcome
+was written to the existing durable sink, which this workflow does not upload.
+On failure only, read at most 2 MiB from each existing current/rotated TEST log
+and retain at most 16 allowlisted operation/stage/code/reason records in the
+existing cold-Dashboard artifact. Preserve missing, malformed and truncated
+evidence as incomplete; export no raw messages, paths, credentials or timestamps.
+No new probe, Settings visit, deadline, production telemetry or provider policy.
+Estimate: 60–80 harness lines plus focused Node controls; complexity 2/10,
+reliability 8/10, confidence 9/10 for the observer contract, no native PASS claim.
+
+The nearest verifier control first reproduces the native artifact mismatch:
+seven tests pass and only the built-in-plus-controlled-provider case fails.
+After correction, the existing real-runtime verifier and unchanged CLI policy
+cohort pass 18/18 with no skips on Node 24.22.3 (0.35 s); syntax, two-file fast
+lint and whitespace checks pass. The executable harness delta is +59 lines,
+with no new helper file. The controls also prove strict finite-log extraction,
+missing/malformed/oversize/overflow handling, and failure receipt persistence
+without another browser call. This does not establish the Windows refusal cause
+or replace fresh native Electron qualification on the published candidate.
+
+### Preserve the complete Windows native sequence inside its original stage windows
+
+M01/M09 and the existing native tool/permission/attachment controls, candidate
+`bf60412f7904447f3bd0a20fa3e002b50cf4e25e`, main reference
+`d7bfffd974ce465fdc10af9ec9af9fb8673c6392`. The original Windows x64
+[job 149274321433](https://github.com/777genius/agent-teams-ai/actions/runs/48580969641/job/149274321433)
+builds the exact Host, stages the pinned inputs and passes Windows custody.
+Its original native test then times out at 300,000 ms: 0 PASS, 1 cancelled,
+receipt INCOMPLETE. The embedded 91,288-byte receipt SHA256 is
+`0cce325b6a5551da7dafb09831c7e8ac26d074cbf23e84604a044af16a6e2dab`.
+Readiness is observed at 120,651 ms; the first input succeeds within its
+captured window. The second window starts at 245,102 ms and expires at
+365,102 ms, but the outer timer cancels it at 300 seconds. Eight scripted
+model calls and no model failures are recorded; cleanup succeeds. Second
+terminal, explicit Stop and cold Resume remain unqualified.
+
+The test loop does not wait deliberately to its cutoff. Its original replay
+assertion and second acknowledgement remain between the two input windows.
+The same retained 95-request native prefix and unchanged pinned inputs on
+`21f2876f` were faster; that earlier test also timed out during cold Resume.
+Neither receipt establishes a new production defect or its CPU cause.
+Stage 1 section 0 compares supported outcomes, not arbitrary timing parity.
+Here the demonstrated harness defect is the aggregate timer cutting off a
+still-current original stage, before the lifecycle assertions can execute.
+
+Select a finite 600,000-ms outer TEST allowance for Windows only. This is an
+explicit qualification margin for the existing two Host lifecycles and two
+input windows, not a mathematically derived maximum, a product performance
+fix, or a PASS of the previous 300-second boundary. Keep the captured native
+startup/input limits at 120 seconds, open/restore RPC at 180 seconds, other
+RPC at 60 seconds, and Host disposal at its advertised maximum 60 seconds
+with the existing 2-second observation grace and 12-second termination wait.
+No expiry, readiness/currentness, grant, idempotency, effect, cleanup or cold
+Resume assertion changes. Darwin and Linux outer limits remain unchanged.
+The original 25-minute workflow job remains bounded; it does not promise
+both sequential Windows approval modes their full individual maximum.
+
+Scope: this existing test option and ledger, approximately six TEST lines,
+zero production lines. Complexity 1/10, reliability 8/10, confidence 7/10
+before original-platform qualification. Two independent source reviews
+accept the outer-only candidate with these limits. Execute the existing
+input-window and Host-close controls, then require a complete original
+Windows receipt on the published candidate. Old failed/cancelled evidence
+stays unchanged; this edit alone does not close native E2E.
+
+The unchanged original input-window and Host-close suites pass together:
+19/19, zero failures, skips or cancellations, 1.303 seconds of test time on
+Node 24.21.0. Fast lint of the changed native test and whitespace checks pass.
+These finite controls retain late-terminal/grant refusal and the original
+EOF/disposal behavior; they are not execution of the Windows native scenario.
+
+Separately, all three frontend launch-transfer cases pass on exact published
+`bf60412f` in the ordinary forks runner with one worker and a fresh owned
+workspace temporary directory: 7.677, 12.626 and 28.042 seconds. These are the
+explicitly amended 60-second request fixture, not the old 15-second request
+or native Desktop qualification. The 63 preparation/reference/source-budget
+controls pass. The latest full local root typecheck is killed with exit 137
+during Host prebuild before the application compiler; direct Host test
+typing receives SIGKILL without TypeScript diagnostics. Current native CI
+has independently completed the exact Host build; full typing remains open.
+
+### Consolidated follow-through with `52374fa`
+
+Publish the reviewed Windows default/bootstrap and original UI custody work,
+existing Host monetary stop, Claude compatible connection handoff and transient
+credential-intent correction together. The source remains within the existing
+owners; no new registry, permission store, launch authority or Stage 2 scope is
+introduced. Each boundary's estimates and evidence are recorded below.
+
+The final strict Host production build also passes on the frozen source after
+all layout and equivalent staged-binding edits. All nine unmodified tooling type
+projects pass through the direct repository compiler: updater, release, four Sentry projects, Desktop E2E, npm tar and Host
+scripts. The Desktop project first found ten real diagnostics in the new catalog
+helper. A declared `never` function preserves control-flow narrowing, and the
+existing default capability object supplies the required extension fields while
+keeping launch/one-shot false. The corrected strict Desktop project passes.
+Final fast lint passes all 84 then-changed JS/TS files with zero errors and five
+existing warnings; source-size, architecture and whitespace guards also pass.
+The later budget test typing correction passes its own lint and all ten original
+tests. Source reviews cover each production boundary, including the actual Create
+prepare path and the Windows parsed-recipe restriction.
+
+Fresh CI `48580969045` exposed two test typing errors in the earlier monetary
+admission fixture: `startOwner` returned undefined instead of its handshake, and
+an inferred mock result union conflicted with `JsonValue`. Return the actual
+minimal handshake and explicitly type the JSON result; retain every branch,
+effect and assertion. This changes no product code. The corrected ten tests pass
+with the independent source review complete.
+
+Windows Host-process jobs `149274316254` and `149274317157` in run
+`48580969492` fail before installation/tests because global Corepack installation
+collides with the runner's existing Yarn shims. Install the same pinned Corepack
+in a fresh private runner-temp package and enable pnpm only in its own bin folder.
+Normalize the shell path before constructing PATH and publish its native form
+through GITHUB_PATH. Keep Corepack 0.36.0, pnpm 11.22.0, Node 26 installation,
+Node 24.21 Host execution, the full five-platform matrix and every native gate.
+The independently published `52374fa` correction is adopted byte-for-byte,
+including its direct pinned entry and isolated bin; the duplicate unpublished
+variant is withdrawn. Its net workflow delta is six lines. Independent source
+review approves the preserved boundaries; the separate recorded Linux bootstrap
+pass is not Windows-native qualification.
+
+The full application compiler and full Host-test compiler still terminate with
+137 and no local TypeScript diagnostics. Neither is a PASS. The canonical pnpm
+attempt also triggered an unexpected local auto-install and failed native rebuild.
+A read-only audit found only regenerated command shims, the local virtual-store
+lock and cpu-features buildcheck output with new mtimes; the latter and all three
+native libraries match distinct older donor copies. Subsequent local verification
+uses direct Node commands. This is no native rebuild proof. Preserve the original
+frontend aggregate failure and require the current candidate's full CI, Windows
+packaged compatible endpoint/SDK execution, native process and Electron UI gates.
+
+### Ordinary Windows Host bootstrap and original process custody
+
+The ordinary default profile omitted both the Windows broker selection and
+`main-windows-v1`, while native `WindowsCapturedProcess` requires that selection.
+Its provider and Host environment also used a Unix PATH and shell. The nearest
+producer/consumer controls fail 5/5 before correction: absent/changed broker was
+admitted, the verified broker was lost, and Windows OS directories/custody were absent.
+
+Use the existing scoped broker, staged manifest verifier and Main custody owner.
+Ordinary dev and package staging build it from this checkout; default selection
+pins its original bytes. All native templates share that pin. Windows receives
+OS directories through the existing base-directory and managed-Git helpers;
+provider secrets are not inherited. Estimated production delta 150–200 lines,
+complexity 4/10, reliability 8/10, confidence 7/10 before native execution.
+The original Windows product UI/tool/Stop/owner-exit gate remains required;
+cross-platform profile controls alone do not qualify native process ownership.
+
+Final executable delta is +177/-23 (net +154) across eight owning files. The
+five new controls plus all ten existing profile-builder controls pass 15/15,
+zero skips, on the integrated `d9a9ac4` working tree (Node 24.22.3, one worker,
+512 MiB heap, 12.42 s). They use inert PE fixtures only: no Windows binary is
+executed. Independent source review found no blocker in the original manifest,
+architecture/hash pin, shared custody, finite OS environment or build ordering.
+The Host export used after staging is imported only after the first Host build.
+POSIX descriptor fields retain their previous construction. Existing immutable
+Host originals are not silently replaced to repair an older TEST snapshot.
+
+Full type-aware lint exhausted its 512 MiB heap (exit 134); the later existing
+fast-lint command was killed with exit 137 and no diagnostics. Neither is a
+PASS. The full compiler/lint and original Windows native gates remain pending.
+
 ### Qualify the frontend fixture against the current source-gate caller
 
 On published `d9a9ac4c`, the original combined roster test spends one default
@@ -1828,6 +2014,33 @@ negative control. The existing provider report accepts only that finite new
 field. No SID, path, raw stderr or credential is added to failure output; no ACL
 is changed by observation. This diagnostic is not a Windows/privacy PASS.
 
+P7 Windows arm64 job `149189329021` in the same run failed its first
+`protectWindowsTestDirectory` call in 463.96 ms, before the first `phase:owner`
+marker and before credential publication. The next test used the same helper
+and passed the actual added-access negative oracle. Both Windows jobs passed
+their exact Node 24.21.0 architecture checks; both runner image manifests list
+PowerShell 7.6.10. The first arm64 process failure therefore does not establish
+a product leaf ACL failure, an architecture mismatch or the 15-second timeout.
+Its actual cause remains unknown. The original diagnostic cannot distinguish
+an unclassified failure from a numeric Windows status above `INT32_MAX`, which
+it discards; the historical log does not reveal which occurred.
+
+The bounded follow-up keeps the existing error formatter in the TEST fixture
+and preserves numeric statuses from `INT32_MIN` through `UINT32_MAX`. Node
+24.21.0's [Windows process implementation](https://github.com/nodejs/node/blob/v24.21.0/deps/uv/src/win/process.c)
+passes the unsigned `GetExitCodeProcess` result through its process callback;
+its [JS binding](https://github.com/nodejs/node/blob/v24.21.0/src/process_wrap.cc)
+and [execFile error handling](https://github.com/nodejs/node/blob/v24.21.0/lib/child_process.js)
+retain that nonnegative number. Errno strings stay separate. All ACL scripts,
+native assertions, environment selection and process deadlines are unchanged.
+
+The short diagnostic regression first passed 4/5 and failed specifically when
+`3221225477` was lost as `exit=none`. After the single upper-bound correction,
+5/5 passed with no skips, covering signed/unsigned boundaries, zero, invalid
+numbers, errno separation, the exact negative-control category and sanitized
+output. This proves the diagnostic contract only; it does not identify the
+historical arm64 failure or qualify Windows native acceptance.
+
 #### M01/M17 bounded ordinary Host budget correction
 
 The production-facade regression on `21f2876f` first reproduced a fresh Host
@@ -1902,6 +2115,56 @@ The independent unchanged Host test typecheck command also ended by signal 9
 after 34.33 seconds without diagnostics. The current source therefore still
 requires the original CI type gates; neither local process termination is
 reported as a source diagnostic or successful qualification.
+
+#### M17 existing live-budget stop: captured Host lifecycle parity
+
+The main `d7bfffd9` baseline and the migration candidate used the same
+`createTeamBudgetControls` observer composition: enumeration and Stop came only
+from the legacy provisioning run tracker. A normal Host family does not enter
+that tracker. A nearest composition regression on candidate `0a2c3bd` reproduced
+the gap without any provider: alpha's existing stop policy is 150/100, its
+captured Host runtime is alive, the legacy alive projection is empty, and no
+Host Stop is sent (one expected assertion failure, 2.02 s).
+
+The existing observer now accepts a captured runtime port from Desktop Main.
+Main uses its existing local context independently of the visible tab; only
+an explicit legacy selection uses the old runtime. A missing or unavailable
+selected owner refuses capture. Canonical product snapshots resolve the logical
+policy name to one authorized owner; an ambiguous name or foreign project child
+fails closed. All family launches and member generations are captured before
+effects. Ordinary UI lifecycle and family helpers were moved into shared core
+with their renderer exports retained; the budget path uses the same Host Stop
+and confirmed-release checks, never legacy escalation.
+
+The existing `unconfirmedStops` map remains the sole retry state owner. An
+uncertain Stop retains its original captured family and command identities.
+Only a future real policy publication may reconcile it; exact requests keep
+their original generation and command ID. Same-generation release can settle a
+lost reply without another effect. Unknown custody throws instead of becoming
+false. Replacement owner, family or generation cannot redirect the pending
+intent; unrelated catalog additions do not invalidate the original family.
+Policy is re-read after capture/ownership and before each remaining Stop.
+There is no new policy store, runtime ledger, watchdog, grant or timeout.
+
+The final five-file cohort on the integrated `d9a9ac4` working tree passed
+56/56 with no skips, exit 0, in 19.10 s (one worker, 768 MiB heap). It includes
+32 existing budget composition/observer cases, 13 ordinary lifecycle/project
+controls, and 11 new Main-capture/production-facade cases. The new cases cover
+local context, canonical name vs display labels, two project generations, a
+surviving foreign team, policy changes, same-command replay or confirmed release
+without another Stop, unrelated additions, original family/generation/shell
+drift, unknown custody and explicit-legacy-only selection. Authorized catalog
+metadata and native transport are controlled fixtures; these checks are not
+Windows/native/Electron E2E qualification.
+An initial fixture run used invalid fake feed UUIDs and was refused by the real
+projector; fixture values were corrected without relaxing product assertions.
+Independent source review of the capture, shared lifecycle, observer and local
+Main binding found no blocking issue. The first owning-file fast lint reported
+only three import/export sorting errors, corrected by a successful narrow autofix.
+The final 13-file lint, including the shared Main files, was killed with exit 137
+without diagnostics; it is not a lint PASS and was not retried. Whitespace and
+source caps passed (`agentBackend.ts` remains 800 lines).
+The original full typecheck and native E2E gates remain required.
 
 ### Native diagnostic catalog fixture: preserved UI obligations (10 December)
 
@@ -1996,3 +2259,453 @@ and preserved startup-cleanup contracts PASS within that finite scope. Actual
 Linux/Windows Desktop UI qualification remains PENDING; the separate 60-second
 cold UI bound remains UNQUALIFIED. These contract results do not qualify vendor
 login/inference, the native Desktop journey, or the complete integration branch.
+
+### Fresh credential intent comparison: remove transient fast digest (10 December)
+
+Read-only CodeQL source triage identified an independent fresh path in
+`CapturedProviderCredentials`: SHA-256 of the captured key, metadata and auth
+selection was used only to compare an existing in-flight request. Replace that
+digest with direct equality of the exact original JSON bytes in the same private
+pending entry. The `targetId:providerId` owner key, snapshot-before-await behavior,
+absent/undefined and field-order semantics, Promise reuse and finally deletion
+are unchanged. No durable command ID, receipt, KDF, stored fingerprint or legacy
+verification branch changes. The private original bytes live only for the same
+pending lifetime; they are not persisted or included in diagnostics.
+
+The existing credential test file now covers equal-input sharing, rejection of
+different secret/metadata/auth selection, independent owner/provider contexts,
+caller mutation, settlement cleanup and original lost-ACK/cold replay. The clean
+old-source run passed five controls and failed only the new no-fast-digest
+invariant (two SHA-256 calls), exit 1 in 11.29 seconds. The corrected production
+source passes all six tests, exit 0 in 10.17 seconds, with actual random UUIDs
+and a spy only on fast hashing. Logs: `credentials-inflight-before-clean.log`
+and `credentials-inflight-after.log` in the task scratch directory.
+Scoped two-file fast lint and whitespace checks pass; no full typecheck or
+native qualification is inferred from these finite checks.
+Independent root source review approves the unchanged owner, exact input bytes,
+pending lifetime and durable replay contracts; no additional rerun was required.
+
+Scope: one existing production adapter and one existing test file; net production
+change is -1 line, no new abstraction. Complexity 1/10, reliability 9/10,
+confidence 9/10 for this transient contract. The manual CodeQL run on `d9a9ac4`
+was still queued at the last checkpoint: this correction is not a clean scan,
+does not establish every flow of alert 628, and does not qualify native E2E.
+
+### Anthropic compatible connection handoff (10 December)
+
+M02/P4 parity gap: main `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`
+routes the existing saved compatible endpoint/token into catalog and native
+execution. Candidate `21f2876` packaged run `48557142381`, job `149189322069`,
+artifact `16413611900` instead retained the URL but recorded zero API requests.
+The independent Host seed omitted this connection. Preserve ApiKeyService as
+the only vault reader/decrypt owner; capture config/vault originals atomically,
+qualify one protected reference through the existing KDF/source owners, and
+retain its private material through SDK metadata, probe and member construction.
+Windows Main independently verifies the exact original credential record,
+project, protected reference and full ephemeral environment. Existing ephemeral
+launch chunk checksums remain transport integrity only; no new secret enters a
+durable profile, source/command fingerprint, journal or diagnostic.
+
+Scoped verification on the integrated `bf60412` working tree: strict Host build
+PASS with unchanged compiler options; Host handoff/SDK/cleanup 10/10 PASS;
+Main capture, vault, provider scoping, Windows environment and catalog 60 tests
+PASS across the original cohort and the corrected eight-test expectation rerun.
+The tests cover rotation before launch, during real pinned SDK initialization,
+and after the prepared source receipt; the last case cannot advance the index.
+Catalog verification does not grant model execution. Source-size/whitespace
+guards PASS. A final direct-Node 24.22.3 cohort passes 16/16: actual Create
+prepare refreshes only the requested Claude/OpenCode source; Windows requires
+the original parsed member recipe for the exact trusted prompt flag and refuses
+that flag for management; the compatible catalog retains its original guards.
+Fast lint over all 84 changed/new JS/TS files exits 0 with unchanged source
+hashes, no errors and five existing warnings. Strict desktop tooling also passes
+after the catalog narrowing/default-capability correction. The root compiler
+did not finish (exit 137); full typecheck, packaged Electron original gate and
+native Windows qualification remain separate gates, not inferred here.
+Scope: 45 existing/new production files, approximately net +589 LOC including
+the small catalog projection and shared wiring; no additional state owner.
+Complexity 6/10, reliability 8/10, confidence 8/10 for the checked boundaries.
+
+### Peer observer fixture starts with an empty Runtime (10 December)
+
+The two complete diagnostic resource contract runs retained 33 failures in the
+existing peer-observer cases. Their shared `emulatedObserverFixture` in
+`scripts/legacy-agent-host/desktop-backend-observations.test.ts` still serialized
+`runtime.members: [member]`. Commit
+`8287fbe79a8a59e5bac2f1fcea3066ebf59b3e59` had already changed the real
+`prepareDesktopEmulatedRuntimeFixture` to an empty initial Runtime: the saved
+sidebar Team has never launched, and its original Launch must capture the
+retained provider template. The same commit made
+`verifyDesktopEmulatedRuntimeFixture` require empty initial members for every
+ordinary fixture. The unit fixture therefore refused at that original assertion
+before reaching its intended journal and process observations.
+
+Root approved exactly one fixture-line correction: `members: [member]` becomes
+`members: []`, retaining the complete `providerTemplates: [member]`. No assertion
+was changed or retired. The original executable/environment/limits, management
+profile, profile and descriptor pins, launch journal, process census, identity
+mutations, startup cutoff, zombie retirement and no-signal assertions remain.
+The observer cases use the original management `mcp list --json` launch row;
+they do not require a member to be pre-admitted to Runtime. The unmodified
+verifier still checks the retained provider template and management profile.
+
+Source review also identified ten existing generic `assert.rejects` cases that
+could previously accept this premature fixture refusal: four captured-startup
+reuse/reparent/argv/duplicate cases and six ordinary
+reuse/reparent/argv/duplicate/missing/late cases. Their assertions were not
+strengthened in this correction. With the shared profile now valid, source
+review shows these modes reach their original peer birth/parent/group/argv
+comparison, unique retained launch-row check, or original launch-read deadline.
+The complete run also executes the positive admission and exact observation-count
+controls; success is not inferred from the generic rejections alone. Independent
+source review by `pr1373_ci_audit` approved the one-line alignment without
+granting any PID or signal authority.
+
+One full original two-file cohort ran on
+`bf60412f7904447f3bd0a20fa3e002b50cf4e25e` (Git tree
+`81d287e3be98f297e63529a47fd91b57b7db0449`) plus the retained heap768 resource WIP
+and this fixture line: **273 tests, 270 PASS, 0 FAIL, 3 original platform skips,
+0 cancelled**, in 6.073 seconds. All 47 peer-observer cases passed, including all
+33 previous failing names. Changed-file fast lint passed without warnings in
+3.892 seconds. There was no build or repeat. This qualifies these contract files,
+not actual Electron UI execution or the incomplete root/desktop-e2e type scopes.
+
+Exact tools and commands, from the repository root:
+
+```text
+/tmp/plugin-c6b-tools/node-v26.12.1-linux-x64/bin/node --test scripts/e2e/opencode-diagnostics/platform.test.mjs scripts/legacy-agent-host/desktop-backend-observations.test.ts
+/tmp/plugin-c6b-tools/node-v26.12.1-linux-x64/bin/node /workspace/scratch/3925cb05adb3/ci-audit/toolchain/bin/pnpm lint:fast:files -- scripts/legacy-agent-host/desktop-backend-observations.test.ts
+```
+
+Node was verified as 26.12.1, SHA256
+`08f12d42fb304468e8ee86247fe686aae5b225836ea65e9d6566c11ae6ba2e8e`;
+pnpm reported 11.22.0, with entry SHA256
+`67b035e322203961795e8e34ca63a08c37a4386eda94107fb3d28f3246d882ad`.
+`NODE_OPTIONS` was absent. Before and after the commands, all 11,141 captured
+input hashes, Node/compiler hashes, workspace package targets, HEAD and Git tree
+were identical. The final test-file SHA256 is
+`64e8f605cf7413c6dd016f27486f363ce7948fafead238745b9396301f329b71`.
+Reversing only the fixture line exactly reproduces the prior resource test-file
+SHA256 `79230f65fc88efeccf071994798ee98f195ab19ea2f7e177fe42eb30a11dd3f2`,
+confirming that no resource hunk or original assertion changed. The unmodified
+real fixture/verifier SHA256 remains
+`ff34979089a527d4c43855638a9ac2f586ed847133106ae297ea999f4321c742`.
+
+Evidence is under `/workspace/scratch/3925cb05adb3/ci-audit/`:
+
+| Receipt | SHA256 |
+| --- | --- |
+| `peer-observer-empty-runtime-results.json` | `3ddf24421b381005fbd1b321efd1c75f64544a77dce8672352a4dd8af4658078` |
+| `peer-observer-empty-runtime-contracts.log` | `dd77ac2b3d3a1aea00e89c0b8cebf9e31595062528dd9169f972cdfb293f0335` |
+| `peer-observer-empty-runtime-lint.log` | `a64b31c2b1c06d544b226c94e238013407c794f139d2fd06d0715737afeaf571` |
+| `peer-observer-empty-runtime-before.json` | `1e0ed94550cd375826a5508edb880e052a8840048ed9c390c434a003f0c108d5` |
+| `peer-observer-empty-runtime-after.json` | `0fd153f6bcc38864dc4d58861ab1bc36c329e51b98c6faf37dc33eab6919d826` |
+
+#### Final qualification after the diagnostic resource profile was withdrawn
+
+The complete unpublished diagnostic resource profile was subsequently removed.
+The helper, platform implementation/tests and README were restored to HEAD;
+the observations test was restored to HEAD plus only the one empty-members
+fixture correction. Its final SHA256 is
+`49046676b4c355e5ce3990474c94d1d5a2ac156266685f06ed865e948fd61227`.
+Reversing that single fixture line reproduces the HEAD file exactly. The earlier
+273-test results above remain historical qualifications with the resource WIP.
+
+One full original two-file run on the restored source reported 266 individual
+PASS, 3 original platform skips and one file-level FAIL in 6.743 seconds. The
+three final original cases had no completion: final-path membership observation,
+normal Host sentinel census and normal Desktop dev preparation. Only one
+temporary optional-resource test was removed by withdrawal; the missing three
+original cases were still present. The file-level failure is retained without
+an established exit signal or cause. Changed-file fast lint passed with no
+warnings in 4.415 seconds. Evidence:
+`ci-audit/peer-observer-post-withdrawal-results.json`, SHA256
+`3d810180b71879662e79fd8d12b33370f1f85e48781adcdc2bc7b4b1097a5b6c`,
+and `peer-observer-post-withdrawal-contracts.log`, SHA256
+`23c37077653d7b75d44dc077fee4dfec6a701a3fd8a13373b6b25e6285139b6d`.
+
+To expose that concrete file-level failure, root authorized one diagnostic run
+of both complete files with TAP reporting and file concurrency one. No case,
+assertion, deadline or source was changed:
+
+```text
+/tmp/plugin-c6b-tools/node-v26.12.1-linux-x64/bin/node --test --test-reporter=tap --test-concurrency=1 scripts/e2e/opencode-diagnostics/platform.test.mjs scripts/legacy-agent-host/desktop-backend-observations.test.ts
+```
+
+That run passed **272 tests: 269 PASS, 0 FAIL, 3 original skips, 0 cancelled** in
+7.594 seconds. TAP explicitly records the three previously missing cases as
+`ok 270`, `ok 271` and `ok 272`. All 11,141 source hashes, tool hashes, workspace
+targets, HEAD/tree and the workflow hash stayed unchanged during each run and
+the source hash inventories were identical between the two runs. No failure or signal
+recurred in the diagnostic run, so it does not establish the earlier failure's
+cause or reclassify that historical attempt. Final full-cohort qualification is
+the complete serialized run on the restored source. Evidence:
+`ci-audit/peer-observer-post-withdrawal-tap-results.json`, SHA256
+`1b369f520fd02f7b6fc5f5a796f0cf78b94b8ee2e06c4998a804766986553a2a`,
+and `peer-observer-post-withdrawal-tap.log`, SHA256
+`a9b1e203c0999a2dcf9fe30c3236a80b4278076aa4551cbf9c35aa4e0de95b6d`;
+the matching `-before.json` and `-after.json` retain the full hash inventories.
+
+### Original management journey on the supported root Node (10 December)
+
+The earlier complete healthy-environment management attempt used root Node
+24.21.0, which is below the current root engine requirement, while the portable
+Host separately pins that exact child Node version. Root authorized one full
+unchanged `capturedManagement.safe-e2e.test.ts` run using supported root Node
+26.12.1 and explicit child Node 24.21.0. The original test SHA256 remained
+`6fa46bdd08c470729d95496de598302ce2beecd8d7486df5ffdbc96833b37582`,
+identical to the earlier snapshot, including its original 60,000 ms deadline and
+all authority, journal, native-effect and cleanup assertions.
+
+On `bf60412f7904447f3bd0a20fa3e002b50cf4e25e`, after withdrawing the unpublished
+resource profile, the exact command was:
+
+```text
+AGENT_BACKEND_TEST_NODE=/workspace/scratch/0817e245300e/runtime-a79-tools-20261210/node-linux-x64-24.21.0/package/bin/node /tmp/plugin-c6b-tools/node-v26.12.1-linux-x64/bin/node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/features/runtime-provider-management/capturedManagement.safe-e2e.test.ts
+```
+
+The parent Node SHA256 was
+`08f12d42fb304468e8ee86247fe686aae5b225836ea65e9d6566c11ae6ba2e8e`;
+the child Node SHA256 was
+`7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c`,
+with its real path and version retained in the receipt. `NODE_OPTIONS`,
+`GOMAXPROCS`, `GOMEMLIMIT`, `GOGC` and `UV_THREADPOOL_SIZE` were absent. There
+was no build, instrumentation, test edit, cache or deadline override, parallel
+heavy job or repeated attempt.
+
+Result: **FAIL, 1/1 original test timed out at 60,000 ms**. The test body reported
+60.019 seconds, Vitest 70.51 seconds and the enclosing process 71.326 seconds.
+All 11,141 input hashes, parent/child/tool hashes, workspace targets, HEAD/tree
+and workflow hash were unchanged before and after. The test announced
+`/tmp/TEST-oauth-host-desktop-management-s0hqhC/desktop-management-receipt.json`,
+but that receipt did not exist at the captured completion snapshot; neither a
+completed journey nor its final cleanup proof is qualified. The supported
+toolchain run therefore leaves the original management timeout open. This
+remains the Main IPC/actual Host/TEST native process scope, not Electron UI or
+real-vendor/account qualification.
+
+Evidence under `/workspace/scratch/3925cb05adb3/ci-audit/`:
+
+| Receipt | SHA256 |
+| --- | --- |
+| `management-node26-original-full-results.json` | `7ca65c9f87ab0d01c3104a79f5553fffc86bea35512cb39311f4831b3375fdbf` |
+| `management-node26-original-full.log` | `05db47d3197020f3ccb7f44bb506e1d496a89a2b35aa08c6e4691873e67f6ead` |
+| `management-node26-original-full-before.json` | `eae8ae01e0cc6ccb17977cf8d906fa042f35418eac4a8616132a19f198698362` |
+| `management-node26-original-full-after.json` | `ec4df09cd525b04dc1862c6d6a3956077c293a4095155402fc3813066e371ee8` |
+
+### Isolated pinned Corepack bootstrap after Windows collision (10 December)
+
+P7 process qualification, baseline
+`bf60412f7904447f3bd0a20fa3e002b50cf4e25e`: the inherited d9 Windows x64
+[Host process job 149253136974](https://github.com/777genius/agent-teams-ai/actions/runs/48575035248/job/149253136974)
+failed before dependency installation. Node 26.12.1 / npm 11.20.0 were selected;
+`npm install --global corepack@0.36.0` failed with `EEXIST` at the runner's
+existing `C:\npm\prefix\yarn.cmd`. All Host/native qualification steps were
+skipped; the later artifact error followed because no evidence existed yet.
+
+Before edits, root approved only the owning workflow bootstrap and this note:
+install pinned Corepack locally with scripts/package-lock disabled in a fresh
+`RUNNER_TEMP` mktemp prefix, invoke its exact entry with the selected Node, and
+enable pnpm in its private bin. Retain Corepack 0.36.0 / pnpm 11.22.0 version
+assertions, the default Corepack cache, the subsequent repository Node, and the
+original Node 24.21.0 process-tuple checks. Preserve Bash and native Windows path
+forms at their respective `PATH` / `GITHUB_PATH` boundaries. No force, global tool
+deletion, new dependency gate, or qualification change. Original estimate was
++12/-4 workflow lines; the final workflow-only change is +10/-4. Complexity 2/10,
+reliability 8/10, confidence 8/10 pending actual Windows CI.
+
+Static YAML parsing, extracted Bash syntax, and parsed-workflow comparison passed;
+only the original bootstrap step body changed. Independent source review approved
+the exact patch, including the private prefix, pinned commands, current-shell
+Bash path and subsequent-step native physical path. Root then approved one actual
+Linux CLI integration of the exact YAML-extracted Bash body; it passed in 9.201 s
+with exit 0 under Node 26.12.1 / npm 11.20.0. It verified private Corepack 0.36.0,
+actual pnpm 11.22.0, and `pnpm` / `pnpx` shims resolving inside that private
+Corepack package. `GITHUB_PATH` contained exactly its physical bin, and no local
+package-lock was created. The workflow, selected tool binaries, existing global
+npm/Corepack code and package-manager shim paths, including missing yarn/yarnpkg
+markers, were unchanged across all 2,413 protected entries. This qualifies the
+Linux bootstrap execution only; the original Windows CI must still qualify its
+bootstrap and subsequent native process gates.
+
+The exact workflow SHA-256 is
+`4378f7aa02b0a0ffac69dcdc79bc24cd1cee493c84f6a97395e36009194724c4`;
+the extracted Bash body SHA-256 is
+`168d81fc9f8e5a350a61e0255687b4b0cc63f379fde2398d45843de8883313d8`.
+The before/after protected-input manifests both hash to
+`f32c04f6315670926c047b451abd76dd5ee2a851723329e98318a8d246813022`.
+The isolated CLI receipt and log are retained locally under
+`ci-audit/corepack-bootstrap-linux-jej26ca4/`; no repository dependency install,
+Host build, global npm installation, or global tool deletion was performed.
+
+### Diagnostic startup resource experiments withdrawn (10 December)
+
+The optional Linux diagnostic resource profile remained local and was removed
+from the delivery patch after actual normal Desktop startup did not qualify.
+Host prebuild, the pinned Node payload and terminal staging completed in several
+attempts; the original Vite SSR transform was then externally killed before
+Electron opened. No UI or catalog scenario passed in these local attempts.
+The earlier normal-runner attempt at heap768 also stopped during Host prebuild.
+
+Two measured executions of the documented manual modes used root Node26.12.1,
+the exact pnpm11.22.0 entrypoint and the original120-second startup budget.
+They retained the complete Host build, source maps, default UI entrypoint and
+all original scenario checks. With heap768, the invocation failed after55.018s;
+the sampled owned tree peaked at1,482,596KiB RSS. With heap512, it failed
+after40.635s and peaked at1,222,848KiB. Both ended through Vite SIGKILL, without
+a TypeScript or V8 heap diagnostic, and all9,600 recorded source hashes were
+unchanged. These observations do not identify the external signal's cause or
+establish a hard memory limit. Failure cleanup refused a missing original
+launcher identity; no broad process kill was attempted.
+
+The candidate flag, helper changes, new resource checks and README instructions
+were restored to the published source. Only the independently qualified empty
+peer Runtime correction remains from that investigation. The existing timing,
+source-map, descriptor and process-ownership requirements were retained.
+
+Measured receipts: `native-diagnostics-manual-measured-result.json`
+(SHA256 `7ea556fcd9afca6c687b60e43efb8ded4d8c54358503d7599c3a35d6d111c1a1`) and `native-diagnostics-manual-512-result.json`
+(SHA256 `ce3f4214798354bd4efd7c25b2781a6f064c3491fd6915fb5754e4399f4be54c`), retained in the continuation's local audit evidence.
+The byte-level withdrawal receipt is
+`ci-audit/diagnostics-resource-withdrawn/manifest.json`.
+
+### Original Windows V2 Host CPU sampler remains bounded (10 December)
+
+Exact `bf60412` run `48580969641`, Windows x64 job `149274321433`,
+artifact `16421334736`, timed out at the original 300-second scenario bound.
+Its first Host already used 10 ms CPU sampling; the raw profile exceeded the
+16 MiB collector cap and was discarded. The artifact contains only three JSON
+files, so no actual hot stack can be recovered from that run. The capped
+`fileBytes` value is a lower bound, not the original file's exact size.
+
+Select 50 ms only for the first source Host epoch on Windows x64. All other
+callers retain the existing 10 ms default. The selected interval is reported
+for unavailable original profiles too; no started Host means no invented
+interval. Original process/file identity checks, parser and privacy limits,
+raw-file retirement, native behavior and every functional deadline remain.
+Fewer samples may make the next profile usable; neither fitting 16 MiB nor
+improving E2E performance is established by this diagnostic-only change.
+
+The existing profiler control, parameterized for default 10 ms and explicit
+50 ms, passes 2/2 on verified Node 24.21.0, including actual child argv,
+available/missing/empty/oversized projections and invalid option refusals.
+The initial Node 24.22.3 attempt failed at the existing observer version gate
+before reaching interval assertions; it is not a change-specific regression.
+Scope: four existing TEST files, zero production LOC; complexity 1/10,
+reliability 8/10, confidence 9/10 for sampler selection and bounded evidence.
+
+### Diagnostic Retry preserves the required normal restart (10 December)
+
+Plan before edits, on integrated bf60412 plus the independently reviewed Windows
+bootstrap and peer-observer fixture corrections. The existing PR1373 contract
+requires a normal restart when an installed provider is outside the original
+Host selection. Historical native Desktop evidence passes version-exit and the
+30-second timeout diagnostics, then records a fresh successful version probe but
+never Connected. Source tracing confirms that an initially selected Claude-only
+Host retains its descriptor and packageOnlyStatus truthfully asks for restart;
+this is not the descriptor-null first-selection recovery case. Local UI attempts
+failed before Electron and do not supply a new UI checkpoint or PASS.
+
+The minimum TEST-only change conditionally captures the actual Refresh result,
+its exact supported installed/restart status and fresh version probe, without
+qualifying provider readiness. It pins the existing fixture and private profile,
+clicks the visible Linux/Windows titlebar Close through native CDP mouse input,
+and reuses DefaultProcessLedger.quitNaturally to require the original child
+handle's exit0/no signal, PID-and-birth retirement and the original CDP port drain.
+Only then may one normal start reuse that same profile. Original ready/Connected
+and every catalog assertion remain mandatory after relaunch; other statuses,
+changed pins and unclean shutdown refuse. No descriptor write, reseed, resource
+profile, production behavior, or deadline change is included.
+
+Scope: the existing diagnostic runner, UI verifier, bounded public-bridge
+observer, one scenario-specific restart helper, existing platform/catalog
+controls, README and this ledger. Preserve original call/receiver/arguments/
+promise and closed status projections. Verify the complete platform/catalog,
+existing natural-quit and CDP-close control files plus scoped lint after CPU
+release; actual Linux/Windows Desktop qualification remains separate and open.
+
+Implementation and final controls on integrated `52374fa85ed79616a18d503601755d5f4b7e916a`:
+The ordinary seeded override resolves to `source=override` on both Linux and
+Windows, including its explicit existing `.cmd` path; the PATH-only rejection
+is a different resolver route. The checkpoint binds the actual mouse Refresh,
+its original successful invalidation, and the following original global status.
+The fresh version probe may complete during invalidation before getStatus.
+A pre-click/stale probe or success after the status reply refuses. The observer
+keeps only bounded closed scalars, preserves original calls/this/arguments/promises,
+and never replaces a result or retains private status/configuration objects.
+
+Independent source review approved the six executable/test files and README.
+The first complete four-file cohort passed 90/92 with 2 original Windows-only
+skips. Scoped lint then correctly rejected two unused `_launcher` bindings.
+Only those two JSON-manifest projections changed to shallow-copy/delete; no
+guard or assertion changed. The failed lint receipt remains available. The
+reviewer verified that reversing exactly those two changes reproduces the
+previously approved helper hash, with all five other file hashes unchanged.
+
+On the final bytes, the complete original platform/catalog/natural-quit/CDP
+cohort ran serially on Node 26.12.1: **92 tests, 90 PASS, 0 FAIL, 2 original
+Windows-only skips, 0 cancelled**, TAP 19.010 seconds (wrapper 19.069 seconds).
+Canonical pnpm 11.22.0 scoped fast lint passed in 2.650 seconds, retaining only
+the runner's two pre-existing `no-unsafe-finally` warnings. All 14 selected input
+hashes stayed unchanged across both final commands. No Host build, Desktop
+launch, original deadline change or further resource experiment was performed.
+This qualifies the conditional harness/control behavior, not actual Linux or
+Windows Electron UI execution. Complete UI qualification remains open.
+
+The exact commands, Node hash, original/final logs and before/after manifests
+are under `ci-audit/diagnostic-restart-qualification/` in the 3925cb05adb3 task
+workspace: `final-controls.json`, `final-controls.log`, `final-fastlint.json`,
+`final-fastlint.log`, `final-before.json`, `final-after.json`. The earlier
+`fastlint.json`/`fastlint.log` preserve the rejected unused-binding attempt.
+
+Final SHA256 receipts:
+
+```text
+f2b1abee55255b6a716fbc15eb0d06e59d4824aeb0ec8efde8932cdbf40d1cb5  scripts/e2e/opencode-diagnostics-desktop.mjs
+a5aa223c67725e2753bef03e36b2455b9f4fa4b5b99ba5ca57940cb5cff9645b  scripts/e2e/opencode-diagnostics/run.mjs
+59a8347a9ff955491aa04c4eb3450514ea7e40d4150de855e6d7bd5720607a50  scripts/e2e/opencode-diagnostics/catalog-observation.mjs
+1b90ff3939e31facaf9b8c066116679a370100e50314ec75d2c73a85f4be2d23  scripts/e2e/opencode-diagnostics/diagnostic-restart.mjs
+f6a0792abc9884c8baad6146d55cea2ca633c2333132cfe9be51dc2b97808fc1  scripts/e2e/opencode-diagnostics/platform.test.mjs
+23928200d7d48782876afe3dc3246a5cb8c0102ebdc9aa4330912e801be67671  scripts/e2e/opencode-diagnostics/catalog.test.mjs
+```
+
+The delivery integrates upstream `67dbc9e2` and `fa34d709` without changing
+any of the 14 reviewed harness/control inputs. A separate source comparison
+confirms the OpenCode invalidation/status/first-selection contracts are unchanged.
+The upstream Windows broker and Host composition changes require fresh Host
+output and actual Windows qualification; no baseline result is extended to them.
+
+### Transfer diagnostic and original qualification on 52374fa (10 December)
+
+Both complete three-case runs used local HEAD `52374fa85ed79616a18d503601755d5f4b7e916a`,
+tree `ae48a37481e8ebc3ce22c7ec4b12d4dedf114e16`, Node 26.12.1 and default Vitest forks with
+`--maxWorkers=1`. No resource overrides, source/test edits or additional deadline changes were applied.
+The current published `bf60412` fixture captures the existing `emulatedSourceOpenCodeRequestTimeoutMs=60_000`
+request budget instead of its former hardcoded 15,000 ms. Its two roster cases retain the ordinary 15-second
+case budget; aggregate retains its 45-second case and internal 15-second Runtime observation budget.
+This qualification does not reclassify the previous 15-second-request fixture failures.
+
+| Run | Roster false | Roster true | Aggregate | Vitest total | Process total | Qualification |
+| --- | --- | --- | --- | --- | --- | --- |
+| Failure-only emitted-catch diagnostic | 6.812 s | 8.207 s | 25.202 s | 46.73 s | 47.379 s | 3/3 PASS observed; `qualified:false` |
+| Separate original uninstrumented fullfile | 6.856 s | 7.672 s | 22.701 s | 45.57 s | 46.296 s | 3/3 PASS; `qualified:true` at 52374fa |
+
+The diagnostic recorded no catch events and did not identify the previous throw. Its outer `finally`
+restored the emitted file exactly; the original run verified this same dist SHA256 before and after:
+`00705aa33dd17a3ce62a2a7272948aa6b3694203dd2a696cb8d97039a320142a`.
+Diagnostic comparison covered 11,136 inputs; its six enumerated unrelated harness files also stayed unchanged.
+The subsequent original run compared all **11,142 inputs without exclusions**. Source, tools, workspace
+targets, HEAD/tree and workflow hashes stayed unchanged. The diagnostic receipt remains byte-identical.
+
+Source TS SHA256: `16ce76b13edeee25a69aec7ceb481bbe5c05b144624e7681a195e9148b72c019`.
+Transfer test SHA256: `febf4e20d45a6eae79645a70bda927b641386b17970206b198b560518ee0c4b0`.
+Node SHA256: `08f12d42fb304468e8ee86247fe686aae5b225836ea65e9d6566c11ae6ba2e8e`.
+
+Receipts and complete logs are under `/workspace/scratch/3925cb05adb3/ci-audit/`:
+
+| Receipt | SHA256 |
+| --- | --- |
+| `transfer-opening-catch-diagnostic/results.json` | `b26a4aa413bccb2167e948f14969411ba49ecd5844fe685ed0911fd5632e72e7` |
+| `transfer-original-node26-current/results.json` | `532070b5f644a844185aeb0886188d9a8ed3f454e2106edf387daf1df8ac5617` |
+
+All earlier FAIL observations remain recorded, including the supported-Node management journey's original 60-second timeout. This PASS covers only the captured 52374fa inputs; it is not extrapolated to incoming `67dbc9e2`/`fa34d709`, their changed Host sources or stale pre-integration dist. Fresh integrated-Host qualification and actual Desktop acceptance remain separate gates.

@@ -2,6 +2,7 @@ import { captureCodexConfiguredMcpCatalog } from '@agent-teams/provider-implemen
 import type { CodexConfiguredMcpCatalog } from '@agent-teams/provider-implementations/codex';
 import { capturedMcpSourceSchema } from '../mcp-catalog/capturedSource.js';
 import { z } from 'zod';
+import { claudeConnectionReferenceSchema } from '../management/claudeConnection.js';
 import { MAX_RUNTIME_INPUT_BYTES } from '../runtime/contracts.js';
 
 import { nativeProcessProfileSchema, nativeProfilePathSchema } from './nativeProcessProfile.js';
@@ -65,6 +66,7 @@ const common = nativeProcessProfileSchema.extend({
 const claude = common
   .extend({
     provider: z.literal('claude'),
+    claudeConnection: claudeConnectionReferenceSchema.optional(),
     configNamespace: z.enum(['native-default', 'custom-directory']).optional(),
     nativeTools: boundedStrings,
     autoAllowedTools: boundedStrings,

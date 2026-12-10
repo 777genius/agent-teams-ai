@@ -43,7 +43,7 @@ export type TeamProbeManagement = Pick<
   | 'captureFingerprintIdentity'
   | 'admitTeamProbeProfile'
   | 'prepareSelection'
->;
+> & Partial<Pick<ProviderManagementCoordinator, 'captureClaudeConnection'>>;
 
 export type SavedTeamModelPreparationOptions = {
   profile: TeamHostProfile;
@@ -152,7 +152,7 @@ export async function prepareSavedTeamModelSource(
     sourceGuard: undefined as (() => void) | undefined,
     launcherSource: undefined as RuntimeLauncherSourceOriginal | undefined,
   }));
-  let header: CapturedHostFingerprintIdentity | undefined;
+  let header: CapturedHostFingerprintIdentity | undefined = undefined;
   let templates: PreparedRuntimeRecipeTemplates | undefined;
   let lost = false;
   const material = () => {
@@ -207,7 +207,7 @@ export async function prepareSavedTeamModelSource(
     for (const row of selected) row.original?.assertCurrent();
     stable();
   };
-  let qualified: (() => void) | undefined;
+  let qualified: (() => void) | undefined = undefined;
   for (const row of selected)
     row.launcherSource = captureRecipeLauncherSourceSelection({
       profile: options.profile,

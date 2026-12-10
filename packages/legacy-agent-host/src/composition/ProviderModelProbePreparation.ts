@@ -711,6 +711,8 @@ export function readProviderNativeMetadata(
     const captured = structuredClone(raw);
     const input = z.object({ profileId: z.string(), configRevision: z.string() }).parse(captured);
     const selection = await ports.prepareNativeSelection(input, assertOperation);
+    if (operation === 'claude.auth' && selection.profile.provider === 'claude' && selection.profile.claudeConnection)
+      throw new ManagementCommandError('held');
     selection.assertCurrent();
     assertOperation();
     const value =

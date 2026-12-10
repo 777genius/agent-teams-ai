@@ -225,14 +225,14 @@ export async function openOriginalCreateForm(
     type: "keyDown",
     key: "a",
     code: "KeyA",
-    modifiers: 4,
+    modifiers: process.platform === 'darwin' ? 4 : 2,
     commands: ["selectAll"],
   });
   await cdp.send("Input.dispatchKeyEvent", {
     type: "keyUp",
     key: "a",
     code: "KeyA",
-    modifiers: 4,
+    modifiers: process.platform === 'darwin' ? 4 : 2,
   });
   await cdp.send("Input.insertText", { text: teamName });
   await ui.waitRead(

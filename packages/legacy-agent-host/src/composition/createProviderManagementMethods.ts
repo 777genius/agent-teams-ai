@@ -58,6 +58,9 @@ export function createProviderManagementMethods(
       string,
       (raw: unknown, requestId: RpcId | undefined, current: () => void) => unknown
     > = {
+      'claude.connection': (raw, _requestId, current) =>
+        management!.trackPreparation(() => management!.claude.prepareConnection(
+          raw, management!.captureFingerprintIdentity(), current)),
       'claude.metadata': (raw, _requestId, current) =>
         management!.readNativeMetadata('claude.metadata', raw, current),
       'claude.auth': (raw, _requestId, current) =>

@@ -33,6 +33,104 @@ import {
   serveWindowsProcessObserver,
 } from './platform.mjs';
 import { retainPackagedLineage, packagedOrphanObservation } from './packaged.mjs';
+import { diagnosticRestartMessage, diagnosticRestartPins, retainDiagnosticRestart,
+  retireDiagnosticLauncher, clickDiagnosticWindowClose } from './diagnostic-restart.mjs';
+
+for (const platform of ['linux', 'win32']) test('diagnostic restart binds the actual Retry override on ' + platform, () => {
+  const binaryPath = platform === 'win32' ? 'C:\\TEST\\bin\\opencode.cmd' : '/TEST/bin/opencode';
+  const input = { pins: { profile: { platform, opencode: binaryPath } }, started: 10,
+    visible: diagnosticRestartMessage, overflow: false,
+    invalidations: [{ global: true, startedAt: 11, completedAt: 14 }],
+    statuses: [{ global: true, startedAt: 15, completedAt: 18, status: {
+      installed: true, state: 'failed', source: 'override', version: '1.19.4', binaryPath,
+      restartRequired: true, diagnosticsPresent: false } }],
+    calls: [{ event: 'start', scenario: 'ready', binary: 'opencode', args: ['--version'], pid: 42, at: 12 },
+      { event: 'version-success', scenario: 'ready', pid: 42, at: 13 }] };
+  const value = retainDiagnosticRestart(input);
+  assert(value.probe.at < value.status.startedAt, 'The real probe may complete during UI invalidation');
+  assert.equal(value.passed, false); assert.equal(value.restartRequired, true);
+  assert.equal(value.providerQualified, undefined);
+  for (const patch of [{ installed: false }, { state: 'ready' }, { state: 'checking' },
+    { source: 'app-managed' }, { source: 'captured-host' }, { source: 'missing' },
+    { version: '1.16.0' }, { binaryPath: binaryPath + '.other' },
+    { restartRequired: false }, { diagnosticsPresent: true }]) {
+    const changed = structuredClone(input); Object.assign(changed.statuses[0].status, patch);
+    assert.throws(() => retainDiagnosticRestart(changed));
+  }
+  for (const change of [x => { x.visible += ' other'; }, x => { x.overflow = true; },
+    x => { x.statuses[0].global = false; }, x => { delete x.statuses[0].completedAt; },
+    x => { x.statuses[0].rejected = true; }, x => { x.calls[1].at = 9; },
+    x => { x.calls[1].pid = 43; }, x => { x.calls[0].args = ['serve']; },
+    x => { x.calls[0].scenario = 'version-exit'; }, x => { x.calls[1].at = 19; },
+    x => { x.invalidations[0].startedAt = 9; }, x => { x.invalidations[0].rejected = true; },
+    x => { x.invalidations[0].completedAt = 16; }, x => { x.invalidations[0].global = false; }]) {
+    const changed = structuredClone(input); change(changed);
+    assert.throws(() => retainDiagnosticRestart(changed));
+  }
+});
+
+test('restart pins preserve the private profile, fixture, shims, manifest and selected Node', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'TEST-diagnostic-restart-'));
+  try {
+    const data = { root, home: root + '/home', userData: root + '/user', cdpPort: 9321, platform: 'linux' };
+    for (const key of ['fixture', 'opencode', 'orchestrator', 'node', 'openCodeManifest']) {
+      data[key] = path.join(root, key); await writeFile(data[key], key);
+    }
+    await writeFile(data.openCodeManifest, JSON.stringify({ schemaVersion: 1, version: '1.19.4',
+      platformPackage: 'diagnostics-fixture', integrity: 'disposable-fixture', binaryPath: data.opencode }));
+    const before = await diagnosticRestartPins(data);
+    assert.deepEqual(await diagnosticRestartPins({ ...data, launcher: { pid: 42 } }), before);
+    for (const key of ['fixture', 'opencode', 'orchestrator', 'node', 'openCodeManifest']) {
+      const original = readFileSync(data[key]); await writeFile(data[key], key === 'openCodeManifest' ?
+        JSON.stringify({ ...JSON.parse(original), installedAt: 'changed' }) : 'changed');
+      assert.notDeepEqual(await diagnosticRestartPins(data), before);
+      await writeFile(data[key], original);
+    }
+    for (const patch of [{ home: root + '/other' }, { userData: root + '/other' }, { cdpPort: 9322 }])
+      assert.notDeepEqual(await diagnosticRestartPins({ ...data, ...patch }), before);
+    for (const patch of [{ packaged: true }, { realRuntime: true }, { platform: 'darwin' }, { cdpPort: 0 }])
+      await assert.rejects(diagnosticRestartPins({ ...data, ...patch }));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('restart manifest retirement requires the same owned launch and natural process/port drain', () => {
+  const launcher = { pid: 42, birth: '2026-12-10T10:00:00Z', parent: 1 };
+  const profile = { root: '/TEST', cdpPort: 9321 }, before = { ...profile, launcher };
+  const checkpoint = { passed: false, restartRequired: true, pins: { profile } };
+  const shutdown = { exitCode: 0, signal: null, remaining: [], observed: [launcher] };
+  assert.deepEqual(retireDiagnosticLauncher(checkpoint, before, before, shutdown, [], []), profile);
+  for (const [current, quit, rows, ports] of [
+    [{ ...before, launcher: { ...launcher, birth: '2026-12-10T11:00:00Z' } }, shutdown, [], []],
+    [{ ...before, cdpPort: 9322 }, shutdown, [], []],
+    [before, { ...shutdown, exitCode: 1 }, [], []], [before, { ...shutdown, signal: 'SIGTERM' }, [], []],
+    [before, { ...shutdown, observed: [] }, [], []], [before, shutdown, [launcher], []],
+    [before, shutdown, [], [99]], [before, { ...shutdown, remaining: [launcher] }, [], []],
+  ]) assert.throws(() => retireDiagnosticLauncher(checkpoint, before, current, quit, rows, ports));
+});
+
+test('visible Close uses one native mouse sequence and accepts disconnect only after release was written', async () => {
+  for (const mode of ['ack', 'closed-after-write', 'closed-before-write', 'application-error', 'missing']) {
+    const calls = [];
+    const action = () => clickDiagnosticWindowClose({
+      evaluate: async expression => { assert(expression.includes('button[aria-label="Close"]'));
+        assert(!expression.includes('windowControls')); return mode === 'missing' ? null : { x: 10, y: 20 }; },
+      send: async (method, input, written) => {
+        calls.push({ method, ...input });
+        if (input.type === 'mouseReleased') {
+          if (mode === 'closed-before-write') throw new Error('CDP connection closed');
+          written();
+          if (mode === 'closed-after-write') throw new Error('CDP connection closed');
+          if (mode === 'application-error') throw new Error('TEST quit refused');
+        } else written();
+      },
+    });
+    if (mode === 'ack' || mode === 'closed-after-write')
+      assert.equal(await action(), mode === 'ack' ? 'acknowledged' : 'target-closed-before-reply');
+    else await assert.rejects(action());
+    assert.deepEqual(calls.map(row => row.type), mode === 'missing' ? [] : ['mousePressed', 'mouseReleased']);
+    assert(calls.every(row => row.method === 'Input.dispatchMouseEvent' && row.x === 10 && row.y === 20));
+  }
+});
 
 test('OS process and listener output parsing fails closed', () => {
   assert.deepEqual(

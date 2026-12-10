@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import { managementValue } from './capturedManagementCatalog';
 
@@ -51,7 +51,7 @@ function receipt(
 
 /** Main retains transport routing only. The existing Host ledger owns every durable credential intent. */
 export class CapturedProviderCredentials {
-  private readonly active = new Map<string, { fingerprint: string; result: Promise<void> }>();
+  private readonly active = new Map<string, { intent: string; result: Promise<void> }>();
 
   execute(
     target: CapturedProviderManagement,
@@ -61,17 +61,16 @@ export class CapturedProviderCredentials {
     const captured = { ...input, ...(input.metadata ? { metadata: { ...input.metadata } } : {}) };
     const authSelection = { ...selection };
     const owner = target.targetId + ':' + captured.providerId;
-    const fingerprint = createHash('sha256')
-      .update(JSON.stringify([captured, authSelection]))
-      .digest('hex');
+    // Compare the private original bytes only while pending, without hashing credentials.
+    const intent = JSON.stringify([captured, authSelection]);
     const active = this.active.get(owner);
     if (active) {
-      if (active.fingerprint !== fingerprint)
+      if (active.intent !== intent)
         return Promise.reject(new Error('Original credential intent conflicts'));
       return active.result;
     }
     const result = this.run(target, captured, authSelection);
-    this.active.set(owner, { fingerprint, result });
+    this.active.set(owner, { intent, result });
     void result
       .finally(() => {
         if (this.active.get(owner)?.result === result) this.active.delete(owner);

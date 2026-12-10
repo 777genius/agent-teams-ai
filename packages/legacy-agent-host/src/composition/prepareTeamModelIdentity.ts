@@ -241,6 +241,7 @@ export function teamModelProbeMechanism(base: RuntimeMemberProfile): TeamModelPr
     ...common,
     provider: 'claude',
     sdkRevision: '0.3.305',
+    ...(base.claudeConnection ? { claudeConnection: base.claudeConnection } : {}),
     configNamespace: base.configNamespace ?? 'custom-directory',
     ...(base.nativeOptions?.settingSources
       ? { settingSources: [...base.nativeOptions.settingSources] }

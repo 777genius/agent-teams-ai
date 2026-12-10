@@ -100,6 +100,7 @@ export function assertRuntimeSourceQualification(
     held();
   const embedded = seed.provider === 'opencode' ? seed.embedded : undefined;
   if (candidate.openCodePreferences && seed.provider !== 'opencode') held();
+  if (candidate.claudeConnection && seed.provider !== 'claude') held();
   if (
     candidate.openCodeConfiguration &&
     (!embedded || seed.provider !== 'opencode' || seed.nativeGeneration !== 'v2')

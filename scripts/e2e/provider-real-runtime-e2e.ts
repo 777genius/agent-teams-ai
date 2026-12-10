@@ -356,9 +356,9 @@ try {
 } catch (error) {
   report.failedPhase = phase;
   const reason = error instanceof Error ? error.message : '';
-  // Existing ACL helper emits only fixed fields (phase, reason, errno, exit, optional check).
+  // Existing ACL helper emits only fixed fields (phase, reason, errno, exit, optional detail/check).
   // Allow its bounded diagnostic, never arbitrary stderr/profile paths.
-  const safeAclReason = /^Private Windows TEST ACL qualification failed: reason=(?:process_failure|process_exit|spawn_failure|output_limit|timeout); phase=(?:startup|owner|set_acl|read_acl|verify_acl); errno=(?:none|E[A-Z0-9_]{1,48}); exit=(?:none|-?[0-9]{1,10})(?:; check=leaf_(?:dacl_missing|raw_ace_count|rule_count|owner_mismatch|principal_count|access_type|rights|propagation))?$/.test(reason)
+  const safeAclReason = /^Private Windows TEST ACL qualification failed: reason=(?:process_failure|process_exit|spawn_failure|output_limit|timeout); phase=(?:startup|owner|set_acl|read_acl|verify_acl); errno=(?:none|E[A-Z0-9_]{1,48}); exit=(?:none|-?[0-9]{1,10})(?:; detail=(?:none|leaf-(?:dacl|owner|principal|access|rights|propagation)))?(?:; check=leaf_(?:dacl_missing|raw_ace_count|rule_count|owner_mismatch|principal_count|access_type|rights|propagation))?$/.test(reason)
     ? reason : null;
   report.failedReason = safeAclReason ?? [
     'runtime_timeout', 'runtime_command_failed',

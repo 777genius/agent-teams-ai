@@ -254,6 +254,7 @@ export const AddMemberDialog = ({
           </Button>
           <Button
             type="button"
+            data-testid="add-members-submit"
             disabled={adding || gatewayBindings.pending || !hasValidMembers}
             onClick={handleSubmit}
           >

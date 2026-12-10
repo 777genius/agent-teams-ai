@@ -30,6 +30,21 @@ type Original = NativeProcessProfile & {
   association?: WindowsOriginalSourceAssociation;
 };
 
+export const sameWindowsSourceCoordinates = (
+  selection: HostLauncherSourceSelection,
+  origin: RuntimeSourceProcessOrigin
+) =>
+  selection.sourceId === origin.sourceId &&
+  selection.revision === origin.revision &&
+  (selection.kind === 'management-source'
+    ? origin.origin.kind === 'management' &&
+      selection.profileId === origin.origin.profileId &&
+      selection.configRevision === origin.origin.configRevision
+    : origin.origin.kind === 'runtime' &&
+      selection.memberId === origin.origin.memberId &&
+      selection.projectPath === origin.origin.projectPath &&
+      isDeepStrictEqual(selection.scope, origin.origin.scope));
+
 /** Retain the actual unfiltered slot and full private original; no BASE is computed during startup. */
 export function captureWindowsSourceAssociation(
   kind: WindowsOriginalSourceAssociation['kind'],
@@ -141,8 +156,12 @@ export function matchesWindowsSourceOrigin(
   prepared?: { base: PreparedRuntimeSourceBase; identity: CapturedHostFingerprintIdentity }
 ): boolean {
   const association = original.association;
-  if (!association) return false;
+  if (!association || !isDeepStrictEqual(
+    captured.claudeConnection, selected.record.candidate.claudeConnection
+  )) return false;
   const origin = captured.origin;
+  if (origin.kind === 'runtime' && captured.claudeConnection?.projectPath != null &&
+    captured.claudeConnection.projectPath !== origin.projectPath) return false;
   if (association.kind === 'management')
     return (
       origin.kind === 'management' &&

@@ -12,6 +12,7 @@ import type { CapturedProcessPort } from './CapturedProcess.js';
 import type { ClaudeMetadataSnapshot } from '../../management/contracts.js';
 import type { ClaudeManagementProfile } from '../../management/profile.js';
 import type { ClaudeModelProbeConfig } from '@agent-teams/provider-implementations/claude';
+import type { PreparedClaudeConnection } from '../../management/claudeConnection.js';
 
 /** Finite native metadata/model tests. No Team bootstrap or conversation owner. */
 export class ClaudeManagementHost {
@@ -30,7 +31,8 @@ export class ClaudeManagementHost {
     createProcess = (
       selected: ClaudeManagementProfile,
       current: () => boolean
-    ): CapturedProcessPort => new CapturedProcess(selected, current)
+    ): CapturedProcessPort => new CapturedProcess(selected, current),
+    private readonly connection?: PreparedClaudeConnection
   ) {
     const parsed = claudeManagementProfileSchema.safeParse(profile);
     if (!parsed.success) throw new ManagementCommandError('invalid');
@@ -46,12 +48,14 @@ export class ClaudeManagementHost {
       if (!stat.isDirectory()) throw new ManagementCommandError('invalid');
       this.roots.set(root, { dev: stat.dev, ino: stat.ino });
     }
-    this.custody = createProcess(this.profile, () => this.current());
+    this.custody = createProcess({ ...this.profile,
+      environment: connection?.environment(this.profile.environment) ?? this.profile.environment }, () => this.current());
   }
 
   private current(allowSealed = false): boolean {
     try {
       if ((!allowSealed && this.sealed) || !this.isCurrent()) return false;
+      this.connection?.assertCurrent();
       for (const [root, expected] of this.roots) {
         if (realpathSync(root) !== root) return false;
         const stat = statSync(root);
@@ -70,7 +74,7 @@ export class ClaudeManagementHost {
         {
           cwd: this.profile.cwd,
           executablePath: this.profile.executable.path,
-          environment: { ...this.profile.environment },
+          environment: this.connection?.environment(this.profile.environment) ?? { ...this.profile.environment },
           configNamespace: this.profile.configNamespace,
           ...(this.profile.settingSources
             ? { settingSources: [...this.profile.settingSources] }
@@ -115,7 +119,7 @@ export class ClaudeManagementHost {
         {
           cwd: this.profile.cwd,
           executablePath: this.profile.executable.path,
-          environment: { ...this.profile.environment },
+          environment: this.connection?.environment(this.profile.environment) ?? { ...this.profile.environment },
           configNamespace: this.profile.configNamespace,
           ...(this.profile.settingSources
             ? { settingSources: [...this.profile.settingSources] }

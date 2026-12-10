@@ -7,6 +7,19 @@ on:
       - '.github/workflows/windows-teammate-console-native.yml'
       - 'scripts/e2e/windows-teammate-console-native.mjs'
       - 'scripts/e2e/windows-product-teammate-console.mjs'
+      - 'scripts/e2e/windows-product-host-ui*'
+      - 'scripts/e2e/windows-product-native-identity*'
+      - 'scripts/e2e/group-chat-model-server.ts'
+      - 'scripts/legacy-agent-host/desktop-ui-controls.ts'
+      - 'scripts/legacy-agent-host/desktop-create-config-ui-smoke.ts'
+      - 'scripts/legacy-agent-host/stage-windows-broker.ts'
+      - 'scripts/legacy-agent-host/stage-host.ts'
+      - 'scripts/dev-with-runtime.mjs'
+      - 'src/main/composition/prepareHostSelection.ts'
+      - 'src/main/composition/buildHostProfile.ts'
+      - 'src/main/composition/resolveDefaultHostSelection.ts'
+      - 'src/main/composition/captureDefaultHostWindows.ts'
+      - 'src/main/composition/hostProcessEnvironment.ts'
       - 'scripts/e2e/team-budget-stop-native.mjs'
       - 'scripts/e2e/windows-product-console-hwnd.ps1'
       - 'scripts/e2e/teams-create-page-desktop.mjs'
@@ -29,6 +42,19 @@ on:
       - '.github/workflows/windows-teammate-console-native.yml'
       - 'scripts/e2e/windows-teammate-console-native.mjs'
       - 'scripts/e2e/windows-product-teammate-console.mjs'
+      - 'scripts/e2e/windows-product-host-ui*'
+      - 'scripts/e2e/windows-product-native-identity*'
+      - 'scripts/e2e/group-chat-model-server.ts'
+      - 'scripts/legacy-agent-host/desktop-ui-controls.ts'
+      - 'scripts/legacy-agent-host/desktop-create-config-ui-smoke.ts'
+      - 'scripts/legacy-agent-host/stage-windows-broker.ts'
+      - 'scripts/legacy-agent-host/stage-host.ts'
+      - 'scripts/dev-with-runtime.mjs'
+      - 'src/main/composition/prepareHostSelection.ts'
+      - 'src/main/composition/buildHostProfile.ts'
+      - 'src/main/composition/resolveDefaultHostSelection.ts'
+      - 'src/main/composition/captureDefaultHostWindows.ts'
+      - 'src/main/composition/hostProcessEnvironment.ts'
       - 'scripts/e2e/team-budget-stop-native.mjs'
       - 'scripts/e2e/windows-product-console-hwnd.ps1'
       - 'scripts/e2e/teams-create-page-desktop.mjs'
@@ -115,10 +141,6 @@ jobs:
         env:
           TEAMS_CREATE_E2E_ARTIFACT_DIR: ${{ runner.temp }}/windows-console-electron
         run: node scripts/e2e/teams-create-page-desktop.mjs --windows-console-only
-      - name: Stage pinned runtime for real product-initiated teammate
-        env:
-          GH_TOKEN: ${{ secrets.RUNTIME_BUILD_DISPATCH_TOKEN }}
-        run: node scripts/stage-runtime.mjs --platform win32-x64
       - name: Stage Windows teammate-owned Job wrapper
         run: node scripts/stage-opencode-console-wrapper.mjs --platform win32-x64 --require
       - name: Qualify real teammate native handle and Job containment
@@ -131,6 +153,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Native teammate wrapper fixture compilation failed' }
           & $fixture (Resolve-Path 'resources/runtime/teammate-console/teammate.exe').Path
           if ($LASTEXITCODE -ne 0) { throw 'Native teammate wrapper Job containment failed' }
+      - name: Check original Host UI and native ownership contracts
+        run: node --test scripts/e2e/windows-product-host-ui.test.ts scripts/e2e/windows-product-native-identity.test.mjs
       - name: Verify actual Electron product teammate with synthetic localhost model
         env:
           WINDOWS_PRODUCT_CONSOLE_EVIDENCE: ${{ runner.temp }}/windows-product-console
