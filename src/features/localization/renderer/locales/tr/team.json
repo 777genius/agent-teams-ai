@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "Oluştur",
+      "finishSetup": "Ekip kurulumunu tamamla",
       "creating": "Oluşturuluyor...",
       "openExisting": "Mevcut Ekibi Aç",
       "skipPreflightAndCreate": "Ön kontrolü atla ve oluştur"

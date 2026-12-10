@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "তৈরি করুন ( r)",
+      "finishSetup": "টিম সেটআপ সম্পূর্ণ করুন",
       "creating": "তৈরি করা হচ্ছে...",
       "openExisting": "উপস্থিত টিম",
       "skipPreflightAndCreate": "প্রিলোড এবং তৈরি করুন"

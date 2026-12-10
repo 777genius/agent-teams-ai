@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "Cipta",
+      "finishSetup": "Selesaikan persediaan pasukan",
       "creating": "Mencipta...",
       "openExisting": "Buka Pasukan Sedia Ada",
       "skipPreflightAndCreate": "Langkau pra-terbang dan cipta"

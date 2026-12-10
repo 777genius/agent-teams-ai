@@ -2349,7 +2349,7 @@ export const CreateTeamDialog = ({
   const createActionLabel = isSubmitting
     ? t('create.actions.creating')
     : finishConfig
-      ? 'Finish team setup'
+      ? t('create.actions.finishSetup')
       : launchTeam && (presentedPrepareState === 'loading' || canSkipPreflight())
         ? canSkipPreflight()
           ? t('create.actions.skipPreflightAndCreate')

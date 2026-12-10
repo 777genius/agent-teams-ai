@@ -202,9 +202,6 @@ export const MemberDraftRow = ({
   const { t } = useAppTranslation('team');
   const { isLight } = useTheme();
   const gatewayMemberName = member.originalName?.trim() || member.name.trim();
-  const hasGetTokBinding = gatewayBindings?.bindings?.some(
-    (item) => item.memberName === gatewayMemberName && item.managed?.kind === 'gettok'
-  );
   const memberColorSet = getTeamColorSet(
     resolvedColor ??
       getMemberColorByName(member.originalName?.trim() || member.name.trim() || `member-${index}`)
@@ -290,6 +287,15 @@ export const MemberDraftRow = ({
       limitContext,
       projectPath,
     });
+  const hasGetTokBinding =
+    effectiveProviderId === 'opencode' &&
+    gatewayBindings?.bindings?.some(
+      (item) =>
+        item.memberName === gatewayMemberName &&
+        item.managed?.kind === 'gettok' &&
+        item.managedDraftChange !== 'detach' &&
+        (item.managedModelRoute ?? item.managed.modelId) === effectiveModel?.trim()
+    );
   const memberProviderId = member.providerId;
   const explicitMemberModel = member.model?.trim() ?? '';
   const inheritsDefaultRuntime = !memberProviderId || memberProviderId === inheritedProviderId;

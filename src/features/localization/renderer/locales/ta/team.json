@@ -121,6 +121,7 @@
   "create": {
     "actions": {
       "create": "உருவாக்கு",
+      "finishSetup": "குழு அமைப்பை முடிக்கவும்",
       "creating": "உருவாக்குகிறது...",
       "openExisting": "தற்போதுள்ள Team ஐத் திற",
       "skipPreflightAndCreate": "preflight ஐத் தவிர்த்து உருவாக்கு"
