@@ -78,7 +78,7 @@ describe('transient OpenCode account selection', () => {
   });
   it('automatically uses the only connected source, then discards that choice on project or connection change', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    serve([{ ...choices[0]!, connected: false }, choices[1]!]);
+    serve([{ ...choices[0], connected: false }, choices[1]]);
     await mount();
     expect(observed.connectionContextToken).toBe('TEST-native');
     serve();
@@ -92,7 +92,7 @@ describe('transient OpenCode account selection', () => {
   it('requires selection when the only account is unavailable and rejects selecting it', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     serve([
-      { ...choices[0]!, unavailable: true, notice: 'Restore the saved source, then try again.' },
+      { ...choices[0], unavailable: true, notice: 'Restore the saved source, then try again.' },
     ]);
     await mount();
     expect(observed.requiresSelection).toBe(true);
@@ -106,7 +106,7 @@ describe('transient OpenCode account selection', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     serve();
     await mount();
-    serve([{ ...choices[0]!, unavailable: true }, choices[1]!]);
+    serve([{ ...choices[0], unavailable: true }, choices[1]]);
     await act(async () => observed.select('TEST-managed'));
     expect(observed.requiresSelection).toBe(true);
     expect(observed.connectionContextToken).toBeUndefined();
@@ -121,7 +121,7 @@ describe('transient OpenCode account selection', () => {
     await mount();
     await act(async () => observed.select('TEST-managed'));
 
-    serve([choices[1]!]);
+    serve([choices[1]]);
     await act(async () => observed.refresh());
     expect(observed.requiresSelection).toBe(true);
     expect(observed.connectionContextToken).toBeUndefined();
@@ -142,8 +142,8 @@ describe('transient OpenCode account selection', () => {
   it('automatically selects an available source without blocking a soft notice', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     serve([
-      { ...choices[0]!, unavailable: true },
-      { ...choices[1]!, notice: 'Saved routes remain available. A new connection is pending.' },
+      { ...choices[0], unavailable: true },
+      { ...choices[1], notice: 'Saved routes remain available. A new connection is pending.' },
     ]);
     await mount();
     expect(observed.connectionContextToken).toBe('TEST-native');
