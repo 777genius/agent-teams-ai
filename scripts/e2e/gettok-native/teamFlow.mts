@@ -599,7 +599,8 @@ export async function launchOwnedTeam(
   desktop: DesktopFixture,
   team: string,
   mode: 'saved-draft' | 'existing-team',
-  qualification: 'gettok' | 'ordinary-claude' = 'gettok'
+  qualification: 'gettok' | 'ordinary-claude' = 'gettok',
+  reportStage: (stage: string) => void = () => {}
 ): Promise<string> {
   const page = desktop.page;
   parseHostTeamSelectionKey(team);
@@ -635,12 +636,14 @@ export async function launchOwnedTeam(
     assert.equal(selectedBindings.length, 0, 'The live roster starts with ordinary participants');
   }
   assert(saved && !saved.prompt?.trim(), 'The synthetic team must have no saved work to replay');
+  reportStage('read-previous-runtime');
   const previous = await invokeBounded<TeamAgentRuntimeSnapshot>(
     page,
     'teams',
     'getTeamAgentRuntime',
     team
   );
+  reportStage('open-team-tab');
   await withDeadline(
     'open team tab before launch',
     () =>
@@ -649,9 +652,12 @@ export async function launchOwnedTeam(
       ),
     30_000
   );
+  reportStage('open-launch-dialog');
   await page.getByRole('button', { name: 'Launch', exact: true }).first().click();
+  reportStage('wait-launch-dialog');
   const dialog = page.getByRole('dialog');
   await dialog.waitFor({ timeout: 60_000 });
+  reportStage('select-fresh-continuation');
   const continuation = dialog.locator('#launch-continuation-mode');
   if (
     (await continuation.count()) &&
@@ -661,6 +667,7 @@ export async function launchOwnedTeam(
     await page.getByRole('option', { name: 'Fresh Launch', exact: true }).click();
   }
   const submit = dialog.getByRole('button', { name: 'Launch team', exact: true });
+  reportStage('prepare-launch-roster');
   await poll(
     'original Host Launch dialog prepares its saved roster',
     async () => {
@@ -676,7 +683,9 @@ export async function launchOwnedTeam(
   );
   // The existing dialog supplies the roster command, project owner and model
   // preparation. This harness never manufactures a second launch authority.
+  reportStage('submit-launch');
   await submit.click();
+  reportStage('wait-launch-acceptance');
   const runId = await poll('original UI accepted the Host launch', async () => {
     const value = await page.evaluate<unknown>(
       `window.__agentTeamsDevStore.getState().currentProvisioningRunIdByTeam[${JSON.stringify(team)}]`
@@ -685,6 +694,7 @@ export async function launchOwnedTeam(
   });
   const launched = { runId };
   try {
+    reportStage('verify-accepted-launch');
     const prepared = await withDeadline('accepted launch saved request', () =>
       invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team)
     );
@@ -700,6 +710,7 @@ export async function launchOwnedTeam(
       leadModelMatchesRoute: prepared?.model === lead?.managedModelRoute,
     });
     assert.equal(preparedLead?.gatewayUsageRef, lead?.gatewayUsageRef);
+    reportStage('wait-native-readiness');
     await poll(
       'actual native team readiness',
       async () => {
@@ -725,6 +736,7 @@ export async function launchOwnedTeam(
       },
       240_000
     );
+    reportStage('wait-project-context');
     const context = await poll('owned project execution context', async () => {
       const view = await invoke<TeamProjectContextView>(
         page,
@@ -752,6 +764,7 @@ export async function launchOwnedTeam(
     );
     // Saved models are authored intent. The public live snapshot observes the
     // qualified route and generation prepared by the actual Host owner.
+    reportStage('verify-runtime-observations');
     const runtime = await poll('qualified funded runtime observations', async () => {
       const snapshot = await invoke<TeamAgentRuntimeSnapshot>(
         page,

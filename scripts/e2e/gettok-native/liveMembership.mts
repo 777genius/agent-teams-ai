@@ -416,7 +416,14 @@ export async function exerciseLiveMembership(
   let primaryFailed = false;
   try {
     reportStage('launch-ordinary-team');
-    const team = await launchOwnedTeam(desktop, owner.selection, 'saved-draft', 'ordinary-claude');
+    const team = await launchOwnedTeam(
+      desktop,
+      owner.selection,
+      'saved-draft',
+      'ordinary-claude',
+      (stage) => reportStage(`launch-ordinary-team-${stage}`)
+    );
+    reportStage('verify-ordinary-team-runtime');
     const snapshot = () =>
       invokeBounded<TeamAgentRuntimeSnapshot>(desktop.page, 'teams', 'getTeamAgentRuntime', team);
     const before = await snapshot();
