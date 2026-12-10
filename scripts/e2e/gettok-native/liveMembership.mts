@@ -408,8 +408,10 @@ export async function exerciseLiveMembership(
       fixture,
       owner.selection,
       canceledName,
-      true
+      true,
+      (stage) => reportStage(`cancel-new-managed-draft-${stage}`)
     );
+    reportStage('cancel-new-managed-draft-verify-detach');
     await poll(
       'live cancel discards only the new receipt',
       async () => (await bindings(desktop.page, owner.selection)).length === 0
@@ -427,10 +429,14 @@ export async function exerciseLiveMembership(
       desktop,
       fixture,
       owner.selection,
-      liveManagedMember
+      liveManagedMember,
+      false,
+      (stage) => reportStage(`add-managed-member-${stage}`)
     );
+    reportStage('add-managed-member-verify-receipt');
     assert(added.managed && added.managedModelRoute);
     assert.notEqual(added.gatewayUsageRef, canceled.gatewayUsageRef);
+    reportStage('add-managed-member-wait-native-ready');
     const live = await poll('live GetTok OpenCode participant is natively ready', async () => {
       const current = await snapshot();
       assertLivePeerContinuity(before, current);
@@ -442,20 +448,25 @@ export async function exerciseLiveMembership(
         ? current
         : false;
     });
+    reportStage('add-managed-member-verify-roster-and-funding');
     const roster = await readRoster(desktop, team);
     const target = roster.members.find((member) => member.name === liveManagedMember);
     const generation = live.members[liveManagedMember]!.runtimeGeneration;
     assert(target && generation);
     const activeBindings = await bindings(desktop.page, owner.selection);
     assert.deepEqual(fundingIdentity(activeBindings), fundingIdentity([added]));
+    reportStage('add-managed-member-send-turn');
     const addedTurn = await sendTurn(
       desktop,
       team,
       liveManagedMember,
       `Output only this exact token: ${liveManagedToken}`
     );
+    reportStage('add-managed-member-expect-output');
     await expectOutput(desktop, team, liveManagedMember, liveManagedToken, addedTurn.messageId);
+    reportStage('add-managed-member-verify-upstream');
     assertLiveManagedRequests(upstream.calls.slice(callStart), managedFingerprint);
+    reportStage('add-managed-member-verify-usage-owner');
     await poll('live addition retains its original GetTok usage owner', async () => {
       await invokeBounded(desktop.page, 'tokenUsage', 'refreshSnapshot', {
         teamName: owner.selection,

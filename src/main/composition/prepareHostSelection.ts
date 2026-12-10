@@ -334,7 +334,8 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
   if (
     input.opencodePath &&
     !input.opencodeV2 &&
-    (!input.opencodeProtocolRevision || !isCanonicalOpenCodeV1Version(input.opencodeProtocolRevision))
+    (!input.opencodeProtocolRevision ||
+      !isCanonicalOpenCodeV1Version(input.opencodeProtocolRevision))
   )
     throw new Error('A measured supported OpenCode V1 version is required');
   const root = join(input.userDataPath, 'agent-backend', 'host');
