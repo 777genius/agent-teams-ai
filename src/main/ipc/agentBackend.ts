@@ -139,6 +139,7 @@ export function captureDesktopAgentBackendHttpScope() {
   const contextSelection = original.captureSelection();
   const contextId = contextSelection.contextId;
   return Object.freeze({
+    selected: original.selected,
     feature: original.feature,
     contextId,
     isCurrent: () => active === original && contextSelection?.isCurrent() === true,

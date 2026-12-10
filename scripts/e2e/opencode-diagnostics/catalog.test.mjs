@@ -81,6 +81,47 @@ test('ready refuses missing, hidden, pending, stale and unrelated connection evi
 
 const catalogSources = ['opencode', 'anthropic', 'google', 'openrouter'];
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const nativeRequestBudgetMs = 12000;
+
+async function settledFixtureAudit(read, deadline, { now = Date.now, wait = pause } = {}) {
+  let calls = await read();
+  const original = nativeCatalogRequests(calls).map(request => request.start);
+  assert.equal(original.length, 16, 'The four original scenarios must issue exactly sixteen requests');
+  for (;;) {
+    const requests = nativeCatalogRequests(calls);
+    assert.deepEqual(requests.map(request => request.start), original,
+      'Waiting for audit completion cannot issue or replace a native request');
+    assert(now() < deadline, 'Original native completion audit deadline expired: ' +
+      JSON.stringify(requests.filter(request => !request.end).map(({ start }) => ({
+        requestId: start.requestId, path: start.path, scenario: start.scenario }))));
+    if (requests.every(request => request.end)) return calls;
+    await wait(Math.min(10, deadline - now()));
+    calls = await read();
+  }
+}
+
+test('completion audit waits for the original finish records and refuses a missing or replaced request', async () => {
+  const starts = Array.from({ length: 16 }, (_, index) => ({ event: 'native-request',
+    serviceId: 'original-service', pid: 42, at: 1, requestId: index + 1, method: 'GET',
+    path: ['/provider', '/config/providers', '/provider/auth', '/config'][index % 4],
+    scenario: ['directory-error', 'models-four-errors', 'partial-success', 'catalog-retry'][Math.floor(index / 4)] }));
+  const complete = starts.flatMap(start => [start, { ...start, event: 'native-response', at: 2, status: 200 }]);
+  const pending = complete.slice(0, -1);
+  let clock = 1, waits = 0;
+  const result = await settledFixtureAudit(async () => waits ? complete : pending, 12, {
+    now: () => clock, wait: async ms => { waits++; clock += ms; },
+  });
+  assert.equal(waits, 1); assert(nativeCatalogRequests(result).every(request => request.end));
+  clock = 1;
+  await assert.rejects(settledFixtureAudit(async () => pending, 12, {
+    now: () => clock, wait: async ms => { clock += ms; },
+  }), /completion audit deadline expired.*\/config/);
+  let reads = 0;
+  await assert.rejects(settledFixtureAudit(async () => reads++ ? complete.map(event =>
+    ({ ...event, serviceId: 'replacement' })) : pending, 12, {
+    now: () => 1, wait: async () => {},
+  }), /cannot issue or replace/);
+});
 
 async function nativeFixture(t) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'opencode-diagnostics-e2e-catalog-test-')));
@@ -124,10 +165,15 @@ async function nativeFixture(t) {
   assert((await calls()).some((event) => event.event === 'native-listening'), stderr);
   const headers = { authorization: 'Basic ' + Buffer.from('opencode:TEST-native-password').toString('base64'),
     'x-opencode-directory': encodeURIComponent(root) };
-  const request = (endpoint, options = {}) => fetch(`http://127.0.0.1:${port}${endpoint}`, {
-    headers, signal: AbortSignal.timeout(12000), ...options,
-  });
+  let requestDeadline;
+  const request = (endpoint, options = {}) => {
+    requestDeadline = Date.now() + nativeRequestBudgetMs;
+    return fetch(`http://127.0.0.1:${port}${endpoint}`, {
+      headers, signal: AbortSignal.timeout(nativeRequestBudgetMs), ...options,
+    });
+  };
   return { root, fixture, config, child, headers, calls, request,
+    requestDeadline: () => requestDeadline,
     select: (scenario) => writeFile(path.join(root, 'scenario'), scenario) };
 }
 
@@ -153,26 +199,12 @@ test('native fixture preserves four-source errors, partial success and recovery 
     assert.deepEqual(Object.keys(await (await f.request('/provider/auth')).json()), catalogSources);
     assert.deepEqual(await (await f.request('/config')).json(), f.config);
   }
-  // HTTP body completion is not a synchronization point for the fixture's
-  // response-finish audit append (it runs in another process). Wait briefly for
-  // the four endpoint receipts per scenario; never manufacture a completion.
+  // Reading the response body does not join the child process's response.finish audit write.
+  // Reuse the last original request deadline; do not send a request or extend its budget.
+  const calls = await settledFixtureAudit(f.calls, f.requestDeadline());
+  assert.equal(calls.filter((event) => event.event === 'native-listening').length, 1);
   const expectedScenarios = ['directory-error', 'models-four-errors', 'partial-success', 'catalog-retry'];
   const expectedEndpoints = ['/provider', '/config/providers', '/provider/auth', '/config'];
-  let calls = await f.calls();
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline) {
-    const requests = nativeCatalogRequests(calls);
-    const complete = expectedScenarios.every((scenario) => {
-      const own = requests.filter((request) => request.start.scenario === scenario);
-      return own.length === expectedEndpoints.length &&
-        expectedEndpoints.every((endpoint) => own.filter((request) =>
-          request.start.path === endpoint && request.end?.event === 'native-response').length === 1);
-    });
-    if (complete) break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    calls = await f.calls();
-  }
-  assert.equal(calls.filter((event) => event.event === 'native-listening').length, 1);
   const requests = nativeCatalogRequests(calls);
   assert.equal(requests.length, expectedScenarios.length * expectedEndpoints.length,
     'Every scenario must issue exactly four native catalog requests');

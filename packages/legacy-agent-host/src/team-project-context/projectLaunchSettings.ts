@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { savedTeamSettingsSchema } from '../team/rosterSchema.js';
 import type { TeamSavedSettings } from '../team/rosterContracts.js';
+import { isTeamEffortLevelForProvider } from '../team/effortLevels.js';
+import { TeamOwnerError } from '../team/contracts.js';
 
 const definitionKeys = ['providerId', 'providerBackendId', 'model', 'effort', 'fastMode', 'syncModelsWithLead', 'limitContext'] as const;
 const projectKeys = ['skipPermissions', 'worktree', 'extraCliArgs'] as const;
@@ -32,7 +34,10 @@ export function applyDefinitionLaunchSettings(saved: TeamSavedSettings, input?: 
         if (!Object.hasOwn(input, key)) delete result[key];
     apply(result, input, definitionKeys);
   }
-  return savedTeamSettingsSchema.parse(result);
+  const selected = savedTeamSettingsSchema.parse(result);
+  if (input?.effort != null && !isTeamEffortLevelForProvider(input.effort, selected.providerId ?? 'anthropic'))
+    throw new TeamOwnerError('invalid');
+  return selected;
 }
 
 /** The first copy inherits the source once; later definition projections retain each copy's local flags. */

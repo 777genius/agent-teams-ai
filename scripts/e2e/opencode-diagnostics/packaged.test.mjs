@@ -3,7 +3,7 @@ import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, writeFile, symlink, rm, stat, readdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, symlink, rm, stat, readdir, rename } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -56,6 +56,8 @@ import {
   retainV1ColdInstallation,
   assertV1InstalledSelection,
   verifyV1ColdRestart,
+  captureV1InstalledFiles,
+  prepareV1InstalledSelection,
   retainV2ColdInstallation,
   assertV2InstalledSelection,
   verifyV2ColdRestart,
@@ -93,11 +95,22 @@ function coldV1InstallationEvidence() {
   evidence.opencode = { ...evidence.opencode, path: binaryPath, version: status.version };
   evidence.installedManifest = { path: 'C:\\TEST\\user-data\\data\\runtimes\\opencode\\current.json',
     sha256: 'c'.repeat(64) };
+  evidence.installedFiles = {
+    native: { path: binaryPath, sha256: evidence.opencode.sha256, device: '1', inode: '2', size: '3' },
+    manifest: { ...evidence.installedManifest, device: '1', inode: '4', size: '5' },
+  };
   evidence.managedRuntime = { version: status.version, binaryPath, integrity: 'sha512-TEST',
     platformPackage: '@opencode/cli-windows-x64' };
   delete evidence.v2Support;
   delete evidence.freshDefaultInstall;
   return evidence;
+}
+
+function joinedV1Selection(evidence, status) {
+  return { version: '1.19.4', sourceRevision: status.sourceRevision,
+    ownerId: 'TEST-owner', ownerRevision: 'TEST-owner-revision', descriptorSha256: 'e'.repeat(64),
+    profileSha256: 'f'.repeat(64), native: evidence.installedFiles.native,
+    main: evidence.host.main, host: evidence.host.host };
 }
 
 test('V1 setup accepts only the qualified original installation and explicit restart or ready result', () => {
@@ -120,6 +133,8 @@ test('V1 setup accepts only the qualified original installation and explicit res
     (copy) => { copy.outcomes.opencodeInstalledVersion.value.binaryPath = ''; },
     (copy) => { delete copy.opencode.sha256; },
     (copy) => { delete copy.installedManifest; },
+    (copy) => { delete copy.installedFiles; },
+    (copy) => { copy.installedFiles.native.inode = undefined; },
   ]) {
     const invalid = structuredClone(evidence); change(invalid);
     assert.throws(() => retainV1ColdInstallation(invalid));
@@ -130,6 +145,7 @@ test('V1 selected Host status retains the installed native and current manifest 
   const evidence = coldV1InstallationEvidence(), installation = retainV1ColdInstallation(evidence);
   const status = { installed: true, source: 'captured-host', nativeGeneration: 'v1', state: 'ready',
     version: '1.19.4', sourceRevision: 'd'.repeat(64) };
+  evidence.v1Selection = joinedV1Selection(evidence, status);
   assertV1InstalledSelection(installation, status, evidence);
   assert.throws(() => assertV1InstalledSelection(undefined, status, evidence));
   for (const patch of [{ state: 'failed', error: installation.status.error }, { source: 'override' },
@@ -140,10 +156,22 @@ test('V1 selected Host status retains the installed native and current manifest 
     (copy) => { copy.opencode.sha256 = 'e'.repeat(64); },
     (copy) => { copy.installedManifest.sha256 = 'e'.repeat(64); },
     (copy) => { copy.managedRuntime.version = '1.19.6'; },
+    (copy) => { delete copy.v1Selection; },
+    (copy) => { copy.v1Selection.sourceRevision = 'e'.repeat(64); },
+    (copy) => { copy.installedFiles.manifest.inode = 'changed'; },
   ]) {
     const changed = structuredClone(evidence); change(changed);
     assert.throws(() => assertV1InstalledSelection(installation, status, changed));
   }
+});
+
+test('V1 selected Host accepts omitted installer fields after its current source is joined', () => {
+  const evidence = coldV1InstallationEvidence(), installation = retainV1ColdInstallation(evidence);
+  const status = { installed: true, source: 'captured-host', nativeGeneration: 'v1', state: 'ready',
+    sourceRevision: 'd'.repeat(64) };
+  evidence.v1Selection = joinedV1Selection(evidence, status);
+  assertV1InstalledSelection(installation, status, evidence);
+  assert.equal(status.version, undefined, 'Original public status must remain unchanged');
 });
 
 test('V1 qualification requires the same artifact and new app and Host identities', () => {
@@ -850,6 +878,84 @@ async function packagedHostFixture(t) {
     displayName: 'Agent Teams Host', installedVersion: 'desktop-host' };
   return { data, rows, calls, command, observe, health, resources };
 }
+
+async function packagedV1SourceFixture(t) {
+  const f = await packagedHostFixture(t), userData = path.join(path.dirname(f.resources), 'user-data');
+  const hostRoot = path.join(userData, 'agent-backend/host'), store = path.join(hostRoot, 'store');
+  const managedRoot = path.join(userData, 'data/runtimes/opencode');
+  await mkdir(store, { recursive: true }); await mkdir(managedRoot, { recursive: true });
+  const binaryPath = path.join(managedRoot, 'opencode.exe'), manifestPath = path.join(managedRoot, 'current.json');
+  await writeFile(binaryPath, 'TEST installed V1 bytes; never executed');
+  const managedRuntime = { version: '1.19.4', binaryPath, integrity: 'sha512-TEST', platformPackage: '@opencode/cli-windows-x64' };
+  await writeFile(manifestPath, JSON.stringify(managedRuntime));
+  const opencode = { ...await fingerprint(binaryPath), source: 'app-managed', version: '1.19.4' };
+  const installedManifest = await fingerprint(manifestPath);
+  const evidence = { ...coldV1InstallationEvidence(), artifact: f.data.artifact, opencode, installedManifest, managedRuntime,
+    installedFiles: await captureV1InstalledFiles(opencode, installedManifest) };
+  for (const key of ['runtimeSetup', 'opencodeInstalledVersion']) evidence.outcomes[key].value.binaryPath = binaryPath;
+  const installation = retainV1ColdInstallation(evidence), owner = { ownerId: 'TEST-owner', revision: 'TEST-owner-revision' };
+  const profileId = 'TEST-profile', executable = { path: opencode.path, sha256: opencode.sha256 };
+  const profile = { owner: { ...owner, profileId, storageRoot: store,
+    nodeSha256: f.data.artifact.host.node.sha256, hostEntrySha256: f.data.artifact.host.entry.sha256 },
+    management: [{ provider: 'opencode', profileId: 'TEST-management', configRevision: 'TEST-config', protocolRevision: '1.19.4', executable }],
+    runtime: { providerTemplates: [{ provider: 'opencode', protocolRevision: '1.19.4', executable }] } };
+  const profilePath = path.join(hostRoot, 'profile.json'), descriptorPath = path.join(hostRoot, 'descriptor.json');
+  await writeFile(profilePath, JSON.stringify(profile));
+  const descriptor = { defaultOwner: owner, owners: [{ ...owner, storageRoot: store, profile: { profileId,
+    nodeExecutable: f.data.artifact.host.node.path, nodeSha256: f.data.artifact.host.node.sha256,
+    hostEntry: f.data.artifact.host.entry.path, hostEntrySha256: f.data.artifact.host.entry.sha256,
+    env: { LEGACY_AGENT_HOST_PROFILE_PATH: profilePath, LEGACY_AGENT_HOST_PROFILE_SHA256: (await fingerprint(profilePath)).sha256 } } }],
+    management: [{ owner, runtimeId: 'opencode', contextId: 'local', projectPath: null, profileId: 'TEST-management', configRevision: 'TEST-config' }] };
+  await writeFile(descriptorPath, JSON.stringify(descriptor));
+  const pointerPath = path.join(hostRoot, 'current-selection.json');
+  await writeFile(pointerPath, JSON.stringify({ version: 1, descriptor: await fingerprint(descriptorPath) }));
+  const status = { installed: true, state: 'ready', nativeGeneration: 'v1', source: 'captured-host', sourceRevision: 'd'.repeat(64) };
+  return { ...f, data: { ...f.data, userData, coldInstallation: installation }, status, evidence, pointerPath, store };
+}
+
+test('V1 source witness joins original files inside the existing owned packaged Host observation', async t => {
+  const f = await packagedV1SourceFixture(t), status = structuredClone(f.status); let selected;
+  const host = await packagedHostProvenance(f.data, async () => {
+    selected = await prepareV1InstalledSelection(f.data, f.status); return f.health;
+  }, f.observe);
+  await selected.assertCurrent();
+  const evidence = { ...f.evidence, host, v1Selection: { ...selected.proof, main: host.main, host: host.host } };
+  assertV1InstalledSelection(f.data.coldInstallation, f.status, evidence);
+  assert.deepEqual(f.status, status); assert.deepEqual(f.calls, { census: 2, query: 2 });
+});
+
+test('V1 source witness refuses missing source proof and a foreign selected Host', async t => {
+  for (const kind of ['pointer', 'revision', 'host']) {
+    const f = await packagedV1SourceFixture(t);
+    if (kind === 'pointer') await rename(f.pointerPath, f.pointerPath + '.retired');
+    if (kind === 'revision') delete f.status.sourceRevision;
+    if (kind === 'host') f.data.artifact.host.node = { ...f.data.artifact.host.node, sha256: 'f'.repeat(64) };
+    await assert.rejects(prepareV1InstalledSelection(f.data, f.status));
+  }
+});
+
+test('V1 source witness refuses a mismatched current publication', async t => {
+  const f = await packagedV1SourceFixture(t);
+  const { runtimeSourceFamilyAddress } = await import('../../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js');
+  const { runtimeDigest } = await import('../../../packages/legacy-agent-host/dist/runtime/identity.js');
+  const { sourceId } = runtimeSourceFamilyAddress({ version: 1, kind: 'desktop',
+    owner: { ownerId: 'TEST-owner', profileId: 'TEST-profile', storageRoot: f.store },
+    slot: { runtimeId: 'opencode', contextId: 'local', projectPath: null } });
+  const revision = 'e'.repeat(64), commandId = 'TEST-current-source';
+  const index = { schemaVersion: 2, current: [{ sourceId, revision, commandId }], records: [{ revision, commandId }] };
+  await mkdir(path.join(f.store, 'runtime-sources'));
+  await writeFile(path.join(f.store, 'runtime-sources/index.json'), JSON.stringify({ ...index, digest: runtimeDigest(index) }));
+  await assert.rejects(prepareV1InstalledSelection(f.data, f.status), /current publication/);
+});
+
+test('V1 source witness refuses identical-byte replacement of the installed binary or manifest', async t => {
+  for (const role of ['native', 'manifest']) {
+    const f = await packagedV1SourceFixture(t), selected = await prepareV1InstalledSelection(f.data, f.status);
+    const file = f.data.coldInstallation.installedFiles[role].path;
+    await writeFile(file + '.replacement', await readFile(file)); await rename(file + '.replacement', file);
+    await assert.rejects(selected.assertCurrent());
+  }
+});
 
 test('normal packaged Host health requires staged file hashes and the exact live owned Node entry', async t => {
   const f = await packagedHostFixture(t);

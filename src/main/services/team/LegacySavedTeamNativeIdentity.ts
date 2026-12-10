@@ -1,3 +1,5 @@
+import { parseReviewFlowSettings } from '@features/review-flow';
+
 type Row = Record<string, unknown>;
 const nativeKey =
   /^(agentId|leadAgentId|sessionId|leadSessionId|sessionHistory|runtimeSessionId|nativeSessionId|threadId|runId|pid|runtimePid|backendPid|processId|tmuxPaneId|tmuxSession|paneId|runtimeLeaseExpiresAt)$/i;
@@ -17,6 +19,26 @@ function named(value: unknown): Row {
   return member;
 }
 
+/** The configuration writer stores a display label; directory identity stays with its caller. */
+export function isLegacySavedTeamConfigName(teamName: string, value: unknown, meta: Row): boolean {
+  return (
+    text(value) &&
+    value.length > 0 &&
+    value === value.trim() &&
+    (value === teamName || value === meta.displayName)
+  );
+}
+
+/** A retained logical lead is product metadata, never evidence of native release. */
+export function isCanonicalLegacySavedDraftLead(teamName: string, member: Row): boolean {
+  return (
+    member.name === 'team-lead' &&
+    member.agentType === 'team-lead' &&
+    (member.agentId === undefined || member.agentId === `team-lead@${teamName}`) &&
+    member.removedAt === undefined
+  );
+}
+
 /** Static records only. Empty identity does not establish release, ownership, or an empty artifact census. */
 export function classifyLegacySavedTeamNativeRecords(
   teamName: string,
@@ -31,7 +53,9 @@ export function classifyLegacySavedTeamNativeRecords(
       meta.version !== 1 ||
       roster.version !== 1 ||
       !Array.isArray(roster.members) ||
-      (config && (config.name !== teamName || !Array.isArray(config.members)))
+      (config &&
+        (!isLegacySavedTeamConfigName(teamName, config.name, meta) ||
+          !Array.isArray(config.members)))
     )
       return 'unknown';
     const members = roster.members.map(named);
@@ -46,7 +70,15 @@ export function classifyLegacySavedTeamNativeRecords(
     const leads = config
       ? configured.filter((member) => member.agentType === 'team-lead')
       : [{ name: 'team-lead' }];
-    if (leads.length !== 1 || (!config && members.some((member) => member.name === 'team-lead')))
+    if (
+      leads.length !== 1 ||
+      (!config &&
+        members.some(
+          (member) =>
+            (member.name === 'team-lead' || member.agentType === 'team-lead') &&
+            !isCanonicalLegacySavedDraftLead(teamName, member)
+        ))
+    )
       return 'unknown';
     const leadName = leads[0].name as string;
     const names = new Set([leadName, ...members.map((member) => member.name)]);
@@ -111,6 +143,18 @@ function text(value: unknown): value is string {
 }
 function timestamp(value: unknown): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+function productReviewFlow(value: unknown): boolean {
+  if (value === null) return true;
+  const parsed = parseReviewFlowSettings(value);
+  if (!parsed.ok) return false;
+  const settings = row(value);
+  return (
+    Object.keys(settings).every((key) => key === 'reviewFlow' || key === 'reviewFlowPrompt') &&
+    settings.reviewFlow === parsed.settings.reviewFlow &&
+    settings.reviewFlowPrompt === parsed.settings.reviewFlowPrompt &&
+    text(settings.reviewFlowPrompt)
+  );
 }
 /** Model-selection provenance written by TeamMetaStore, never native process/session evidence. */
 function productLaunchIdentity(value: unknown): boolean {
@@ -209,6 +253,7 @@ export function isLegacySavedTeamProductRecords(
         if (key === 'runtimeSelectionVersion') return item === 1;
         if (key === 'projectContextMode') return item === 'shared' || item === 'per_project';
         if (key === 'createdAt') return timestamp(item);
+        if (key === 'reviewFlowSettings') return productReviewFlow(item);
         if (key === 'launchIdentity') return productLaunchIdentity(item);
         if (metaText.has(key)) return text(item);
         if (metaBooleans.has(key)) return typeof item === 'boolean';

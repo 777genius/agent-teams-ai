@@ -210,6 +210,7 @@ export interface BackendOperationPayloads
   'team.lead.context.read': Record<string, never>;
   'task.get': { taskId: string };
   'tasks.list': { deleted?: true; cursor?: string };
+  'tasks.inventory': import('./taskInventory').BackendTaskInventoryQuery;
   'team.snapshot': { cursor?: string };
   'team.messages.page': { cursor?: string; limit?: number; groupChatId?: string };
   'team.changes.read': { cursor?: string };
@@ -556,6 +557,7 @@ export type BackendOperationResult =
         | BackendLaunchModelProbe
         | BackendTask
         | BackendTask[]
+        | import('./taskInventory').BackendTaskInventory
         | BackendDeletedTasks
         | BackendCommandReceipt
         | BackendRuntimeSnapshot

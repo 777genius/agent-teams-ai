@@ -1,3 +1,14 @@
+export { readHostProjectContext } from '../core/application/createHostProjectContextApi';
+export { createHostTeamLaunchSubmission } from '../core/application/createHostTeamLaunchSubmission';
+export { createHostTeamLifecycle } from '../core/application/createHostTeamLifecycle';
+export { createHostTeamRoster } from '../core/application/createHostTeamRoster';
+export { projectHostProjectProgress } from '../core/application/hostProjectProvisioningOwner';
+export { projectHostProvisioningProgress } from '../core/application/projectHostProvisioningProgress';
+export { projectHostSavedTeamRequest } from '../core/application/projectHostSavedTeamRequest';
+export { projectHostTeamSummaries } from '../core/application/projectHostTeamSummaries';
+export { projectHostTeamView } from '../core/application/projectHostTeamView';
+export { readHostLaunchConfiguration } from '../core/application/readHostLaunchConfiguration';
+export { assertMatchingConfiguration } from '../core/application/readHostRosterConfiguration';
 export type { RetainedLegacyLaunchAuthority } from '../core/application/RetainedLegacyLaunchCoordinator';
 export {
   RetainedLegacyLaunchCoordinator,
@@ -14,9 +25,12 @@ export {
   registerBackendConnectionsHttp,
   registerBackendConnectionsIpc,
 } from './adapters/input/registerBackendConnections';
+export { registerCapturedMcpBoardHttp } from './adapters/input/registerCapturedMcpBoardHttp';
 export { registerCapturedReviewWatchHttp } from './adapters/input/registerCapturedReviewWatchHttp';
 export { registerCapturedReviewWatchIpc } from './adapters/input/registerCapturedReviewWatchIpc';
+export { parseLaunchModelPreparation } from './adapters/input/teamOperationValues';
 export { HostSmartScheduleRuntimeAdapter } from './adapters/output/HostSmartScheduleRuntimeAdapter';
+export { parseRosterReplacement } from './adapters/rosterValues';
 export {
   type BackendOwnerBinding,
   type BackendOwnerRef,

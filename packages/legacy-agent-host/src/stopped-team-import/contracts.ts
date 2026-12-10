@@ -27,6 +27,11 @@ export const snapshotHeaderSchema = z
     /** Actual Desktop save-only metadata has no native CLI config. */
     sourceKind: z.literal('saved-draft').optional(),
     savedSettings: savedTeamSettingsSchema,
+    /** Original logical policy, independent of a legacy logical Team's absent physical board. */
+    reviewFlowSettings: z.object({
+      reviewFlow: z.enum(['agent_approval', 'human_approval', 'lead_then_human']),
+      reviewFlowPrompt: z.string().max(1000).refine(value => !value.includes('\0')),
+    }).strict().nullable().optional(),
     members: z
       .array(
         z
@@ -82,6 +87,8 @@ export const snapshotHeaderSchema = z
   })
   .strict()
   .superRefine((header, context) => {
+    if (header.reviewFlowSettings !== undefined && header.savedSettings.projectContextMode !== 'per_project')
+      context.addIssue({ code: 'custom', message: 'Only an original logical Team has a saved project review policy' });
     if (Buffer.byteLength(JSON.stringify(header)) > 512 * 1024)
       context.addIssue({ code: 'custom', message: 'Source header too large' });
     const roster = [...header.members, ...(header.removedMembers ?? [])];
@@ -145,6 +152,7 @@ export interface StoppedImportContext {
   sourceId: string;
   sourceTeamName: string;
   snapshotDigest: string;
+  reviewFlowSettings?: SnapshotHeader['reviewFlowSettings'];
   references: (StoppedTeamSnapshot['references'][number] & { canonicalTeamName: string })[];
   gaps: SnapshotHeader['gaps'];
 }

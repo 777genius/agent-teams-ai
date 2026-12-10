@@ -68,6 +68,58 @@ export async function readWindowsHostTeam(
   return { data, runtime, alive: value.alive as boolean, aliveTeams: value.aliveTeams as string[] };
 }
 
+/** One passive failure observation. It can never authorize an action or replace its error. */
+export async function retainWindowsCreateFailure(
+  cdp: Pick<UiCdpPort, 'evaluate'>,
+  options: { assertOwnedRenderer(): void; step(value: Row): void },
+  failure: unknown,
+): Promise<never> {
+  let facts: Row = { status: 'unavailable' };
+  try {
+    options.assertOwnedRenderer();
+    const value = row(await cdp.evaluate(`(() => {
+      const pages=document.querySelectorAll('[data-testid="create-team-page"]');
+      if(pages.length>256)throw Error('TEST page observation exceeds its bound');
+      if(pages.length!==1)return {pageCount:pages.length};
+      const page=pages[0],buttons=[...page.querySelectorAll('button')];
+      if(buttons.length>256)throw Error('TEST button observation exceeds its bound');
+      const labels={create:'Create',skipPreflight:'Skip preflight and create',queued:'Creating when checks pass...',creating:'Creating...',finishSetup:'Finish team setup'};
+      const actions=Object.fromEntries(Object.entries(labels).map(([key,label])=>{
+        const matches=buttons.filter(button=>button.textContent?.trim()===label);
+        return [key,{count:matches.length,visible:matches.filter(button=>{const r=button.getBoundingClientRect();return r.width>0&&r.height>0;}).length,
+          disabled:matches.filter(button=>button.disabled||button.getAttribute('aria-disabled')==='true').length}];
+      }));
+      const launch=page.querySelector('#launch-team')?.getAttribute('data-state');
+      return {pageCount:1,buttonCount:buttons.length,actions,launch:launch===undefined?'missing':launch==='checked'||launch==='unchecked'?launch:'other',
+        alerts:page.querySelectorAll('[role="alert"]').length,invalid:page.querySelectorAll('[aria-invalid="true"]').length,
+        authorityNotices:page.querySelectorAll('#create-team-launch-authority-blocker').length,spinners:page.querySelectorAll('svg.animate-spin').length};
+    })()`));
+    options.assertOwnedRenderer();
+    const count = (input: unknown): number => {
+      assert(typeof input === 'number' && Number.isSafeInteger(input) && input >= 0 && input <= 256);
+      return input;
+    };
+    const pageCount = count(value.pageCount);
+    if (pageCount !== 1) facts = { status: 'observed', pageCount };
+    else {
+      const source = row(value.actions), actions: Row = {}, buttonCount = count(value.buttonCount);
+      for (const key of ['create', 'skipPreflight', 'queued', 'creating', 'finishSetup']) {
+        const action = row(source[key]), matched = count(action.count);
+        const visible = count(action.visible), disabled = count(action.disabled);
+        assert(matched <= buttonCount && visible <= matched && disabled <= matched);
+        actions[key] = { count: matched, visible, disabled };
+      }
+      assert(typeof value.launch === 'string' && ['checked', 'unchecked', 'missing', 'other'].includes(value.launch));
+      facts = { status: 'observed', pageCount, buttonCount, actions, launch: value.launch,
+        alerts: count(value.alerts), invalid: count(value.invalid),
+        authorityNotices: count(value.authorityNotices), spinners: count(value.spinners) };
+    }
+  } catch { /* Read/owner/shape failure stays unknown; never substitute absent controls. */ }
+  try { options.step({ action: 'create-action-unavailable', schemaVersion: 1, ...facts }); }
+  catch { /* Artifact retention cannot replace the original failed action. */ }
+  throw failure;
+}
+
 /** Windows product proof: native focus is observed by Win32, never emulated by Chromium. */
 export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
   projectPath: string;
@@ -195,7 +247,8 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     ], null, 2), 'original member configuration');
     await ui.waitRead(`document.querySelector(${desktopJsLiteral(create + ' [data-role="member-row"] input[aria-label="Member 1 name"]')})?.value===${desktopJsLiteral(memberName)}`,
       'one original member definition');
-    await ui.scrollTo(create + ' button', 'original Create action', 'Create');
+    try { await ui.scrollTo(create + ' button', 'original Create action', 'Create'); }
+    catch (error) { await retainWindowsCreateFailure(cdp, options, error); }
     await ui.click(create + ' button', 'create original Host Team once', 'Create');
     await ui.waitRead(`!document.querySelector(${desktopJsLiteral(create + ' #team-name')})`, 'original Create completed', createTimeoutMs);
     const key = await ui.waitRead("(() => {const key=window.__agentTeamsDevStore?.getState().selectedTeamName;return typeof key==='string'&&key.startsWith('host-team:')?key:null;})()",

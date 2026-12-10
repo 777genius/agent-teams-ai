@@ -1886,6 +1886,7 @@ async function initializeServices(): Promise<void> {
   projectFolderFeature.registerProjectFolderFeature(ipcMain);
   externalAgentConnection = composeExternalAgentConnection({
     appInstanceId: openCodeManagedHostInstanceId,
+    captureBackendOwner: captureDesktopAgentBackendHttpScope,
     nativeRun: [
       cliInstallerService,
       () => codexAccountFeature?.refreshSnapshot({ bypassCache: true }),
@@ -1894,6 +1895,7 @@ async function initializeServices(): Promise<void> {
     hasLiveRuntimeConsumers: () => teamProvisioningService.hasLiveOpenCodeMcpConsumers(),
     cdp: nativeRendererCdp,
     getMainContents: () => mainWindow?.webContents ?? null,
+    getRendererUrl: () => prMonitorRendererUrl,
     isLocalContext: () =>
       contextRegistry.getActiveContextId() === 'local' &&
       !['connecting', 'connected'].includes(sshConnectionManager.getStatus().state),

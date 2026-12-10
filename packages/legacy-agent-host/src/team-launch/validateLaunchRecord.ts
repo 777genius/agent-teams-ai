@@ -7,6 +7,7 @@ import { validateResumePreparations } from './launchResume.js';
 import { validateLaunchPreparation } from './launchPreparation.js';
 import { validateLaunchReadiness } from './launchReadiness.js';
 import { validProfileDigestPairs } from '../management/commandIdentity.js';
+import { validateLaunchCohortReady } from './launchCohortReady.js';
 /** Existing launch record validation, shared without another persistence authority. */
 export function validateLaunchRecord(
   record: TeamLaunchRecord,
@@ -102,4 +103,5 @@ export function validateLaunchRecord(
     )
       throw new TeamLaunchError('hold', 'record-corrupt');
   }
+  validateLaunchCohortReady(record);
 }

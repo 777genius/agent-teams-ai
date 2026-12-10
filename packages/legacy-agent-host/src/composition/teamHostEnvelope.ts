@@ -4,7 +4,7 @@ import { parseMessagesPageQuery } from './parseMessagesPageQuery.js';
 import type { createHostProjectContextComposition } from './createHostProjectContextComposition.js';
 import type { RuntimeTeamCoordinator } from './RuntimeTeamCoordinator.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
-import { TeamOwnerError } from '../team/contracts.js';
+import { TeamOwnerError, taskInventorySchema } from '../team/contracts.js';
 import { replaceRosterPayloadSchema } from '../team/rosterSchema.js';
 import type { TeamHostProfile } from './teamHostProfile.js';
 import type { HostMethod } from '../index.js';
@@ -363,6 +363,15 @@ export function projectTeamHostRead(
     return { ok: true, value: receipt ? boundProductCommandReceipt(receipt) : null };
   }
   if (operation === 'listTasks') {
+    if (input.payload && typeof input.payload === 'object' && 'inventory' in input.payload) {
+      const { inventory } = z.strictObject({ inventory: taskInventorySchema }).parse(input.payload);
+      const { cursor, ...filters } = inventory;
+      if (!connection.readQueries) throw new TeamOwnerError('hold');
+      return { ok: true, value: json(connection.readQueries.listTaskInventory({
+        ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== undefined)),
+        limit: filters.limit ?? 50,
+      }, cursor)) };
+    }
     const query = parseTeamTaskListQuery(input.payload);
     return {
       ok: true,

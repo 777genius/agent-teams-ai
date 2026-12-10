@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/project-scoped-team-history-desktop-e2e.yml'
       - 'scripts/e2e/project-scoped-team-history-desktop.ts'
+      - 'scripts/e2e/pr-monitor/linux-session.ts'
+      - 'scripts/e2e/pr-monitor/keyring-readiness.ts'
       - 'src/features/team-project-context/**'
       - 'src/features/user-attention/renderer/hooks/*Navigation.ts'
       - 'src/features/user-attention/core/application/GetAttentionSnapshot.ts'
@@ -48,6 +50,8 @@ on:
     paths:
       - '.github/workflows/project-scoped-team-history-desktop-e2e.yml'
       - 'scripts/e2e/project-scoped-team-history-desktop.ts'
+      - 'scripts/e2e/pr-monitor/linux-session.ts'
+      - 'scripts/e2e/pr-monitor/keyring-readiness.ts'
       - 'src/features/team-project-context/**'
       - 'src/features/user-attention/renderer/hooks/*Navigation.ts'
       - 'src/features/user-attention/core/application/GetAttentionSnapshot.ts'
@@ -119,11 +123,11 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - name: Prepare Linux virtual display
+      - name: Prepare Linux virtual display and real private keyring
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb
+          sudo apt-get install -y xvfb dbus-x11 gnome-keyring libsecret-1-0 libglib2.0-bin
       - name: Install frozen dependencies
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
       # Workspace exports and native modules must match the actual Electron process.
@@ -142,7 +146,7 @@ jobs:
           PROJECT_TEAM_E2E_ARTIFACT_DIR: ${{ runner.temp }}/project-team-history-evidence
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            xvfb-run -a pnpm exec tsx scripts/e2e/project-scoped-team-history-desktop.ts
+            dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --project-team-history
           else
             pnpm exec tsx scripts/e2e/project-scoped-team-history-desktop.ts
           fi

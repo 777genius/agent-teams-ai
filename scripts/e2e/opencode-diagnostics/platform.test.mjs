@@ -22,6 +22,8 @@ import {
   assertListenerOwnership,
   fixtureShim,
   isolatedEnvironment,
+  windowsBuildEnvironmentPresence,
+  projectWindowsBuildResult,
   launchCommand,
   allocateIsolatedCdpPort,
   assertPortAvailable,
@@ -290,6 +292,10 @@ test('environment drops inherited provider/config and runtime overrides', () => 
     Path: '/tools',
     ProgramFiles: 'C:\\Program Files',
     PSModulePath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules',
+    ProgramData: 'C:\\ProgramData', ALLUSERSPROFILE: 'C:\\ProgramData', SystemDrive: 'C:',
+    VSINSTALLDIR: 'C:\\Build\\VS', VCToolsInstallDir: 'C:\\Build\\MSVC',
+    WindowsSdkDir: 'C:\\Build\\SDK', INCLUDE: 'C:\\Build\\include', LIB: 'C:\\Build\\lib',
+    SOME_UNRELATED_CREDENTIAL: 'private', HOME: '/real-home',
     OPENAI_API_KEY: 'secret',
     OPENCODE_CONFIG: '/real',
     CLAUDE_DEV_RUNTIME_ROOT: '/real',
@@ -300,6 +306,9 @@ test('environment drops inherited provider/config and runtime overrides', () => 
   });
   assert.equal(env.ProgramFiles, 'C:\\Program Files');
   assert.equal(env.PSModulePath, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules');
+  for (const key of ['ProgramData', 'ALLUSERSPROFILE', 'SystemDrive', 'VSINSTALLDIR',
+    'VCToolsInstallDir', 'WindowsSdkDir', 'INCLUDE', 'LIB']) assert.equal(typeof env[key], 'string');
+  assert.equal(env.SOME_UNRELATED_CREDENTIAL, undefined);
   assert.equal(env.OPENAI_API_KEY, undefined);
   assert.equal(env.OPENCODE_CONFIG, undefined);
   assert.equal(env.NODE_OPTIONS, undefined);
@@ -309,6 +318,21 @@ test('environment drops inherited provider/config and runtime overrides', () => 
   assert.equal(env.OPENCODE_BIN_PATH, data.opencode);
   assert.equal(env.HOME, data.home);
   assert(env.APPDATA.startsWith(path.normalize(data.home)));
+});
+test('Windows build diagnostics retain presence and actual closed CMake outcomes without environment values', () => {
+  const present = windowsBuildEnvironmentPresence({ pRoGrAmDaTa: 'private-path',
+    VSINSTALLDIR: 'private-path', INCLUDE: '', OPENAI_API_KEY: 'private-secret' });
+  assert.equal(present.programdata, true); assert.equal(present.vsinstalldir, true);
+  assert.equal(present.include, false); assert.equal(present.openai_api_key, undefined);
+  assert(!JSON.stringify(present).includes('private'));
+  assert.deepEqual(projectWindowsBuildResult('-- The CXX compiler identification is unknown\n' +
+    'No CMAKE_CXX_COMPILER could be found\nHost native staging could not finish; private-path'),
+  { diagnosticOnly: true, compiler: 'unknown', configure: 'compiler-missing', staging: 'failed' });
+  assert.deepEqual(projectWindowsBuildResult('-- The CXX compiler identification is MSVC 19.52\n' +
+    '-- Configuring done\n-- Generating done\nprivate-secret'),
+  { diagnosticOnly: true, compiler: 'msvc', configure: 'configured', staging: 'unobserved' });
+  assert.deepEqual(projectWindowsBuildResult(undefined),
+    { diagnosticOnly: true, compiler: 'unobserved', configure: 'unobserved', staging: 'unobserved' });
 });
 test('real diagnostic seed stages its closed peer in the normal private vendor slot', async () => {
   const seeded = spawnSync(

@@ -32,6 +32,7 @@ export class HostTeamProjectContexts {
     identifyPath?: typeof hostProjectPathIdentity;
     synchronizeHistory?(logical: HostedTeam, execution: HostedTeam, commandId: string): void;
     reconcileDefinition?(target: HostProjectTarget): void;
+    readBoardReadiness?(team: HostedTeam): boolean;
   }) {}
 
   private current(team: HostedTeam, control = false) {
@@ -129,7 +130,16 @@ export class HostTeamProjectContexts {
     const relation = row.record.projectContext!;
     if (row.phase !== 'published') return { ...result, view: { mode: 'per_project', state: 'pending',
       reason: 'incomplete', projectPath: relation.projectPath, runId: null } };
-    return { ...result, view: { mode: 'per_project', state: 'ready', executionHandleId: row.record.binding.handleId,
+    let boardReady: boolean | undefined;
+    if (request.board) {
+      const selected = this.options.team(row.record.teamId);
+      if (!selected) throw new TeamOwnerError('hold');
+      this.current(selected);
+      boardReady = this.options.readBoardReadiness?.(selected) === true;
+      this.current(selected); this.current(target.team);
+    }
+    return { ...result, ...(boardReady === undefined ? {} : { boardReady }),
+      view: { mode: 'per_project', state: 'ready', executionHandleId: row.record.binding.handleId,
       workContextId: relation.workContextId, projectPath: relation.projectPath } };
   }
 

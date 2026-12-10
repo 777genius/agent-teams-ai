@@ -14,6 +14,7 @@ import {
   readAutonomousGoalOptions,
 } from '../../../contracts/autonomousGoal';
 import { isProcessCatalogCursor, isProcessRef } from '../../../contracts/processes';
+import { taskInventorySchema } from '../../../contracts/taskInventory';
 
 import { InvalidBackendOperation, object, stringArray, text } from './backendOperationInput';
 import { parseCrossTeamSend } from './crossTeamValues';
@@ -97,6 +98,8 @@ function payload(
         throw new InvalidBackendOperation();
       return { cursor: p.cursor };
     }
+    case 'tasks.inventory':
+      return taskInventorySchema.parse(value);
     case 'tasks.list': {
       const p = object(value, ['deleted', 'cursor']);
       if (p.deleted !== undefined && p.deleted !== true) throw new InvalidBackendOperation();

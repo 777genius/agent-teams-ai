@@ -3,6 +3,7 @@ import { HostProjectDefinitionEdits } from '../team-project-context/HostProjectD
 import { TeamOwnerError } from '../team/contracts.js';
 import { replaceRosterPayloadSchema } from '../team/rosterSchema.js';
 import { createHostProjectReviewFlowComposition } from './createHostProjectReviewFlowComposition.js';
+import { readHostProjectBoardReadiness } from './readHostProjectBoardReadiness.js';
 import { parsePreparationEnvelope, selectBoundHostTeam, json } from './teamHostEnvelope.js';
 import type { HostMethod, JsonValue } from '../index.js';
 import type { TeamHostProfile } from './teamHostProfile.js';
@@ -10,6 +11,7 @@ import type { HostedTeam, RuntimeTeamCoordinator } from './RuntimeTeamCoordinato
 import type { TeamRegistry } from '../team-registry/TeamRegistry.js';
 import type { TeamStore } from '../team/ports.js';
 import type { OwnerState } from '../team/ownerState.js';
+import type { StoppedImportContext } from '../stopped-team-import/contracts.js';
 
 /** One original owner, registry and control lane for project definitions and their histories. */
 export function createHostProjectContextComposition(options: {
@@ -19,6 +21,7 @@ export function createHostProjectContextComposition(options: {
   registry?: TeamRegistry;
   runtime(): RuntimeTeamCoordinator | undefined;
   assertCurrent(): void;
+  importOrigin?(teamId: string, contextId: string): StoppedImportContext | null;
 }) {
   const { profile } = options;
   // Static shared fixtures may predate creation contexts. Only the captured profile grants this
@@ -56,6 +59,7 @@ export function createHostProjectContextComposition(options: {
       return store;
     },
     assertCurrent: options.assertCurrent, assertStopped,
+    readBoardReadiness: team => readHostProjectBoardReadiness(options, team),
     synchronizeHistory: review.synchronizeHistory,
     reconcileDefinition: target => definitions.reconcileStopped(target),
   });
