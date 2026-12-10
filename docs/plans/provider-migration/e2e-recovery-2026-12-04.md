@@ -1311,3 +1311,37 @@ passed74/74 with no skips (24.619s runner). The complete unchanged Desktop E2E
 script type project passed in7.986s. Each execution retained identical source
 snapshots before and after; full root typecheck and genuine joined native
 qualification remain separate and are not claimed by these scoped results.
+
+### V1 packaged install continuation on 8287fbe (10 December)
+
+M15/P7 baseline: main `d7bfffd9`, parent candidate `8287fbe`. Exact Windows
+run `48523865949`, job `149073366442`, artifact `16395129376` on `3396f12`
+installed the supported native V1 `1.19.4` in the empty owned profile, then
+returned the explicit app restart instruction. The harness demanded ready in
+that same process. Parent `8287fbe` now handles this transition for V2, while
+its V1 branch retains the failure. The current selected Host status also omits
+the physical binary path, so a restart must retain verified installation
+provenance separately from the live selected-source status.
+
+Extend only the existing packaged TEST setup phase to V1. Preserve the V2
+implementation and original cold/warm/repair obligations. The V1 setup receipt
+must bind the empty before-state, qualified `1.19.4`, actual installer and
+post-install status, native/current-manifest bytes, and original app/Host
+identities. Only a clean ready status or the exact known restart instruction
+can complete setup; setup never passes qualification. The existing owned
+cleanup must finish before a new app and Host qualify the same installation.
+Cold and both warm runs still require ready selected V1 source identity and
+unchanged physical bytes. No reinstall, fallback, production policy, timeout
+or ownership changes. Scope: the existing installation helper, verifier,
+runner, their control file and README; about150 changed lines before tests.
+Complexity4/10, reliability8/10, confidence8/10 before execution. Validate
+the full original packaged controls, including V1 setup failure/cleanup/cold
+negatives; actual Windows qualification remains required.
+
+Validation: the complete existing packaged control file passed 88/88 with no
+skips, failures or cancellations (16.869 s), invoked with the installed Node
+and unchanged test arguments. This includes the actual runner's V1/V2 setup,
+cleanup and failed-cold negative cases. All four changed MJS files pass syntax
+checks and the diff passes whitespace validation. The original V2 helper bytes
+remain unchanged; independent source review found no blocking gap. These are
+harness controls, not native Windows qualification.

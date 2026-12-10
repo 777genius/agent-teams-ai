@@ -13,7 +13,7 @@ import {
   packagedOrphanObservation,
 } from './packaged.mjs';
 import { settingsRefreshFailureSummary } from './packaged-verify.mjs';
-import { retainV2ColdInstallation } from './packaged-installation.mjs';
+import { retainV1ColdInstallation, retainV2ColdInstallation } from './packaged-installation.mjs';
 import { assertV2SupportWarmReuse, prepareV2SupportRepair } from './v2-support-repair.mjs';
 import {
   processes,
@@ -40,7 +40,8 @@ console.log(`Packaged artifacts/profile: ${root}`);
 const manifestPath = path.join(root, 'manifest.json');
 const results = [];
 const v2Repair = options.runtimeSetup === 'app-install-v2-repair';
-const runs = [...(v2Repair ? ['cold-install'] : []), 'cold', 'warm-1', 'warm-2', ...(v2Repair
+const install = v2Repair || options.runtimeSetup === 'app-install';
+const runs = [...(install ? ['cold-install'] : []), 'cold', 'warm-1', 'warm-2', ...(v2Repair
   ? ['support-repair', 'support-repair-restart'] : [])];
 const completed = (result) => result.run === 'cold-install'
   ? result.installationCompleted === true : result.passed === true;
@@ -131,7 +132,8 @@ for (const run of runs) {
     const evidence = JSON.parse(await readFile(path.join(runDir, 'evidence.json'), 'utf8'));
     assert.equal(evidence.run, run);
     if (run === 'cold-install') {
-      result.installation = retainV2ColdInstallation(evidence);
+      result.installation = v2Repair
+        ? retainV2ColdInstallation(evidence) : retainV1ColdInstallation(evidence);
       result.installationCompleted = true;
     } else {
       assert.equal(evidence.passed, true);

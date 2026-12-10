@@ -226,6 +226,15 @@ the same V2 native/engine versions; its source revision is retained separately
 from the installer's physical binary provenance. Installation, a restart-needed
 status, or cleanup alone never qualifies the scenario.
 
+The default `app-install` V1 scenario uses that same setup/owned-restart sequence
+before its full cold and two warm qualifications. Setup requires the existing
+qualified `1.19.4` package and matching installer/post-install status, with a
+clean ready result or the exact installed-locally restart instruction. The new
+Host must report a ready V1 source revision; its physical native provenance and
+current manifest are re-read from the retained installation and must be unchanged.
+An installation failure, changed binary/manifest, incomplete cleanup or failed
+cold check cannot advance to a warm run or qualify the scenario.
+
 Production resolver review behind the guard:
 
 - `ClaudeBinaryResolver.ts` prefers `resources/runtime/claude-multimodel.exe` with
@@ -311,8 +320,9 @@ Absent controls, unavailable clipboard access or missing correlation are recorde
 as capture limitations, never successful qualification. Startup/ownership failures
 may prevent safe renderer access entirely; only launch/ownership logs are then
 available. `packaged-runs.json` is successful only when every qualification run
-and owned cleanup succeeds; V2 additionally requires the completed installation
-setup and its owned cleanup before any qualification. Keep the disposable profile for review; the
+and owned cleanup succeeds; explicit V1 and V2 installs additionally require the
+completed installation setup and its owned cleanup before any qualification.
+Keep the disposable profile for review; the
 runner does not broadly remove processes or directories.
 
 Lightweight source verification only:
