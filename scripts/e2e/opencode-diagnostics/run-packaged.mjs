@@ -13,6 +13,7 @@ import {
   packagedOrphanObservation,
 } from './packaged.mjs';
 import { settingsRefreshFailureSummary } from './packaged-verify.mjs';
+import { retainV2ColdInstallation } from './packaged-installation.mjs';
 import { assertV2SupportWarmReuse, prepareV2SupportRepair } from './v2-support-repair.mjs';
 import {
   processes,
@@ -38,11 +39,15 @@ const root = seed.stdout.trim();
 console.log(`Packaged artifacts/profile: ${root}`);
 const manifestPath = path.join(root, 'manifest.json');
 const results = [];
-const runs = ['cold', 'warm-1', 'warm-2', ...(options.runtimeSetup === 'app-install-v2-repair'
+const v2Repair = options.runtimeSetup === 'app-install-v2-repair';
+const runs = [...(v2Repair ? ['cold-install'] : []), 'cold', 'warm-1', 'warm-2', ...(v2Repair
   ? ['support-repair', 'support-repair-restart'] : [])];
-const passed = () => results.length === runs.length && results.every((r) => r.passed && r.cleanup);
+const completed = (result) => result.run === 'cold-install'
+  ? result.installationCompleted === true : result.passed === true;
+const qualified = () => results.filter((result) => result.run !== 'cold-install');
+const passed = () => results.length === runs.length && results.every((r) => completed(r) && r.cleanup);
 const saveResults = () => writeFile(path.join(root, 'packaged-runs.json'), JSON.stringify({
-  passed: passed(), providerQualified: passed() && results.every((r) => r.providerQualified), results,
+  passed: passed(), providerQualified: passed() && qualified().every((r) => r.providerQualified), results,
 }, null, 2));
 let cleanupFailed = false;
 for (const run of runs) {
@@ -52,7 +57,7 @@ for (const run of runs) {
   assert(!data.launcher, 'Previous ownership manifest must be retired only after verified cleanup');
   if (run === 'support-repair') {
     try {
-      assert(results.length === 3 && results.every((r) => r.passed && r.cleanup),
+      assert(qualified().length === 3 && results.every((r) => completed(r) && r.cleanup),
         'Repair requires three successful owned cold/warm runs');
       data.supportRepair = await prepareV2SupportRepair(data);
     } catch (error) {
@@ -124,13 +129,19 @@ for (const run of runs) {
       `Packaged verification failed: ${verified.error || 'see evidence'}`
     );
     const evidence = JSON.parse(await readFile(path.join(runDir, 'evidence.json'), 'utf8'));
-    assert.equal(evidence.passed, true);
-    assert(['provider-inventory', 'transport-only'].includes(evidence.qualification));
-    result.qualification = evidence.qualification;
-    result.providerQualified = evidence.providerQualified === true;
-    if (options.runtimeSetup === 'app-install-v2-repair') result.v2Support = evidence.v2Support;
-    if (run === 'support-repair') result.repairedSupport = evidence.v2Support;
-    result.passed = true;
+    assert.equal(evidence.run, run);
+    if (run === 'cold-install') {
+      result.installation = retainV2ColdInstallation(evidence);
+      result.installationCompleted = true;
+    } else {
+      assert.equal(evidence.passed, true);
+      assert(['provider-inventory', 'transport-only'].includes(evidence.qualification));
+      result.qualification = evidence.qualification;
+      result.providerQualified = evidence.providerQualified === true;
+      if (v2Repair) result.v2Support = evidence.v2Support;
+      if (run === 'support-repair') result.repairedSupport = evidence.v2Support;
+      result.passed = true;
+    }
   } catch (error) {
     result.error = String(error);
   } finally {
@@ -448,6 +459,10 @@ for (const run of runs) {
       sameIdentity(ownedManifest.launcher, current.launcher);
       delete current.launcher;
       delete current.observedProcesses;
+      if (run === 'cold-install' && result.installationCompleted) {
+        assert(!current.coldInstallation, 'Cold installation baseline already exists');
+        current.coldInstallation = result.installation;
+      }
       if (result.passed && options.runtimeSetup === 'app-install-v2-repair') {
         if (run === 'cold') {
           assert(!current.v2SupportCold, 'Cold support baseline already exists');
@@ -476,7 +491,7 @@ for (const run of runs) {
         /* Historical observation cannot replace the cleanup result. */
       }
     }
-    if (!result.passed || !result.cleanup) {
+    if (!completed(result) || !result.cleanup) {
       let crash = { observationOnly: true, state: 'unknown-no-captured-app-identity' };
       try {
         if (crashOwner && crashOwner.appPath.length <= 1024) {
@@ -573,11 +588,12 @@ $ids = @($errors | ForEach-Object { $_.integratorReportId } | Where-Object { $_ 
   }
   // Do not run a dependent restart after a failed verification: it would
   // compare against an absent repair receipt and hide the original failure.
-  if (cleanupFailed || !result.passed) break;
+  if (cleanupFailed || !completed(result)) break;
 }
 for (const result of results) {
   console.log('[opencode-packaged] result ' + JSON.stringify({
     run: result.run, passed: result.passed, cleanup: result.cleanup,
+    installationCompleted: result.installationCompleted,
     qualification: result.qualification, providerQualified: result.providerQualified,
     verificationError: result.verificationError,
     error: typeof result.error === 'string' ? result.error.slice(0, 2000) : undefined,

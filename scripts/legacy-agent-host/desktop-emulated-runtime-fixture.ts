@@ -149,7 +149,9 @@ ${provider === 'codex' ? `if(process.argv.length===3&&process.argv[2]==='--versi
       : { protocolRevision: '1.19.4', endpoint: endpoints!.runtime, nativeOptions: { providerId: 'test-provider', agent: 'build', toolApprovalMode: 'manual' } }),
     limits: { queuedInputs: 2, inputBytes: 65536, outputBytes: 1_000_000, outputEvents: 1500, pendingInteractions: 4, timeoutMs: 90_000 },
   });
-  profile.runtime = { members: [member], providerTemplates: [structuredClone(member)] };
+  // The saved sidebar Team has never launched. Its original Launch must capture
+  // the provider template before a member can become an initial Runtime entry.
+  profile.runtime = { members: [], providerTemplates: [structuredClone(member)] };
   profile.management = [providerManagementProfileSchema.parse({ provider, profileId: `TEST-emulated-${provider}-management`,
     configRevision: `TEST-emulated-${provider}-management`, accountBinding: member.accountBinding, cwd: member.cwd,
     ...(provider === 'claude' ? { sdkRevision: '0.3.305', configNamespace: 'custom-directory', settingSources: [] }
@@ -223,6 +225,7 @@ export async function verifyDesktopEmulatedRuntimeFixture(fixture: Awaited<Retur
   assert.equal(await fileDigest(fixture.profilePath), fixture.pins.profileSha256);
   assert.equal(await fileDigest(fixture.descriptorPath), fixture.pins.descriptorSha256);
   const profile = readTeamHostProfile(fixture.profilePath, fixture.pins.profileSha256);
+  assert.deepEqual(profile.runtime?.members, []);
   assert.equal(profile.runtime?.providerTemplates?.length, 1);
   const template = profile.runtime!.providerTemplates![0]!;
   const finiteImport = template.environment.TEST_DESKTOP_IMPORT_LIFECYCLE === 'current-solo-v1';
@@ -230,7 +233,6 @@ export async function verifyDesktopEmulatedRuntimeFixture(fixture: Awaited<Retur
   if (finiteImport) {
     assert.equal(process.env.LEGACY_DESKTOP_EMULATED_ONLY, '1');
     assert.equal(selected.provider, 'claude'); assert.equal(selected.variant, undefined);
-    assert.deepEqual(profile.runtime?.members, []);
     assert.deepEqual(selected.peers.map(peer => [peer.role, peer.environment.TEST_DESKTOP_IMPORT_LIFECYCLE]),
       [['runtime', 'current-solo-v1'], ['management', 'current-solo-v1']]);
     assert.deepEqual(selected.sources.map(source => source.path),
@@ -241,7 +243,7 @@ export async function verifyDesktopEmulatedRuntimeFixture(fixture: Awaited<Retur
       owner: { ownerId: profile.owner.ownerId, revision: profile.owner.revision },
       contextIds: ['local'], importAuthority: { principalId: profile.principalId },
     });
-  } else assert.equal(profile.runtime?.members.length, 1);
+  }
   assert.equal(profile.management?.length, 1);
   for (const row of [...profile.runtime!.members, ...profile.runtime!.providerTemplates!, ...profile.management!]) {
     assert.equal(row.provider, selected.provider); assert.deepEqual(row.executable, selected.executable);
@@ -250,12 +252,11 @@ export async function verifyDesktopEmulatedRuntimeFixture(fixture: Awaited<Retur
     assert.equal(row.environment.CODEX_API_KEY, selected.provider === 'codex' && selected.variant === undefined
       ? 'TEST-ONLY-NOT-A-REAL-KEY' : undefined, 'only the runnable Codex TEST peer receives the synthetic key');
   }
-  const member = finiteImport ? profile.runtime!.providerTemplates![0]! : profile.runtime!.members[0]!;
   return { executable: selected.executable, sources: selected.sources, provider: selected.provider,
     ...(selected.installer ? { installer: await verifyDesktopEmulatedCodexInstaller(selected.installer) } : {}),
     ...(selected.variant === 'selection' || selected.variant === 'installer' ? { selectionVariant: 'two-models-v1' } : {}),
     ...(selected.variant === 'lifecycle' ? { lifecycleVariant: 'cold-resume-active-quit-v1' } : {}),
-    protocolRevision: member.provider === 'claude' ? 'sdk-0.3.305' : member.protocolRevision,
+    protocolRevision: template.provider === 'claude' ? 'sdk-0.3.305' : template.protocolRevision,
     ...(selected.versionSentinel ? { versionSentinelSha256: selected.versionSentinel.versionSha256 } : {}),
     ...(selected.project ? { project: selected.project, localReadinessScope: 'declared-TEST-key-finite-peer' } : {}),
     runtimeConfigured: true, managementConfigured: true, vendorsAllowed: false };

@@ -46,6 +46,7 @@ import { openCodeV2MemberBindingSelection } from '../dist/adapters/providers/Pre
 import { FileHostFingerprintIdentity, captureExistingHostFingerprintIdentityReader } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
+import { bindPreparedReadinessOrigin, preparedReadinessOrigin, protectRetainedReadinessOrigin } from '../dist/adapters/providers/PreparedOpenCodeReadinessOrigin.js';
 import { AcceptedOpenCodeV2FileKey, DeferredOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
   originalOpenCodeV2FilePolicy, openCodeV2SelectedSourceReference } from '../dist/adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
@@ -2569,7 +2570,7 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
     const admitted = await originalPrepare.call(
       this, selected, input, assertOriginal, processOrigin, purpose, origin, launcherSource, parentDeadlineMs
     );
-    return { ...admitted, prepare: (input, isCurrent, purpose, origin) => {
+    const prepareProbe: typeof admitted.prepare = (input, isCurrent, purpose, origin) => {
       const native = admitted.prepare(input, isCurrent, purpose, origin);
       preparations++;
       assert.equal(isCurrent(), true);
@@ -2589,7 +2590,8 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
           return false;
         },
         close: async originalDeadline => { closes++; return native.close(originalDeadline); } };
-    } };
+    };
+    return { ...admitted, prepare: bindPreparedReadinessOrigin(prepareProbe, preparedReadinessOrigin(admitted.prepare)) };
   };
   t.mock.method(ProviderManagementCoordinator.prototype, 'prepareTeamProbeAdmission', prepare);
   const live = await fixture(t, { independentProviders: true, async changeProfile(selected) {
@@ -2677,13 +2679,16 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
       file: [stat.dev, stat.ino, stat.mode, stat.uid, stat.size, stat.mtimeMs, stat.ctimeMs, stat.nlink],
       bytes: createHash('sha256').update(readFileSync(path)).digest('hex') }) };
   };
-  const origin: LocalModelReadinessOrigin = { schemaVersion: 1, kind: 'team',
+  const legacyOrigin: LocalModelReadinessOrigin = { schemaVersion: 1, kind: 'team',
     ownerDigest: managementDigest(live.binding.owner), contextId: 'TEST-context', commandId,
     selectionDigest: managementDigest({ handleId: live.binding.handleId, scope: live.binding.scope, payload, liveRosterCapture: view }),
     workspaces: [{ path: live.root, project: { selectedPath: join(live.root, 'opencode.json'), invalid: false,
       providers: [{ providerId: 'test-provider', baseUrl: 'http://127.0.0.1:9/v1', preset: 'custom', hasConfiguredApiKey: false }],
       sources: ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'].map(name => reference(join(live.root, name))) },
       global: { notConsulted: 'project-precedence' } }], approval: { notConsulted: 'no-private-target' } };
+  const origin = await protectRetainedReadinessOrigin(legacyOrigin, () => {
+    assert.equal(live.contexts.every(context => context.isCurrent()), true);
+  });
   const remainingMs = deadline - Date.now();
   const envelope = { commandId, liveRoster: { phase: 'continue', captureDigest: view.captureDigest, remainingMs },
     localModelReadinessOrigin: { origin, remainingMs } };
@@ -4333,6 +4338,7 @@ async function tool(context: MemberProviderContext, name: string, args: Record<s
 }
 
 test('stopped fresh capture admits its exact probe profile and cold replay retains the original check', async (t) => {
+  const settleLaunch = observeLaunchPreparations(t);
   const prepared: string[] = [];
   let runs = 0;
   t.mock.method(ClaudeManagementCoordinator.prototype, 'prepareProbe', (input: { profileId: string }) => {
@@ -4360,6 +4366,11 @@ test('stopped fresh capture admits its exact probe profile and cold replay retai
   }, {
     commandId: 'TEST-probe-launch',
   }) as { ok: boolean }).ok, true);
+  await settleLaunch();
+  if (f.opens() !== 1 || !f.contexts[0]?.isCurrent()) {
+    t.diagnostic(JSON.stringify({ stoppedProbeLaunch: await f.rpc('team.launch.read', {}),
+      opens: f.opens(), contexts: f.contexts.length }));
+  }
   await eventually(() => f.opens() === 1 && f.contexts[0]!.isCurrent(), 'fresh captured runtime opens');
   const identity = fixtureFingerprintIdentity(f.selected);
   const expected = await teamModelProbeProfile(f.contexts[0]!.profile, identity, identity.assertCurrent);
@@ -4385,7 +4396,7 @@ test('stopped fresh capture admits its exact probe profile and cold replay retai
     await tick();
     completed = await f.rpc('team.launch.probe.read', selection, original);
   }
-  assert.equal((completed as { value?: { phase: string } }).value?.phase, 'completed');
+  assert.equal((completed as { value?: { phase: string } }).value?.phase, 'completed', JSON.stringify(completed));
   assert.deepEqual(prepared, [expected.profileId]);
   assert.equal(runs, 1);
   assert.equal((completed as { value: { ok: boolean } }).value.ok, true);

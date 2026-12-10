@@ -354,11 +354,11 @@ jobs:
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/*.json
             scripts/e2e/opencode-diagnostics/windows-attachments.mts
             runtime-candidate-evidence.json
-            ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold/*.json
-            ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold/*.png
-            ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold/*.txt
-            ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold/*.ndjson
-            ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold/desktop.log
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold*/*.json
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold*/*.png
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold*/*.txt
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold*/*.ndjson
+            ${{ runner.temp }}/opencode-diagnostics-e2e-*/cold*/desktop.log
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/warm-*/*.json
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/warm-*/*.png
             ${{ runner.temp }}/opencode-diagnostics-e2e-*/warm-*/*.txt

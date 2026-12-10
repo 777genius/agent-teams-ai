@@ -215,6 +215,17 @@ listener or failed cleanup prevents the next run. Verification failures do not
 qualify, even when their diagnostic capture succeeds. No agents, teams, terminals,
 model execution probes, real projects or credential connections are launched.
 
+The explicit `app-install-v2-repair` scenario first runs `cold-install` in the
+empty profile. It retains the actual installer status, native/support hashes and
+app/Host identities as setup evidence (`installationCompleted`, never `passed`).
+The same owned stop and drain must finish before a new app and Host perform the
+full `cold` Dashboard and diagnostics checks, followed by both warm runs and the
+existing support-repair/restart checks. The cold run proves new PID/birth identities
+and unchanged installed bytes. Selected Host status must be ready and identify
+the same V2 native/engine versions; its source revision is retained separately
+from the installer's physical binary provenance. Installation, a restart-needed
+status, or cleanup alone never qualifies the scenario.
+
 Production resolver review behind the guard:
 
 - `ClaudeBinaryResolver.ts` prefers `resources/runtime/claude-multimodel.exe` with
@@ -299,8 +310,9 @@ clipboard and matches report IDs against disposable `logs/app-errors.ndjson`.
 Absent controls, unavailable clipboard access or missing correlation are recorded
 as capture limitations, never successful qualification. Startup/ownership failures
 may prevent safe renderer access entirely; only launch/ownership logs are then
-available. `packaged-runs.json` is successful only when all three runs qualify and
-all three owned cleanups succeed. Keep the disposable profile for review; the
+available. `packaged-runs.json` is successful only when every qualification run
+and owned cleanup succeeds; V2 additionally requires the completed installation
+setup and its owned cleanup before any qualification. Keep the disposable profile for review; the
 runner does not broadly remove processes or directories.
 
 Lightweight source verification only:

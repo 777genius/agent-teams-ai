@@ -182,7 +182,8 @@ export async function resolveDefaultHostSelection(
       : {};
   const resolvedOpenCodeBinary = await input.resolveOpenCode?.().catch(() => null);
   const retainedBinary = await retainedOpenCodeBinary(input.userDataPath);
-  const openCodeCandidates = [resolvedOpenCodeBinary, retainedBinary].filter(
+  // A still-verified captured CLI remains the original account's runtime after rediscovery.
+  const openCodeCandidates = [retainedBinary, resolvedOpenCodeBinary].filter(
     (candidate, index, candidates): candidate is { path: string; version: string } =>
       candidate !== null &&
       candidate !== undefined &&
@@ -217,10 +218,11 @@ export async function resolveDefaultHostSelection(
     const openCodePublicProviders =
       !input.prepare && opencode.opencodePath
         ? {
+            ...retainedManagedOpenCodeProviders(input.userDataPath),
+            // Current routes must reach seed preservation so changed accounts are held.
             ...(await loadSavedOpenCodeProviderDefinitions(homedir(), {
               allowNetwork: false,
             }).catch(() => ({}))),
-            ...retainedManagedOpenCodeProviders(input.userDataPath),
           }
         : undefined;
     const selected = (input.prepare ?? prepareHostSelection)({

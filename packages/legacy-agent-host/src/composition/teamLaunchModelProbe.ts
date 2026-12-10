@@ -535,10 +535,11 @@ export async function executeTeamModelProbe(options: {
       assertOperation();
       let value = owner.readActiveCurrent(identity);
       if (value === undefined) {
-        const saved = owner.readPreparationContextual(options.commandId, captured.context);
+        // The receipt keeps its preparation context separately from the resolved private context.
+        const saved = owner.readPreparationContextual(options.commandId, cleanup.context, legacyIdentity);
         const originalRead = () => {
           assertOperation();
-          if (!managementValuesEqual(saved, owner.readPreparationContextual(options.commandId, captured.context)))
+          if (!managementValuesEqual(saved, owner.readPreparationContextual(options.commandId, cleanup.context, legacyIdentity)))
             throw new TeamLaunchError('hold', 'probe-readiness-original');
         };
         const originProof = saved?.localModelReadinessOrigin

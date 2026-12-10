@@ -4,6 +4,110 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### PR #1373 continuation on the integrated source
+
+Baseline: main `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`;
+candidate `3396f12c9c971cfae09f65bef33b575af081013e`. PR #1373 was merged
+into this integration branch at `0ef25a7e58b49b1566147d01dd16250e3eb28ccc`.
+Its closed review threads and metadata-only workflow successes do not establish
+complete native or Desktop acceptance.
+
+M15/P8 continuation is limited to the existing provider setup and cold-reopen
+contracts. The source selection resolver currently considers a newly discovered
+supported OpenCode executable before a verified retained executable, and overlays
+retained managed routes over valid current catalog routes. Reproduce both through
+the real persisted Host selection: an unchanged original should remain available
+when another supported executable appears; an actual account route change must
+retain the original bytes and surface the existing scoped hold. Missing public
+catalog data must continue to use the verified retained route. The owning layer
+is `resolveDefaultHostSelection`; run the existing selection/restart regressions.
+
+The original Windows V2 cold Dashboard run `48523866137`, job `149073368690`,
+artifact `16398339366` installs native 2.1.4 and its verified support, then reports
+the existing restart-required state. Its verifier immediately demands ready in
+that same process. Qualify the real app restart before applying the unchanged
+Dashboard, provider and cleanup assertions; do not label restart-required as
+ready. The original Linux selection job `149073366855` instead loses its Host
+before the first sidebar task, and Team job `149073366899` fails two original
+probe/replay assertions. Those remain separate reproductions. No timer, native
+version, source authority, admission assertion or required check is relaxed.
+This entry is a work record, not a PASS claim.
+
+The original stopped-capture regression is reproduced through real Host RPC:
+probe start succeeds, then completed-probe reads return `conflict`. Captured
+profile and protected execution context match across start/read, but the completed
+read passes that execution context into `readPreparationContextual`, which checks
+the earlier preparation context. Use the same original cleanup/preparation
+context already retained by the outer reader for both private receipt reads;
+keep the independent resolved-context, profile, authority and expiry checks.
+The existing cold replay test must still prove one probe execution, unchanged
+expiry, no new session and a separately admitted explicit check after expiry.
+The live-Add fixture also reproduces its prior rejection before the intended
+probe: it supplies historical source digests and drops the prepared-origin proof
+when wrapping the real preparation callback. Prepare real protected TEST source
+references and retain that same proof on the wrapper; keep all original Team
+fence and failed-probe/no-allocation assertions.
+
+M13/P8 historical import compatibility also reproduces with the original
+`FileStoppedTeamImport.ts` blob `d8fa3540a2e1d999aca96e04284d2876d527d991`
+from `5202db02f7062b59a204e7e15c5288a557a0d643`. That unchanged producer writes
+a schema-1 intent with archived inboxes but without the later Team-owned inbox
+projection files. After the source directory is removed, current lookup,
+reattach and installed retry reject that valid retained intent. Version new
+private intents as schema 2; accept either exact historically emitted complete
+schema-1 file layout, while requiring the full projected layout for schema 2.
+Keep original files, digests and intent bytes unchanged; no archive rewrite,
+backfill or new migration service. Qualify authentic published/installed old
+manifests, cold retry, current schema-1 projection and partial/tampered refusal.
+
+#### Implemented correction and scoped evidence
+
+The current continuation implements those narrow selection, completed-probe,
+historical-import and installed-restart corrections. The shared saved-Team
+Desktop fixture also now matches production's never-launched state: an empty
+initial Runtime inventory and the existing provider template. Previously it
+declared an initial member without a delivery, so Host correctly held startup
+before the first sidebar assertion. The separate active collaboration fixture
+keeps its own initial members.
+
+| Scope on this continuation | Executed result |
+| --- | --- |
+| Persisted selection, unchanged profile and account discovery | 61/61 PASS. Original descriptor, profile, auth and preferences stay byte-identical; changed real routes hold instead of being masked. |
+| Actual shared Desktop fixture and cold Host composition | 22/22 PASS. The new case boots the actual factory over Host NDJSON, reads Tasks, disposes and cold reopens without allocating a native provider. |
+| Full stopped-import suite | 30/30 PASS, including authentic historical published/installed manifests, complete projected schema 1 and partial/tampered/schema-2 refusal. |
+| Original Live Add, stopped fresh-capture/cold-probe replay and Team authority cases | 3/3 PASS together in 58,885 ms on Node 24.21.0, with their original deadlines. Live Add retains failure refusal/no allocation; replay retains the original expiry and one native probe execution. |
+| Packaged harness and support repair contracts | 90/90 PASS. Includes real runner subprocess orchestration with doubled native boundaries, missing/false setup evidence, failed cleanup/full cold, original V1 order and exact file/process refusal. |
+| Canonical Host build, full Host test types, full Host script types and scoped fast lint | PASS. The two full affected type scopes use the original compiler options with `GOMAXPROCS=2` and `GOMEMLIMIT=1024MiB`. Full workspace typechecking remains a separate gate. |
+| Source size, Team Provisioning architecture and runtime-artifact guards | PASS. 5,791 production files, unchanged 800-line cap and 139 frozen exceptions. |
+
+The stopped-probe failure-only observation preserves the actual launch summary
+if startup does not reach the original assertion. Earlier attempts remain failed:
+one hit the existing RPC watchdog while the unrestricted full compiler was killed
+with exit 137; another failed the original fresh-runtime-open assertion. The final
+three-case run above passed without changing any clock or assertion. Both the
+initial and resource-bounded whole-root typechecks were killed with exit 137
+without TypeScript diagnostics; neither is a PASS. The original CI root gate
+must qualify the published source.
+
+Windows V2 qualification now requires `cold-install`, confirmed owned stop/drain,
+then full `cold`, both warm runs, support repair and repair restart. Installation
+retains its real restart-required status with `passed: false`. Full cold requires
+different Main and Host process identities, the same package and native/support
+bytes, genuine ready selected Host status, and all existing UI/catalog checks.
+Independent source review found no blocking issue in this path, the probe fix,
+or the shared fixture change; the compatibility patch also received separate
+source review.
+
+These results do not claim actual packaged Windows or full Desktop acceptance.
+The local managed environment cannot create the X11 sockets needed by Xvfb;
+the original CI platform runs must supply that evidence. No workflow trigger,
+required check, runtime version, custody rule, expiry or acceptance threshold is
+changed. Production behavior changes remain in the three existing owners, with
+no new registry, service or migration subsystem. The new 79-line harness helper
+only validates installation/restart evidence; total executable harness growth
+is 118 lines. Implementation complexity: 3/10; regression confidence: 8/10
+within the executed scopes; native platform qualification remains open.
+
 ### Packaged diagnostics use the ordinary staged Host
 
 On exact `87e4da1d` / merge commit `a664fbec`, the Windows packaged cold run
