@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import {
   closeProviderManageDialog,
   hasOneVisibleOpenCodeConnection,
   hasExactVisibleOpenCodeCount,
+  readColdDashboardManagementOutcomes,
+  verifyColdDashboardConnectedCount,
   verifyCompleteConnectedSourceSummary,
   verifyRealProviderCountResponse,
 } from './real-runtime.mjs';
@@ -66,6 +71,72 @@ test('misreported metadata, missing provider and partial responses fail closed',
   ]) {
     assert.throws(() => verifyRealProviderCountResponse(response));
   }
+});
+
+async function logFixture(t) {
+  const root = await mkdtemp(path.join(tmpdir(), 'opencode-diagnostics-e2e-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const logs = path.join(root, 'user-data/logs');
+  await mkdir(logs, { recursive: true });
+  return { root, logs };
+}
+
+function outcomeLog(value, overrides = {}) {
+  return JSON.stringify({ v: 1, process: 'main', level: 'diagnostic',
+    namespace: 'RuntimeProvider:Management', t: 'TEST-private-timestamp',
+    message: `Management outcome ${JSON.stringify(value)}`, ...overrides }) + '\n';
+}
+
+const finiteOutcome = { operation: 'management', stage: 'outcome',
+  code: 'held', reason: 'native-outcome-unknown' };
+
+test('cold failure evidence retains only exact finite Main outcomes from the existing logs', async t => {
+  const { root, logs } = await logFixture(t);
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), outcomeLog(finiteOutcome));
+  const catalog = { ...finiteOutcome, operation: 'catalog', code: 'busy', reason: 'unavailable' };
+  await writeFile(path.join(logs, 'app-errors.ndjson'),
+    outcomeLog(catalog) + outcomeLog(finiteOutcome, { namespace: 'TEST-private-secret' }) +
+    outcomeLog(finiteOutcome, { process: 'renderer' }) +
+    outcomeLog(finiteOutcome, { level: 'error', message: 'TEST-private-secret' }));
+  const evidence = await readColdDashboardManagementOutcomes(root);
+  assert.deepEqual(evidence, { status: 'observed', records: [finiteOutcome, catalog] });
+  assert(!JSON.stringify(evidence).includes('TEST-private'));
+});
+
+test('missing and malformed log evidence cannot fabricate a management outcome', async t => {
+  const { root, logs } = await logFixture(t);
+  assert.deepEqual(await readColdDashboardManagementOutcomes(root),
+    { status: 'unavailable', records: [] });
+  await writeFile(path.join(logs, 'app-errors.ndjson'),
+    outcomeLog({ ...finiteOutcome, reason: 'TEST-private-secret' }) +
+    outcomeLog({ ...finiteOutcome, token: 'TEST-private-secret' }) +
+    outcomeLog({ ...finiteOutcome, code: 'unknown-code' }) + '{malformed');
+  assert.deepEqual(await readColdDashboardManagementOutcomes(root),
+    { status: 'incomplete', records: [] });
+});
+
+test('cold failure log evidence is bounded by file bytes and sixteen records', async t => {
+  const { root, logs } = await logFixture(t);
+  await writeFile(path.join(logs, 'app-errors.1.ndjson'), outcomeLog(finiteOutcome).repeat(17));
+  await writeFile(path.join(logs, 'app-errors.ndjson'), Buffer.alloc(2 * 1024 * 1024 + 1));
+  assert.deepEqual(await readColdDashboardManagementOutcomes(root),
+    { status: 'incomplete', records: Array(16).fill(finiteOutcome) });
+});
+
+test('cold failure preserves its assertion and writes finite evidence without new UI probes', async t => {
+  const { root, logs } = await logFixture(t);
+  await writeFile(path.join(logs, 'app-errors.ndjson'), outcomeLog(finiteOutcome));
+  let evaluations = 0;
+  await assert.rejects(verifyColdDashboardConnectedCount({ root,
+    evaluate: async () => { evaluations++; return { settings: true }; },
+    send: async () => assert.fail('Failure evidence must not add a browser call'),
+  }), /Cold Dashboard did not show verified OpenCode connection count/);
+  assert.equal(evaluations, 1);
+  const receipt = JSON.parse(await readFile(path.join(root, 'cold-dashboard.json'), 'utf8'));
+  assert.equal(receipt.result, 'settings_opened_before_dashboard_proof');
+  assert.equal(receipt.connected, null);
+  assert.deepEqual(receipt.managementOutcomes, { status: 'observed', records: [finiteOutcome] });
+  assert(!JSON.stringify(receipt).includes('TEST-private'));
 });
 
 test('real V2 zero count rejects unknown, pending, malformed and stale identities', () => {

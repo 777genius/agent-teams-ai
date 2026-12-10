@@ -1,7 +1,7 @@
 // Genuine pinned runtime + controlled synthetic auth only. No live providers or inference.
 import assert from 'node:assert/strict';
 import { statSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 
@@ -106,6 +106,57 @@ export function verifyRealProviderCountResponse(directory) {
   return externalIdentities.length;
 }
 
+/** Failure evidence only: retain existing finite Main outcomes, never the raw log. */
+export async function readColdDashboardManagementOutcomes(root) {
+  const records = [];
+  let observed = false, incomplete = false;
+  const codes = ['invalid', 'conflict', 'busy', 'held', 'unavailable'];
+  const reasons = ['unqualified-version', 'generation-change-unqualified',
+    'native-version-mismatch', 'native-outcome-unknown', 'cleanup-unconfirmed',
+    'source-changed', 'configuration-invalid', 'configuration-changed', 'unavailable'];
+  for (const name of ['app-errors.1.ndjson', 'app-errors.ndjson']) {
+    let file;
+    try {
+      file = await open(path.join(root, 'user-data/logs', name), 'r');
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.size > 2 * 1024 * 1024) {
+        incomplete = true;
+        continue;
+      }
+      const bytes = Buffer.alloc(stat.size);
+      const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+      if (bytesRead !== stat.size || (await file.stat()).size !== stat.size) incomplete = true;
+      observed = true;
+      for (const line of bytes.toString('utf8', 0, bytesRead).split('\n')) {
+        if (!line) continue;
+        if (line.length > 16 * 1024) { incomplete = true; continue; }
+        try {
+          const row = JSON.parse(line);
+          if (row?.v !== 1 || row.process !== 'main' || row.level !== 'diagnostic' ||
+              row.namespace !== 'RuntimeProvider:Management' ||
+              typeof row.message !== 'string' || !row.message.startsWith('Management outcome '))
+            continue;
+          const value = JSON.parse(row.message.slice('Management outcome '.length));
+          if (!value || Object.keys(value).length !== 4 ||
+              !['catalog', 'management'].includes(value.operation) || value.stage !== 'outcome' ||
+              !codes.includes(value.code) || !reasons.includes(value.reason)) {
+            incomplete = true;
+            continue;
+          }
+          records.push({ operation: value.operation, stage: 'outcome',
+            code: value.code, reason: value.reason });
+          if (records.length > 16) { records.shift(); incomplete = true; }
+        } catch { incomplete = true; }
+      }
+    } catch (error) {
+      if (error?.code !== 'ENOENT') incomplete = true;
+    } finally {
+      if (file) await file.close().catch(() => { incomplete = true; });
+    }
+  }
+  return { status: incomplete ? 'incomplete' : observed ? 'observed' : 'unavailable', records };
+}
+
 /** The exact OpenCode count element has one numeric count in every locale. */
 export function hasOneVisibleOpenCodeConnection(text) {
   if (typeof text !== 'string' || !text.trim().startsWith('OpenCode')) return false;
@@ -156,6 +207,9 @@ export async function verifyColdDashboardConnectedCount({ root, evaluate, send }
     settingsVisited: false,
     liveAccounts: false,
     modelInferenceTested: false,
+    ...(outcome === 'passed' ? {} : {
+      managementOutcomes: await readColdDashboardManagementOutcomes(root),
+    }),
   }, null, 2));
   assert.equal(outcome, 'passed', 'Cold Dashboard did not show verified OpenCode connection count');
   const screenshot = await send('Page.captureScreenshot', { format: 'png' });

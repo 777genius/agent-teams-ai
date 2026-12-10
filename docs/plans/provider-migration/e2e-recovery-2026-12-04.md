@@ -4,6 +4,49 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Real provider count observation after `bf60412`
+
+Integration note: accept published `40e3c33584a03c87e93993c1b4a4ae0ec9d2b3ff`
+unchanged for the count verifier and its broader built-in-provider controls;
+withdraw the duplicate unpublished count fix. This follow-up adds only the
+failure-only finite-log observer and its four controls to those files.
+The earlier 18/18 receipt below describes the pre-integration local cohort.
+
+After adopting `40e3c3`, the combined real-runtime Node control file passes
+12/12 with no skips (Node 24.22.3, 0.317 s wall time); two-file fast lint
+passes. Independent review of all seven final files finds no blocker and
+confirms the published verifier and upstream controls remain unchanged.
+
+M15/M18 provider management, baseline main `d7bfffd9`, candidate `bf60412`:
+the Linux Electron artifact in run `48580969666` proves the cold Dashboard
+count is one before Settings (17 ms). The later IPC assertion rejects native
+rows `opencode` and `deepinfra`, although both the existing main UI policy and
+CLI verifier exclude the reserved OpenCode host from the connection count.
+Keep every raw-row, completeness and duplicate check; compare the remaining
+identities exactly with the single controlled provider. Qualify both row orders
+and retain built-in-only, additional-provider, duplicate and partial refusals.
+
+The Windows lane instead fails the unchanged 90-second cold count check. Its
+generic management error does not establish a cause: the finite Main outcome
+was written to the existing durable sink, which this workflow does not upload.
+On failure only, read at most 2 MiB from each existing current/rotated TEST log
+and retain at most 16 allowlisted operation/stage/code/reason records in the
+existing cold-Dashboard artifact. Preserve missing, malformed and truncated
+evidence as incomplete; export no raw messages, paths, credentials or timestamps.
+No new probe, Settings visit, deadline, production telemetry or provider policy.
+Estimate: 60–80 harness lines plus focused Node controls; complexity 2/10,
+reliability 8/10, confidence 9/10 for the observer contract, no native PASS claim.
+
+The nearest verifier control first reproduces the native artifact mismatch:
+seven tests pass and only the built-in-plus-controlled-provider case fails.
+After correction, the existing real-runtime verifier and unchanged CLI policy
+cohort pass 18/18 with no skips on Node 24.22.3 (0.35 s); syntax, two-file fast
+lint and whitespace checks pass. The executable harness delta is +59 lines,
+with no new helper file. The controls also prove strict finite-log extraction,
+missing/malformed/oversize/overflow handling, and failure receipt persistence
+without another browser call. This does not establish the Windows refusal cause
+or replace fresh native Electron qualification on the published candidate.
+
 ### Preserve the complete Windows native sequence inside its original stage windows
 
 M01/M09 and the existing native tool/permission/attachment controls, candidate
@@ -2525,6 +2568,31 @@ Measured receipts: `native-diagnostics-manual-measured-result.json`
 (SHA256 `ce3f4214798354bd4efd7c25b2781a6f064c3491fd6915fb5754e4399f4be54c`), retained in the continuation's local audit evidence.
 The byte-level withdrawal receipt is
 `ci-audit/diagnostics-resource-withdrawn/manifest.json`.
+
+### Original Windows V2 Host CPU sampler remains bounded (10 December)
+
+Exact `bf60412` run `48580969641`, Windows x64 job `149274321433`,
+artifact `16421334736`, timed out at the original 300-second scenario bound.
+Its first Host already used 10 ms CPU sampling; the raw profile exceeded the
+16 MiB collector cap and was discarded. The artifact contains only three JSON
+files, so no actual hot stack can be recovered from that run. The capped
+`fileBytes` value is a lower bound, not the original file's exact size.
+
+Select 50 ms only for the first source Host epoch on Windows x64. All other
+callers retain the existing 10 ms default. The selected interval is reported
+for unavailable original profiles too; no started Host means no invented
+interval. Original process/file identity checks, parser and privacy limits,
+raw-file retirement, native behavior and every functional deadline remain.
+Fewer samples may make the next profile usable; neither fitting 16 MiB nor
+improving E2E performance is established by this diagnostic-only change.
+
+The existing profiler control, parameterized for default 10 ms and explicit
+50 ms, passes 2/2 on verified Node 24.21.0, including actual child argv,
+available/missing/empty/oversized projections and invalid option refusals.
+The initial Node 24.22.3 attempt failed at the existing observer version gate
+before reaching interval assertions; it is not a change-specific regression.
+Scope: four existing TEST files, zero production LOC; complexity 1/10,
+reliability 8/10, confidence 9/10 for sampler selection and bounded evidence.
 
 ### Diagnostic Retry preserves the required normal restart (10 December)
 

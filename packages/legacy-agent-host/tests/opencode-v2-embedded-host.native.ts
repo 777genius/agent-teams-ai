@@ -303,7 +303,9 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
         profileHash: createHash('sha256').update(bytes).digest('hex'),
         ...(passive ? { testImports: [new URL('./fixtures/native-opencode-team/passive-diagnostics.ts', import.meta.url).href],
           onDiagnostic: (chunk: Buffer) => passive.accept(chunk, epoch),
-          ...(epoch === 1 ? { testCpuProfile: true as const } : {}) } : {}) });
+          ...(epoch === 1 ? { testCpuProfile: true as const,
+            ...(process.platform === 'win32' && process.arch === 'x64'
+              ? { testCpuProfileIntervalUs: 50_000 as const } : {}) } : {}) } : {}) });
       if (passive && epoch === 1) originalProfiledHost = child;
       return child;
     };

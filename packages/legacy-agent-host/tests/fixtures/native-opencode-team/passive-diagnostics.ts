@@ -343,6 +343,7 @@ type CpuUnavailable = 'not-started' | 'host-not-exited' | 'missing' | 'stat-fail
   'empty-profile' | 'profile-over-limit' | 'open-failed' | 'read-failed' | 'incomplete-read' |
   'changed-file' | 'invalid-profile' | 'discard-failed';
 const maximumCpuBytes = 16 * 1024 * 1024;
+type CpuSamplingIntervalUs = 1000 | 10000 | 50000;
 type CpuFileSize = {
   /** Exact within the read limit; a capped lower bound when fileOverLimit is true. */
   fileBytes?: number;
@@ -358,8 +359,9 @@ type CpuNamespaceTotals = { family: typeof cpuNamespaceFamilies[number]; exclusi
   exclusiveSampledUs: number };
 type CpuControllerLockTotals = { phase: typeof cpuControllerLockPhases[number]; exclusiveSamples: number;
   exclusiveSampledUs: number };
-export type OriginalHostCpuProfile = CpuFileSize & ({ status: 'unavailable'; reason: CpuUnavailable; rawDiscarded: boolean } | {
-  status: 'available'; rawDiscarded: boolean; samplingIntervalUs: 1000 | 10000; profileDurationUs: number;
+export type OriginalHostCpuProfile = CpuFileSize & ({ status: 'unavailable'; reason: CpuUnavailable; rawDiscarded: boolean;
+  samplingIntervalUs?: CpuSamplingIntervalUs } | {
+  status: 'available'; rawDiscarded: boolean; samplingIntervalUs: CpuSamplingIntervalUs; profileDurationUs: number;
   sampledUs: number; unsampledUs: number; nodeCount: number; sampleCount: number;
   attribution: 'nearest-allowlisted-stack-frame'; categories: CpuTotals[];
   /** Partition of the unchanged exclusive team-writer-authority totals, not additional sampled time. */
@@ -455,7 +457,7 @@ function cpuControllerLockPhase(frame: Record<string, unknown>): number | undefi
   return undefined;
 }
 
-function projectCpuProfile(raw: unknown, samplingIntervalUs: 1000 | 10000): OriginalHostCpuProfile {
+function projectCpuProfile(raw: unknown, samplingIntervalUs: CpuSamplingIntervalUs): OriginalHostCpuProfile {
   const invalid = (): never => { throw new Error('Invalid TEST CPU profile'); };
   const value = record(raw), start = integer(value.startTime, Number.MAX_SAFE_INTEGER),
     end = integer(value.endTime, Number.MAX_SAFE_INTEGER);
@@ -562,10 +564,10 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: 1000 | 10000): Orig
 
 /** Read after the original process exits. This measures sampled Host stacks, not Bun CPU or request latency. */
 export async function readOriginalHostCpuProfile(
-  path: string | undefined, originalExited: boolean, samplingIntervalUs: 1000 | 10000 = 1000
+  path: string | undefined, originalExited: boolean, samplingIntervalUs: CpuSamplingIntervalUs = 1000
 ): Promise<OriginalHostCpuProfile> {
   if (!path) return { status: 'unavailable', reason: 'not-started', rawDiscarded: true };
-  if (!originalExited) return { status: 'unavailable', reason: 'host-not-exited', rawDiscarded: false };
+  if (!originalExited) return { status: 'unavailable', reason: 'host-not-exited', rawDiscarded: false, samplingIntervalUs };
   let result: OriginalHostCpuProfile = { status: 'unavailable', reason: 'stat-failed', rawDiscarded: false };
   let reason: CpuUnavailable = 'stat-failed';
   const fileSize: CpuFileSize = {};
@@ -615,7 +617,7 @@ export async function readOriginalHostCpuProfile(
     if (record(error).code === 'ENOENT') result.rawDiscarded = true;
     else result = { status: 'unavailable', reason: 'discard-failed', rawDiscarded: false };
   }
-  return { ...result, ...fileSize };
+  return { ...result, ...fileSize, samplingIntervalUs };
 }
 
 /** Classify the pinned Undici Buffer-pair shape; no raw header value is retained. */
