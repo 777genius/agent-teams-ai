@@ -28,6 +28,28 @@ test('one genuine connected provider qualifies the display-only IPC evidence', (
   assert.equal(verifyRealProviderCountResponse(connected()), 1);
 });
 
+test('native built-in OpenCode is not a second external connection', () => {
+  const deepinfra = { providerId: 'deepinfra', state: 'connected' };
+  const builtin = { providerId: 'opencode', state: 'connected' };
+  const unrelated = { providerId: 'openai', state: 'connected' };
+  const directory = entries => connected({
+    entries, totalCount: entries.length, returnedCount: entries.length,
+  });
+  for (const entries of [[builtin, deepinfra], [deepinfra, builtin]]) {
+    assert.equal(verifyRealProviderCountResponse(directory(entries)), 1);
+  }
+  for (const entries of [
+    [builtin], [deepinfra, unrelated], [builtin, deepinfra, unrelated],
+    [builtin, { ...builtin, providerId: 'OpenCode' }, deepinfra],
+    [deepinfra, { ...builtin, state: 'available' }],
+  ]) {
+    assert.throws(() => verifyRealProviderCountResponse(directory(entries)));
+  }
+  assert.throws(() => verifyRealProviderCountResponse({
+    ...directory([builtin, deepinfra]), totalCount: 1,
+  }));
+});
+
 test('misreported metadata, missing provider and partial responses fail closed', () => {
   for (const response of [
     connected({ filter: 'all' }),

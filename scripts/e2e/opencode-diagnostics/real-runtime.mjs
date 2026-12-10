@@ -99,8 +99,11 @@ export function verifyRealProviderCountResponse(directory) {
     return entry.providerId.toLowerCase().trim();
   });
   assert.equal(new Set(identities).size, identities.length, 'Duplicate provider identity');
-  assert.deepEqual(identities, [PROVIDER], 'Synthetic test connection not reflected through IPC');
-  return identities.length;
+  // The native catalog may include its built-in OpenCode route. Like the
+  // Dashboard and Settings, count external connections, not the runtime itself.
+  const externalIdentities = identities.filter(id => id !== 'opencode');
+  assert.deepEqual(externalIdentities, [PROVIDER], 'Synthetic test connection not reflected through IPC');
+  return externalIdentities.length;
 }
 
 /** The exact OpenCode count element has one numeric count in every locale. */
