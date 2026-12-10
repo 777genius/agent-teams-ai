@@ -67,7 +67,7 @@ function originalNamespaceValidator(context: Record<string, unknown>): () => voi
     classStart = 'export class TeamOwnerStore';
   const begin =
       '  private validateNamespace(previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {',
-    end = '\n  read<T>';
+    end = '\n  metadata(';
   for (const marker of [helpers, classStart, begin, end])
     assert.equal(source.split(marker).length, 2);
   const program =
