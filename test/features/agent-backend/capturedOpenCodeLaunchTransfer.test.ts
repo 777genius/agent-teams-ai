@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-import { expect, it, onTestFailed, onTestFinished } from 'vitest';
+import { expect, it, onTestFailed, onTestFinished, vi } from 'vitest';
 
 import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
@@ -24,6 +24,7 @@ import { teamHostProfileSchema } from '../../../packages/legacy-agent-host/dist/
 import { executeTeamModelProbe, teamModelProbeProfile } from '../../../packages/legacy-agent-host/dist/composition/teamLaunchModelProbe.js';
 import { managementDigest } from '../../../packages/legacy-agent-host/dist/management/identity.js';
 import { runtimeDigest } from '../../../packages/legacy-agent-host/dist/runtime/identity.js';
+import { TeamLaunchOwner } from '../../../packages/legacy-agent-host/dist/team-launch/TeamLaunchOwner.js';
 import { prepareRuntimeTemplateFixture } from '../../../packages/legacy-agent-host/tests/fixtures/prepared-runtime-templates.ts';
 import { legacyReadinessReference } from '../../../packages/legacy-agent-host/tests/fixtures/readiness-origin.ts';
 import { projectBackendResult } from '../../../src/features/agent-backend/main/adapters/output/projectBackendResult';
@@ -33,7 +34,7 @@ import { captureLocalModelReadinessOrigin, captureRequestReadinessBudget, create
 import { FileTeamModelProbeIntents } from '../../../src/features/agent-backend/main/infrastructure/FileTeamModelProbeIntents';
 import { JsonLocalProviderPrivateNetworkApprovalStore } from '../../../src/features/runtime-provider-management/main/readiness';
 import { parseOpenCodeQualifiedModelRef } from '../../../src/shared/utils/opencodeModelRef';
-import { readEmulatedSourceActionProbe } from '../../../tools/owned-process-broker/nativeEmulatedSourceReadiness';
+import { emulatedSourceOpenCodeRequestTimeoutMs, readEmulatedSourceActionProbe } from '../../../tools/owned-process-broker/nativeEmulatedSourceReadiness';
 
 import type { TeamLaunchRecord } from '../../../packages/legacy-agent-host/dist/team-launch/contracts.js';
 import type { BackendLaunchModelSelection } from '../../../src/features/agent-backend/contracts/launch';
@@ -48,6 +49,34 @@ function observeFailure(read: () => Record<string, unknown>) {
     try { console.error(JSON.stringify({ kind: 'TEST_OPENCODE_TRANSFER_FAILURE', ...read() })); }
     catch { /* Diagnostics cannot change the original failure. */ }
   });
+}
+
+/** Observe the same owner flight instead of repeatedly reading during preparation. */
+function observeLaunchPreparation(memberId: string) {
+  const original = TeamLaunchOwner.prototype.startMember;
+  const pending = new Set<Promise<void>>();
+  const observer = vi.spyOn(TeamLaunchOwner.prototype, 'startMember').mockImplementation(function (
+    this: TeamLaunchOwner, ...args: Parameters<typeof original>
+  ) {
+    const result = original.apply(this, args);
+    if (result && args[0] === memberId) { pending.add(result); void result.catch(() => {}); }
+    return result;
+  });
+  const restore = () => observer.mockRestore();
+  onTestFinished(restore);
+  return { restore, async waitUntil(deadline: number) {
+    assert.equal(pending.size, 1, 'One original member preparation');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        Promise.all(pending),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('Original finite Runtime readiness budget')),
+            Math.max(0, deadline - performance.now()));
+        }),
+      ]);
+    } finally { if (timer !== undefined) clearTimeout(timer); }
+  } };
 }
 
 /** Finite peer only: no vendor binary, authentication or inference is used. */
@@ -124,142 +153,145 @@ await import(${JSON.stringify(pathToFileURL(source).href)});\n`;
   } };
 }
 
+// Each independent TEST owner receives the ordinary case budget; no product deadline changes.
 // POSIX finite shebang fixture; Windows custody remains under its separate native gate.
-it('unchanged OpenCode readiness binds the original product roster before capture, with one finite probe', { skip: process.platform === 'win32' }, async () => {
+it.each([false, true])('unchanged OpenCode readiness binds the original product roster before capture, with one finite probe (prospective=%s)', { skip: process.platform === 'win32' }, async (prospective) => {
   let branch: boolean | null = null, stage = 'fixture', cleanup = 'not-started';
   let details: () => unknown = () => null;
   observeFailure(() => ({ case: 'roster', prospective: branch, stage, cleanup, details: details() }));
-  for (const prospective of [false, true]) {
-    branch = prospective; stage = 'fixture'; cleanup = 'not-started'; details = () => null;
-    const f = await fixture();
-    try {
-      const handle = { handleId: 'TEST-handle' }, teamId = f.team.definition.binding.teamId;
-      // Retain the old launch source explicitly; startup now restores only metadata.
-      if (!prospective) {
-        stage = 'initial-capture';
-        await f.runtime.executeLaunch(teamId, 'capture', 'TEST-initial-capture', { initial: true });
-      }
-      const read = async () => projectLaunchModelConfiguration(prospective
-        ? await f.runtime.executeLaunch(teamId, 'model.configuration.read', 'TEST-read', {})
-        : modelConfigurationFromLaunch(f.runtime.executeLaunch(teamId, 'configuration.read', 'TEST-read', {})));
-      stage = 'configuration';
-      const view = await read(), roster = f.team.connection.readRoster();
-      if (prospective) {
-        expect(view.source.sourceId).toMatch(/^saved-model-/);
-        expect(view.source.rosterRevision).toBe(roster.revision);
-      } else {
-        expect(view.source.sourceId).toBe(f.team.definition.scope.runId);
-        expect(view.source.rosterRevision).not.toBe(roster.revision);
-      }
-      let probeCommand = '', selection: BackendLaunchModelSelection;
-      const observations: string[] = [];
-      let firstFailure: string | undefined;
-      details = () => ({ observations, firstFailure: firstFailure ?? null });
-      const observe = (operation: 'configuration' | 'read' | 'start' | 'cancel' | 'unexpected',
-        stage: 'entry' | 'origin-returned' | 'probe-returned' | 'returned' | 'threw') => {
-        try { if (observations.length < 32) observations.push(operation + ':' + stage); } catch { /* Passive only. */ }
-      };
-      const observeFailure = (error: unknown) => {
-        try {
-          if (firstFailure !== undefined) return;
-          const code = error && typeof error === 'object' ? Object.getOwnPropertyDescriptor(error, 'code')?.value : undefined;
-          firstFailure = typeof code === 'string' &&
-            ['held', 'invalid', 'conflict', 'busy', 'cancelled', 'timeout', 'ENOENT', 'EACCES', 'EPERM'].includes(code)
-            ? code : 'other';
-        } catch { firstFailure = 'other'; }
-      };
-      const invoke = async (request: BackendOperationRequest, budget?: LocalModelReadinessContext): Promise<BackendOperationResult> => {
-        const operation = request.operation === 'team.launch.model.configuration.read' ? 'configuration'
-          : request.operation === 'team.launch.probe.start' ? 'start'
-            : request.operation === 'team.launch.probe.read' ? 'read'
-              : request.operation === 'team.launch.probe.cancel' ? 'cancel' : 'unexpected';
-        observe(operation, 'entry');
-        try {
-          if (request.operation === 'team.launch.model.configuration.read') {
-            const value = await read();
-            observe(operation, 'returned');
-            return { ok: true, value };
+  branch = prospective; stage = 'fixture'; cleanup = 'not-started'; details = () => null;
+  const f = await fixture();
+  try {
+    const handle = { handleId: 'TEST-handle' }, teamId = f.team.definition.binding.teamId;
+    // Retain the old launch source explicitly; startup now restores only metadata.
+    if (!prospective) {
+      stage = 'initial-capture';
+      await f.runtime.executeLaunch(teamId, 'capture', 'TEST-initial-capture', { initial: true });
+    }
+    const read = async () => projectLaunchModelConfiguration(prospective
+      ? await f.runtime.executeLaunch(teamId, 'model.configuration.read', 'TEST-read', {})
+      : modelConfigurationFromLaunch(f.runtime.executeLaunch(teamId, 'configuration.read', 'TEST-read', {})));
+    stage = 'configuration';
+    const view = prospective ? undefined : await read(), roster = f.team.connection.readRoster();
+    if (!prospective) {
+      expect(view!.source.sourceId).toBe(f.team.definition.scope.runId);
+      expect(view!.source.rosterRevision).not.toBe(roster.revision);
+    }
+    let checkedInitialConfiguration = false;
+    let probeCommand = '', selection: BackendLaunchModelSelection;
+    const observations: string[] = [];
+    let firstFailure: string | undefined;
+    details = () => ({ observations, firstFailure: firstFailure ?? null });
+    const observe = (operation: 'configuration' | 'read' | 'start' | 'cancel' | 'unexpected',
+      stage: 'entry' | 'origin-returned' | 'probe-returned' | 'returned' | 'threw') => {
+      try { if (observations.length < 32) observations.push(operation + ':' + stage); } catch { /* Passive only. */ }
+    };
+    const observeFailure = (error: unknown) => {
+      try {
+        if (firstFailure !== undefined) return;
+        const code = error && typeof error === 'object' ? Object.getOwnPropertyDescriptor(error, 'code')?.value : undefined;
+        firstFailure = typeof code === 'string' &&
+          ['held', 'invalid', 'conflict', 'busy', 'cancelled', 'timeout', 'ENOENT', 'EACCES', 'EPERM'].includes(code)
+          ? code : 'other';
+      } catch { firstFailure = 'other'; }
+    };
+    const invoke = async (request: BackendOperationRequest, budget?: LocalModelReadinessContext): Promise<BackendOperationResult> => {
+      const operation = request.operation === 'team.launch.model.configuration.read' ? 'configuration'
+        : request.operation === 'team.launch.probe.start' ? 'start'
+          : request.operation === 'team.launch.probe.read' ? 'read'
+            : request.operation === 'team.launch.probe.cancel' ? 'cancel' : 'unexpected';
+      observe(operation, 'entry');
+      try {
+        if (request.operation === 'team.launch.model.configuration.read') {
+          const value = await read();
+          if (prospective && !checkedInitialConfiguration) {
+            expect(value.source.sourceId).toMatch(/^saved-model-/);
+            expect(value.source.rosterRevision).toBe(roster.revision);
+            checkedInitialConfiguration = true;
           }
-          if (!['team.launch.probe.start', 'team.launch.probe.read', 'team.launch.probe.cancel'].includes(request.operation))
-            assert.fail('Unexpected operation');
-          const action = request.operation.slice('team.launch.probe.'.length) as 'start' | 'read' | 'cancel';
-          const origin = action === 'start' ? await captureLocalModelReadinessOrigin({ kind: 'team', owner: f.profile.owner,
-            contextId: 'local', commandId: request.commandId, selection: { handleId: handle.handleId,
-              scope: f.team.definition.scope, payload: request.payload }, workspaces: [f.workspace],
-            targets: [{ workspace: f.workspace, providerId: 'test-provider' }],
-            current() { /* One original TEST owner and selection. */ }, budget: budget!,
-            home: join(f.scope, 'home'), environment: f.profile.runtime!.members[0].environment }) : undefined;
-          if (action === 'start') observe(operation, 'origin-returned');
-          if (action === 'start') { expect(probeCommand).toBe(''); probeCommand = request.commandId; }
-          const value = await executeTeamModelProbe({ runtime: f.runtime, management: f.management, teamId,
-            commandId: request.commandId, action, payload: request.payload, ...(origin ? { readiness: {
-              preparation: { origin, remainingMs: budget!.remainingMs() }, owner: f.profile.owner,
-              handleId: handle.handleId, scope: f.team.definition.scope } } : {}) });
-          observe(operation, 'probe-returned');
-          return projectBackendResult(request, { ok: true, value });
-        } catch (error) {
-          observe(operation, 'threw');
-          observeFailure(error);
-          throw error;
+          observe(operation, 'returned');
+          return { ok: true, value };
         }
-      };
-      stage = 'model-preparation';
-      if (prospective) {
-        const prepared = await prepareCapturedTeamModels({ backend: { invoke }, handle,
-          intents: new FileTeamModelProbeIntents(join(f.root, 'intents'), f.root), isCurrent: () => true,
-          request: { cwd: f.workspace, providerId: 'opencode', preparationId: 'TEST-preparation',
-            modelChecks: [{ providerId: 'opencode', model: 'test-provider/TEST-model', targets: [{ kind: 'lead' }] }] } });
-        expect(prepared.ready, JSON.stringify({ publicMessage: prepared.message,
-          observations, firstFailure: firstFailure ?? null })).toBe(true);
-        expect(prepared.capturedTeamReadiness?.selections).toHaveLength(1);
-        selection = prepared.capturedTeamReadiness!.selections![0]!;
-        expect(selection.draft).toEqual({ providerId: 'opencode', target: { kind: 'lead' }, workspace: f.workspace });
-      } else {
-        selection = { launchId: view.source.sourceId, rosterRevision: view.source.rosterRevision,
-          memberId: 'alice-id', model: 'test-provider/TEST-model' };
-        const deadline = Date.now() + 100000;
-        await invoke({ handle, commandId: 'TEST-old-probe', operation: 'team.launch.probe.start', payload: selection },
-          { remainingMs: () => deadline - Date.now() });
-        stage = 'capture-probe-profile';
-        const selected = await f.runtime.captureLaunchModelProbe(teamId, selection, 'read');
-        stage = 'await-probe-settlement';
-        await f.management.probes.awaitPrepared(probeCommand, selected.context);
-        stage = 'retained-probe-read';
-        expect(f.management.probes.readRetainedProbe(probeCommand, selected.context)).toMatchObject({
-          phase: 'completed', ok: true, resourceHeld: false });
+        if (!['team.launch.probe.start', 'team.launch.probe.read', 'team.launch.probe.cancel'].includes(request.operation))
+          assert.fail('Unexpected operation');
+        const action = request.operation.slice('team.launch.probe.'.length) as 'start' | 'read' | 'cancel';
+        const origin = action === 'start' ? await captureLocalModelReadinessOrigin({ kind: 'team', owner: f.profile.owner,
+          contextId: 'local', commandId: request.commandId, selection: { handleId: handle.handleId,
+            scope: f.team.definition.scope, payload: request.payload }, workspaces: [f.workspace],
+          targets: [{ workspace: f.workspace, providerId: 'test-provider' }],
+          current() { /* One original TEST owner and selection. */ }, budget: budget!,
+          home: join(f.scope, 'home'), environment: f.profile.runtime!.members[0].environment }) : undefined;
+        if (action === 'start') observe(operation, 'origin-returned');
+        if (action === 'start') { expect(probeCommand).toBe(''); probeCommand = request.commandId; }
+        const value = await executeTeamModelProbe({ runtime: f.runtime, management: f.management, teamId,
+          commandId: request.commandId, action, payload: request.payload, ...(origin ? { readiness: {
+            preparation: { origin, remainingMs: budget!.remainingMs() }, owner: f.profile.owner,
+            handleId: handle.handleId, scope: f.team.definition.scope } } : {}) });
+        observe(operation, 'probe-returned');
+        return projectBackendResult(request, { ok: true, value });
+      } catch (error) {
+        observe(operation, 'threw');
+        observeFailure(error);
+        throw error;
       }
-      stage = 'receipt-and-sources';
-      const durable = new FileManagementCommandStore(f.profile.owner.storageRoot).read(probeCommand);
-      assert.ok(durable?.kind === 'model.probe' && durable.localModelReadinessOrigin);
-      const sources = readinessOriginSources(durable.localModelReadinessOrigin);
-      expect(sources.some(source => source.present)).toBe(true);
-      for (const source of sources) {
-        if (source.present) {
-          expect(source).toMatchObject({ fingerprintKdf: { version: 1 } });
-          expect(source.digest).not.toBe(legacyReadinessReference(source.path, source.root).digest);
-        } else expect(Object.hasOwn(source, 'fingerprintKdf')).toBe(false);
-      }
-      expect(JSON.stringify(durable.localModelReadinessOrigin)).not.toContain('TEST-LOCALHOST-ONLY');
-      stage = 'roster-capture';
-      const expected = { expectedRevision: roster.revision, savedSettings: { ...roster.savedSettings!, prompt: 'TEST_UI_BOOT' }, members: [] };
-      f.team.connection.replaceRoster({ commandId: 'TEST-roster-CAS', ...expected });
-      const capture = () => f.runtime.executeLaunch(teamId, 'capture', 'TEST-capture', { rosterCommandId: 'TEST-roster-CAS' }, {
-        preparationId: 'TEST-preparation', remainingMs: 90000, probes: [{ commandId: probeCommand, selection }],
-        roster: { commandId: 'TEST-roster-CAS', expected } });
-      if (prospective) {
-        await capture();
-        expect(f.team.owner.runtimeCaptures(f.profile.principalId)).toHaveLength(1);
-      } else {
-        await expect(capture()).rejects.toMatchObject({ code: 'held' });
-        expect(f.team.owner.runtimeCaptures(f.profile.principalId)).toEqual([]);
-      }
-      stage = 'effects';
-      const effects = (await readFile(join(f.scope, 'effects.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-      expect(effects.filter(row => row.event === 'input')).toEqual([expect.objectContaining({ marker: 'TEST_MODEL_PROBE' })]);
-      expect(effects.filter(row => row.event === 'launch')).toHaveLength(1);
-      expect(effects.some(row => row.event === 'failure' || row.event === 'connected')).toBe(false);
-    } finally { cleanup = 'started'; await f.close(); cleanup = 'completed'; }
-  }
+    };
+    stage = 'model-preparation';
+    if (prospective) {
+      const prepared = await prepareCapturedTeamModels({ backend: { invoke }, handle,
+        intents: new FileTeamModelProbeIntents(join(f.root, 'intents'), f.root), isCurrent: () => true,
+        request: { cwd: f.workspace, providerId: 'opencode', preparationId: 'TEST-preparation',
+          modelChecks: [{ providerId: 'opencode', model: 'test-provider/TEST-model', targets: [{ kind: 'lead' }] }] } });
+      expect(prepared.ready, JSON.stringify({ publicMessage: prepared.message,
+        observations, firstFailure: firstFailure ?? null })).toBe(true);
+      expect(checkedInitialConfiguration).toBe(true);
+      expect(prepared.capturedTeamReadiness?.selections).toHaveLength(1);
+      selection = prepared.capturedTeamReadiness!.selections![0]!;
+      expect(selection.draft).toEqual({ providerId: 'opencode', target: { kind: 'lead' }, workspace: f.workspace });
+    } else {
+      selection = { launchId: view!.source.sourceId, rosterRevision: view!.source.rosterRevision,
+        memberId: 'alice-id', model: 'test-provider/TEST-model' };
+      const deadline = Date.now() + 100000;
+      await invoke({ handle, commandId: 'TEST-old-probe', operation: 'team.launch.probe.start', payload: selection },
+        { remainingMs: () => deadline - Date.now() });
+      stage = 'capture-probe-profile';
+      const selected = await f.runtime.captureLaunchModelProbe(teamId, selection, 'read');
+      stage = 'await-probe-settlement';
+      await f.management.probes.awaitPrepared(probeCommand, selected.context);
+      stage = 'retained-probe-read';
+      expect(f.management.probes.readRetainedProbe(probeCommand, selected.context)).toMatchObject({
+        phase: 'completed', ok: true, resourceHeld: false });
+    }
+    stage = 'receipt-and-sources';
+    const durable = new FileManagementCommandStore(f.profile.owner.storageRoot).read(probeCommand);
+    assert.ok(durable?.kind === 'model.probe' && durable.localModelReadinessOrigin);
+    const sources = readinessOriginSources(durable.localModelReadinessOrigin);
+    expect(sources.some(source => source.present)).toBe(true);
+    for (const source of sources) {
+      if (source.present) {
+        expect(source).toMatchObject({ fingerprintKdf: { version: 1 } });
+        expect(source.digest).not.toBe(legacyReadinessReference(source.path, source.root).digest);
+      } else expect(Object.hasOwn(source, 'fingerprintKdf')).toBe(false);
+    }
+    expect(JSON.stringify(durable.localModelReadinessOrigin)).not.toContain('TEST-LOCALHOST-ONLY');
+    stage = 'roster-capture';
+    const expected = { expectedRevision: roster.revision, savedSettings: { ...roster.savedSettings!, prompt: 'TEST_UI_BOOT' }, members: [] };
+    f.team.connection.replaceRoster({ commandId: 'TEST-roster-CAS', ...expected });
+    const capture = () => f.runtime.executeLaunch(teamId, 'capture', 'TEST-capture', { rosterCommandId: 'TEST-roster-CAS' }, {
+      preparationId: 'TEST-preparation', remainingMs: 90000, probes: [{ commandId: probeCommand, selection }],
+      roster: { commandId: 'TEST-roster-CAS', expected } });
+    if (prospective) {
+      await capture();
+      expect(f.team.owner.runtimeCaptures(f.profile.principalId)).toHaveLength(1);
+    } else {
+      await expect(capture()).rejects.toMatchObject({ code: 'held' });
+      expect(f.team.owner.runtimeCaptures(f.profile.principalId)).toEqual([]);
+    }
+    stage = 'effects';
+    const effects = (await readFile(join(f.scope, 'effects.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    expect(effects.filter(row => row.event === 'input')).toEqual([expect.objectContaining({ marker: 'TEST_MODEL_PROBE' })]);
+    expect(effects.filter(row => row.event === 'launch')).toHaveLength(1);
+    expect(effects.some(row => row.event === 'failure' || row.event === 'connected')).toBe(false);
+  } finally { cleanup = 'started'; await f.close(); cleanup = 'completed'; }
 });
 
 /** The source gate's aggregate route: original capture, then original action readiness. */
@@ -296,6 +328,7 @@ it('captured OpenCode bare Start stays held while its original aggregate probe p
     branch = prepared; stage = 'fixture'; cleanup = 'not-started';
     lastRuntime = undefined; refusalBinding = undefined; firstRefusal = undefined;
     const f = await fixture({ runtimeEnabled: true, projectConfiguration: false });
+    const preparation = prepared ? observeLaunchPreparation('alice-id') : undefined;
     try {
       stage = 'capture';
       const teamId = f.team.definition.binding.teamId, handleId = 'TEST-action-handle', contextId = 'local';
@@ -305,7 +338,8 @@ it('captured OpenCode bare Start stays held while its original aggregate probe p
       const view = projectLaunchConfiguration(await f.runtime.executeLaunch(teamId, 'capture',
         'TEST-action-capture', { rosterCommandId }));
       const payload = { launchId: view.launch.launchId, rosterRevision: view.launch.rosterRevision };
-      const commandId = 'TEST-action-start', budget = captureRequestReadinessBudget(15000);
+      // Use the existing source Desktop V1 caller ceiling, captured once before origin.
+      const commandId = 'TEST-action-start', budget = captureRequestReadinessBudget(emulatedSourceOpenCodeRequestTimeoutMs);
       expect(f.runtime.readModelReadinessCapture(teamId, payload)).toBeNull();
       expect(view.launch.admission).toBeUndefined();
       expect(view.launch.members).toHaveLength(1);
@@ -346,6 +380,8 @@ it('captured OpenCode bare Start stays held while its original aggregate probe p
         return value as Record<string, unknown>;
       };
       const deadline = performance.now() + 15000;
+      stage = 'runtime-preparation';
+      await preparation!.waitUntil(deadline);
       let runtime = await read();
       assert.ok(performance.now() < deadline, 'Original finite Runtime observation budget');
       while (runtime.nativeReady !== true) {
@@ -386,6 +422,9 @@ it('captured OpenCode bare Start stays held while its original aggregate probe p
       expect(await read()).toMatchObject({ phase: 'closed', custody: 'released', nativeReady: false });
       await expect(readFile(approvalPath)).rejects.toMatchObject({ code: 'ENOENT' });
       await expect(readFile(join(f.workspace, 'opencode.json'))).rejects.toMatchObject({ code: 'ENOENT' });
-    } finally { cleanup = 'started'; await f.close(); cleanup = 'completed'; }
+    } finally {
+      preparation?.restore();
+      cleanup = 'started'; await f.close(); cleanup = 'completed';
+    }
   }
 });

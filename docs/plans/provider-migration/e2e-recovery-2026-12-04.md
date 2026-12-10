@@ -4,6 +4,84 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Qualify the frontend fixture against the current source-gate caller
+
+On published `d9a9ac4c`, the original combined roster test spends one default
+15-second case budget on two independent TEST owners. Each has its own
+namespace, probe, effect assertions and awaited cleanup. Remove only the
+extra prospective setup configuration read: the same two source assertions
+now run on the helper's first actual configuration result, and its mandatory
+closing read/fingerprint comparison remains. Select the two independent cases
+with sequential `it.each`. Each retains the default 15 seconds; the pair can
+now take up to 30 seconds. This is an explicit outer harness change, not a
+product latency improvement. Both cases passed in 6.168 and 9.371 seconds.
+
+The aggregate test can observe the existing `TeamLaunchOwner.startMember`
+completion without repeatedly reading Runtime during preparation. Reuse the
+existing Host-test passthrough pattern: call the original method once, retain
+its exact promise for the selected member, and restore the observer. The
+original post-Start 15-second observation deadline bounds that wait. Then the
+unchanged actual Runtime read, post-read deadline, nativeReady loop, receipt,
+one-probe/one-Runtime effects, replay, Stop and cleanup assertions still apply.
+Completion alone is not success: abandonment resolves the same promise.
+
+This observation correction alone does not establish a reliable 15-second
+request result. The isolated aggregate passed in 22.561 seconds, but the full
+file still failed at startup authority. A temporary passthrough observer of
+the actual journal writes showed claim after 6.030 seconds of the native
+attempt, followed by request expiry at about 15.081 seconds from capture,
+while 2.458 seconds remained on that attempt. The temporary observer was
+removed. Preserve these earlier failures; they are not reclassified as PASS.
+
+The selected positive functional fixture now uses the existing
+`emulatedSourceOpenCodeRequestTimeoutMs` (60,000 ms) as its initial request
+input, captured once before origin. This explicitly changes this test's
+request allowance from 15,000 to 60,000 ms. It aligns with the current source
+profile, its actual `nativeEmulatedProfile` caller, and the existing
+`native-emulated-source-observation-budget` tests, which extract the Desktop
+V1 60-second profile and verify decreasing original preparation time even
+when readiness is observed after 15 seconds. Plan29 also records historical
+15-to-60 and back-to-15 decisions; the old 15-second result is not a typo or
+a newly qualified latency gate. The current functional caller result must
+remain distinct from that historical failure.
+
+Keep the native attempt at 10 seconds, post-Start observation at 15 seconds,
+aggregate outer case at 45 seconds and every original effect/refusal/cleanup
+assertion. Existing smaller-caller, expired handoff, late-ready, cancellation
+and no-renewal controls remain mandatory. There is no admitted-clock renewal,
+new source/credential lifetime or production deadline change.
+
+Scope is this existing test and journal: approximately 45--60 meaningful
+test lines plus indentation from splitting the independent cases, zero
+production lines. Complexity 2/10, reliability 8/10, confidence 7/10 before
+the combined qualification. Two independent source reviews approve this
+explicit functional-fixture amendment, without calling it a performance fix.
+Run all three functional cases and the complete existing preparation,
+reference, source-lifetime and source-observation-budget controls. The
+targeted test dependency closure has passed the repository's strict compiler
+options; that is not the still-unqualified full application typecheck.
+
+Latest executed boundary: all 63 existing controls pass (26 preparation,
+reference and source-lifetime cases plus 37 source-observation-budget cases),
+with zero skips/cancellations in 21.966 seconds. Two ordinary fork-run attempts
+terminate with `ERR_IPC_CHANNEL_CLOSED` without a qualified functional result.
+A separately labelled single-thread-worker run executes all three cases:
+roster cases pass in 7.593 and 10.998 seconds, while the aggregate fails in
+31.099 seconds at its unchanged post-read observation deadline. Its last
+actual Runtime is `unopened/released/nativeReady:false`, no opening refusal
+was observed, and cleanup completed. This is not a three-case PASS and does
+not establish the cause of that remaining pre-allocation failure.
+
+The canonical full application command rebuilds Host and task-change-ledger
+successfully, then its full root compiler is externally killed (137, 60.142
+seconds for the command) without a TypeScript diagnostic. Complete Host test
+typing is also killed under its selected Node 24.21 runtime (137, 8.079
+seconds). Resource bounds were reduced without changing compiler options or
+project scopes; neither command is qualified. Fast lint, whitespace, current
+source-size (5,794 production files, 139 frozen exceptions) and provisioning
+architecture guards pass. Keep the remaining aggregate, full typing and
+actual Desktop/native acceptance open for the published candidate.
+
 ### Remove the adjacent duplicate check in the original readiness preparation
 
 On integrated `24580812`, the original frontend launch-transfer tests reproduce
