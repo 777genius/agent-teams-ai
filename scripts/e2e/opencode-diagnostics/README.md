@@ -27,6 +27,19 @@ Unix runner with Xvfb and lsof already provisioned:
 xvfb-run -a node scripts/e2e/opencode-diagnostics/run.mjs
 ```
 
+The ordinary Linux/Windows recipe keeps the initial version-exit and 30-second
+timeout controls. Its actual Refresh may report the exact supported installation
+message asking for restart when the original Host selected only another provider.
+That result is recorded as setup-only `passed:false`, with the original UI
+invalidation/status promises, fresh successful version probe and immutable fixture
+pins. The runner clicks the visible titlebar Close, proves the original child
+exited naturally without a signal, and checks every observed PID/birth and the
+same CDP port drained before one normal relaunch in the same private profile.
+It then requires the full original Connected/ready and catalog checks. Unknown
+statuses, changed files, an unclean quit or failed post-restart readiness fail;
+no descriptor is replaced and no fixture is reseeded. This harness path is not
+an actual Desktop qualification until the complete recipe passes on the target OS.
+
 The runner seeds one disposable profile, starts `pnpm dev:mcp --noSandbox`,
 waits for an owned renderer, inspects it, verifies version-exit/version-timeout/ready,
 and stops the owned tree in finally. No native picker, browser mode, or teams.

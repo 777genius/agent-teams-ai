@@ -433,6 +433,49 @@ test('development observer refuses mismatched or duplicate preload bytes and reu
     { reuse: true }), /exact packaged preload/);
 });
 
+test('Retry observer preserves both original calls and promises and keeps only bounded public fields', async () => {
+  let now = 0; const calls = [], argument = { projectPath: '/TEST', private: 'DO_NOT_RETAIN' };
+  const response = { installed: true, state: 'failed', source: 'override', version: '1.19.4',
+    binaryPath: '/TEST/opencode', error: 'OpenCode is installed locally. Restart the app to make it available for teams.',
+    credentials: { apiKey: 'DO_NOT_RETAIN' }, configuration: argument };
+  const status = Promise.resolve(response), invalidation = Promise.resolve();
+  const api = { runtimeProviderManagement: { loadModels() {}, loadProviderDirectory() {} }, openCodeRuntime: {
+    invalidateStatus(...args) { assert.equal(this, api.openCodeRuntime); calls.push(args); return invalidation; },
+    getStatus(...args) { assert.equal(this, api.openCodeRuntime); calls.push(args); return status; },
+  } }, host = {};
+  runInNewContext(`(${observeCatalogBridge.toString()})(api, host)`, { api, host, Date: { now: () => ++now } });
+  const observed = host.__packagedCatalogObservation; observed.active = true;
+  assert.equal(api.openCodeRuntime.invalidateStatus(), invalidation); await invalidation;
+  assert.equal(api.openCodeRuntime.getStatus(), status); assert.equal(await status, response);
+  assert.equal(api.openCodeRuntime.getStatus(argument), status); await status; await Promise.resolve();
+  assert.equal(calls.length, 3); assert.equal(calls[2][0], argument);
+  assert(observed.invalidations[0].completedAt <= observed.statuses[0].startedAt);
+  assert.equal(observed.statuses[0].global, true); assert.equal(observed.statuses[1].global, false);
+  assert.deepEqual(Object.keys(observed.statuses[0].status).sort(),
+    ['binaryPath', 'diagnosticsPresent', 'installed', 'restartRequired', 'source', 'state', 'version']);
+  assert.equal(JSON.stringify(observed).includes('DO_NOT_RETAIN'), false);
+  assert.equal(observed.records.length, 0, 'Version observations do not change catalog completeness');
+  for (let i = 0; i < 129; i++) assert.equal(api.openCodeRuntime.getStatus(), status);
+  await status; assert.equal(observed.statuses.length, 128); assert.equal(observed.statusOverflow, true);
+});
+
+test('status rejection and observation failure do not replace the original promise result', async () => {
+  for (const mode of ['reject', 'unrecordable']) {
+    const failure = new Error('DO_NOT_RETAIN');
+    const promise = mode === 'reject' ? Promise.reject(failure) : Promise.resolve({ installed: true });
+    const api = { runtimeProviderManagement: { loadModels() {}, loadProviderDirectory() {} },
+      openCodeRuntime: { getStatus: () => promise } }, host = {};
+    observeCatalogBridge(api, host); const observed = host.__packagedCatalogObservation; observed.active = true;
+    if (mode === 'unrecordable') Object.freeze(observed.statuses);
+    assert.equal(api.openCodeRuntime.getStatus(), promise);
+    if (mode === 'reject') await assert.rejects(promise, error => error === failure);
+    else assert.equal((await promise).installed, true);
+    await Promise.resolve();
+    assert(mode === 'reject' ? observed.statuses[0].rejected : observed.statusOverflow);
+    assert.equal(JSON.stringify(observed).includes('DO_NOT_RETAIN'), false);
+  }
+});
+
 async function mockCatalogJourney(root, scenario, { initial = null, pendingRefresh = false } = {}) {
   const state = { active: true, overflow: false, records: initial?.records ?? [] };
   let calls = initial?.calls ?? [], clicks = 0, bodyReads = 0, probe = false, fresh;

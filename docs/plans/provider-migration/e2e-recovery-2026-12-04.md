@@ -2525,3 +2525,119 @@ Measured receipts: `native-diagnostics-manual-measured-result.json`
 (SHA256 `ce3f4214798354bd4efd7c25b2781a6f064c3491fd6915fb5754e4399f4be54c`), retained in the continuation's local audit evidence.
 The byte-level withdrawal receipt is
 `ci-audit/diagnostics-resource-withdrawn/manifest.json`.
+
+### Diagnostic Retry preserves the required normal restart (10 December)
+
+Plan before edits, on integrated bf60412 plus the independently reviewed Windows
+bootstrap and peer-observer fixture corrections. The existing PR1373 contract
+requires a normal restart when an installed provider is outside the original
+Host selection. Historical native Desktop evidence passes version-exit and the
+30-second timeout diagnostics, then records a fresh successful version probe but
+never Connected. Source tracing confirms that an initially selected Claude-only
+Host retains its descriptor and packageOnlyStatus truthfully asks for restart;
+this is not the descriptor-null first-selection recovery case. Local UI attempts
+failed before Electron and do not supply a new UI checkpoint or PASS.
+
+The minimum TEST-only change conditionally captures the actual Refresh result,
+its exact supported installed/restart status and fresh version probe, without
+qualifying provider readiness. It pins the existing fixture and private profile,
+clicks the visible Linux/Windows titlebar Close through native CDP mouse input,
+and reuses DefaultProcessLedger.quitNaturally to require the original child
+handle's exit0/no signal, PID-and-birth retirement and the original CDP port drain.
+Only then may one normal start reuse that same profile. Original ready/Connected
+and every catalog assertion remain mandatory after relaunch; other statuses,
+changed pins and unclean shutdown refuse. No descriptor write, reseed, resource
+profile, production behavior, or deadline change is included.
+
+Scope: the existing diagnostic runner, UI verifier, bounded public-bridge
+observer, one scenario-specific restart helper, existing platform/catalog
+controls, README and this ledger. Preserve original call/receiver/arguments/
+promise and closed status projections. Verify the complete platform/catalog,
+existing natural-quit and CDP-close control files plus scoped lint after CPU
+release; actual Linux/Windows Desktop qualification remains separate and open.
+
+Implementation and final controls on integrated `52374fa85ed79616a18d503601755d5f4b7e916a`:
+The ordinary seeded override resolves to `source=override` on both Linux and
+Windows, including its explicit existing `.cmd` path; the PATH-only rejection
+is a different resolver route. The checkpoint binds the actual mouse Refresh,
+its original successful invalidation, and the following original global status.
+The fresh version probe may complete during invalidation before getStatus.
+A pre-click/stale probe or success after the status reply refuses. The observer
+keeps only bounded closed scalars, preserves original calls/this/arguments/promises,
+and never replaces a result or retains private status/configuration objects.
+
+Independent source review approved the six executable/test files and README.
+The first complete four-file cohort passed 90/92 with 2 original Windows-only
+skips. Scoped lint then correctly rejected two unused `_launcher` bindings.
+Only those two JSON-manifest projections changed to shallow-copy/delete; no
+guard or assertion changed. The failed lint receipt remains available. The
+reviewer verified that reversing exactly those two changes reproduces the
+previously approved helper hash, with all five other file hashes unchanged.
+
+On the final bytes, the complete original platform/catalog/natural-quit/CDP
+cohort ran serially on Node 26.12.1: **92 tests, 90 PASS, 0 FAIL, 2 original
+Windows-only skips, 0 cancelled**, TAP 19.010 seconds (wrapper 19.069 seconds).
+Canonical pnpm 11.22.0 scoped fast lint passed in 2.650 seconds, retaining only
+the runner's two pre-existing `no-unsafe-finally` warnings. All 14 selected input
+hashes stayed unchanged across both final commands. No Host build, Desktop
+launch, original deadline change or further resource experiment was performed.
+This qualifies the conditional harness/control behavior, not actual Linux or
+Windows Electron UI execution. Complete UI qualification remains open.
+
+The exact commands, Node hash, original/final logs and before/after manifests
+are under `ci-audit/diagnostic-restart-qualification/` in the 3925cb05adb3 task
+workspace: `final-controls.json`, `final-controls.log`, `final-fastlint.json`,
+`final-fastlint.log`, `final-before.json`, `final-after.json`. The earlier
+`fastlint.json`/`fastlint.log` preserve the rejected unused-binding attempt.
+
+Final SHA256 receipts:
+
+```text
+f2b1abee55255b6a716fbc15eb0d06e59d4824aeb0ec8efde8932cdbf40d1cb5  scripts/e2e/opencode-diagnostics-desktop.mjs
+a5aa223c67725e2753bef03e36b2455b9f4fa4b5b99ba5ca57940cb5cff9645b  scripts/e2e/opencode-diagnostics/run.mjs
+59a8347a9ff955491aa04c4eb3450514ea7e40d4150de855e6d7bd5720607a50  scripts/e2e/opencode-diagnostics/catalog-observation.mjs
+1b90ff3939e31facaf9b8c066116679a370100e50314ec75d2c73a85f4be2d23  scripts/e2e/opencode-diagnostics/diagnostic-restart.mjs
+f6a0792abc9884c8baad6146d55cea2ca633c2333132cfe9be51dc2b97808fc1  scripts/e2e/opencode-diagnostics/platform.test.mjs
+23928200d7d48782876afe3dc3246a5cb8c0102ebdc9aa4330912e801be67671  scripts/e2e/opencode-diagnostics/catalog.test.mjs
+```
+
+The delivery integrates upstream `67dbc9e2` and `fa34d709` without changing
+any of the 14 reviewed harness/control inputs. A separate source comparison
+confirms the OpenCode invalidation/status/first-selection contracts are unchanged.
+The upstream Windows broker and Host composition changes require fresh Host
+output and actual Windows qualification; no baseline result is extended to them.
+
+### Transfer diagnostic and original qualification on 52374fa (10 December)
+
+Both complete three-case runs used local HEAD `52374fa85ed79616a18d503601755d5f4b7e916a`,
+tree `ae48a37481e8ebc3ce22c7ec4b12d4dedf114e16`, Node 26.12.1 and default Vitest forks with
+`--maxWorkers=1`. No resource overrides, source/test edits or additional deadline changes were applied.
+The current published `bf60412` fixture captures the existing `emulatedSourceOpenCodeRequestTimeoutMs=60_000`
+request budget instead of its former hardcoded 15,000 ms. Its two roster cases retain the ordinary 15-second
+case budget; aggregate retains its 45-second case and internal 15-second Runtime observation budget.
+This qualification does not reclassify the previous 15-second-request fixture failures.
+
+| Run | Roster false | Roster true | Aggregate | Vitest total | Process total | Qualification |
+| --- | --- | --- | --- | --- | --- | --- |
+| Failure-only emitted-catch diagnostic | 6.812 s | 8.207 s | 25.202 s | 46.73 s | 47.379 s | 3/3 PASS observed; `qualified:false` |
+| Separate original uninstrumented fullfile | 6.856 s | 7.672 s | 22.701 s | 45.57 s | 46.296 s | 3/3 PASS; `qualified:true` at 52374fa |
+
+The diagnostic recorded no catch events and did not identify the previous throw. Its outer `finally`
+restored the emitted file exactly; the original run verified this same dist SHA256 before and after:
+`00705aa33dd17a3ce62a2a7272948aa6b3694203dd2a696cb8d97039a320142a`.
+Diagnostic comparison covered 11,136 inputs; its six enumerated unrelated harness files also stayed unchanged.
+The subsequent original run compared all **11,142 inputs without exclusions**. Source, tools, workspace
+targets, HEAD/tree and workflow hashes stayed unchanged. The diagnostic receipt remains byte-identical.
+
+Source TS SHA256: `16ce76b13edeee25a69aec7ceb481bbe5c05b144624e7681a195e9148b72c019`.
+Transfer test SHA256: `febf4e20d45a6eae79645a70bda927b641386b17970206b198b560518ee0c4b0`.
+Node SHA256: `08f12d42fb304468e8ee86247fe686aae5b225836ea65e9d6566c11ae6ba2e8e`.
+
+Receipts and complete logs are under `/workspace/scratch/3925cb05adb3/ci-audit/`:
+
+| Receipt | SHA256 |
+| --- | --- |
+| `transfer-opening-catch-diagnostic/results.json` | `b26a4aa413bccb2167e948f14969411ba49ecd5844fe685ed0911fd5632e72e7` |
+| `transfer-original-node26-current/results.json` | `532070b5f644a844185aeb0886188d9a8ed3f454e2106edf387daf1df8ac5617` |
+
+All earlier FAIL observations remain recorded, including the supported-Node management journey's original 60-second timeout. This PASS covers only the captured 52374fa inputs; it is not extrapolated to incoming `67dbc9e2`/`fa34d709`, their changed Host sources or stale pre-integration dist. Fresh integrated-Host qualification and actual Desktop acceptance remain separate gates.

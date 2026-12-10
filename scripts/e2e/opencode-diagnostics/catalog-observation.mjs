@@ -3,12 +3,15 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Test-only observation at the public preload bridge boundary, before contextBridge
 // freezes it. The original call, promise, response and rejection are untouched.
-// No credentials or other API methods are observed; only the armed refresh is kept.
+// Only armed catalog calls and closed public version-status/invalidation fields are kept.
 export function observeCatalogBridge(api, host) {
   const observation = (host.__packagedCatalogObservation = {
     active: false,
     records: [],
     overflow: false,
+    statuses: [],
+    invalidations: [],
+    statusOverflow: false,
   });
   for (const method of ['loadProviderDirectory', 'loadModels']) {
     const original = api.runtimeProviderManagement[method];
@@ -46,6 +49,39 @@ export function observeCatalogBridge(api, host) {
       } catch {
         observation.overflow = true;
       }
+      return promise;
+    };
+  }
+  for (const method of ['getStatus', 'invalidateStatus']) {
+    const original = api.openCodeRuntime?.[method];
+    if (typeof original !== 'function') continue;
+    api.openCodeRuntime[method] = function (...args) {
+      const startedAt = Date.now(), promise = Reflect.apply(original, this, args);
+      try {
+        if (observation.active) {
+          const records = method === 'getStatus' ? observation.statuses : observation.invalidations;
+          if (records.length >= 128) observation.statusOverflow = true;
+          else {
+            const record = { startedAt, global: args.length === 0 };
+            records.push(record);
+            promise.then(status => {
+              // Closed scalars only: no credential, configuration, diagnostic text or private object.
+              if (method === 'getStatus') record.status = {
+                installed: status?.installed === true,
+                state: ['ready', 'failed', 'checking', 'idle'].includes(status?.state) ? status.state : null,
+                source: ['override', 'app-managed', 'captured-host', 'path', 'missing'].includes(status?.source)
+                  ? status.source : null,
+                version: typeof status?.version === 'string' && status.version.length <= 64 ? status.version : null,
+                binaryPath: typeof status?.binaryPath === 'string' && status.binaryPath.length <= 8192 ? status.binaryPath : null,
+                restartRequired: status?.error === 'OpenCode is installed locally. Restart the app to make it available for teams.',
+                diagnosticsPresent: status?.diagnostics != null,
+              };
+              record.completedAt = Date.now();
+            }, () => { record.rejected = true; record.completedAt = Date.now(); })
+              .catch(() => { observation.statusOverflow = true; });
+          }
+        }
+      } catch { observation.statusOverflow = true; }
       return promise;
     };
   }
