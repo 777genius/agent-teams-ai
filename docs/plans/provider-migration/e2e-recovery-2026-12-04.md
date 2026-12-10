@@ -4,6 +4,67 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Preserve the complete Windows native sequence inside its original stage windows
+
+M01/M09 and the existing native tool/permission/attachment controls, candidate
+`bf60412f7904447f3bd0a20fa3e002b50cf4e25e`, main reference
+`d7bfffd974ce465fdc10af9ec9af9fb8673c6392`. The original Windows x64
+[job 149274321433](https://github.com/777genius/agent-teams-ai/actions/runs/48580969641/job/149274321433)
+builds the exact Host, stages the pinned inputs and passes Windows custody.
+Its original native test then times out at 300,000 ms: 0 PASS, 1 cancelled,
+receipt INCOMPLETE. The embedded 91,288-byte receipt SHA256 is
+`0cce325b6a5551da7dafb09831c7e8ac26d074cbf23e84604a044af16a6e2dab`.
+Readiness is observed at 120,651 ms; the first input succeeds within its
+captured window. The second window starts at 245,102 ms and expires at
+365,102 ms, but the outer timer cancels it at 300 seconds. Eight scripted
+model calls and no model failures are recorded; cleanup succeeds. Second
+terminal, explicit Stop and cold Resume remain unqualified.
+
+The test loop does not wait deliberately to its cutoff. Its original replay
+assertion and second acknowledgement remain between the two input windows.
+The same retained 95-request native prefix and unchanged pinned inputs on
+`21f2876f` were faster; that earlier test also timed out during cold Resume.
+Neither receipt establishes a new production defect or its CPU cause.
+Stage 1 section 0 compares supported outcomes, not arbitrary timing parity.
+Here the demonstrated harness defect is the aggregate timer cutting off a
+still-current original stage, before the lifecycle assertions can execute.
+
+Select a finite 600,000-ms outer TEST allowance for Windows only. This is an
+explicit qualification margin for the existing two Host lifecycles and two
+input windows, not a mathematically derived maximum, a product performance
+fix, or a PASS of the previous 300-second boundary. Keep the captured native
+startup/input limits at 120 seconds, open/restore RPC at 180 seconds, other
+RPC at 60 seconds, and Host disposal at its advertised maximum 60 seconds
+with the existing 2-second observation grace and 12-second termination wait.
+No expiry, readiness/currentness, grant, idempotency, effect, cleanup or cold
+Resume assertion changes. Darwin and Linux outer limits remain unchanged.
+The original 25-minute workflow job remains bounded; it does not promise
+both sequential Windows approval modes their full individual maximum.
+
+Scope: this existing test option and ledger, approximately six TEST lines,
+zero production lines. Complexity 1/10, reliability 8/10, confidence 7/10
+before original-platform qualification. Two independent source reviews
+accept the outer-only candidate with these limits. Execute the existing
+input-window and Host-close controls, then require a complete original
+Windows receipt on the published candidate. Old failed/cancelled evidence
+stays unchanged; this edit alone does not close native E2E.
+
+The unchanged original input-window and Host-close suites pass together:
+19/19, zero failures, skips or cancellations, 1.303 seconds of test time on
+Node 24.21.0. Fast lint of the changed native test and whitespace checks pass.
+These finite controls retain late-terminal/grant refusal and the original
+EOF/disposal behavior; they are not execution of the Windows native scenario.
+
+Separately, all three frontend launch-transfer cases pass on exact published
+`bf60412f` in the ordinary forks runner with one worker and a fresh owned
+workspace temporary directory: 7.677, 12.626 and 28.042 seconds. These are the
+explicitly amended 60-second request fixture, not the old 15-second request
+or native Desktop qualification. The 63 preparation/reference/source-budget
+controls pass. The latest full local root typecheck is killed with exit 137
+during Host prebuild before the application compiler; direct Host test
+typing receives SIGKILL without TypeScript diagnostics. Current native CI
+has independently completed the exact Host build; full typing remains open.
+
 ### Consolidated follow-through with `52374fa`
 
 Publish the reviewed Windows default/bootstrap and original UI custody work,

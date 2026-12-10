@@ -520,8 +520,12 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
 
 if (process.env.OPENCODE_V2_PACKAGED_GO !== '1')
   test('embedded 2.1.4 performs native tools, MCP, once approval and cold Host Resume without replay', {
+    // Windows bf604 reached the second input at 245s; the old outer 300s
+    // watchdog cancelled its still-current 120s window before cold Resume.
+    // Ten minutes is a bounded aggregate TEST allowance, not a product deadline.
+    // Original startup/input/RPC/disposal cutoffs and all assertions stay fixed.
     // Exact c57 Darwin x64 receipt completed both turns and cold restore in 323s.
-    // Only this outer TEST budget grows; native startup/turn/cleanup limits stay fixed.
-    timeout: process.platform === 'darwin' && process.arch === 'x64' ? 420_000 : 300_000,
+    timeout: process.platform === 'win32' ? 600_000 :
+      process.platform === 'darwin' && process.arch === 'x64' ? 420_000 : 300_000,
     skip: process.env.OPENCODE_V2_EMBEDDED_HOST_GO !== '1',
   }, context => runOpenCodeV2EmbeddedHostNative(undefined, context.signal));
