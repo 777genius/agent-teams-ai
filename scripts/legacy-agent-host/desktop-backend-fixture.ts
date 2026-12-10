@@ -737,6 +737,8 @@ export async function prepareDesktopBackendFixture(
     cliVersion: string;
   };
   const sentinelLog = join(root, 'sentinel-invocations.ndjson');
+  // Only a fresh fixture allocates this journal; later loss must fail its census.
+  await writeFile(sentinelLog, '', { mode: 0o600, flag: 'wx' });
   // No inherited environment or user config. The sentinel can never run an agent.
   const sentinelSource = desktopAgentSentinelSource(node, sentinelLog, lock.cliVersion,
     options.candidateRuntime ? 'refused' : options.donorSavedOnly || options.finiteStoppedImport ? 'donor-saved-only' : 'metadata');

@@ -353,9 +353,18 @@ describe('Host team Resume source', () => {
         member.availability.checkpoints[0].reference,
       ])
     );
-    let executionReads = 0;
     source.assertExecution = async () => {
-      if (++executionReads === 2) throw new Error('TEST second member read failed before dispatch');
+      if (
+        f.ledger.restorations.some(
+          (row) =>
+            row.memberId === 'TEST-member' &&
+            row.current &&
+            row.phase === 'allocated' &&
+            row.custody === 'owned' &&
+            row.attached
+        )
+      )
+        throw new Error('TEST second member read failed before dispatch');
     };
     await expect(f.controller.submit(source, selections)).rejects.toThrow(
       'TEST second member read failed before dispatch'

@@ -13,9 +13,9 @@ import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
+import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
-import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
 import { hostOpenCodeArtifactPaths } from './hostOpenCodeArtifactPaths';
@@ -255,13 +255,9 @@ function withHostSelectionLock<T>(root: string, work: () => T): T {
   for (;;) {
     try {
       mkdirSync(lock, { mode: 0o700 });
-      try {
-        writeFileSync(ownerPath, owner, { flag: 'wx', mode: 0o600 });
-      } catch (error) {
-        // Do not touch the path here: the directory may already have been reclaimed and replaced.
-        // A genuinely empty orphan is reclaimed by the age-checked contender path below.
-        throw error;
-      }
+      // Do not touch the path on failure: the directory may already have been reclaimed and replaced.
+      // A genuinely empty orphan is reclaimed by the age-checked contender path below.
+      writeFileSync(ownerPath, owner, { flag: 'wx', mode: 0o600 });
       break;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -442,7 +438,7 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
               };
             }
           );
-          return { opencode: accounts[0]!, opencodeAccounts: accounts };
+          return { opencode: accounts[0], opencodeAccounts: accounts };
         })()
       : {}),
     ...(input.codexPath

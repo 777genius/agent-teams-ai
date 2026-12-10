@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -20,6 +21,8 @@ import {
 } from '../../../src/main/composition/prepareHostSelection';
 
 const roots: string[] = [];
+// CI captures the qualified Host Node before selecting the separate frontend runner Node.
+const nodePath = process.env.AGENT_BACKEND_TEST_NODE ?? process.execPath;
 const selectedProfile = (selection: { path: string }) => {
   const descriptor = JSON.parse(readFileSync(selection.path, 'utf8'));
   return JSON.parse(readFileSync(descriptor.owners[0].profile.env.LEGACY_AGENT_HOST_PROFILE_PATH, 'utf8'));
@@ -63,7 +66,7 @@ describe('prepareHostSelection', () => {
       const selection = prepareHostSelection({
         userDataPath,
         homeDir: home,
-        nodePath: process.execPath,
+        nodePath,
         hostEntryPath: fixture,
         ...(provider === 'codex'
           ? { codexPath: fixture }
@@ -105,7 +108,7 @@ describe('prepareHostSelection', () => {
     const selection = prepareHostSelection({
       userDataPath,
       homeDir: home,
-      nodePath: process.execPath,
+      nodePath,
       hostEntryPath: fixture,
       opencodePath: fixture,
       opencodeProtocolRevision: '2.1.4',
@@ -126,15 +129,18 @@ describe('prepareHostSelection', () => {
   });
 
   it('refuses V2 without its paired delivery before publishing files', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-v2-no-support-')));
+    roots.push(root);
     expect(() =>
       prepareHostSelection({
-        userDataPath: '/unused/TEST-no-write',
+        userDataPath: root,
         nodePath: '/unused/node',
         hostEntryPath: '/unused/host',
         opencodePath: '/unused/opencode',
         opencodeProtocolRevision: '2.1.4',
       })
     ).toThrow('verified support');
+    expect(readdirSync(join(root, 'agent-backend', 'host'))).toEqual([]);
   });
 
   it('refuses to publish a Host selection with no available providers', () => {
@@ -146,7 +152,7 @@ describe('prepareHostSelection', () => {
       prepareHostSelection({
         userDataPath: root,
         homeDir: root,
-        nodePath: process.execPath,
+        nodePath,
         hostEntryPath: fixture,
       })
     ).toThrow();
@@ -182,7 +188,7 @@ describe('prepareHostSelection', () => {
       const selection = prepareHostSelection({
         userDataPath,
         homeDir: alias,
-        nodePath: process.execPath,
+        nodePath,
         hostEntryPath: fixture,
         claudePath: fixture,
         codexPath: fixture,
@@ -224,18 +230,17 @@ describe('prepareHostSelection', () => {
       writeFileSync(fixture, 'not an executable');
       const userDataPath = join(root, 'user-data');
 
-      prepareHostSelection({
+      const selection = prepareHostSelection({
         userDataPath,
         homeDir: home,
-        nodePath: process.execPath,
+        nodePath,
         hostEntryPath: fixture,
         claudePath: fixture,
         codexPath: fixture,
       });
 
       expect(realpathSync(codexHome)).toBe(codexHome);
-      const profilePath = join(userDataPath, 'agent-backend', 'host', 'host-profile.json');
-      const profile: unknown = JSON.parse(readFileSync(profilePath, 'utf8'));
+      const profile: unknown = selectedProfile(selection);
       const expected = expect.objectContaining({
         provider: 'codex',
         cwd: home,
@@ -261,7 +266,7 @@ describe('prepareHostSelection', () => {
     prepareHostSelection({
       userDataPath: join(root, 'user-data'),
       homeDir: home,
-      nodePath: process.execPath,
+      nodePath,
       hostEntryPath: fixture,
       claudePath: fixture,
     });

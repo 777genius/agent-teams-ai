@@ -11681,7 +11681,7 @@ describe('teamSlice actions', () => {
       for (const member of f.view.launch.members)
         Object.assign(member, {
           status: 'failed',
-          reason: 'stopped',
+          reason: 'explicit-stop',
           nativeReady: false,
           usable: false,
           controlAvailable: false,

@@ -37,6 +37,8 @@ const { prepareDesktopEmulatedRuntimeFixture, verifyDesktopEmulatedRuntimeFixtur
 const { prepareDesktopBackendFixture } = await load('scripts/legacy-agent-host/desktop-backend-fixture.ts');
 const { publishDesktopEmulatedClaudeSettingsProfile } = await load('scripts/legacy-agent-host/desktop-emulated-claude-settings-fixture.ts');
 const { readTeamHostProfile } = await load('packages/legacy-agent-host/dist/composition/readProfile.js');
+const { createFilesystemTeamOwner } = await load('packages/legacy-agent-host/dist/adapters/team/createFilesystemTeamOwner.js');
+const { acquireProfileWriterLease } = await load('packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js');
 const { teamHostProfileSchema } = await load('packages/legacy-agent-host/dist/composition/teamHostProfile.js');
 const { resolveRuntimeRecipe } = await load('packages/legacy-agent-host/dist/composition/runtimeRecipe.js');
 const { FileHostFingerprintIdentity } = await load('packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js');
@@ -58,6 +60,21 @@ assert.deepEqual(await readdir(temporary), [], 'out-of-scope selection creates n
 const fixture = await prepareDesktopFiniteStoppedImportFixture(repo, pnpmEntry);
 assert.equal(dirname(fixture.root), temporary);
 const profile = readTeamHostProfile(fixture.profilePath, fixture.pins.profileSha256);
+const seed = profile.teams[0], statePath = join(profile.owner.storageRoot, 'teams', seed.binding.teamName, '.host-owner/state.json');
+const stateBefore = await readFile(statePath, 'utf8'), lease = acquireProfileWriterLease(profile.owner.storageRoot);
+try {
+  lease.assertCurrent();
+  const owner = createFilesystemTeamOwner({ root: profile.owner.storageRoot, binding: seed.binding,
+    members: seed.members, grants: seed.grants, savedSettings: seed.savedSettings });
+  const connection = owner.connect(profile.principalId);
+  assert.equal(connection.readSnapshot().runtimeNeverLaunched, true,
+    'the actual saved sidebar seed is offline before its first original Launch');
+  assert.equal(owner.runtimeCapture(profile.principalId), undefined);
+  const tasks = connection.listTasks(); assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].id, fixture.uiSeed.taskId); assert.equal(tasks[0].subject, fixture.uiSeed.subject);
+  lease.assertCurrent();
+  assert.equal(await readFile(statePath, 'utf8'), stateBefore, 'observing the original seed cannot manufacture or rewrite launch history');
+} finally { lease.release(); }
 assert.deepEqual(profile.runtime.members, []); assert.equal(profile.runtime.providerTemplates.length, 1);
 assert.equal(profile.management.length, 1);
 const template = profile.runtime.providerTemplates[0];
@@ -102,8 +119,9 @@ await publishDesktopEmulatedClaudeSettingsProfile(fixture, profile,
 assert.equal(teamHostProfileSchema.safeParse({ ...profile, runtime: { members: [], providerTemplates: [] } }).success, false);
 await verifyDesktopEmulatedRuntimeFixture(fixture);
 for (const path of [join(fixture.root, 'hoststore/runtime-sessions'), join(fixture.root, 'claude/teams/test-stopped-legacy'),
-  fixture.sentinelLog, ...fixture.emulatedRuntime.peers.map(peer => join(peer.root, 'effects.ndjson'))])
+  ...fixture.emulatedRuntime.peers.map(peer => join(peer.root, 'effects.ndjson'))])
   await assert.rejects(lstat(path), { code: 'ENOENT' });
+assert.equal(await readFile(fixture.sentinelLog, 'utf8'), '', 'fresh journal records no sentinel invocations');
 // Exercise only generated UNIT sentinels after proving preparation itself has no effects.
 const invokeSentinel = (name, argument, status) => {
   const result = spawnSync(fixture.node, [join(fixture.root, 'bin', name), argument], {

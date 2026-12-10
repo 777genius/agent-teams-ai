@@ -244,9 +244,7 @@ async function chooseClaude(
   let observation: Awaited<ReturnType<typeof observeLiveClaudeModelOption>> | null = null;
   try {
     await poll('the selected ordinary Claude model is available', async () => {
-      observation = await observeLiveClaudeModelOption((selector) =>
-        row.locator(selector).count()
-      );
+      observation = await observeLiveClaudeModelOption((selector) => row.locator(selector).count());
       assert(observation.targetCount <= 1, 'Duplicate ordinary Claude model option');
       return observation.ready;
     });
@@ -348,7 +346,7 @@ async function createOrdinaryTeam(
   assert.equal(saved.members.length, 1);
   assert.equal(saved.members[0]?.name, liveOrdinaryPeer);
   reportStage('verify-saved-ordinary-member-provider');
-  assert.equal(saved.members[0]?.providerId, 'anthropic');
+  assert.equal(saved.members[0]?.providerId ?? saved.providerId, 'anthropic');
   reportStage('verify-saved-ordinary-member-model');
   assert.equal(saved.members[0]?.model, liveClaudeModel);
   reportStage('verify-saved-ordinary-funding');

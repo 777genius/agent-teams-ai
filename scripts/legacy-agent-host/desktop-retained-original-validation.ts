@@ -21,7 +21,7 @@ export async function validateDesktopRetainedOriginal(root: string, receipt: Rec
   const descriptor = row(seed.hostDescriptor);
   assert.equal(descriptor.path, join(root, 'desktop-descriptor.json'));
   assert.equal(await fileDigest(String(descriptor.path)), descriptor.sha256);
-  const executable = row(proof.executable); assert.equal(executable.path, join(root, 'bin/TEST-retained-bootstrap-peer'));
+  const executable = row(proof.executable); assert.equal(executable.path, join(root, 'claude/local/node_modules/.bin/claude-multimodel'));
   for (const [path, sha256] of [[executable.path, executable.sha256], [executable.source, executable.sourceSha256]]) {
     assert.equal(await realpath(String(path)), path); assert.equal(await fileDigest(String(path)), sha256);
   }

@@ -31,6 +31,7 @@ import {
   assertNoSecretFields,
   assertQualifiedRequests,
   assertSecureCustody,
+  captureActualOpenCodeRuntime,
   expectOutput,
   expectManagedNativeRestartHold,
   expectRecipientRetirement,
@@ -140,12 +141,7 @@ async function run(): Promise<void> {
     stage = 'desktop-start';
     await desktop.start();
     stage = 'opencode-install';
-    const runtimeVersion = await installActualOpenCode(desktop);
-    // Default Host captures the app-resolved runtimes at startup. Qualify the
-    // installed native version on that path before creating the saved team.
-    await desktop.stop();
-    stage = 'default-host-start';
-    await desktop.start();
+    const nativeRuntime = await installActualOpenCode(desktop);
     stage = 'browser-authorization';
     await authorizeDesktop(desktop, fixture);
     stage = 'native-status';
@@ -329,7 +325,10 @@ async function run(): Promise<void> {
     assertQualifiedRequests(ordinaryRequests, { outputTokens: 8_192 });
     assert(ordinaryRequests.every((call) => call.authFingerprint === ordinaryFingerprint));
     await desktop.evidence('qualified-request-profile.json', {
-      runtimeVersion,
+      runtimeVersion: nativeRuntime.version,
+      nativeGeneration: nativeRuntime.nativeGeneration,
+      runtimeEvidence: 'opencode-runtime.json',
+      sourcePins: 'source-pins.json',
       maximumOutputTokens: nativeMaximumOutputTokens,
       outputTokenControl: 'max_completion_tokens',
       maximumInputBytes: nativeMaximumInputBytes,
@@ -557,6 +556,26 @@ async function run(): Promise<void> {
     await desktop.stop();
     stage = 'desktop-restart';
     await desktop.start();
+    stage = 'runtime-selection-after-restart';
+    const restartedRuntime = await captureActualOpenCodeRuntime(desktop);
+    assert.deepEqual(
+      {
+        version: restartedRuntime.version,
+        nativeGeneration: restartedRuntime.nativeGeneration,
+        binarySha256: restartedRuntime.binarySha256,
+        manifestSha256: restartedRuntime.manifestSha256,
+        host: restartedRuntime.host,
+      },
+      {
+        version: nativeRuntime.version,
+        nativeGeneration: nativeRuntime.nativeGeneration,
+        binarySha256: nativeRuntime.binarySha256,
+        manifestSha256: nativeRuntime.manifestSha256,
+        host: nativeRuntime.host,
+      },
+      'Cold restart must retain the qualified native and Host installation'
+    );
+    await desktop.evidence('opencode-runtime-after-restart.json', restartedRuntime);
     stage = 'restore-native-connection';
     await poll('restart decrypts and refreshes the existing native connection', async () => {
       const state = await nativeSnapshot(desktop.page);

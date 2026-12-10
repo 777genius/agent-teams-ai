@@ -222,7 +222,7 @@ describe('captured Host member spawn observations', () => {
     expect(snapshot.statuses.bob).not.toHaveProperty('hostFailedMemberRetry');
     expect(snapshot.statuses.carol).toMatchObject({ status: 'online', launchState: 'confirmed_alive' });
     const progress = projectHostProvisioningProgress(handleId, view);
-    expect(progress).toMatchObject({ state: 'disconnected', message: 'Some team members were stopped.' });
+    expect(progress).toMatchObject({ state: 'assembling', message: 'Some team members were stopped.' });
     expect(progress).not.toHaveProperty('error');
     expect(progress.launchDiagnostics?.find((row) => row.memberName === 'bob')?.severity).toBe('info');
   });

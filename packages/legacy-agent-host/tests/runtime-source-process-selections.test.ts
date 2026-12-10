@@ -142,6 +142,12 @@ function fixture(t: TestContext, provider: 'codex' | 'opencode' = 'codex') {
   const open = () => {
     latest = new RuntimeSourceIndex(profile, assertCurrent, {
       captureFingerprintIdentity,
+      captureOriginalFingerprintIdentity: (saved) => {
+        const original = header.readExisting();
+        assert.ok(original, 'Original fingerprint identity must already exist');
+        assert.deepEqual(original.value.fingerprintKdf, saved.selectionFingerprintKdf);
+        return original;
+      },
       createNativeCheck: (_seed, candidate) => ({
         run: async () => {
           nativeReads++;

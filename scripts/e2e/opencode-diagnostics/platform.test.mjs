@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { runInThisContext } from 'node:vm';
 import { mkdtemp, copyFile, writeFile, rm } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
@@ -194,6 +195,8 @@ test('environment drops inherited provider/config and runtime overrides', () => 
     OPENAI_API_KEY: 'secret',
     OPENCODE_CONFIG: '/real',
     CLAUDE_DEV_RUNTIME_ROOT: '/real',
+    CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: '/real/orchestrator',
+    CLAUDE_CLI_PATH: '/real/claude',
     NODE_OPTIONS: '--require evil',
     APPDATA: '/real',
   });
@@ -203,9 +206,43 @@ test('environment drops inherited provider/config and runtime overrides', () => 
   assert.equal(env.OPENCODE_CONFIG, undefined);
   assert.equal(env.NODE_OPTIONS, undefined);
   assert.equal(env.CLAUDE_DEV_RUNTIME_ROOT, undefined);
+  assert.equal(env.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH, undefined);
+  assert.equal(env.CLAUDE_CLI_PATH, undefined);
   assert.equal(env.OPENCODE_BIN_PATH, data.opencode);
   assert.equal(env.HOME, data.home);
   assert(env.APPDATA.startsWith(path.normalize(data.home)));
+});
+test('real diagnostic seed stages its closed peer in the normal private vendor slot', async () => {
+  const seeded = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url)), 'seed'],
+    { encoding: 'utf8' }
+  );
+  assert.equal(seeded.status, 0, seeded.stderr);
+  const root = seeded.stdout.trim();
+  assert(path.isAbsolute(root) && path.basename(root).startsWith('opencode-diagnostics-e2e-'));
+  try {
+    const data = JSON.parse(readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+    assert.equal(data.root, root);
+    assert.equal(
+      data.orchestrator,
+      path.join(
+        data.home, '.claude', 'local', 'node_modules', '.bin',
+        `claude-multimodel${process.platform === 'win32' ? '.cmd' : ''}`
+      )
+    );
+    assert.equal(
+      readFileSync(data.orchestrator, 'utf8'),
+      fixtureShim(data.node, data.fixture, 'orchestrator')
+    );
+    const env = isolatedEnvironment(data, {});
+    assert.equal(env.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH, undefined);
+    assert.equal(env.CLAUDE_CLI_PATH, undefined);
+    assert.equal(env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT, path.join(data.home, '.claude'));
+    assert.throws(() => readFileSync(path.join(root, 'calls.ndjson')), { code: 'ENOENT' });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 test('real fixture permits diagnostic queries only, and Unix shim handles spaces', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-diagnostics-e2e-test space-'));

@@ -1,3 +1,5 @@
+import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
+
 import type { OpenCodeInstallGeneration, OpenCodeRuntimeInstallOptions } from '../../contracts';
 
 /** Resolve the latest stable V1 CLI to exact verified bytes before a fresh install. */
@@ -10,10 +12,9 @@ export type OpenCodeInstallTarget =
   | 'desktop-bootstrap'
   | 'desktop-support';
 
-/** Exact CLI revisions accepted by the generated default Desktop Host profile. */
-export const DEFAULT_HOST_OPENCODE_V1_VERSIONS = ['1.18.35', '1.19.4'] as const;
-export const isSupportedDefaultHostOpenCodeVersion = (version: string): boolean =>
-  DEFAULT_HOST_OPENCODE_V1_VERSIONS.some((qualified) => qualified === version);
+/** Deterministic bootstrap selection; compatibility remains the existing Host V1 contract. */
+export const DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION = '1.19.5';
+export const isSupportedDefaultHostOpenCodeVersion = isCanonicalOpenCodeV1Version;
 
 /** The bundled legacy runtime qualified an exact CLI; the Host qualifies its own native selection. */
 export function requestedOpenCodeInstallVersion(
@@ -24,7 +25,7 @@ export function requestedOpenCodeInstallVersion(
   if (target === 'desktop-support')
     throw new Error('Support-only repair cannot select or download a native OpenCode CLI.');
   if (target === 'desktop-bootstrap' && generation === 'v1') {
-    return DEFAULT_HOST_OPENCODE_V1_VERSIONS.at(-1)!;
+    return DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION;
   }
   if (generation !== 'v2' || target === 'captured-host') return 'latest';
   if (!qualifiedV2Version)

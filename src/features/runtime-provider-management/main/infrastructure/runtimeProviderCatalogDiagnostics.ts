@@ -12,7 +12,7 @@ import type { RuntimeProviderManagementErrorDto } from '../../contracts';
 
 const logger = createLogger('OpenCodeCatalog');
 
-/** One actual catalog attempt, owned by the existing in-flight promise. */
+/** One catalog attempt, finalized by its existing response owner. */
 export class RuntimeProviderCatalogDiagnostics {
   private command: string | null = null;
   private binaryPath: string | null = null;
@@ -24,12 +24,16 @@ export class RuntimeProviderCatalogDiagnostics {
   private systemErrorCode?: string;
   private stderr: string | null = null;
   private finalized?: RuntimeProviderManagementErrorDto;
+  private readonly publicAttemptStarted?: number;
 
   constructor(
     private readonly operation: 'provider_directory' | 'provider_models',
     private readonly projectPath: string | null,
-    private readonly sourceProviderId: string | null = null
-  ) {}
+    private readonly sourceProviderId: string | null = null,
+    private readonly transport: 'cli' | 'native' = 'cli'
+  ) {
+    if (transport === 'native') this.publicAttemptStarted = performance.now();
+  }
 
   readonly exec: typeof execCli = async (binaryPath, args, options = {}) => {
     this.exitCode = null;
@@ -76,18 +80,30 @@ export class RuntimeProviderCatalogDiagnostics {
       appVersion: APP_VERSION,
       platform: process.platform,
       arch: process.arch,
-      stage: this.command ? ('runtime_command' as const) : ('binary_lookup' as const),
-      binaryRole: 'orchestrator' as const,
+      stage:
+        this.transport === 'native'
+          ? ('unknown' as const)
+          : this.command
+            ? ('runtime_command' as const)
+            : ('binary_lookup' as const),
+      binaryRole: this.transport === 'native' ? ('opencode' as const) : ('orchestrator' as const),
       binarySource: 'unknown' as const,
-      ...(this.command
+      ...(this.transport === 'native'
         ? {
-            durationMs: this.durationMs,
-            timeoutMs: this.timeoutMs,
-            timedOut: this.timedOut,
-            signal: clean(this.signal, 256) ?? undefined,
-            systemErrorCode: clean(this.systemErrorCode, 256) ?? undefined,
+            operation: 'management.catalog',
+            providerId: clean(this.sourceProviderId, 256) ?? undefined,
+            // Includes capture and projection; the RPC does not expose native process timing.
+            durationMs: Math.max(0, Math.round(performance.now() - this.publicAttemptStarted!)),
           }
-        : {}),
+        : this.command
+          ? {
+              durationMs: this.durationMs,
+              timeoutMs: this.timeoutMs,
+              timedOut: this.timedOut,
+              signal: clean(this.signal, 256) ?? undefined,
+              systemErrorCode: clean(this.systemErrorCode, 256) ?? undefined,
+            }
+          : {}),
       errorCode: response.error.code,
       summary: clean(previous?.summary) || message,
       likelyCause: clean(previous?.likelyCause),

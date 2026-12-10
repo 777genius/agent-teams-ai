@@ -19,7 +19,7 @@ export function withCapturedOpenCodeAccounts(
     const available = connected.length ? connected : selectable;
     const token =
       input.connectionContextToken ??
-      (available.length === 1 ? available[0]!.connectionContextToken : undefined);
+      (available.length === 1 ? available[0].connectionContextToken : undefined);
     if (
       token &&
       !accountChoices.some(

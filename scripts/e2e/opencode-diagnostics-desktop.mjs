@@ -7,7 +7,6 @@ import { mkdtemp, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import WebSocket from 'ws';
 import {
   packagedArguments,
   packagedArtifact,
@@ -261,9 +260,15 @@ if (mode === 'seed-packaged') {
   );
   for (const [role, name] of [
     ['opencode', 'opencode'],
-    ['orchestrator', 'fixture-runtime'],
+    ['orchestrator', 'claude-multimodel'],
   ]) {
-    data[role] = path.join(data.bin, name + (process.platform === 'win32' ? '.cmd' : ''));
+    // Normal Desktop discovery owns this private vendor slot; dev clears CLI overrides.
+    const directory =
+      role === 'orchestrator'
+        ? path.join(data.home, '.claude', 'local', 'node_modules', '.bin')
+        : data.bin;
+    await mkdir(directory, { recursive: true });
+    data[role] = path.join(directory, name + (process.platform === 'win32' ? '.cmd' : ''));
     await writeFile(data[role], fixtureShim(data.node, data.fixture, role), { mode: 0o755 });
   }
   // PATH .cmd candidates are intentionally rejected by the production native-runtime
@@ -284,6 +289,7 @@ if (mode === 'seed-packaged') {
   await writeFile(path.join(dir, 'manifest.json'), JSON.stringify(data, null, 2));
   console.log(dir);
 } else if (mode === 'stop') {
+  const { default: WebSocket } = await import('ws');
   const historicalManifest = await manifest();
   let owned = await ownedProcesses();
   const data = await manifest();
@@ -508,6 +514,7 @@ if (mode === 'seed-packaged') {
     process.exitCode = code ?? 1;
   });
 } else if (mode === 'inspect' || mode === 'verify') {
+  const { default: WebSocket } = await import('ws');
   const data = await manifest();
   const cdpPort = data.cdpPort ?? 9222;
   await assertOwnedDebugEndpoint();

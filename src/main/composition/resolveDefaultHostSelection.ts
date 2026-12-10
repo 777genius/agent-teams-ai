@@ -189,7 +189,7 @@ export async function resolveDefaultHostSelection(
       candidates.findIndex((other) => other?.path === candidate.path) === index
   );
   try {
-    let supportMissing = false;
+    let encounteredSupportMissing = false;
     let opencode: Awaited<ReturnType<typeof captureDefaultHostOpenCode>> = {};
     for (const candidate of openCodeCandidates) {
       let candidateSupportMissing = false;
@@ -204,11 +204,11 @@ export async function resolveDefaultHostSelection(
       });
       if (selected.opencodePath) {
         opencode = selected;
-        supportMissing = false;
         break;
       }
-      supportMissing ||= candidateSupportMissing;
+      encounteredSupportMissing ||= candidateSupportMissing;
     }
+    const supportMissing = !opencode.opencodePath && encounteredSupportMissing;
     if (!claudePath && !('codexPath' in codex) && !opencode.opencodePath)
       return {
         selected: null,

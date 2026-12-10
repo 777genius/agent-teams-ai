@@ -497,7 +497,7 @@ test('actual diagnostic serialization failure leaves the original failure snapsh
 function processFailureHarness({ holdRenderer = false } = {}) {
   const children = [], sockets = [], writes = [], timerHistory = [], timers = new Map();
   const control = { now: 1000, failClock: false, failDiagnosticWrite: false,
-    screenshots: 0, cleanupCalls: 0, onCleanup: () => {}, cleanupError: null, processReads: 0 };
+    screenshots: 0, cleanupCalls: 0, onCleanup: () => {}, cleanupError: null, processReads: 0, launchEnvironments: [] };
   let nextTimer = 0, releaseRenderer, rendererEntered;
   const rendererStarted = new Promise(resolve => { rendererEntered = resolve; });
   const rendererGate = new Promise(resolve => { releaseRenderer = resolve; });
@@ -532,6 +532,7 @@ function processFailureHarness({ holdRenderer = false } = {}) {
     spawn(command, args, options) {
       assert.equal(command, 'cmd.exe'); assert.deepEqual(Array.from(args), ['/d', '/s', '/c', 'pnpm dev:mcp --inspect=45550']);
       assert.equal(options.cwd, '/TEST/repo'); assert.equal(options.windowsHide, true);
+      control.launchEnvironments.push(options.env);
       const child = new EventEmitter(); child.pid = 100 + children.length;
       child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
       const originalOn = child.stdout.on;
@@ -574,6 +575,29 @@ function processFailureHarness({ holdRenderer = false } = {}) {
     },
   };
 }
+
+test('ordinary Creation startup excludes inherited backend selectors and provider overrides', async () => {
+  const h = processFailureHarness();
+  const inherited = {
+    AGENT_TEAMS_BACKEND: 'legacy', AGENT_TEAMS_HOST_CANDIDATE: '1',
+    AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH: '/TEST/foreign-descriptor',
+    AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256: 'TEST-foreign-descriptor-hash',
+    CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: '/TEST/foreign-fork',
+    CODEX_CLI_PATH: '/TEST/foreign-codex', CLAUDE_CLI_PATH: '/TEST/foreign-claude',
+    Agent_Teams_Backend: 'legacy', Codex_Cli_Path: '/TEST/mixed-case-codex',
+  };
+  Object.assign(h.fakeProcess.env, inherited, { PATH: '/TEST/ordinary-tools' });
+  await h.start(); await h.start();
+  assert.equal(h.control.launchEnvironments.length, 2);
+  for (const env of h.control.launchEnvironments) {
+    for (const key of Object.keys(inherited)) assert.equal(Object.hasOwn(env, key), false, key);
+    assert.equal(env.PATH, '/TEST/ordinary-tools');
+    assert.equal(env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT, '/TEST/claudeRoot');
+    assert.equal(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, '/TEST/userDataRoot');
+    assert.equal(env.CODEX_HOME, '/TEST/codexHome');
+  }
+  for (const [key, value] of Object.entries(inherited)) assert.equal(h.fakeProcess.env[key], value);
+});
 
 test('process diagnostics retain a late original launcher exit after startup and a newer launch', async () => {
   const h = processFailureHarness();

@@ -30,6 +30,8 @@ vi.mock('@main/utils/cliPathMerge', () => ({
 }));
 vi.mock('@main/utils/shellEnv', () => ({
   getCachedShellEnv: getCachedShellEnvMock,
+  getShellPreferredHome: () =>
+    getCachedShellEnvMock()?.HOME?.trim() || tempRoot || '/TEST-codex-shell-home',
   resolveInteractiveShellEnvBestEffort: resolveInteractiveShellEnvBestEffortMock,
 }));
 
@@ -309,6 +311,39 @@ describe('CodexRuntimeInstallerService resolver', () => {
     expect(result).toMatchObject({ state: 'failed', needsRestart: true });
     expect(result.error).toContain('Restart the app');
     expect(native.installCaptured).not.toHaveBeenCalled();
+  });
+
+  it('refuses a managed prerelease report without claiming qualified restart readiness', async () => {
+    vi.stubEnv('AGENT_TEAMS_BACKEND', '');
+    vi.stubEnv('CODEX_CLI_PATH', '');
+    const qualified = getPreferredQualifiedCodexVersion();
+    const version = `codex-cli ${qualified}-beta.1`;
+    const native = {
+      getStatus: vi.fn(async () => ({
+        installed: true,
+        version,
+        latestVersion: qualified,
+        updateAvailable: false,
+        source: 'app-managed' as const,
+        state: 'ready' as const,
+      })),
+      installCaptured: vi.fn(),
+      publishCapturedStatus: vi.fn(),
+      invalidateStatusCache: vi.fn(),
+    };
+    const result = await new PackageOnlyCodexRuntimeInstaller(native).getStatus(packageOnlyRequest());
+    expect(result).toMatchObject({
+      installed: true,
+      version,
+      source: 'app-managed',
+      state: 'failed',
+      updateAvailable: true,
+    });
+    expect(result.needsRestart).toBeUndefined();
+    expect(result.sourceRevision).toBeUndefined();
+    expect(result.error).toContain('Install the supported version');
+    expect(native.installCaptured).not.toHaveBeenCalled();
+    expect(execCliMock).not.toHaveBeenCalled();
   });
 
   it('stages a qualified package without publishing a source and keeps restart required on status refresh', async () => {

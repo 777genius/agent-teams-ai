@@ -13,13 +13,13 @@ import {
 import type { HostUnavailableReason } from '@features/agent-backend/contracts';
 
 /** Explains startup failures without asking users to install internal app components. */
-export function HostRuntimeSetupNotice({
+export const HostRuntimeSetupNotice = ({
   refreshKey,
   runtimeHealthFailed = false,
-}: {
+}: Readonly<{
   refreshKey: string;
   runtimeHealthFailed?: boolean;
-}): React.JSX.Element | null {
+}>): React.JSX.Element | null => {
   const { t } = useAppTranslation('dashboard');
   const contextId = useStore((state) => state.activeContextId);
   const switching = useStore((state) => state.isContextSwitching);
@@ -167,4 +167,4 @@ export function HostRuntimeSetupNotice({
       ) : null}
     </div>
   );
-}
+};

@@ -106,7 +106,7 @@ export class CapturedManagementAccounts {
       const connected = available.filter((choice) => choice.connected);
       const candidates = connected.length ? connected : available;
       if (candidates.length !== 1) throw new BackendRoutingError('binding-conflict');
-      token = candidates[0]!.connectionContextToken;
+      token = candidates[0].connectionContextToken;
     }
     const original = this.selections.get(token);
     if (

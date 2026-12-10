@@ -143,10 +143,10 @@ function parseStatusOptions(input: unknown): OpenCodeRuntimeStatusRequestOptions
   )
     throw new Error('Invalid OpenCode status context');
   return {
-    ...(row.projectPath === undefined ? {} : { projectPath: row.projectPath as string | null }),
+    ...(row.projectPath === undefined ? {} : { projectPath: row.projectPath }),
     ...(row.connectionContextToken === undefined
       ? {}
-      : { connectionContextToken: row.connectionContextToken as string }),
+      : { connectionContextToken: row.connectionContextToken }),
   };
 }
 

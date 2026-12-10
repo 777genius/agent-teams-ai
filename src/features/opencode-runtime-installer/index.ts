@@ -2,7 +2,7 @@ export type { OpenCodeInstallGeneration, OpenCodeRuntimeInstallOptions } from '.
 export type { OpenCodeInstallTarget } from './core/domain/installPolicy';
 export {
   chooseOpenCodeInstallGeneration,
-  DEFAULT_HOST_OPENCODE_V1_VERSIONS,
+  DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION,
   DEFAULT_OPENCODE_V1_INSTALL_VERSION,
   isSupportedDefaultHostOpenCodeVersion,
   parseOpenCodeInstallOptions,

@@ -168,6 +168,7 @@ async function seedFixture() {
     runtimeLedgerPath: path.join(root, 'fixture-runtime-ledger.ndjson'),
     providerLedgerPath: path.join(root, 'fixture-provider-ledger.ndjson'),
     providerCliPaths: {},
+    providerBinPath: path.join(root, '.claude', 'local', 'node_modules', '.bin'),
     codexHome: path.join(root, 'codex-home'),
     deliveryRuntimeVersion: runtimeLock.version,
   };
@@ -176,6 +177,7 @@ async function seedFixture() {
     'userDataRoot',
     'claudeConfigDir',
     'codexHome',
+    'providerBinPath',
     'multimodelDataHome',
     'multimodelCacheHome',
     'xdgConfigHome',
@@ -216,14 +218,14 @@ async function seedFixture() {
     await chmod(fixture.runtimeScriptPath, 0o755);
   }
   await writeFile(fixture.runtimeLedgerPath, '');
-  // Native installer/account checks do not use the orchestrator override.
-  // Fence them with explicit TEST metadata peers and a private managed-source seed.
+  // Normal Host discovery reads this private vendor bin and the managed-source seed.
+  // These TEST peers advertise only qualified metadata and refuse every native action.
   await writeFile(fixture.providerLedgerPath, '', { flag: 'wx', mode: 0o600 });
   for (const [provider, version] of [
-    ['codex', 'codex-cli 0.164.0'], ['claude', '2.1.0 (Claude Code)'],
+    ['codex', 'codex-cli 0.162.0'], ['claude', '2.1.0 (Claude Code)'],
   ]) {
-    const script = path.join(root, `fixture-${provider}-deny.cjs`);
-    const wrapper = process.platform === 'win32' ? script.replace(/\.cjs$/u, '.cmd') : script;
+    const script = path.join(fixture.providerBinPath, process.platform === 'win32' ? `${provider}.cjs` : provider);
+    const wrapper = process.platform === 'win32' ? path.join(fixture.providerBinPath, `${provider}.cmd`) : script;
     await writeFile(script, `#!${nodeBinary}\n'use strict';\n` +
       `const fs = require('node:fs');\n` +
       `const args = process.argv.slice(2);\n` +
@@ -247,9 +249,9 @@ async function seedFixture() {
     fixture.providerCliPaths[provider] = wrapper;
   }
   // This is initial TEST configuration, not an installed vendor package or Host receipt.
-  // The installer status path ignores CODEX_CLI_PATH and would otherwise scan ambient PATH.
+  // The ordinary managed-source resolver reads the same finite peer without a CLI override.
   await json(path.join(fixture.userDataRoot, 'data/runtimes/codex/current.json'), {
-    schemaVersion: 1, rootVersion: '0.164.0', platformVersion: '0.164.0',
+    schemaVersion: 1, rootVersion: '0.162.0', platformVersion: '0.162.0',
     platformTarget: `TEST-${process.platform}-${process.arch}`,
     binaryPath: fixture.providerCliPaths.codex, integrity: 'TEST-finite-metadata-only',
     installedAt: new Date().toISOString(),
@@ -266,7 +268,6 @@ async function seedFixture() {
     color: 'blue',
     cwd: fixture.projectPath,
     joinedAt: Date.now(),
-    subscriptions: [],
   };
   const teamDir = path.join(fixture.claudeRoot, 'teams', fixture.teamName);
   await json(path.join(fixture.claudeRoot, 'agent-teams-config.json'), {
@@ -368,13 +369,19 @@ async function startApp(fixture) {
     ...(process.platform === 'win32' ? {} : { SHELL: '/bin/sh' }),
     AGENT_TEAMS_MCP_HTTP: '0',
     NODE_BINARY: nodeBinary,
-    CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: fixture.runtimeWrapperPath,
-    CODEX_CLI_PATH: fixture.providerCliPaths.codex,
-    CLAUDE_CLI_PATH: fixture.providerCliPaths.claude,
     CODEX_HOME: fixture.codexHome,
     AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
     pnpm_config_verify_deps_before_run: 'false',
   };
+  // Always exercise ordinary Host discovery, including after a cold restart.
+  // Remove inherited selectors case-insensitively for Windows environment semantics.
+  for (const key of Object.keys(env)) {
+    if ([
+      'AGENT_TEAMS_BACKEND', 'AGENT_TEAMS_HOST_CANDIDATE',
+      'AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH', 'AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256',
+      'CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH', 'CODEX_CLI_PATH', 'CLAUDE_CLI_PATH',
+    ].includes(key.toUpperCase())) delete env[key];
+  }
   // Windows pnpm is a .cmd shim, which cannot be spawned as a POSIX executable.
   // Keep a known launcher PID for taskkill /T on teardown (including restart).
   const windows = process.platform === 'win32';

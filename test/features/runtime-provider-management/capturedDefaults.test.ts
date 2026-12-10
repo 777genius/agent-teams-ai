@@ -140,7 +140,7 @@ it('saves only after an actual probe and uses the same captured owner for prefer
   expect((await f.port.loadModels(input)).models?.models[0]?.default).toBe(true);
 });
 
-it('global default explicitly selects the global binding and project clear reveals inherited global value', async () => {
+it('global default retains the selected account scope and project clear reveals inherited global value', async () => {
   const f = await fixture(false, true);
   const initial = await f.port.loadView(input);
   expect(supportsScopedDefaultModelInheritance(initial.view ?? null)).toBe(true);
@@ -156,7 +156,7 @@ it('global default explicitly selects the global binding and project clear revea
     (await f.port.setDefaultModel({ ...input, scope: 'all_projects', probe: false })).view
       ?.allProjectsDefaultModel
   ).toBe(input.modelId);
-  expect(f.capture).toHaveBeenCalledWith(null);
+  expect(f.capture).toHaveBeenCalledWith(input.projectPath, undefined, undefined);
   await f.port.setDefaultModel({ ...input, probe: false });
   expect((await f.port.clearProjectDefaultModel(input)).view).toMatchObject({
     projectDefaultModel: null,
@@ -188,7 +188,7 @@ async function globalDefaultsFixture() {
   return { ...f, target, refreshConfiguration, projectBytes, globalBytes };
 }
 
-it('global default from a selected project captures the neutral global owner once and preserves the project override', async () => {
+it('retains the selected account scope for a global preference write and preserves the project file', async () => {
   const f = await globalDefaultsFixture();
   const result = await f.port.setDefaultModel({ ...input, projectPath: f.projectRoot, scope: 'all_projects' });
   expect(result.error).toBeUndefined();
@@ -199,7 +199,7 @@ it('global default from a selected project captures the neutral global owner onc
     defaultModelSource: 'all_projects',
   });
   expect(f.capture).toHaveBeenCalledTimes(1);
-  expect(f.capture).toHaveBeenCalledWith(null);
+  expect(f.capture).toHaveBeenCalledWith(f.projectRoot, undefined, undefined);
   expect(f.target.preferences?.projectRoot).toBeNull();
   expect(f.calls.filter(call => call === 'probe.start')).toHaveLength(1);
   expect(f.refreshConfiguration).toHaveBeenCalledTimes(1);
@@ -217,7 +217,7 @@ it('failed global verification from a selected project preserves both preference
   const result = await f.port.setDefaultModel({ ...input, projectPath: f.projectRoot, scope: 'all_projects' });
   expect(result.error).toBeDefined();
   expect(f.capture).toHaveBeenCalledTimes(1);
-  expect(f.capture).toHaveBeenCalledWith(null);
+  expect(f.capture).toHaveBeenCalledWith(f.projectRoot, undefined, undefined);
   expect(f.target.preferences?.projectRoot).toBeNull();
   expect(f.calls.filter(call => call === 'probe.start')).toHaveLength(1);
   expect(f.refreshConfiguration).not.toHaveBeenCalled();

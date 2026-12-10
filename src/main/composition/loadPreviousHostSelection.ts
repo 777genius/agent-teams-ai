@@ -109,7 +109,7 @@ export function loadPreviousHostSelection(root: string) {
   const descriptorOriginal = captureProfileOriginal({ ...selection, role: 'desktop-descriptor' });
   const descriptor = decodeDesktopBackendDescriptor(descriptorOriginal.value);
   if (descriptor.owners.length !== 1) throw new Error('The original Host selection is unavailable');
-  const owner = descriptor.owners[0]!;
+  const owner = descriptor.owners[0];
   const path = localPath(owner.profile.env.LEGACY_AGENT_HOST_PROFILE_PATH);
   const sha256 = owner.profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256;
   if (!sha256) throw new Error('The original Host selection is unavailable');

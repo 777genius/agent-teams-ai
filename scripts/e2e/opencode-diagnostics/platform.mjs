@@ -507,8 +507,6 @@ export function isolatedEnvironment(data, inherited = process.env) {
     ...(windows ? {} : { SHELL: '/bin/sh' }),
     AGENT_TEAMS_ELECTRON_USER_DATA_DIR: data.userData,
     AGENT_TEAMS_ELECTRON_CLAUDE_ROOT: path.join(data.home, '.claude'),
-    CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: data.orchestrator,
-    CLAUDE_CLI_PATH: data.orchestrator,
     CLAUDE_MULTIMODEL_OPENCODE_BIN_PATH: data.opencode,
     OPENCODE_BIN_PATH: data.opencode,
     AGENT_TEAMS_MCP_HTTP: '0',
