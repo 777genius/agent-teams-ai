@@ -96,10 +96,21 @@ export class DefaultProcessLedger {
       }
     }, 1000);
   }
-  async runtimeQuiet(appExecutable: string) {
+  async runtimeQuiet(appExecutable: string, originalHost?: ProcessIdentity) {
     const current = this.sample();
+    if (originalHost) {
+      const host = current.find((entry) => entry.pid === originalHost.pid);
+      assert(host && originalHost.executable && host.birth === originalHost.birth &&
+        host.parent === originalHost.parent && host.executable === originalHost.executable &&
+        this.roots.some((root) => root.pid === originalHost.parent &&
+          current.some((entry) => this.key(entry) === this.key(root))),
+      'The original packaged Host must remain in its original app tree');
+    }
     const active = [];
     for (const identity of current) {
+      // The persistent Host is an observed owner, not an unfinished provider turn.
+      // Its descendants remain work, and final Quit below still requires its retirement.
+      if (originalHost && identity.pid === originalHost.pid) continue;
       let executable = identity.executable;
       if (!executable && process.platform === 'linux') {
         executable = await readlink(`/proc/${identity.pid}/exe`).catch(() => undefined);

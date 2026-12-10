@@ -46,7 +46,12 @@ async function refreshConfiguration(sources: CapturedRuntimeSources) {
   }
   let current = await sources.current();
   const connection = await sources.captureClaudeConnection?.();
-  if (current.configurationCurrent === undefined && !sources.capturePreferences && !sources.captureClaudeConnection) return current;
+  if (
+    current.configurationCurrent === undefined &&
+    !sources.capturePreferences &&
+    !sources.captureClaudeConnection
+  )
+    return current;
   if (!protectedFamily) {
     const recovered = await sources.recover();
     if (recovered && recovered.phase !== 'published')

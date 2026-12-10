@@ -610,6 +610,9 @@ export function createHostGatewayRuntime(deps: {
               {
                 submittedManagedRoute: member.model,
                 ownershipSelection: selected.ownershipSelection,
+                ...(operation.method === 'team.roster.replace'
+                  ? { observeCommittedRoster: true }
+                  : {}),
               }
             );
             selected.current();

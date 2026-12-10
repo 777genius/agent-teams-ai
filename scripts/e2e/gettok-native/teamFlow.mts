@@ -798,6 +798,59 @@ export async function launchOwnedTeam(
     throw error;
   }
 }
+/** Read only finite UI facts; private field-error text never crosses CDP. */
+export function observeNativeAddDialog(root: Document = document) {
+  const unknown = {
+    visible: 'unknown' as boolean | 'unknown',
+    submitDisabled: 'unknown' as boolean | 'unknown',
+    cancelDisabled: 'unknown' as boolean | 'unknown',
+    spinner: 'unknown' as boolean | 'unknown',
+    fieldError: 'unknown',
+    backendCode: 'unknown',
+    backendOutcome: 'unknown',
+  };
+  const candidates = root.querySelectorAll('[role="dialog"]');
+  if (candidates.length > 8) return unknown;
+  const dialogs = Array.from(candidates).filter(
+    (entry) =>
+      root.getElementById(entry.getAttribute('aria-labelledby') ?? '')?.textContent?.trim() ===
+      'Add Members'
+  );
+  if (dialogs.length !== 1) return { ...unknown, visible: dialogs.length ? 'unknown' : false };
+  const dialog = dialogs[0]!;
+  const submits = dialog.querySelectorAll('[data-testid="add-members-submit"]');
+  const buttons = dialog.querySelectorAll('button');
+  const cancels =
+    buttons.length > 256
+      ? []
+      : Array.from(buttons).filter((entry) => entry.textContent?.trim() === 'Cancel');
+  const disabled = (entries: ArrayLike<Element>) =>
+    entries.length === 1
+      ? entries[0]!.hasAttribute('disabled') || entries[0]!.getAttribute('aria-disabled') === 'true'
+      : 'unknown';
+  const fields = dialog.querySelectorAll('p[style*="--field-error-text"]');
+  const value = fields.length === 1 ? fields[0]!.textContent : undefined;
+  // BackendOperationResult's roster refusal codes and outcomes, with no free-form suffix.
+  const refusal =
+    typeof value === 'string' && value.length <= 160
+      ? /^Host team operation (invalid|conflict|forbidden|hold|busy|unavailable|budget-blocked|shutting-down) \((not-dispatched|rejected|unknown)\)$/.exec(
+          value.trim()
+        )
+      : null;
+  return {
+    visible:
+      dialog.getClientRects().length > 0 &&
+      dialog.ownerDocument.defaultView?.getComputedStyle(dialog).visibility !== 'hidden',
+    submitDisabled: disabled(submits),
+    cancelDisabled: disabled(cancels),
+    spinner:
+      submits.length === 1 ? Boolean(submits[0]!.querySelector('svg.animate-spin')) : 'unknown',
+    fieldError: fields.length === 0 ? 'none' : refusal ? 'backend' : 'unknown',
+    backendCode: refusal?.[1] ?? 'unknown',
+    backendOutcome: refusal?.[2] ?? 'unknown',
+  };
+}
+
 /** Use the existing rendered add dialog; canceled enrollment must remain a draft. */
 export async function addManagedMemberThroughUi(
   desktop: DesktopFixture,
@@ -824,14 +877,34 @@ export async function addManagedMemberThroughUi(
   onStage?.('fill-member-name');
   await row.getByRole('textbox').first().fill(member);
   const receipt = await chooseGetTok(page, row, fixture, team, member, onStage);
-  onStage?.(cancel ? 'click-cancel' : 'click-add');
-  await (
-    cancel
-      ? dialog.getByRole('button', { name: 'Cancel', exact: true })
-      : dialog.locator('[data-testid="add-members-submit"]')
-  ).click();
-  onStage?.('wait-dialog-close');
-  await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
+  try {
+    onStage?.(cancel ? 'click-cancel' : 'click-add');
+    await (
+      cancel
+        ? dialog.getByRole('button', { name: 'Cancel', exact: true })
+        : dialog.locator('[data-testid="add-members-submit"]')
+    ).click();
+    onStage?.('wait-dialog-close');
+    await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
+  } catch (error) {
+    try {
+      await withDeadline(
+        'observe failed native Add dialog',
+        async () => {
+          const state = await page.evaluate(observeNativeAddDialog);
+          await desktop.evidence('managed-add-dialog-failure.json', {
+            diagnosticOnly: true,
+            action: cancel ? 'cancel' : 'submit',
+            state,
+          });
+        },
+        2_000
+      );
+    } catch {
+      // Observation failure cannot replace the original rejected UI operation.
+    }
+    throw error;
+  }
   return receipt;
 }
 

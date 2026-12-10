@@ -207,7 +207,8 @@ describe('ordinary Windows Host bootstrap', () => {
       path: 'C:\\TEST\\profile.json',
       sha256: hash('profile'),
     });
-    expect(descriptor.owners[0]!.profile.env).toMatchObject(environment);
-    expect(descriptor.owners[0]!.profile.env.PATH).not.toContain('/usr/bin');
+    const descriptorEnvironment: Record<string, string> = descriptor.owners[0]!.profile.env;
+    expect(descriptorEnvironment).toMatchObject(environment);
+    expect(descriptorEnvironment.PATH).not.toContain('/usr/bin');
   });
 });

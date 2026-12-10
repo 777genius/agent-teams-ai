@@ -14,7 +14,11 @@ interface GatewayManagedDraftRecoveryPort {
   getMemberModel?(
     teamName: string,
     memberName: string,
-    options?: { requireModel?: boolean; ownershipSelection?: string }
+    options?: {
+      requireModel?: boolean;
+      ownershipSelection?: string;
+      observeCommittedRoster?: boolean;
+    }
   ): Promise<{ saved: boolean; model?: string; providerId?: string }>;
   hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
 }
@@ -27,6 +31,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   owner?: string;
   assertCurrent?: () => void;
   ownershipSelection?: string;
+  observeCommittedRoster?: boolean;
   credentials?: Pick<GatewayCredentialStore, 'remove'>;
   /** Recheck abandonment in the final mutation after awaited model/history reads. */
   shouldRecover?: (binding: GatewayProviderState['bindings'][number]) => boolean;
@@ -76,6 +81,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   );
   const ownershipSelection = input.ownershipSelection ?? current.ownershipSelection;
   const saved = await getMemberModel(current.teamName, current.memberName, {
+    ...(input.observeCommittedRoster ? { observeCommittedRoster: true } : {}),
     requireModel:
       current.draftChange?.kind !== 'detach' &&
       (hasCommittedPreviousManagedSource || hasOtherActiveManagedSource),

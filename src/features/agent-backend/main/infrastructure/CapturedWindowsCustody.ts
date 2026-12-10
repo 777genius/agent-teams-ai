@@ -43,7 +43,11 @@ import type {
 import type { CapturedDesktopOwnerOriginal } from './loadDesktopBackendDescriptor';
 import type { WindowsPolicyPlugin } from './matchesWindowsLaunchEnvironment';
 import type { SelectedHostProfile } from './selectedHostProfile';
-import type { CapturedClaudeConnection, ClaudeConnectionReference, RuntimeSourceGrant } from '@agent-teams/legacy-agent-host/runtime-sources';
+import type {
+  CapturedClaudeConnection,
+  ClaudeConnectionReference,
+  RuntimeSourceGrant,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 
 function unavailable(): never {
   throw new Error('Captured Main custody unavailable');
@@ -173,7 +177,10 @@ export function captureMainWindowsCustody(
     | readonly RuntimeSourceGrant[]
     | ((actualOriginal?: RuntimeSourceGrant) => readonly RuntimeSourceGrant[]) = [],
   retained?: CapturedDesktopOwnerOriginal,
-  captureConnection?: (projectPath: string | null, original: ClaudeConnectionReference) => Promise<CapturedClaudeConnection | undefined>,
+  captureConnection?: (
+    projectPath: string | null,
+    original: ClaudeConnectionReference
+  ) => Promise<CapturedClaudeConnection | undefined>,
   nativePromptSettings: NativePromptSettingsSelection = {}
 ): RetainedWindowsCustody | undefined {
   const captured = readMainWindowsCustodySource(profile, retained);
@@ -181,7 +188,11 @@ export function captureMainWindowsCustody(
   const { source, selected, rawOwner, assertOriginal } = captured;
   if (captureNativePromptSettings(nativePromptSettings).providers.includes('claude'))
     for (const value of selected)
-      if (value.provider === 'claude' && value.environmentRecipe && value.environmentRecipe.kind !== 'management')
+      if (
+        value.provider === 'claude' &&
+        value.environmentRecipe &&
+        value.environmentRecipe.kind !== 'management'
+      )
         value.claudePromptSuggestions = true;
   let identityReader: ReturnType<typeof captureExistingHostFingerprintIdentityReader> | undefined;
   const readFingerprintIdentity = () => {
@@ -255,7 +266,9 @@ export function captureMainWindowsCustody(
         capturedConnection.assertCurrent();
         assertOriginal();
         connection = await PreparedClaudeConnection.prepare(
-          capturedConnection.material, readFingerprintIdentity(), assertOriginal,
+          capturedConnection.material,
+          readFingerprintIdentity(),
+          assertOriginal,
           capturedConnection.assertCurrent
         );
         if (!connection.matches(reference)) unavailable();

@@ -18,6 +18,15 @@ export interface PeerAction {
   completedToolResult: true;
   callId: string;
   messageId: string;
+  commandId?: string;
+  sourceMessageId?: string;
+  receipt?: Json;
+}
+export interface PeerObservation {
+  kind: 'seed' | 'challenge' | 'ack';
+  actor: Peer;
+  nonce: string;
+  messageId: string;
 }
 
 function record(value: unknown): Json | undefined {
@@ -122,7 +131,10 @@ export function createPeerModelFixture(options: {
   actions: Map<string, PeerAction>;
   seedReports: Map<string, PeerAction>;
   waitForChallengeReceipt?: boolean;
+  protocol?: 'host';
+  observations?: Map<string, PeerObservation>;
 }): (body: Json) => Decision | undefined | Promise<Decision | undefined> {
+  if (options.protocol === 'host') return createHostPeerModelFixture(options);
   // This single TEST model instance sees every emitted ACK. A wrapped first
   // model observation is not a repeat of an ACK this fixture already issued.
   const issuedAcks = new Map<string, { active: string; relay: string }>();
@@ -542,5 +554,104 @@ export function createPeerModelFixture(options: {
         }
       ) ?? done()
     );
+  };
+}
+
+/** Native Host protocol. No fork envelope or synthetic delivery receipt is manufactured. */
+function createHostPeerModelFixture(options: Parameters<typeof createPeerModelFixture>[0]) {
+  assert.ok(options.observations);
+  const observations = options.observations;
+  type Issued = { decision: Decision; from: Peer; sourceMessageId: string;
+    settled: Promise<void>; wake(): void; failed: boolean };
+  const issued = new Map<string, Issued>();
+  return async (body: Json): Promise<Decision | undefined> => {
+    const messages = (Array.isArray(body.messages) ? body.messages : []).map(record).filter((v): v is Json => !!v);
+    const user = messages.findLast(message => message.role === 'user' && promptText(message.content).trim());
+    const active = promptText(user?.content).trim();
+    const directive = /(?:^|\n)(PEER_SEED:(alice|bob):(alice|bob):|CHALLENGE:|ACK:)([0-9a-f-]{36})$/.exec(active);
+    if (!directive) return undefined;
+    const nonce = directive[4]!, candidate = options.candidates.get(nonce);
+    const reject = (): Decision => ({ id: 'rejected_' + nonce, text: 'Unowned or unconfirmed Host peer directive' });
+    const done = (): Decision => ({ id: 'done_' + nonce, text: '' });
+    if (!candidate || candidate.from === candidate.to) return reject();
+    const actors = ['alice', 'bob'].filter(name => messages.some(message => message.role === 'system' &&
+      textOf(message.content).includes(`You are ${name}, member of team ${options.teamName}. Work in `)));
+    if (actors.length !== 1) return reject();
+    const actor = actors[0] as Peer;
+    const kind = directive[1]!.startsWith('PEER_SEED:') ? 'seed' : directive[1] === 'CHALLENGE:' ? 'challenge' : 'ack';
+    if (actor !== (kind === 'challenge' ? candidate.to : candidate.from)) return reject();
+    let sourceMessageId: string;
+    if (kind === 'seed') {
+      const contexts = [...active.matchAll(/Message context: (\{[^\n]+\})/g)];
+      const context = contexts.length === 1 ? parse(contexts[0]![1]!) : undefined;
+      if (context?.from !== 'user' || context.to !== actor || typeof context.messageId !== 'string' ||
+          !context.messageId || directive[2] !== candidate.from || directive[3] !== candidate.to ||
+          (candidate.seedMessageId !== undefined && candidate.seedMessageId !== context.messageId)) return reject();
+      sourceMessageId = context.messageId;
+      candidate.seedMessageId = sourceMessageId;
+    } else {
+      const key = kind + ':' + nonce;
+      let original = options.actions.get(key);
+      if (!original) {
+        const pending = issued.get(key);
+        if (!pending || pending.failed) return reject();
+        await pending.settled;
+        original = options.actions.get(key);
+      }
+      if (!original || original.kind !== kind || original.nonce !== nonce ||
+          original.to !== actor || original.completedToolResult !== true) return reject();
+      sourceMessageId = original.messageId;
+    }
+    const previous = observations.get(kind + ':' + nonce);
+    const observation: PeerObservation = { kind, actor, nonce, messageId: sourceMessageId };
+    if (previous && JSON.stringify(previous) !== JSON.stringify(observation)) return reject();
+    observations.set(kind + ':' + nonce, observation);
+    if (kind === 'ack') return done();
+    const names = (Array.isArray(body.tools) ? body.tools : []).map(record)
+      .map(tool => record(tool?.function)?.name ?? tool?.name)
+      .filter((name): name is string => typeof name === 'string' && /(?:^|__|_)message_send$/.test(name));
+    assert.equal(names.length, 1, 'One actual native Host message_send tool required');
+    const send = (actionKind: Kind, to: Peer | 'user', text: string): Decision | undefined => {
+      const key = actionKind + ':' + nonce, completed = actionKind === 'seed-report' ? options.seedReports : options.actions;
+      const prior = completed.get(key);
+      if (prior) return prior.from === actor && prior.to === to && prior.text === text &&
+        prior.sourceMessageId === sourceMessageId ? undefined : reject();
+      const commandId = 'TEST-peer-' + nonce + '-' + actionKind;
+      const id = 'call_' + nonce.replaceAll('-', '') + '_' + actionKind;
+      const input = { commandId, to, text };
+      const results = messages.flatMap(message => message.role === 'tool' && message.tool_call_id === id ? [message] :
+        Array.isArray(message.content) ? message.content.map(record).filter((part): part is Json =>
+          part?.type === 'tool_result' && part.tool_use_id === id) : []);
+      const pending = issued.get(key);
+      if (pending?.failed) return reject();
+      if (!results.length) {
+        if (pending) return reject(); // Never emit a second uncertain physical send.
+        let wake!: () => void;
+        const settled = new Promise<void>(resolve => { wake = resolve; });
+        const decision = { id, name: names[0]!, input };
+        issued.set(key, { decision, from: actor, sourceMessageId, settled, wake, failed: false });
+        return decision;
+      }
+      const payload = parse(textOf(results[0]!.content)), receipt = record(payload?.result)?.schemaVersion === 1
+        ? record(payload?.result) : payload;
+      const command = record(receipt?.command), effect = record(receipt?.effects), result = record(receipt?.result), saved = record(result?.message);
+      if (!pending || pending.from !== actor || pending.sourceMessageId !== sourceMessageId || results.length !== 1 ||
+          results[0]!.is_error === true || results[0]!.isError === true || payload?.isError === true ||
+          receipt?.schemaVersion !== 1 || receipt.phase !== 'completed' || receipt.commandId !== commandId ||
+          record(receipt.binding)?.teamName !== options.teamName || command?.commandId !== commandId ||
+          command.operation !== 'message.send' || JSON.stringify(command.payload) !== JSON.stringify({ to, text }) ||
+          typeof effect?.messageId !== 'string' || !effect.messageId || result?.messageId !== effect.messageId ||
+          saved?.messageId !== effect.messageId || saved.from !== actor || saved.to !== to || saved.text !== text) {
+        if (pending) { pending.failed = true; pending.wake(); }
+        return reject();
+      }
+      completed.set(key, { kind: actionKind, from: actor, to, nonce, text, completedToolResult: true,
+        callId: id, messageId: effect.messageId, commandId, sourceMessageId, receipt });
+      pending.wake();
+      return undefined;
+    };
+    if (kind === 'challenge') return send('ack', candidate.from, 'ACK:' + nonce) ?? done();
+    return send('challenge', candidate.to, 'CHALLENGE:' + nonce) ??
+      send('seed-report', 'user', 'Sent the requested peer challenge CHALLENGE:' + nonce + ' to ' + candidate.to + '.') ?? done();
   };
 }

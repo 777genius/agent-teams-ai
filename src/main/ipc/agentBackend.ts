@@ -399,12 +399,17 @@ export async function prepareDesktopCapturedTeam(
         const isCurrent = () =>
           isLatest() && current() && original.feature.authorizeHandle(contextId, connection.handle);
         const requestedProviders = capturedTeamModelRequestProviders(capturedRequest);
-        if (capturedRequest.cwd && requestedProviders.some(id => id === 'opencode' || id === 'anthropic'))
+        if (
+          capturedRequest.cwd &&
+          requestedProviders.some((id) => id === 'opencode' || id === 'anthropic')
+        )
           await original.feature.refreshLaunchConfiguration(
             contextId,
             capturedRequest.cwd,
             { isCurrent },
-            connection.handle, undefined, requestedProviders
+            connection.handle,
+            undefined,
+            requestedProviders
           );
         return await original.feature.prepareCapturedModels(connection.handle, capturedRequest, {
           isCurrent,
@@ -598,7 +603,8 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
   const selected = Boolean(path || sha256) || env.AGENT_TEAMS_BACKEND !== 'legacy';
   initializeLinuxChildLaunch(env);
   const feature = new DesktopBackendFeature({
-    captureClaudeConnection: (projectPath, original) => providerConnectionService.captureClaudeConnection(projectPath, original),
+    captureClaudeConnection: (projectPath, original) =>
+      providerConnectionService.captureClaudeConnection(projectPath, original),
     // Partial/invalid configuration must fail closed, not select another backend.
     descriptor: path || sha256 ? { path: path ?? '', sha256: sha256 ?? '' } : null,
     resolveFirstSelection:

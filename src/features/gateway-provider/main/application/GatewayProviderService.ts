@@ -65,6 +65,8 @@ export interface ResolveMemberGatewayConnectionOptions {
   /** Exact source-specific route submitted by original native preparation. */
   submittedManagedRoute?: string;
   ownershipSelection?: string;
+  /** Main-owned preparation inside the original roster command's already-held fence. */
+  observeCommittedRoster?: boolean;
 }
 
 export interface GatewayProviderServiceDeps {
@@ -94,7 +96,11 @@ export interface GatewayProviderServiceDeps {
     getMemberModel?(
       teamName: string,
       memberName: string,
-      options?: { requireModel?: boolean; ownershipSelection?: string }
+      options?: {
+        requireModel?: boolean;
+        ownershipSelection?: string;
+        observeCommittedRoster?: boolean;
+      }
     ): Promise<{ saved: boolean; model?: string; providerId?: string }>;
     hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
     onRecoveryFailure?(teamName: string): void;
@@ -480,6 +486,7 @@ export class GatewayProviderService {
           receipt: draft,
           owner: draft.draftOwner,
           ownershipSelection: options?.ownershipSelection,
+          ...(options?.observeCommittedRoster ? { observeCommittedRoster: true } : {}),
           credentials: this.credentials,
           preserveUnpersisted: liveDraft,
           preserveSubmittingRoute: liveDraft
@@ -516,6 +523,7 @@ export class GatewayProviderService {
         throw new Error('Saved member model evidence is unavailable for managed gateway recovery.');
       const saved = await this.drafts.getMemberModel(teamName, memberName, {
         requireModel: true,
+        ...(options.observeCommittedRoster ? { observeCommittedRoster: true } : {}),
         ...(options.ownershipSelection === undefined
           ? {}
           : { ownershipSelection: options.ownershipSelection }),
@@ -543,6 +551,7 @@ export class GatewayProviderService {
       const ownershipSelection = options?.ownershipSelection ?? storedBinding.ownershipSelection;
       const saved = await this.drafts.getMemberModel(teamName, memberName, {
         requireModel: false,
+        ...(options?.observeCommittedRoster ? { observeCommittedRoster: true } : {}),
         ...(ownershipSelection === undefined ? {} : { ownershipSelection }),
       });
       if (

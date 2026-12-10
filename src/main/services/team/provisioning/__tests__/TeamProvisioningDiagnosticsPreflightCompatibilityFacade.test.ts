@@ -424,7 +424,11 @@ describe('TeamProvisioningDiagnosticsPreflightCompatibilityFacade', () => {
     expect(facade.providerRuntimeMock.buildProvisioningEnv).toHaveBeenCalledOnce();
     expect(facade.providerRuntimeMock.spawnProbe).toHaveBeenCalledOnce();
     expect(facade.providerRuntimeMock.spawnProbe).toHaveBeenCalledWith(
-      '/fake/claude', ['--help'], probedCwd('/repo'), { PATH: '/bin' }, 10_000
+      '/fake/claude',
+      ['--help'],
+      probedCwd('/repo'),
+      { PATH: '/bin' },
+      10_000
     );
   });
 

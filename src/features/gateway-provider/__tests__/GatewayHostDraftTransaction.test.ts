@@ -1,9 +1,13 @@
 // @vitest-environment node
 import { join } from 'node:path';
 
+import { CapturedRosterCommands } from '@features/agent-backend/main/infrastructure/CapturedRosterCommands';
+import { ApplicationCommandRunner } from '@features/application-command-ledger';
+import { NodeApplicationCommandHasher } from '@features/application-command-ledger/main';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { capturedHostTeamReadsFixture } from '../../../../test/features/agent-backend/fixtures/capturedHostTeamReadsFixture';
+import { InMemoryLedgerStore } from '../../../../test/features/application-command-ledger/inMemoryLedgerStore';
 import { createGatewaySavedModelReader } from '../../../main/services/gateway/GatewayDraftOwnershipReaders';
 import {
   createGatewayDraftMembershipReader,
@@ -14,14 +18,15 @@ import { GatewayProviderService } from '../main/application/GatewayProviderServi
 import { JsonGatewayProviderStore } from '../main/infrastructure/JsonGatewayProviderStore';
 
 import type { GatewayMemberBindingDto } from '../contracts';
+import type { BackendRosterReplacement } from '@features/agent-backend/contracts/roster';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
   for (const dispose of cleanup.splice(0)) dispose();
 });
 
-async function fixture(memberName: 'team-lead' | 'alice') {
-  const host = capturedHostTeamReadsFixture();
+async function fixture(memberName: 'team-lead' | 'alice', rosterCommands?: CapturedRosterCommands) {
+  const host = capturedHostTeamReadsFixture(rosterCommands);
   cleanup.push(host.dispose);
   const team = host.addTeam({
     name: 'sandbox',
@@ -173,6 +178,67 @@ async function fixture(memberName: 'team-lead' | 'alice') {
 }
 
 describe('Host saved roster and Gateway funding transaction', () => {
+  it('resolves managed preparation inside the original roster fence and keeps ordinary reads fenced', async () => {
+    const runner = new ApplicationCommandRunner({
+      ledger: new InMemoryLedgerStore(),
+      hasher: new NodeApplicationCommandHasher(),
+    });
+    const commands = new CapturedRosterCommands(() => runner);
+    const entered = vi.spyOn(commands, 'invoke');
+    const f = await fixture('alice', commands);
+    const candidate = await f.bind(f.service, 'b', f.savedA, `${process.pid}-TEST-editor`);
+    expect(candidate.managedDraftChange).toBe('replacement');
+    const initial = f.team.human.readRoster();
+    const payload: BackendRosterReplacement = {
+      expectedRevision: initial.revision,
+      savedSettings: initial.savedSettings,
+      members: [{ name: 'alice', providerId: 'opencode', model: candidate.managedModelRoute }],
+    };
+    entered.mockClear();
+    const commandId = 'TEST-original-managed-replacement';
+    const result = await commands.invoke(
+      { handle: f.team.connection.handle, commandId, operation: 'team.roster.replace', payload },
+      undefined,
+      async (original) => {
+        expect(original.operation).toBe('team.roster.replace');
+        // Exercise reconciliation, retained-source validation and ordinary funding
+        // validation while the original command still owns the same roster fence.
+        for (const selection of [
+          { model: 'model-b', route: candidate.managedModelRoute, source: candidate, key: 'b' },
+          { model: 'model-a', route: f.savedA.managedModelRoute, source: f.savedA, key: 'a' },
+          { model: 'model-a', route: undefined, source: f.savedA, key: 'a' },
+        ]) {
+          await expect(
+            f.service.resolveMemberConnection('sandbox', 'alice', selection.model, {
+              submittedManagedRoute: selection.route,
+              ownershipSelection: f.selected.ownershipSelection,
+              observeCommittedRoster: true,
+            })
+          ).resolves.toMatchObject({
+            gatewayUsageRef: selection.source.gatewayUsageRef,
+            apiKey: `TEST-secret-${selection.key}`,
+          });
+        }
+        expect(entered).toHaveBeenCalledTimes(1);
+        return { ok: true, value: f.team.human.replaceRoster({ ...payload, commandId }) };
+      }
+    );
+    expect(result).toMatchObject({ ok: true, value: { commandId } });
+    await expect(
+      f.getMemberModel('sandbox', 'alice', { ownershipSelection: f.selected.ownershipSelection })
+    ).resolves.toMatchObject({
+      saved: true,
+      model: candidate.managedModelRoute,
+      providerId: 'opencode',
+    });
+    expect(entered.mock.calls.map(([request]) => request.operation)).toEqual([
+      'team.roster.replace',
+      'team.roster.read',
+      'team.roster.read',
+    ]);
+    expect(f.legacyModel).not.toHaveBeenCalled();
+  }, 5_000);
+
   it.each(['team-lead', 'alice'] as const)(
     'preserves saved A and its exact route when %s cancels B before submitting',
     async (memberName) => {

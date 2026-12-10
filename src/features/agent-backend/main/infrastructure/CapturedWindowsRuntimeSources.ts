@@ -683,7 +683,10 @@ export class CapturedWindowsRuntimeSources {
     return origin.claudeConnection && structuredClone(origin.claudeConnection);
   }
 
-  assertPreparedSelection(raw: RuntimeSourceProcessOrigin, identity: CapturedHostFingerprintIdentity): void {
+  assertPreparedSelection(
+    raw: RuntimeSourceProcessOrigin,
+    identity: CapturedHostFingerprintIdentity
+  ): void {
     this.preparedConnection(raw, identity);
   }
 

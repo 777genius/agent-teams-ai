@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import './opencode-peer-host-fixture.test.mjs';
 
 import { createPeerModelFixture } from './opencode-peer-model-fixture.ts';
 

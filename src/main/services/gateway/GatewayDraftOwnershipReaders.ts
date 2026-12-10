@@ -18,7 +18,11 @@ export function createGatewaySavedModelReader(
   return async (
     teamName: string,
     memberName: string,
-    options: { requireModel?: boolean; ownershipSelection?: string } = {}
+    options: {
+      requireModel?: boolean;
+      ownershipSelection?: string;
+      observeCommittedRoster?: boolean;
+    } = {}
   ) => {
     const explicitLegacy =
       options.ownershipSelection !== undefined &&
@@ -89,7 +93,11 @@ export function createHostGatewaySavedModelReader(deps: {
   return async (
     teamName: string,
     memberName: string,
-    options: { requireModel?: boolean; ownershipSelection?: string } = {}
+    options: {
+      requireModel?: boolean;
+      ownershipSelection?: string;
+      observeCommittedRoster?: boolean;
+    } = {}
   ): Promise<{ saved: boolean; model?: string; providerId?: string } | undefined> => {
     const { ownershipSelection } = options;
     if (ownershipSelection !== undefined && !isHostTeamSelectionKey(ownershipSelection))
@@ -103,7 +111,10 @@ export function createHostGatewaySavedModelReader(deps: {
     if (ownershipSelection === undefined && deps.requiresExplicitSelection)
       throw new Error('The original Gateway team ownership is ambiguous. Refresh and retry.');
     if (ownershipSelection && team.selection !== ownershipSelection) return { saved: false };
-    const saved = await reads.savedConfiguration(team.selection);
+    // Original roster preparation already owns the command fence; recovery reads do not.
+    const saved = options.observeCommittedRoster
+      ? await reads.observeSavedConfiguration(team.selection)
+      : await reads.savedConfiguration(team.selection);
     saved.assertCurrent();
     if (!saved.configuration.savedSettings)
       throw new Error('Host saved model evidence is unavailable.');

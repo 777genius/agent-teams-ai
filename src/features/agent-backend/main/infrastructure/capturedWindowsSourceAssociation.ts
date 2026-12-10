@@ -156,12 +156,18 @@ export function matchesWindowsSourceOrigin(
   prepared?: { base: PreparedRuntimeSourceBase; identity: CapturedHostFingerprintIdentity }
 ): boolean {
   const association = original.association;
-  if (!association || !isDeepStrictEqual(
-    captured.claudeConnection, selected.record.candidate.claudeConnection
-  )) return false;
+  if (
+    !association ||
+    !isDeepStrictEqual(captured.claudeConnection, selected.record.candidate.claudeConnection)
+  )
+    return false;
   const origin = captured.origin;
-  if (origin.kind === 'runtime' && captured.claudeConnection?.projectPath != null &&
-    captured.claudeConnection.projectPath !== origin.projectPath) return false;
+  if (
+    origin.kind === 'runtime' &&
+    captured.claudeConnection?.projectPath != null &&
+    captured.claudeConnection.projectPath !== origin.projectPath
+  )
+    return false;
   if (association.kind === 'management')
     return (
       origin.kind === 'management' &&

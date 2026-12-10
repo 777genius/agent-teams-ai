@@ -7,6 +7,7 @@ import { startGroupChatModelServer } from '../../scripts/e2e/group-chat-model-se
 import {
   assertLiveManagedRequests,
   assertLivePeerContinuity,
+  cleanupLiveMembership,
   createLiveClaudeOracle,
   liveClaudeModel,
   liveClaudeTokens,
@@ -14,6 +15,7 @@ import {
   liveOrdinaryPeer,
   observeLiveClaudeModelOption,
 } from '../../scripts/e2e/gettok-native/liveMembership.mts';
+import { observeNativeAddDialog } from '../../scripts/e2e/gettok-native/teamFlow.mts';
 import { assertFinalNativeUpstreamObservation } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import { assertNativeClaudeCapturedPins } from '../../scripts/e2e/gettok-native/support.mts';
 import { hasHostRuntimeOutput as hasLiveClaudeOutput } from '../../scripts/e2e/gettok-native/hostOutputProof.mts';
@@ -26,6 +28,7 @@ import type {
   BackendRuntimeSnapshot,
 } from '../../src/features/agent-backend/contracts/operations.ts';
 import type { TeamAgentRuntimeSnapshot } from '../../src/shared/types/team.ts';
+import type { DesktopFixture } from '../../scripts/e2e/gettok-native/support.mts';
 
 const request = (prompt: string): Json => ({
   model: liveClaudeModel,
@@ -90,7 +93,14 @@ await test('Claude live fixture advertises the same exact model as its business 
     });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
-      data: [{ id: liveClaudeModel, type: 'model', display_name: liveClaudeModel, created_at: '2026-01-01T00:00:00Z' }],
+      data: [
+        {
+          id: liveClaudeModel,
+          type: 'model',
+          display_name: liveClaudeModel,
+          created_at: '2026-01-01T00:00:00Z',
+        },
+      ],
       has_more: false,
       first_id: liveClaudeModel,
       last_id: liveClaudeModel,
@@ -384,4 +394,118 @@ await test('zero-cost live requests remain fully qualified by the final financia
       'managed-key'
     )
   );
+});
+
+await test('native Add dialog evidence projects only finite state and exact Host refusal enums', () => {
+  const privateValue = 'PRIVATE_ADD_DIALOG_SENTINEL';
+  const documentFor = (fieldErrors: string[]) => {
+    const button = (textContent: string) => ({
+      textContent,
+      hasAttribute: (name: string) => name === 'disabled',
+      getAttribute: () => null,
+      querySelector: (selector: string) => (selector === 'svg.animate-spin' ? {} : null),
+    });
+    const submit = button('Add member'),
+      cancel = button('Cancel');
+    const dialog = {
+      getAttribute: () => 'add-title',
+      getClientRects: () => [{}],
+      ownerDocument: { defaultView: { getComputedStyle: () => ({ visibility: 'visible' }) } },
+      querySelectorAll: (selector: string) => {
+        if (selector === '[data-testid="add-members-submit"]') return [submit];
+        if (selector === 'button') return [submit, cancel];
+        assert.equal(selector, 'p[style*="--field-error-text"]');
+        return fieldErrors.map((textContent) => ({ textContent }));
+      },
+    };
+    return {
+      querySelectorAll: (selector: string) => {
+        assert.equal(selector, '[role="dialog"]');
+        return [dialog];
+      },
+      getElementById: (id: string) => {
+        assert.equal(id, 'add-title');
+        return { textContent: 'Add Members' };
+      },
+    } as unknown as Document;
+  };
+  assert.deepEqual(observeNativeAddDialog(documentFor([])), {
+    visible: true,
+    submitDisabled: true,
+    cancelDisabled: true,
+    spinner: true,
+    fieldError: 'none',
+    backendCode: 'unknown',
+    backendOutcome: 'unknown',
+  });
+  for (const code of [
+    'invalid',
+    'conflict',
+    'forbidden',
+    'hold',
+    'busy',
+    'unavailable',
+    'budget-blocked',
+    'shutting-down',
+  ]) {
+    for (const outcome of ['not-dispatched', 'rejected', 'unknown']) {
+      const value = observeNativeAddDialog(
+        documentFor([`Host team operation ${code} (${outcome})`])
+      );
+      assert.equal(value.fieldError, 'backend');
+      assert.equal(value.backendCode, code);
+      assert.equal(value.backendOutcome, outcome);
+    }
+  }
+  for (const fields of [
+    [privateValue],
+    [`Host team operation hold (unknown) ${privateValue}`],
+    [`Host team operation ${privateValue} (unknown)`],
+    [`Host team operation hold (${privateValue})`],
+    ['Host team operation hold (unknown)', privateValue],
+    [privateValue.repeat(20)],
+  ]) {
+    const value = observeNativeAddDialog(documentFor(fields));
+    assert.equal(value.fieldError, 'unknown');
+    assert.equal(value.backendCode, 'unknown');
+    assert.equal(value.backendOutcome, 'unknown');
+    assert(!JSON.stringify(value).includes(privateValue));
+  }
+});
+
+await test('live membership cleanup retains primary failure and fails an otherwise successful journey', async () => {
+  for (const primaryFailed of [false, true]) {
+    for (const evidenceFails of [false, true]) {
+      const stopError = new Error('PRIVATE_STOP_SENTINEL');
+      let calls = 0;
+      const receipts: unknown[] = [];
+      const desktop = {
+        page: {
+          evaluate: async (_expression: unknown, input: unknown) => {
+            calls++;
+            assert.deepEqual(input, {
+              section: 'teams',
+              method: 'stop',
+              args: ['owned-selection'],
+            });
+            throw stopError;
+          },
+        },
+        evidence: async (name: string, value: unknown) => {
+          assert.equal(name, 'live-membership-cleanup-failure.json');
+          receipts.push(value);
+          if (evidenceFails) throw new Error('PRIVATE_EVIDENCE_SENTINEL');
+        },
+      } as unknown as Pick<DesktopFixture, 'page' | 'evidence'>;
+      if (primaryFailed) await cleanupLiveMembership(desktop, 'owned-selection', true);
+      else
+        await assert.rejects(
+          cleanupLiveMembership(desktop, 'owned-selection', false),
+          (error) => error === stopError
+        );
+      assert.equal(calls, 1);
+      assert.deepEqual(receipts, [{ acknowledged: false, primaryFailurePreserved: primaryFailed }]);
+      assert(!JSON.stringify(receipts).includes('PRIVATE_'));
+    }
+  }
 });

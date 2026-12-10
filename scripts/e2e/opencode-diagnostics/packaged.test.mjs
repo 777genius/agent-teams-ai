@@ -1977,7 +1977,7 @@ test('explicit candidate evidence survives real seed-to-start manifest handoff',
     mock,
     `
     import assert from 'node:assert/strict';
-    export { packagedArguments, packagedStopOrder, retainPackagedLineage } from ${JSON.stringify(helper.href)};
+    export { fingerprint, packagedArguments, packagedDrainSnapshot, packagedStopOrder, retainPackagedLineage } from ${JSON.stringify(helper.href)};
     export async function packagedArtifact(executable, candidateEvidence) {
       assert.equal(candidateEvidence, ${JSON.stringify(evidence)}, 'Explicit evidence lost during manifest handoff');
       return { app: {path: executable}, candidate: {testOnly:true} };

@@ -20,7 +20,7 @@ import type { ClaudeManagementProfile } from '../dist/management/profile.js';
 import type { ClaudeConnectionReference } from '../dist/management/claudeConnection.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, authKind: 'bearer' | 'api-key' = 'bearer') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-claude-connection-')));
   const lease = acquireProfileWriterLease(root);
   const current = () => lease.assertCurrent();
@@ -44,7 +44,9 @@ function fixture(t: TestContext) {
   const identity = new FileHostFingerprintIdentity(root, { ownerId: 'TEST-owner', profileId: 'TEST-host' }, current)
     .createInitial(current);
   const material = { version: 1 as const, mode: 'compatible' as const, projectPath: root,
-    baseUrl: 'http://127.0.0.1:18439', authToken: 'TEST-compatible-private-token',
+    baseUrl: 'http://127.0.0.1:18439', authToken: authKind === 'api-key' ? '' : 'TEST-compatible-private-token',
+    ...(authKind === 'api-key' ? { apiKey: 'TEST-compatible-private-api-key' } : {}),
+    model: 'gateway/qwen-default', smallFastModel: 'gateway/fast-test',
     credential: { source: 'app-vault' as const, id: 'TEST-original-key' },
     configFile: captureClaudeConnectionFile(configFile), keyFile: captureClaudeConnectionFile(keyFile) };
   const launches: { environment: Record<string, string>; args: string[] }[] = [];
@@ -82,7 +84,8 @@ function fixture(t: TestContext) {
         assert.equal(request.command, selected.executable.path);
         assert.equal(request.cwd, selected.cwd);
         assert.deepEqual(selected.environment, { ...base.environment,
-          ANTHROPIC_BASE_URL: material.baseUrl, ANTHROPIC_AUTH_TOKEN: material.authToken, ANTHROPIC_API_KEY: '' });
+          ANTHROPIC_BASE_URL: material.baseUrl, ANTHROPIC_AUTH_TOKEN: material.authToken, ANTHROPIC_API_KEY: material.apiKey ?? '',
+          ANTHROPIC_MODEL: material.model, ANTHROPIC_SMALL_FAST_MODEL: material.smallFastModel });
         launches.push({ environment: { ...selected.environment }, args: [...request.args] });
         return child;
       },
@@ -114,8 +117,9 @@ function fixture(t: TestContext) {
     rotate, rotateOnInitialize: () => { rotateOnInitialize = true; }, userInputs: () => userInputs };
 }
 
-test('private capture publishes one protected source and the real SDK metadata/probe consume its exact environment', async t => {
-  const f = fixture(t), reference = await f.prepare();
+for (const authKind of ['bearer', 'api-key'] as const)
+test(`private ${authKind} capture publishes one protected source and the real SDK metadata/probe consume its exact environment`, async t => {
+  const f = fixture(t, authKind), reference = await f.prepare();
   const published = await f.publish(reference);
   assert.equal(published.phase, 'published'); assert.ok(published.selection);
   assert.deepEqual(published.selection.claudeConnection, reference);
@@ -126,12 +130,14 @@ test('private capture publishes one protected source and the real SDK metadata/p
   assert.equal(await probe.run(new AbortController().signal), false);
   assert.equal(f.userInputs(), 1); assert.equal(f.launches.length, 2);
   for (const launch of f.launches) assert.deepEqual(launch.environment, { ...f.base.environment,
-    ANTHROPIC_BASE_URL: f.material.baseUrl, ANTHROPIC_AUTH_TOKEN: f.material.authToken, ANTHROPIC_API_KEY: '' });
+    ANTHROPIC_BASE_URL: f.material.baseUrl, ANTHROPIC_AUTH_TOKEN: f.material.authToken, ANTHROPIC_API_KEY: f.material.apiKey ?? '',
+    ANTHROPIC_MODEL: f.material.model, ANTHROPIC_SMALL_FAST_MODEL: f.material.smallFastModel });
   assert.ok(f.launches[1]!.args.includes('--model=TEST-compatible-model'));
   const durable = readFileSync(join(f.root, 'runtime-sources/index.json'), 'utf8') +
     JSON.stringify([...new FileManagementCommandStore(f.root).list()]);
-  for (const secret of [f.material.authToken, f.material.baseUrl]) assert.equal(durable.includes(secret), false);
-  assert.equal(JSON.stringify(f.base).includes(f.material.authToken), false);
+  for (const secret of [f.material.authToken, f.material.apiKey, f.material.baseUrl, f.material.model, f.material.smallFastModel].filter(Boolean) as string[])
+    assert.equal(durable.includes(secret), false);
+  assert.equal(JSON.stringify(f.base).includes(f.material.apiKey || f.material.authToken), false);
   const disabled = await f.publish(null, 'TEST-disable');
   assert.equal(disabled.phase, 'published'); assert.equal(disabled.selection?.claudeConnection, undefined);
 });

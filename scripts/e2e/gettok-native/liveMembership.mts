@@ -369,6 +369,31 @@ const fundingIdentity = (rows: readonly GatewayMemberBindingDto[]) =>
     )
     .sort();
 
+/** The same single Stop attempt must not conceal a prior journey failure. */
+export async function cleanupLiveMembership(
+  desktop: Pick<DesktopFixture, 'page' | 'evidence'>,
+  selection: string,
+  primaryFailed: boolean
+): Promise<void> {
+  try {
+    await withDeadline(
+      'owned live membership team cleanup',
+      () => invokeBounded(desktop.page, 'teams', 'stop', selection),
+      30_000
+    );
+  } catch (error) {
+    try {
+      await desktop.evidence('live-membership-cleanup-failure.json', {
+        acknowledged: false,
+        primaryFailurePreserved: primaryFailed,
+      });
+    } catch {
+      // Preserve the original operation or Stop error if evidence storage also fails.
+    }
+    if (!primaryFailed) throw error;
+  }
+}
+
 /** Main-managed live membership uses the supported ordinary-Claude-led Host route. */
 export async function exerciseLiveMembership(
   desktop: DesktopFixture,
@@ -388,6 +413,7 @@ export async function exerciseLiveMembership(
     (stage) => reportStage(`create-ordinary-team-${stage}`)
   );
   let proved = false;
+  let primaryFailed = false;
   try {
     reportStage('launch-ordinary-team');
     const team = await launchOwnedTeam(desktop, owner.selection, 'saved-draft', 'ordinary-claude');
@@ -536,12 +562,11 @@ export async function exerciseLiveMembership(
       managedRequests: upstream.calls.slice(callStart),
     });
     proved = true;
+  } catch (error) {
+    primaryFailed = true;
+    throw error;
   } finally {
     if (proved) reportStage('cleanup-ordinary-team');
-    await withDeadline(
-      'owned live membership team cleanup',
-      () => invokeBounded(desktop.page, 'teams', 'stop', owner.selection),
-      30_000
-    );
+    await cleanupLiveMembership(desktop, owner.selection, primaryFailed);
   }
 }

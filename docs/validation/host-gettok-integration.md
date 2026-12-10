@@ -191,6 +191,73 @@ live-membership oracle contracts passed **10/10**, both without skips. Existing
 stage callbacks now distinguish live Add/Cancel UI actions from subsequent
 runtime/receipt verification without changing their operations or deadlines.
 
+### Native `367e23c2` failure and original-roster preparation correction
+
+[Run 48601961668, job 149350738990](https://github.com/777genius/agent-teams-ai/actions/runs/48601961668/job/149350738990)
+executed published Desktop `367e23c2d07742c2d3629086ac09fca3f0c4b7e2` and
+**failed**. Artifact `16432614951` was verified against SHA-256
+`ee78dc9e112455f9573b52acbad058237c87ae8971effe0b9261afe3b492b997`.
+The first four phases passed: browser PKCE/shared status, managed saved roster,
+cold saved reopen and saved Add/Cancel. Both original Claude participants were
+live and answered before live Add. The unique Add submit completed, but the
+dialog did not close; the final stage was
+`main-managed-live-add-managed-member-wait-dialog-close`, elapsed **150004 ms**.
+No added native generation was proved, and GetTok upstream calls stayed **zero**.
+Cleanup retired all three owned process groups. There is no original Host Stop
+acknowledgement in this evidence, so process retirement is not a confirmed
+business Stop. This is a partial failed journey, not a full E1–E12 PASS.
+
+Source inspection found a concrete Main self-deadlock, present in both the
+published source and the current parent composition. The original
+`team.roster.replace` holds `CapturedRosterCommands`' per-handle fence while
+Gateway preparation resolves its managed draft. Draft reconciliation calls the
+Host saved-model reader, whose normal `savedConfiguration` reenters that same
+fence through `team.roster.read`. The first managed binding already has a
+replacement draft, so `preserveUnpersisted` cannot avoid the preceding read.
+This path blocks before Host dispatch. The native artifact has no retained
+promise stack or roster receipt; the attribution to that execution is therefore
+source-supported, while the deadlock itself is reproduced independently below.
+
+The correction changes four existing production files. `HostGatewayRuntime`
+sets a private committed-roster observation option only for the original
+`team.roster.replace`. `GatewayProviderService` forwards it through all three
+model-read branches, including `GatewayManagedBindingDraftReconciler`;
+`GatewayDraftOwnershipReaders` selects the existing
+`observeSavedConfiguration` only in that mode. Default bind, unbind, ordinary
+reads and cold/recovery reads retain `savedConfiguration` and command recovery.
+The same owner/context guards, two committed roster reads, lifecycle checks and
+Host expected-revision CAS remain. No new lock owner, recursive mutex, IPC
+option, native timeout or financial assertion is introduced or relaxed.
+
+The focused regression uses the real `CapturedRosterCommands` fence,
+`ApplicationCommandRunner`, filesystem Host roster and managed draft resolver.
+Before the production change it failed at its **5000 ms** bound. Afterward it
+passed in **1958 ms**, covering candidate, retained-source and ordinary managed
+resolution under the original fence, then proving two default roster reads
+still enter the existing ledger. The complete affected local queue passed
+**22/22** in **32.73 s**: Gateway transactions/recovery 12, captured Host reads 8,
+and configuration lock-order controls 2. The five changed files passed fast
+lint and formatting; the source-size guard passed for 5845 production files
+with the existing 139 frozen exceptions. `HostGatewayRuntime` remains 792/800
+lines. Independent source review approved the correction and regression.
+
+This local continuation also includes published parent
+`13d868efdc8c0ad3e0d5246b0a2907d4f1269351` through ordinary local merge
+`593cb9cfd3f68309fdcad8ade1f7dd94b0205576`; that merge is not a new native receipt.
+The parent's `2ad8002c` fixture controls passed **7/7**. The current
+Claude handoff protocol controls passed **5/5** using 251 current Host source
+modules, aggregate SHA-256
+`dfc5096c8e4d2aa08007dac1d26f712f906a73f3ee65c06ecd47fe238bf7c0d8`.
+The six affected Main suites passed **42/42** in **121.82 s**: Claude capture 17,
+compatible catalog 9, Windows environment 3, bootstrap 5, native status 4 and
+live roster 4. The two affected harness controls passed **2/2**, zero skipped,
+exit 0, and independent review approved them. The canonical Desktop E2E tooling
+typecheck exited 1 on missing Claude exports/properties in the stale compiled
+Host declarations; it emitted no diagnostic in the changed harness. These
+bounded source and fixture results do not establish a complete fresh Host/root
+typecheck, actual Windows acceptance or a successful native journey for this
+correction.
+
 ### Completed child CI evidence and current corrections
 
 The actual child Windows smoke

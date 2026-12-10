@@ -33,7 +33,10 @@ import type {
   ResolvedLaunchSpec,
   RuntimeMemberProfile,
 } from '@agent-teams/legacy-agent-host/owned-process';
-import type { PreparedClaudeConnection, RuntimeSourceCandidate } from '@agent-teams/legacy-agent-host/runtime-sources';
+import type {
+  PreparedClaudeConnection,
+  RuntimeSourceCandidate,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 
 export type WindowsEnvironmentRecipe =
   | { kind: 'member' | 'template' | 'account-template'; profile: RuntimeMemberProfile }
@@ -94,7 +97,8 @@ export function applyWindowsEnvironmentSource<T extends Selection>(
     }
     if (recipe.profile.provider === 'claude') {
       delete recipe.profile.claudeConnection;
-      if (candidate.claudeConnection) recipe.profile.claudeConnection = structuredClone(candidate.claudeConnection);
+      if (candidate.claudeConnection)
+        recipe.profile.claudeConnection = structuredClone(candidate.claudeConnection);
     }
     selected.environment = { ...recipe.profile.environment };
   }
@@ -476,15 +480,28 @@ export function matchesWindowsLaunchEnvironment(
     const actual = decodeEnvironment(spec);
     const recipe = selected.environmentRecipe;
     if (recipe?.profile.provider === 'claude' && recipe.profile.claudeConnection) {
-      if (selected.provider !== 'claude' || !connection?.matches(recipe.profile.claudeConnection)) return false;
+      if (selected.provider !== 'claude' || !connection?.matches(recipe.profile.claudeConnection))
+        return false;
       const expected = connection.environment(selected.environment);
-      return sameEnvironment(expected, actual) || (selected.claudePromptSuggestions === true &&
-        recipe.kind !== 'management' && sameEnvironment({ ...expected, CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }, actual));
+      return (
+        sameEnvironment(expected, actual) ||
+        (selected.claudePromptSuggestions === true &&
+          recipe.kind !== 'management' &&
+          sameEnvironment({ ...expected, CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }, actual))
+      );
     }
     if (sameEnvironment(selected.environment, actual)) return true;
-    if (selected.provider === 'claude' && selected.claudePromptSuggestions === true &&
-      recipe && recipe.profile.provider === 'claude' && recipe.kind !== 'management')
-      return sameEnvironment({ ...selected.environment, CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' }, actual);
+    if (
+      selected.provider === 'claude' &&
+      selected.claudePromptSuggestions === true &&
+      recipe &&
+      recipe.profile.provider === 'claude' &&
+      recipe.kind !== 'management'
+    )
+      return sameEnvironment(
+        { ...selected.environment, CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: 'true' },
+        actual
+      );
     if (!recipe || recipe.profile.provider !== selected.provider) return false;
     if (recipe.profile.provider === 'codex') {
       const value = actual[codexTeamTokenEnvironment];

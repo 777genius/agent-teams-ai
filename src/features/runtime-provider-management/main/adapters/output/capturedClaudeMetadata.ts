@@ -93,7 +93,8 @@ export async function readCapturedClaudeStatus(
 ) {
   const target = await capture(projectPath);
   const connection = target.readClaudeConnection?.();
-  if (connection) return { target, status: await readCapturedClaudeCompatibleStatus(target, connection, now) };
+  if (connection)
+    return { target, status: await readCapturedClaudeCompatibleStatus(target, connection, now) };
   const raw = await target.request('claude.metadata', {});
   if (Buffer.byteLength(JSON.stringify(raw)) > 256 * 1024 || !Number.isFinite(now))
     throw new Error('Native Claude metadata is unavailable');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { captureWindowsNativeActor, nativeIdentityCommand,
-  sameWindowsExecutable } from './windows-product-native-identity.mjs';
+  readWindowsClaudeConnectionReference, sameWindowsExecutable } from './windows-product-native-identity.mjs';
 
 const nonce = 'a0000000-0000-4000-8000-000000000001';
 const selection = {
@@ -75,4 +75,65 @@ test('native identity evidence avoids command lines and uses a finite real Windo
   assert(!source.includes('CommandLine'), 'Model/MCP credentials must never enter the native marker');
   assert(sameWindowsExecutable('c:/test/SDK/claude.exe', selection.native.path));
   assert.equal(sameWindowsExecutable('', ''), false);
+});
+
+function connectionFixture() {
+  const original = { ownerId: 'original-owner', ownerRevision: 'original-owner-revision',
+    native: { ...selection.native, sha256: 'a'.repeat(64) },
+    management: [{ profileId: 'original-profile', configRevision: 'original-config',
+      contextId: 'local', projectPath: null }] };
+  const projectPath = 'C:\\TEST\\original-project';
+  const record = { revision: 'b'.repeat(64), commandId: 'original-command',
+    grant: { targetId: 'c'.repeat(64), runtimeId: 'claude',
+      ownerId: original.ownerId, ownerRevision: original.ownerRevision, ...original.management[0] },
+    candidate: { sourceKind: 'captured', executable: { ...original.native },
+      claudeConnection: { version: 1, fingerprint: 'd'.repeat(64),
+        fingerprintKdf: { version: 1, salt: 'e'.repeat(32) },
+        projectPath, credential: { source: 'environment' } } } };
+  const index = { schemaVersion: 1, records: [record],
+    current: [{ sourceId: record.grant.targetId, revision: record.revision, commandId: record.commandId }] };
+  return { original, projectPath, record, index };
+}
+
+test('the original private Claude route is observed by its current protected reference without durable secrets', () => {
+  const f = connectionFixture();
+  const reference = readWindowsClaudeConnectionReference(f.index, f.original, f.projectPath);
+  assert.equal(reference.sourceId, f.record.grant.targetId);
+  assert.equal(reference.revision, f.record.revision);
+  assert.equal(reference.connection.fingerprint, f.record.candidate.claudeConnection.fingerprint);
+  assert(Object.isFrozen(reference.connection.fingerprintKdf));
+  assert.equal(Object.hasOwn(reference.connection, 'authToken'), false);
+  assert.equal(Object.hasOwn(reference.connection, 'baseUrl'), false);
+});
+
+test('wrong owner, project, native executable, current pointer or unprotected connection cannot qualify', () => {
+  for (const change of [
+    f => { f.record.grant.ownerId = 'foreign'; },
+    f => { f.record.grant.ownerRevision = 'foreign'; },
+    f => { f.record.grant.profileId = 'foreign'; },
+    f => { f.record.grant.contextId = 'foreign'; },
+    f => { f.record.candidate.claudeConnection.projectPath = 'C:\\TEST\\foreign'; },
+    f => { f.record.candidate.executable.sha256 = 'f'.repeat(64); },
+    f => { f.index.current[0].revision = 'f'.repeat(64); },
+    f => { delete f.record.candidate.claudeConnection.fingerprintKdf; },
+    f => { f.record.candidate.claudeConnection.fingerprintKdf.version = 2; },
+    f => { f.record.candidate.claudeConnection.authToken = 'must-not-be-read'; },
+    f => { f.record.candidate.environment = { ANTHROPIC_API_KEY: 'must-not-be-read' }; },
+    f => { f.record.candidate.claudeConnection.credential = { source: 'app-vault', id: 'foreign' }; },
+    f => { f.index.current.push({ ...f.index.current[0] }); },
+  ]) {
+    const f = connectionFixture(); change(f);
+    assert.throws(() => readWindowsClaudeConnectionReference(f.index, f.original, f.projectPath));
+  }
+});
+
+test('a historical matching connection does not substitute for the actual current publication', () => {
+  const f = connectionFixture();
+  const current = structuredClone(f.record);
+  current.revision = 'f'.repeat(64); current.commandId = 'new-command';
+  current.candidate.claudeConnection.projectPath = 'C:\\TEST\\foreign';
+  f.index.records.push(current);
+  f.index.current[0] = { sourceId: current.grant.targetId, revision: current.revision, commandId: current.commandId };
+  assert.throws(() => readWindowsClaudeConnectionReference(f.index, f.original, f.projectPath),
+    /Exactly one current original Claude project source/);
 });

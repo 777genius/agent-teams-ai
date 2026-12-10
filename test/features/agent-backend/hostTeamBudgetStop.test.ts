@@ -9,6 +9,7 @@ import { createTeamBudgetControls } from '../../../src/main/services/team/budget
 import type { BackendConnectionSnapshot } from '../../../src/features/agent-backend/contracts/connections';
 import type { CapturedHostReadScope } from '../../../src/features/agent-backend/main/application/CapturedHostTeamReads';
 import type { TokenUsageBudgetStatusDto } from '../../../src/features/token-usage/contracts';
+import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 
 // The monetary policy, observer, local Main capture, Host facade and shared
 // lifecycle are production code. Authorized catalog metadata and the native
@@ -135,7 +136,7 @@ function fixture() {
     unknownReads = new Map<string, number>();
   const completed = new Map<string, typeof sessions extends Map<string, infer T> ? T : never>();
   const request = vi.fn<ConstructorParameters<typeof BackendOperationsFacade>[0]['request']>(
-    async (handle, command) => {
+    async (handle, command): Promise<JsonValue> => {
       const id = handle.handleId;
       events.push(`${command.method}:${id}`);
       if (command.method === 'team.snapshot') {

@@ -28,6 +28,28 @@ export function withoutHash(value: string): string | null {
   }
 }
 
+/** Boolean equality witnesses only: no private URLs, project IDs or paths. */
+export function reportBackendSenderRefusal(
+  event: IpcMainInvokeEvent,
+  window: BrowserWindow | null,
+  expectedRendererUrl: string
+): void {
+  try {
+    const contents = window && !window.isDestroyed() ? window.webContents : null;
+    createLogger('IPC:AgentBackend').warn('Captured backend sender refused', {
+      windowAvailable: !!contents && !contents.isDestroyed(),
+      mainSender: event.sender === contents,
+      frameAvailable: !!event.senderFrame,
+      mainFrame: !!contents && event.senderFrame === contents.mainFrame,
+      frameUrl: withoutHash(event.senderFrame?.url ?? '') === withoutHash(expectedRendererUrl),
+      contentsUrl:
+        !!contents && withoutHash(contents.getURL()) === withoutHash(expectedRendererUrl),
+    });
+  } catch {
+    /* An already destroyed frame remains refused. */
+  }
+}
+
 /** Only the app's selected main frame may exercise configured backend handles. */
 export function captureBackendSenderContext(
   event: IpcMainInvokeEvent,
@@ -68,22 +90,7 @@ export function createBackendSenderContextCapture(options: {
     );
     if (context === null && !reportedSenderRefusal) {
       reportedSenderRefusal = true;
-      try {
-        const contents = window && !window.isDestroyed() ? window.webContents : null;
-        createLogger('IPC:AgentBackend').warn('Captured backend sender refused', {
-          windowAvailable: !!contents && !contents.isDestroyed(),
-          mainSender: event.sender === contents,
-          frameAvailable: !!event.senderFrame,
-          mainFrame: !!contents && event.senderFrame === contents.mainFrame,
-          frameUrl:
-            withoutHash(event.senderFrame?.url ?? '') === withoutHash(options.expectedRendererUrl),
-          contentsUrl:
-            !!contents &&
-            withoutHash(contents.getURL()) === withoutHash(options.expectedRendererUrl),
-        });
-      } catch {
-        /* An already destroyed frame remains refused. */
-      }
+      reportBackendSenderRefusal(event, window, options.expectedRendererUrl);
     }
     return context;
   };

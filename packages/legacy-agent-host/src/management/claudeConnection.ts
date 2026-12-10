@@ -8,6 +8,7 @@ import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHo
 
 const path = z.string().min(1).max(8192).refine(value => isAbsolute(value) && !value.includes('\0'));
 const integer = z.string().regex(/^-?\d+$/).max(40);
+const model = z.string().min(1).max(256).refine(value => !/[\0\r\n]/u.test(value));
 export const claudeConnectionFileSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('absent'), path }).strict(),
   z.object({ state: z.literal('present'), path, canonicalPath: path,
@@ -55,6 +56,8 @@ export const claudeConnectionMaterialSchema = z.object({
     z.object({ source: z.literal('none') }).strict(),
   ]),
   authToken: z.string().max(64 * 1024).refine(value => !/[\0\r\n]/u.test(value)),
+  apiKey: z.string().min(1).max(64 * 1024).refine(value => !/[\0\r\n]/u.test(value)).optional(),
+  model: model.optional(), smallFastModel: model.optional(),
   configFile: claudeConnectionFileSchema, keyFile: claudeConnectionFileSchema,
 }).strict();
 export type ClaudeConnectionMaterial = z.infer<typeof claudeConnectionMaterialSchema>;
@@ -121,6 +124,8 @@ export class PreparedClaudeConnection {
   environment(base: Readonly<Record<string, string>>): Record<string, string> {
     this.assertCurrent();
     return { ...base, ANTHROPIC_BASE_URL: this.#material.baseUrl,
-      ANTHROPIC_AUTH_TOKEN: this.#material.authToken, ANTHROPIC_API_KEY: '' };
+      ANTHROPIC_AUTH_TOKEN: this.#material.authToken, ANTHROPIC_API_KEY: this.#material.apiKey ?? '',
+      ...(this.#material.model ? { ANTHROPIC_MODEL: this.#material.model } : {}),
+      ...(this.#material.smallFastModel ? { ANTHROPIC_SMALL_FAST_MODEL: this.#material.smallFastModel } : {}) };
   }
 }
