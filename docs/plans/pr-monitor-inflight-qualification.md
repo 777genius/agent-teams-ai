@@ -1982,3 +1982,46 @@ repairs or rewrites preferences. Estimated scope: 25–40 production lines,
 60–100 control-test lines and 40–60 diagnostic lines. The engine's precise
 failure mechanism is not yet proven. Current native E09 and all mandatory
 checks must pass before this PR can merge.
+
+### Node 26 configured-dispatcher native consumer prerequisite
+
+The read-only Stage 1 / `ab60f57bc0cfb1ca3252ca98f3282e5e541fec63`
+integration qualification exposed a dependency prerequisite before archive
+processing: Node 26.12.1's built-in fetch used its bundled Undici 8 handler with
+the installed node-gyp 12.3.0 / Undici 6.29.1 `EnvHttpProxyAgent`, which rejected
+the call with `InvalidArgumentError: invalid onError method`. The existing
+downloader selects that dispatcher when a proxy or CA option, or a proxy
+environment variable, is present. Its default path can still pass: the original
+[40ec native consumer job149471416023](https://github.com/777genius/agent-teams-ai/actions/runs/48635716147/job/149471416023)
+completed 6/6 controls on Node 26.12.1. The same downloader is present in main
+`314f7affc9eb0c9feaac419c3896e103b11969c3`; this is a shared dependency
+prerequisite, not evidence of a provider-migration regression.
+
+The bounded correction imports `fetch` and `EnvHttpProxyAgent` from the same
+already-pinned Undici dependency in the existing node-gyp patch. The existing
+catch comment is updated to describe that implementation. No package versions,
+workspace dependency declarations, proxy/CA handling, archive/checksum/EOF
+logic or gates change; the lockfile's three patch-hash references follow the
+new patch bytes. The original cold HTTP consumer adds a valid public CA in its
+own TEST directory and passes node-gyp's existing `--cafile` option, forcing
+the actual dispatcher path independently of ambient proxy settings while
+retaining every corruption, rollback and filtering assertion. Validation uses
+an isolated node-gyp copy and a byte-identical package-resolution anchor with
+read-only dependency links; shared installed packages remain unchanged.
+Required evidence is original-consumer RED before the patch and GREEN after,
+independent source review, then the ordinary current-head native and packaged
+qualification. The existing E09 persistence qualification remains required.
+
+Scoped validation reproduced the configured-dispatcher failure with the original
+cold HTTP consumer on Node 26.12.1 (RED, 0.591 s), then passed that same test and
+all its original archive/filter/checksum/rollback assertions after the paired
+fetch correction (GREEN, 1/1, 1.529 s). The separately retained Stage 1
+concatenated-gzip/HTTP-EOF control also passed against the same isolated patched
+consumer (1/1, 1.015 s); its source bytes were unchanged. The canonical native-tar
+TypeScript configuration passed in 0.693 s and the fixture's fast lint passed in
+2.393 s. Reversing the old full patch and applying the new full patch changed
+only `lib/download.js`; shared installed packages remained byte-identical.
+The final patch SHA-256 is
+`9e42a232e34e558088958eb03b0349123bc1f7cb891892f7bb579535738cfcef`.
+This does not replace the required fresh native compilation, full CI, packaged
+matrix or Electron E09 qualification on the subsequently published commit.
