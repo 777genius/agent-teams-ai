@@ -13,6 +13,12 @@ import type {
   GetTokRecipientOperation,
 } from '../../main/infrastructure/JsonGetTokConnectionStore';
 
+// Directory open/fsync is not portable on Windows. Inject at the strict
+// persistence boundary without depending on a real directory handle.
+function directorySyncHandle(sync: () => Promise<void>): Awaited<ReturnType<typeof fs.open>> {
+  return { sync, close: async () => undefined } as Awaited<ReturnType<typeof fs.open>>;
+}
+
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -31,15 +37,12 @@ describe('GetTok receipt durability before remote mutations', () => {
     let unavailable = true;
     const open = fs.open.bind(fs);
     vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
-      const handle = await open(path, flags, mode);
-      if (String(path) === f.directory) {
-        const sync = handle.sync.bind(handle);
-        vi.spyOn(handle, 'sync').mockImplementation(async () => {
-          if (unavailable) throw failure;
-          await sync();
+      if (String(path) === f.directory && unavailable) {
+        return directorySyncHandle(async () => {
+          throw failure;
         });
       }
-      return handle;
+      return open(path, flags, mode);
     });
     const change = vi.fn((state: GetTokLocalState) => {
       state.enrollment = { attemptId: 'new-enrollment', phase: 'exchanging' };
@@ -532,19 +535,14 @@ describe('GetTok receipt durability before remote mutations', () => {
     let unavailable = true;
     const open = fs.open.bind(fs);
     vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
-      const handle = await open(path, flags, mode);
-      if (String(path) === f.directory) {
-        const sync = handle.sync.bind(handle);
-        vi.spyOn(handle, 'sync').mockImplementation(async () => {
-          if (unavailable) {
-            entered.resolve();
-            await release.promise;
-            throw failure;
-          }
-          await sync();
+      if (String(path) === f.directory && unavailable) {
+        return directorySyncHandle(async () => {
+          entered.resolve();
+          await release.promise;
+          if (unavailable) throw failure;
         });
       }
-      return handle;
+      return open(path, flags, mode);
     });
     f.callbacks[0].resolve('synthetic-never-dispatched-canceled-code');
     await entered.promise;
@@ -715,15 +713,12 @@ describe('GetTok receipt durability before remote mutations', () => {
     let unavailable = true;
     const open = fs.open.bind(fs);
     vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
-      const handle = await open(path, flags, mode);
-      if (String(path) === f.directory) {
-        const sync = handle.sync.bind(handle);
-        vi.spyOn(handle, 'sync').mockImplementation(async () => {
-          if (unavailable) throw failure;
-          await sync();
+      if (String(path) === f.directory && unavailable) {
+        return directorySyncHandle(async () => {
+          throw failure;
         });
       }
-      return handle;
+      return open(path, flags, mode);
     });
     f.callbacks[0].resolve('synthetic-never-dispatched-code');
     await vi.waitFor(() => expect(f.controller.snapshot().phase).toBe('reauth_required'));
@@ -754,19 +749,18 @@ describe('GetTok receipt durability before remote mutations', () => {
       let confirmed = false;
       const open = fs.open.bind(fs);
       vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
-        const handle = await open(path, flags, mode);
         if (String(path) === f.directory) {
-          const sync = handle.sync.bind(handle);
-          vi.spyOn(handle, 'sync').mockImplementation(async () => {
+          return directorySyncHandle(async () => {
             // Fail only after the withdrawal rename, not the fresh read that
             // captures the selected account before attempting any mutation.
             const visible = JSON.parse(await fs.readFile(file, 'utf8'));
-            if (unavailable && visible.connections['grant-1'].revocationPending) throw failure;
-            await sync();
-            confirmed = true;
+            if (visible.connections['grant-1'].revocationPending) {
+              if (unavailable) throw failure;
+              confirmed = true;
+            }
           });
         }
-        return handle;
+        return open(path, flags, mode);
       });
       await expect(f.controller.disconnect('1')).rejects.toBe(failure);
       expect(
@@ -833,7 +827,7 @@ describe('GetTok receipt durability before remote mutations', () => {
     expect(committed.connections['grant-1']).toEqual({ accountId: '1', revision: 2 });
   });
 
-  it.each(['file', 'directory', 'parent directory'] as const)(
+  it.each(['file', 'directory', 'parent directory', 'directory open'] as const)(
     'does not dispatch disconnect when %s synchronization fails and preserves its retry custody',
     async (stage) => {
       const f = await fixture();
@@ -844,13 +838,18 @@ describe('GetTok receipt durability before remote mutations', () => {
       });
       const originalOpen = fs.open.bind(fs);
       const open = vi.spyOn(fs, 'open').mockImplementation(async (path, flags, mode) => {
-        const handle = await originalOpen(path, flags, mode);
         const target = String(path);
+        if (stage === 'directory open' && target === f.directory) throw failure;
         if (
-          stage === 'file'
-            ? target.startsWith(join(f.directory, '.tmp.'))
-            : target === (stage === 'directory' ? f.directory : dirname(f.directory))
-        )
+          (stage === 'directory' && target === f.directory) ||
+          (stage === 'parent directory' && target === dirname(f.directory))
+        ) {
+          return directorySyncHandle(async () => {
+            throw failure;
+          });
+        }
+        const handle = await originalOpen(path, flags, mode);
+        if (stage === 'file' && target.startsWith(join(f.directory, '.tmp.')))
           vi.spyOn(handle, 'sync').mockRejectedValue(failure);
         return handle;
       });
