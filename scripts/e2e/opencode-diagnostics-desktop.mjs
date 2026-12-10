@@ -7,7 +7,6 @@ import { mkdtemp, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import WebSocket from 'ws';
 import {
   packagedArguments,
   packagedArtifact,
@@ -290,6 +289,7 @@ if (mode === 'seed-packaged') {
   await writeFile(path.join(dir, 'manifest.json'), JSON.stringify(data, null, 2));
   console.log(dir);
 } else if (mode === 'stop') {
+  const { default: WebSocket } = await import('ws');
   const historicalManifest = await manifest();
   let owned = await ownedProcesses();
   const data = await manifest();
@@ -514,6 +514,7 @@ if (mode === 'seed-packaged') {
     process.exitCode = code ?? 1;
   });
 } else if (mode === 'inspect' || mode === 'verify') {
+  const { default: WebSocket } = await import('ws');
   const data = await manifest();
   const cdpPort = data.cdpPort ?? 9222;
   await assertOwnedDebugEndpoint();
