@@ -4,6 +4,34 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Preserve the actual Windows startup refusal in the existing failure receipt
+
+M17 / M18 / P7–P8; current main `314f7affc9eb0c9feaac419c3896e103b11969c3`,
+failed candidate `e569978176b35ec5a5a7d5f3d53fa233e580f1a3`, Windows Restart
+run `48614598513`, job `149395878581`, artifact `16438327099` (SHA256
+`4f850f89264e4aadaf79c2621009fc4eca1f443aa4c025664bb3d591558d5e4c`).
+The original application reaches startup-ready, then the passive selection read
+fails because its TEST `agent-backend/host` root is absent. No Create, member,
+tool or Restart runs. Startup awaits Host selection before opening the window;
+this is not evidence that waiting longer would publish the missing selection.
+Host/ledger build passed, but the 668-byte failure archive omitted the existing
+HostStartup refusal and development staging warning. The early refusal cause
+therefore remains unmeasured; native cleanup of the original app tree passed.
+
+Extend only this existing TEST receipt with closed fields projected from its
+already bounded process output: recognized HostStartup reason, observed staging
+failure and recognized fixed staging error. Do not add RPC, filesystem reads,
+setup directories, waits, alternate resources, production changes or native PASS.
+Keep the original failure, assertions and cleanup. Estimate: 35–60 TEST/control
+lines; complexity 1/10, reliability 8/10, confidence 3/10 in the unknown cause.
+Validate closed-field/privacy controls and require the next original Windows run
+to establish the actual prerequisite failure before selecting a production fix.
+
+The complete existing native identity control file passes 10/10 on Node 26.12.1
+(108.873 ms, zero skips/cancellations). Script syntax and scoped fast lint pass;
+the existing cleanup `no-unsafe-finally` warning is unchanged. No native retry
+or startup readiness was qualified by these observer controls.
+
 ### Distinguish original publication identity and custody costs
 
 M15 / P5–P6 / P8; current main baseline `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`,

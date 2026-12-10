@@ -16,7 +16,7 @@ import {processes, ownedTree, sameIdentity, powershell} from './opencode-diagnos
 import {createWindowsProductHostUi, readWindowsHostMemberGeneration,
 readWindowsHostRestartGeneration} from './windows-product-host-ui.ts';
 import {captureWindowsNativeActor, nativeIdentityCommand,
-readDefaultWindowsHostSelection} from './windows-product-native-identity.mjs';
+readDefaultWindowsHostSelection, projectWindowsHostStartupLogs} from './windows-product-native-identity.mjs';
 assert.equal(process.platform,'win32','Native Windows runner required');
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const f=await prepareNativeDesktopEnvironment();
@@ -359,6 +359,7 @@ result.connectionReference={sourceId:connectionReference.sourceId,revision:conne
 result.controlledModelRouteObserved=true;result.apiKeyAuthenticationTested=false;
 result.uiSteps=uiSteps;result.success=true;result.phase='product-local-model-qualified';
 }catch(e){result.error=String(e).slice(0,1500);result.toolNames=toolsAvailable;result.toolRequests=toolRequests;
+ result.hostStartup=projectWindowsHostStartupLogs(logs);
  // Keep only this synthetic team's existing Stop warning, before cleanup can obscure it.
  if(result.phase==='normal-product-stop'){
    const marker='['+team+'] Regular stop failed before force stop cleanup: ';
