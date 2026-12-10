@@ -183,7 +183,8 @@ it.each(['admitted', 'missing', 'foreign', 'stale'] as const)(
       `${process.pid}-TEST-live-add`,
       null,
       undefined,
-      profile.baseUrl
+      profile.baseUrl,
+      team.key
     );
     assert(source.managedModelRoute);
     const [providerId, modelId] = source.managedModelRoute.split('/');
