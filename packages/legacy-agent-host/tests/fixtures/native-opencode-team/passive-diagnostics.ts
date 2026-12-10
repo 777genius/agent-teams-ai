@@ -326,7 +326,8 @@ export function createPassiveNativeDiagnosticCapture() {
 }
 
 const cpuCategories = ['configuration-read', 'credential-read', 'team-writer-authority',
-  'custody-image', 'provider-transport', 'other', 'idle', 'v8-garbage-collector', 'v8-program'] as const;
+  'custody-image', 'provider-transport', 'other', 'idle', 'v8-garbage-collector', 'v8-program',
+  'runtime-source-publication'] as const;
 type CpuCategory = typeof cpuCategories[number];
 const cpuWriterFamilies = ['namespace-fence', 'team-state', 'team-state-validation',
   'launch-binding-read', 'launch-binding-current', 'launch-binding-clone', 'other-writer'] as const;
@@ -391,6 +392,8 @@ function cpuCategory(frame: Record<string, unknown>): number | undefined {
   // Exact URL-free VM frames only; program is unattributed execution, not request or wait time.
   if (path === '' && frame.functionName === '(garbage collector)') return 7;
   if (path === '' && frame.functionName === '(program)') return 8;
+  if (/\/composition\/(?:RuntimeSourceIndex|RuntimeSourcePreparation|PreparedRuntimeSourceSeed|PreparedRuntimeSourceSeeds|createRuntimeSourceMethods|runtimeSourceConfiguration|runtimeSourceQualification|runtimeRecipe|verifyRuntimeSourceCandidate|runtimeSourceGrantAuthority)\.[jt]s$/.test(path) ||
+      /\/adapters\/(?:profile\/FileRuntimeSourceIndex|providers\/RuntimeSourceNativeVersion)\.[jt]s$/.test(path)) return 9;
   return undefined;
 }
 

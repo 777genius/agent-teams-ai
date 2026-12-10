@@ -258,6 +258,26 @@ bounded source and fixture results do not establish a complete fresh Host/root
 typecheck, actual Windows acceptance or a successful native journey for this
 correction.
 
+The next published parent, `e569978176b35ec5a5a7d5f3d53fa233e580f1a3`, adds
+TEST-only source-publication CPU attribution and original-epoch capture. The
+resolved native V2 fixture retains every child `observeConfiguration` wrapper
+around the same original RPCs, adding only the parent's passive stage fields.
+Independent source review and syntax/whitespace checks passed. These changes
+do not qualify a new native execution or the Node-version-specific CPU controls.
+
+The completed predecessor Anthropic Windows job
+[149350738385](https://github.com/777genius/agent-teams-ai/actions/runs/48601961651/job/149350738385)
+reached the authorized compatible catalog but timed out on its Settings label
+predicate. The parent fixes status authority; the child also corrects the old
+predicate, which required a compatible backend label to have the authentication
+label's green color. The current UI represents these separately. The new
+read-only predicate requires one green authenticated label, the exact compatible
+backend and exactly one selected compatible connection card. The original
+IPC authentication/verification/model checks, authorized catalog request and
+120-second wait remain. Its existing VM control passed **1/1**, including two
+accepted states and nine refusals; independent source review approved it.
+Actual Windows execution of this correction remains required.
+
 ### Completed child CI evidence and current corrections
 
 The actual child Windows smoke

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { readPackagedHostValue } from './product-team-packaged.ts';
+import { verifiedCompatibleProviderSummary } from './provider-ui-diagnostics.mjs';
 
 const team = Object.freeze({ name: 'TEST-packaged', key: 'host-team:TEST-original',
   handle: Object.freeze({ handleId: 'TEST-original' }) });
@@ -48,4 +49,46 @@ test('the packaged observation helper cannot dispatch a lifecycle mutation', asy
   const f = fixture();
   await assert.rejects(Reflect.apply(readPackagedHostValue, undefined, [f.cdp, team, 'runtime.stop', {}]));
   assert.equal(f.calls.length, 0);
+});
+
+test('compatible Settings readiness joins the authenticated label, exact backend and selected card', () => {
+  const observe = (options: { label?: string; color?: string; backend?: string;
+    checked?: string[]; duplicateLabel?: boolean; duplicateSummary?: boolean } = {}) => {
+    const status = { textContent: options.label ?? 'Using API key',
+      color: options.color ?? 'rgb(74, 222, 128)' };
+    const labels = [status, { textContent: options.backend ?? 'Runtime: Anthropic-compatible',
+      color: 'rgb(148, 163, 184)' }, ...(options.duplicateLabel ? [status] : [])];
+    const summary = { querySelectorAll: (selector: string) => {
+      assert.equal(selector, 'span'); return labels;
+    } };
+    const checked = options.checked ?? ['connection-method-compatible'];
+    const cards = ['auto', 'oauth', 'api_key', 'compatible'].map(method => ({
+      getAttribute: (name: string) => name === 'data-testid' ? 'connection-method-' + method
+        : checked.includes('connection-method-' + method) ? 'true' : 'false',
+    }));
+    const dialog = { querySelectorAll: (selector: string) => {
+      if (selector === '[data-testid=provider-runtime-summary]')
+        return options.duplicateSummary ? [summary, summary] : [summary];
+      assert.equal(selector, '[data-testid^="connection-method-"]'); return cards;
+    } };
+    return runInNewContext(verifiedCompatibleProviderSummary, {
+      document: { querySelectorAll: (selector: string) => {
+        assert.equal(selector, '[role=dialog]'); return [dialog];
+      } },
+      getComputedStyle: (element: { color: string }) => ({ color: element.color }),
+    });
+  };
+  assert.equal(observe(), 'Using API key');
+  assert.equal(observe({ label: 'Using compatible endpoint' }), 'Using compatible endpoint');
+  for (const changed of [
+    { label: 'Compatible endpoint catalog verified' },
+    { label: 'Checking...' },
+    { color: 'rgb(148, 163, 184)' },
+    { backend: 'Runtime: Anthropic API' },
+    { backend: 'Runtime: unknown' },
+    { checked: ['connection-method-api_key'] },
+    { checked: ['connection-method-compatible', 'connection-method-api_key'] },
+    { duplicateLabel: true },
+    { duplicateSummary: true },
+  ]) assert.equal(observe(changed), null);
 });

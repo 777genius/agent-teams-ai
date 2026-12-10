@@ -391,6 +391,7 @@ process.stderr.write('', () => process.exit(1));
       ['team-writer-authority', 8, 360, 9, 450], ['custody-image', 0, 0, 0, 0],
       ['provider-transport', 0, 0, 0, 0], ['other', 1, 100, 1, 100], ['idle', 0, 0, 0, 0],
       ['v8-garbage-collector', 0, 0, 0, 0], ['v8-program', 0, 0, 0, 0],
+      ['runtime-source-publication', 0, 0, 0, 0],
     ], 'original broad totals and inclusive overlap remain unchanged');
     assert.deepEqual(projected.teamWriterDetails, [
       { family: 'namespace-fence', exclusiveSamples: 1, exclusiveSampledUs: 10 },
@@ -561,7 +562,7 @@ process.stderr.write('', () => process.exit(1));
     assert.deepEqual(refined.categories.map(row => [row.exclusiveSamples, row.exclusiveSampledUs,
       row.inclusiveSamples, row.inclusiveSampledUs]),
       [[0, 0, 0, 0], [1, 67, 2, 138], [17, 787, 18, 854], [0, 0, 0, 0],
-        [0, 0, 0, 0], [1, 73, 1, 73], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]);
+        [0, 0, 0, 0], [1, 73, 1, 73], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]);
     const namespace = refined.teamWriterDetails[0]!;
     assert.equal(refined.namespaceFenceDetails.reduce((sum, row) => sum + row.exclusiveSamples, 0),
       namespace.exclusiveSamples);
@@ -705,6 +706,43 @@ async function projectControlledCpuStacks(stacks: readonly (readonly ControlledC
     return projected;
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
+
+test('TEST CPU source publication attribution is closed and preserves existing categories and privacy', async () => {
+  const paths = [
+    'composition/RuntimeSourceIndex.js', 'composition/RuntimeSourcePreparation.ts',
+    'composition/PreparedRuntimeSourceSeed.js', 'composition/PreparedRuntimeSourceSeeds.ts',
+    'composition/createRuntimeSourceMethods.js', 'composition/runtimeSourceConfiguration.ts',
+    'composition/runtimeSourceQualification.js', 'composition/runtimeRecipe.ts',
+    'composition/verifyRuntimeSourceCandidate.js', 'composition/runtimeSourceGrantAuthority.ts',
+    'adapters/profile/FileRuntimeSourceIndex.js', 'adapters/providers/RuntimeSourceNativeVersion.ts',
+  ];
+  const privateFunction = 'TEST-private-source-function-token';
+  const frame = (path: string) => controlledCpuFrame(path, privateFunction);
+  const source = frame('composition/runtimeSourceQualification.js');
+  const leaf = frame('node-fs.js');
+  const negative = ['foreign/runtimeSourceQualification.js', 'composition/runtimeSourceQualification.js?TEST-secret',
+    'composition/runtimeSourceQualification.js.map', 'composition/runtimeSourceQualificationExtra.js',
+    'composition/runtimesourcequalification.js', 'adapters/providers/FileManagementCommandStore.js'];
+  const projected = await projectControlledCpuStacks([
+    ...paths.map((path, index) => [frame(index % 2 ? path.replaceAll('/', '\\') : path), leaf]),
+    [source, frame('adapters/providers/OpenCodeConfigurationSource.js'), leaf],
+    [source, frame('adapters/profile/ProfileWriterLease.js'), leaf],
+    ...negative.map(path => [frame(path), leaf]),
+  ]);
+  assert.deepEqual(projected.categories.map(row => row.category), [
+    'configuration-read', 'credential-read', 'team-writer-authority', 'custody-image',
+    'provider-transport', 'other', 'idle', 'v8-garbage-collector', 'v8-program',
+    'runtime-source-publication',
+  ], 'the new closed family is appended without moving an existing category');
+  const publication = projected.categories[9]!;
+  assert.equal(publication.exclusiveSamples, paths.length);
+  assert.equal(publication.inclusiveSamples, paths.length + 2);
+  assert.equal(projected.categories[0]!.exclusiveSamples, 1);
+  assert.equal(projected.categories[2]!.exclusiveSamples, 1);
+  assert.equal(projected.categories[5]!.exclusiveSamples, negative.length);
+  for (const secret of [...paths, ...negative, privateFunction, 'TEST-secret', 'node-fs.js'])
+    assert.equal(JSON.stringify(projected).includes(secret), false);
+});
 
 test('TEST CPU scanner attribution follows the current scan ancestor and keeps unrelated visits residual', async () => {
   const source = readFileSync(new URL('../src/adapters/team/TeamOwnerStore.ts', import.meta.url), 'utf8');

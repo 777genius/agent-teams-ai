@@ -239,16 +239,28 @@ test('a header published during eligibility wins without being adopted or overwr
 test('creation retains its own opened file even if a later caller guard replaces the path with equal bytes', t => {
   const f = fixture(t), replacement = join(f.parent, 'after-write-replacement');
   let replaced = false;
+  let operation = 'not-started', errno = 'none';
   const store = f.open(() => {
     if (replaced || !existsSync(f.path)) return;
-    const bytes = f.bytes();
-    if (!bytes.length) return;
-    writeFileSync(replacement, bytes, { mode: 0o600 });
-    renameSync(replacement, f.path);
-    replaced = true;
+    try {
+      operation = 'read';
+      const bytes = f.bytes();
+      if (!bytes.length) return;
+      operation = 'write';
+      writeFileSync(replacement, bytes, { mode: 0o600 });
+      operation = 'rename';
+      renameSync(replacement, f.path);
+      replaced = true;
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+      errno = typeof code === 'string' && ['EACCES', 'EBUSY', 'EEXIST', 'EINVAL', 'EIO',
+        'EMFILE', 'ENFILE', 'ENOENT', 'ENOSPC', 'ENOTDIR', 'ENOTEMPTY', 'EPERM', 'EROFS', 'EXDEV'].includes(code)
+        ? code : 'unknown';
+      throw error;
+    }
   });
   assert.throws(() => store.createInitial(() => {}), unavailable);
-  assert.equal(replaced, true);
+  assert.equal(replaced, true, `Replacement callback operation=${operation}; errno=${errno}`);
   const retained = f.bytes();
   const original = f.open().readExisting();
   assert.ok(original);
