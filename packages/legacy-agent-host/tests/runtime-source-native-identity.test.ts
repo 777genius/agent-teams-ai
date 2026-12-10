@@ -406,26 +406,6 @@ test('V1 preferences publish once, retain lost-ACK A and apply only the actual s
     'TEST-other/chosen': { contextTokens: 64000, outputTokens: 2000 },
   } };
   const preferencesB = { defaultModelId: 'TEST-other/chosen', modelLimitOverrides: {} };
-  const input = { grant: f.grant, commandId: 'TEST-preferences-A',
-    expectedRevision: (await f.index.current({ grant: f.grant })).revision,
-    openCodePreferences: preferencesA };
-  const write = FileManagementCommandStore.prototype.write;
-  const fault = t.mock.method(FileManagementCommandStore.prototype, 'write',
-    function (this: FileManagementCommandStore, row: Parameters<typeof write>[0]) {
-      if (row.commandId === input.commandId && row.phase === 'published')
-        throw new Error('TEST preferences lost ACK');
-      write.call(this, row);
-    });
-  await assert.rejects(f.index.refreshConfiguration(input, admitted => {
-    assert(admitted.provider === 'opencode');
-    assert.equal(JSON.parse(admitted.environment.OPENCODE_CONFIG_CONTENT!).model, preferencesA.defaultModelId);
-  }), /TEST preferences lost ACK/);
-  fault.mock.restore();
-  const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter);
-  const original = (await cold.lookup({ grant: f.grant, commandId: input.commandId }));
-  assert.equal(original?.phase, 'published');
-  assert.deepEqual(await cold.refreshConfiguration({ ...input, openCodePreferences: preferencesB },
-    () => assert.fail('original retry must not re-admit B')), original);
   const seed = runtimeMemberProfileSchema.parse({
     provider: 'opencode', protocolRevision: '1.19.4',
     teamId: 'TEST-team', memberId: 'TEST-member', principalId: 'TEST-principal',
@@ -444,9 +424,67 @@ test('V1 preferences publish once, retain lost-ACK A and apply only the actual s
     limits: { queuedInputs: 1, inputBytes: 4096, outputBytes: 8192, outputEvents: 100,
       pendingInteractions: 1, timeoutMs: 1000 },
   });
-  const reference = { sourceId: f.grant.targetId, revision: original!.selection!.revision };
+  await f.index.close();
+  const installedProfile = teamHostProfileSchema.parse({
+    ...f.profile, runtime: { members: [], providerTemplates: [seed] },
+  });
+  const authority = {
+    version: 1 as const,
+    kind: 'host-profile' as const,
+    owner: { ownerId: installedProfile.owner.ownerId,
+      profileId: installedProfile.owner.profileId, storageRoot: f.root },
+    slot: { runtimeId: 'opencode' as const, managementSlot: 0, profileId: f.grant.profileId },
+  };
+  const grant = protectedRuntimeSourceGrantSchema.parse({ ...f.grant,
+    targetId: runtimeSourceFamilyAddress(authority, {
+      contextId: f.grant.contextId, projectPath: f.root }).sourceId,
+    sourceAuthority: { version: 1, kind: 'host-profile' } });
+  const open = () => createTestRuntimeSourceIndex(installedProfile, f.assertWriter, {
+    sourceAuthority: installRuntimeSourceAuthority(installedProfile, f.lease,
+      { kind: 'programmatic-host-profile' }),
+  });
+  const index = open();
+  const input = { grant, commandId: 'TEST-preferences-A',
+    expectedRevision: (await index.current({ grant })).revision,
+    openCodePreferences: preferencesA };
+  const write = FileManagementCommandStore.prototype.write;
+  const fault = t.mock.method(FileManagementCommandStore.prototype, 'write',
+    function (this: FileManagementCommandStore, row: Parameters<typeof write>[0]) {
+      if (row.commandId === input.commandId && row.phase === 'published')
+        throw new Error('TEST preferences lost ACK');
+      write.call(this, row);
+    });
+  await assert.rejects(index.refreshConfiguration(input, admitted => {
+    assert(admitted.provider === 'opencode');
+    assert.equal(JSON.parse(admitted.environment.OPENCODE_CONFIG_CONTENT!).model, preferencesA.defaultModelId);
+  }), /TEST preferences lost ACK/);
+  fault.mock.restore();
+  assert.equal(f.store.read(input.commandId)?.phase, 'prepared');
+  await assert.rejects(index.lookup({ grant, commandId: input.commandId }), { code: 'held' });
+  const cold = open();
+  assert.equal((await cold.lookup({ grant, commandId: input.commandId }))?.phase, 'prepared',
+    'an index row is not an admission acknowledgement');
+  const original = await cold.recover({ grant }, admitted => {
+    assert(admitted.provider === 'opencode');
+    assert.equal(JSON.parse(admitted.environment.OPENCODE_CONFIG_CONTENT!).model, preferencesA.defaultModelId);
+  });
+  assert.equal(original?.phase, 'published');
+  assert.equal((await cold.lookup({ grant, commandId: input.commandId }))?.phase, 'published');
+  await assert.rejects(cold.refreshConfiguration({ ...input, openCodePreferences: preferencesB },
+    () => assert.fail('changed retry must not re-admit B')), { code: 'conflict' });
+  const reference = { sourceId: grant.targetId, revision: original!.selection!.revision };
   const scope = { teamId: 'TEST-team', projectId: 'TEST-context', workspaceId: 'TEST-context' };
-  const capturedA = cold.resolveRecipe(reference, scope, f.root, seed);
+  const readOriginalA = async () => {
+    const selected = cold.captureRecipeSelection({
+      slot: { kind: 'template', index: 0 }, scope, projectPath: f.root,
+      selection: { kind: 'reference', reference },
+    });
+    const preparation = cold.prepareRecipeSelection(selected, () => {});
+    await preparation.result;
+    assert.deepEqual(await preparation.settlement, { confirmed: true });
+    return cold.resolvePreparedRecipe(selected, seed);
+  };
+  const capturedA = await readOriginalA();
   const defaultLaunch = applyLaunchConfiguration(capturedA, {});
   assert(defaultLaunch.provider === 'opencode');
   assert.equal(defaultLaunch.nativeOptions.providerId, 'TEST-local');
@@ -472,18 +510,18 @@ test('V1 preferences publish once, retain lost-ACK A and apply only the actual s
   const next = await cold.refreshConfiguration({ ...input, commandId: 'TEST-preferences-B',
     expectedRevision: reference.revision, openCodePreferences: preferencesB }, () => {});
   assert.notEqual(next.selection!.revision, reference.revision);
-  assert.deepEqual(cold.resolveRecipe(reference, scope, f.root, seed), capturedA);
+  assert.deepEqual(await readOriginalA(), capturedA);
   assert.deepEqual(await cold.refreshConfiguration(input, () => assert.fail('retained A')), original);
   await assert.rejects(cold.refreshConfiguration({ ...input, commandId: 'TEST-preferences-invalid',
     expectedRevision: next.selection!.revision, openCodePreferences: {
       defaultModelId: `${'x'.repeat(257)}/model`, modelLimitOverrides: {},
     } }, () => assert.fail('unrepresentable default')));
   assert.equal(f.store.read('TEST-preferences-invalid'), undefined, 'invalid default reserves no recovery command');
-  assert.equal((await cold.current({ grant: f.grant })).revision, next.selection!.revision);
+  assert.equal((await cold.current({ grant })).revision, next.selection!.revision);
   assert.deepEqual(f.reads(), [], 'preference capture never starts the model or version executable');
   await cold.close();
-  await assert.rejects(f.index.lookup({ grant: f.grant, commandId: input.commandId }), { code: 'held' });
-  await assert.rejects(f.index.close(), { code: 'held' },
+  await assert.rejects(index.lookup({ grant, commandId: input.commandId }), { code: 'held' });
+  await assert.rejects(index.close(), { code: 'held' },
     'cold acknowledgement does not erase the original owner\'s uncertain write');
 });
 
