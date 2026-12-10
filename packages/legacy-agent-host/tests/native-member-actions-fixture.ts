@@ -14,6 +14,7 @@ import { captureNativeInputAuthority } from '../dist/composition/captureNativeIn
 import { executeNativeMemberAction } from '../dist/composition/executeNativeMemberAction.js';
 import { captureMemberProviderAuthority } from '../dist/composition/captureMemberProviderAuthority.js';
 import { createMemberObservation, qualifyMemberObservation } from '../dist/composition/createMemberEntry.js';
+import { createRuntimeTeamLaunch } from '../dist/composition/createRuntimeTeamLaunch.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { normalizeBinding, runtimeDigest as digest } from '../dist/runtime/identity.js';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
@@ -78,7 +79,8 @@ export async function fixture(t: TestContext, openTarget = true,
   readiness?: { now(): number; ready: Set<string> },
   selectProfile?: (profile: RuntimeMemberProfile, root: string) => RuntimeMemberProfile,
   savedSettings?: (root: string) => TeamSavedSettings,
-  materialReader: 'profile-admin' | 'TEST-material-reader' = 'profile-admin') {
+  materialReader: 'profile-admin' | 'TEST-material-reader' = 'profile-admin',
+  setup: { freshAggregate?: boolean } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-member-actions-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const binding = {
@@ -170,7 +172,8 @@ export async function fixture(t: TestContext, openTarget = true,
     const identity = identityOwner.readExisting() ?? identityOwner.createInitial(() => {
       assertOriginal();
       const original = readOriginal();
-      assert.ok(original.pairs && !original.pairs.configurationIdentity && !original.pairs.baseConfigurationIdentity);
+      if (setup.freshAggregate) assert.equal(original.pairs, undefined);
+      else assert.ok(original.pairs && !original.pairs.configurationIdentity && !original.pairs.baseConfigurationIdentity);
     });
     const observation = createMemberObservation({ ownerId: binding.backendId, team, baseProfile,
       assertOriginal, readOriginal, captureFingerprintIdentity: () => {
@@ -250,8 +253,8 @@ export async function fixture(t: TestContext, openTarget = true,
       },
     },
   });
-  // Preserve the actual historical parent before any fresh Host qualification.
-  const launch = new TeamLaunchOwner({
+  // The default preserves the actual historical parent before fresh qualification.
+  let launch = setup.freshAggregate ? undefined : new TeamLaunchOwner({
     definition: {
       launchId: 'TEST-run',
       rosterRevision: 'TEST-roster',
@@ -291,6 +294,7 @@ export async function fixture(t: TestContext, openTarget = true,
       },
       async open(memberId, authority) {
         const e = [...entries.values()].find((e) => e.binding.memberId === memberId)!;
+        assert.ok(launch);
         const sourceBinding = launch.readFreshMemberSource(e.binding);
         if (sourceBinding)
           await runtime.openFreshMemberSession(
@@ -305,6 +309,15 @@ export async function fixture(t: TestContext, openTarget = true,
     const entry = await qualify(profile);
     entries.set(digest(entry.binding), entry);
   }
+  if (setup.freshAggregate)
+    launch = createRuntimeTeamLaunch({
+      root, team, entries: [...entries.values()], principalId: 'profile-admin',
+      hostIncarnation: 'TEST-host', runtime, isCurrent: () => true, isSealed: () => false,
+      assertWriter() {},
+      trackOpening: pending => typeof pending === 'function' ? pending() : pending,
+      onProgress() {},
+    });
+  assert.ok(launch);
   for (const entry of entries.values())
     if (openTarget || entry.binding.memberId !== 'A')
       await runtime.openSession({ binding: entry.binding, config: entry.config });

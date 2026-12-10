@@ -229,13 +229,10 @@ test('restore publication authority retains its original owner and grant and ref
 });
 
 async function defaultLaunch(t: TestContext) {
-  const f = await fixture(t, false),
+  const f = await fixture(t, false, undefined, undefined, undefined, undefined, { freshAggregate: true }),
     entry = [...f.entries.values()].find((value) => value.binding.memberId === 'A')!;
-  // Replace the helper's unused synthetic launch with the real aggregate composition.
+  // Reopen the real aggregate without removing the original observed by its entries.
   f.launch.seal();
-  f.store.fenced(() =>
-    fs.unlinkSync(join(f.store.directory, `launches/${runtimeDigest('TEST-run')}.json`))
-  );
   const writer = acquireProfileWriterLease(f.root),
     lock = join(f.store.directory, 'authority.lock');
   let writerFailure: Error | undefined,
@@ -245,13 +242,13 @@ async function defaultLaunch(t: TestContext) {
     if (writerFailure) throw writerFailure;
     writer.assertCurrent();
   };
-  const open = f.runtime.openSession;
+  const prepare = f.runtime.prepareSession;
   t.mock.method(
     f.runtime,
-    'openSession',
-    function (this: typeof f.runtime, input: Parameters<typeof open>[0], authority?: () => void) {
-      retained = authority;
-      return open.call(this, input, authority);
+    'prepareSession',
+    function (this: typeof f.runtime, ...args: Parameters<typeof prepare>) {
+      retained = args[1];
+      return prepare.apply(this, args);
     }
   );
   const launch = createRuntimeTeamLaunch({
@@ -577,7 +574,7 @@ test('only the actual default fresh callback retains its original owner, source 
   const f = await defaultLaunch(t),
     observe = observeDefaultAuthority(t, f);
   const continuation = readDefaultFreshAllocationContinuation(f.current, f.entry);
-  assert.ok(continuation, 'the real plain openSession branch supplies nominal provenance');
+  assert.ok(continuation, 'the real plain preparation branch supplies nominal provenance');
   const originalTeam = f.entry.team,
     originalOwner = f.team.owner,
     originalBinding = f.entry.binding;
@@ -876,8 +873,8 @@ test('a real shared Team release failure preserves its exact error and cannot ad
 });
 
 test('the actual selected restore branch keeps its original allocation callback outside the fresh registry', async (t) => {
-  const f = await defaultLaunch(t),
-    entry = f.entry;
+  const f = await defaultLaunch(t);
+  let entry = f.entry;
   let launch: ReturnType<typeof createRuntimeTeamLaunch> | undefined;
   try {
     const stopped = Error('TEST stop at original restore boundary');
@@ -898,7 +895,7 @@ test('the actual selected restore branch keeps its original allocation callback 
           ...previous,
           binding: { ...entry.binding, generation: 'TEST-selected-restore' },
           runtimeGeneration: profile.generation,
-          configurationDigest: runtimeDigest(profile),
+          configurationDigest: entry.profileIdentity.digest(profile),
           restore: {
             commandId: 'TEST-original-restore',
             reference: 'cp1-' + runtimeDigest('TEST-checkpoint'),
@@ -910,25 +907,22 @@ test('the actual selected restore branch keeps its original allocation callback 
     ); // Controlled checkpoint verifier; this test stops before Runtime restore or provider work.
     assert.ok(selected.binding);
     assert.ok(selected.restore);
-    entry.binding = selected.binding;
-    entry.delivery = { ...entry.delivery, generation: selected.binding.generation };
-    entry.profile = profile;
-    entry.config = { ...entry.config, generation: profile.generation };
-    entry.selection = {
-      binding: selected.binding,
-      generation: profile.generation,
-      configurationDigest: selected.configurationDigest!,
-      baseConfigurationDigest: selected.baseConfigurationDigest!,
-      restore: selected.restore,
-    };
+    const restored = await f.qualify(entry.baseProfile);
+    f.entries.delete(runtimeDigest(entry.binding));
+    entry = restored;
+    f.entries.set(runtimeDigest(entry.binding), entry);
     let restoreCalls = 0,
       freshCalls = 0,
       checked = false,
       verificationFailure: unknown;
     t.mock.method(
       f.runtime,
-      'restoreSession',
-      async (_input: Parameters<typeof f.runtime.restoreSession>[0], authority?: () => void) => {
+      'prepareSession',
+      (input: Parameters<typeof f.runtime.prepareSession>[0], authority?: () => void) => {
+        if (input.kind !== 'restore') {
+          freshCalls++;
+          throw Error('TEST unexpected fresh open');
+        }
         restoreCalls++;
         try {
           assert.ok(authority);
@@ -946,10 +940,6 @@ test('the actual selected restore branch keeps its original allocation callback 
         throw stopped;
       }
     );
-    t.mock.method(f.runtime, 'openSession', async () => {
-      freshCalls++;
-      throw Error('TEST unexpected fresh open');
-    });
     launch = createRuntimeTeamLaunch({
       root: f.root,
       team: f.team,

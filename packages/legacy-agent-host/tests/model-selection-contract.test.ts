@@ -6,7 +6,8 @@ import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFi
 import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
-import { captureRuntimeSource, compileRuntimeCapture } from '../dist/composition/runtimeCaptureSource.js';
+import { captureRuntimeSource, captureRuntimeSourceMaterial, compileRuntimeCapture } from '../dist/composition/runtimeCaptureSource.js';
+import { prepareRuntimeProfileFixture } from './fixtures/prepared-runtime-templates.ts';
 import { applyLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { teamModelProbeSelectionSchema } from '../dist/composition/teamLaunchModelProbe.js';
@@ -82,9 +83,14 @@ test('a long qualified V2 selection survives saved cold restore, explicit projec
     const templates = await PreparedRuntimeRecipeTemplates.prepare({
       templates: profile.runtime.providerTemplates, identity, assertCurrent: () => identity.assertCurrent(),
     });
-    const source = captureRuntimeSource(profile, team, 'TEST-capture', 'TEST-roster', team.connection.readRoster(),
-      { deferMcp: true, templates });
-    const compiled = compileRuntimeCapture(profile, team, JSON.parse(JSON.stringify(source)), 'launch', undefined, templates);
+    const roster = team.connection.readRoster();
+    const context = await prepareRuntimeProfileFixture(captureRuntimeSourceMaterial(profile, team,
+      'TEST-capture', 'TEST-roster', roster, { deferMcp: true, templates }).recipes, () => identity);
+    const source = captureRuntimeSource(profile, team, 'TEST-capture', 'TEST-roster', roster,
+      { deferMcp: true, templates, ...context });
+    const original = structuredClone(source);
+    const compiled = compileRuntimeCapture(profile, team, JSON.parse(JSON.stringify(source)), 'launch', undefined, templates,
+      { ...context, readOriginal: () => structuredClone(original) });
     for (const selected of compiled.profiles) {
       assert.equal(selected.provider, 'opencode');
       if (selected.provider !== 'opencode') throw Error('Wrong provider');

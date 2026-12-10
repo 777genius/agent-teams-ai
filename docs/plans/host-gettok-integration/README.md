@@ -3,7 +3,7 @@
 Статус: **реализация и исправления объединены; полный native E2E
 и merge qualification не подтверждены**. Дата: 10 декабря 2026.
 Источник текущего продолжения: [`13f860d5ea5b15398b50844582f11f6fe8ecb54e`](https://github.com/777genius/agent-teams-ai/commit/13f860d5ea5b15398b50844582f11f6fe8ecb54e).
-Включён свежий Host `8287fbe79a8a59e5bac2f1fcea3066ebf59b3e59`; ранее включённый
+Включён свежий Host `21f2876f60634044ac4ec0b0552845cea1809528`; ранее включённый
 Desktop/GetTok `a0eae9bb1b48e3dc77d29905545c1c736ca773eb` уже merged в main.
 Их исходники объединены в собственном [PR #1372](https://github.com/777genius/agent-teams-ai/pull/1372);
 ветки владельцев #982/#1362 не изменялись.

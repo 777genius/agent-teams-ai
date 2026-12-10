@@ -1311,3 +1311,108 @@ passed74/74 with no skips (24.619s runner). The complete unchanged Desktop E2E
 script type project passed in7.986s. Each execution retained identical source
 snapshots before and after; full root typecheck and genuine joined native
 qualification remain separate and are not claimed by these scoped results.
+
+### Host capture fixtures: actual profile identity prerequisite on 3396f12
+
+The original Host package job149091038797 in run48523865960 on3396f12 records
+ten runtime-provider-templates failures with `capture-profile-unprepared`.
+These saved-Launch/MCP selection controls call the original synchronous capture
+and compile APIs without the now-required actual PreparedRuntimeProfileIdentity.
+Main baseline is d7bfffd9; this is a demonstrated TEST prerequisite mismatch,
+not a new product behavior. The first correction is limited to the existing
+template fixture helper and original template suite: prepare the actual recipe
+proofs against its existing physical Header, pass their context to capture and
+compile, and retain original selection, private-data, cold/refusal assertions.
+No production guard, deadline or qualified provider policy changes. Estimated
+TEST delta100–150 lines; complexity3/10, reliability8/10, confidence8/10 before
+execution. The original complete suite and Host test typing remain required.
+
+The original template suite passed12/12 on pinned Node24.21.0. The same missing
+profile prerequisite was then corrected in the original Claude setting-sources,
+MCP policy and model-selection suites. All four complete files passed26/26
+without skips or cancellations (15.913s). Capture retains an independent original;
+cold compile cannot nominate its own input as the original. The MCP legacy
+fixture explicitly persists its historical unversioned/descriptor-absent source
+before reconstruction, and the changed-source case still refuses the original
+receipt against the newly observed private material. Delta125 added/28 removed
+TEST lines across five files; production remains unchanged by this correction.
+Changed-file fast lint and whitespace checks passed. The first complete original
+Host test typing attempt was killed with exit137 without compiler diagnostics;
+it remains incomplete and is not replaced by these functional results.
+
+### Original authority fixture keeps its real aggregate journal on 3396f12
+
+Six original runtime-control-authority cases fail in job149091038797 because
+their default-launch helper deletes the historical Launch after qualifying its
+MemberEntries. The current original-loss guard correctly refuses that deletion
+before the intended authority check. These cases test default allocation locks,
+not removal of a journal. The bounded TEST correction gives the existing shared
+fixture an explicit fresh-aggregate option: qualify absent originals, create the
+real aggregate once, then retain that journal when opening its measured wrapper.
+The default historical fixture and original refusal/namespace/grant assertions
+remain unchanged. Planned scope is two TEST files, about40 lines; complexity3/10,
+reliability8/10, confidence8/10 before the original complete authority suite.
+
+The current aggregate calls the synchronous Runtime preparation boundary. The
+TEST observer now forwards that complete call, and the selected-restore case
+qualifies its new entry through the existing owner instead of mutating a
+qualified entry. The first journal-only correction still failed its obsolete
+openSession observer; an intermediate asynchronous preparation spy also failed
+with after-test rejections and was corrected to the actual synchronous contract.
+The original authority, namespace, grant, source and refusal assertions remain.
+
+After integration of 8287fbe and a restored frozen MAIN install, all 26 original
+capture cases and all 10 original authority cases passed on pinned Node 24.21.0.
+The six-file serial cohort also retained the complete unchanged native-member
+actions suite: 11/12 passed, with its original first profile-admin-revocation
+case failing `Team operation forbidden` at the existing fixture qualification
+guard. The same test and stack already fail in the original 3396f12 CI
+[job 149091038797](https://github.com/777genius/agent-teams-ai/actions/runs/48523865960/job/149091038797).
+That default fixture path does not opt into the new aggregate setup. Its
+assertion deliberately requires native control without profile-admin authority
+and is unchanged; this remaining failure is not called PASS. Overall result:
+47/48, zero skipped/cancelled, 128.763 s, using the original serial/600000 ms runner
+options. An earlier integrated run was interrupted with exit 130 during shared
+dependency relinking and is not qualification evidence.
+
+The complete original Host test typing project then passed with the unchanged
+compiler scope and GOMAXPROCS=2, GOMEMLIMIT=1200MiB, GOGC=50 resource settings.
+All seven changed TEST files passed fast lint and whitespace checks, and their
+source hashes were identical before and after the final tests and typing.
+Final TEST delta: 163 added/63 removed lines across seven files; this correction
+changes no production source. The earlier unbounded exit 137 is superseded only
+for typing by this successful complete-project run, not by a reduced check.
+
+### V1 packaged install continuation on 8287fbe (10 December)
+
+M15/P7 baseline: main `d7bfffd9`, parent candidate `8287fbe`. Exact Windows
+run `48523865949`, job `149073366442`, artifact `16395129376` on `3396f12`
+installed the supported native V1 `1.19.4` in the empty owned profile, then
+returned the explicit app restart instruction. The harness demanded ready in
+that same process. Parent `8287fbe` now handles this transition for V2, while
+its V1 branch retains the failure. The current selected Host status also omits
+the physical binary path, so a restart must retain verified installation
+provenance separately from the live selected-source status.
+
+Extend only the existing packaged TEST setup phase to V1. Preserve the V2
+implementation and original cold/warm/repair obligations. The V1 setup receipt
+must bind the empty before-state, qualified `1.19.4`, actual installer and
+post-install status, native/current-manifest bytes, and original app/Host
+identities. Only a clean ready status or the exact known restart instruction
+can complete setup; setup never passes qualification. The existing owned
+cleanup must finish before a new app and Host qualify the same installation.
+Cold and both warm runs still require ready selected V1 source identity and
+unchanged physical bytes. No reinstall, fallback, production policy, timeout
+or ownership changes. Scope: the existing installation helper, verifier,
+runner, their control file and README; about150 changed lines before tests.
+Complexity4/10, reliability8/10, confidence8/10 before execution. Validate
+the full original packaged controls, including V1 setup failure/cleanup/cold
+negatives; actual Windows qualification remains required.
+
+Validation: the complete existing packaged control file passed 88/88 with no
+skips, failures or cancellations (16.869 s), invoked with the installed Node
+and unchanged test arguments. This includes the actual runner's V1/V2 setup,
+cleanup and failed-cold negative cases. All four changed MJS files pass syntax
+checks and the diff passes whitespace validation. The original V2 helper bytes
+remain unchanged; independent source review found no blocking gap. These are
+harness controls, not native Windows qualification.

@@ -10,6 +10,21 @@ the owner's subsequent `8287fbe79a8a59e5bac2f1fcea3066ebf59b3e59` recovery fixes
 through a second ordinary merge.
 The child and parent histories are preserved. The parent branch is not modified.
 
+A subsequent ordinary merge includes Host
+`21f2876f60634044ac4ec0b0552845cea1809528`. It preserves the child's existing
+saved-settings/material-reader fixture arguments and appends the parent's setup
+argument separately. The existing shared template-preparation function is
+unchanged. The parent's new packaged V1 assertions use the same ordinary
+bootstrap pin **1.19.5**, with exact rejection of another coherent V1 selection;
+its V2 and source/restart checks remain intact.
+The complete packaged contract suite passed **88/88**, including coherent wrong-V1
+refusals; all three changed scripts passed syntax checks. The resolved fixture
+and caller passed the original strict type options in a bounded input scope.
+The selected default-fresh, selected-restore and native-DO contracts passed.
+Managed creation's explicit-route subcase passed, but its complete selected test
+was terminated with SIGKILL without an assertion diagnostic; no full PASS is
+claimed for that interrupted scope. No deadline or original assertion changed.
+
 ### Reproduced failures and corrections
 
 The joined native run
