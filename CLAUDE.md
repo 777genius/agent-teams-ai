@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # Agent Teams
 
 A new approach to task management with AI agent teams. Assemble agent teams with different roles that work autonomously in parallel, communicate with each other, create and manage their own tasks, review code, and collaborate across teams. You manage everything through a kanban board — like a CTO with an AI engineering team.
@@ -24,10 +26,6 @@ Key capabilities:
 ## Tech Stack
 
 Electron 40.x, React 19.x, TypeScript 5.x, Tailwind CSS 3.x, Zustand 4.x
-
-## PR #982 migration acceptance
-
-For #982 and its dependent migration fixes, read [Stage 1 §0](docs/plans/provider-migration/stage-1-legacy-host.md#0-финальная-граница-982--указание-владельца-от-10-декабря-2026) and the migration-specific precedence in [AGENTS.md](AGENTS.md#pr-982-migration-scope-while-completing-the-cutover). Main is the reference for supported observable user outcomes, not an instruction to copy the old implementation. The required end state is normal Desktop Host-default execution, without old fork execution/fallback. Keep working new code and do not expand scope.
 
 ## Commands
 

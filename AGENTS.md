@@ -1,5 +1,9 @@
 # Agent Navigation
 
+For new or materially changed launch paths for finite external commands in maintained JS/TS code, follow the [shared node-or-bun rule](https://github.com/agent-teams-ai/.github/blob/main/docs/development-tools.md#node-or-bun-process-execution): use node-or-bun directly or an existing qualified runner that delegates the actual launch to it. A runner is qualified only if it preserves bounded stdout/stderr, timeout/cancellation and direct-child cleanup semantics, has real-process consumer tests on the target runtime, and does not reimplement those mechanisms. Select the Node/Bun adapter explicitly at the existing entrypoint; never autodetect. Exceptions are limited to capabilities outside the current contract (PTY, interactive stdin, live streaming, supervision, detached descendants/process-tree control, OS-specific or Electron/Host lifecycle); record the exact gap and existing owner. Develop reusable gaps upstream. Preserve Electron/terminal/agent Host custody, live streaming and accepted process lifecycle contracts; this rule does not authorize a legacy refactor or runtime migration. Do not migrate unrelated code.
+
+**Runtime compatibility exception:** this repository declares Node `>=24.15.0 <25 || >=26 <27`. The current `node-or-bun` 0.2.6 package supports Node `^24.18.0 || ^26.0.0` (and Bun `>=1.4.3`). Node 24.15–24.17 are therefore outside its current Node matrix. Use the package only when the exact selected runtime is in its published support matrix. Because this repository supports the full Node range `>=24.15.0 <25 || >=26 <27`, do not add `node-or-bun` 0.2.6 to a launch path that must run across that range: its Node support starts at 24.18. When ordinary Node process semantics suffice, a direct native Node API is an allowed implementation across the full declared range, including Node 26; do not wrap it in another generic runner. If the bounded shared process contract is required, retain an existing runner only if it is qualified across the full range, or record the exact 24.15–24.17 gap and develop/qualify support upstream before adoption. Do not add the dependency, narrow `engines`, change runtime pins, or migrate existing runners solely to satisfy the standard. Re-check the package's current engines and the consumer's exact runtime on each task.
+
 This file is a navigation layer for architecture and implementation guidance.
 
 Start here:
@@ -32,13 +36,7 @@ Critical real-project safety:
 - Use only new sandbox/test projects or explicitly test-only existing projects for verification.
 - Real projects such as `~/dev/projects/ai/claude-runtime` must not be used even for opening a runtime/terminal without fresh direct user permission.
 
-## PR #982 migration scope (while completing the cutover)
-
-Read [the owner-approved Stage 1 §0 and Definition of Done](docs/plans/provider-migration/stage-1-legacy-host.md#0-финальная-граница-982--указание-владельца-от-10-декабря-2026) before changing the provider-migration branch or its dependent fixes. This is the controlling scope for #982: compare supported observable behavior against main, not its implementation; keep working new code; fix only reproduced migration regressions or demonstrated critical cutover defects; complete normal Host-default Desktop execution without the old fork fallback. No new product capabilities or Stage 2 work. Existing safety, security and CI requirements still apply.
-
-The legacy orchestrator smoke instructions below apply only to explicit old-path baseline/reproduction or other tasks intentionally targeting the legacy backend. They are **not** the startup instructions for new-Host acceptance in #982; a forced old launcher is not proof of cutover. Use normal Desktop startup with the candidate's Host default and isolated TEST projects. After cutover, do not restore the old launcher as the default.
-
-Live team smoke runtime (legacy baseline only in #982):
+Live team smoke runtime:
 
 - Use the orchestrator source launcher by default for live/dev smoke loops: `/Users/belief/dev/projects/claude/agent_teams_orchestrator/cli-source`
 - The source launcher runs `src/entrypoints/cli.tsx` through Bun, so it reflects local orchestrator source edits immediately and cannot accidentally test stale `dist` output.
