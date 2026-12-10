@@ -121,6 +121,7 @@ await test('Claude live oracle cannot borrow a prior, tool-result, or foreign mo
   const old = `Output only this exact token: ${liveClaudeTokens[0]}`;
   for (const body of [
     { ...request(old), model: 'foreign-model' },
+    { ...request(old), model: 'claude-opus-4-6' },
     { ...request(probe), tools: [{ name: 'write' }] },
     {
       model: liveClaudeModel,

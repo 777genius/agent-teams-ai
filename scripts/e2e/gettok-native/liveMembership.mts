@@ -42,7 +42,8 @@ import type {
 } from '../../../src/shared/types/team.ts';
 import type { MockUpstream, MockUpstreamCall } from '../gateway-provider/mockUpstream.ts';
 
-export const liveClaudeModel = 'claude-opus-4-6';
+// Concrete model admitted by the frozen native Claude binary; not a curated fallback.
+export const liveClaudeModel = 'claude-opus-5-5';
 export const liveOrdinaryPeer = 'live-peer';
 export const liveManagedMember = 'live-managed';
 export const liveManagedToken = 'STRICT_LAUNCH_NATIVE_LIVE_ADDED';
