@@ -24,38 +24,39 @@ import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadine
 import { fixture } from './native-member-actions-fixture.ts';
 
 async function prepared(t: TestContext, v2Key?: 'manual' | 'absent') {
-  const f = await fixture(t, false), entry = [...f.entries.values()].find(value => value.binding.memberId === 'A')!;
-  const previous = entry.profile;
-  if (v2Key) {
-    if (v2Key === 'manual')
-      fs.writeFileSync(join(f.root, 'TEST-selected.key'), 'TEST-original-private-key', { mode: 0o600 });
-    fs.writeFileSync(join(f.root, 'opencode.json'), JSON.stringify({ provider: { 'TEST-provider': {
-      npm: '@ai-sdk/openai-compatible',
-      options: { baseURL: 'http://127.0.0.1:9/v1',
-        ...(v2Key === 'manual' ? { apiKey: '{file:TEST-selected.key}' } : {}) },
-      models: { 'TEST-model': { name: 'TEST-model' } },
-    } } }), { mode: 0o600 });
-  }
-  entry.profile = runtimeMemberProfileSchema.parse({
-    provider: 'opencode', protocolRevision: v2Key ? '2.1.4' : '1.19.4', teamId: previous.teamId,
-    memberId: previous.memberId, principalId: previous.principalId, sessionId: previous.sessionId,
-    generation: previous.generation, configRevision: previous.configRevision,
-    accountBinding: previous.accountBinding, model: 'TEST-model', cwd: f.root,
-    executable: previous.executable, endpoint: 'http://127.0.0.1:9',
-    environment: { HOME: f.root, XDG_CONFIG_HOME: f.root, XDG_DATA_HOME: f.root, XDG_CACHE_HOME: f.root,
-      ...(v2Key ? { USERPROFILE: f.root } : {}) },
-    ...(v2Key ? { nativeGeneration: 'v2', embedded: {
-      version: '2.1.4', directory: join(f.root, 'engine'), manifestSha256: 'b'.repeat(64),
-      platform: process.platform, arch: process.arch, externalDirectory: 'deny',
-    } } : {}),
-    nativeOptions: { providerId: 'TEST-provider', agent: 'build' }, limits: previous.limits,
+  const f = await fixture(t, false, undefined, (previous, root) => {
+    if (previous.memberId !== 'A') return previous;
+    if (v2Key) {
+      if (v2Key === 'manual')
+        fs.writeFileSync(join(root, 'TEST-selected.key'), 'TEST-original-private-key', { mode: 0o600 });
+      fs.writeFileSync(join(root, 'opencode.json'), JSON.stringify({ provider: { 'TEST-provider': {
+        npm: '@ai-sdk/openai-compatible',
+        options: { baseURL: 'http://127.0.0.1:9/v1',
+          ...(v2Key === 'manual' ? { apiKey: '{file:TEST-selected.key}' } : {}) },
+        models: { 'TEST-model': { name: 'TEST-model' } },
+      } } }), { mode: 0o600 });
+    }
+    const selected = runtimeMemberProfileSchema.parse({
+      provider: 'opencode', protocolRevision: v2Key ? '2.1.4' : '1.19.4', teamId: previous.teamId,
+      memberId: previous.memberId, principalId: previous.principalId, sessionId: previous.sessionId,
+      generation: previous.generation, configRevision: previous.configRevision,
+      accountBinding: previous.accountBinding, model: 'TEST-model', cwd: root,
+      executable: previous.executable, endpoint: 'http://127.0.0.1:9',
+      environment: { HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, XDG_CACHE_HOME: root,
+        ...(v2Key ? { USERPROFILE: root } : {}) },
+      ...(v2Key ? { nativeGeneration: 'v2', embedded: {
+        version: '2.1.4', directory: join(root, 'engine'), manifestSha256: 'b'.repeat(64),
+        platform: process.platform, arch: process.arch, externalDirectory: 'deny',
+      } } : {}),
+      nativeOptions: { providerId: 'TEST-provider', agent: 'build' }, limits: previous.limits,
+    });
+    if (v2Key) {
+      if (selected.provider !== 'opencode' || !selected.embedded) assert.fail('TEST V2 fixture profile');
+      selected.embedded.configurationSource = captureOpenCodeConfigurationSource(selected).reference;
+    }
+    return selected;
   });
-  if (v2Key) {
-    const selected = entry.profile;
-    if (selected.provider !== 'opencode' || !selected.embedded) assert.fail('TEST V2 fixture profile');
-    selected.embedded.configurationSource = captureOpenCodeConfigurationSource(selected).reference;
-  }
-  entry.baseProfile = structuredClone(entry.profile);
+  const entry = [...f.entries.values()].find(value => value.binding.memberId === 'A')!;
   // Exact historical metadata-only receipt: this path has no Header or credential preparation.
   const key = 'team-probe-' + runtimeDigest(entry.profile);
   const profile = { ...teamModelProbeMechanism(entry.profile), profileId: key, configRevision: key };

@@ -4,6 +4,57 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Remove the adjacent duplicate check in the original readiness preparation
+
+On integrated `24580812`, the original frontend launch-transfer tests reproduce
+their existing failures with fresh strict Host/MCP output and the CI Node
+versions. Failure-only observers retain the last original branch, stage,
+Runtime result and scoped opening refusal without another source read, timer
+or changed assertion. The aggregate case also fails alone: its original
+15-second observation window ends with `unopened/released/nativeReady:false`.
+The first case reaches the prospective probe read before its existing overall
+15-second timeout. These failures remain unqualified.
+
+A separate, explicitly diagnostic 10 ms V8 CPU sample of the unchanged
+aggregate case attributes substantial synchronous work to repeated original
+profile/currentness guards; it does not measure worker-pool KDF time. In
+`prepareTeamModelReadiness`, `assertOriginal` calls `live()` and then `check()`.
+Both immediately call the same `current()` traversal, with no intervening
+operation or await. Keep the original `pendingCurrent()` first and let the
+unchanged `check()` perform current profile/scope/origin/cutoff and launcher
+checks once. Keep `live` unchanged at the owner and retained-reference
+boundaries. Independent source review found no lost authority boundary.
+
+The selected reference controls exposed a separate old fixture defect:
+`prepared-model-reference-snapshot` qualified a Claude profile and then
+replaced its material with OpenCode before the intended reference-refusal
+check. A complete strict build of the unchanged `24580812` Host reproduces
+the same `runtime-profile-original` refusal. Select only member A through the
+fixture's existing pre-qualification callback, preserving the OpenCode/V2
+inputs and the other members. All nine test bodies remain byte-for-byte
+unchanged. The complete preparation/reference/source-lifetime cohort now
+passes 26/26 without skips or cancellations in 20.829 seconds.
+
+Scope: one production line, this fixture setup correction, bounded diagnostics
+in the two existing frontend tests and this journal. Complexity 2/10, reliability 9/10, confidence
+8/10 before execution. Rebuild the complete strict Host, run the complete
+existing team-readiness preparation and prepared-reference controls, then run
+the original launch-transfer cases under their unchanged budgets. The earlier
+strict Host build and original three probe controls on `24580812` passed;
+canonical full application typing still ended 137 without a TypeScript
+diagnostic. No full Desktop/native E2E PASS follows from those scoped results.
+
+Final local result for this candidate: the unchanged frontend pair still fails
+(15.018-second prospective preparation timeout; aggregate observation failure
+with `unopened/released/nativeReady:false`, completed cleanup). The complete
+Host test typecheck ended 137 without diagnostics after 28.932 seconds. The
+strict candidate Host build passed; the source hashes remained unchanged
+through the 26-control and frontend runs. The duplicate-check correction is
+not presented as a fix for the remaining startup budget failures. Keep those
+original gates open; the failure-only snapshots now expose their actual
+boundary in ordinary CI logs. Independent final source review found no
+introduced regression or weakened proof in these four files.
+
 ### Follow-through of the original setup and Create checks
 
 Baseline main remains `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`; integrated
