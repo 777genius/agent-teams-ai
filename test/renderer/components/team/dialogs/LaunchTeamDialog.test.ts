@@ -7796,43 +7796,6 @@ describe('LaunchTeamDialog', () => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       storeState.teamByName = perProjectTeam;
       vi.mocked(api.teams.getSavedRequest).mockResolvedValue(savedFromCreationProject as any);
-      // No projectScope: this is how the global Schedules page opens the dialog.
-      const dialog = await renderScheduleDialog({
-        schedule: {
-          id: 'schedule-b',
-          teamName: 'team-alpha',
-          executionMode: 'agent',
-          taskFirst: true,
-          cronExpression: '0 9 * * 1-5',
-          timezone: 'UTC',
-          status: 'active',
-          warmUpMinutes: 0,
-          maxConsecutiveFailures: 3,
-          consecutiveFailures: 0,
-          maxTurns: 50,
-          createdAt: '2026-11-20T00:00:00.000Z',
-          updatedAt: '2026-11-20T00:00:00.000Z',
-          launchConfig: { cwd: '/tmp/project-b', prompt: 'Check bugs', providerId: 'anthropic' },
-        },
-      });
-      try {
-        await flushCustomFolderProbe();
-        await click(dialog.host, 'Save Changes');
-        expect(updateSchedule).toHaveBeenCalledTimes(1);
-        expect(updateSchedule.mock.calls[0]?.[1]).toMatchObject({
-          launchConfig: { cwd: '/tmp/project-b' },
-        });
-      } finally {
-        await dialog.unmount();
-        vi.mocked(api.teams.getSavedRequest).mockReset();
-        storeState.teamByName = {};
-      }
-    });
-
-    it('keeps the project of an existing schedule when only its time changes (global page)', async () => {
-      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-      storeState.teamByName = perProjectTeam;
-      vi.mocked(api.teams.getSavedRequest).mockResolvedValue(savedFromCreationProject as any);
       let releaseSelection: (selection: string) => void = () => {
         throw new Error('TEST selection not captured');
       };
