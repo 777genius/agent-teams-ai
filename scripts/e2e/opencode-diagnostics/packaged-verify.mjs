@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { isDeepStrictEqual } from 'node:util';
-import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/installPolicy.ts';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 import { clickControl, correlateReport, enterProviderSettings } from './catalog.mjs';
 import { v2SupportSnapshot, verifyV2SupportRepair } from './v2-support-repair.mjs';
 import {

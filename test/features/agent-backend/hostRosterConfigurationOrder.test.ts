@@ -37,6 +37,8 @@ it('keeps the roster mutex free for fenced draft recovery while a replacement wa
   const host = capturedHostTeamReadsFixture(commands);
   fixtures.push(host);
   const team = host.addTeam({ name: 'sandbox' });
+  const ownerResourceRef = team.connection.ownerResourceRef;
+  if (!ownerResourceRef) throw new Error('Expected the original TEST roster owner');
   const configuration = new KeyedMutex();
   const held = new AsyncLocalStorage<{ active: boolean }>();
   const recoveryEntered = signal(),
@@ -81,7 +83,7 @@ it('keeps the roster mutex free for fenced draft recovery while a replacement wa
       if (!request.commandId) throw new Error('Expected a TEST roster command ID');
       return withRosterConfiguration(
         {
-          ownerResourceRef: team.connection.ownerResourceRef,
+          ownerResourceRef,
           contextId: host.scope.contextId,
           handle: request.handle,
           commandId: request.commandId,

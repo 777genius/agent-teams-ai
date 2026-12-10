@@ -1,7 +1,7 @@
 // Installation is setup evidence only. Qualification requires a new owned app/Host.
 import assert from 'node:assert/strict';
 import { assertV2SupportWarmReuse } from './v2-support-repair.mjs';
-import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/installPolicy.ts';
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/hostBootstrapVersion.ts';
 
 const RESTART_REQUIRED =
   'OpenCode support is installed. Restart the app to make it available for teams.';

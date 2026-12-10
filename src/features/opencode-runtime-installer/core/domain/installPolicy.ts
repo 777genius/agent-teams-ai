@@ -1,5 +1,7 @@
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 
+import { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from './hostBootstrapVersion';
+
 import type { OpenCodeInstallGeneration, OpenCodeRuntimeInstallOptions } from '../../contracts';
 
 /** Resolve the latest stable V1 CLI to exact verified bytes before a fresh install. */
@@ -12,8 +14,7 @@ export type OpenCodeInstallTarget =
   | 'desktop-bootstrap'
   | 'desktop-support';
 
-/** Deterministic bootstrap selection; compatibility remains the existing Host V1 contract. */
-export const DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION = '1.19.5';
+export { DEFAULT_HOST_OPENCODE_V1_INSTALL_VERSION } from './hostBootstrapVersion';
 export const isSupportedDefaultHostOpenCodeVersion = isCanonicalOpenCodeV1Version;
 
 /** The bundled legacy runtime qualified an exact CLI; the Host qualifies its own native selection. */
