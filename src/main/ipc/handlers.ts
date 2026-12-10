@@ -153,6 +153,7 @@ const logger = createLogger('IPC:handlers');
 export function initializeAgentBackendConnection(
   registry: Pick<ServiceContextRegistry, 'getActiveContextId' | 'captureActiveSelection'>,
   selection: {
+    assertTeamBudgetAdmission: (teamName: string) => Promise<void>;
     getMainWindow: () => import('electron').BrowserWindow | null;
     rendererIndexPath: string;
     publishHttpNativePromptSuggestion?: (candidate: NativeNextPromptCandidate) => void;

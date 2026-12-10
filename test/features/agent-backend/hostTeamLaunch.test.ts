@@ -181,6 +181,32 @@ describe('ordinary Host launch intent', () => {
       )
     ).rejects.toThrow('already submitted');
   });
+  it.each([undefined, 'monthly-limit'] as const)(
+    'shows a definitive budget refusal (%s) and allows a later explicit launch',
+    async (budgetReason) => {
+      const f = fixture();
+      const loaded = await f.control.read();
+      vi.mocked(f.backend.invoke).mockResolvedValueOnce({
+        ok: false,
+        code: 'budget-blocked',
+        outcome: 'not-dispatched',
+        ...(budgetReason ? { budgetReason } : {}),
+      });
+      await expect(f.control.start(loaded, choices)).rejects.toThrow(
+        budgetReason === 'monthly-limit'
+          ? 'TEAM_BUDGET_BLOCKED: Cannot launch (monthly budget reached).'
+          : 'TEAM_BUDGET_BLOCKED: Cannot launch. Review'
+      );
+      expect(f.control.hasSubmitted()).toBe(false);
+      await f.control.start(loaded, choices);
+      expect(f.control.hasSubmitted()).toBe(true);
+      const starts = vi.mocked(f.backend.invoke).mock.calls.filter(
+        ([request]) => request.operation === 'team.launch.start'
+      );
+      expect(starts).toHaveLength(2);
+      expect(starts[0][0].commandId).not.toBe(starts[1][0].commandId);
+    }
+  );
 });
 
 describe('launch configuration projection', () => {

@@ -1645,3 +1645,131 @@ Application typing remains unqualified. No compiler scope, strictness,
 deadline, assertion or qualification policy was relaxed. Actual native
 diagnostic UI acceptance still requires the separate fixture adaptation and
 its original error/timeout/Retry/Connected obligations.
+
+### Current main parity continuation (10 December, 21f2876)
+
+Baseline main `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`; candidate
+`21f2876f60634044ac4ec0b0552845cea1809528`. This continuation retains Stage 1 §0,
+the original providers, source bindings, time limits and normal qualification.
+
+- M01 Create/Launch advanced arguments: actual Linux creation job `149189345147`
+  in run `48557142321` reaches Validate and requests the removed fork launcher.
+  The main baseline used that launcher for help. Reuse the documented static
+  validation published in `7386909`; unknown/protected arguments retain its
+  original help/error contract. The remaining help path resolves the existing
+  official Claude executable instead of the removed fork launcher, retaining
+  the same bounded invocation and cache. Verify that native-help boundary,
+  then the original UI.
+- M01/M17 monetary launch policy: run `48557142900` fails the original exhausted
+  budget refusal on all three OSes. The former raw legacy IPC observer is not a
+  Host admission proof. A separate local production-facade regression on this
+  candidate admits a fresh controlled Host launch despite the existing matching
+  100/100 `block_launch` policy, without calling its admission callback. Reuse
+  that sole policy before fresh model/launch effects, derive the logical team
+  from captured Host state, preserve original command/probe replay and expose
+  the existing definitive budget refusal. No new policy store or provider run.
+- M15 cold Retry: reuse the approved FIRST-selection correction already
+  published in `2458081`; no second selector or coordinator is carried here.
+  Current catalog job `149189319945` / run `48557142244` records a fresh successful
+  version probe but cannot clear the previous error. Existing owners/descriptors
+  and passive reads must remain unchanged; qualify the original explicit Retry.
+- P7 process qualification bootstrap: macOS Intel job `149189329083` / run
+  `48557143064` stops at the Corepack version assertion before any fixture runs.
+  Node 26 no longer provides bundled Corepack. Provision the already-pinned
+  Corepack 0.36.0 explicitly, retaining pnpm 11.22.0, Node 24.21.0 for Host tests,
+  all 26 steps and all five native tuples. The npm command only bootstraps the
+  pinned package-manager shim; workspace installation and commands remain pnpm.
+
+Estimated production delta for these bounded corrections: 250–400 lines;
+complexity 6/10, reliability 8/10, confidence 8/10 before qualification.
+Strict task-change-ledger and Host production builds passed locally on installed
+Node 24.22.3; this does not replace exact native 24.21.0 execution. Current Linux
+Host process job `149189329190` already passes the original OAuth project-row
+cases (33/33 in that file), retained Main cohort 206/206 and broker 63/63, so the
+old #1340 binding-vs-hold failure is not reopened. No complete E2E PASS claimed.
+
+The current Windows x64 Host credential-leaf step in job `149189329310` passed
+both actual publication/rotation and the added-access negative oracle. The
+separate Main credential commit test in job `149194198922` still fails during
+`verify_acl`; its previous fixed diagnostic does not identify which unchanged
+leaf predicate failed. Emit only a fixed predicate category (DACL cardinality,
+owner, principal, access kind, rights or propagation), retain all native
+assertions, and require the exact added-access refusal category in the existing
+negative control. The existing provider report accepts only that finite new
+field. No SID, path, raw stderr or credential is added to failure output; no ACL
+is changed by observation. This diagnostic is not a Windows/privacy PASS.
+
+#### M01/M17 bounded ordinary Host budget correction
+
+The production-facade regression on `21f2876f` first reproduced a fresh Host
+launch being admitted against the existing matching 100/100 policy. The
+current patch on published `2458081` supplies the sole `createTeamBudgetAdmission` policy
+from Desktop Main, with a fail-closed callback when the usage service is absent.
+The captured owner supplies the logical team name through its snapshot; a
+project execution must resolve to its already-authorized logical handle in the
+same context and owner. Renderer keys and labels are never monetary authority.
+
+Fresh aggregate launches and fresh native model checks consult that policy
+before their model-preparation/native effect. Exact admitted launch commands
+and retained model-check intents keep their original result and do not renew
+or dispatch another effect when the budget later changes. An unknown original
+read stays unknown; ordinary reads remain available. The restored schedule
+target uses the same production facade. Existing `stop_team` policy also
+refuses a fresh launch; this correction does not claim to qualify the separate
+live-team stop observer.
+
+The existing pure policy now throws a typed refusal with its previous message.
+Only its conclusive `exceeded` state becomes the finite `monthly-limit` reason
+on a Main-owned `budget-blocked` / `not-dispatched` result. Other errors and
+unavailable evidence retain generic fail-closed wording. No raw exception or
+team identity is serialized in that reason. The ordinary Launch and model
+preparation UI show the monthly refusal while retaining existing uncertain
+outcome and explicit retry behavior.
+
+Host list projection had also discarded the canonical budget name while
+remapping its navigation key. It now retains the owner-observed name solely as
+display metadata for the existing budget widget. The existing summary/member
+types were mechanically extracted with their public re-export unchanged to
+respect the frozen source-file cap. This field does not enter launch policy.
+
+The existing history budget scenario now clicks the actual team's ordinary
+Launch action and observes the detached import's opaque selection from the
+real dialog/card. It requires the same 100/100 budget card, monthly refusal,
+disabled Launch action, original denying-runtime audit, and cleared-policy
+card update. This durable import runs last, after all prior source-history,
+HTTP and MCP assertions, so it cannot alter their fixture authority. The
+denying-runtime audit measures that instrumented executable, not an exhaustive
+census of every possible Host child. Native Host acceptance retains its own
+qualification; no real Electron PASS is claimed from syntax or unit checks.
+
+Local validation before the typed-reason addendum: the four-file cohort passed
+94/94 and the focused facade file passed 10/10 (eight overlap), covering original
+replay, unknown reads, restored schedules, project ownership and unavailable
+budget service. After the addendum, preparation passed 53/53; two combined
+attempts then lost their worker or exited 137 without an assertion diagnostic,
+so the complete updated cohort remains unqualified. The final display-focused
+run passed the two selected Host-summary/widget regressions (86 cases explicitly
+filtered out). Two independent source reviews found no blocking issue in
+admission/reason mapping; display and observer review retain the audit limit
+above. Scoped fast lint, source-size/whitespace guards and harness syntax were
+checked separately; they do not replace full typecheck or actual E2E execution.
+
+After integration onto published `2458081`, the single final six-file budget
+cohort used a 768 MiB Node heap and one worker. The complete budget widget file
+passed 7/7, then the runner terminated with `ERR_IPC_CHANNEL_CLOSED` before the
+other five files produced results. That run is not a complete cohort PASS;
+neither it nor the earlier filtered display run qualifies the remaining tests
+on the integrated tree. No repeat was started after this worker failure.
+
+The final shell guard additionally refuses first-selection recovery when an
+explicit descriptor variable is present but empty, or an explicit Main
+selection is malformed. It reuses published `2458081` initialization and passed
+all 16 shell cases on the integrated source; passive and configured-owner
+behavior remain unchanged. Full canonical application typecheck was attempted
+with the original arguments: its first root compiler was killed by signal 9
+after 36.99 seconds with no diagnostics, so none of the subsequent eight config
+scopes ran in that command. This is not a typecheck PASS.
+The independent unchanged Host test typecheck command also ended by signal 9
+after 34.33 seconds without diagnostics. The current source therefore still
+requires the original CI type gates; neither local process termination is
+reported as a source diagnostic or successful qualification.

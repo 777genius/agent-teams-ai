@@ -1991,14 +1991,15 @@ async function waitForScheduledLaunch(f: Fixture, scheduleId: string, copyMeta: 
 }
 
 
-/** Real desktop budget settings, owned-alias accounting, card update and IPC
- * launch admission. The existing denying runtime remains the only executable. */
+/** Real desktop budget settings, owned-alias accounting, card update and ordinary
+ * Host Launch UI admission, retaining the existing denying-runtime audit. */
 async function verifyBudgetEnforcement(f: Fixture) {
   assert(cdp);
   await selectProject(f, 'project-a');
   await cdp.evaluate('window.__agentTeamsDevStore.getState().openTeamsTab()');
-  const card = 'Array.from(document.querySelectorAll("div[role=button]")).find(e => ' +
-    'e.querySelector("h3")?.textContent?.trim() === "History fixture" && e.getClientRects().length > 0)';
+  const card = 'Array.from(document.querySelectorAll("div[role=button][data-team-name]")).find(e => ' +
+    'e.getAttribute("data-team-name") === ' + JSON.stringify(f.logical) +
+    ' && e.getClientRects().length > 0)';
   await waitFor('Boolean(' + card + ')', 'logical team card for budget enforcement');
   const blockedLabel = 'Budget limit reached - launches blocked: 100 / 100';
   const blockedCard = 'Boolean((' + card + ')?.querySelector(' +
@@ -2029,13 +2030,52 @@ async function verifyBudgetEnforcement(f: Fixture) {
   await waitFor(blockedCard, 'live blocked budget indicator on the logical team card');
   await cdp.screenshot(path.join(f.screenshots, 'budget-blocked.png'));
 
-  const launch = await ipcOutcome('window.electronAPI.teams.launchTeam(' +
-    JSON.stringify({ teamName: f.logical, cwd: f.projectA, providerId: 'anthropic' }) + ')');
-  assert.equal(launch.ok, false, 'An exhausted budget must reject real IPC launch admission');
-  assert.match(launch.error ?? '', /TEAM_BUDGET_BLOCKED.*monthly budget reached/);
+  const readAudit = async () => (await readFile(f.audit, 'utf8')).trim().split('\n').filter(Boolean)
+    .map((line) => JSON.parse(line) as string[]);
+  const auditStart = (await readAudit()).length;
+  const openLaunch = '(' + card + ')?.querySelector("button[aria-label=\\"Launch Team\\"]")';
+  await waitFor('Boolean(' + openLaunch + ')', 'ordinary Launch action on the budgeted team');
+  await cdp.evaluate('(() => { ' + openLaunch + '.click(); return true; })()');
+  // The ordinary stopped-Team action performs its existing detached import. Observe
+  // the resulting selection in the real dialog; never manufacture a Host handle.
+  const dialog = 'document.querySelector("[role=dialog]")';
+  const selectedHost = 'Array.from((' + dialog + ')?.querySelectorAll("span") ?? [])' +
+    '.map((span) => span.textContent?.trim()).find((text) => text?.startsWith("host-team:"))';
+  await waitFor('(() => { const title = (' + dialog + ')?.querySelector("h2")?.textContent ?? "";' +
+    'if (/original runtime|Team Launch unavailable|import held/i.test(title))' +
+    ' throw new Error("Ordinary Host Launch did not acquire its original stopped Team");' +
+    'return Boolean(' + selectedHost + '); })()', 'captured Host selection in the ordinary Launch dialog');
+  const selection = await cdp.evaluate(selectedHost);
+  assert.equal(typeof selection, 'string', 'The ordinary dialog must expose its captured selection');
+  assert.match(String(selection), /^host-team:.+$/, 'The ordinary dialog must retain a Host selection');
+  assert.notEqual(selection, 'host-team:' + f.logical, 'A team name is not a captured handle');
+  const hostCard = 'Array.from(document.querySelectorAll("div[role=button][data-team-name]"))' +
+    '.find((row) => row.getClientRects().length > 0 && row.getAttribute("data-team-name") === ' +
+    JSON.stringify(selection) + ')';
+  const hostBlockedCard = 'Boolean((' + hostCard + ')?.querySelector(' +
+    JSON.stringify('[aria-label="' + blockedLabel + '"]') + '))';
+  await waitFor(hostBlockedCard, 'the same logical budget on the captured Host card');
+  await waitFor('/TEAM_BUDGET_BLOCKED.*monthly budget reached/.test((' + dialog + ')?.innerText ?? "")',
+    'the actual exhausted-budget refusal in ordinary Host Launch');
+  assert.match(String(await cdp.evaluate('(' + dialog + ')?.innerText')),
+    /TEAM_BUDGET_BLOCKED.*monthly budget reached/);
+  const submit = 'Array.from((' + dialog + ')?.querySelectorAll("button") ?? [])' +
+    '.find((button) => button.textContent?.trim() === "Launch Team")';
+  assert.equal(await cdp.evaluate('Boolean((' + submit + ')?.disabled)'), true,
+    'The exhausted budget must leave the ordinary Launch action disabled');
+  const nativeEffects = (await readAudit()).slice(auditStart).filter((args) =>
+    !isAuthStatusQuery(args) &&
+    (args[0] !== 'runtime' || !['status', 'providers', 'opencode-command'].includes(args[1])));
+  assert.equal(nativeEffects.length, 0, 'Budgeted Host Launch must not call the instrumented denying runtime');
+  await cdp.screenshot(path.join(f.screenshots, 'budget-host-launch-blocked.png'));
+  await cdp.evaluate('(() => { const close = Array.from((' + dialog + ')?.querySelectorAll("button") ?? [])' +
+    '.find((button) => button.textContent?.trim() === "Close");' +
+    'if (!close || close.disabled) throw new Error("Ordinary Launch close is unavailable");' +
+    'close.click(); return true; })()');
+  await waitFor('!document.querySelector("[role=dialog]")', 'budgeted Host Launch closed');
 
   await save({});
-  await waitFor('Boolean(' + card + ') && !(' + blockedCard + ')',
+  await waitFor('Boolean(' + hostCard + ') && !(' + hostBlockedCard + ')',
     'card budget indicator removed after clearing the limit');
   const cleared = await cdp.evaluate('window.electronAPI.tokenUsage.getBudgetStatus()') as {
     targets: { id: string }[];
@@ -2070,8 +2110,6 @@ async function run() {
     await verifyNative(f);
     assert.equal(await readFile(f.indexPath, 'utf8'), beforeIndex,
       'Read-only project navigation mutated durable context mapping');
-    noteStage('budget-enforcement');
-    await verifyBudgetEnforcement(f);
     noteStage('attention-navigation');
     await verifyAttentionProjectNavigation(f);
     noteStage('ui-history');
@@ -2151,12 +2189,17 @@ async function run() {
     assert.equal(afterBoard.filter((args) => !isReadOnly(args)).length, 0,
       'Unexpected runtime calls from the MCP board tools: ' + JSON.stringify(afterBoard.map((args) =>
         args.slice(0, 2).map((token) => /^(?:--?)?[a-zA-Z][a-zA-Z0-9-]{0,32}$/.test(token) ? token : '[redacted]'))));
+    // Ordinary Launch performs a durable detached Host import. Keep it last so
+    // the preceding source-history scenarios retain their original fixture identity.
+    await settledAuditLength('the MCP board section');
+    noteStage('budget-enforcement');
+    await verifyBudgetEnforcement(f);
     success = true;
     console.log(JSON.stringify({
       ok: true, scope: 'real Electron / typed preload / main / native task + inbox / Attention Inbox project B-A direct navigation / A-B-A / renderer reload / edit the per-project team definition / member settings of a per-project team / one review flow of a per-project team, its project boards and a new copy / cross-team messages (IPC, controller over HTTP, badge) / schedules of a per-project team / launch settings kept by the team / HTTP create and launch of a per-project team / MCP board tools of a per-project team',
       team: f.logical, sandbox: f.root, screenshotDir: f.screenshots,
       providerExecution: false, scheduledRun: { status: scheduledRun.status, summary: scheduledRun.summary },
-      httpLaunch, mcpBoard, budgetEnforcement: 'real IPC and card; owned alias; rejected launch; cleared limit',
+      httpLaunch, mcpBoard, budgetEnforcement: 'ordinary Host Launch UI and card; owned alias; monthly refusal; no denying-runtime effect; cleared limit',
     }, null, 2));
   } catch (error) {
     const diagnostics = failureDiagnostics();

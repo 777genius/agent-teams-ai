@@ -70,6 +70,20 @@ describe('team budget card', () => {
     await act(async () => root.render(<TeamBudgetProgress teamName="beta" status={status()} />));
     expect(container.textContent).toBe('');
   });
+  it('keeps the logical budget visible on an opaque Host navigation row and clears it with the policy', async () => {
+    const data = status({ policy: 'block_launch' });
+    data.targets[0].metrics = [
+      { metric: 'tokens', value: 100, limit: 100, percent: 100, remaining: 0, incomplete: false },
+    ];
+    const identity = { teamName: 'host-team:TEST-opaque-owner', budgetTeamName: 'alpha' };
+    await act(async () => root.render(<TeamBudgetProgress {...identity} status={data} />));
+    expect(container.textContent).toContain('teamCardBlocked');
+    expect(container.textContent).toContain('100 / 100');
+    await act(async () =>
+      root.render(<TeamBudgetProgress {...identity} status={{ ...data, targets: [] }} />)
+    );
+    expect(container.textContent).toBe('');
+  });
   it('shows an observed limit as reached despite stale other usage', async () => {
     await act(async () =>
       root.render(

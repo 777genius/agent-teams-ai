@@ -5,6 +5,7 @@ import { resolveLanguageName } from '@shared/utils/agentLanguage';
 import { createLogger } from '@shared/utils/logger';
 import * as path from 'path';
 
+import { ClaudeBinaryResolver } from '../ClaudeBinaryResolver';
 import { type OpenCodePromptDeliveryLedgerRecord } from '../opencode/delivery/OpenCodePromptDeliveryLedger';
 import { type OpenCodePromptDeliveryWatchdogScheduler } from '../opencode/delivery/OpenCodePromptDeliveryWatchdogScheduler';
 
@@ -610,8 +611,11 @@ export abstract class TeamProvisioningDiagnosticsPreflightCompatibilityFacade<
     const inFlight = getCliHelpOutputWithProvisioningPorts({
       cwd: targetCwd,
       cache,
-      getCachedOrProbeResult: (targetCwd, providerId) =>
-        this.prepareFacade.getCachedOrProbeResult(targetCwd, providerId),
+      getCachedOrProbeResult: async () => {
+        const claudePath = await ClaudeBinaryResolver.resolveNative();
+        if (!claudePath) throw new Error('Claude Code CLI not found');
+        return { claudePath };
+      },
       providerRuntime: this.providerRuntime,
     });
     this.cliHelpOutputInFlightByCwd.set(targetCwd, inFlight);

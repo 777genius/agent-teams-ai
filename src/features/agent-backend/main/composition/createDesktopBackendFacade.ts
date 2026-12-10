@@ -1,4 +1,5 @@
 import { BackendOperationsFacade } from '../adapters/input/BackendOperationsFacade';
+import { projectBackendResult } from '../adapters/output/projectBackendResult';
 import {
   assertBackendRequestGuard,
   BackendRoutingError,
@@ -7,9 +8,11 @@ import {
 import { requestWithLocalModelReadiness } from '../infrastructure/CapturedLocalModelReadiness';
 import { CapturedRosterCommands } from '../infrastructure/CapturedRosterCommands';
 
+import { admitCapturedTeamBudget } from './admitCapturedTeamBudget';
 import { recoverCapturedHost } from './recoverCapturedHost';
 
 import type { BackendHandle } from '../../contracts';
+import type { BackendLaunchModelSelection } from '../../contracts/launch';
 import type { BackendRequestGuard } from '../application/backendBinding';
 import type { BackendOwnerRouter } from '../application/BackendOwnerRouter';
 import type { DesktopBackendCompositionContext } from './DesktopBackendCompositionContext';
@@ -39,10 +42,34 @@ export function createDesktopBackendFacade(
     : undefined;
   return new BackendOperationsFacade(
     {
-      request: (handle, command) => {
+      request: async (handle, command) => {
         const definition = context.definitions().find((row) => row.handleId === handle.handleId);
+        let original: BackendOwnerRouter | undefined;
+        if (
+          command.method === 'team.launch.probe.start' &&
+          context.options.assertTeamBudgetAdmission
+        ) {
+          original = await target(handle, command.guard);
+          const request = {
+            handle,
+            commandId: command.commandId,
+            operation: 'team.launch.probe.read' as const,
+            payload: command.payload as unknown as BackendLaunchModelSelection,
+          };
+          const raw = await original.request(handle, {
+            ...command,
+            method: request.operation,
+            control: true,
+          });
+          assertBackendRequestGuard(command.guard);
+          const retained = projectBackendResult(request, raw);
+          if (!retained.ok) return raw;
+          // A prior exact probe remains observable; do not renew it or replace its original outcome.
+          if (retained.value !== null) return original.request(handle, command);
+          await admitCapturedTeamBudget(context, original, handle, command);
+        }
         return requestWithLocalModelReadiness(
-          () => target(handle, command.guard),
+          () => (original ? Promise.resolve(original) : target(handle, command.guard)),
           handle,
           command,
           definition,
@@ -52,6 +79,9 @@ export function createDesktopBackendFacade(
               : undefined,
             intents: context.options.modelIntents,
             rosterCommands,
+            admitTeamBudget: context.options.assertTeamBudgetAdmission
+              ? (router, request) => admitCapturedTeamBudget(context, router, handle, request)
+              : undefined,
           }
         );
       },

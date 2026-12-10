@@ -53,6 +53,39 @@ afterEach(async () => {
 });
 
 describe('Desktop backend shell authority', () => {
+  it.each([
+    { env: {}, expected: 1 },
+    { env: { AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH: '' }, expected: 0 },
+    { env: { AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256: '' }, expected: 0 },
+    { env: { AGENT_TEAMS_BACKEND: 'legacy' }, expected: 0 },
+    { env: {}, hostSelection: { path: '', sha256: '' }, expected: 0 },
+  ])(
+    'keeps explicit invalid startup authority outside first selection ($expected)',
+    async ({ env, hostSelection, expected }) => {
+      const main = renderer();
+      const resolveFirstSelection = vi.fn(async () => null);
+      registerDesktopAgentBackend({
+        ipc: { handle: vi.fn(), removeHandler: vi.fn() },
+        getMainWindow: () => main.window,
+        getActiveContextId: () => 'local',
+        captureActiveSelection: () => ({ contextId: 'local', isCurrent: () => true }),
+        rendererIndexPath: '/TEST/renderer/index.html',
+        userDataPath: '/TEST/first-selection-no-writes',
+        env: { NODE_ENV: 'development', ...env },
+        hostSelection,
+        hostUnavailableReason: 'providers-unavailable',
+        resolveFirstSelection,
+      });
+      const installation = await captureDesktopRuntimeInstallation(main.event, 'opencode');
+      if (installation.kind === 'package-only') {
+        await expect(installation.initializeFirstSelection!()).resolves.toBe(false);
+      } else {
+        expect(installation.kind).toBe('legacy');
+      }
+      expect(resolveFirstSelection).toHaveBeenCalledTimes(expected);
+    }
+  );
+
   it('requires the captured window, exact main frame and selected renderer URL', () => {
     const main = renderer();
     expect(captureBackendSenderContext(main.event, main.window, url, () => 'local')).toBe('local');
@@ -160,12 +193,16 @@ describe('Desktop backend shell authority', () => {
     const installation = await captureDesktopRuntimeInstallation(main.event, 'opencode');
     if (installation.kind !== 'package-only') throw new Error('Expected package-only installation');
     expect(resolveFirstSelection).not.toHaveBeenCalled();
-    await expect(installation.initializeFirstSelection!()).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(installation.initializeFirstSelection!()).rejects.toMatchObject({
+      code: 'forbidden',
+    });
     expect(resolveFirstSelection).toHaveBeenCalledTimes(1);
     current = true;
     main.navigate('about:blank');
     expect(beforePrepare).toThrow();
-    await expect(installation.initializeFirstSelection!()).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(installation.initializeFirstSelection!()).rejects.toMatchObject({
+      code: 'forbidden',
+    });
     expect(resolveFirstSelection).toHaveBeenCalledTimes(1);
   });
 

@@ -206,6 +206,41 @@ describe('captured Team preparation from existing dialog requests', () => {
     expect(f.starts).toHaveLength(1);
   });
 
+  it.each([undefined, 'monthly-limit'] as const)(
+    'keeps a pre-dispatch budget refusal (%s) visible without consuming a native model request',
+    async (budgetReason) => {
+      const f = fixture();
+      const original = f.backend.invoke;
+      f.backend.invoke = async (request) => {
+        if (request.operation === 'team.launch.probe.start') {
+          f.calls.push(structuredClone(request));
+          return {
+            ok: false,
+            code: 'budget-blocked',
+            outcome: 'not-dispatched',
+            ...(budgetReason ? { budgetReason } : {}),
+          };
+        }
+        return original(request);
+      };
+      expect(await prepareCapturedTeamModels(f.options)).toMatchObject({
+        ready: false,
+        message: expect.stringContaining(
+          budgetReason === 'monthly-limit'
+            ? 'TEAM_BUDGET_BLOCKED: Cannot launch (monthly budget reached).'
+            : 'TEAM_BUDGET_BLOCKED: Cannot launch. Review'
+        ),
+      });
+      expect(f.starts).toHaveLength(0);
+      f.backend.invoke = original;
+      expect((await prepareCapturedTeamModels(f.options)).ready).toBe(true);
+      expect(f.starts).toHaveLength(1);
+      const attempts = f.calls.filter((request) => request.operation === 'team.launch.probe.start');
+      expect(attempts).toHaveLength(2);
+      expect(attempts[0].commandId).toBe(attempts[1].commandId);
+    }
+  );
+
   it('does not repeat a dispatch whose response was lost', async () => {
     const f = fixture();
     const original = f.backend.invoke;

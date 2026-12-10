@@ -1692,6 +1692,7 @@ async function initializeServices(): Promise<void> {
   // with fs.watch() setup (especially slow on Windows NTFS with recursive watchers).
   contextRegistry.registerContext(localContext);
   initializeAgentBackendConnection(contextRegistry, {
+    assertTeamBudgetAdmission: teamBudget.createTeamBudgetAdmission(() => tokenUsageFeature),
     ...desktopHostStartup.connectionSelection(__dirname),
     getMainWindow: () => mainWindow,
     // Fail closed for browser SSE: /api/events broadcasts to every connected

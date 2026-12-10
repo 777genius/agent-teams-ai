@@ -233,6 +233,7 @@ export class BackendOperationsFacade {
         ok: false,
         code:
           error.code === 'unavailable' ||
+          error.code === 'budget-blocked' ||
           error.code === 'shutting-down' ||
           error.code === 'forbidden'
             ? error.code
@@ -240,6 +241,9 @@ export class BackendOperationsFacade {
               ? 'conflict'
               : 'hold',
         outcome: error.outcome,
+        ...(error.code === 'budget-blocked' && error.budgetReason === 'monthly-limit'
+          ? { budgetReason: error.budgetReason }
+          : {}),
       };
     if (error instanceof HostClientError)
       return {

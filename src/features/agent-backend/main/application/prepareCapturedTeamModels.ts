@@ -421,6 +421,12 @@ export async function prepareCapturedTeamModels(options: {
       const deadline = preparationDeadline ?? Date.now() + 100000;
       for (;;) {
         if (!alive()) throw new Error('Team context changed.');
+        if (!result.ok && result.code === 'budget-blocked' && result.outcome === 'not-dispatched')
+          return unavailable(
+            result.budgetReason === 'monthly-limit'
+              ? 'TEAM_BUDGET_BLOCKED: Cannot launch (monthly budget reached). Review this team’s usage budget.'
+              : 'TEAM_BUDGET_BLOCKED: Cannot launch. Review this team’s usage budget.'
+          );
         if (
           !result.ok ||
           !result.value ||

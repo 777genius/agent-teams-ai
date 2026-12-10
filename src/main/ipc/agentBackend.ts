@@ -34,6 +34,7 @@ import { shell } from 'electron';
 
 import {
   captureBackendSenderContext,
+  createBackendSenderGuard,
   withoutHash,
 } from '../composition/captureBackendSenderContext';
 import {
@@ -86,6 +87,7 @@ import type {
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron';
 
 interface BackendShellOptions {
+  assertTeamBudgetAdmission?: (teamName: string) => Promise<void>;
   ipc: Pick<IpcMain, 'handle' | 'removeHandler'>;
   getMainWindow(): BrowserWindow | null;
   getActiveContextId(): string;
@@ -94,10 +96,7 @@ interface BackendShellOptions {
   userDataPath: string;
   /** Captured main-process environment, never renderer arguments. */
   env: Readonly<Record<string, string | undefined>>;
-  /**
-   * Descriptor Main generated from the app's own resolved runtimes. A missing descriptor keeps Host
-   * launch unavailable. An explicit descriptor in `env` still wins for controlled test launches.
-   */
+  /** Main-resolved descriptor; explicit environment selection takes precedence. */
   hostSelection?: {
     path: string;
     sha256: string;
@@ -123,17 +122,7 @@ let active:
     }
   | undefined;
 
-function createCapturedSenderGuard(
-  original: NonNullable<typeof active>,
-  event: IpcMainInvokeEvent,
-  contextId: string,
-  contextSelection: ReturnType<BackendShellOptions['captureActiveSelection']> | undefined
-): () => boolean {
-  return () =>
-    active === original &&
-    original.captureSender(event) === contextId &&
-    contextSelection?.isCurrent() === true;
-}
+const createCapturedSenderGuard = createBackendSenderGuard(() => active);
 
 const stoppedTeams = createDesktopStoppedTeamOperations(() => active);
 export const configureDesktopStoppedImportOwners = stoppedTeams.configure;
@@ -596,7 +585,13 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
   const feature = new DesktopBackendFeature({
     // Partial/invalid configuration must fail closed, not select another backend.
     descriptor: path || sha256 ? { path: path ?? '', sha256: sha256 ?? '' } : null,
-    resolveFirstSelection: options.resolveFirstSelection,
+    resolveFirstSelection:
+      selected &&
+      !options.hostSelection &&
+      env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH === undefined &&
+      env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 === undefined
+        ? options.resolveFirstSelection
+        : undefined,
     ...(!env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH &&
     !env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 &&
     options.hostSelection?.accountSettingsChanged
@@ -612,6 +607,11 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
       options.userDataPath
     ),
     commandRunner: () => desktopCommandRunner,
+    assertTeamBudgetAdmission:
+      options.assertTeamBudgetAdmission ??
+      (async () => {
+        throw new Error('Budget service unavailable');
+      }),
     nativeNextPromptProviders: options.nativeNextPromptProviders ?? [],
     onNativePromptSuggestion(candidate) {
       const current = options.captureActiveSelection();

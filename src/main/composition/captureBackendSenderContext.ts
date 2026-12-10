@@ -1,5 +1,21 @@
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
 
+/** Retain the original shell, sender and selected context for asynchronous work. */
+export function createBackendSenderGuard<
+  T extends { captureSender(event: IpcMainInvokeEvent): string | null },
+>(current: () => T | undefined) {
+  return (
+      original: T,
+      event: IpcMainInvokeEvent,
+      contextId: string,
+      contextSelection: { isCurrent(): boolean } | undefined
+    ): (() => boolean) =>
+    () =>
+      current() === original &&
+      original.captureSender(event) === contextId &&
+      contextSelection?.isCurrent() === true;
+}
+
 export function withoutHash(value: string): string | null {
   try {
     const url = new URL(value);

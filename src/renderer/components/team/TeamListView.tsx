@@ -291,7 +291,11 @@ const ActiveTeamCard = ({
             </Badge>
           )}
         </div>
-        <TeamBudgetProgress teamName={team.teamName} status={budgetStatus} />
+        <TeamBudgetProgress
+          teamName={team.teamName}
+          budgetTeamName={team.budgetTeamName}
+          status={budgetStatus}
+        />
         <div className="mt-auto">
           <TeamTaskStatusSummary counts={taskCounts} unknown={taskCountsUnknown} />
           {renderTeamRecentPaths(team, status, matchesCurrentProject, isLight, currentProjectPath)}

@@ -85,17 +85,18 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      # Use the exact Corepack bundled with the selected Node; avoid a second
-      # package-manager bootstrap and native-engine self-switch on macOS Intel.
+      # Node 25+ no longer bundles Corepack. Install its exact version instead
+      # of inheriting the runner's copy or triggering a pnpm native-engine self-switch.
       - uses: actions/setup-node@v7.0.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Select the pinned package manager with bundled Corepack
+      - name: Select the pinned package manager with pinned Corepack
         run: |
           set -euo pipefail
+          npm install --global --no-audit --no-fund corepack@0.36.0
           test "$(corepack --version)" = 0.36.0
-          corepack enable
+          corepack enable pnpm
           corepack install --global pnpm@11.22.0
           test "$(pnpm --version)" = 11.22.0
       - uses: actions/setup-node@v7.0.0

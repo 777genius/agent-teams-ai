@@ -39,6 +39,8 @@ export interface DesktopBackendFeatureOptions extends NativePromptSettingsSelect
   /** Existing durable Main ledger is supplied before renderer work admission. */
   commandRunner?: () => ApplicationCommandRunner | null;
   modelIntents?: TeamModelProbeIntents;
+  /** Trusted Desktop composition supplies the existing monetary launch policy. */
+  assertTeamBudgetAdmission?: (teamName: string) => Promise<void>;
   /** Ephemeral validated Host output; Main owns IPC/HTTP publication. */
   onNativePromptSuggestion?: (value: NativeNextPromptCandidate) => void;
 }

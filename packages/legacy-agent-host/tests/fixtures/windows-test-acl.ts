@@ -67,10 +67,13 @@ async function runWindowsTestAcl(directory: string, script: string): Promise<str
     let reason = 'process_failure';
     let errno = 'none';
     let exit = 'none';
+    let detail = 'none';
     if (typeof error === 'object' && error !== null) {
       if ('stdout' in error && typeof error.stdout === 'string') {
         for (const line of error.stdout.split(/\r?\n/)) {
           if (/^phase:(owner|set_acl|read_acl|verify_acl)$/.test(line)) phase = line.slice(6);
+          if (/^detail:leaf-(dacl|owner|principal|access|rights|propagation)$/.test(line))
+            detail = line.slice(7);
         }
       }
       if ('code' in error) {
@@ -98,7 +101,7 @@ async function runWindowsTestAcl(directory: string, script: string): Promise<str
         reason = 'timeout';
     }
     throw new WindowsTestAclError(
-      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}`
+      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}; detail=${detail}`
     );
   }
 }
@@ -125,10 +128,14 @@ $observed = Get-Acl -LiteralPath $env:OPENCODE_TEST_AUTH_DIRECTORY
 $raw = [System.Security.AccessControl.RawSecurityDescriptor]::new($observed.GetSecurityDescriptorBinaryForm(), 0)
 $rules = @($observed.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
 [Console]::Out.WriteLine('phase:verify_acl')
-if ($null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -ne 2 -or $rules.Count -ne 2 -or $observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { throw 'Private TEST file ACL missing' }
+if ($null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -ne 2 -or $rules.Count -ne 2) { [Console]::Out.WriteLine('detail:leaf-dacl'); throw 'Private TEST file ACL missing' }
+if ($observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { [Console]::Out.WriteLine('detail:leaf-owner'); throw 'Private TEST file ACL missing' }
 foreach ($principal in @($sid, $system)) {
   $selected = @($rules | Where-Object { $_.IdentityReference.Value -eq $principal.Value })
-  if ($selected.Count -ne 1 -or $selected[0].AccessControlType -ne 'Allow' -or $selected[0].FileSystemRights -ne 'FullControl' -or $selected[0].PropagationFlags -ne 'None') { throw 'Unexpected TEST file access rule' }
+  if ($selected.Count -ne 1) { [Console]::Out.WriteLine('detail:leaf-principal'); throw 'Unexpected TEST file access rule' }
+  if ($selected[0].AccessControlType -ne 'Allow') { [Console]::Out.WriteLine('detail:leaf-access'); throw 'Unexpected TEST file access rule' }
+  if ($selected[0].FileSystemRights -ne 'FullControl') { [Console]::Out.WriteLine('detail:leaf-rights'); throw 'Unexpected TEST file access rule' }
+  if ($selected[0].PropagationFlags -ne 'None') { [Console]::Out.WriteLine('detail:leaf-propagation'); throw 'Unexpected TEST file access rule' }
 }
 $receipt = @{ ownerSid = $sid.Value; rules = @($rules | ForEach-Object { @{ sid = $_.IdentityReference.Value; rights = $_.FileSystemRights.ToString(); propagation = $_.PropagationFlags.ToString(); inherited = $_.IsInherited } }) }
 [Console]::Out.WriteLine('receipt:' + ($receipt | ConvertTo-Json -Depth 4 -Compress))
@@ -196,7 +203,7 @@ Set-Acl -LiteralPath $env:OPENCODE_TEST_AUTH_DIRECTORY -AclObject $acl
       (error: unknown) =>
         error instanceof WindowsTestAclError &&
         error.message ===
-          'Private Windows TEST ACL qualification failed: reason=process_exit; phase=verify_acl; errno=none; exit=1'
+          'Private Windows TEST ACL qualification failed: reason=process_exit; phase=verify_acl; errno=none; exit=1; detail=leaf-dacl'
     );
   } finally {
     await rm(file);

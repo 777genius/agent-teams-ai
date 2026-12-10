@@ -254,6 +254,7 @@ export function createHostTeamsApi(
       observed.push(read.assertCurrent);
       hostTeams.push({
         teamName: data.teamName,
+        budgetTeamName: read.data.teamName,
         ...(projectContextMode === undefined ? {} : { projectContextMode }),
         ...(binding.ownerResourceRef === undefined
           ? {}
