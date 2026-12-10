@@ -2950,3 +2950,18 @@ manual Host selector, new installer policy, deadline increase or native PASS is
 introduced. Public window Close is setup-only; the actual Team journey continues
 through physical UI controls. Estimate 60–80 TEST LOC; complexity 4/10,
 reliability 8/10, confidence 7/10 pending the original native lane.
+
+The Alice/Bob translation is now reviewed and frozen across its five TEST files.
+The original Node fixture gate passes 30/30 with zero skips or cancellations,
+including seven Host controls. Root's scoped compiler first identifies five
+strict diagnostics (one widened observation tag and four possibly-undefined
+reads); explicit typing/presence checks resolve them without casts. The same
+original root options, two helpers and two existing test imports then pass.
+MJS syntax and scoped lint pass; only the retained cleanup warning remains.
+Independent source review verifies the original instruction producer and strict
+native tool receipt, four physical peer proofs, two original human/report
+correlations and same-session/generation terminal success. The setup-only normal
+Close/restart requires natural launcher/group/CDP retirement and retains the
+installed binary path, version, SHA256, device/inode/size. It is not evidence of
+business relaunch. Actual Linux Electron execution remains required after this
+publication; source and TEST controls do not qualify that native journey.

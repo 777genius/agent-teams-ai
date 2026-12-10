@@ -1,662 +1,378 @@
 #!/usr/bin/env node
-// Real OpenCode Alice/Bob peer read E2E. Only model HTTP is synthetic.
-// Scope: inbox transport, two bound runtime sessions, four committed peer reads,
-// and Stop. This does not qualify coding tasks, relaunch, or authenticated inference.
+// Original Host UI and actual OpenCode sessions. Only the inference HTTP boundary is synthetic.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { lstat, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { createConnection, createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-import {
-  getExpectedRuntimeCliVersion,
-  matchesRuntimeCliVersion,
-} from '../lib/runtime-cli-version.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import { CdpClient } from './comment-notification/cdp.mjs';
-import {
-  prepareNativeDesktopEnvironment,
-  removeDisposablePeerRoot,
-} from './opencode-native-desktop-environment.ts';
+import { prepareNativeDesktopEnvironment, removeDisposablePeerRoot } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
 import { createPeerModelFixture } from './opencode-peer-model-fixture.ts';
-import { hasCommittedPeerRead, selectCorrelatedPeerReplies } from './opencode-peer-read-proof.ts';
+import { hasCommittedHostPeerRead } from './opencode-peer-read-proof.ts';
+import { openOriginalCreateForm } from '../legacy-agent-host/desktop-create-config-ui-smoke.ts';
+import { createDesktopUiControls, desktopJsLiteral as literal } from '../legacy-agent-host/desktop-ui-controls.ts';
+import { isOpenCodeModelProbe } from '../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/model-probe.ts';
 
 assert.equal(process.platform, 'linux', 'This synthetic OpenCode peer E2E requires Linux');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const runtimeCli = path.join(repo, 'resources/runtime/claude-multimodel');
-assert((await stat(runtimeCli)).isFile(), 'Verified released orchestrator must be staged');
-const runtimeLock = JSON.parse(await readFile(path.join(repo, 'runtime.lock.json'), 'utf8'));
-const version = spawnSync(runtimeCli, ['--version'], { encoding: 'utf8', timeout: 15_000 });
-assert.equal(version.status, 0);
-assert(
-  matchesRuntimeCliVersion(version.stdout, getExpectedRuntimeCliVersion(runtimeLock)),
-  'Staged orchestrator CLI version mismatch'
-);
-
 const { root, projectPath, teamName, env } = await prepareNativeDesktopEnvironment();
 const originalRoot = await lstat(root, { bigint: true });
-const output =
-  process.env.OPENCODE_PEER_E2E_EVIDENCE ||
-  path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'opencode-peer-e2e-' + randomUUID());
+const store = path.join(env.AGENT_TEAMS_ELECTRON_USER_DATA_DIR, 'agent-backend/host/store');
+const output = process.env.OPENCODE_PEER_E2E_EVIDENCE || path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'opencode-peer-e2e-' + randomUUID());
 await mkdir(output, { recursive: true });
 const ledgerOutput = path.join(output, 'peer-read-receipts.json');
 const modelOutput = path.join(output, 'model-requests.ndjson');
 const screenshot = path.join(output, 'alice-bob-desktop.png');
-const candidates = new Map();
-const actions = new Map();
-const seedReports = new Map();
-const seedReads = [];
-let peerSnapshot;
-let model;
-let client;
-let app;
-let launched = false;
-let stopped = false;
-let stopSubmitted = false;
-let phase = 'setup';
-let logs = '';
-let creationResponse;
-let latestRuntime;
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const literal = (v) => JSON.stringify(v);
-
-const syntheticModelTurn = createPeerModelFixture({ teamName, candidates, actions, seedReports, waitForChallengeReceipt: true });
+const candidates = new Map(), actions = new Map(), seedReports = new Map(), observations = new Map();
+const seedReads = [], uiSteps = [];
+let setupRestart = null, desktopStarts = 0;
+let peerSnapshot, model, client, app, ui, team, launch, capturedSessions;
+let launched = false, stopped = false, stopSubmitted = false, phase = 'setup', logs = '', latestRuntime;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const syntheticPeer = createPeerModelFixture({ protocol: 'host', teamName, candidates, actions, seedReports, observations });
+async function syntheticModelTurn(body) {
+  assert.equal(body.model, 'group-e2e', 'Every actual probe and peer request must use the selected model');
+  if (isOpenCodeModelProbe(body)) return { id: 'TEST-host-native-model-probe', text: 'OK' };
+  return syntheticPeer(body);
+}
+function owned() {
+  assert.ok(app?.pid && app.exitCode === null && app.signalCode === null, 'Original Electron launcher remains owned');
+}
 async function wait(label, fn, ms = 180_000) {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
-    if (app && (app.exitCode !== null || app.signalCode !== null))
-      throw Error('Owned desktop exited during ' + label + ': ' + logs.slice(-4000));
-    try {
-      const found = await fn();
-      if (found) return found;
-    } catch (err) {
-      if (!/execution context was destroyed|cannot find.*execution context/i.test(String(err)))
-        throw err;
-    }
+    if (app) owned();
+    assert.equal(model?.errors.length ?? 0, 0, 'TEST model boundary must remain valid');
+    try { const found = await fn(); if (found) return found; }
+    catch (error) { if (!/execution context was destroyed|cannot find.*execution context/i.test(String(error))) throw error; }
     await pause(400);
   }
   throw Error('Timed out: ' + label);
 }
 async function getPort() {
   const server = createServer();
-  await new Promise((res, rej) => {
-    server.once('error', rej);
-    server.listen(0, '127.0.0.1', res);
-  });
-  const port = server.address().port;
-  await new Promise((res) => server.close(res));
-  return port;
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const port = server.address().port; await new Promise(resolve => server.close(resolve)); return port;
 }
-async function api(expr) {
-  assert(client);
-  return client.evaluate('(async()=>await (' + expr + '))()');
+const api = expression => client.evaluate('(async()=>await (' + expression + '))()');
+async function readOwned(relative) {
+  const target = path.join(store, relative);
+  assert.ok(target.startsWith(store + path.sep), 'Only this captured TEST Host store is readable');
+  const source = await lstat(root, { bigint: true });
+  assert.ok(source.isDirectory() && source.dev === originalRoot.dev && source.ino === originalRoot.ino && source.uid === originalRoot.uid,
+    'Original disposable TEST root cannot be replaced');
+  assert.equal(await realpath(store), store, 'Original TEST Host store is not redirected');
+  assert.equal(await realpath(target), target, 'Original TEST record is not redirected');
+  const before = await lstat(target, { bigint: true });
+  assert.ok(before.isFile() && before.size <= 8n * 1024n * 1024n, 'Bounded original Host record');
+  const bytes = await readFile(target, 'utf8');
+  return JSON.parse(bytes);
 }
 async function inbox(member) {
-  try {
-    return JSON.parse(
-      await readFile(
-        path.join(
-          env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT,
-          'teams',
-          teamName,
-          'inboxes',
-          member + '.json'
-        ),
-        'utf8'
-      )
-    );
-  } catch (err) {
-    if (err.code === 'ENOENT') return [];
-    throw err;
-  }
+  assert.ok(['alice', 'bob', 'user'].includes(member));
+  try { const value = await readOwned(`teams/${teamName}/inboxes/${member}.json`); assert.ok(Array.isArray(value)); return value; }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
 }
-async function receiptFor(message, bound, runId) {
-  const dir = path.join(
-    env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT,
-    'teams',
-    teamName,
-    '.opencode-runtime',
-    'lanes',
-    encodeURIComponent(bound.laneId)
-  );
-  const recordPath = path.join(dir, 'opencode-prompt-delivery-ledger.json');
-  let parsed;
-  try {
-    parsed = JSON.parse(await readFile(recordPath, 'utf8'));
-  } catch (err) {
-    if (err.code === 'ENOENT') return null;
-    throw err;
-  }
-  const records = Array.isArray(parsed?.data) ? parsed.data : [];
-  return (
-    records.find(
-      (r) =>
-        r.inboxMessageId === message.messageId &&
-        r.teamName === teamName &&
-        r.runId === runId &&
-        r.memberName === message.to &&
-        r.laneId === bound.laneId &&
-        r.runtimeSessionId === bound.runtimeSessionId &&
-        r.replyRecipient === message.from
-    ) ?? null
-  );
+async function records(directory) {
+  const names = await readdir(path.join(store, directory), { withFileTypes: true });
+  const selected = names.filter(entry => /^[a-f0-9]{64}\.json$/.test(entry.name));
+  assert.ok(names.length <= 512 && selected.length <= 256 && selected.every(entry => entry.isFile()));
+  return Promise.all(selected.map(entry => readOwned(path.join(directory, entry.name))));
 }
-async function settleSeed(nonce, snapshot) {
-  const candidate = candidates.get(nonce);
-  const completed = seedReports.get('seed-report:' + nonce);
-  if (!candidate?.seedMessageId || !completed) return false;
-  const { from, to, seedMessageId } = candidate;
-  const seeds = (await inbox(from)).filter(
-    (m) =>
-      m.messageId === seedMessageId &&
-      m.from === 'user' &&
-      m.to === from &&
-      m.text === 'PEER_SEED:' + from + ':' + to + ':' + nonce
-  );
-  const reports = selectCorrelatedPeerReplies(await inbox('user'), seedMessageId);
-  if (seeds.length !== 1 || reports.length !== 1) return false;
-  const report = reports[0];
-  if (
-    report.messageId !== completed.messageId ||
-    report.text !== completed.text ||
-    typeof report.summary !== 'string' ||
-    !report.summary.trim()
-  )
-    return false;
-  const receipt = await receiptFor(seeds[0], snapshot.members[from], snapshot.runId);
-  const committed = hasCommittedPeerRead({
-    receipt,
-    message: seeds[0],
-    candidate,
-    nonce,
-    replyAction: completed,
-    replies: reports,
+async function sessions() {
+  const parent = 'runtime-sessions';
+  const names = await readdir(path.join(store, parent), { withFileTypes: true });
+  assert.ok(names.length <= 16 && names.every(entry => entry.isDirectory() && /^[a-f0-9]{64}$/.test(entry.name)));
+  const values = (await Promise.all(names.map(entry => records(path.join(parent, entry.name))))).flat();
+  return values.filter(value => value.binding?.runId === launch.launchId);
+}
+const commands = () => records(`teams/${teamName}/.host-owner/commands`);
+async function currentTeam() {
+  owned();
+  const value = await api('window.electronAPI.agentBackend.getConnections()');
+  assert.equal(value.state, 'ready');
+  assert.equal(value.unavailableOwners?.length ?? 0, 0);
+  const rows = value.bindings.filter(binding => binding.label === teamName && binding.projectContextMode === 'shared' && !binding.projectContext);
+  assert.equal(rows.length, 1, 'One exact UI-created shared Team');
+  if (team) assert.deepEqual(rows[0].handle, team.handle, 'Original Host handle cannot be replaced');
+  return rows[0].handle;
+}
+async function readHost(operation, payload = {}) {
+  assert.ok(['team.snapshot', 'team.roster.read', 'team.launch.read', 'runtime.read'].includes(operation));
+  await currentTeam();
+  const value = await api(`window.electronAPI.agentBackend.invoke(${literal({ handle: team.handle, commandId: randomUUID(), operation, payload })})`);
+  await currentTeam();
+  assert.equal(value.ok, true, 'Original Host read: ' + String(value.code));
+  assert.ok(value.value && typeof value.value === 'object'); return value.value;
+}
+async function selected() {
+  owned(); await currentTeam();
+  assert.equal(await client.evaluate('window.__agentTeamsDevStore?.getState().selectedTeamName'), team.key);
+}
+async function replace(selector, text, label) {
+  await ui.scrollTo(selector, label); await ui.click(selector, label);
+  await client.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2, commands: ['selectAll'] });
+  await client.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 2 });
+  await client.send('Input.insertText', { text });
+}
+async function checked(selector, desired, label) {
+  await ui.scrollTo(selector, label);
+  const state = await client.evaluate(`document.querySelector(${literal(selector)})?.getAttribute('data-state')`);
+  assert.ok(state === 'checked' || state === 'unchecked', label);
+  const wanted = desired ? 'checked' : 'unchecked';
+  if (state !== wanted) await ui.click(selector, label);
+  await ui.waitRead(`document.querySelector(${literal(selector)})?.getAttribute('data-state')===${literal(wanted)}`, label + ' retained');
+}
+async function createOriginalTeam() {
+  await openOriginalCreateForm(client, ui, projectPath, teamName);
+  const scope = '[data-testid="create-team-page"]';
+  await checked(scope + ' #sync-models-with-lead', false, 'independent original peer models');
+  const toggle = scope + ' button[aria-label*=" provider,"]';
+  if (!await client.evaluate(`Boolean(document.querySelector(${literal(scope + ' [data-testid="team-model-selector-provider-nav-opencode"]')}))`))
+    await ui.click(toggle, 'open original provider selector');
+  const provider = scope + ' [data-testid="team-model-selector-provider-nav-local-models"]';
+  await ui.waitRead(`Boolean(document.querySelector(${literal(provider)}))`, 'actual configured OpenCode provider');
+  await ui.scrollTo(provider, 'original local OpenCode provider'); await ui.click(provider, 'select original local OpenCode provider');
+  const choice = scope + ' [data-testid="team-model-selector-model-option"][data-model-id="llama.cpp/group-e2e"]';
+  await ui.waitRead(`Boolean(document.querySelector(${literal(choice)}))`, 'actual original local model');
+  await ui.scrollTo(choice, 'original local model'); await ui.click(choice, 'select original local model');
+  await ui.waitRead(`document.querySelector(${literal(choice)})?.getAttribute('aria-pressed')==='true'`, 'local model retained');
+  await ui.scrollTo(toggle, 'original selected model'); await ui.click(toggle, 'collapse original model selector');
+  const optional = await ui.waitRead(`(() => {const rows=[...document.querySelectorAll(${literal(scope + ' button[aria-controls]')})].filter(e=>e.textContent.includes('Optional launch settings'));return rows.length===1?{id:rows[0].getAttribute('aria-controls'),expanded:rows[0].getAttribute('aria-expanded')}:null;})()`, 'original optional launch settings');
+  if (optional.expanded !== 'true') await ui.click(scope + ' button[aria-controls=' + literal(optional.id) + ']', 'expand original launch settings');
+  await ui.scrollTo(scope + ' #team-project-context-mode', 'original shared mode');
+  await ui.click(scope + ' #team-project-context-mode', 'select shared mode');
+  await ui.click('[role="option"]', 'original shared history', 'Shared across projects');
+  await checked(scope + ' #create-skip-permissions', true, 'disposable original project permissions');
+  await replace(scope + ' #team-prompt', 'Synthetic model HTTP boundary. Work only in this disposable project. Process explicit PEER_SEED, CHALLENGE and ACK messages through the real team message_send tool. Do not create tasks or edit files.', 'original TEST prompt');
+  await checked(scope + ' #launch-team', true, 'original immediate launch');
+  await ui.scrollTo(scope + ' button[aria-label="Edit as JSON"]', 'original peer editor');
+  await ui.click(scope + ' button[aria-label="Edit as JSON"]', 'open original member JSON editor');
+  await replace(scope + ' .cm-editor .cm-content .cm-line:first-child', JSON.stringify(['alice', 'bob'].map(name => ({ name, providerId: 'opencode', model: 'llama.cpp/group-e2e', role: 'Test peer' })), null, 2), 'original Alice/Bob definitions');
+  await ui.waitRead(`document.querySelector(${literal(scope + ' input[aria-label="Member 2 name"]')})?.value==='bob'`, 'two original peers retained');
+  await ui.scrollTo(scope + ' button', 'original Create', 'Create');
+  await ui.click(scope + ' button', 'submit original Create once', 'Create');
+  await ui.waitRead(`!document.querySelector(${literal(scope + ' #team-name')})`, 'original Create preparation and launch', 240_000);
+  const originalHandle = await currentTeam();
+  assert.ok(typeof originalHandle.handleId === 'string' && originalHandle.handleId.length > 0 && originalHandle.handleId.length <= 256 && !originalHandle.handleId.includes('\0'));
+  const handle = Object.freeze({ handleId: originalHandle.handleId }); team = Object.freeze({ handle, key: 'host-team:' + encodeURIComponent(handle.handleId) });
+  launched = true; await selected();
+  const roster = await readHost('team.roster.read');
+  assert.equal(roster.savedSettings.model, 'llama.cpp/group-e2e');
+  assert.equal(roster.savedSettings.providerId, 'opencode'); assert.equal(roster.savedSettings.cwd, projectPath);
+  assert.equal(roster.savedSettings.projectContextMode, 'shared');
+  launch = await wait('original native OpenCode launch', async () => {
+    const value = await readHost('team.launch.read');
+    assert.ok(!['failed', 'unknown'].includes(value.status), 'Original Host launch did not fail');
+    return value.status === 'ready' && value.ready === value.expected && value.expected === 3 ? value : false;
+  }, 240_000);
+  const values = await sessions();
+  capturedSessions = Object.fromEntries(['alice', 'bob'].map(name => {
+    const member = roster.members.find(value => value.name === name); assert.ok(member);
+    const found = values.filter(value => value.binding?.memberId === member.memberId);
+    assert.equal(found.length, 1); const value = found[0];
+    assert.equal(value.nativeReady, true); assert.equal(value.custody, 'owned'); assert.equal(value.phase, 'allocated');
+    assert.ok(typeof value.sessionRef === 'string' && value.sessionRef);
+    return [name, Object.freeze({ binding: Object.freeze({ ...value.binding }), sessionRef: value.sessionRef })];
+  }));
+  assert.notEqual(capturedSessions.alice.sessionRef, capturedSessions.bob.sessionRef);
+  assert.notEqual(capturedSessions.alice.binding.memberId, capturedSessions.bob.binding.memberId);
+  return { handle: team.handle, launchId: launch.launchId, sessions: capturedSessions };
+}
+async function sendOriginalSeed(from, text) {
+  await selected();
+  if (await client.evaluate(`Boolean(document.querySelector('button[aria-label="Back to chats"]'))`))
+    await ui.click('button[aria-label="Back to chats"]', 'original Back to chats');
+  await ui.click('button[aria-label^=' + literal(from + ',') + ']', 'original addressed member thread');
+  await ui.click('.message-composer-action-modes button[role="radio"]', 'original Do mode', 'Do');
+  assert.equal(await client.evaluate("document.querySelector('.message-composer-flat-layout textarea')?.id"), 'compose-' + team.key);
+  await ui.click('.message-composer-flat-layout textarea', 'original addressed Composer');
+  await client.send('Input.insertText', { text }); await selected();
+  await ui.click('button.message-composer-send-button', 'send original human seed once', 'Send');
+  await ui.waitRead("document.querySelector('.message-composer-flat-layout textarea')?.value===''", 'original Composer accepted seed', 60_000);
+}
+async function proofFor(message, nonce) {
+  const kind = message.from === 'user' ? 'seed' : message.text.startsWith('CHALLENGE:') ? 'challenge' : 'ack';
+  const original = capturedSessions[message.to]; assert.ok(original);
+  const current = (await sessions()).filter(value => isDeepStrictEqual(value.binding, original.binding));
+  assert.equal(current.length, 1, 'Original native recipient binding retained');
+  const commandRows = await commands(), matching = commandRows.filter(value => value.effects?.messageId === message.messageId);
+  if (matching.length !== 1) return null;
+  const command = matching[0];
+  let delivery;
+  try { delivery = await readOwned(`teams/${teamName}/.host-owner/outbox/${command.effects.deliveryId}.json`); }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  const replyAction = kind === 'seed' ? seedReports.get('seed-report:' + nonce) : kind === 'challenge' ? actions.get('ack:' + nonce) : undefined;
+  const replies = replyAction ? (await inbox(replyAction.to)).filter(value => value.messageId === replyAction.messageId) : [];
+  const replyCommand = replyAction ? commandRows.find(value => value.commandId === replyAction.commandId) : undefined;
+  const proof = { original, session: current[0], message, command, delivery, observation: observations.get(kind + ':' + nonce),
+    candidate: candidates.get(nonce), nonce, senderAction: actions.get(kind + ':' + nonce), replyAction, replies, replyCommand };
+  if (!hasCommittedHostPeerRead(proof)) return null;
+  // Retain only peer/protocol evidence; private native configurations are never archived.
+  return { kind, nonce, message, command, delivery, original, observation: proof.observation,
+    input: current[0].inputs.find(value => value.intent.inputId === delivery.inputId),
+    ...(replyAction ? { replyMessageId: replyAction.messageId, replyCommand } : {}) };
+}
+
+function groupAlive(pid) {
+  assert.ok(Number.isSafeInteger(pid) && pid > 0);
+  try { process.kill(-pid, 0); return true; }
+  catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+}
+function portClosed(port) {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ host: '127.0.0.1', port });
+    socket.once('connect', () => { socket.destroy(); resolve(false); });
+    socket.once('error', error => { socket.destroy(); if (error.code === 'ECONNREFUSED') resolve(true); else reject(error); });
+    socket.setTimeout(1000, () => { socket.destroy(); reject(new Error('Original CDP retirement observation unavailable')); });
   });
-  if (seeds[0].read !== true || !committed) return false;
-  return {
-    nonce,
-    seedMessageId,
-    replyMessageId: report.messageId,
-    member: from,
-    inboxRead: true,
-    committed: true,
-    ledgerStatus: receipt.status,
-    responseState: receipt.responseState,
-  };
 }
-// Before cleanup, capture at most two original seed and four original peer
-// rows, using only allowlisted delivery facts from the TEST-owned run.
-async function ownedDeliveryDiagnostics(snapshot) {
-  if (!snapshot?.runId || !snapshot.members?.alice || !snapshot.members?.bob) return [];
-  const facts = [];
-  for (const [nonce, candidate] of candidates) {
-    const { from, to, seedMessageId } = candidate;
-    const messages = [
-      {
-        member: from,
-        sender: 'user',
-        text: 'PEER_SEED:' + from + ':' + to + ':' + nonce,
-        id: seedMessageId,
-      },
-      { member: to, sender: from, text: 'CHALLENGE:' + nonce },
-      { member: from, sender: to, text: 'ACK:' + nonce },
-    ];
-    for (const expected of messages) {
-      const rows = (await inbox(expected.member)).filter(
-        (m) =>
-          m.from === expected.sender &&
-          m.to === expected.member &&
-          m.text === expected.text &&
-          (expected.id === undefined || m.messageId === expected.id)
-      );
-      const row = rows.length === 1 ? rows[0] : null;
-      const receipt =
-        row && (await receiptFor(row, snapshot.members[expected.member], snapshot.runId));
-      facts.push({
-        nonce,
-        member: expected.member,
-        sender: expected.sender,
-        matches: rows.length,
-        message: row && {
-          messageId: row.messageId,
-          from: row.from,
-          to: row.to,
-          read: row.read,
-          source: row.source ?? null,
-          relayOfMessageId: row.relayOfMessageId ?? null,
-        },
-        receipt: receipt && {
-          id: receipt.id,
-          runId: receipt.runId,
-          laneId: receipt.laneId,
-          runtimeSessionId: receipt.runtimeSessionId,
-          inboxMessageId: receipt.inboxMessageId,
-          status: receipt.status,
-          responseState: receipt.responseState,
-          acceptedAt: receipt.acceptedAt,
-          acceptanceUnknown: receipt.acceptanceUnknown,
-          deliveredUserMessageId: receipt.deliveredUserMessageId,
-          runtimePromptMessageId:
-            receipt.lastRuntimePromptMessageId ?? receipt.runtimePromptMessageId,
-          observedAssistantMessageId: receipt.observedAssistantMessageId,
-          visibleReplyMessageId: receipt.visibleReplyMessageId,
-          visibleReplyInbox: receipt.visibleReplyInbox,
-          visibleReplyCorrelation: receipt.visibleReplyCorrelation,
-          inboxReadCommittedAt: receipt.inboxReadCommittedAt,
-          inboxReadCommitError: receipt.inboxReadCommitError !== null,
-          cancelledAt: receipt.cancelledAt ?? null,
-        },
-      });
-    }
-  }
-  return facts;
+async function pinInstalled(binary) {
+  const resolved = await realpath(binary); assert.ok(resolved.startsWith(root + path.sep));
+  const before = await lstat(resolved, { bigint: true }); assert.ok(before.isFile());
+  const hash = createHash('sha256'); for await (const chunk of createReadStream(resolved)) hash.update(chunk);
+  const after = await lstat(resolved, { bigint: true });
+  for (const key of ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs']) assert.equal(after[key], before[key]);
+  return { path: resolved, sha256: hash.digest('hex'), device: String(before.dev), inode: String(before.ino), size: String(before.size) };
 }
-async function settleMessages(messages, snapshot) {
-  return wait(
-    'four original peer read commits',
-    async () => {
-      const checks = await Promise.all(
-        messages.map(async (m) => {
-          const physical = (await inbox(m.to)).filter(
-            (x) =>
-              x.messageId === m.messageId && x.from === m.from && x.to === m.to && x.text === m.text
-          );
-          const recipient = snapshot.members[m.to];
-          const receipt = await receiptFor(m, recipient, snapshot.runId);
-          const [kind, nonce] = m.text.split(':');
-          const replies =
-            kind === 'CHALLENGE'
-              ? selectCorrelatedPeerReplies(await inbox(m.from), m.messageId)
-              : [];
-          const committed = hasCommittedPeerRead({
-            receipt,
-            message: physical.length === 1 ? physical[0] : null,
-            candidate: candidates.get(nonce),
-            nonce,
-            replyAction: actions.get('ack:' + nonce),
-            replies,
-          });
-          return {
-            id: m.messageId,
-            from: m.from,
-            to: m.to,
-            inboxRead: physical.length === 1 && physical[0].read === true,
-            committed,
-            ledgerStatus: receipt?.status ?? null,
-            responseState: receipt?.responseState ?? null,
-          };
-        })
-      );
-      return checks.length === 4 && checks.every((c) => c.inboxRead && c.committed)
-        ? checks
-        : false;
-    },
-    150_000
-  );
+async function startDesktop() {
+  assert.ok(desktopStarts++ < 2, 'Only one installation prerequisite restart is permitted');
+  phase = 'native-desktop-startup'; logs = ''; const port = await getPort();
+  app = spawn(process.execPath, [path.join(repo, 'scripts/dev-with-runtime.mjs'), '--remoteDebuggingPort', String(port), '--noSandbox'],
+    { cwd: repo, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  for (const stream of [app.stdout, app.stderr]) stream.on('data', bytes => { logs = (logs + bytes.toString()).slice(-30_000); });
+  const address = await wait('owned Electron CDP', async () => {
+    if (!logs.includes('DevTools listening on ws://127.0.0.1:' + port + '/')) return false;
+    const pages = await fetch('http://127.0.0.1:' + port + '/json/list').then(value => value.json()).catch(() => []);
+    return pages.find(value => value.type === 'page' && value.url?.startsWith('http://localhost:'))?.webSocketDebuggerUrl ?? false;
+  }, 180_000);
+  client = await CdpClient.connect(address); await client.send('Runtime.enable'); await client.send('Page.enable');
+  await wait('native startup', () => api('window.electronAPI?.startup?.getStatus().then(x=>x.ready)').catch(() => false));
+  return port;
 }
 async function run() {
   model = await startGroupChatModelServer(modelOutput, syntheticModelTurn);
-  Object.assign(env, {
-    CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: runtimeCli,
-    ANTHROPIC_BASE_URL: model.baseUrl,
-    ANTHROPIC_API_KEY: 'synthetic-owned-key',
-    ANTHROPIC_AUTH_TOKEN: '',
-    OPENCODE_DISABLE_AUTOUPDATE: '1',
-    NODE_BINARY: process.execPath,
-    SHELL: '/bin/sh',
-    NO_SANDBOX: '1',
-    AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
-    pnpm_config_verify_deps_before_run: 'false',
-    CLAUDE_TEAM_PROCESS_RUNTIME_READY_TIMEOUT_MS: '180000',
-    CLAUDE_TEAM_PROCESS_INBOX_POLLER_READY_TIMEOUT_MS: '180000',
-  });
-  for (const name of ['DISPLAY', 'XAUTHORITY', 'LANG', 'CI', 'PATH']) {
-    if (process.env[name]) env[name] = process.env[name];
-  }
-  await writeFile(
-    path.join(env.CLAUDE_CONFIG_DIR, 'settings.json'),
-    JSON.stringify({
-      env: { ANTHROPIC_BASE_URL: model.baseUrl, ANTHROPIC_API_KEY: 'synthetic-owned-key' },
-    })
-  );
-  await writeFile(
-    path.join(env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT, 'agent-teams-config.json'),
-    JSON.stringify({
-      general: { appLocale: 'en', agentLanguage: 'en', theme: 'dark', defaultTab: 'teams' },
-    })
-  );
+  Object.assign(env, { OPENCODE_DISABLE_AUTOUPDATE: '1', NODE_BINARY: process.execPath, SHELL: '/bin/sh',
+    NO_SANDBOX: '1', AGENT_TEAMS_DISABLE_SOURCEMAPS: '1', pnpm_config_verify_deps_before_run: 'false' });
+  for (const name of ['DISPLAY', 'XAUTHORITY', 'LANG', 'CI', 'PATH']) if (process.env[name]) env[name] = process.env[name];
+  await writeFile(path.join(env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT, 'agent-teams-config.json'), JSON.stringify({ general: { appLocale: 'en', agentLanguage: 'en', theme: 'dark', defaultTab: 'teams' } }));
   await mkdir(path.join(env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT, 'projects'), { recursive: true });
-  await writeFile(
-    path.join(projectPath, 'opencode.json'),
-    JSON.stringify({
-      $schema: 'https://opencode.ai/config.json',
-      provider: {
-        'llama.cpp': {
-          npm: '@ai-sdk/openai-compatible',
-          options: { baseURL: model.baseUrl + '/v1' },
-          models: { 'group-e2e': {} },
-        },
-      },
-      model: 'llama.cpp/group-e2e',
-      small_model: 'llama.cpp/group-e2e',
-    })
-  );
-  phase = 'native-desktop-startup';
-  const port = await getPort();
-  app = spawn(
-    process.execPath,
-    [
-      path.join(repo, 'scripts/dev-with-runtime.mjs'),
-      '--remoteDebuggingPort',
-      String(port),
-      '--noSandbox',
-    ],
-    { cwd: repo, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] }
-  );
-  for (const stream of [app.stdout, app.stderr])
-    stream.on('data', (b) => {
-      logs = (logs + b.toString()).slice(-30_000);
-    });
-  const address = await wait(
-    'owned Electron CDP',
-    async () => {
-      if (!logs.includes('DevTools listening on ws://127.0.0.1:' + port + '/')) return false;
-      const list = await fetch('http://127.0.0.1:' + port + '/json/list')
-        .then((r) => r.json())
-        .catch(() => []);
-      return (
-        list.find((x) => x.type === 'page' && x.url?.startsWith('http://localhost:'))
-          ?.webSocketDebuggerUrl ?? false
-      );
-    },
-    180_000
-  );
-  client = await CdpClient.connect(address);
-  await client.send('Runtime.enable');
-  await client.send('Page.enable');
-  await wait('native startup', () =>
-    api('window.electronAPI?.startup?.getStatus().then(x=>x.ready)').catch(() => false)
-  );
+  await writeFile(path.join(projectPath, 'opencode.json'), JSON.stringify({
+    $schema: 'https://opencode.ai/config.json', provider: { 'llama.cpp': { npm: '@ai-sdk/openai-compatible',
+      options: { baseURL: model.baseUrl + '/v1' }, models: { 'group-e2e': {} } } },
+    model: 'llama.cpp/group-e2e', small_model: 'llama.cpp/group-e2e' }));
+  let port = await startDesktop();
   phase = 'native-opencode-install';
   let installed = await api('window.electronAPI.openCodeRuntime.getStatus()');
   if (!installed.installed) {
-    // Installation is one original IPC invocation even if it outlasts CDP's 30s command limit.
-    await api(
-      '(() => { window.__peerInstall={done:false}; ' +
-        'window.electronAPI.openCodeRuntime.install().then(' +
-        'value => window.__peerInstall={done:true,value},' +
-        'error => window.__peerInstall={done:true,error:String(error)}); return true; })()'
-    );
-    const result = await wait(
-      'owned native OpenCode installation',
-      () => client.evaluate('window.__peerInstall?.done ? window.__peerInstall : null'),
-      240_000
-    );
-    if (result.error) throw Error('OpenCode installation failed: ' + result.error);
-    installed = result.value;
+    await api('(() => {window.__peerInstall={done:false};window.electronAPI.openCodeRuntime.install().then(value=>window.__peerInstall={done:true,value},error=>window.__peerInstall={done:true,error:String(error)});return true;})()');
+    const result = await wait('owned native OpenCode installation', () => client.evaluate('window.__peerInstall?.done ? window.__peerInstall : null'), 240_000);
+    if (result.error) throw Error('OpenCode installation failed: ' + result.error); installed = result.value;
   }
-  assert(
-    installed.installed && installed.binaryPath?.startsWith(root),
-    'Native OpenCode must be installed in the disposable profile'
-  );
-  phase = 'product-team-create';
-  const request = {
-    teamName,
-    cwd: projectPath,
-    providerId: 'opencode',
-    model: 'llama.cpp/group-e2e',
-    // This protocol proof observes the fixed test-owned team root directly.
-    projectContextMode: 'shared',
-    skipPermissions: true,
-    syncModelsWithLead: false,
-    prompt:
-      'Synthetic model HTTP boundary. Work only in the disposable project. Do not create tasks or edit files. Process explicit PEER_SEED, CHALLENGE and ACK messages through message_send.',
-    members: ['alice', 'bob'].map((name) => ({
-      name,
-      providerId: 'opencode',
-      model: 'llama.cpp/group-e2e',
-      role: 'Test peer',
-    })),
-  };
-  await api(`(() => {
-    window.__peerLaunch = {done:false};
-    window.electronAPI.teams.createTeam(${literal(request)}).then(
-      value => window.__peerLaunch={done:true,value},
-      error => window.__peerLaunch={done:true,error:String(error)}
-    ); return true;
-  })()`);
-  const launch = await wait(
-    'real createTeam IPC',
-    () => client.evaluate('window.__peerLaunch?.done ? window.__peerLaunch : null'),
-    240_000
-  );
-  if (launch.error) throw Error('OpenCode team create failed: ' + launch.error);
-  creationResponse = launch.value;
-  assert(
-    typeof creationResponse?.runId === 'string' && creationResponse.runId,
-    'Real createTeam IPC did not return a runId'
-  );
-  launched = true;
-  const snapshot = await wait(
-    'two distinct original OpenCode runtime sessions',
-    async () => {
-      const value = await api(`window.electronAPI.teams.getTeamAgentRuntime(${literal(teamName)})`);
-      latestRuntime = value;
-      // A failed native custody/readiness gate is terminal, not a 240s
-      // two-session timeout. Keep the original failure reason for diagnosis.
-      const status = await api(
-        `window.electronAPI.teams.getProvisioningStatus(${literal(creationResponse.runId)})`
-      );
-      if (status?.state === 'failed')
-        throw Error(
-          'Original OpenCode provisioning failed: ' +
-            String(status.error ?? status.message ?? 'unknown')
-        );
-      const a = value?.members?.alice,
-        b = value?.members?.bob;
-      // A homogeneous all-OpenCode team uses ONE primary lane by design;
-      // its two distinct model sessions must still be independently committed.
-      return a?.alive &&
-        b?.alive &&
-        a.historicalBootstrapConfirmed &&
-        b.historicalBootstrapConfirmed &&
-        a.laneId &&
-        b.laneId &&
-        a.runtimeSessionId &&
-        b.runtimeSessionId &&
-        a.runtimeSessionId !== b.runtimeSessionId
-        ? value
-        : false;
-    },
-    240_000
-  );
-  peerSnapshot = snapshot;
-  await client.screenshot(screenshot);
-  phase = 'peer-challenge-and-ack';
-  const originalMessages = [];
-  for (const [from, to] of [
-    ['alice', 'bob'],
-    ['bob', 'alice'],
-  ]) {
-    const nonce = randomUUID();
-    candidates.set(nonce, { from, to });
-    await api(
-      `window.electronAPI.teams.sendMessage(${literal(teamName)}, ${literal({
-        member: from,
-        from: 'user',
-        text: 'PEER_SEED:' + from + ':' + to + ':' + nonce,
-      })})`
-    );
-    const pair = await wait(
-      'physical peer challenge and ack ' + nonce,
-      async () => {
-        const challenge = (await inbox(to)).filter(
-          (m) => m.from === from && m.to === to && m.text === 'CHALLENGE:' + nonce
-        );
-        const ack = (await inbox(from)).filter(
-          (m) => m.from === to && m.to === from && m.text === 'ACK:' + nonce
-        );
-        if (challenge.length !== 1 || ack.length !== 1) return false;
-        const seedRead = await settleSeed(nonce, snapshot);
-        if (!seedRead) return false;
-        seedReads.push(seedRead);
-        return [challenge[0], ack[0]];
-      },
-      180_000
-    );
-    originalMessages.push(...pair);
+  assert.ok(installed.installed && installed.binaryPath?.startsWith(root), 'Actual OpenCode is installed in the disposable profile');
+  assert.equal(installed.version, '1.19.4', 'Original workflow-pinned OpenCode V1 is required');
+  if (installed.state === 'failed' && installed.error === 'OpenCode is installed locally. Restart the app to make it available for teams.') {
+    phase = 'native-installation-restart-prerequisite';
+    const connections = await api('window.electronAPI.agentBackend.getConnections()');
+    assert.ok(connections.state === 'ready' || (connections.state === 'hold' && connections.unavailableReason === 'providers-unavailable'));
+    assert.deepEqual(connections.bindings, [], 'Setup restart precedes every Team creation');
+    const before = await pinInstalled(installed.binaryPath), original = app;
+    // Public normal Close is setup only; Create/Composer/Stop below remain actual physical UI controls.
+    try { await api('window.electronAPI.windowControls.close()'); }
+    catch (error) { if (!/CDP connection closed|Target closed|Session closed/i.test(String(error))) throw error; }
+    const deadline = Date.now() + 40_000;
+    let retired = false;
+    while (Date.now() < deadline) {
+      assert.equal(original.signalCode, null, 'A signalled bootstrap exit cannot qualify normal restart');
+      if (original.exitCode !== null) {
+        assert.equal(original.exitCode, 0, 'Original normal Close must succeed');
+        if (!groupAlive(original.pid) && await portClosed(port)) { retired = true; break; }
+      }
+      await pause(200);
+    }
+    assert.equal(retired, true, 'Original launcher, process group and CDP must retire naturally');
+    await client.close().catch(() => undefined); client = undefined; app = undefined;
+    assert.deepEqual(await pinInstalled(installed.binaryPath), before, 'Original installed binary is retained after Close');
+    const originalVersion = installed.version, originalBinaryPath = installed.binaryPath;
+    port = await startDesktop();
+    installed = await api('window.electronAPI.openCodeRuntime.getStatus()');
+    assert.equal(installed.installed, true); assert.equal(installed.version, originalVersion);
+    assert.equal(installed.binaryPath, originalBinaryPath);
+    assert.deepEqual(await pinInstalled(installed.binaryPath), before, 'New normal Host captures the same installed native bytes');
+    setupRestart = { reason: 'normal installation requires first Host restart', originalPid: original.pid,
+      originalExitCode: original.exitCode, originalSignal: original.signalCode, originalGroupRetired: true,
+      originalPortClosed: true, native: before, version: originalVersion, newLauncherPid: app.pid,
+      sameProfile: root, cdpPort: port, qualifiesBusinessRelaunch: false };
   }
-  assert.equal(new Set(originalMessages.map((m) => m.messageId)).size, 4);
-  const settlement = await settleMessages(originalMessages, snapshot);
-  assert.equal(
-    actions.size,
-    4,
-    'Four independent model-directed real message_send results required'
-  );
-  assert.equal(seedReports.size, 2, 'Two independent correlated human reports required');
-  assert.equal(seedReads.length, 2, 'Both original human inputs must have durable read commits');
-  assert.equal(new Set(seedReads.map((row) => row.replyMessageId)).size, 2);
-  assert.equal(model.errors.length, 0, 'Local model protocol rejected an OpenCode request');
-  phase = 'normal-original-stop';
-  stopSubmitted = true;
-  await api(`(() => {
-    window.__peerStop={done:false};
-    window.electronAPI.teams.stop(${literal(teamName)}).then(
-      value => window.__peerStop={done:true,value},
-      error => window.__peerStop={done:true,error:String(error)}
-    ); return true;
-  })()`);
-  const stopResult = await wait(
-    'original team Stop IPC',
-    () => client.evaluate('window.__peerStop?.done ? window.__peerStop : null'),
-    120_000
-  );
-  if (stopResult.error) throw Error('Original Stop failed: ' + stopResult.error);
+  assert.equal(installed.state, 'ready', 'Actual captured OpenCode status must be ready before Create');
+  ui = createDesktopUiControls(client, { assertOwnedRenderer: owned, nativeFocus: true, step: value => uiSteps.push(value) });
+  phase = 'product-team-create'; peerSnapshot = await createOriginalTeam();
+  await client.screenshot(screenshot); phase = 'peer-challenge-and-ack';
+  const peerReads = [];
+  for (const [from, to] of [['alice', 'bob'], ['bob', 'alice']]) {
+    const nonce = randomUUID(); candidates.set(nonce, { from, to });
+    await sendOriginalSeed(from, `PEER_SEED:${from}:${to}:${nonce}`);
+    const proof = await wait('physical peer challenge, ACK and original human report ' + nonce, async () => {
+      const seed = (await inbox(from)).filter(value => value.from === 'user' && value.text === `PEER_SEED:${from}:${to}:${nonce}`);
+      const challenge = (await inbox(to)).filter(value => value.from === from && value.to === to && value.text === 'CHALLENGE:' + nonce);
+      const ack = (await inbox(from)).filter(value => value.from === to && value.to === from && value.text === 'ACK:' + nonce);
+      if ([seed, challenge, ack].some(values => values.length !== 1)) return false;
+      const checks = await Promise.all([seed[0], challenge[0], ack[0]].map(message => proofFor(message, nonce)));
+      return checks.every(Boolean) ? checks : false;
+    }, 180_000);
+    seedReads.push(proof[0]); peerReads.push(...proof.slice(1));
+  }
+  assert.equal(peerReads.length, 4); assert.equal(new Set(peerReads.map(value => value.message.messageId)).size, 4);
+  assert.equal(actions.size, 4); assert.equal(seedReports.size, 2); assert.equal(seedReads.length, 2);
+  assert.equal(new Set(seedReads.map(value => value.replyMessageId)).size, 2);
+  assert.equal(observations.size, 6); assert.deepEqual(model.errors, []);
+  // Re-read the original four persisted proofs after both directions completed.
+  await wait('four committed original Host peer reads', async () => (await Promise.all(peerReads.map(value => proofFor(value.message, value.nonce)))).every(Boolean), 150_000);
+  phase = 'normal-original-stop'; await selected();
+  if (await client.evaluate(`Boolean(document.querySelector('button[aria-label="Back to chats"]'))`))
+    await ui.click('button[aria-label="Back to chats"]', 'original Back to chats before Stop');
+  await ui.scrollTo('button[aria-label="Stop"]', 'original whole Team Stop');
+  stopSubmitted = true; await ui.click('button[aria-label="Stop"]', 'original whole Team Stop once', 'Stop');
+  await wait('original Host native sessions retired', async () => {
+    for (const member of launch.members) {
+      const value = await readHost('runtime.read', { memberId: member.memberId, expectedGeneration: member.generation });
+      latestRuntime = value; assert.equal(value.generation, member.generation);
+      if (value.phase !== 'closed' || value.custody !== 'released') return false;
+    }
+    const values = await sessions();
+    return Object.values(capturedSessions).every(original => values.some(value => isDeepStrictEqual(value.binding, original.binding) &&
+      value.sessionRef === original.sessionRef && value.phase === 'closed' && value.custody === 'released'));
+  }, 120_000);
   stopped = true;
-  await wait(
-    'actual both OpenCode lanes stopped',
-    async () => {
-      const after = await api(`window.electronAPI.teams.getTeamAgentRuntime(${literal(teamName)})`);
-      return after?.members?.alice?.alive !== true && after?.members?.bob?.alive !== true;
-    },
-    40_000
-  );
-  await writeFile(
-    ledgerOutput,
-    JSON.stringify(
-      {
-        schemaVersion: 1,
-        success: true,
-        mode: 'real OpenCode with synthetic HTTP model',
-        genuineOpenCodeProcessAndSessions: true,
-        selectedModel: 'llama.cpp/group-e2e',
-        runId: snapshot.runId,
-        lanes: Object.fromEntries(
-          ['alice', 'bob'].map((name) => [
-            name,
-            {
-              laneId: snapshot.members[name].laneId,
-              runtimeSessionId: snapshot.members[name].runtimeSessionId,
-            },
-          ])
-        ),
-        peerReads: settlement,
-        actions: [...actions.values()],
-        seedReads,
-        seedReports: [...seedReports.values()],
-        originalStopSubmitted: true,
-        codingTaskAndRelaunchQualified: false,
-        screenshot: path.basename(screenshot),
-      },
-      null,
-      2
-    ) + '\n'
-  );
-  console.log('Alice/Bob native peer proof:', ledgerOutput);
+  await writeFile(ledgerOutput, JSON.stringify({ schemaVersion: 2, success: true,
+    mode: 'normal Host Create/Composer/Stop with actual OpenCode and synthetic model HTTP',
+    selectedModel: 'llama.cpp/group-e2e', peerSnapshot, setupRestart, peerReads, actions: [...actions.values()], seedReads,
+    seedReports: [...seedReports.values()], observations: [...observations.values()], uiSteps,
+    originalStopSubmitted: true, codingTaskAndRelaunchQualified: false, screenshot: path.basename(screenshot) }, null, 2) + '\n');
+  console.log('Alice/Bob native Host peer proof:', ledgerOutput);
 }
 let peerProofComplete = false;
-try {
-  await run();
-  peerProofComplete = true;
-} catch (error) {
+try { await run(); peerProofComplete = true; }
+catch (error) {
   process.stderr.write('Peer proof failed: ' + String(error) + '\n');
-  // Capture owned product launch and bootstrap state before cleanup. A timeout
-  // without these original artifacts cannot distinguish a bad model route from
-  // a genuine teammate launch failure; never infer success from a healthy probe.
-  const teamRoot = path.join(env.AGENT_TEAMS_ELECTRON_CLAUDE_ROOT, 'teams', teamName);
-  const persisted = {};
-  for (const name of [
-    'launch-state.json',
-    'bootstrap-state.json',
-    'launch-failure-artifacts/latest.json',
-  ]) {
-    try {
-      persisted[name] = JSON.parse(await readFile(path.join(teamRoot, name), 'utf8'));
-    } catch (readError) {
-      persisted[name] = { unavailable: String(readError) };
-    }
-  }
-  const progress =
-    creationResponse?.runId && client
-      ? await api(
-          `window.electronAPI.teams.getProvisioningStatus(${literal(creationResponse.runId)})`
-        ).catch((readError) => ({ unavailable: String(readError) }))
-      : null;
-  // This product IPC already redacts launch logs, native bridge traces and
-  // the artifact manifest. Preserve bounded tails BEFORE disposable teardown.
-  const diagnosticBundle =
-    creationResponse?.runId && client
-      ? await api(
-          `window.electronAPI.teams.getLaunchFailureDiagnostics(${literal(teamName)}, ${literal(creationResponse.runId)})`
-        )
-          .then((bundle) => ({
-            classification: bundle?.classification ?? null,
-            bootstrapTransportBreadcrumb: bundle?.bootstrapTransportBreadcrumb ?? null,
-            fileCount: Array.isArray(bundle?.files) ? bundle.files.length : 0,
-            files: Array.isArray(bundle?.files)
-              ? bundle.files.slice(0, 16).map((file) => ({
-                  label: file.label,
-                  issue: file.issue ?? null,
-                  contentTail: typeof file.content === 'string' ? file.content.slice(-8000) : null,
-                }))
-              : [],
-          }))
-          .catch((readError) => ({ unavailable: String(readError) }))
-      : null;
-  const ownedDeliveries = await ownedDeliveryDiagnostics(peerSnapshot).catch((readError) => ({
-    unavailable: String(readError),
-  }));
-  await writeFile(
-    ledgerOutput,
-    JSON.stringify(
-      {
-        schemaVersion: 1,
-        success: false,
-        phase,
-        error: String(error),
-        seedReads,
-        seedReports: [...seedReports.values()],
-        ownedDeliveries,
-        diagnosticBundle,
-        creationResponse,
-        latestRuntime,
-        progress,
-        persisted,
-        modelErrors: model?.errors ?? [],
-        actions: [...actions.values()],
-        logTail: logs.slice(-4000),
-      },
-      null,
-      2
-    ) + '\n'
-  );
+  const progress = team && client ? await readHost('team.launch.read').catch(value => ({ unavailable: String(value) })) : null;
+  const visible = client ? await client.evaluate('document.body.innerText.slice(-8000)').catch(() => null) : null;
+  const persisted = launched ? await commands().then(values => values.filter(value => value.command?.operation === 'message.send')).catch(value => ({ unavailable: String(value) })) : null;
+  await writeFile(ledgerOutput, JSON.stringify({ schemaVersion: 2, success: false, phase, error: String(error),
+    peerSnapshot, setupRestart, seedReads, seedReports: [...seedReports.values()], actions: [...actions.values()],
+    observations: [...observations.values()], uiSteps, latestRuntime, progress, persisted, visible,
+    modelErrors: model?.errors ?? [], logTail: logs.slice(-4000) }, null, 2) + '\n');
   process.exitCode = 1;
 } finally {
-  if (launched && !stopSubmitted && client)
-    await api(`window.electronAPI.teams.stop(${literal(teamName)})`).catch(() => undefined);
+  if (launched && !stopSubmitted && client) {
+    try { await selected(); await ui.click('button[aria-label="Stop"]', 'failure cleanup original Stop'); } catch { /* original group cleanup follows */ }
+  }
   await client?.close().catch(() => undefined);
   let processGroupRetired = true;
   if (app?.pid) {
