@@ -125,7 +125,7 @@ Independent source review and syntax checks passed. The three affected Node
 contract files completed with **76 passed, zero failed, two Windows-only cases
 skipped** on this Linux executor.
 
-The final parent checkpoint is
+The next parent checkpoint is
 `e677aa3f6a35127547003da48508f04474de2340`. Its subsequent changes are limited to
 fixtures and passive failure evidence. All four new cold-failure log controls
 passed. The two CPU controls were attempted on local Node 24.22.3, where their
@@ -146,6 +146,12 @@ modules, aggregate SHA-256
 `430e94d2451d8db468e19f778f8c7a35759cc5e41b61b7824ef8042650db0e91`, without
 changing shared build artifacts or dependencies. This is not a complete Host
 typecheck/build or an installed native execution.
+
+Parent `ab09834dfe59f6bbf0d31e2c5d4e8551fb6125f8` then removed the same
+incorrect base-only fixture expectation. Its journal is incorporated, while the
+child retains its already-verified exact prepared-environment assertion. The
+resolved fixture remains byte-identical to the four-case source execution above;
+the final parent merge changes no production or native harness behavior.
 
 The concurrent child publication
 `e6a53942a3f4a9a51351975d1b7ef961533e18ec` is retained through an ordinary merge.
