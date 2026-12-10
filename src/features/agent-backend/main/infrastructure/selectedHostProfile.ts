@@ -4,7 +4,6 @@ import { access, realpath, stat } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 import { captureHostProfile as captureSelectedProfile } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
-
 import { resolveElectronNodeLaunch } from '@main/utils/electronNodeLaunch';
 import { execFileWithLinuxChildLaunch } from '@main/utils/linuxChildLaunch';
 

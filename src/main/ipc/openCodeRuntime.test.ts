@@ -168,7 +168,7 @@ it('keeps runtime status and V2 maintenance on the exact selected account contex
   const f = statusFixture();
   const s = sourceFixture();
   const options = {
-    projectPath: '/tmp/TEST-project',
+    projectPath: '/TEST/project',
     connectionContextToken: 'TEST-original-account',
   };
   await expect(f.invoke(options)).resolves.toMatchObject({ success: true });
@@ -599,7 +599,7 @@ describe('OpenCode runtime install IPC', () => {
       error: 'TEST native acquisition unavailable',
     });
     const context = {
-      projectPath: '/tmp/TEST-project',
+      projectPath: '/TEST/project',
       connectionContextToken: 'TEST-original-account',
     };
     await expect(f.invokeInstall({ generation: 'v2', ...context })).resolves.toMatchObject({

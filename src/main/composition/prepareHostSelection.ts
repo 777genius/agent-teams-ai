@@ -13,8 +13,8 @@ import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
+import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
 import { loadPreviousHostSelection, writeCurrentHostSelection } from './loadPreviousHostSelection';

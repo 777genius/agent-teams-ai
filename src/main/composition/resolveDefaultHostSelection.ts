@@ -1,5 +1,5 @@
-import { createReadStream, existsSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,9 +9,9 @@ import {
   captureDefaultHostOpenCode,
   DefaultHostOpenCodeSupportUnavailable,
 } from './captureDefaultHostOpenCode';
+import { loadPreviousHostSelection } from './loadPreviousHostSelection';
 import { loadSavedOpenCodeProviderDefinitions } from './openCodeHostAccounts';
 import { prepareHostSelection } from './prepareHostSelection';
-import { loadPreviousHostSelection } from './loadPreviousHostSelection';
 import { HostProfileSettingsChanged } from './preserveHostProfileSeeds';
 
 import type { HostSelectionInputs, PreparedHostSelection } from './prepareHostSelection';
@@ -189,7 +189,7 @@ export async function resolveDefaultHostSelection(
       candidates.findIndex((other) => other?.path === candidate.path) === index
   );
   try {
-    let supportMissing = false;
+    let encounteredSupportMissing = false;
     let opencode: Awaited<ReturnType<typeof captureDefaultHostOpenCode>> = {};
     for (const candidate of openCodeCandidates) {
       let candidateSupportMissing = false;
@@ -204,11 +204,11 @@ export async function resolveDefaultHostSelection(
       });
       if (selected.opencodePath) {
         opencode = selected;
-        supportMissing = false;
         break;
       }
-      supportMissing ||= candidateSupportMissing;
+      encounteredSupportMissing ||= candidateSupportMissing;
     }
+    const supportMissing = !opencode.opencodePath && encounteredSupportMissing;
     if (!claudePath && !('codexPath' in codex) && !opencode.opencodePath)
       return {
         selected: null,

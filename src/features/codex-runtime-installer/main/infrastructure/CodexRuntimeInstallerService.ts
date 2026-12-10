@@ -19,11 +19,6 @@ import { gunzipSync } from 'zlib';
 
 import { captureCodexManagedManifest } from './captureCodexNativeSelection';
 import {
-  codexRuntimeInstallVersion,
-  fetchCodexPackageMetadata,
-  resolveLatestCodexVersion,
-} from './codexRuntimePackageMetadata';
-import {
   codexRuntimeFailedStatus,
   codexRuntimeInstalledStatus,
   codexRuntimeMissingStatus,
@@ -33,6 +28,11 @@ import {
   codexRuntimeUnavailableStatus,
   codexRuntimeVersionStatus,
 } from './codexRuntimeInstallerPresentation';
+import {
+  codexRuntimeInstallVersion,
+  fetchCodexPackageMetadata,
+  resolveLatestCodexVersion,
+} from './codexRuntimePackageMetadata';
 import {
   CODEX_RUNTIME_VERSION_TIMEOUT_MS as VERSION_TIMEOUT_MS,
   probeManagedCodexVersion,
