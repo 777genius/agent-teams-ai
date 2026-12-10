@@ -21,7 +21,7 @@ import { verifyPackaged } from './opencode-diagnostics/packaged-verify.mjs';
 import { installObservedCatalogBridge } from './opencode-diagnostics/catalog-observation.mjs';
 import {
   diagnosticRestartPins, retainDiagnosticRestart, readDiagnosticRestartMessage,
-  clickDiagnosticWindowClose,
+  clickDiagnosticWindowClose, projectDiagnosticRetryFailure,
 } from './opencode-diagnostics/diagnostic-restart.mjs';
 import {
   prepareRealRuntimeFixture,
@@ -763,6 +763,7 @@ if (mode === 'seed-packaged') {
         let refreshStarted;
         let recovered = false;
         let restart;
+        let freshVersionProbe = null, connectedCountReady = null, exactRestartNotice = null;
         const verifyStarted = Date.now();
         for (let attempt = 0; attempt < 90; attempt++) {
           if (attempt === 0) {
@@ -794,12 +795,14 @@ if (mode === 'seed-packaged') {
               .trim()
               .split('\n')
               .map(JSON.parse);
-            recovered = !found &&
-              events.some(
+            freshVersionProbe = events.some(
                 (e) =>
                   e.scenario === 'ready' && e.event === 'version-success' && e.at >= verifyStarted
-              ) && await hasReadyCatalogConnection(evaluate);
+              );
+            connectedCountReady = !found && freshVersionProbe ? await hasReadyCatalogConnection(evaluate) : null;
+            recovered = !found && freshVersionProbe && connectedCountReady === true;
             const visible = mode === 'verify-retry' && found && await readDiagnosticRestartMessage(evaluate);
+            exactRestartNotice = mode === 'verify-retry' && found ? typeof visible === 'string' : null;
             if (visible) {
               const observation = await observe('globalThis.__packagedCatalogObservation');
               if (observation.statuses?.filter(row => row.global && row.startedAt >= refreshStarted).at(-1)?.completedAt)
@@ -824,6 +827,16 @@ if (mode === 'seed-packaged') {
             console.log(JSON.stringify({ passed: false, restartRequired: true, scenario }));
             ws.close();
             process.exit(0);
+          }
+          if (!(refreshClicked && recovered && !found)) {
+            try {
+              const observation = await observe('globalThis.__packagedCatalogObservation');
+              await writeFile(path.join(root, 'ready-retry-failure.json'), JSON.stringify(projectDiagnosticRetryFailure({
+                observation, refreshStarted, refreshClicked, diagnosticsVisible: Boolean(found),
+                freshVersionProbe, connectedCountReady, exactRestartNotice,
+                originalBinary: data.opencode, platform: data.platform, mode,
+              }), null, 2));
+            } catch { /* Failure diagnostics cannot change the original Retry assertion. */ }
           }
           assert(
             refreshClicked && recovered && !found,

@@ -2,9 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { expect, it, vi } from 'vitest';
-
 import { runtimeSourceGrantSchema } from '@agent-teams/legacy-agent-host/runtime-sources';
+import { expect, it, vi } from 'vitest';
 
 import { captureRuntimeSources } from '../../../src/features/agent-backend/main/infrastructure/CapturedRuntimeSources';
 import { observeEmulatedSourcePeerReadiness } from '../../../tools/owned-process-broker/nativeEmulatedSourceReadiness';

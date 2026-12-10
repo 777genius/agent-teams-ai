@@ -1,11 +1,12 @@
-import {
-  decodeCompletedProviderConnection,
-  completedOriginalConnectionNotice,
-} from '../../../../src/features/runtime-provider-management/renderer/hooks/runtimeProviderConnectionUi';
 import React, { act } from 'react';
 import { createRoot as createReactRoot } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  completedOriginalConnectionNotice,
+  decodeCompletedProviderConnection,
+} from '../../../../src/features/runtime-provider-management/renderer/hooks/runtimeProviderConnectionUi';
 
 const posthogMocks = vi.hoisted(() => ({
   capturePostHogEvent: vi.fn(),
@@ -38,14 +39,14 @@ import {
 import type {
   RuntimeProviderConnectionDto,
   RuntimeProviderDirectoryEntryDto,
-  RuntimeProviderManagementDirectoryResponse,
-  RuntimeProviderManagementModelTestResponse,
-  RuntimeProviderManagementModelsResponse,
-  RuntimeProviderManagementProviderResponse,
-  RuntimeProviderManagementConnectResponse,
   RuntimeProviderManagementConnectInput,
-  RuntimeProviderManagementSetupFormResponse,
+  RuntimeProviderManagementConnectResponse,
+  RuntimeProviderManagementDirectoryResponse,
+  RuntimeProviderManagementModelsResponse,
+  RuntimeProviderManagementModelTestResponse,
+  RuntimeProviderManagementProviderResponse,
   RuntimeProviderManagementRuntimeId,
+  RuntimeProviderManagementSetupFormResponse,
   RuntimeProviderManagementViewDto,
   RuntimeProviderManagementViewResponse,
 } from '../../../../src/features/runtime-provider-management/contracts';

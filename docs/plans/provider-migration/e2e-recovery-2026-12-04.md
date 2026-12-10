@@ -3695,3 +3695,200 @@ patch is 35 TEST lines; receipt:
 `evidence/desktop-team-preparation-fixture-final/receipt.json`. This repairs the
 unit fixture contract and does not claim native provider qualification. Root
 independently approves the exact frozen 35-line TEST change.
+
+### M18/P8: repair the original team lane's scoped lint gate
+
+On `40ec92a`, Host Emulated team/Linux job `149471429983` stops before UI at
+four scoped lint errors: the live getter closure in `RuntimeTeamCoordinator.ts`
+uses a forbidden `this` alias, and two existing TEST files have unsorted import
+blocks. From candidate `df7142b`, replace only that alias with explicit local
+arrow readers, preserving all five getters' dynamic reads of the same owner;
+sort only the existing imports in `capturedRuntimeSourceNativeAdmission.test.ts`
+and `useRuntimeProviderManagement.test.ts`. About ten changed production lines,
+no policy suppression, broad formatting, timer or runtime behavior change.
+Check the existing coordinator operations control, three-file lint and the
+nearest unchanged strict typing closure. This repairs an actual pre-UI gate;
+it does not qualify the original Team journey.
+
+The initial five-reader correction passes the unchanged strict Host production
+configuration with the installed JS compiler in 21.376 seconds; the two
+existing first-saved-capture/attached-held controls pass in 4.054 seconds, and
+four-file lint passes in 2.687 seconds. The existing source-size guard then
+finds 803 lines against the unchanged 800-line cap. Before the final edit,
+independent source inspection establishes that `runtime`, `captures`,
+`initialization` and `interactionControls` are private readonly instances, each
+assigned exactly once before operations construction. Pass these same stable
+instances directly, retaining the live callback/getter only for mutable
+`pumping`. This is a single-file reduction with no helper, port, signature,
+owner or cap change; internal object mutations still reach the same instances.
+Final validation of this smaller form remains pending, and the JS build is
+not a claim that the canonical native TypeScript gate completed.
+
+The final smaller form is frozen and independently approved by both reviewers.
+The unchanged strict Host configuration with installed JS 5.9 passes in
+24.126 seconds; the same two actual first-saved-capture/attached-held controls
+pass in 4.424 seconds. Four-file lint passes in 4.38 seconds; the existing
+source-size guard and diff check pass, with coordinator size 791/800 and all
+recorded source hashes unchanged. Receipt:
+`evidence/root-followup-df714/final/receipt.json`. Coordinator SHA:
+`4e3bee36fa0a73f4bd87e116a9cec3f7284a875b2e746c9b3ac5c283c861a3bc`;
+saved collaboration fixture SHA:
+`90afa216e3152676b022ab7bd37a722121f88f7143bb2c42e8a1bff20a315b8d`.
+Canonical native TypeScript and the original native journeys remain required.
+
+### M15/P8: retain the original OpenCode Retry failure observations
+
+The original Linux diagnostics on `40ec92a`, run `48635716192` / job
+`149471420260` / artifact `16454812520`, observe successful ready `--version`
+but fail the generic Retry assertion without catalog requests. The retained
+image belongs to the preceding version-timeout scenario; existing preload
+status and invalidation observations were discarded. From `df7142b`, add only
+a failure-time projection in `diagnostic-restart.mjs`, one CDP read of the
+already collected observer before the unchanged assertion in
+`opencode-diagnostics-desktop.mjs`, and controls in existing `platform.test.mjs`.
+Estimate 40–50 TEST projection lines, 12–20 call-site lines and 20–30 control
+lines. Keep finite status/source/pin-match and ordering/settlement facts, at most
+16 latest records, and existing version/counter/notice flags; omit raw messages,
+paths, credentials and absolute timestamps. No new Main/Host/provider RPC,
+probe, click, wait, retry or deadline. Product cause remains unproven; test
+pending/rejected observations, bounded output and privacy, then independently
+review before publication.
+
+Final Retry projection controls pass 5/5 without skips; three-file fast lint,
+syntax and diff checks pass with unchanged hashes. Independent review verifies
+the original boolean recovery predicate and sole failure-only observer read;
+an unperformed restart-notice read retains `null`. The frozen three-file patch
+is +88/-5; receipt: `evidence/diagnostic-retry-df7142/final/receipt.json`.
+No new provider operation or native result is claimed, and the original Retry
+failure cause remains unknown until its next retained observation.
+
+### M13/M18, P6/P8: qualify provider-free original Review receipts without invented calls
+
+On `40ec92a`, Linux Host Emulated review job `149471429826` / artifact
+`16456653915` records PASS for both `review-ui` and `review-readback-ui`, no
+configured runtime or management provider, an existing empty sentinel journal,
+zero legacy-fork calls and clean physical cleanup. The original scenario uses
+the synthetic two-hunk Task ledger for real Keep/Reject, Undo/Redo, History,
+renderer reload and separate Host restart/stale-file guard; it explicitly does
+not qualify native attribution or inference. Only the workflow's unconditional
+positive invocation assertion fails. From `df7142b`, add exactly those two
+existing modes to the existing full real-file census branch, preserving file
+existence/canonical-path, complete journal equality, pre/post-Quit counts,
+allowed observations and zero refused/fork calls. Other modes keep their
+positive-provider requirement. Exercise the actual workflow branch against
+real empty/nonempty temporary journals, missing files, mismatched census and
+forbidden observations. No scenario action, timeout or product assertion changes.
+
+### M03/M04/M17, P7/P8: declare the original Darwin V2 TEST candidate tuple
+
+On the same `40ec92a`, Darwin attachments job `149471429907` / artifact
+`16455518373` fails before UI in `prepare-opencode-v2-native.ts`: actual runner
+build `24H241` is not product admitted and the required explicit candidate-build
+environment value is absent. The existing V2 preflight already carries its
+matrix's exact candidate build through `OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD`;
+the five existing macOS 15 V2 Host Emulated rows omit this input. Declare the
+observed `24H241` only for those existing rows and wire that same matrix field to
+the existing prepare step. Do not infer permission from the current OS, change
+the product tuple allowlist, expand platforms, or claim qualification: this
+tuple remains a TEST candidate with `productTupleAdmitted: false`. Verify the
+closed matrix and environment wiring alongside the Review branch controls.
+Combined scope: one existing workflow (about eight lines) and its existing
+workflow TEST file (about 70–100 lines), no production changes. Complexity low;
+source diagnosis high confidence; subsequent native candidate results remain
+required. Root approves this bounded plan before edits.
+
+The two new controls reproduce the old positive-census and missing-candidate
+failures, then pass 2/2 without skips after the eight-line workflow correction.
+One preliminary control-only VM realm mismatch was corrected before recording
+that semantic RED. Syntax, unique-key YAML parsing and diff checks pass.
+Scoped lint reveals 28 `no-regex-spaces` findings, all outside the new cases;
+linting the exact `df7142b` file through stdin independently reproduces the same
+28 findings. Root approves only the equivalent repeated-literal-space to `{N}`
+notation in those existing regex literals, followed by the whole existing
+workflow-control file and one-file lint. No rule/configuration change or broad
+formatter is authorized; this is a concrete gate cleanup, not new behavior.
+
+Final existing workflow controls pass 31/31 with zero skips in 0.351 seconds;
+one-file fast lint passes without diagnostics in 2.327 seconds. An AST/span
+comparison verifies exactly 28 equivalent regex-literal substitutions and all
+other pre-lint file bytes unchanged. Syntax, unique-key YAML and diff checks
+pass. The two source files are frozen in
+`evidence/host-emulated-workflow40-final/receipt.json`; the observed CI inputs
+are separately hashed there. Root independently approves the bounded workflow
+and actual-branch controls. These local validations do not claim a fresh native
+Review or Darwin V2 attachments qualification on the candidate.
+
+### M01/M02, P5/P8: keep the collaboration seed genuinely never launched
+
+On `40ec92a`, Linux collaboration artifact `16456188729` selects the saved Host
+Team but has no Launch control: its captured runtime owner is unknown, with
+clean cleanup. `desktop-emulated-collaboration-fixture.ts` assigns initial
+member delivery and runtime members despite its saved-roster-only contract;
+the existing Team initializer therefore correctly omits `runtimeNeverLaunched`.
+The already working generic emulated-runtime fixture leaves runtime members
+empty and supplies only templates. From `df7142b`, remove that initial delivery
+assignment and use an empty initial runtime-members list, retaining all three
+provider templates, saved roster and grants. Add the actual seeded snapshot's
+affirmative `runtimeNeverLaunched` and no-initial-capture assertion. About four
+TEST behavior lines, no production, selector or deadline change; original UI
+Launch and actual subsequent provider effects remain required. Independent
+source review confirms the same existing initializer contract; no native
+qualification is inferred from this seed correction.
+
+Independent review also finds the existing seed verifier still demanding two
+initial runtime members. Correct that same-file assertion to zero and retain
+explicit checks for the original two-member logical roster with no delivery,
+three provider templates and three management profiles. This verifies the
+actual saved-only shape, without discarding the original template/native
+launch requirements. Post-review collaboration/management-file lint passes in
+2.273 seconds; syntax and diff checks pass. The original collaboration UI
+journey remains unqualified until its native run.
+
+### M15/M18, P5/P8: retain the original captured-management timeout phase
+
+Actual `40ec92a` Host Emulated frontend3 job `149471429420` times out after
+60,012 ms in `capturedManagement.safe-e2e.test.ts:96`: its startup receipt is
+logged at 21:08:07, before connection, and timeout at 21:09:07. The final native
+receipt resides in `/tmp` outside the existing shard artifact; the same test,
+fixture, OAuth and probe owners are unchanged through `df7142b`. Add only at
+most 16 fixed phase labels immediately before the existing awaits, with
+monotonic elapsed duration in the existing stdout artifact. About 25–40 TEST
+lines in that same file, no paths, identifiers, results, credentials, new RPC,
+wait, timer, cleanup or scope change. Keep the original timeout and all
+assertions. Root approves this bounded diagnostic to identify the stalled
+phase; it is neither a runtime fix nor native qualification.
+
+Final diagnostic is one TEST file with 20 added lines and 16 fixed labels.
+Removing only the helper and markers recovers the original bytes exactly.
+Node 26 syntax, root's combined two-file lint (2.273 seconds) and diff checks
+pass with unchanged source hashes; root independently approves the final
+source. Receipt: `evidence/management-phase40ec/final-receipt.json`, source SHA
+`c366fd064918d0b470acf29347f7f67c81902f43eb9fdf042909ac20c71d4df4`.
+The native test was not rerun, and the original timeout cause remains unproven.
+
+### M15/M18, P8: retain closed method-level CPU observations for the original V2 failure
+
+Actual `40ec92a` Windows x64 run `48635716461` / job `149471508303` / artifact
+`16458620626` fails the original native input after its ACK within the existing
+120-second limit. The current closed CPU family summary and intentional raw
+profile discard do not identify method-level cost. From `df7142b`, extend only
+the existing TEST projector in `passive-diagnostics.ts` and its nearest
+`native-host-close.test.ts` controls, about 30–60 implementation lines. Emit a
+fixed allowlist of known-file/known-method rows and a fixed unknown category,
+with sample counts and measured sample time, never invocation counts. Preserve
+all old metrics, sampling interval, profile size/identity/shape/privacy checks,
+raw discard and functional deadlines. No raw method, file, path or profile
+content is exported; no provider operation or performance/cache fix is added.
+Root approves this bounded evidence improvement before edits; controls must
+reject invented attribution and preserve unknown frames and existing totals.
+Original native success and any runtime cause remain unproven by CPU samples.
+
+The final two-file CPU projection is independently source-approved. Existing
+bounded frame validation precedes the new classifier; fixed aliases use only
+the nearest known method ancestry, with every sample and its actual delta
+assigned once, including an explicit unknown row. The seven selected original
+and new controls pass 7/7 without skips in 1.027 seconds; two-file fast lint
+passes in 4.269 seconds, and diff check passes with unchanged source hashes.
+Receipt: `evidence/cpu-method-df7142/final/receipt.json`. The next native method
+distribution has not been measured; neither a dominant method nor a product
+cause or performance improvement is asserted.

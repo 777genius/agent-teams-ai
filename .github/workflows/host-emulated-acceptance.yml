@@ -60,25 +60,30 @@ jobs:
           - lane: opencode-v2-review
             runner: macos-15
             platform: darwin-arm64
+            candidate-build: 24H241
             v2Mode: native-review-ui
             v2ReadbackMode: native-review-readback-ui
           - lane: opencode-v2-quit-active
             runner: macos-15
             platform: darwin-arm64
+            candidate-build: 24H241
             v2Mode: native-quit-ui
             v2ReadbackMode: native-quit-readback-ui
           - lane: opencode-v2-quit-pending-open
             runner: macos-15
             platform: darwin-arm64
+            candidate-build: 24H241
             v2Mode: native-quit-ui
             v2ReadbackMode: native-quit-readback-ui
           - lane: opencode-v2-resume
             runner: macos-15
             platform: darwin-arm64
+            candidate-build: 24H241
             v2Mode: native-resume-ui
           - lane: opencode-v2-chat-attachments
             runner: macos-15
             platform: darwin-arm64
+            candidate-build: 24H241
             v2Mode: native-conversation-ui
             v2ReadbackMode: native-readback-ui
     defaults:
@@ -522,6 +527,7 @@ jobs:
         env:
           OPENCODE_V2_TEST_PLATFORM: ${{ env.HOST_EMULATED_PLATFORM }}
           OPENCODE_V2_TEST_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD: ${{ matrix.candidate-build }}
           OPENCODE_V2_EMBEDDED_INPUTS_RECEIPT: ${{ runner.temp }}/host-emulated-opencode-v2-inputs.json
         run: node --import tsx scripts/legacy-agent-host/prepare-opencode-v2-native.ts
       - name: Exercise original OpenCode V2 credential and scoped model Settings
@@ -1089,7 +1095,8 @@ jobs:
             if (skills) assert.ok(receipt.finalSentinelCensus.refusedInvocations.every(isSkillsMetadataRefusal), 'only exact original metadata refusals');
             else assert.deepEqual(receipt.finalSentinelCensus.refusedInvocations, []);
             // Provider-free original UI proofs may legitimately perform no sentinel calls.
-            if (mode === 'task-board-ui' || mode === 'process-cold-ui') {
+            if (mode === 'task-board-ui' || mode === 'process-cold-ui' ||
+                mode === 'review-ui' || mode === 'review-readback-ui') {
               const census = receipt.finalSentinelCensus;
               const log = join(root, 'sentinel-invocations.ndjson');
               assert.ok(lstatSync(log).isFile());

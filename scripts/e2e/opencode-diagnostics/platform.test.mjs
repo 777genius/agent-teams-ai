@@ -36,7 +36,40 @@ import {
 } from './platform.mjs';
 import { retainPackagedLineage, packagedOrphanObservation } from './packaged.mjs';
 import { diagnosticRestartMessage, diagnosticRestartPins, retainDiagnosticRestart,
-  retireDiagnosticLauncher, clickDiagnosticWindowClose } from './diagnostic-restart.mjs';
+  retireDiagnosticLauncher, clickDiagnosticWindowClose, projectDiagnosticRetryFailure } from './diagnostic-restart.mjs';
+
+test('diagnostic Retry failure retains bounded settlement evidence without private status content', () => {
+  const secret = 'DO_NOT_COPY_THIS_SECRET', originalBinary = '/TEST/private/opencode';
+  const status = { installed: true, state: 'failed', source: 'override', version: '1.19.4',
+    binaryPath: originalBinary, restartRequired: true, diagnosticsPresent: false, error: secret };
+  const input = { refreshStarted: 10, refreshClicked: true, diagnosticsVisible: true,
+    freshVersionProbe: true, connectedCountReady: null, exactRestartNotice: true,
+    originalBinary, platform: 'linux', mode: 'verify-retry', observation: { statusOverflow: false,
+      invalidations: [{ global: true, startedAt: 11, completedAt: 12 }],
+      statuses: [{ global: true, startedAt: 13, completedAt: 14, status },
+        { global: true, startedAt: 9, completedAt: 10, rejected: true, error: secret },
+        { global: false, startedAt: 15 }], records: [{ secret }] } };
+  const original = structuredClone(input), value = projectDiagnosticRetryFailure(input);
+  assert.deepEqual(input, original);
+  assert.deepEqual(value.statuses.map(row => row.phase), ['fulfilled', 'rejected', 'pending']);
+  assert.deepEqual(value.statuses.map(row => row.afterLastInvalidation), [true, false, true]);
+  assert.equal(value.statuses[0].pinnedVersion, true); assert.equal(value.statuses[0].originalBinary, true);
+  assert.equal(value.connectedCountReady, null); assert.equal(value.exactRestartNotice, true);
+  assert.equal(value.mode, 'verify-retry');
+  const changed = structuredClone(input); changed.observation.statuses = Array.from({ length: 130 }, () =>
+    ({ global: true, startedAt: NaN, completedAt: Infinity, status: { ...status, state: secret, source: secret,
+      binaryPath: originalBinary + '-changed', version: secret } }));
+  const bounded = projectDiagnosticRetryFailure(changed);
+  assert.equal(bounded.statusCount, 129); assert.equal(bounded.statuses.length, 16); assert.equal(bounded.overflow, true);
+  assert.equal(bounded.statuses[0].phase, 'invalid'); assert.equal(bounded.statuses[0].source, null);
+  assert.equal(bounded.statuses[0].pinnedVersion, false); assert.equal(bounded.statuses[0].originalBinary, false);
+  const unavailable = projectDiagnosticRetryFailure({});
+  assert.equal(unavailable.observationAvailable, false); assert.equal(unavailable.statuses, null);
+  assert.equal(unavailable.exactRestartNotice, null);
+  for (const result of [value, bounded, unavailable])
+    for (const excluded of [secret, originalBinary, 'startedAt', 'completedAt'])
+      assert(!JSON.stringify(result).includes(excluded));
+});
 
 for (const platform of ['linux', 'win32']) test('diagnostic restart binds the actual Retry override on ' + platform, () => {
   const binaryPath = platform === 'win32' ? 'C:\\TEST\\bin\\opencode.cmd' : '/TEST/bin/opencode';

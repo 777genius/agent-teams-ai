@@ -707,6 +707,44 @@ async function projectControlledCpuStacks(stacks: readonly (readonly ControlledC
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
+test('TEST CPU method details retain only known method ancestry and partition unchanged sampled time', async () => {
+  const frame = controlledCpuFrame, leaf = frame('node-fs.js', 'TEST-private-method-token');
+  const header = (name: string) => frame('adapters/profile/FileHostFingerprintIdentity.ts', name);
+  const team = (name: string) => frame('adapters/team/TeamOwnerStore.js', name);
+  const lock = (name: string) => frame('agent-teams-controller/dist/internal/fileLock.js', name);
+  const credential = (name: string) => frame('adapters/providers/OpenCodeV2CredentialScope.js', name);
+  const cases = [
+    { key: 'header:read', stack: [header('read'), leaf] },
+    { key: 'header:directory', stack: [header('read'), header('checkDirectory'), leaf] },
+    { key: 'team:scan', stack: [team('fenced'), team('scanDirectoryTree'), team('visit'), leaf] },
+    { key: 'team:product', stack: [team('productFingerprint'), team('visit'), leaf] },
+    { key: 'lock:write', stack: [lock('acquireFileLockSync'), lock('tryAcquire'), lock('writeComplete'), leaf] },
+    { key: 'lock:stat', stack: [lock('recoverGate'), lock('statOrMissing'), leaf] },
+    { key: 'credential:roots', stack: [credential('selected'), credential('checkRoots'), leaf] },
+    { key: 'session-credential:check', stack: [frame('adapters/providers/OpenCodeV2SessionCredential.ts', 'check'), leaf] },
+    { key: 'header:read', stack: [{ ...header('read'), url: header('read').url.replaceAll('/', '\\') }, leaf] },
+    { key: 'unknown:unknown', stack: [header('TEST-private-method-token'), leaf] },
+    { key: 'unknown:unknown', stack: [frame('foreign/FileHostFingerprintIdentity.ts', 'read'), leaf] },
+    { key: 'unknown:unknown', stack: [frame('adapters/profile/FileHostFingerprintIdentity.ts?TEST-secret', 'read'), leaf] },
+    { key: 'unknown:unknown', stack: [frame('adapters/profile/FileHostFingerprintIdentityExtra.ts', 'read'), leaf] },
+    { key: 'unknown:unknown', stack: [frame('foreign/src/internal/fileLock.js', 'writeComplete'), leaf] },
+  ];
+  const projected = await projectControlledCpuStacks(cases.map(row => row.stack));
+  assert.equal(projected.methodDetails.attribution, 'nearest-allowlisted-method-on-sampled-stack');
+  for (const row of projected.methodDetails.rows) {
+    const key = row.file + ':' + row.method;
+    assert.equal(row.exclusiveSamples, cases.filter(item => item.key === key).length, key);
+    assert.equal(row.exclusiveSampledUs, cases.reduce((sum, item, index) =>
+      sum + (item.key === key ? 10 * (index + 1) : 0), 0), key);
+  }
+  assert.equal(projected.methodDetails.rows.reduce((sum, row) => sum + row.exclusiveSamples, 0), cases.length);
+  assert.equal(projected.methodDetails.rows.reduce((sum, row) => sum + row.exclusiveSampledUs, 0), projected.sampledUs);
+  assert.equal(projected.categories.reduce((sum, row) => sum + row.exclusiveSampledUs, 0), projected.sampledUs);
+  assert.equal(projected.categories.find(row => row.category === 'credential-read')!.exclusiveSamples, 2);
+  for (const secret of ['TEST-private-method-token', 'TEST-secret', 'checkDirectory', 'writeComplete', 'checkRoots'])
+    assert.equal(JSON.stringify(projected).includes(secret), false);
+});
+
 test('TEST CPU source publication attribution is closed and preserves existing categories and privacy', async () => {
   const paths = [
     'composition/RuntimeSourceIndex.js', 'composition/RuntimeSourcePreparation.ts',

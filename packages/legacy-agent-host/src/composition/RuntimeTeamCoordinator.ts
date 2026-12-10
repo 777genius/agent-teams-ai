@@ -414,7 +414,7 @@ export class RuntimeTeamCoordinator {
       assertCurrent: (entry) => this.assertCurrent(entry),
       kick: () => this.kick(),
     });
-    const coordinator = this;
+    const currentPumping = () => this.pumping;
     this.operations = createCoordinatedRuntimeOperations({
       options,
       hostIncarnation: this.hostIncarnation,
@@ -422,20 +422,12 @@ export class RuntimeTeamCoordinator {
       capturedTeams: this.capturedTeams,
       retainedLaunches: this.retainedLaunches,
       launches: this.launches,
-      get runtime() {
-        return coordinator.runtime;
-      },
-      get captures() {
-        return coordinator.captures;
-      },
-      get initialization() {
-        return coordinator.initialization;
-      },
-      get interactionControls() {
-        return coordinator.interactionControls;
-      },
+      runtime: this.runtime,
+      captures: this.captures,
+      initialization: this.initialization,
+      interactionControls: this.interactionControls,
       get pumping() {
-        return coordinator.pumping;
+        return currentPumping();
       },
       memberPasses: this.memberPasses,
       initialize: () => this.initialize(),
