@@ -52,10 +52,11 @@ export async function refreshGetTokToken(
       confirmed.connection.grantId !== grantId ||
       confirmed.connection.accountId !== receipt.accountId ||
       confirmed.connection.revision !== receipt.revision ||
-      confirmed.connection.installationId !== latest?.connection.installationId ||
-      !(Date.parse(confirmed.expiresAt) > now() + 30_000)
+      confirmed.connection.installationId !== latest?.connection.installationId
     )
       return null;
+    const expiry = Date.parse(confirmed.expiresAt);
+    if (!Number.isFinite(expiry) || expiry <= now() + 30_000) return null;
     return confirmed;
   };
   try {

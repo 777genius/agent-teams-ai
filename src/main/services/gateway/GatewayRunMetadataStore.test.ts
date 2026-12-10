@@ -64,7 +64,7 @@ describe('GatewayRunMetadataStore', () => {
         })
       )
     );
-    await Promise.all(stores.map((store, index) => store.markHostDispatched([ids[index]!])));
+    await Promise.all(stores.map((store, index) => store.markHostDispatched([ids[index]])));
     const reader = new GatewayRunMetadataStore(filePath);
     const receipts = await reader.readPendingHostLaunches();
     expect(receipts.map((receipt) => receipt.id).sort()).toEqual([...ids].sort());

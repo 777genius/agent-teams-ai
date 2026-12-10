@@ -167,6 +167,9 @@ export function createHostRosterBindingRetirement(
             // Candidate.model resolves inherited/default member models through the
             // same Host policy used during preparation. lastBoundAt is wall-clock
             // chronology; binding.boundAt remains the exact compare-and-delete receipt.
+            const sourceBoundAt = Date.parse(source.lastBoundAt);
+            const candidateBoundAt = Date.parse(candidateSource.lastBoundAt);
+            const removedAt = Date.parse(removed.removedAt);
             if (
               !source.managed ||
               candidate.model !==
@@ -174,8 +177,11 @@ export function createHostRosterBindingRetirement(
                   providerId: toOpenCodeGatewayProviderId(source),
                   defaultModelId: source.managed.modelId,
                 }) ||
-              !(Date.parse(source.lastBoundAt) < Date.parse(removed.removedAt)) ||
-              !(Date.parse(candidateSource.lastBoundAt) < Date.parse(removed.removedAt))
+              !Number.isFinite(sourceBoundAt) ||
+              !Number.isFinite(candidateBoundAt) ||
+              !Number.isFinite(removedAt) ||
+              sourceBoundAt >= removedAt ||
+              candidateBoundAt >= removedAt
             )
               return [];
             return [

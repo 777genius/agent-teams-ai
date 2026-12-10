@@ -115,7 +115,7 @@ async function fixture() {
       ],
     },
   });
-  return { file, store, id, host, original, retry, initial: initial!, rows, observe, launch };
+  return { file, store, id, host, original, retry, initial, rows, observe, launch };
 }
 
 describe('Gateway receipts for the exact Host retry attempt', () => {
