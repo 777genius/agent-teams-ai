@@ -9,6 +9,26 @@ const custodyCases = [
 ] as const;
 
 describe('openCodeStopFailureCodes', () => {
+  it.each([
+    'opencode_stop_session_read_failed',
+    'opencode_stop_observer_connect_failed',
+    'opencode_stop_abort_failed',
+    'opencode_stop_status_read_failed',
+    'opencode_stop_idle_wait_failed',
+    'opencode_stop_lease_release_failed',
+    'opencode_stop_terminal_cas_failed',
+    'opencode_stop_observer_dispose_failed',
+  ])('preserves the runtime phase %s without publishing its exception', (code) => {
+    const codes = openCodeStopFailureCodes([
+      `error:${code}: TEST_PRIVATE_PATH Authorization: Bearer TEST_PRIVATE_TOKEN`,
+      code,
+      `stop_failure_code:${code}`,
+      `error:${code}_TEST_PRIVATE_SUFFIX: TEST_PRIVATE_MESSAGE`,
+    ]);
+    expect(codes).toEqual([code]);
+    expect(JSON.stringify(codes)).not.toMatch(/TEST_PRIVATE|Authorization|Bearer/);
+  });
+
   it('preserves known bare and formatted codes in first-seen order without duplicates', () => {
     expect(
       openCodeStopFailureCodes([
