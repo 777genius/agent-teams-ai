@@ -536,7 +536,8 @@ it.each(['admitted', 'missing', 'foreign', 'stale'] as const)(
               localModelReadinessOrigin: {
                 origin: command.localModelReadinessOrigin.origin,
                 remainingMs:
-                  command.liveRoster && command.liveRoster.phase !== 'read'
+                  command.liveRoster &&
+                  (command.liveRoster.phase === 'capture' || command.liveRoster.phase === 'continue')
                     ? command.liveRoster.remainingMs
                     : command.localModelReadinessOrigin.budget.remainingMs(),
               },

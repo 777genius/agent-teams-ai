@@ -517,11 +517,7 @@ describe('native GetTok recipient runtime', () => {
         {
           teamName: 'team-a',
           memberName: 'builder',
-          profileId: 'profile-1',
-          profileDisplayName: 'GetTok',
           gatewayUsageRef: resolved.gatewayUsageRef,
-          boundAt: '2026-12-01T00:00:00Z',
-          credentialStatus: 'ready',
           managed,
           managedModelRoute: `${toOpenCodeGatewayProviderId(resolved)}/gpt-5`,
         },

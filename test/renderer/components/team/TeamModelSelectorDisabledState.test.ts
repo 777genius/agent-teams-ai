@@ -5322,7 +5322,7 @@ describe('TeamModelSelector disabled Codex models', () => {
               bindings: {
                 teamName: 'alpha',
                 bindings: [],
-                boundMemberNames: new Set(),
+                boundMemberNames: new Set<string>(),
                 pending: false,
                 error: null,
                 refresh: async () => [],

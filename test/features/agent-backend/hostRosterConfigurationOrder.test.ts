@@ -67,7 +67,7 @@ it('keeps the roster mutex free for fenced draft recovery while a replacement wa
     return configurationOperation('sandbox', async () => {
       events.push('replacement:write');
       const value = team.human.replaceRoster({
-        ...(command.payload as BackendRosterReplacement),
+        ...(command.payload as unknown as BackendRosterReplacement),
         commandId: command.commandId,
       });
       return JSON.parse(JSON.stringify({ ok: true, value }));
@@ -77,8 +77,9 @@ it('keeps the roster mutex free for fenced draft recovery while a replacement wa
     { request: wire, lookup: host.router.lookup },
     commands,
     undefined,
-    (request, _guard, work) =>
-      withRosterConfiguration(
+    (request, _guard, work) => {
+      if (!request.commandId) throw new Error('Expected a TEST roster command ID');
+      return withRosterConfiguration(
         {
           ownerResourceRef: team.connection.ownerResourceRef,
           contextId: host.scope.contextId,
@@ -88,7 +89,8 @@ it('keeps the roster mutex free for fenced draft recovery while a replacement wa
           payload: JSON.parse(JSON.stringify(request.payload)),
         },
         work
-      )
+      );
+    }
   );
   vi.spyOn(host.facade, 'invoke').mockImplementation(facade.invoke.bind(facade));
   const initial = team.human.readRoster();

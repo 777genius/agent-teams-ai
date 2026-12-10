@@ -4,15 +4,15 @@ import { Button } from '@renderer/components/ui/button';
 import type { TeamProviderId } from '@shared/types';
 
 /** Tab focus is inspection. Explicit funding withdrawal uses the owning picker. */
-export function GetTokOrdinaryProviderActivation({
+export const GetTokOrdinaryProviderActivation = ({
   provider,
   disabled,
   onActivate,
-}: {
+}: Readonly<{
   provider: TeamProviderId | null;
   disabled: boolean;
   onActivate(): void;
-}) {
+}>) => {
   const { t } = useAppTranslation('team');
   if (provider !== 'anthropic' && provider !== 'codex' && provider !== 'opencode') return null;
   const name = provider === 'anthropic' ? 'Claude' : provider === 'codex' ? 'Codex' : 'OpenCode';
@@ -29,4 +29,4 @@ export function GetTokOrdinaryProviderActivation({
       </Button>
     </div>
   );
-}
+};
