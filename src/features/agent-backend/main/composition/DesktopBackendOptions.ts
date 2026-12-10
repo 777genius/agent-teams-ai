@@ -3,7 +3,10 @@ import type { BackendRoutingError, HandleBindingStore } from '../application/bac
 import type { TeamModelProbeIntents } from '../application/TeamModelProbeIntents';
 import type { NativePromptSettingsSelection } from '../infrastructure/CapturedNativePromptOptions';
 import type { DesktopBackendDescriptorSelection } from '../infrastructure/loadDesktopBackendDescriptor';
-import type { CapturedClaudeConnection, ClaudeConnectionReference } from '@agent-teams/legacy-agent-host/runtime-sources';
+import type {
+  CapturedClaudeConnection,
+  ClaudeConnectionReference,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 import type { ApplicationCommandRunner } from '@features/application-command-ledger';
 import type { NativeNextPromptCandidate } from '@features/native-prompt-suggestions/contracts';
 
@@ -15,7 +18,10 @@ export type InitializationPhase =
   | 'default-owner';
 
 export interface DesktopBackendFeatureOptions extends NativePromptSettingsSelection {
-  captureClaudeConnection?: (projectPath: string | null, original?: ClaudeConnectionReference) => Promise<CapturedClaudeConnection | undefined>;
+  captureClaudeConnection?: (
+    projectPath: string | null,
+    original?: ClaudeConnectionReference
+  ) => Promise<CapturedClaudeConnection | undefined>;
   /** Null is the safe default: no descriptor, handles or process launch. */
   descriptor: DesktopBackendDescriptorSelection | null;
   /** Selected default Host could not be prepared. Keep launch admission closed. */

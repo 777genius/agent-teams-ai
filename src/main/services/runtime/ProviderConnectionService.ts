@@ -35,6 +35,7 @@ import { readClaudeUserAnthropicSettingsAuthEnv } from './claudeUserSettingsEnv'
 import { type CodexLaunchDialect, isCodexExecBinary } from './codexCliBinary';
 import { originalRuntimeProviderConnectionPort } from './OriginalRuntimeScope';
 import { mergeProviderCatalogDisplayAuthority } from './providerCatalogDisplayAuthority';
+import { getExternalRuntimeEnvValue } from './providerRuntimeEnv';
 import { resolveCodexDisplayCatalog } from './resolveCodexDisplayCatalog';
 
 import type {
@@ -442,9 +443,17 @@ export class ProviderConnectionService {
     this.apiKeyService = apiKeyService;
   }
 
-  captureClaudeConnection(projectPath: string | null, original?: import('@agent-teams/legacy-agent-host/runtime-sources').ClaudeConnectionReference) {
-    return captureClaudeConnection({ keys: this.apiKeyService, config: this.configManager, projectPath, original,
-      externalToken: () => this.getExternalEnvValue(ANTHROPIC_AUTH_TOKEN_ENV_VAR) ?? undefined });
+  captureClaudeConnection(
+    projectPath: string | null,
+    original?: import('@agent-teams/legacy-agent-host/runtime-sources').ClaudeConnectionReference
+  ) {
+    return captureClaudeConnection({
+      keys: this.apiKeyService,
+      config: this.configManager,
+      projectPath,
+      original,
+      externalEnv: (name) => this.getExternalEnvValue(name) ?? undefined,
+    });
   }
 
   getConfiguredAuthMode(providerId: CliProviderId): CliProviderAuthMode | null {
@@ -1732,14 +1741,7 @@ export class ProviderConnectionService {
   }
 
   private getExternalEnvValue(envVarName: string): string | null {
-    const shellEnv = getCachedShellEnv() ?? {};
-    for (const source of [shellEnv, process.env]) {
-      const value = source[envVarName];
-      if (typeof value === 'string' && value.trim().length > 0) {
-        return value;
-      }
-    }
-    return null;
+    return getExternalRuntimeEnvValue(envVarName);
   }
 }
 

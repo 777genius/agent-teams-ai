@@ -740,9 +740,15 @@ export class DesktopBackendFeature {
       : this.descriptor?.creation?.owner;
     if (!owner || (handle && !this.authorizeHandle(contextId, handle)))
       throw new BackendRoutingError('forbidden');
-    await refreshRequestedRuntimeSources({ management: this.descriptor?.management ?? [],
-      contextId, owner, projectPath, providerIds, ...(managementProfileId ? { managementProfileId } : {}),
-      capture: (selected, cwd) => this.managementTargets.captureSourceTarget(selected, guard, cwd) });
+    await refreshRequestedRuntimeSources({
+      management: this.descriptor?.management ?? [],
+      contextId,
+      owner,
+      projectPath,
+      providerIds,
+      ...(managementProfileId ? { managementProfileId } : {}),
+      capture: (selected, cwd) => this.managementTargets.captureSourceTarget(selected, guard, cwd),
+    });
   }
 
   /** Main Skills choices derive solely from the original authorized descriptor, including optional runtimes. */

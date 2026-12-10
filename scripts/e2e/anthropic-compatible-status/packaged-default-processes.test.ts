@@ -7,6 +7,30 @@ const root = { pid: 42, parent: 1, birth: '2026-09-10T01:00:00.0000000Z' };
 const child = { pid: 43, parent: 42, birth: '2026-09-10T01:00:01.0000000Z' };
 const other = { pid: 44, parent: 1, birth: '2026-09-10T01:00:02.0000000Z' };
 
+test('idle observation retains only the exact live packaged Host and reports its worker', async () => {
+  const app = { ...root, executable: '/TEST/app' };
+  const host = { ...child, executable: '/TEST/host/node' };
+  const worker = { ...other, parent: host.pid, executable: '/TEST/claude' };
+  const ledger = new DefaultProcessLedger(() => [app, host, worker]);
+  ledger.roots.push(app);
+  assert.deepEqual(await ledger.runtimeQuiet(app.executable, host), [worker]);
+  assert.deepEqual(await ledger.runtimeQuiet(app.executable), [host, worker]);
+  await assert.rejects(ledger.stop({ requireQuiet: true }), /did not settle naturally/);
+});
+
+for (const change of ['birth', 'parent', 'executable', 'missing'] as const) {
+  test('idle observation refuses a changed original packaged Host ' + change, async () => {
+    const app = { ...root, executable: '/TEST/app' };
+    const host = { ...child, executable: '/TEST/host/node' };
+    const changed = { ...host, ...(change === 'birth' ? { birth: other.birth } : {}),
+      ...(change === 'parent' ? { parent: other.pid } : {}),
+      ...(change === 'executable' ? { executable: '/TEST/replacement' } : {}) };
+    const ledger = new DefaultProcessLedger(() => change === 'missing' ? [app] : [app, changed]);
+    ledger.roots.push(app);
+    await assert.rejects(ledger.runtimeQuiet(app.executable, host), /original packaged Host/);
+  });
+}
+
 function fixture() {
   let rows: ProcessIdentity[] = [root, other];
   const signals: number[] = [];

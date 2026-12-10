@@ -34,11 +34,19 @@ export interface CapturedTeamModelRequest {
 }
 
 /** Only providers selected by this original preflight may refresh their private source. */
-export function capturedTeamModelRequestProviders(request: CapturedTeamModelRequest): TeamProviderId[] {
-  return [...new Set([request.providerId, ...(request.providerIds ?? []),
-    ...(request.modelChecks ?? []).map(row => row.providerId),
-    ...(request.selectedModelChecks ?? []).map(row => row.providerId),
-  ].filter((id): id is TeamProviderId => id !== undefined))];
+export function capturedTeamModelRequestProviders(
+  request: CapturedTeamModelRequest
+): TeamProviderId[] {
+  return [
+    ...new Set(
+      [
+        request.providerId,
+        ...(request.providerIds ?? []),
+        ...(request.modelChecks ?? []).map((row) => row.providerId),
+        ...(request.selectedModelChecks ?? []).map((row) => row.providerId),
+      ].filter((id): id is TeamProviderId => id !== undefined)
+    ),
+  ];
 }
 
 type ModelView = Pick<BackendLaunchConfigurationView, 'members'> & {

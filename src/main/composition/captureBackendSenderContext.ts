@@ -1,3 +1,5 @@
+import { createLogger } from '@shared/utils/logger';
+
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
 
 /** Retain the original shell, sender and selected context for asynchronous work. */
@@ -23,6 +25,28 @@ export function withoutHash(value: string): string | null {
     return url.href;
   } catch {
     return null;
+  }
+}
+
+/** Boolean equality witnesses only: no private URLs, project IDs or paths. */
+export function reportBackendSenderRefusal(
+  event: IpcMainInvokeEvent,
+  window: BrowserWindow | null,
+  expectedRendererUrl: string
+): void {
+  try {
+    const contents = window && !window.isDestroyed() ? window.webContents : null;
+    createLogger('IPC:AgentBackend').warn('Captured backend sender refused', {
+      windowAvailable: !!contents && !contents.isDestroyed(),
+      mainSender: event.sender === contents,
+      frameAvailable: !!event.senderFrame,
+      mainFrame: !!contents && event.senderFrame === contents.mainFrame,
+      frameUrl: withoutHash(event.senderFrame?.url ?? '') === withoutHash(expectedRendererUrl),
+      contentsUrl:
+        !!contents && withoutHash(contents.getURL()) === withoutHash(expectedRendererUrl),
+    });
+  } catch {
+    /* An already destroyed frame remains refused. */
   }
 }
 

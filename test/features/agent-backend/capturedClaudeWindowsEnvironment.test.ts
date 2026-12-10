@@ -19,7 +19,8 @@ async function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-claude-windows-env-'))); roots.push(root);
   const config = join(root, 'config'); mkdirSync(config);
   const material = { version: 1 as const, mode: 'compatible' as const, projectPath: root,
-    baseUrl: 'http://127.0.0.1:18439', authToken: 'TEST-private-token',
+    baseUrl: 'http://127.0.0.1:18439', authToken: 'TEST-private-token', apiKey: 'TEST-private-api-key',
+    model: 'gateway/qwen-default', smallFastModel: 'gateway/fast-test',
     credential: { source: 'app-vault' as const, id: 'TEST-key' },
     configFile: captureClaudeConnectionFile(join(root, 'settings.json')),
     keyFile: captureClaudeConnectionFile(join(root, 'vault.json')) };
@@ -44,7 +45,7 @@ async function fixture() {
 it('admits only the exact prepared compatible environment for management and member recipes', async () => {
   const f = await fixture(), environment = f.connection.environment(f.member.environment);
   expect(matchesWindowsLaunchEnvironment(f.connected, f.spec(environment), undefined, f.connection)).toBe(true);
-  const profile = teamModelProbeMechanism(f.member);
+  const profile = { ...teamModelProbeMechanism(f.member), profileId: 'TEST-management', configRevision: 'TEST-config' };
   if (profile.provider !== 'claude') throw new Error('TEST expected Claude');
   const management = applyWindowsEnvironmentSource({ ...profile,
     environmentRecipe: { kind: 'management' as const, profile } }, { sourceKind: 'captured',
@@ -56,6 +57,8 @@ it('admits only the exact prepared compatible environment for management and mem
   for (const changed of [{ ...environment, ANTHROPIC_AUTH_TOKEN: 'TEST-other' },
     { ...environment, ANTHROPIC_BASE_URL: 'http://127.0.0.1:18440' },
     { ...environment, ANTHROPIC_API_KEY: 'TEST-borrowed-key' },
+    { ...environment, ANTHROPIC_MODEL: 'gateway/other-model' },
+    { ...environment, ANTHROPIC_SMALL_FAST_MODEL: 'gateway/other-small-model' },
     { ...environment, NODE_OPTIONS: '--TEST-forged' }])
     expect(matchesWindowsLaunchEnvironment(f.connected, f.spec(changed), undefined, f.connection)).toBe(false);
 });
@@ -77,7 +80,8 @@ it('plain and compatible members admit only the trusted selected prompt flag; ma
 
 it('Main source association refuses reuse of a project credential by another runtime project before decrypt', async () => {
   const f = await fixture(), scope = { teamId: 'TEST-team', projectId: 'TEST-project', workspaceId: 'TEST-workspace' };
-  const seed = teamModelProbeMechanism(f.member);
+  const seed = { ...teamModelProbeMechanism(f.member), profileId: 'TEST-management', configRevision: 'TEST-config' };
+  if (seed.provider !== 'claude') throw new Error('TEST expected Claude');
   const selected: RetainedRuntimeSourceSelection = { seed, record: { revision: 'b'.repeat(64),
     previousRevision: 'e'.repeat(64), commandId: 'TEST-source',
     grant: { targetId: 'c'.repeat(64), ownerId: 'TEST-owner', ownerRevision: 'TEST-v1',
@@ -92,6 +96,7 @@ it('Main source association refuses reuse of a project credential by another run
     origin: { kind: 'runtime', teamId: scope.teamId, memberId: f.member.memberId, scope,
       projectPath: f.root, recipeIdentity: runtimeSourceRecipeIdentity(f.member) } };
   expect(matchesWindowsSourceOrigin(context, selected, original, origin)).toBe(true);
+  if (origin.origin.kind !== 'runtime') throw new Error('TEST expected runtime origin');
   origin.origin = { ...origin.origin, projectPath: join(f.root, 'TEST-other-project') };
   expect(matchesWindowsSourceOrigin(context, selected, original, origin)).toBe(false);
   writeFileSync(f.material.keyFile.path, 'TEST-rotated');

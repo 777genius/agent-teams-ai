@@ -37,6 +37,7 @@ import { shell } from 'electron';
 import {
   captureBackendSenderContext,
   createBackendSenderGuard,
+  reportBackendSenderRefusal,
   withoutHash,
 } from '../composition/captureBackendSenderContext';
 import {
@@ -381,12 +382,17 @@ export async function prepareDesktopCapturedTeam(
         const isCurrent = () =>
           isLatest() && current() && original.feature.authorizeHandle(contextId, connection.handle);
         const requestedProviders = capturedTeamModelRequestProviders(capturedRequest);
-        if (capturedRequest.cwd && requestedProviders.some(id => id === 'opencode' || id === 'anthropic'))
+        if (
+          capturedRequest.cwd &&
+          requestedProviders.some((id) => id === 'opencode' || id === 'anthropic')
+        )
           await original.feature.refreshLaunchConfiguration(
             contextId,
             capturedRequest.cwd,
             { isCurrent },
-            connection.handle, undefined, requestedProviders
+            connection.handle,
+            undefined,
+            requestedProviders
           );
         return await original.feature.prepareCapturedModels(connection.handle, capturedRequest, {
           isCurrent,
@@ -580,7 +586,8 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
   const selected = Boolean(path || sha256) || env.AGENT_TEAMS_BACKEND !== 'legacy';
   initializeLinuxChildLaunch(env);
   const feature = new DesktopBackendFeature({
-    captureClaudeConnection: (projectPath, original) => providerConnectionService.captureClaudeConnection(projectPath, original),
+    captureClaudeConnection: (projectPath, original) =>
+      providerConnectionService.captureClaudeConnection(projectPath, original),
     // Partial/invalid configuration must fail closed, not select another backend.
     descriptor: path || sha256 ? { path: path ?? '', sha256: sha256 ?? '' } : null,
     resolveFirstSelection:
@@ -653,21 +660,7 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
     );
     if (context === null && !reportedSenderRefusal) {
       reportedSenderRefusal = true;
-      // Boolean equality witnesses only: no private URLs, project IDs or paths.
-      try {
-        const contents = window && !window.isDestroyed() ? window.webContents : null;
-        createLogger('IPC:AgentBackend').warn('Captured backend sender refused', {
-          windowAvailable: !!contents && !contents.isDestroyed(),
-          mainSender: event.sender === contents,
-          frameAvailable: !!event.senderFrame,
-          mainFrame: !!contents && event.senderFrame === contents.mainFrame,
-          frameUrl: withoutHash(event.senderFrame?.url ?? '') === withoutHash(expectedRendererUrl),
-          contentsUrl:
-            !!contents && withoutHash(contents.getURL()) === withoutHash(expectedRendererUrl),
-        });
-      } catch {
-        /* An already destroyed frame remains refused. */
-      }
+      reportBackendSenderRefusal(event, window, expectedRendererUrl);
     }
     return context;
   };

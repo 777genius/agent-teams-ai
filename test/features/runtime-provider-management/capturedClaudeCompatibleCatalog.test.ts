@@ -4,15 +4,18 @@ import { resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { readCapturedClaudeStatus } from '../../../src/features/runtime-provider-management/main/adapters/output/capturedClaudeMetadata';
+import { getAnthropicRuntimeDefaultLaunchModel } from '../../../src/shared/utils/providerDefaultModel';
 import { hasAuthoritativeProviderLaunchEvidence } from '../../../src/shared/utils/providerStatusAuthority';
 
 import type { CapturedProviderManagement } from '../../../src/features/agent-backend/main';
 
 afterEach(() => vi.unstubAllGlobals());
-function fixture() {
+function fixture(model?: string, apiKey?: string) {
   let current = true;
   const material = { version: 1 as const, mode: 'compatible' as const, projectPath: null,
-    baseUrl: 'http://127.0.0.1:18439/v1', authToken: 'TEST-secret-token',
+    baseUrl: 'http://127.0.0.1:18439/v1', authToken: apiKey ? '' : 'TEST-secret-token',
+    ...(apiKey ? { apiKey } : {}),
+    ...(model ? { model } : {}), smallFastModel: 'TEST-private-small-model',
     credential: { source: 'app-vault' as const, id: 'TEST-key' },
     configFile: { state: 'absent' as const, path: resolve('TEST-settings') },
     keyFile: { state: 'absent' as const, path: resolve('TEST-vault') } };
@@ -34,12 +37,37 @@ it('projects the same captured Bearer endpoint catalog without granting native m
     redirect: 'error', method: 'GET', headers: { Authorization: 'Bearer TEST-secret-token', 'anthropic-version': '2023-06-01' },
   }));
   expect(result.status).toMatchObject({ authenticated: true, verificationState: 'verified',
+    backend: { kind: 'anthropic-compatible' },
     capabilities: { teamLaunch: false, oneShot: false }, models: ['TEST-custom-model'],
     modelCatalog: { source: 'anthropic-compatible-api', defaultModelId: null, defaultLaunchModel: null } });
   expect(hasAuthoritativeProviderLaunchEvidence(result.status)).toBe(false);
   expect(f.request).not.toHaveBeenCalled();
-  for (const privateValue of [f.material.authToken, f.material.baseUrl, f.target.profileId])
+  expect(result.status.effectiveDefaultModel).toBeNull();
+  for (const privateValue of [f.material.authToken, f.material.baseUrl, f.material.smallFastModel, f.target.profileId])
     expect(JSON.stringify(result.status)).not.toContain(privateValue);
+});
+
+it('preserves the exact configured Default independently of catalog ordering', async () => {
+  const f = fixture('gateway/qwen-default');
+  f.fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ data: [
+    { id: 'gateway/first-catalog-model' }, { id: 'gateway/qwen-default' },
+  ] })));
+  const { status } = await f.read();
+  expect(status.effectiveDefaultModel).toBe('gateway/qwen-default');
+  expect(getAnthropicRuntimeDefaultLaunchModel(status)).toBe('gateway/qwen-default');
+  expect(status.modelCatalog?.defaultLaunchModel).toBeNull();
+  expect(hasAuthoritativeProviderLaunchEvidence(status)).toBe(false);
+  expect(JSON.stringify(status)).not.toContain(f.material.smallFastModel);
+});
+
+it('uses the same inherited API key for its catalog without exposing it or granting native execution', async () => {
+  const f = fixture(undefined, 'TEST-inherited-api-key'), { status } = await f.read();
+  expect(f.fetcher).toHaveBeenCalledWith('http://127.0.0.1:18439/v1/models', expect.objectContaining({
+    redirect: 'error', headers: { 'x-api-key': 'TEST-inherited-api-key', 'anthropic-version': '2023-06-01' },
+  }));
+  expect(status.authMethod).toBe('api_key');
+  expect(JSON.stringify(status)).not.toContain('TEST-inherited-api-key');
+  expect(hasAuthoritativeProviderLaunchEvidence(status)).toBe(false);
 });
 
 it('rotation while the request is pending cannot publish verified status for another original', async () => {

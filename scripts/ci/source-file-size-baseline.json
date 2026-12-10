@@ -40,7 +40,7 @@
     "src/main/services/infrastructure/NotificationManager.ts": 1504,
     "src/main/services/infrastructure/OpenCodeRuntimeInstallerService.ts": 1042,
     "src/main/services/runtime/ClaudeMultimodelBridgeService.ts": 2010,
-    "src/main/services/runtime/ProviderConnectionService.ts": 1753,
+    "src/main/services/runtime/ProviderConnectionService.ts": 1748,
     "src/main/services/team/AgentTeamsMcpHttpServer.ts": 1400,
     "src/main/services/team/ChangeExtractorService.ts": 1739,
     "src/main/services/team/TaskChangeComputer.ts": 1312,

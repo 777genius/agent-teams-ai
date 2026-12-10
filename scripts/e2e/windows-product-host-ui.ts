@@ -32,6 +32,19 @@ export function readWindowsHostMemberGeneration(value: unknown): string {
   return generation;
 }
 
+/** Restart replaces one native generation while retaining the same ordinary Team/run. */
+export function readWindowsHostRestartGeneration(before: Row, after: Row, member: string): string {
+  assert.equal(after.teamName, before.teamName, 'Restart changed the original Host Team');
+  assert.equal(after.runId, before.runId, 'Restart changed the original Host run or roster');
+  const original = row(row(before.members)[member]), current = row(row(after.members)[member]);
+  const generation = readWindowsHostMemberGeneration(current);
+  assert.notEqual(generation, readWindowsHostMemberGeneration(original), 'Restart retained the old generation');
+  assert.equal(current.providerId, original.providerId, 'Restart changed the original provider');
+  assert.equal(current.runtimeModel, original.runtimeModel, 'Restart changed the original model');
+  assert.equal(current.cwd, original.cwd, 'Restart changed the original project');
+  return generation;
+}
+
 /** Public canonical reads only. All writes in this fixture use the visible original controls. */
 export async function readWindowsHostTeam(
   cdp: Pick<UiCdpPort, 'evaluate'>,
@@ -142,8 +155,19 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     assert.equal(run.launchId, team.launchId, 'The original native run cannot be replaced');
     return value;
   };
-  const createTeam = async (name: string): Promise<WindowsHostTeam> => {
+  const createTeam = async (name: string, initial: {
+    memberName?: 'alice' | 'worker';
+    prompt?: string;
+    createTimeoutMs?: 180_000 | 240_000;
+  } = {}): Promise<WindowsHostTeam> => {
     assert.match(name, /^test-opencode-[a-z0-9-]+$/);
+    const memberName = initial.memberName ?? 'alice';
+    assert.ok(memberName === 'alice' || memberName === 'worker');
+    const prompt = initial.prompt ??
+      'Disposable Windows product E2E. Do not use tools or access files unless an explicit WIN_NATIVE_TOOL directive arrives.';
+    assert.ok(prompt.length > 0 && prompt.length <= 4096 && !prompt.includes('\0'));
+    const createTimeoutMs = initial.createTimeoutMs ?? 180_000;
+    assert.ok(createTimeoutMs === 180_000 || createTimeoutMs === 240_000);
     await openOriginalCreateForm(cdp, ui, options.projectPath, name);
     const create = '[data-testid="create-team-page"]';
     await checked(create + ' #sync-models-with-lead', false, 'original independent member models');
@@ -161,21 +185,19 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     await ui.waitRead(`document.querySelector(${desktopJsLiteral(create + ' #team-project-context-mode')})?.textContent.includes('Shared across projects')`,
       'original shared project history retained');
     await checked(create + ' #create-skip-permissions', true, 'original disposable-project permissions');
-    await replace(create + ' #team-prompt',
-      'Disposable Windows product E2E. Do not use tools or access files unless an explicit WIN_NATIVE_TOOL directive arrives.',
-      'original disposable-project prompt');
+    await replace(create + ' #team-prompt', prompt, 'original disposable-project prompt');
     await checked(create + ' #launch-team', true, 'original immediate launch');
     await ui.scrollTo(create + ' button[aria-label="Edit as JSON"]', 'original member editor');
     await ui.click(create + ' button[aria-label="Edit as JSON"]', 'open original member JSON editor');
     await replace(create + ' .cm-editor .cm-content .cm-line:first-child', JSON.stringify([
-      { name: 'alice', providerId: 'anthropic', model: 'claude-sonnet-4-6',
-        role: 'Disposable Windows E2E teammate' },
-    ], null, 2), 'original Alice configuration');
-    await ui.waitRead(`document.querySelector(${desktopJsLiteral(create + ' [data-role="member-row"] input[aria-label="Member 1 name"]')})?.value==='alice'`,
-      'one original Alice definition');
+      { name: memberName, providerId: 'anthropic', model: 'claude-sonnet-4-6',
+        role: memberName === 'worker' ? 'Test worker' : 'Disposable Windows E2E teammate' },
+    ], null, 2), 'original member configuration');
+    await ui.waitRead(`document.querySelector(${desktopJsLiteral(create + ' [data-role="member-row"] input[aria-label="Member 1 name"]')})?.value===${desktopJsLiteral(memberName)}`,
+      'one original member definition');
     await ui.scrollTo(create + ' button', 'original Create action', 'Create');
     await ui.click(create + ' button', 'create original Host Team once', 'Create');
-    await ui.waitRead(`!document.querySelector(${desktopJsLiteral(create + ' #team-name')})`, 'original Create completed', 180_000);
+    await ui.waitRead(`!document.querySelector(${desktopJsLiteral(create + ' #team-name')})`, 'original Create completed', createTimeoutMs);
     const key = await ui.waitRead("(() => {const key=window.__agentTeamsDevStore?.getState().selectedTeamName;return typeof key==='string'&&key.startsWith('host-team:')?key:null;})()",
       'normal Host-created Team selected');
     assert.equal(typeof key, 'string');
@@ -186,7 +208,7 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
       if (typeof observed.runtime.runId !== 'string' || !observed.alive) return false;
       state = observed;
       return true;
-    }, 180_000);
+    }, createTimeoutMs);
     assert.ok(state);
     assert.equal(typeof state.runtime.runId, 'string');
     const run = parseHostTeamRunId(state.runtime.runId as string);
@@ -234,11 +256,49 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     await ui.waitRead("document.querySelector('.message-composer-flat-layout textarea')?.value===''",
       'original addressed input accepted', 60_000);
   };
+  const restartMember = async (team: WindowsHostTeam, member: string) => {
+    assert.ok(member !== 'team-lead' && member.length > 0 && member.length <= 128);
+    await selectTeam(team);
+    const before = await readTeam(team);
+    const original = row(row(before.runtime.members)[member]);
+    const generation = readWindowsHostMemberGeneration(original);
+    assert.equal(original.restartable, true, 'Original Host member must allow ordinary Restart');
+    await ui.scrollTo('[data-section-id="team"] [role="button"] span', 'original member detail', member);
+    await selected(team);
+    await ui.click('[data-section-id="team"] [role="button"] span', 'open original member detail', member);
+    await ui.waitRead(`document.querySelector('[role="dialog"] h2')?.textContent?.trim()===${desktopJsLiteral(member)}`,
+      'exact original member detail');
+    await ui.scrollTo('[role="dialog"] button', 'original member Restart', 'Restart');
+    await selected(team);
+    const current = await readTeam(team);
+    assert.equal(current.runtime.runId, before.runtime.runId);
+    assert.equal(readWindowsHostMemberGeneration(row(current.runtime.members)[member]), generation,
+      'Original member changed before physical Restart');
+    await ui.click('[role="dialog"] button', 'restart original member once', 'Restart');
+    await ui.waitRead(`(() => {const dialog=document.querySelector('[role="dialog"]');
+      if(dialog?.querySelector('h2')?.textContent?.trim()!==${desktopJsLiteral(member)})return false;
+      const buttons=[...dialog.querySelectorAll('button')].filter(button=>button.textContent.trim()==='Restart');
+      return buttons.length===1&&!buttons[0].disabled;})()`, 'original Restart operation settled', 240_000);
+    const readyDeadline = Date.now() + 180_000;
+    const after = row(await options.wait('new original Host member generation', async () => {
+      const observed = await readTeam(team);
+      assert.equal(observed.runtime.runId, before.runtime.runId);
+      const entry = row(observed.runtime.members)[member];
+      if (!entry || row(entry).alive !== true || row(entry).runtimeGeneration === generation) return false;
+      readWindowsHostRestartGeneration(before.runtime, observed.runtime, member);
+      return observed.runtime;
+    }, 180_000));
+    const newGeneration = readWindowsHostRestartGeneration(before.runtime, after, member);
+    await selected(team);
+    await ui.click('[role="dialog"] button', 'close original member detail', 'Close');
+    await ui.waitRead('!document.querySelector(\'[role="dialog"]\')', 'original member detail closed');
+    return { generation, newGeneration, readyDeadline };
+  };
   const stopTeam = async (team: WindowsHostTeam) => {
     await selectTeam(team);
     await ui.scrollTo('button[aria-label="Stop"]', 'original whole Team Stop');
     await selected(team);
     await ui.click('button[aria-label="Stop"]', 'stop original Host Team once', 'Stop');
   };
-  return { createTeam, addMember, selectTeam, sendMember, stopTeam, readTeam };
+  return { createTeam, addMember, selectTeam, sendMember, restartMember, stopTeam, readTeam };
 }

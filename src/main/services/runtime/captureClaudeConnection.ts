@@ -4,11 +4,18 @@ import {
   claudeConnectionMaterialSchema,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
-import { getAnthropicCompatibleEndpointIssue, isUsableAnthropicCompatibleEndpoint } from './anthropicCompatibleEndpoint';
+import {
+  getAnthropicCompatibleEndpointIssue,
+  isAnthropicCompatibleBaseUrl,
+} from './anthropicCompatibleEndpoint';
+import { resolveAnthropicConnectionMode } from './providerRuntimeEnv';
 
 import type { ApiKeyService } from '../extensions/apikeys/ApiKeyService';
 import type { ConfigManager } from '../infrastructure/ConfigManager';
-import type { CapturedClaudeConnection, ClaudeConnectionReference } from '@agent-teams/legacy-agent-host/runtime-sources';
+import type {
+  CapturedClaudeConnection,
+  ClaudeConnectionReference,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 
 /** Existing Main owners produce one immutable original; Host never reads/decrypts vault contents. */
 export async function captureClaudeConnection(options: {
@@ -16,46 +23,100 @@ export async function captureClaudeConnection(options: {
   config: ConfigManager;
   projectPath: string | null;
   original?: ClaudeConnectionReference;
-  externalToken(): string | undefined;
+  externalEnv(
+    name:
+      | 'ANTHROPIC_BASE_URL'
+      | 'ANTHROPIC_AUTH_TOKEN'
+      | 'ANTHROPIC_API_KEY'
+      | 'ANTHROPIC_MODEL'
+      | 'ANTHROPIC_SMALL_FAST_MODEL'
+  ): string | undefined;
 }): Promise<CapturedClaudeConnection | undefined> {
-  const endpoint = options.config.getConfig().providerConnections.anthropic.compatibleEndpoint;
-  const issue = getAnthropicCompatibleEndpointIssue(endpoint);
-  if (issue) throw new Error(issue);
-  if (!isUsableAnthropicCompatibleEndpoint(endpoint)) return undefined;
-  const baseUrl = endpoint.baseUrl.trim();
+  const readRoute = () => {
+    const preference = options.config.getConfig().providerConnections.anthropic;
+    const issue = getAnthropicCompatibleEndpointIssue(preference.compatibleEndpoint);
+    if (issue) throw new Error(issue);
+    const mode = resolveAnthropicConnectionMode(preference);
+    const baseUrl =
+      mode === 'compatible'
+        ? preference.compatibleEndpoint.baseUrl.trim()
+        : mode === 'auto'
+          ? options.externalEnv('ANTHROPIC_BASE_URL')?.trim()
+          : undefined;
+    return { mode, baseUrl };
+  };
+  const { mode, baseUrl } = readRoute();
+  if (!baseUrl || !isAnthropicCompatibleBaseUrl(baseUrl)) return undefined;
+  const model = options.externalEnv('ANTHROPIC_MODEL')?.trim() || undefined;
+  const smallFastModel = options.externalEnv('ANTHROPIC_SMALL_FAST_MODEL')?.trim() || undefined;
+  const external = options.externalEnv('ANTHROPIC_AUTH_TOKEN')?.trim() ?? '';
+  const apiKey = mode === 'auto' ? (options.externalEnv('ANTHROPIC_API_KEY')?.trim() ?? '') : '';
   const configFile = captureClaudeConnectionFile(options.config.getConfigPath());
   const currentEndpoint = () => {
     assertClaudeConnectionFile(configFile);
-    const actual = options.config.getConfig().providerConnections.anthropic.compatibleEndpoint;
-    if (!isUsableAnthropicCompatibleEndpoint(actual) || actual.baseUrl.trim() !== baseUrl)
+    const actual = readRoute();
+    if (
+      actual.mode !== mode ||
+      actual.baseUrl !== baseUrl ||
+      (options.externalEnv('ANTHROPIC_MODEL')?.trim() || undefined) !== model ||
+      (options.externalEnv('ANTHROPIC_SMALL_FAST_MODEL')?.trim() || undefined) !== smallFastModel
+    )
       throw new Error('Captured Claude connection changed');
   };
   currentEndpoint();
   if (options.original && options.original.projectPath !== options.projectPath)
     throw new Error('Captured credential scope changed');
-  const originalId = options.original
-    ? options.original.credential.source === 'app-vault' ? options.original.credential.id : null
-    : undefined;
-  const key = await options.keys.capturePreferredOriginal('ANTHROPIC_AUTH_TOKEN', options.projectPath ?? undefined, originalId);
+  const originalId =
+    mode !== 'compatible'
+      ? null
+      : options.original
+        ? options.original.credential.source === 'app-vault'
+          ? options.original.credential.id
+          : null
+        : undefined;
+  const key = await options.keys.capturePreferredOriginal(
+    'ANTHROPIC_AUTH_TOKEN',
+    options.projectPath ?? undefined,
+    originalId
+  );
   currentEndpoint();
-  const external = options.externalToken()?.trim() ?? '';
   const stored = key.value?.trim() ?? '';
   const material = claudeConnectionMaterialSchema.parse({
-    version: 1, mode: 'compatible', projectPath: options.projectPath, baseUrl,
-    credential: stored && key.id ? { source: 'app-vault', id: key.id }
-      : external ? { source: 'environment' } : { source: 'none' },
-    authToken: stored || external, configFile, keyFile: key.file,
+    version: 1,
+    mode: 'compatible',
+    projectPath: options.projectPath,
+    baseUrl,
+    credential:
+      stored && key.id
+        ? { source: 'app-vault', id: key.id }
+        : external || apiKey
+          ? { source: 'environment' }
+          : { source: 'none' },
+    authToken: stored || external,
+    configFile,
+    keyFile: key.file,
+    ...(apiKey ? { apiKey } : {}),
+    ...(model ? { model } : {}),
+    ...(smallFastModel ? { smallFastModel } : {}),
   });
   let lost = false;
   const assertCurrent = () => {
     if (lost) throw new Error('Captured Claude connection changed');
     try {
-      currentEndpoint(); assertClaudeConnectionFile(material.keyFile);
-      if (!stored && (options.externalToken()?.trim() ?? '') !== external)
+      currentEndpoint();
+      assertClaudeConnectionFile(material.keyFile);
+      if (!stored && (options.externalEnv('ANTHROPIC_AUTH_TOKEN')?.trim() ?? '') !== external)
         throw new Error('Captured Claude connection changed');
-    } catch (error) { lost = true; throw error; }
+      if (mode === 'auto' && (options.externalEnv('ANTHROPIC_API_KEY')?.trim() ?? '') !== apiKey)
+        throw new Error('Captured Claude connection changed');
+    } catch (error) {
+      lost = true;
+      throw error;
+    }
   };
   assertCurrent();
-  Object.freeze(material.configFile); Object.freeze(material.keyFile); Object.freeze(material.credential);
+  Object.freeze(material.configFile);
+  Object.freeze(material.keyFile);
+  Object.freeze(material.credential);
   return Object.freeze({ material: Object.freeze(material), assertCurrent });
 }

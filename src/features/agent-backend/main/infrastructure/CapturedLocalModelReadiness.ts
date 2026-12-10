@@ -651,7 +651,11 @@ export function captureCreatedTeamConversation(options: {
   contextId: string;
   guard: NonNullable<BoundBackendCommand['guard']>;
   requestTimeoutMs: number;
-  refreshSources(cwd: string, managementProfileId: string | undefined, providerIds: readonly string[]): Promise<void>;
+  refreshSources(
+    cwd: string,
+    managementProfileId: string | undefined,
+    providerIds: readonly string[]
+  ): Promise<void>;
   register(record: TeamRegistryRecord): Promise<void>;
 }) {
   let preparedSources: Promise<void> | undefined;
@@ -690,13 +694,26 @@ export function captureCreatedTeamConversation(options: {
         if (hasOpenCode(captured)) {
           if (!readiness) return held();
           captureOrigin ??= capturedCreateReadiness(options.router, options.owner, () =>
-            assertBackendRequestGuard(options.guard));
+            assertBackendRequestGuard(options.guard)
+          );
         }
-        const providers = [...new Set([captured.draft.savedSettings.providerId ?? 'anthropic',
-          ...captured.draft.members.map(row => row.memberSettings.providerId ?? captured.draft.savedSettings.providerId ?? 'anthropic')])];
-        if (providers.some(provider => provider === 'opencode' || provider === 'anthropic')) {
-          preparedSources ??= options.refreshSources(captured.draft.savedSettings.cwd,
-            captured.managementProfileId, providers);
+        const providers = [
+          ...new Set([
+            captured.draft.savedSettings.providerId ?? 'anthropic',
+            ...captured.draft.members.map(
+              (row) =>
+                row.memberSettings.providerId ??
+                captured.draft.savedSettings.providerId ??
+                'anthropic'
+            ),
+          ]),
+        ];
+        if (providers.some((provider) => provider === 'opencode' || provider === 'anthropic')) {
+          preparedSources ??= options.refreshSources(
+            captured.draft.savedSettings.cwd,
+            captured.managementProfileId,
+            providers
+          );
           await preparedSources;
         }
       }

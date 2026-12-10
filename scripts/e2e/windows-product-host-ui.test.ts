@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createDesktopUiControls } from '../legacy-agent-host/desktop-ui-controls.ts';
-import { readWindowsHostMemberGeneration, readWindowsHostTeam } from './windows-product-host-ui.ts';
+import { readWindowsHostMemberGeneration, readWindowsHostRestartGeneration,
+  readWindowsHostTeam } from './windows-product-host-ui.ts';
 
 test('native Windows focus observation never enables Chromium focus emulation', async () => {
   const calls: string[] = [];
@@ -50,4 +51,29 @@ test('ordinary Team observation uses only public read operations', async () => {
   assert.equal(observed.alive, true);
   assert(expression.includes("import('/api/index.ts')"));
   assert(!/\.(?:createTeam|addMember|sendMessage|stop)\(/.test(expression));
+});
+
+const runtime = (generation: string) => ({ teamName: team.key, runId: 'original-run', members: {
+  worker: { alive: true, runtimeGeneration: generation, providerId: 'anthropic',
+    runtimeModel: 'claude-sonnet-4-6', cwd: 'C:\\TEST\\original-project' },
+} });
+
+test('Restart qualifies a new native generation only for the same run, provider, model and project', () => {
+  assert.equal(readWindowsHostRestartGeneration(runtime('generation:1'), runtime('generation:2'), 'worker'),
+    'generation:2');
+});
+
+test('Restart cannot accept an unchanged generation, retired member or redirected Team/run', () => {
+  for (const change of [
+    (value: ReturnType<typeof runtime>) => { value.members.worker.runtimeGeneration = 'generation:1'; },
+    (value: ReturnType<typeof runtime>) => { value.members.worker.alive = false; },
+    (value: ReturnType<typeof runtime>) => { value.teamName = 'host-team:foreign'; },
+    (value: ReturnType<typeof runtime>) => { value.runId = 'another-run'; },
+    (value: ReturnType<typeof runtime>) => { value.members.worker.providerId = 'opencode'; },
+    (value: ReturnType<typeof runtime>) => { value.members.worker.runtimeModel = 'another-model'; },
+    (value: ReturnType<typeof runtime>) => { value.members.worker.cwd = 'C:\\TEST\\foreign-project'; },
+  ]) {
+    const after = runtime('generation:2'); change(after);
+    assert.throws(() => readWindowsHostRestartGeneration(runtime('generation:1'), after, 'worker'));
+  }
 });

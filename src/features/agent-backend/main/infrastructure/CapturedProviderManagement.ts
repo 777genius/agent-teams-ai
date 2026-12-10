@@ -114,10 +114,17 @@ export function captureProviderManagement(options: {
     if (!retained) connection?.assertCurrent();
   };
   return Object.freeze({
-    ...(connection && material ? { readClaudeConnection: () => {
-      check(false, 'not-dispatched');
-      return { material: structuredClone(material), assertCurrent: () => check(false, 'not-dispatched') };
-    } } : {}),
+    ...(connection && material
+      ? {
+          readClaudeConnection: () => {
+            check(false, 'not-dispatched');
+            return {
+              material: structuredClone(material),
+              assertCurrent: () => check(false, 'not-dispatched'),
+            };
+          },
+        }
+      : {}),
     targetId: options.targetId,
     ...(targetIdentity ? { targetIdentity } : {}),
     profileId,

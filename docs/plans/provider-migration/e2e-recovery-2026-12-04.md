@@ -2734,3 +2734,219 @@ original 60-second whole-test bound during the precommit model-limits probe.
 All 7,549 captured source/dist/test inputs and both Node binaries are unchanged.
 Its final receipt is absent; restart and cleanup are unqualified. Preserve that
 local FAIL without rerun or timeout changes; ordinary CI includes the same case.
+
+### Preserve the inherited Claude compatible route and configured Default
+
+M01/M15, observable main baseline `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`,
+candidate `ab09834dfe59f6bbf0d31e2c5d4e8551fb6125f8`. The original packaged
+Windows qualification on #1330 `ac1bbd96de58ca7192e95b25bbbf7d024cbc79df`
+(run `48579061400`, PASS) exercises Auto auth, a disabled/empty stored
+compatible endpoint and only the four inherited `ANTHROPIC_BASE_URL`,
+`ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL` inputs.
+Configured Default intentionally differs from the first returned catalog model.
+Stage 1 currently returns no captured connection when the stored endpoint is
+disabled; its finite Host profile also drops those inherited inputs, and its
+compatible status omits the existing `effectiveDefaultModel` field. This loses
+the existing route and config-only saved model before native inference.
+
+Keep `ProviderConnectionService` and its captured connection/private KDF handoff
+as the owners. Preserve configured endpoint and stored credential precedence,
+capture the inherited effective route/model inputs immutably, guard rotation,
+and expose only the existing public effective-default field. The small model
+remains a private SDK input. Do not serialize raw credentials into durable
+profiles, select the first catalog row, add a policy/store/IPC, or mask the
+regression with a Settings write. Root owns these production changes.
+
+The existing packaged harness must follow normal Host Create/config-only Save,
+Launch, Composer, Stop and natural Quit. Agent `pr1340` owns its six existing
+harness files and nearest TEST controls. Reuse public read-only Host evidence
+and exact PID/birth/executable provenance; no packaged DEV bridge, fork CLI
+execution, deadline increase or broad persistent-process exclusion. A captured
+persistent Host may be excluded from idle-work observation only; natural Quit
+must still retire it and unknown/live work remains a failure.
+
+Plan estimate: 100–180 production LOC and 250–450 harness/control LOC;
+complexity 5/10, reliability 8/10, confidence 7/10 before qualification. Verify
+the original connection/catalog/default-model controls, targeted inherited
+route/rotation regression, scoped lint and available strict projects, then the
+original packaged Windows lane on the final published tree. Native inference
+and final process retirement stay unqualified until that actual lane passes.
+
+Packaged Windows run `48597945044`, job `149335740619`, fails its unchanged
+seed-to-start harness control before any native action: the fixture's substituted
+`packaged.mjs` omits the real `fingerprint` and `packagedDrainSnapshot` exports now
+imported by `diagnostic-restart.mjs`. M01/M15, same main/candidate baseline above.
+Agent `workspace982` owns the one-file fixture export repair; keep all launch,
+identity, stop and original control assertions. Reuse the real helper exports,
+then run the original named control. Estimate 1–3 LOC; complexity 1/10,
+reliability 9/10, confidence 9/10. This does not qualify native Windows execution.
+
+Root's inherited-route regression fails on original `ab09834d` (one selected
+case, exit 1, 3.169 s): the captured connection is undefined. The patch reuses
+`resolveAnthropicConnectionMode`: explicit OAuth/API-key mode does not inherit
+the route; Auto uses the external token and captures only vault metadata;
+configured-compatible mode keeps its endpoint/stored-token precedence. Route,
+models and the selected token remain guarded across the asynchronous capture
+and every later currentness check. Optional model inputs enter the existing
+private protected-material fingerprint/SDK environment, not the durable source
+reference. Existing renderer/IPC fields carry the effective default and backend.
+
+Strict Host build passes (3.948 s). The original six-file Vitest cohort reaches
+52/53; its new UI-default assertion identifies the existing successful catalog
+projection retaining the default `statusCheckErrorCode=unavailable`. Clear that
+error only on successful current catalog projection. The complete catalog file
+then passes 8/8 (8.171 s); the other five files passed 45/45 without changes.
+The original real-SDK protocol handoff file passes 4/4 on Node 24.21.0 (4.901 s),
+retaining both launch environment checks, explicit probe model, all rotation
+refusals and durable plaintext absence. This is a controlled process port, not
+native vendor inference. Scoped lint initially rejects only import ordering;
+sorting those two imports resolves it. Source-size and provisioning guards pass.
+Independent source review approves the four production files and four controls.
+Root receipts are under `evidence/claude-inherited-route/`; the packaged lane
+still must qualify actual normal UI/native execution on the published tree.
+
+The repaired OpenCode packaged fixture passes its original named parent and
+six nested controls: 7/7, zero skips, Node 26.12.1, 8.410 s. All 23 captured
+harness inputs remain unchanged during that check. Only the two missing real
+helper reexports changed; no assertions or native-execution claims changed.
+Receipt: `evidence/ci-ab09834d-packaged-handoff/`.
+
+### Follow the original Host UI in the remaining peer and Windows restart lanes
+
+M01/M03/M08, main baseline `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`,
+candidate `ab09834dfe59f6bbf0d31e2c5d4e8551fb6125f8`. The real Linux and Windows
+provider-count UI steps pass (cold Dashboard plus Anthropic/Codex/OpenCode Manage).
+Their later existing Alice/Bob and Windows restart lanes stop at
+`product-team-create` / `create-real-team` with `Captured Host creation unavailable`.
+Both harnesses still mutate the old `teams.createTeam` facade, then depend on
+old runtime PID/inbox/run storage. That facade does route into captured creation;
+its generic error alone does not identify the underlying refusal or prove that
+raw Create is unconditionally prohibited. The actual new Host UI is the accepted
+normal route and supplies its original readiness/creation flow. Translate the
+harness without treating this as proof that the native refusal is already fixed.
+
+Adapt only those existing scenarios and their nearest necessary helpers. Keep
+four committed peer reads, distinct addressed runtime sessions, selected model,
+normal Stop, and the Windows original member restart/tool/console/descendant
+retirement proofs. Use normal existing controls and public captured Host reads;
+preserve exact native PID/birth custody where an OS proof is required. No new
+launch API, alternate execution, provider pins, deadlines or assertion removal.
+Agent `workspace982` owns `windows-product-teammate-restart.mjs` and only the
+needed additions to its existing `windows-product-host-ui.ts` helper. After
+freezing its packaged Claude work, agent `pr1340` owns the Alice/Bob harness,
+its existing peer-model/proof helpers and nearest controls; root reviews both.
+Estimate 150–300 LOC per harness; complexity 6/10, reliability 8/10, confidence
+7/10 pending actual native qualification. Keep the original failed receipts
+under `evidence/ci-ab09834d/`; source/control checks cannot replace those native
+journeys. Existing workflow definitions and mandatory gates remain unchanged.
+
+Review of the pending inherited-route fix also identifies an existing Auto
+API-key input that must be preserved: the Windows tool/restart fixture supplies
+`ANTHROPIC_BASE_URL` plus `ANTHROPIC_API_KEY`, and the currently passing native
+Claude lanes use that original selected environment. Capturing such a route as
+an empty Bearer connection would clear its API key. Extend only the same private
+captured material to retain this existing Auto input, with the same immutable
+currentness/KDF/Windows environment guards; configured-compatible token policy
+does not change. Verify API-key-only capture/catalog/SDK overlay and rotation
+alongside the original four-input Bearer case. No new authentication mode or
+durable credential field is introduced. Estimated additional delta 15–30 LOC;
+complexity 3/10, reliability 8/10, confidence 8/10 before controls.
+
+The Windows restart translation also updates the existing
+`windows-product-native-identity.mjs` observer: private captured connection
+credentials need not appear in the durable seed. Retain all SDK/broker/package
+hashes and Main/actor identity checks, observe the original captured source
+reference, and bind the local model/tool result to its unique nonce. This is
+route/native execution evidence, not authenticated vendor inference; the shared
+synthetic model server does not validate authentication headers.
+
+The current Windows updater job `149335751212` and Linux updater job
+`149335755112` fail before native execution on the same eight root TypeScript
+diagnostics in three TEST fixtures. Complete management profiles must include
+their existing profile/revision identities; a runtime-origin mutation must retain
+its discriminant; budget-stop fake replies must satisfy the original JsonValue
+port; descriptor Windows PATH is observed through its string-map type while
+retaining the original no-POSIX-path assertion. Root owns those corrections and their
+original finite tests. No production/profile contract, timeout or assertion is
+relaxed; native updater execution remains unqualified. Estimate 8–15 LOC,
+complexity 2/10, reliability 9/10, confidence 9/10 after compiler confirmation.
+
+Alice/Bob source mapping identifies the pre-submit refusal precisely: its old
+request lacks both `command` and `createdTeamReadiness`, required by the existing
+`createLaunchedHostTeam` before dispatch. Original UI preparation supplies them.
+The existing Host `message_send` also has a strict commandId/to/text contract;
+its plain-text native input does not carry the fork-only envelope. Agent `pr1340`
+will adapt the existing three TEST harness/fixture/proof files and nearest finite
+controls. Four peer read proofs must bind real completed command receipts to
+physical messages, admitted outbox deliveries, original native input success,
+actual model observation and the two distinct native session/generation pairs.
+Preserve human-seed/report correlation through captured IDs, not fabricated old
+relay fields. Estimated TEST-only delta is revised to 400–650 LOC for that full
+contract translation; no production protocol or assertion is weakened.
+
+Notification job `149335748813` identifies exactly 20 changed `src` files that
+fail the existing production formatting gate. Apply the repository formatter
+only to those reported files, preserving behavior and the source-size ratchet.
+This is required qualification cleanup of the existing migration diff, not a
+repository-wide format pass. Compare parsed TypeScript syntax before/after and
+retain the existing compiler/control receipts for unchanged behavior. Any frozen
+file cap must be satisfied through the nearest existing owning helper, without
+adding exemptions or formatter suppressions.
+
+The required formatter exposes only two size violations: `agentBackend.ts`
+804/800 and `ProviderConnectionService.ts` 1754/1753. Move the existing
+sender-refusal diagnostic unchanged into its existing sender-context helper;
+move the existing shell-before-process environment lookup unchanged into the
+existing runtime-environment helper, keeping the service delegate. This retains
+ownership, predicates, ordering and error handling while satisfying both gates.
+No new abstraction, exception or behavior is added. Estimate 25–35 moved LOC;
+complexity 2/10, reliability 9/10, confidence 9/10. Compare the moved bodies and
+run the existing affected controls, scoped compiler, formatting and size guard.
+
+The formatting-only comparison passes for all 20 reported files after ignoring
+redundant parentheses while preserving parsed operator/child grouping. The two
+helper extractions pass independent source review, the original 115/115 tests,
+fast lint and the scoped compiler using the original root options (3.460 s).
+The source-size guard passes; the existing provider service cap is lowered from
+1753 to 1748. The inherited route/API-key cohort passes 45/45, the original SDK
+handoff 5/5 and strict Host build. Full workspace/native qualification remains CI.
+
+The packaged Claude harness is reviewed and frozen: original public read-only
+Host evidence binds normal config-only Create/Save, Launch, Composer, Stop and
+Quit to the selected model and original processes. Its Node controls pass 22/22
+plus the four public-read boundary cases; original preflight Vitest passes 20/20.
+Desktop tooling compilation passes. These are harness/control results, not
+Windows native inference. The failed old Windows Settings artifact
+`16433090699` shows a verified catalog but no green compatible status. Source
+mapping confirms that its successful catalog retained `statusCheckErrorCode`
+and renderer reconciliation therefore cleared authentication; the already-tested
+successful-projection fix addresses that specific inconsistency. Native rerun
+must still establish the observed UI result.
+
+The Windows restart translation passes independent source review and its
+16/16 original/extended finite controls, zero skips, with all five helper/control
+hashes retained. It uses ordinary Create, Member Detail Restart, Composer and
+Stop; checks original Team/run selection, changed member generation, native
+SDK-to-broker-to-Main process birth identity, held tool descendants, hidden
+console/focus and retirement of both captured broker generations. Existing
+foreign-Team/quiet-period assertions stay in their original separate console
+scenario. Scoped lint passes with the pre-existing `no-unsafe-finally` warning.
+Actual native Windows execution remains unqualified on this unpublished batch.
+
+The equivalent OpenCode fixture export repair was independently published as
+`2ad8002cea54f97d2535956a5351e314910e79c9` (parent `ab09834d`). Adopt that
+commit without duplicating its change; only reexport ordering differs from the
+locally tested fixture. Preserve every other pending file during integration.
+
+Alice/Bob setup mapping identifies one further M01 prerequisite on the same
+main baseline and candidate `2ad8002c`: an installer invoked after first cold
+Host selection can report the binary installed while explicitly requiring an
+app restart before Team use. The old fixture ignored this state. Agent `pr1340`
+will perform the normal setup Close and restart once only for that exact existing
+installer outcome, before any Team exists, keeping the same isolated profile,
+installed binary/version/hash and normal launcher. Require launcher/process-group
+retirement and the old CDP listener closed before restart. No binary override,
+manual Host selector, new installer policy, deadline increase or native PASS is
+introduced. Public window Close is setup-only; the actual Team journey continues
+through physical UI controls. Estimate 60–80 TEST LOC; complexity 4/10,
+reliability 8/10, confidence 7/10 pending the original native lane.
