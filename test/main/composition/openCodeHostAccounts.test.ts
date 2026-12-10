@@ -140,7 +140,11 @@ describe('original OpenCode account discovery', () => {
     expect(Buffer.byteLength(content, 'utf8')).toBeLessThanOrEqual(65_536);
     const parsed = JSON.parse(content) as { provider: Record<string, { models: Record<string, unknown> }> };
     expect(parsed.provider.kimi?.models).toHaveProperty('vendor/model-0999');
-    expect(Object.keys(parsed.provider.kimi!.models).length).toBeLessThan(1000);
+    // The shared byte budget preserves the selected provider first, then trims later rows.
+    const modelCount = Object.values(parsed.provider).reduce(
+      (total, provider) => total + Object.keys(provider.models).length, 0
+    );
+    expect(modelCount).toBeLessThan(providerIds.length * 1000);
   });
 
   it('retains cached public routes when the remote catalog is unavailable', async () => {
@@ -225,11 +229,13 @@ describe('original OpenCode account discovery', () => {
     ));
     const providers = await loadSavedOpenCodeProviderDefinitions(root);
     const accounts = discoverOpenCodeHostAccounts(root, providers);
+    const managedHome = join(root, 'opencode-managed', 'home');
     const rows = accounts.map((account, index): NonNullable<HostProfileFacts['opencode']> => ({
       executable: { path: join(root, 'opencode'), sha256: 'a'.repeat(64) },
       protocolRevision: '1.19.4',
       environment: openCodeHostEnvironment({
-        home: root, tmp: root, path: '/usr/bin:/bin', providerIds: account.settings.providerIds,
+        home: account.kind === 'native' ? root : managedHome,
+        tmp: root, path: '/usr/bin:/bin', providerIds: account.settings.providerIds,
         providers: account.settings.providers, configHome: join(root, `config-${index}`),
         npmCache: join(root, `npm-${index}`), dataHome: account.dataHome,
       }),
@@ -266,6 +272,7 @@ describe('original OpenCode account discovery', () => {
     )?.template;
     expect(managedTemplate?.credentialSource).toBe('app-managed');
     expect(managedTemplate?.environment.HOME).not.toBe(root);
+    expect(managedTemplate?.environment.HOME).toBe(managedHome);
     expect(managedTemplate?.environment.XDG_DATA_HOME).toBe(rows[1]!.environment.XDG_DATA_HOME);
   });
 });

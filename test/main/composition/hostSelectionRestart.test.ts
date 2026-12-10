@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,7 +62,13 @@ function read(selection: { path: string }) {
 it('reclaims a dead selection-lock owner without leaving a stale directory', () => {
   const lockPath = join(root, 'userdata', 'agent-backend', 'host', '.selection.lock');
   mkdirSync(lockPath, { recursive: true, mode: 0o700 });
-  writeFileSync(join(lockPath, 'owner'), String(Number.MAX_SAFE_INTEGER), { mode: 0o600 });
+  const owner = spawnSync(process.execPath, ['-e', 'process.exit(0)'], {
+    cwd: root, env: {}, stdio: 'ignore', timeout: 5_000,
+  });
+  expect(owner.error).toBeUndefined();
+  expect(owner.status).toBe(0);
+  expect(owner.pid).toBeGreaterThan(0);
+  writeFileSync(join(lockPath, 'owner'), String(owner.pid), { mode: 0o600 });
 
   prepare({});
 

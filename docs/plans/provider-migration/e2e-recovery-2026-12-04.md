@@ -1004,3 +1004,95 @@ frontend shard. Full Host test types and Desktop E2E script types passed.
 Normal-dev/sentinel controls passed 2/2, fresh sentinel-factory controls 2/2,
 and the full Host script type project passed. Actual native/platform gates and
 existing CodeQL requirements remain required on the published continuation.
+
+### Resume and original frontend fixture continuation on 95fbec79
+
+Original frontend shard 3 (run48430400444/job148755169239) demonstrated that a
+requested restore with an unknown acknowledgement could permit an untouched
+second member on retry. The existing Resume owner must remain query-only until
+each requested, non-refused member has its exact current allocated/owned/attached
+restoration tuple. The original immutable map and source/roster/generation
+guards stay in place. The positive retry fixture now injects its failure after
+the first actual acknowledged restoration, before the second dispatch.
+Independent source review approved patch d5608b7e; the original 27 cases are
+pending execution, including warm and cold UNKNOWN no-redispatch controls.
+
+The four Offline runtime jobs (Codex148755169313, Claude148755169278,
+OpenCode148755169171 and Selection148755169213) could not find their initial
+Launch. Their shared seed had never captured Runtime, but fabricated a member
+delivery before its first launch. TEST-only patch d5921917 removes that one
+delivery and reopens the actual saved filesystem owner under its writer lease
+to verify never-launched, absent Runtime capture, original task and unchanged
+state bytes. Production UNKNOWN guards and all UI/native deadlines remain.
+Independent source review approved; original factory/registration controls and
+the four actual Desktop journeys still require execution.
+
+TEST-only patch ce160551 corrects four original frontend prerequisites: use a
+real reaped child PID instead of an out-of-range PID; export the actual shell
+home function and optional renderer API in existing mocks; and retain selected
+project account scope when writing an all-projects preference. Existing view,
+file-byte, lock, model-probe and refusal assertions remain unchanged.
+Independent source review approved; original suites are pending. These changes
+do not qualify actual native, Windows, packaged or security outcomes.
+
+The original Resume, defaults, selection-restart and legacy-banner files passed
+43/43 in one unchanged-budget run (27/9/5/2 respectively; 19.587 s runner).
+The source diff was identical before and after execution.
+
+Two further Stop fixtures are corrected by patch dc13673b: a partial Stop keeps
+the still-online peer and the existing assembling projection; a confirmed full
+Stop uses the actual producer's explicit-stop reason. All existing member,
+custody, information/no-error and disconnected assertions remain. Source review
+matched the unchanged producer and projection guards on95fbec79. Original
+Stop suites are pending; no production or timer change is included.
+
+The original Stop files passed375/375 (7.848 s runner). Actual saved-owner factory
+passed1/1 and the three original never-captured/missing-proof registration
+controls passed3/3 on Node24.21.0. Source diff stayed unchanged in all three runs.
+
+### Codex report and remaining account/retained-original fixtures
+
+The original installer reports display text such as `codex-cli 0.162.0`;
+package-only qualification incorrectly compared the
+whole report with the exact version allowlist. Patch f0efb825 reuses its existing
+last-token parser for that comparison. Raw public version, exact platform
+allowlist, prerelease refusal, restart requirement and source-currentness guards
+remain unchanged. The original two package-only controls remain; an additional
+managed prerelease control prevents claiming qualified restart readiness.
+
+TEST-only patch655a021a corrects two original OpenCode account assumptions:
+compaction is governed by the existing shared48KiB budget, not a per-provider
+model count, and the pure profile builder receives distinct managed/native HOME
+facts from its caller. The64KiB environment, selected-route, credential-source,
+secret-exclusion and original complete-model assertions are retained.
+
+TEST-only patch c07b7444 follows the explicit retained-original UI choice using
+the actual ordinary private vendor-bin slot. The original complete sentinel
+census runs before that one slot receives its same captured finite peer. Only
+that exact path/SHA in retained-original mode is admitted on later census reads;
+all other sentinel hashes and candidate absence checks remain. Obsolete Claude
+overrides are removed. The same executable identity remains joined to original
+native effects, PID/birth, Stop and cleanup assertions. Independent source
+review approved; original controls and real Desktop journey are still pending.
+
+Original Codex/account suites passed56/56 (47/9; 8.884 s runner). The first
+retained-original/finite-control run passed38/39 and exposed an inherited TEST
+Claude override from the base fixture. Supplement0c891793 explicitly removes
+only the two obsolete keys from that private appEnvironment; parent environment
+and production startup remain unchanged. Revised full patch d393c1e8 retains
+all census, native and cleanup guards. Original controls require rerun.
+
+The corrected original retained/finite files passed39/39 (4.920 s runner), with
+no failures, skips or cancellations. Full original Host script types passed
+(2.689 s). The complete root TypeScript project was attempted with unchanged
+compiler arguments and was killed by SIGKILL after16.444 s without diagnostics;
+it is not a typecheck PASS. Its source diff remained unchanged. The local runtime
+provided no cgroup memory-event counter, so this record does not assert a proven
+OOM cause. Current-source full root/Windows/native/security CI remains required.
+Independent final source review approved the combined18-file change, including
+the fresh-seed/retained-census and shell-mock/Codex-test overlaps.
+
+Changed-file fast lint passed after the existing banner test's import ordering
+was normalized. Source-size guard passed5791 files with its unchanged800-line
+limit and139 frozen exceptions; Team Provisioning architecture guard passed.
+These static results do not replace the incomplete full root typecheck.

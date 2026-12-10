@@ -179,14 +179,21 @@ export async function startFiniteLegacyCatalog() {
     close: () => new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done())) };
 }
 
-/** Reject resolver fallbacks before starting the no-Host app; metadata never executes a vendor CLI. */
-export async function verifyFiniteLegacyCandidates(repo: string, fixture: FiniteImportFixture) {
+/** Closed TEST discovery census; one captured retained-original peer may occupy its normal slot. */
+export async function verifyFiniteLegacyCandidates(repo: string, fixture: FiniteImportFixture,
+  retainedOriginal?: Readonly<{ path: string; sha256: string }>) {
   const absent = async (path: string) => {
     try { await lstat(path); return false; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true; throw error; }
   };
   const root = fixture.root, home = join(root, 'home');
   assert.match(basename(root), /^TEST-desktop-backend-/);
+  if (retainedOriginal !== undefined) {
+    assert.equal(process.env.LEGACY_DESKTOP_EMULATED_ONLY, '1');
+    assert.equal(process.env.LEGACY_DESKTOP_PROOF_MODE, 'emulated-retained-original-ui');
+    assert.equal(retainedOriginal.path, join(root, 'claude/local/node_modules/.bin/claude-multimodel'));
+    assert.match(retainedOriginal.sha256, /^[a-f0-9]{64}$/u);
+  }
   const directories = [join(root, 'bin'), dirname(fixture.node), join(repo, 'node_modules/.bin'),
     join(root, 'claude/local/node_modules/.bin'),
     ...['.bun/bin', '.local/bin', '.npm-global/bin', '.npm/bin', '.asdf/shims', '.local/share/mise/shims',
@@ -198,10 +205,12 @@ export async function verifyFiniteLegacyCandidates(repo: string, fixture: Finite
     for (const sentinel of sentinels) {
       const stat = await lstat(sentinel);
       assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1 && stat.size < 64 * 1024);
-      assert.equal(await realpath(sentinel), sentinel); assert.equal(await fileDigest(sentinel), fixture.pins.sentinelSha256);
+      assert.equal(await realpath(sentinel), sentinel);
+      assert.equal(await fileDigest(sentinel), sentinel === retainedOriginal?.path ? retainedOriginal.sha256 : fixture.pins.sentinelSha256);
     }
     for (const path of new Set(directories.map(directory => resolve(repo, directory, name)))) {
-      if (sentinels.includes(path)) observations.push({ path, kind: 'pinned-test-sentinel', sha256: fixture.pins.sentinelSha256 });
+      if (path === retainedOriginal?.path) observations.push({ path, kind: 'captured-retained-original-peer', sha256: retainedOriginal.sha256 });
+      else if (sentinels.includes(path)) observations.push({ path, kind: 'pinned-test-sentinel', sha256: fixture.pins.sentinelSha256 });
       else { assert.equal(await absent(path), true, 'unexpected source runtime resolver candidate: ' + path);
         observations.push({ path, kind: 'absent' }); }
     }

@@ -408,6 +408,27 @@ export function createHostTeamResume(input: {
   async function submit(source: HostTeamResumeSource, selections: Record<string, string>) {
     const observed = await query(source);
     const pending = pendingHostResume(observed);
+    // A requested command alone is not an acknowledged restore. Keep its whole
+    // prepared map query-only until the original owner positively observes it.
+    if (
+      pending?.members.some(
+        (member) =>
+          member.requested &&
+          !member.refused &&
+          !observed.restorations.some(
+            (row) =>
+              row.current &&
+              row.phase === 'allocated' &&
+              row.custody === 'owned' &&
+              row.attached &&
+              row.memberId === member.memberId &&
+              row.commandId === member.commandId &&
+              row.reference === member.reference &&
+              row.sourceGeneration === member.sourceGeneration
+          )
+      )
+    )
+      return progress(source, observed);
     if (pending && pending.members.every((member) => member.requested || member.refused))
       return progress(source, observed);
     if (!pending && hasUnresolvedHostResume(observed)) return progress(source, observed);

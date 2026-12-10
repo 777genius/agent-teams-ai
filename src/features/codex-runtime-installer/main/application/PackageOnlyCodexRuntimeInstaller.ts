@@ -17,13 +17,18 @@ type NativeInstaller = Pick<
   'getStatus' | 'installCaptured' | 'publishCapturedStatus' | 'invalidateStatusCache'
 >;
 
+function reportedCodexVersion(raw: string | null | undefined): string | null {
+  return raw?.trim().split(/\s+/).filter(Boolean).at(-1) ?? null;
+}
+
 /** Stages a managed package without manufacturing a source in the running Host. */
 export class PackageOnlyCodexRuntimeInstaller {
   constructor(private readonly native: NativeInstaller) {}
 
   private status(status: CodexRuntimeStatus): CodexRuntimeStatus {
     if (!status.installed || status.state !== 'ready') return status;
-    if (!status.version || !isQualifiedCodexVersion(status.version))
+    const version = reportedCodexVersion(status.version);
+    if (!version || !isQualifiedCodexVersion(version))
       return {
         ...status,
         state: 'failed',
@@ -56,7 +61,7 @@ export class PackageOnlyCodexRuntimeInstaller {
           timeout: 15_000,
           windowsHide: true,
         });
-        const version = result.stdout.trim().split(/\s+/).filter(Boolean).at(-1) ?? null;
+        const version = reportedCodexVersion(result.stdout);
         if (version && !isQualifiedCodexVersion(version)) return override;
       } catch {
         // An unlaunchable override cannot shadow the verified managed package after restart.

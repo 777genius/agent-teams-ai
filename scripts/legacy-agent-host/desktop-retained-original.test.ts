@@ -20,13 +20,15 @@ test('real retained archive factory prepares a fresh private tree without launch
     const repo = await realpath(join(import.meta.dirname, '../..'));
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
 import assert from 'node:assert/strict';
-import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
+import { lstat, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [repo, pnpmEntry, temporary] = process.argv.slice(1);
 const { prepareDesktopRetainedOriginalFixture, closeDesktopRetainedOriginalCatalog,
   RETAINED_ORIGINAL_TEAM, RETAINED_ORIGINAL_KIND, readRetainedOriginalEffects } =
   await import(pathToFileURL(join(repo, 'scripts/legacy-agent-host/desktop-retained-original-fixture.ts')).href);
+const { verifyFiniteLegacyCandidates } = await import(pathToFileURL(join(repo, 'scripts/legacy-agent-host/desktop-finite-stopped-import-fixture.ts')).href);
+const { fileDigest } = await import(pathToFileURL(join(repo, 'scripts/legacy-agent-host/desktop-backend-fixture.ts')).href);
 assert.deepEqual(await readdir(temporary), [], 'fresh factory input contains no precreated team directories');
 try {
   const fixture = await prepareDesktopRetainedOriginalFixture(repo, pnpmEntry);
@@ -43,8 +45,31 @@ try {
     await assert.rejects(lstat(join(team, name)), { code: 'ENOENT' });
   assert.equal(fixture.retainedOriginal.seed.sourceKind, RETAINED_ORIGINAL_KIND);
   assert.deepEqual(JSON.parse(await readFile(join(team, 'config.json'), 'utf8')), fixture.retainedOriginal.seed.config);
-  assert.equal(fixture.appEnvironment.CLAUDE_CLI_PATH, fixture.retainedOriginal.executable.path);
-  assert.equal(fixture.appEnvironment.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH, fixture.retainedOriginal.executable.path);
+  assert.equal(fixture.appEnvironment.CLAUDE_CLI_PATH, undefined);
+  assert.equal(fixture.appEnvironment.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH, undefined);
+  const selected = fixture.retainedOriginal.executable;
+  assert.equal(selected.path, join(fixture.root, 'claude/local/node_modules/.bin/claude-multimodel'));
+  assert.equal(await realpath(selected.path), selected.path);
+  assert.equal(await fileDigest(selected.path), selected.sha256);
+  assert.equal((await lstat(selected.path)).mode & 0o777, 0o700);
+  assert.deepEqual(await verifyFiniteLegacyCandidates(repo, fixture, selected), fixture.retainedOriginal.candidates);
+  assert.equal(fixture.retainedOriginal.candidates.filter(value => value.kind === 'captured-retained-original-peer').length, 1);
+  await assert.rejects(verifyFiniteLegacyCandidates(repo, fixture), assert.AssertionError);
+  await assert.rejects(verifyFiniteLegacyCandidates(repo, fixture, { ...selected, path: join(fixture.root, 'bin/claude-multimodel') }), assert.AssertionError);
+  await assert.rejects(verifyFiniteLegacyCandidates(repo, fixture, { ...selected, sha256: '0'.repeat(64) }), assert.AssertionError);
+  const mode = process.env.LEGACY_DESKTOP_PROOF_MODE;
+  try {
+    process.env.LEGACY_DESKTOP_PROOF_MODE = 'emulated-import-lifecycle-ui';
+    await assert.rejects(verifyFiniteLegacyCandidates(repo, fixture, selected), assert.AssertionError);
+  } finally { process.env.LEGACY_DESKTOP_PROOF_MODE = mode; }
+  for (const path of [selected.path, join(fixture.root, 'bin/claude-multimodel')]) {
+    const before = await readFile(path);
+    try {
+      await writeFile(path, Buffer.concat([before, Buffer.from('TEST changed bytes')]));
+      await assert.rejects(verifyFiniteLegacyCandidates(repo, fixture, selected), assert.AssertionError);
+    } finally { await writeFile(path, before); }
+  }
+  assert.deepEqual(await verifyFiniteLegacyCandidates(repo, fixture, selected), fixture.retainedOriginal.candidates);
   assert.equal(fixture.appEnvironment.CODEX_CLI_PATH, join(fixture.root, 'bin/codex'));
   assert.deepEqual(await readRetainedOriginalEffects(fixture.root), []);
   assert.equal(await readFile(fixture.sentinelLog, 'utf8'), '', 'fresh journal records no sentinel invocations');

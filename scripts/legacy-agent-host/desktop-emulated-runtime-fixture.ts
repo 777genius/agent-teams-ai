@@ -133,7 +133,6 @@ ${provider === 'codex' ? `if(process.argv.length===3&&process.argv[2]==='--versi
   assert.equal(profile.runtime, undefined); assert.equal(profile.management, undefined);
   const team = profile.teams[0]!;
   team.members[0]!.role = 'lead';
-  team.members[0]!.delivery = { ...team.binding, runId: team.scope.runId, memberId: 'alice-id', generation: '1' };
   team.grants.push({ principalId: 'alice-session', memberName: 'alice', permissions: ['read', 'task.write', 'message.write'] });
   const model = provider === 'claude' ? 'TEST-claude-sonnet' : 'TEST-model';
   const savedModel = provider === 'opencode' ? 'test-provider/' + model : model;

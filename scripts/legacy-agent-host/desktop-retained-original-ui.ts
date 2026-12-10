@@ -178,7 +178,7 @@ export async function finishDesktopRetainedOriginalCleanup(repo: string, fixture
     for (const [path, sha256] of [[input.seedPath, input.seedSha256], [input.executable.path, input.executable.sha256], [input.executable.source, input.executable.sourceSha256]])
       assert.equal(await fileDigest(path!), sha256);
     const { verifyFiniteLegacyCandidates } = await import('./desktop-finite-stopped-import-fixture.ts');
-    assert.deepEqual(await verifyFiniteLegacyCandidates(repo, fixture), input.candidates);
+    assert.deepEqual(await verifyFiniteLegacyCandidates(repo, fixture, input.executable), input.candidates);
     assert.deepEqual(input.catalog.failures, []);
     Object.assign(proof, { sourceEffects: effects, peerAbsentAfterCleanup: true, inputsFrozen: true,
       fixturePins: await verifyDesktopEmulatedRuntimeFixture(fixture) });

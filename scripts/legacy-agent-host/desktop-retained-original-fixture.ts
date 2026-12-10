@@ -69,19 +69,24 @@ export async function prepareDesktopRetainedOriginalFixture(repo: string, pnpmEn
   assert.equal(await realpath(source), source);
   const sourceSha256 = await fileDigest(source), lock = await json(join(repo, 'runtime.lock.json'));
   const version = String(lock.cliVersion ?? lock.version); assert.match(version, /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/u);
-  const path = join(root, 'bin/TEST-retained-bootstrap-peer');
+  const path = join(root, 'claude/local/node_modules/.bin/claude-multimodel');
   const bytes = `${desktopNodeScriptHeader(fixture.node)}import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';import {readFileSync,realpathSync} from 'node:fs';
 assert.equal(realpathSync(${JSON.stringify(source)}),${JSON.stringify(source)});
 assert.equal(createHash('sha256').update(readFileSync(${JSON.stringify(source)})).digest('hex'),${JSON.stringify(sourceSha256)});
 await import(${JSON.stringify(pathToFileURL(source).href)});
 `;
-  await writeFile(path, bytes, { mode: 0o700, flag: 'wx' });
-  const candidates = await verifyFiniteLegacyCandidates(repo, fixture), catalog = await startFiniteLegacyCatalog();
+  // Normal discovery must capture the actual finite peer after the explicit original-runtime choice.
+  // First verify the complete untouched sentinel census, then replace only this private TEST slot.
+  await verifyFiniteLegacyCandidates(repo, fixture);
+  await writeFile(path, bytes, { mode: 0o700 });
+  const executable = { path, sha256: digest(bytes), source, sourceSha256, version };
+  const candidates = await verifyFiniteLegacyCandidates(repo, fixture, executable), catalog = await startFiniteLegacyCatalog();
   originalCatalog = catalog;
+  delete fixture.appEnvironment.CLAUDE_CLI_PATH;
+  delete fixture.appEnvironment.CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH;
   Object.assign(fixture.appEnvironment, {
     PATH: [join(root, 'bin'), dirname(fixture.node), '/usr/bin', '/bin'].join(':'),
-    CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: path, CLAUDE_CLI_PATH: path,
     CODEX_CLI_PATH: join(root, 'bin', 'codex'),
     TEST_RETAINED_BOOTSTRAP: 'archive-solo-v1', TEST_RETAINED_BOOTSTRAP_ROOT: root,
     TEST_RETAINED_BOOTSTRAP_REPO: repo, TEST_RETAINED_BOOTSTRAP_VERSION: version,
@@ -92,7 +97,7 @@ await import(${JSON.stringify(pathToFileURL(source).href)});
   assert.equal(fixture.appEnvironment.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH, fixture.descriptorPath);
   assert.equal(fixture.appEnvironment.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256, fixture.pins.descriptorSha256);
   return { ...fixture, retainedOriginal: { seed, seedPath, seedSha256: digest(seedBytes), candidates, catalog,
-    executable: { path, sha256: digest(bytes), source, sourceSha256, version } } };
+    executable } };
 }
 
 export async function readRetainedOriginalEffects(root: string): Promise<FiniteImportRow[]> {
