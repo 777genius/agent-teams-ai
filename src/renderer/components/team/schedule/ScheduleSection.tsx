@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { Button } from '@renderer/components/ui/button';
@@ -21,6 +21,10 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 
 import { LaunchTeamDialogLoadingFallback } from '../dialogs/LaunchTeamDialogLoadingFallback';
+import {
+  showStoppedTeamLaunchHold,
+  stoppedTeamScheduleSelection,
+} from '../dialogs/stoppedTeamLaunch';
 
 import { ScheduleAssignmentSummary } from './ScheduleAssignmentSummary';
 import { ScheduleEmptyState } from './ScheduleEmptyState';
@@ -269,9 +273,15 @@ export const ScheduleSection = ({
   projectScope,
 }: ScheduleSectionProps): React.JSX.Element => {
   const { t } = useAppTranslation('team');
+  const [imported, setImported] = useState<{ source: string; selection: string }>();
+  const selectedTeam = imported?.source === teamName ? imported.selection : teamName;
+  const pendingSelection = useRef<AbortController | null>(null);
+  const [selecting, setSelecting] = useState(false);
   const { schedules, fetchSchedules } = useStore(
     useShallow((s) => ({
-      schedules: s.schedules.filter((sch) => sch.teamName === teamName),
+      schedules: s.schedules.filter(
+        (sch) => sch.teamName === teamName || sch.teamName === selectedTeam
+      ),
       fetchSchedules: s.fetchSchedules,
     }))
   );
@@ -284,18 +294,55 @@ export const ScheduleSection = ({
   useEffect(() => {
     void fetchSchedules();
   }, [fetchSchedules]);
+  useEffect(() => {
+    pendingSelection.current?.abort();
+    pendingSelection.current = null;
+    setSelecting(false);
+    const controller = new AbortController();
+    void stoppedTeamScheduleSelection(teamName, 'lookup', controller.signal)
+      .then((selection) => {
+        if (selection && !controller.signal.aborted) setImported({ source: teamName, selection });
+      })
+      .catch(() => {
+        /* A read never starts or retries an import. Create displays its actual refusal. */
+      });
+    return () => {
+      controller.abort();
+      pendingSelection.current?.abort();
+    };
+  }, [teamName]);
 
   const handleEdit = useCallback((schedule: Schedule) => {
+    pendingSelection.current?.abort();
+    pendingSelection.current = null;
+    setSelecting(false);
     setEditingSchedule(schedule);
     setDialogOpen(true);
   }, []);
 
-  const handleCreate = useCallback(() => {
-    setEditingSchedule(null);
-    setDialogOpen(true);
-  }, []);
+  const handleCreate = useCallback(async () => {
+    if (pendingSelection.current) return;
+    const controller = new AbortController();
+    pendingSelection.current = controller;
+    setSelecting(true);
+    try {
+      const selection = await stoppedTeamScheduleSelection(teamName, 'prepare', controller.signal);
+      if (!selection || controller.signal.aborted) return;
+      setImported({ source: teamName, selection });
+      setEditingSchedule(null);
+      setDialogOpen(true);
+    } catch (error) {
+      if (!controller.signal.aborted) showStoppedTeamLaunchHold(error);
+    } finally {
+      if (pendingSelection.current === controller) pendingSelection.current = null;
+      if (!controller.signal.aborted) setSelecting(false);
+    }
+  }, [teamName]);
 
   const handleClose = useCallback(() => {
+    pendingSelection.current?.abort();
+    pendingSelection.current = null;
+    setSelecting(false);
     setDialogOpen(false);
     setEditingSchedule(null);
   }, []);
@@ -311,7 +358,8 @@ export const ScheduleSection = ({
           variant="outline"
           size="sm"
           className="h-6 gap-1 px-2 text-[11px]"
-          onClick={handleCreate}
+          onClick={() => void handleCreate()}
+          disabled={selecting}
         >
           <Plus className="size-3" />
           {t('schedule.actions.addSchedule')}
@@ -353,7 +401,7 @@ export const ScheduleSection = ({
           fallback={
             <LaunchTeamDialogLoadingFallback
               mode="schedule"
-              teamName={teamName}
+              teamName={editingSchedule?.teamName ?? selectedTeam}
               isEditingSchedule={Boolean(editingSchedule)}
               onClose={handleClose}
             />
@@ -362,7 +410,7 @@ export const ScheduleSection = ({
           <LaunchTeamDialog
             mode="schedule"
             open={dialogOpen}
-            teamName={teamName}
+            teamName={editingSchedule?.teamName ?? selectedTeam}
             schedule={editingSchedule}
             projectScope={projectScope}
             onClose={handleClose}

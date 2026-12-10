@@ -9,16 +9,18 @@ import { createLogger } from '@shared/utils/logger';
 import { getValidScheduleNextRuns } from '@shared/utils/scheduleTiming';
 import { Cron } from 'croner';
 
-import { buildNewSchedule, buildUpdatedSchedule } from './buildScheduleRecord';
+import { buildNewSchedule } from './buildScheduleRecord';
 import { completeScheduleRun } from './completeScheduleRun';
 import { computeScheduleNextRunAt } from './computeScheduleNextRunAt';
 import { createScheduleRun, persistScheduleRun } from './createScheduleRun';
+import { prepareScheduleUpdate } from './prepareScheduleUpdate';
 import { recordConsecutiveScheduleFailure } from './recordConsecutiveScheduleFailure';
 import { recoverInterruptedScheduleRuns } from './recoverInterruptedScheduleRuns';
 import {
   assertScheduledTeamTarget,
   hasScheduledTeamTarget,
   HOST_SCHEDULE_UNSUPPORTED,
+  resolveScheduleUpdateTeam,
 } from './scheduledTeamTarget';
 import { ScheduleMutationQueue } from './ScheduleMutationQueue';
 import { SchedulerStopBarrier } from './SchedulerStopBarrier';
@@ -225,29 +227,17 @@ export class SchedulerService {
       this.requireLifecycle(generation);
       const existing = await this.repository.getSchedule(id);
       if (!existing) throw new Error(`Schedule not found: ${id}`);
+      const teamName = resolveScheduleUpdateTeam(existing, admission, this.activeRuns.has(id));
       await assertScheduleAdmission(
         this.allowTeamSchedule,
-        existing.teamName,
+        teamName,
         folderChange(existing, patch)
       );
-      const hostTarget = admission?.target ?? existing.hostTarget;
-      assertScheduledTeamTarget(
-        { teamName: existing.teamName, hostTarget },
-        this.smartDispatcher?.supportsHost === true
-      );
-      if (patch.reviewedSavedPrompt && !existing.taskFirst)
-        throw new Error('Review requires task-first schedule');
-      const cronChanged = patch.cronExpression !== undefined || patch.timezone !== undefined;
-      const cronExpression = (patch.cronExpression ?? existing.cronExpression).trim();
-      const timezone = (patch.timezone ?? existing.timezone).trim();
-      if (cronChanged) getValidScheduleNextRuns(cronExpression, timezone);
-      const updated = buildUpdatedSchedule(
-        existing,
+      const { updated, cronChanged } = prepareScheduleUpdate(
+        { ...existing, teamName },
         patch,
-        hostTarget,
-        cronChanged,
-        cronExpression,
-        timezone
+        admission?.target ?? existing.hostTarget,
+        this.smartDispatcher?.supportsHost === true
       );
       await this.smartDispatcher?.assertCanSchedule(updated, folderChange(existing, patch));
       this.requireLifecycle(generation);
@@ -264,7 +254,14 @@ export class SchedulerService {
         reschedule && updated.status === 'active' ? this.prepareCronJob(updated) : null;
       try {
         if (admission && !admission.isCurrent()) throw new Error('Scheduled team context changed');
-        await this.repository.saveSchedule(updated, { mustExist: true });
+        if (admission?.stoppedImport) {
+          const saved = await this.repository.updateSchedule(id, (current) => {
+            this.requireLifecycle(generation);
+            resolveScheduleUpdateTeam(current, admission, this.activeRuns.has(id));
+            return updated;
+          });
+          if (!saved) throw new Error(`Schedule no longer exists: ${id}`);
+        } else await this.repository.saveSchedule(updated, { mustExist: true });
       } catch (error) {
         nextJob?.stop();
         throw error;

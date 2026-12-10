@@ -131,6 +131,7 @@ function disposition(category: ImportCategory, path: string): SnapshotFile['disp
       'config.json',
       'team.meta.json',
       'members.meta.json',
+      'project-contexts.json',
       'kanban-state.json',
       'sentMessages.json',
       'sent-cross-team.json',

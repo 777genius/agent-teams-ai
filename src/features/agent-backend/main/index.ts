@@ -103,6 +103,7 @@ export {
 } from './infrastructure/RetainedLegacyRuntimeScope';
 export { HostClientError, type SelectedHostProfile } from './infrastructure/selectedHostProfile';
 export { CapturedStoppedTeamImport } from './infrastructure/stopped-import/CapturedStoppedTeamImport';
+export { captureLegacyStoppedProjectFamily } from './infrastructure/stopped-import/captureLegacyStoppedProjectFamily';
 export { captureLegacyStoppedSource } from './infrastructure/stopped-import/captureLegacyStoppedSource';
 export type {
   CapturedLegacyStoppedSource,

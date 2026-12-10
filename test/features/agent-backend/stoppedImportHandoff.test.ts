@@ -23,10 +23,24 @@ const receipt = {
   phase: 'published' as 'published' | 'held',
   source: { sourceId: 'TEST-source', snapshotDigest: 'a'.repeat(64) },
   record: {
+    teamId: 'TEST-parent-id',
     contextId: 'TEST-context',
     teamName: 'TEST-team',
     binding: { handleId: 'TEST-handle' },
   },
+};
+type HandoffReceipt = typeof receipt & {
+  family?: {
+    source: typeof receipt.source;
+    record: typeof receipt.record & {
+      projectContext: {
+        logicalTeamId: string;
+        logicalHandleId: string;
+        workContextId: string;
+        projectPath: string;
+      };
+    };
+  }[];
 };
 function fixture() {
   prepared.mockReset();
@@ -37,14 +51,16 @@ function fixture() {
     teamName: 'TEST-team',
   });
   const client = {
-    list: vi.fn(async () => [] as (typeof receipt)[]),
-    lookup: vi.fn(async () => null as typeof receipt | null),
+    list: vi.fn(async () => [] as HandoffReceipt[]),
+    lookup: vi.fn(async () => null as HandoffReceipt | null),
     publish: vi.fn<
       (commandId: string, request: unknown, guard: unknown) => Promise<typeof receipt>
     >(async () => receipt),
-    retry: vi.fn(async () => receipt),
+    retry: vi.fn<(commandId: string, request: unknown, guard: unknown) => Promise<HandoffReceipt>>(
+      async () => receipt
+    ),
   };
-  const registerPublished = vi.fn(async () => {});
+  const registerPublished = vi.fn(async (_record: unknown) => {});
   const captureStoppedImport = vi.fn(async () => ({ client, authority: {}, registerPublished }));
   const source = {
     sourceOwnerId: 'TEST-legacy',
@@ -127,6 +143,97 @@ describe('existing stopped action detached Host handoff', () => {
       request: { teamName: 'TEST-team', action: 'lookup' },
     });
     expect(f.client.publish).toHaveBeenCalledTimes(1);
+  });
+  it('family retry keeps exact ordered retained references after the source is gone', async () => {
+    const f = fixture();
+    const family: HandoffReceipt = {
+      ...receipt,
+      family: [0, 1].map((index) => ({
+        source: { sourceId: `TEST-copy-${index}`, snapshotDigest: String(index + 1).repeat(64) },
+        record: {
+          ...receipt.record,
+          teamId: `TEST-child-${index}`,
+          teamName: `TEST-copy-${index}`,
+          binding: { handleId: `TEST-child-handle-${index}` },
+          projectContext: {
+            logicalTeamId: receipt.record.teamId,
+            logicalHandleId: receipt.record.binding.handleId,
+            workContextId: `TEST-work-context-${index}`,
+            projectPath: `/TEST/project-${index}`,
+          },
+        },
+      })),
+    };
+    f.captureSource.mockImplementation(() => {
+      throw Object.assign(new Error('TEST-source-gone'), { code: 'ENOENT' });
+    });
+    f.client.list.mockResolvedValue([{ ...family, phase: 'held' }]);
+    f.client.retry.mockResolvedValue(family);
+    const captureFamily = vi.fn();
+    expect(
+      await importStoppedLegacyTeam({
+        ...f.options,
+        captureFamily,
+        request: { teamName: receipt.record.teamName, action: 'retry' },
+      })
+    ).toEqual({
+      ok: true,
+      selection: 'host-team:TEST-handle',
+    });
+    expect(f.client.retry).toHaveBeenCalledExactlyOnceWith(
+      receipt.commandId,
+      {
+        contextId: receipt.record.contextId,
+        ...receipt.source,
+        teamName: receipt.record.teamName,
+        family: family.family!.map((child) => ({
+          ...child.source,
+          teamName: child.record.teamName,
+          workContextId: child.record.projectContext.workContextId,
+          projectPath: child.record.projectContext.projectPath,
+        })),
+      },
+      f.options.guard
+    );
+    expect(captureFamily).not.toHaveBeenCalled();
+    expect(prepared).not.toHaveBeenCalled();
+    expect(f.registerPublished.mock.calls.map((call) => call[0])).toEqual([
+      receipt.record,
+      ...family.family!.map((child) => child.record),
+    ]);
+  });
+  it('family retry refuses a retained child of a different logical owner before any RPC or registration', async () => {
+    const f = fixture();
+    f.client.list.mockResolvedValue([
+      {
+        ...receipt,
+        phase: 'held',
+        family: [
+          {
+            source: { sourceId: 'TEST-child-source', snapshotDigest: 'b'.repeat(64) },
+            record: {
+              ...receipt.record,
+              teamId: 'TEST-child',
+              teamName: 'TEST-child',
+              projectContext: {
+                logicalTeamId: 'TEST-other-parent',
+                logicalHandleId: 'TEST-other-handle',
+                workContextId: 'TEST-original-context',
+                projectPath: '/TEST/original-project',
+              },
+            },
+          },
+        ],
+      },
+    ]);
+    expect(
+      await importStoppedLegacyTeam({
+        ...f.options,
+        request: { teamName: receipt.record.teamName, action: 'retry' },
+      })
+    ).toMatchObject({ ok: false, outcome: 'not-dispatched' });
+    expect(f.client.retry).not.toHaveBeenCalled();
+    expect(f.registerPublished).not.toHaveBeenCalled();
   });
   it('IPC and HTTP bridges carry the same finite action and never retry', async () => {
     const request = { teamName: 'TEST-team', action: 'lookup' as const },

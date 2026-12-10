@@ -2,13 +2,33 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { captureWindowsNativeActor, nativeIdentityCommand,
-  readWindowsClaudeConnectionReference, sameWindowsExecutable } from './windows-product-native-identity.mjs';
+  projectWindowsHostStartupLogs, readWindowsClaudeConnectionReference,
+  sameWindowsExecutable } from './windows-product-native-identity.mjs';
 
 const nonce = 'a0000000-0000-4000-8000-000000000001';
 const selection = {
   native: { path: 'C:\\TEST\\sdk\\claude.exe' },
   broker: { path: 'C:\\TEST\\broker\\owned-process-broker.exe' },
 };
+
+test('startup failure receipt projects closed observations without exporting private process output', () => {
+  const prefix = '[HostStartup] Host unavailable; team launch remains disabled';
+  const staging = 'Host native staging could not finish; opening the desktop to report resource availability:';
+  const privateValue = 'TEST-private-credential-and-path';
+  assert.deepEqual(projectWindowsHostStartupLogs(`${privateValue}\n${staging} Native build failed\n${prefix} { reason: 'selection-failed' }\n`), {
+    diagnosticOnly: true, hostUnavailableReason: 'selection-failed',
+    nativeStagingFailureObserved: true, nativeStagingError: 'broker-build',
+  });
+  const unknown = projectWindowsHostStartupLogs(`${prefix} { reason: 'node-missing' }\n${staging} ${privateValue}\n${prefix} { reason: '${privateValue}' }\n`);
+  assert.deepEqual(unknown, { diagnosticOnly: true, hostUnavailableReason: null,
+    nativeStagingFailureObserved: true, nativeStagingError: 'unclassified' });
+  assert(!JSON.stringify(unknown).includes(privateValue));
+  const absent = { diagnosticOnly: true, hostUnavailableReason: null,
+    nativeStagingFailureObserved: false, nativeStagingError: null };
+  assert.deepEqual(projectWindowsHostStartupLogs(''), absent);
+  assert.deepEqual(projectWindowsHostStartupLogs(`${prefix} { reason: 'node-missing' }\n` + 'x'.repeat(28_000)), absent);
+});
+
 function fixture() {
   const ancestors = [
     { pid: 50, parent: 40, executable: 'C:\\Windows\\powershell.exe' },

@@ -15,7 +15,9 @@ export function stoppedTeamImportRoutes(
       const prior = publisher.lookup(commandId, request.contextId, request);
       return prior
         ? publisher.retry(commandId, request.contextId)!
-        : publisher.import(commandId, request, snapshots.read(request));
+        : publisher.import(commandId, request, snapshots.read(request), request.family?.map(child =>
+          snapshots.read({ contextId: request.contextId, sourceId: child.sourceId,
+            snapshotDigest: child.snapshotDigest, teamName: child.teamName })));
     },
     lookup(commandId: string, raw: unknown) {
       const parsed = context.safeParse(raw);

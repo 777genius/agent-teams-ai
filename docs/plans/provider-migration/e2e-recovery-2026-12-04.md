@@ -4,6 +4,65 @@ Status: in progress. This is a continuation of the existing Stage 1 work.
 
 ## Qualification continuation — 10 December 2026
 
+### Preserve the actual Windows startup refusal in the existing failure receipt
+
+M17 / M18 / P7–P8; current main `314f7affc9eb0c9feaac419c3896e103b11969c3`,
+failed candidate `e569978176b35ec5a5a7d5f3d53fa233e580f1a3`, Windows Restart
+run `48614598513`, job `149395878581`, artifact `16438327099` (SHA256
+`4f850f89264e4aadaf79c2621009fc4eca1f443aa4c025664bb3d591558d5e4c`).
+The original application reaches startup-ready, then the passive selection read
+fails because its TEST `agent-backend/host` root is absent. No Create, member,
+tool or Restart runs. Startup awaits Host selection before opening the window;
+this is not evidence that waiting longer would publish the missing selection.
+Host/ledger build passed, but the 668-byte failure archive omitted the existing
+HostStartup refusal and development staging warning. The early refusal cause
+therefore remains unmeasured; native cleanup of the original app tree passed.
+
+Extend only this existing TEST receipt with closed fields projected from its
+already bounded process output: recognized HostStartup reason, observed staging
+failure and recognized fixed staging error. Do not add RPC, filesystem reads,
+setup directories, waits, alternate resources, production changes or native PASS.
+Keep the original failure, assertions and cleanup. Estimate: 35–60 TEST/control
+lines; complexity 1/10, reliability 8/10, confidence 3/10 in the unknown cause.
+Validate closed-field/privacy controls and require the next original Windows run
+to establish the actual prerequisite failure before selecting a production fix.
+
+The complete existing native identity control file passes 10/10 on Node 26.12.1
+(108.873 ms, zero skips/cancellations). Script syntax and scoped fast lint pass;
+the existing cleanup `no-unsafe-finally` warning is unchanged. No native retry
+or startup readiness was qualified by these observer controls.
+
+### Distinguish original publication identity and custody costs
+
+M15 / P5–P6 / P8; current main baseline `d7bfffd974ce465fdc10af9ec9af9fb8673c6392`,
+original Host qualification contract, failed source `e569978176b35ec5a5a7d5f3d53fa233e580f1a3`.
+Its source/dist/provider/Node/Bun/manifest digests match the preceding `6be8bee` failure.
+The unchanged original model-probe fails in 89.209 seconds at the first global
+configuration refresh, before replay/project/catalog; the original 60-second RPC
+limit and cleanup pass. The bounded 50 ms profile is available and raw discarded.
+Of 61.239 sampled seconds, source-publication accounts for 37.958 exclusive seconds
+and writer authority for 12.347. Their ancestry overlaps with configuration reads;
+these observations prove active publication cost, not a particular optimization.
+The retained-material nominal 20-to-4 control does not describe this fresh holder:
+its proposed substitution would remove three seed guards but add two custody guards.
+No production replacement is justified by the current coarse projection.
+
+Extend only the existing CPU receipt with closed source-owner family totals,
+partitioning unchanged source-publication exclusive samples and separately marking
+one-per-stack overlapping inclusive families (including physical Header descendants).
+Retain existing category totals, sampler, 16 MiB limit, raw discard, timers, RPC,
+assertions and cleanup. Controls cover the partition, inclusive overlap across
+writer/config categories, sibling reset, exact path admission and privacy. Estimate:
+120–170 TEST/control lines; complexity 2/10, reliability 8/10, confidence 5/10 in a
+useful narrower attribution. After independent review, repeat one original model-probe
+on the committed source; choose a production fix only from the resulting evidence.
+
+The two TEST-file refinement adds 98 and removes 5 lines. Its new projection control
+first fails without the detail, then the full original close/privacy file passes
+11/11 (1.512 seconds, no skips/cancellations). Original category attribution and
+the bounded profile reader are byte-identical; root review and fast lint pass.
+This is diagnostic validation only; the fresh publication remains unqualified.
+
 ### Locate the original native model-probe source publication delay
 
 M15 / P5–P6 / P8, historical model-probe PASS baseline
@@ -3005,6 +3064,201 @@ Close/restart requires natural launcher/group/CDP retirement and retains the
 installed binary path, version, SHA256, device/inode/size. It is not evidence of
 business relaunch. Actual Linux Electron execution remains required after this
 publication; source and TEST controls do not qualify that native journey.
+
+### M03/M12/M16/M18: retain the selected project family through stopped import
+
+Baseline main `314f7aff` retains the existing saved-project Schedule contract.
+Candidate `e5699781` fails that original history scenario on Linux, Windows and
+macOS: its ordinary Schedule UI saves the task in project A, then the legacy
+dispatcher reaches the correct Host-default no-fallback admission and performs
+zero runtime launches instead of the one selected-copy attempt. Source review
+also establishes that the current single-record stopped import refuses the
+logical index and cannot preserve its project-copy relations or tasks. The first
+named production-export control reproduces that exact refusal before publication. Work
+continues on `120f98dd` without changing the independent CPU diagnostic work.
+
+Extend the existing explicit stopped-import owner for one captured family,
+preserving original aliases as provenance, work-context/task identities and
+immutable source snapshots. Publish through the same import journal and Host
+project-context owner; Schedule must use the resulting Host selection and its
+existing captured scheduler. Never extend a previously published single-record
+intent, reselect a different copy on retry, create a second registry, acquire a
+background legacy grant or rewrite source archives. Keep the original release,
+currentness, replay, namespace and native launch admission guards.
+
+Estimate 1000–1600 net production LOC plus 500–800 focused controls and 250–450
+TEST adaptation LOC; complexity 7/10, reliability 7/10, confidence 6/10 until
+the original native lanes pass. First prove family publication/replay, exact
+A/B task separation, source/owner drift refusals and one original selected-copy
+attempt through the existing schedule path. The positive TEST family will use
+valid never-launched saved products with the same aliases/tasks/history; retain
+the old unverified synthetic session as an explicit negative import control.
+It is not proof of native-history restoration. No assertion, timer, workflow
+gate, permission or source-size cap is relaxed.
+
+Intermediate independent review identifies one introduced replay edge: existing
+family purge retires children before the parent. Cold import attachment must
+skip an already published, proven-retired child and continue attaching surviving
+original products; it must never recreate that child. Add the corresponding
+cold partial-retirement and held-family Host admission controls, preserving the
+pre-existing single-record import semantics after physical retirement.
+
+Main review identifies two related continuation requirements before this batch
+can qualify. Reconstruct the exact ordered family request from its immutable
+receipt on explicit Retry; the existing Host request-digest guard must continue
+to reject an omitted or changed child reference. Also preserve explicit Edit/Save
+of an existing schedule ID: Main may bind it only to that persisted legacy
+team's already published stopped import, with authenticated foreground/context,
+original schedule revision and active-run checks. Derive this through the
+existing schedule admission, without a public arbitrary-team retarget field,
+automatic background migration, new scheduler owner or loss of run history.
+The old persisted schedule has no stopped-source identity of its own, so explicit
+rebind additionally requires the still-present original source directory and its
+matching sourceId. An absent or replaced source cannot adopt a same-name receipt.
+Normal import retains that source; the separate source-gone import Retry contract
+remains unchanged.
+The Main schedule capture also reuses the existing no-enlargement check for a
+single-record receipt. A later nonempty source family must hold explicit Update
+before target capture, just as it holds the original stopped-import action; the
+renderer is not the authority for this invariant.
+
+The existing history TEST fixture is being translated in its original owning
+script, estimated approximately 1000 changed TEST LOC. Its old OpenCode-denying executable
+cannot prove the normal Host runtime. Use the pinned ordinary Claude SDK/Auto
+route and existing controlled model server for this project-affinity scenario;
+this does not qualify OpenCode. Keep the same logical family, aliases, work
+contexts, task/history identities and every meaningful settings/HTTP/MCP oracle.
+Count exactly one selected-copy Team launch using its original generation,
+physical native PID/birth/cwd and actual model/input effects; readiness remains
+separate. No registration-only success, new unrelated replacement team, timeout
+change or weakened assertion is accepted.
+
+Family source validation before publication: original strict Host production
+build succeeds; the existing stopped-import/project-context cohort passes 58/58
+without skips, including real route Retry after source/staging removal, held
+project admission and cold partial retirement. Main source controls pass 33/33;
+handoff/renderer/capture controls pass 41/41, followed by 7/7 final schedule-source
+capture controls after independent-review corrections. Scheduler ownership and
+metadata concurrency controls pass 95/95. Fast lint has zero errors and five
+unchanged Launch dialog warnings; source-size, provisioning architecture and
+diff guards pass. The owned family production delta is 581 net lines before the
+separate scheduler extraction. The diagnostic Main type closure is not qualified:
+its correctly located config retained all original compiler options but the
+process was killed without diagnostics. Two bounded attempts to collect the
+large actual Launch dialog test file ended with closed workers before tests ran.
+The actual Save assertions, full typecheck and original three-platform Electron
+journey therefore remain required in current-source CI; the scoped controls do
+not substitute for those results.
+
+Independent final source review approves all eight Host production files and
+the ten Main/UI production files at their recorded hashes; the scheduler owner
+was reviewed separately. The review confirms immutable family reconstruction,
+all-products visibility, exact original retry, surviving-child reconnection,
+existing-source schedule capture and explicit Save sequencing. These approvals
+retain the pending native/full-type/Dialog execution limits above.
+
+### M18: preserve the published HTTP/management client contract on the captured Host
+
+Baseline main `314f7aff` (also PR1330 current `c793`; candidate `e1e4a6a`)
+documents `POST /api/teams`, `/:team/launch`, `provisioning/:runId` and project
+board routing in CHANGELOG and per-project-team-targets; actual controller/MCP
+consumers call these routes. The original history Electron scenario reaches
+those old handlers after Host import, while they still use legacy filesystem/
+provisioning owners. Generic Host operations alone do not repair that external
+contract. Reuse the existing captured `HttpAgentBackendScope`, Host creation,
+launch, project and receipt ports and shared pure projections, with no renderer
+imports in Main, second registry/auth service or duplicate launch protocol.
+Preserve existing URLs, refusal semantics, same project-family/history and
+original target identity. Host writes require one client command identity
+threaded through parser/controller/MCP; response uncertainty and retry retain
+the original source fingerprint/roster receipt rather than rereading defaults.
+Explicit old-owner paths remain separate, and unavailable/ambiguous Host targets
+never fall back to legacy writers. With the approved shared-first launch
+extension below, estimate approximately 600–710 new production LOC plus
+929 mechanically moved shared protocol/projection LOC and 560–650 test LOC;
+complexity 6/10, reliability 8/10, confidence 7/10 pending owner controls
+and the original native HTTP journey. MCP board writer parity remains separate
+and is not claimed by this management HTTP batch.
+
+Shared Create then Launch must remain one ordinary HTTP launch at the existing
+URL. GET exposes the captured original roster replacement DTO
+`roster: { expectedRevision, members, savedSettings }`; the client supplies that
+unchanged DTO with its stable launch command. The adapter derives only
+`${launchCommandId}:roster`, reuses the existing roster CAS submission and exact
+expected-payload lookup on an uncertain result, and passes its original receipt
+to the existing launch submission. No `initial: true` shortcut, fresh-default
+reread on retry, separate endpoint, journal or owner is introduced. The existing
+`createHostTeamRoster` moves mechanically to core (approximately 134 additional
+lines); first per-project launch keeps its existing preparation producer. This
+approved extension adds 100–180 production LOC and 100–180 focused test LOC for
+first shared launch, lost acknowledgement, changed original intent, currentness,
+refusal and saved-source pinning. Previous HTTP checks cover their earlier
+snapshot only; this extension requires its own verification.
+
+### M01/M15: show the captured compatible connection in Settings
+
+The original packaged Anthropic workflow `48620234544`, job `149416189141`,
+checked out exact `e1e4a6a286470b8d0669a9c30e59c4eda7a963c0` and failed at the
+unchanged Settings verified-status wait in `run-packaged.mjs:393`. Its retained
+evidence records one authorized `GET /v1/models`, the saved loopback endpoint,
+the original packaged Main/Host identities and no renderer errors. The displayed
+summary became `Using API key` plus `Runtime: Anthropic-compatible`; the latter
+is the secondary runtime label. The captured status retains `connection: null`,
+so the existing usage-label function missed its qualified backend identity.
+Recognize the existing `anthropic-compatible` backend in that function while
+preserving the independent authentication, checking and colour guards. Add a
+nearest dialog regression for the captured status with no legacy connection DTO.
+This is a bounded presentation correction, estimated below ten production LOC
+plus one focused control; no E2E selector, timeout, launch proof or status authority
+is changed. The real packaged workflow must still qualify the resulting commit.
+
+### M18: preserve the external MCP board contract with a captured Desktop actor
+
+The published external MCP registration and original history scenario expose
+`task_create`, `task_list` and `message_send`. Their existing legacy filesystem
+routes cannot substitute for the captured Host after an explicit family import.
+The existing public connection context contains expectations, not authority;
+loopback and client-supplied actor fields cannot grant a Host principal. Preserve
+the actual external registration path with one private capability owned by the
+existing Desktop external-connection composition. The trusted original renderer
+Copy action receives the registration credential through its authenticated IPC;
+ordinary public discovery/info and shared provider environment remain nonsecret.
+The dedicated MCP child enforces registration authorization before session/tool
+handling and receives a separate private bridge capability. Main admits that
+bridge against its original child and captured context, supplies an original
+currentness guard to the existing Host operation, and rechecks after awaited
+work. Closing a context prevents new effects before draining admitted work.
+
+Reuse a dedicated strict `ApiKeyService` instance, as in PR Monitor, for one
+encrypted connection record. The same root after an ordinary app restart keeps
+its registration credential; an explicit root/context change revokes and replaces
+it, and returning to an earlier root cannot resurrect its previous credential.
+Replacing the child rotates only its private bridge. Locked/unavailable secure
+storage holds this authenticated connection truthfully; no plaintext/AES fallback,
+new credential registry, authentication service or token in public info, common
+environment, launch-spec hashes, runtime profiles or provider configuration is
+introduced. Existing unrelated standalone/explicit old-owner MCP use remains
+available. This does not claim to authenticate the separate trusted-local HTTP
+API, and native lead authority remains on its existing authenticated endpoint.
+
+For exactly the three existing tools, the private Main bridge delegates to the
+captured Host selection and existing project/command owners. `from`/`createdBy`
+may describe the Desktop user or be absent; they cannot impersonate a native
+lead. Preserve `task_list` filters, ordering, review and limit semantics through
+the existing `readQueries.listTaskInventory`: add a finite inventory projection
+to the existing `team.tasks.list` RPC and Main read facade, mechanically reuse
+its existing schema, and keep signed-page/bounded DTO checks. No additional Host
+method, capability, filesystem writer or selector is needed. Other board tools
+keep explicit old-owner eligibility until separately qualified.
+
+The authentication portion is estimated at 450–650 production LOC and 250–350
+focused test LOC; the complete three-tool batch is approximately 800–1100 new
+production LOC, including 120–180 inventory wiring/projection LOC, about 20
+mechanically moved schema LOC and 220–320 bridge/controller/dispatch LOC.
+Complexity 7/10, reliability 8/10, confidence 7/10 pending original-registration,
+restart/revocation, forged-actor, stale-child/context, request-currentness and
+actual external board controls. Source reviews and focused controls do not
+replace the original native HTTP/MCP journey on the final candidate.
 
 ### 2026-12-10 — dependent GetTok live Add: original roster fence
 

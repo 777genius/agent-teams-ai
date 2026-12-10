@@ -149,12 +149,23 @@ export interface StoppedImportContext {
   gaps: SnapshotHeader['gaps'];
 }
 
+export const stoppedImportFamilyEntrySchema = z.object({
+  sourceId: id,
+  snapshotDigest: hash,
+  teamName: segment,
+  workContextId: id,
+  projectPath: z.string().min(1).max(8192),
+}).strict();
+export type StoppedImportFamilyEntry = z.infer<typeof stoppedImportFamilyEntrySchema>;
+
 export const importRequestSchema = z
   .object({
     contextId: id,
     sourceId: id,
     snapshotDigest: hash,
     teamName: segment,
+    /** Main-only captured references; no source paths or native custody cross RPC. */
+    family: z.array(stoppedImportFamilyEntrySchema).min(1).max(128).optional(),
   })
   .strict();
 export type StoppedTeamImportRequest = z.infer<typeof importRequestSchema>;
@@ -165,5 +176,9 @@ export const stoppedImportReceiptSchema = z
     phase: z.enum(['held', 'published']),
     record: teamRegistryRecordSchema,
     source: z.object({ sourceId: id, snapshotDigest: hash }).strict(),
+    family: z.array(z.object({
+      record: teamRegistryRecordSchema,
+      source: z.object({ sourceId: id, snapshotDigest: hash }).strict(),
+    }).strict()).min(1).max(128).optional(),
   })
   .strict();

@@ -30,6 +30,19 @@ const fetchCliProviderStatus = vi.fn<
 >(async () => true);
 const createSchedule = vi.fn();
 const updateSchedule = vi.fn();
+const stoppedScheduleSelection = vi.hoisted(() => ({
+  prepare:
+    vi.fn<
+      (
+        teamName: string,
+        action: 'prepare' | 'lookup',
+        signal?: AbortSignal
+      ) => Promise<string | undefined>
+    >(),
+}));
+vi.mock('@renderer/components/team/dialogs/stoppedTeamLaunch', () => ({
+  stoppedTeamScheduleSelection: stoppedScheduleSelection.prepare,
+}));
 const retainedLaunchTeam = vi.fn<
   (request: TeamLaunchRequest, dispatch?: TeamsAPI['launchTeam']) => Promise<void>
 >(async (request, dispatch) => {
@@ -3979,6 +3992,7 @@ describe('LaunchTeamDialog', () => {
   );
 
   beforeEach(() => {
+    stoppedScheduleSelection.prepare.mockReset().mockImplementation(async (teamName) => teamName);
     provisioningActivity.active = false;
     retainedAccountControls.fast = false;
     retainedAccountControls.models = false;
@@ -7805,6 +7819,63 @@ describe('LaunchTeamDialog', () => {
         await flushCustomFolderProbe();
         await click(dialog.host, 'Save Changes');
         expect(updateSchedule).toHaveBeenCalledTimes(1);
+        expect(updateSchedule.mock.calls[0]?.[1]).toMatchObject({
+          launchConfig: { cwd: '/tmp/project-b' },
+        });
+      } finally {
+        await dialog.unmount();
+        vi.mocked(api.teams.getSavedRequest).mockReset();
+        storeState.teamByName = {};
+      }
+    });
+
+    it('keeps the project of an existing schedule when only its time changes (global page)', async () => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      storeState.teamByName = perProjectTeam;
+      vi.mocked(api.teams.getSavedRequest).mockResolvedValue(savedFromCreationProject as any);
+      let releaseSelection: (selection: string) => void = () => {
+        throw new Error('TEST selection not captured');
+      };
+      stoppedScheduleSelection.prepare.mockReturnValueOnce(
+        new Promise((resolve) => {
+          releaseSelection = resolve;
+        })
+      );
+      // No projectScope: this is how the global Schedules page opens the dialog.
+      const dialog = await renderScheduleDialog({
+        schedule: {
+          id: 'schedule-b',
+          teamName: 'team-alpha',
+          executionMode: 'agent',
+          taskFirst: true,
+          cronExpression: '0 9 * * 1-5',
+          timezone: 'UTC',
+          status: 'active',
+          warmUpMinutes: 0,
+          maxConsecutiveFailures: 3,
+          consecutiveFailures: 0,
+          maxTurns: 50,
+          createdAt: '2026-11-20T00:00:00.000Z',
+          updatedAt: '2026-11-20T00:00:00.000Z',
+          launchConfig: { cwd: '/tmp/project-b', prompt: 'Check bugs', providerId: 'anthropic' },
+        },
+      });
+      try {
+        await flushCustomFolderProbe();
+        await click(dialog.host, 'Save Changes');
+        expect(updateSchedule).not.toHaveBeenCalled();
+        expect(stoppedScheduleSelection.prepare).toHaveBeenCalledExactlyOnceWith(
+          'team-alpha',
+          'prepare',
+          expect.any(AbortSignal)
+        );
+        await act(async () => {
+          releaseSelection('host-team:TEST-imported-original');
+          await flush();
+        });
+        expect(updateSchedule).toHaveBeenCalledTimes(1);
+        expect(updateSchedule.mock.calls[0]?.[0]).toBe('schedule-b');
+        expect(updateSchedule.mock.calls[0]?.[1]).not.toHaveProperty('teamName');
         expect(updateSchedule.mock.calls[0]?.[1]).toMatchObject({
           launchConfig: { cwd: '/tmp/project-b' },
         });

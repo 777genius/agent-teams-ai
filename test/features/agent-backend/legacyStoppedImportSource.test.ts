@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -14,6 +15,7 @@ import { join } from 'node:path';
 
 import {
   exportStoppedTeam,
+  FileStoppedSnapshotResolver,
   FileStoppedTeamImport,
   validateStoppedSnapshot,
 } from '@agent-teams/legacy-agent-host/stopped-team-import';
@@ -171,6 +173,95 @@ function fixture() {
   };
 }
 
+async function savedProjectFamilyFixture() {
+  const f = fixture();
+  rmSync(f.team, { recursive: true });
+  rmSync(join(f.root, 'claude/tasks', f.teamName), { recursive: true });
+  const projects = ['a', 'b'].map((suffix) => ({
+    teamName: `${f.teamName}-${suffix}`,
+    workContextId: `TEST-work-context-${suffix}`,
+    projectPath: join(f.root, `project-${suffix}`),
+    subject: `TEST-project-${suffix}-task`,
+  }));
+  for (const project of projects) mkdirSync(project.projectPath);
+  for (const [teamName, projectPath, projectContextMode] of [
+    [f.teamName, projects[0]!.projectPath, 'per_project'],
+    ...projects.map((project) => [project.teamName, project.projectPath, 'shared'] as const),
+  ] as const) {
+    await f.data.createTeamConfig({
+      teamName,
+      cwd: projectPath,
+      projectContextMode,
+      providerId: 'anthropic',
+      model: 'TEST-family-model',
+      members: [{ name: 'alice', role: 'TEST saved member' }],
+    });
+  }
+  const unchanged = new Map<string, string>();
+  for (const project of projects) {
+    const taskRoot = join(f.root, 'claude/tasks', project.teamName);
+    mkdirSync(taskRoot, { recursive: true });
+    const path = join(taskRoot, '1.json');
+    const contents = JSON.stringify({
+      id: '1',
+      subject: project.subject,
+      description: 'TEST original project task',
+      status: 'pending',
+      owner: 'alice',
+      projectPath: project.projectPath,
+      createdAt: '2026-12-10T00:00:00.000Z',
+    });
+    writeFileSync(path, contents);
+    unchanged.set(path, contents);
+  }
+  writeFileSync(
+    join(f.team, 'project-contexts.json'),
+    JSON.stringify({
+      version: 1,
+      logicalTeamName: f.teamName,
+      contexts: projects.map((project) => ({
+        id: project.workContextId,
+        projectKey: project.projectPath,
+        projectPath: project.projectPath,
+        executionTeamName: project.teamName,
+        state: 'ready',
+      })),
+    })
+  );
+  for (const teamName of [f.teamName, ...projects.map((project) => project.teamName)]) {
+    const team = join(f.root, 'claude/teams', teamName);
+    expect(existsSync(join(team, 'config.json'))).toBe(false);
+    for (const name of ['team.meta.json', 'members.meta.json']) {
+      const path = join(team, name);
+      unchanged.set(path, readFileSync(path, 'utf8'));
+    }
+  }
+  const source = captureLegacyStoppedSource(f.teamName, 'TEST-context', () => true);
+  const family = {
+    entries: projects.map((project) => ({
+      source: captureLegacyStoppedSource(project.teamName, 'TEST-context', () => true),
+      workContextId: project.workContextId,
+      projectPath: project.projectPath,
+    })),
+    isCurrent: () => true,
+  };
+  const target = {
+    root: join(f.root, 'TEST-family-target'),
+    ownerId: 'TEST-host',
+    profileId: 'TEST-profile',
+    principalId: 'TEST-human',
+    contextIds: ['TEST-context'],
+    assertCurrent() {},
+  };
+  mkdirSync(target.root);
+  return {
+    ...f,
+    projects,
+    unchanged,
+    options: { source, owners: f.owners, target, destinationTeamName: f.teamName, family },
+  };
+}
+
 function writeEmptyCaughtUpWorkSync(f: ReturnType<typeof fixture>) {
   const timestamp = '2026-11-22T23:43:35.240Z';
   const incarnation = 'TEST-original-work-sync';
@@ -260,14 +351,24 @@ describe('actual legacy source owners and existing fences', () => {
     const cases = [
       ['config.json', '{"TEST-private":', 'config-read'],
       ['team.meta.json', { version: 2, cwd: '/TEST/private' }, 'record-shape'],
-      ['team.meta.json', { version: 1, cwd: '/TEST/private', credentials: 'TEST-private' }, 'private-configuration'],
-      ['team.meta.json', { version: 1, cwd: '/TEST/private', createdAt: 1, unexpected: 'TEST-private' }, 'product-records'],
+      [
+        'team.meta.json',
+        { version: 1, cwd: '/TEST/private', credentials: 'TEST-private' },
+        'private-configuration',
+      ],
+      [
+        'team.meta.json',
+        { version: 1, cwd: '/TEST/private', createdAt: 1, unexpected: 'TEST-private' },
+        'product-records',
+      ],
     ] as const;
     for (const [file, value, sourceBoundary] of cases) {
       const f = fixture();
       const contents = typeof value === 'string' ? value : JSON.stringify(value);
       writeFileSync(join(f.team, file), contents);
-      const error = await f.source.fenced(() => f.source.describe()).catch((error: unknown) => error);
+      const error = await f.source
+        .fenced(() => f.source.describe())
+        .catch((error: unknown) => error);
       expect(error).toBeInstanceOf(LegacyStoppedImportHold);
       expect(error).toMatchObject({ reason: 'source-unreadable', message: 'source-unreadable' });
       expect(Object.hasOwn(error as object, 'sourceBoundary')).toBe(false);
@@ -299,7 +400,8 @@ describe('actual legacy source owners and existing fences', () => {
   it('preserves a frozen original Hold and omits boundary for a reused error identity', async () => {
     const f = fixture();
     const original = Object.freeze(new LegacyStoppedImportHold('source-unreadable'));
-    const notifications = vi.spyOn(f.data, 'readStoppedTeamImportNotificationFacts')
+    const notifications = vi
+      .spyOn(f.data, 'readStoppedTeamImportNotificationFacts')
       .mockRejectedValue(original);
     const observe = (error: unknown) => {
       const sink = vi.fn<(observation: RetainedLegacyOpenDiagnostic) => unknown>();
@@ -309,15 +411,23 @@ describe('actual legacy source owners and existing fences', () => {
         sink
       );
       diagnostic.remember('coordinator-admission', error);
-      diagnostic.finish('coordinator-admission', { ok: false, reason: 'not-eligible', outcome: 'not-dispatched' });
+      diagnostic.finish('coordinator-admission', {
+        ok: false,
+        reason: 'not-eligible',
+        outcome: 'not-dispatched',
+      });
       return sink.mock.calls[0]![0];
     };
     try {
-      const first = await f.source.fenced(() => f.source.describe()).catch((error: unknown) => error);
+      const first = await f.source
+        .fenced(() => f.source.describe())
+        .catch((error: unknown) => error);
       expect(first).toBe(original);
       const firstObservation = observe(first);
       expect(firstObservation).toMatchObject({ sourceBoundary: 'notification-facts' });
-      const second = await f.source.fenced(() => f.source.describe()).catch((error: unknown) => error);
+      const second = await f.source
+        .fenced(() => f.source.describe())
+        .catch((error: unknown) => error);
       expect(second).toBe(original);
       expect(observe(second)).not.toHaveProperty('sourceBoundary');
       expect(observe(first)).not.toHaveProperty('sourceBoundary');
@@ -579,33 +689,146 @@ describe('actual legacy source owners and existing fences', () => {
     }
   );
 
-  it.each([undefined, 'shared', 'per_project'] as const)('imports actual save-only %s service output without native config or lead session', async (projectContextMode) => {
-    const f = fixture();
-    rmSync(f.team, { recursive: true });
-    rmSync(join(f.root, 'claude/tasks', f.teamName), { recursive: true });
-    await f.data.createTeamConfig({
-      teamName: f.teamName,
-      displayName: 'TEST Saved draft',
-      ...(projectContextMode ? { projectContextMode } : {}),
-      cwd: '/TEST/workspace',
-      providerId: 'anthropic',
-      model: 'TEST-draft-model',
-      members: [{ name: 'alice', role: 'TEST saved role' }],
-    });
-    expect(existsSync(join(f.team, 'config.json'))).toBe(false);
-    const before = readFileSync(join(f.team, 'members.meta.json'));
-    const snapshot = await exportStoppedTeam(f.source);
-    expect(validateStoppedSnapshot(snapshot)).toEqual(snapshot);
-    expect(snapshot.header.sourceKind).toBe('saved-draft');
-    expect(snapshot.header.savedSettings.projectContextMode).toBe(projectContextMode ?? 'per_project');
-    expect(snapshot.header.savedSettings).toMatchObject({ displayName: 'TEST Saved draft' });
-    expect(snapshot.header.members).toMatchObject([
-      { name: 'team-lead', role: 'lead', settings: { model: 'TEST-draft-model' } },
-      { name: 'alice', role: 'member', settings: { role: 'TEST saved role' } },
-    ]);
-    expect(readFileSync(join(f.team, 'members.meta.json'))).toEqual(before);
-    expect(existsSync(join(f.team, 'config.json'))).toBe(false);
+  it.each([undefined, 'shared', 'per_project'] as const)(
+    'imports actual save-only %s service output without native config or lead session',
+    async (projectContextMode) => {
+      const f = fixture();
+      rmSync(f.team, { recursive: true });
+      rmSync(join(f.root, 'claude/tasks', f.teamName), { recursive: true });
+      await f.data.createTeamConfig({
+        teamName: f.teamName,
+        displayName: 'TEST Saved draft',
+        ...(projectContextMode ? { projectContextMode } : {}),
+        cwd: '/TEST/workspace',
+        providerId: 'anthropic',
+        model: 'TEST-draft-model',
+        members: [{ name: 'alice', role: 'TEST saved role' }],
+      });
+      expect(existsSync(join(f.team, 'config.json'))).toBe(false);
+      const before = readFileSync(join(f.team, 'members.meta.json'));
+      const snapshot = await exportStoppedTeam(f.source);
+      expect(validateStoppedSnapshot(snapshot)).toEqual(snapshot);
+      expect(snapshot.header.sourceKind).toBe('saved-draft');
+      expect(snapshot.header.savedSettings.projectContextMode).toBe(
+        projectContextMode ?? 'per_project'
+      );
+      expect(snapshot.header.savedSettings).toMatchObject({ displayName: 'TEST Saved draft' });
+      expect(snapshot.header.members).toMatchObject([
+        { name: 'team-lead', role: 'lead', settings: { model: 'TEST-draft-model' } },
+        { name: 'alice', role: 'member', settings: { role: 'TEST saved role' } },
+      ]);
+      expect(readFileSync(join(f.team, 'members.meta.json'))).toEqual(before);
+      expect(existsSync(join(f.team, 'config.json'))).toBe(false);
+    }
+  );
+  it('prepares the original canonical saved project family without changing source tasks or lead identity', async () => {
+    const f = await savedProjectFamilyFixture();
+    const request = await prepareStoppedLegacyImport(f.options);
+    expect(request.family).toEqual(
+      f.options.family.entries.map((entry) => ({
+        sourceId: entry.source.sourceId,
+        snapshotDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+        teamName: entry.source.teamName,
+        workContextId: entry.workContextId,
+        projectPath: entry.projectPath,
+      }))
+    );
+    const resolver = new FileStoppedSnapshotResolver(f.options.target);
+    const parent = resolver.read(request);
+    expect(parent.header.sourceKind).toBe('saved-draft');
+    expect(parent.header.savedSettings.projectContextMode).toBe('per_project');
+    const children = request.family!.map((entry) =>
+      resolver.read({
+        contextId: request.contextId,
+        sourceId: entry.sourceId,
+        snapshotDigest: entry.snapshotDigest,
+        teamName: entry.teamName,
+      })
+    );
+    for (const snapshot of [parent, ...children]) {
+      expect(snapshot.header.sourceOwnerId).toBe(f.options.source.sourceOwnerId);
+      expect(snapshot.header.members.map(({ name, role }) => ({ name, role }))).toEqual([
+        { name: 'team-lead', role: 'lead' },
+        { name: 'alice', role: 'member' },
+      ]);
+    }
+    for (const [index, child] of children.entries()) {
+      expect(child.header.sourceTeamName).toBe(f.projects[index]!.teamName);
+      expect(child.header.savedSettings.projectContextMode).toBe('shared');
+      const task = child.files.find((file) => file.category === 'tasks' && file.path === '1.json');
+      expect(task?.disposition).toBe('product');
+      expect(task?.base64).toBeTypeOf('string');
+      expect(JSON.parse(Buffer.from(task!.base64!, 'base64').toString('utf8'))).toMatchObject({
+        subject: f.projects[index]!.subject,
+        projectPath: f.projects[index]!.projectPath,
+      });
+    }
+    const snapshotDirectory = join(f.options.target.root, '.host-team-registry/snapshots');
+    const staged = readdirSync(snapshotDirectory).sort();
+    expect(staged).toHaveLength(3);
+    expect(existsSync(join(f.options.target.root, 'teams'))).toBe(false);
+    expect(await prepareStoppedLegacyImport(f.options)).toEqual(request);
+    expect(readdirSync(snapshotDirectory).sort()).toEqual(staged);
+    for (const [path, contents] of f.unchanged) expect(readFileSync(path, 'utf8')).toBe(contents);
   });
+
+  it('refuses one retained native child before staging any member of the saved project family', async () => {
+    const f = await savedProjectFamilyFixture();
+    const child = f.options.family.entries[1]!.source;
+    const team = child.roots.find((root) => root.category === 'team')!.path;
+    const path = join(team, 'config.json');
+    const retained = JSON.stringify({
+      name: child.teamName,
+      leadAgentId: `team-lead@${child.teamName}`,
+      leadSessionId: `TEST-original-session-${child.teamName}`,
+      members: [{ name: 'team-lead', agentType: 'team-lead' }],
+    });
+    writeFileSync(path, retained);
+    const stage = vi.spyOn(FileStoppedSnapshotResolver.prototype, 'stage');
+    try {
+      await expect(prepareStoppedLegacyImport(f.options)).rejects.toMatchObject({
+        reason: 'native-custody-unverified',
+      });
+      expect(stage).not.toHaveBeenCalled();
+      expect(readdirSync(f.options.target.root)).toEqual([]);
+      expect(readFileSync(path, 'utf8')).toBe(retained);
+      expect(readLegacyNativeStopRelease(team, child.teamName)).toBeNull();
+      for (const [file, contents] of f.unchanged) expect(readFileSync(file, 'utf8')).toBe(contents);
+    } finally {
+      stage.mockRestore();
+    }
+  });
+
+  it('refuses a saved project family revoked during the original asynchronous owner read before staging', async () => {
+    const f = await savedProjectFamilyFixture();
+    let current = true;
+    const lastChild = f.options.family.entries[1]!.source.teamName;
+    const originalRead = f.data.readStoppedTeamImportNotificationFacts.bind(f.data);
+    const notifications = vi
+      .spyOn(f.data, 'readStoppedTeamImportNotificationFacts')
+      .mockImplementation(async (teamName) => {
+        const result = await originalRead(teamName);
+        if (teamName === lastChild) current = false;
+        return result;
+      });
+    const stage = vi.spyOn(FileStoppedSnapshotResolver.prototype, 'stage');
+    try {
+      await expect(
+        prepareStoppedLegacyImport({
+          ...f.options,
+          family: { ...f.options.family, isCurrent: () => current },
+        })
+      ).rejects.toMatchObject({ reason: 'source-changed' });
+      expect(notifications).toHaveBeenCalledWith(lastChild);
+      expect(stage).not.toHaveBeenCalled();
+      expect(readdirSync(f.options.target.root)).toEqual([]);
+      for (const [path, contents] of f.unchanged) expect(readFileSync(path, 'utf8')).toBe(contents);
+    } finally {
+      notifications.mockRestore();
+      stage.mockRestore();
+    }
+  });
+
   it('accepts only exact roster-bound product agent keys and holds physical or foreign identities', async () => {
     const f = fixture();
     const config = {

@@ -1,6 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
   exportStoppedTeam,
   FileStoppedSnapshotResolver,
+  STOPPED_IMPORT_LIMITS,
 } from '@agent-teams/legacy-agent-host/stopped-team-import';
 
 import {
@@ -8,6 +11,7 @@ import {
   LegacyStoppedImportHold,
 } from './createLegacyStoppedTeamSource';
 
+import type { CapturedLegacyStoppedProjectFamily } from './captureLegacyStoppedProjectFamily';
 import type {
   CapturedLegacyStoppedSource,
   LegacyStoppedSourceOwners,
@@ -22,13 +26,15 @@ import type {
 } from '@agent-teams/legacy-agent-host/stopped-team-import';
 
 /** Shell supplies the captured source/target. No source or destination path is accepted from IPC. */
-export async function prepareStoppedLegacyImport(options: {
+interface PrepareOptions {
   source: CapturedLegacyStoppedSource;
   owners: LegacyStoppedSourceOwners;
   target: StoppedSnapshotAuthority;
   destinationTeamName: string;
   observation?: StoppedImportPrepareObservation;
-}): Promise<StoppedTeamImportRequest> {
+}
+
+async function captureSnapshot(options: PrepareOptions) {
   let boundary: StoppedImportPrepareBoundary = 'capture-inputs';
   let firstRefusal: StoppedImportPrepareBoundary | undefined;
   const mark = (next: StoppedImportPrepareBoundary): void => {
@@ -92,7 +98,68 @@ export async function prepareStoppedLegacyImport(options: {
     snapshotDigest: snapshot.digest,
     teamName,
   };
-  mark('snapshot-staging');
-  new FileStoppedSnapshotResolver(target).stage(request, snapshot);
+  return { source, original, target, request, snapshot, mark };
+}
+export async function prepareStoppedLegacyImport(
+  options: PrepareOptions & { family?: CapturedLegacyStoppedProjectFamily }
+): Promise<StoppedTeamImportRequest> {
+  const family = options.family;
+  const current = () => options.source.isCurrent() && (!family || family.isCurrent());
+  const parent = await captureSnapshot({
+    ...options,
+    source: { ...options.source, isCurrent: current },
+  });
+  const children: Awaited<ReturnType<typeof captureSnapshot>>[] = [];
+  for (const entry of family?.entries ?? []) {
+    if (!current()) throw new LegacyStoppedImportHold('source-changed');
+    children.push(
+      await captureSnapshot({
+        ...options,
+        source: entry.source,
+        destinationTeamName: entry.source.teamName,
+      })
+    );
+  }
+  const products = [parent, ...children];
+  if (
+    products.reduce((sum, item) => sum + item.snapshot.files.length, 0) >
+      STOPPED_IMPORT_LIMITS.files ||
+    products.reduce(
+      (sum, item) => sum + item.snapshot.files.reduce((total, file) => total + file.size, 0),
+      0
+    ) > STOPPED_IMPORT_LIMITS.totalBytes
+  )
+    throw new LegacyStoppedImportHold('source-unreadable');
+  // All release/custody facts must still describe the same capture before any transfer artifact is staged.
+  for (const product of children.length ? products : []) {
+    if (
+      !current() ||
+      !isDeepStrictEqual(await product.original.describe(), product.snapshot.header)
+    )
+      throw new LegacyStoppedImportHold('source-changed');
+    if (!current()) throw new LegacyStoppedImportHold('source-changed');
+  }
+  const request: StoppedTeamImportRequest = {
+    ...parent.request,
+    ...(children.length
+      ? {
+          family: children.map((child, index) => ({
+            sourceId: child.request.sourceId,
+            snapshotDigest: child.request.snapshotDigest,
+            teamName: child.request.teamName,
+            workContextId: family!.entries[index]!.workContextId,
+            projectPath: family!.entries[index]!.projectPath,
+          })),
+        }
+      : {}),
+  };
+  parent.mark('snapshot-staging');
+  const resolver = new FileStoppedSnapshotResolver(parent.target);
+  for (const child of children) {
+    if (!current()) throw new LegacyStoppedImportHold('source-changed');
+    resolver.stage(child.request, child.snapshot);
+  }
+  if (!current()) throw new LegacyStoppedImportHold('source-changed');
+  resolver.stage(request, parent.snapshot);
   return request;
 }

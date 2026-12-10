@@ -8,6 +8,32 @@ export const sameWindowsExecutable = (left, right) =>
   typeof left === 'string' && left.length > 0 && typeof right === 'string' && right.length > 0 &&
   path.win32.normalize(left).toLowerCase() === path.win32.normalize(right).toLowerCase();
 
+/** Failure diagnostics from existing output only; missing observations never establish readiness. */
+export function projectWindowsHostStartupLogs(log) {
+  const text = typeof log === 'string' ? log.slice(-28_000) : '';
+  const prefix = '[HostStartup] Host unavailable; team launch remains disabled';
+  const at = text.lastIndexOf(prefix);
+  const warning = at < 0 ? '' : text.slice(at + prefix.length, at + prefix.length + 256);
+  const reason = /^\s*\{\s*reason:\s*(['"])([^'"\r\n]{1,80})\1\s*\}/.exec(warning)?.[2];
+  const reasons = ['node-missing', 'host-entry-missing', 'providers-unavailable',
+    'opencode-support-missing', 'account-settings-changed', 'selection-failed', 'initialization-failed'];
+  const stagingPrefix = 'Host native staging could not finish; opening the desktop to report resource availability:';
+  const stagingAt = text.lastIndexOf(stagingPrefix);
+  const stagingError = stagingAt < 0 ? '' : text.slice(stagingAt + stagingPrefix.length).split(/\r?\n/, 1)[0].trim();
+  const stagingReasons = new Map([
+    ['Windows build SystemRoot unavailable', 'windows-system-root'],
+    ['Installed cmake.exe unavailable', 'cmake'],
+    ['Native build failed', 'broker-build'],
+    ['Existing staged Node differs from selected profile', 'node-profile'],
+    ['Staged Node version mismatch', 'node-version'],
+    ['Unsupported Node artifact profile', 'node-artifact'],
+  ]);
+  return { diagnosticOnly: true,
+    hostUnavailableReason: reasons.includes(reason) ? reason : null,
+    nativeStagingFailureObserved: stagingAt >= 0,
+    nativeStagingError: stagingAt < 0 ? null : stagingReasons.get(stagingError) ?? 'unclassified' };
+}
+
 async function digest(file) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);

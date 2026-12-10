@@ -1,4 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import {
+  hostTeamSelectionKey,
   isHostTeamSelectionKey,
   parseHostTeamSelectionKey,
 } from '@features/agent-backend/contracts';
@@ -8,10 +11,30 @@ import type { HostScheduleTarget, Schedule } from '@shared/types';
 export interface ScheduleTargetAdmission {
   target: HostScheduleTarget;
   isCurrent(): boolean;
+  /** Main-captured original record for explicit Edit/Save after stopped import. */
+  readonly stoppedImport?: { readonly original: Schedule };
 }
 
 export const HOST_SCHEDULE_UNSUPPORTED =
   'Schedules for Host-backed teams require owner-aware scheduling';
+
+export function resolveScheduleUpdateTeam(
+  current: Schedule,
+  admission: ScheduleTargetAdmission | undefined,
+  activeRun: boolean
+): string {
+  if (!admission?.stoppedImport) return current.teamName;
+  const original = admission.stoppedImport.original;
+  if (
+    activeRun ||
+    !admission.isCurrent() ||
+    isHostTeamSelectionKey(original.teamName) ||
+    original.hostTarget !== undefined ||
+    !isDeepStrictEqual(current, original)
+  )
+    throw new Error('Scheduled team context changed');
+  return hostTeamSelectionKey(admission.target.handleId);
+}
 
 export function hasScheduledTeamTarget(
   schedule: Pick<Schedule, 'teamName' | 'hostTarget'>,

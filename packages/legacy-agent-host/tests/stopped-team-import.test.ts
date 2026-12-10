@@ -39,6 +39,7 @@ import type {
 import type { HostedTeamDefinition } from '../dist/team-registry/definition.js';
 import type { TeamRegistryRecord } from '../dist/team-registry/contracts.js';
 import type { TestContext } from 'node:test';
+import { openProjectTeamFixture } from './projectTeamFixture.ts';
 
 function encoded(ref: { taskId: string; displayId: string; teamName: string }) {
   const alphabet = ['\u200b', '\u200c', '\u200d', '\u2060'];
@@ -299,6 +300,212 @@ test('saved project context mode survives publication and a cold import catalog 
     assert.equal(f.attached[0]?.savedSettings?.projectContextMode, projectContextMode);
     assert.deepEqual(cold.records('TEST-context'), records);
     assert.deepEqual(f.importer.records('TEST-context'), records);
+  }
+});
+
+async function projectFamilyFixture(t: TestContext) {
+  const logical = fixture(t), children = [fixture(t), fixture(t)];
+  logical.header.savedSettings.projectContextMode = 'per_project';
+  const contexts = children.map((child, index) => {
+    const teamName = `test-copy-${index}`, projectPath = join(logical.root, `project-${index}`);
+    mkdirSync(projectPath);
+    child.header.sourceId = `TEST-family-source-${index}`;
+    child.header.sourceTeamName = teamName;
+    child.header.savedSettings = { ...child.header.savedSettings, cwd: projectPath, projectContextMode: 'shared' };
+    writeFileSync(child.path('team', 'config.json'), JSON.stringify({ name: teamName, members: [{ name: 'captain' }] }));
+    return { id: `00000000-0000-0000-0000-00000000000${index}`, projectKey: projectPath,
+      projectPath, executionTeamName: teamName, state: 'ready' };
+  });
+  writeFileSync(logical.path('team', 'project-contexts.json'), JSON.stringify({
+    version: 1, logicalTeamName: logical.header.sourceTeamName, contexts,
+  }));
+  const snapshot = await exportStoppedTeam(logical.source);
+  const snapshots = await Promise.all(children.map((child) => exportStoppedTeam(child.source)));
+  const request = { contextId: 'TEST-context', sourceId: logical.header.sourceId,
+    snapshotDigest: snapshot.digest, teamName: 'TEST-imported-family',
+    family: snapshots.map((child, index) => ({ sourceId: child.header.sourceId, snapshotDigest: child.digest,
+      teamName: child.header.sourceTeamName, workContextId: contexts[index]!.id,
+      projectPath: contexts[index]!.projectPath })) };
+  return { logical, children, contexts, snapshot, snapshots, request };
+}
+
+test('one stopped family preserves both original project copies and task identities on cold replay', async (t) => {
+  const f = await projectFamilyFixture(t);
+  const snapshots = new FileStoppedSnapshotResolver({ ...f.logical.options, assertCurrent() {} });
+  snapshots.stage(f.request, f.snapshot);
+  for (const child of f.snapshots) snapshots.stage({ sourceId: child.header.sourceId,
+    snapshotDigest: child.digest, contextId: f.request.contextId, teamName: child.header.sourceTeamName }, child);
+  const routes = stoppedTeamImportRoutes(f.logical.importer, snapshots);
+  const receipt = routes.publish('TEST-family-command', f.request);
+  assert.equal(receipt.phase, 'published');
+  const records = f.logical.importer.records('TEST-context');
+  assert.equal(records.length, 3, 'A logical-only publication must not discard its two saved histories');
+  for (const [index, context] of f.contexts.entries()) {
+    const record = records.find((row) => row.teamName === context.executionTeamName)!;
+    assert.equal(record.projectContext?.logicalHandleId, receipt.record.binding.handleId);
+    assert.equal(record.projectContext?.workContextId, context.id);
+    assert.equal(record.projectContext?.projectPath, context.projectPath);
+    const task = JSON.parse(readFileSync(join(f.logical.destination, 'tasks', context.executionTeamName, 'TEST-a.json'), 'utf8'));
+    assert.equal(task.id, 'TEST-a');
+    assert.equal(task.comments[0].id, 'TEST-comment');
+    assert.equal(task.historyEvents[0].id, 'TEST-history');
+    assert.equal(f.children[index]!.header.sourceTeamName, record.teamName);
+  }
+  for (const source of [f.logical, ...f.children]) rmSync(source.sourceRoot, { recursive: true });
+  const cold = new FileStoppedTeamImport(f.logical.options);
+  assert.deepEqual(cold.retry('TEST-family-command', 'TEST-context'), receipt);
+  assert.deepEqual(cold.records('TEST-context'), records);
+  assert.deepEqual(cold.lookup('TEST-family-command', 'TEST-context', f.request), receipt);
+});
+
+test('a partially installed family stays held cold until explicit replay completes the original children', async (t) => {
+  const f = await projectFamilyFixture(t);
+  let refuse = true;
+  const importer = new FileStoppedTeamImport({ ...f.logical.options, attach(definition) {
+    if (refuse && definition.binding.teamName === f.contexts[1]!.executionTeamName) throw new Error('TEST child ACK lost');
+    f.logical.options.attach(definition);
+  } });
+  const snapshots = new FileStoppedSnapshotResolver({ ...f.logical.options, assertCurrent() {} });
+  snapshots.stage(f.request, f.snapshot);
+  for (const child of f.snapshots) snapshots.stage({ contextId: f.request.contextId,
+    sourceId: child.header.sourceId, snapshotDigest: child.digest, teamName: child.header.sourceTeamName }, child);
+  const routes = stoppedTeamImportRoutes(importer, snapshots);
+  const first = routes.publish('TEST-family-held', f.request);
+  assert.equal(first.phase, 'held');
+  assert.equal(importer.catalog().teams.length, 0);
+  assert.equal(importer.catalog().held.length, 3);
+  assert.equal(importer.records('TEST-context').length, 0);
+  refuse = false;
+  importer.attachPublished();
+  assert.equal(importer.catalog().teams.length, 0, 'Cold attachment must not finish an uncommitted family');
+  for (const source of [f.logical, ...f.children]) rmSync(source.sourceRoot, { recursive: true });
+  rmSync(join(f.logical.destination, '.host-team-registry', 'snapshots'), { recursive: true });
+  const { family: _family, ...incomplete } = f.request;
+  assert.throws(() => routes.retry('TEST-family-held', incomplete), { code: 'conflict' },
+    'Retry must retain the immutable original ordered family references');
+  const replay = routes.retry('TEST-family-held', f.request);
+  assert.equal(replay?.phase, 'published');
+  assert.equal(importer.records('TEST-context').length, 3);
+  assert.equal(replay?.record.binding.handleId, first.record.binding.handleId);
+  const selectedTask = join(f.logical.destination, 'tasks', f.contexts[0]!.executionTeamName, 'TEST-a.json');
+  const changed = JSON.parse(readFileSync(selectedTask, 'utf8'));
+  changed.subject = 'TEST user edit after publication';
+  writeFileSync(selectedTask, JSON.stringify(changed));
+  assert.equal(importer.retry('TEST-family-held', 'TEST-context')?.phase, 'published');
+  assert.equal(JSON.parse(readFileSync(selectedTask, 'utf8')).subject, changed.subject,
+    'Original replay must never overwrite a published product with its source snapshot');
+});
+
+test('cold publication reconnects surviving family children after proven partial retirement without recreating the retired copy', async (t) => {
+  const f = await projectFamilyFixture(t);
+  const receipt = f.logical.importer.import('TEST-family-retirement', f.request, f.snapshot, f.snapshots);
+  assert.equal(receipt.phase, 'published');
+  const retired = receipt.family![0]!.record, survivor = receipt.family![1]!.record;
+  const originalSource = readFileSync(f.children[0]!.path('tasks', 'TEST-a.json'));
+  for (const category of ['teams', 'tasks'])
+    rmSync(join(f.logical.destination, category, retired.teamName), { recursive: true });
+  const attached: string[] = [];
+  const cold = new FileStoppedTeamImport({ ...f.logical.options,
+    isRetired: definition => definition.binding.teamId === retired.teamId,
+    attach: definition => { attached.push(definition.binding.teamId); f.logical.options.attach(definition); },
+  });
+  cold.attachPublished();
+  assert.deepEqual(attached, [receipt.record.teamId, survivor.teamId]);
+  assert.equal(existsSync(join(f.logical.destination, 'teams', retired.teamName)), false);
+  assert.equal(existsSync(join(f.logical.destination, 'tasks', retired.teamName)), false);
+  assert.deepEqual(cold.retry('TEST-family-retirement', 'TEST-context'), receipt);
+  assert.deepEqual(attached, [receipt.record.teamId, survivor.teamId, receipt.record.teamId, survivor.teamId]);
+  assert.equal(existsSync(join(f.logical.destination, 'teams', retired.teamName)), false);
+  assert.deepEqual(readFileSync(f.children[0]!.path('tasks', 'TEST-a.json')), originalSource);
+});
+
+test('a retired single-record import retains its original held replay semantics', async (t) => {
+  const f = fixture(t), snapshot = await exportStoppedTeam(f.source);
+  const request = { contextId: 'TEST-context', sourceId: snapshot.header.sourceId,
+    snapshotDigest: snapshot.digest, teamName: 'TEST-retired-single' };
+  const original = f.importer.import('TEST-retired-single', request, snapshot);
+  assert.equal(original.phase, 'published');
+  rmSync(join(f.destination, 'teams', request.teamName), { recursive: true });
+  const attached: string[] = [];
+  const cold = new FileStoppedTeamImport({ ...f.options, isRetired: () => true,
+    attach: definition => attached.push(definition.binding.teamId) });
+  cold.attachPublished();
+  assert.equal(cold.retry('TEST-retired-single', 'TEST-context')?.phase, 'held');
+  assert.deepEqual(attached, []);
+  assert.equal(existsSync(join(f.destination, 'teams', request.teamName)), false);
+});
+
+test('family relations reject changed selected identity or foreign custody before any Team product write', async (t) => {
+  for (const mutation of ['context', 'project', 'owner', 'duplicate', 'namespace'] as const) {
+    const f = await projectFamilyFixture(t), request = structuredClone(f.request), snapshots = structuredClone(f.snapshots);
+    if (mutation === 'context') request.family[0]!.workContextId = 'TEST-other-context';
+    if (mutation === 'project') request.family[0]!.projectPath = f.contexts[1]!.projectPath;
+    if (mutation === 'duplicate') request.family[1] = { ...request.family[0]! };
+    if (mutation === 'owner') {
+      snapshots[0]!.header.sourceOwnerId = 'TEST-other-owner';
+      const { digest: _digest, ...body } = snapshots[0]!;
+      snapshots[0]!.digest = digest(body); request.family[0]!.snapshotDigest = snapshots[0]!.digest;
+    }
+    const importer = new FileStoppedTeamImport({ ...f.logical.options,
+      existingRecords: () => mutation === 'namespace' ? [{ teamId: 'TEST-other-team', teamName: request.family[1]!.teamName }] : [] });
+    assert.throws(() => importer.import('TEST-family-invalid', request, f.snapshot, snapshots));
+    assert.equal(existsSync(join(f.logical.destination, 'teams')), false);
+    assert.deepEqual(importer.records('TEST-context'), []);
+  }
+});
+
+test('a published single-record import cannot be enlarged with a later family request', async (t) => {
+  const f = await projectFamilyFixture(t);
+  rmSync(f.logical.path('team', 'project-contexts.json'));
+  const single = await exportStoppedTeam(f.logical.source);
+  const singleRequest = { contextId: f.request.contextId, teamName: f.request.teamName,
+    sourceId: single.header.sourceId, snapshotDigest: single.digest };
+  const receipt = f.logical.importer.import('TEST-existing-single', singleRequest, single);
+  assert.equal(receipt.phase, 'published');
+  assert.throws(() => f.logical.importer.import('TEST-existing-single', f.request, f.snapshot, f.snapshots), { code: 'conflict' });
+  assert.deepEqual(f.logical.importer.lookup('TEST-existing-single', 'TEST-context'), receipt);
+  assert.equal(f.logical.importer.records('TEST-context').length, 1);
+});
+
+test('existing Host project preparation reuses the imported selected copy without creating an empty replacement', async (t) => {
+  const f = await projectFamilyFixture(t);
+  let importer: FileStoppedTeamImport | undefined;
+  const host = openProjectTeamFixture(f.logical.destination, {
+    additionalCatalog: () => importer?.catalog() ?? { teams: [], held: [] },
+  });
+  try {
+  let refuse = true;
+  importer = new FileStoppedTeamImport({ ...f.logical.options,
+    ownerId: host.profile.owner.ownerId, profileId: host.profile.owner.profileId, principalId: host.principalId,
+    assertWriter: () => host.lease.assertCurrent(), attach: definition => {
+      if (refuse && definition.binding.teamName === f.contexts[1]!.executionTeamName) throw new Error('TEST interrupted child attachment');
+      host.attach(definition);
+    },
+  });
+  const held = importer.import('TEST-family-project-prepare', f.request, f.snapshot, f.snapshots);
+  assert.equal(held.phase, 'held');
+  assert.throws(() => host.contexts.read(host.target(held.record), {
+    projectPath: f.contexts[0]!.projectPath, scheduleAdmission: true,
+  }), { code: 'hold' });
+  assert.throws(() => host.prepare(held.record, 'TEST-original-scheduled-project', f.contexts[0]!.projectPath), { code: 'hold' });
+  assert.equal(host.registry.list('TEST-context').teams.length, 0);
+  refuse = false;
+  const original = importer.retry('TEST-family-project-prepare', 'TEST-context')!;
+  assert.equal(original.phase, 'published');
+  const selected = importer.records('TEST-context').find(row => row.teamName === f.contexts[0]!.executionTeamName)!;
+  const before = host.contexts.read(host.target(original.record), { projectPath: f.contexts[0]!.projectPath, scheduleAdmission: true });
+  assert.equal(before.view.state, 'ready');
+  assert.equal('executionHandleId' in before.view && before.view.executionHandleId, selected.binding.handleId);
+  assert.equal('workContextId' in before.view && before.view.workContextId, f.contexts[0]!.id);
+  const first = host.prepare(original.record, 'TEST-original-scheduled-project', f.contexts[0]!.projectPath);
+  assert.equal(first.prepared?.executionHandleId, selected.binding.handleId);
+  assert.deepEqual(host.prepare(original.record, 'TEST-original-scheduled-project', f.contexts[0]!.projectPath), first);
+  assert.equal(host.registry.list('TEST-context').teams.length, 3, 'Preparation must not create a substitute project history');
+  assert.equal(JSON.parse(readFileSync(join(f.logical.destination, 'tasks', selected.teamName, 'TEST-a.json'), 'utf8')).id, 'TEST-a');
+  assert.equal(importer.records('TEST-context').find(row => row.teamName === f.contexts[1]!.executionTeamName)?.projectContext?.workContextId,
+    f.contexts[1]!.id);
+  } finally {
+    host.close();
   }
 });
 

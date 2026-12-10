@@ -154,10 +154,9 @@ async function handleUpdate(
   }
   return wrapScheduleHandler('update', async () => {
     const existing = await getService().getSchedule(id);
-    const admission =
-      existing && isHostTeamSelectionKey(existing.teamName)
-        ? await captureDesktopHostSchedule(event, existing.teamName)
-        : undefined;
+    const admission = existing
+      ? await captureDesktopHostSchedule(event, existing.teamName, existing)
+      : undefined;
     return getService().updateSchedule(id, patch as UpdateSchedulePatch, admission);
   });
 }
