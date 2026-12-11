@@ -49,6 +49,7 @@ import {
   isolatedEnvironment,
   windowsBuildEnvironmentPresence,
   projectWindowsBuildResult,
+  readWindowsConfigureDetails,
   assertNoInstalledOpenCode,
   assertLauncherCommand,
 } from './opencode-diagnostics/platform.mjs';
@@ -927,6 +928,10 @@ if (mode === 'seed-packaged') {
           ? await readFile(file, 'utf8') : undefined;
         await writeFile(path.join(root, 'windows-build-diagnostic.json'), JSON.stringify({
           ...projectWindowsBuildResult(log), present: data.windowsBuildEnvironment ?? null,
+          details: await readWindowsConfigureDetails(
+            path.join(await realpath(repo), '.legacy-host-download', 'windows-broker-build', process.arch),
+            data.launcher?.birth, log
+          ),
         }, null, 2));
       } catch { /* Preserve the original verification failure when diagnostic evidence is absent. */ }
     }

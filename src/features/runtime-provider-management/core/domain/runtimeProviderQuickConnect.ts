@@ -89,6 +89,13 @@ export function resolveOpenCodeQuickConnectGate(input: {
     return 'installing';
   }
   if (
+    runtimeStatus?.state === 'failed' &&
+    runtimeStatus.error ===
+      'OpenCode is installed locally. Restart the app to make it available for teams.'
+  ) {
+    return 'error';
+  }
+  if (
     (runtimeStatus?.state === 'ready' || runtimeStatus?.state === 'failed') &&
     isOpenCodeRuntimeUsable(runtimeStatus)
   ) {

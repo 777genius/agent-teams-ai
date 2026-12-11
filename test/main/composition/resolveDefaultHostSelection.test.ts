@@ -12,12 +12,19 @@ import os from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { OpenCodeV2SupportInstaller } from '@features/opencode-runtime-installer/main';
-import { loadPreviousHostSelection } from '@main/composition/loadPreviousHostSelection';
 import { prepareHostSelection } from '@main/composition/prepareHostSelection';
+import {
+  captureManagedProviderRuntimePreferences,
+} from '@features/runtime-provider-management/main/readiness';
+import {
+  loadPreviousHostSelection,
+  writeCurrentHostSelection,
+} from '@main/composition/loadPreviousHostSelection';
 import {
   resolveDefaultHostSelection,
   retainedManagedOpenCodeProviderDefinitions,
 } from '@main/composition/resolveDefaultHostSelection';
+import { writeImmutableHostSnapshot } from '@main/composition/writeImmutableHostSnapshot';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import lock from '../../../legacy-host.lock.json';
@@ -233,6 +240,196 @@ describe('resolveDefaultHostSelection', () => {
       }),
     };
   };
+
+  const retainedSelection = (selection: DefaultHostSelectionInput) =>
+    loadPreviousHostSelection(join(selection.userDataPath, 'agent-backend', 'host'))!;
+  const nativeManagement = (selection: ReturnType<typeof retainedSelection>) =>
+    selection.descriptor.management!.find(
+      (row) => row.runtimeId === 'opencode' && !row.accountScoped
+    )!;
+  const prepareLocalSelection = async (selection: DefaultHostSelectionInput) => {
+    const result = await resolveDefaultHostSelection(selection);
+    expect(result.selected, JSON.stringify(result)).not.toBeNull();
+    return retainedSelection(selection);
+  };
+  const writeJson = (path: string, value: unknown) => {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    writeFileSync(path, JSON.stringify(value), { mode: 0o600 });
+  };
+  const retainLegacyNativeSelection = (selection: DefaultHostSelectionInput) => {
+    const captured = retainedSelection(selection);
+    const descriptor = {
+      ...captured.descriptor,
+      management: captured.descriptor.management!.map((row) => {
+        if (row.runtimeId !== 'opencode' || row.accountScoped) return row;
+        const original = { ...row };
+        delete original.preferences;
+        return original;
+      }),
+    };
+    const hostRoot = join(selection.userDataPath, 'agent-backend', 'host');
+    writeCurrentHostSelection(
+      hostRoot, writeImmutableHostSnapshot(hostRoot, 'descriptor', JSON.stringify(descriptor))
+    );
+    return retainedSelection(selection);
+  };
+
+  it.each([false, true])(
+    'native preferences retain the actual app overlay with saved credentials=%s',
+    async (connected) => {
+      const { selection, homeDir } = stageLocalOpenCode();
+      const nativeRoot = join(homeDir, '.local', 'share', 'opencode');
+      const configPath = join(homeDir, '.config', 'opencode', 'opencode.json');
+      const authPath = join(nativeRoot, 'auth.json');
+      const foreignPreferences = join(nativeRoot, 'global-runtime-preferences.json');
+      const globalRoot = join(homeDir, 'managed', 'opencode');
+      const globalPath = join(globalRoot, 'global-runtime-preferences.json');
+      const saved = {
+        schemaVersion: 2, defaultModelId: 'TEST-provider/saved', updatedAt: null,
+        modelLimitOverrides: {
+          'TEST-provider/saved': { contextTokens: 8192, outputTokens: 1024, updatedAt: null },
+        },
+        custom: 'TEST-preserved-app-overlay',
+      };
+      writeJson(configPath, {
+        model: 'TEST-provider/native',
+        provider: { 'TEST-provider': { options: { baseURL: 'https://TEST-native.invalid/v1' } } },
+      });
+      if (connected) writeJson(authPath, { 'TEST-provider': { type: 'api', key: 'TEST-native-key' } });
+      writeJson(foreignPreferences, { schemaVersion: 2, defaultModelId: 'TEST-provider/foreign' });
+      writeJson(globalPath, saved);
+      const paths = [configPath, foreignPreferences, globalPath, ...(connected ? [authPath] : [])];
+      const bytes = paths.map((path) => readFileSync(path));
+      const captured = await prepareLocalSelection(selection);
+      const row = nativeManagement(captured);
+      expect(row.hasSavedConnections).toBe(connected);
+      expect(row.preferences).toEqual({ projectRoot: null, globalRoot: realpathSync(globalRoot) });
+      const preferences = await captureManagedProviderRuntimePreferences(row.preferences!, () => {
+        captured.assertCurrent();
+        return true;
+      });
+      expect(preferences).toEqual({
+        defaultModelId: saved.defaultModelId,
+        modelLimitOverrides: { 'TEST-provider/saved': { contextTokens: 8192, outputTokens: 1024 } },
+      });
+      expect(paths.map((path) => readFileSync(path))).toEqual(bytes);
+      const restarted = await prepareLocalSelection(selection);
+      expect(restarted.selection).toEqual(captured.selection);
+      expect(nativeManagement(restarted)).toEqual(row);
+      expect(paths.map((path) => readFileSync(path))).toEqual(bytes);
+    }
+  );
+
+  it('adds only the first native preference binding to a legacy descriptor without rewriting originals', async () => {
+    const { selection, homeDir } = stageLocalOpenCode();
+    await prepareLocalSelection(selection);
+    const original = retainLegacyNativeSelection(selection);
+    const before = [original.selection.path, original.profileSelection.path].map(
+      (path) => readFileSync(path)
+    );
+    const originalRow = nativeManagement(original);
+    expect(originalRow).not.toHaveProperty('preferences');
+    const upgraded = await prepareLocalSelection(selection);
+    expect(nativeManagement(upgraded)).toEqual({
+      ...originalRow,
+      preferences: { projectRoot: null, globalRoot: realpathSync(join(homeDir, 'managed', 'opencode')) },
+    });
+    expect(upgraded.profileSelection).toEqual(original.profileSelection);
+    expect(upgraded.selection).not.toEqual(original.selection);
+    expect([original.selection.path, original.profileSelection.path].map(
+      (path) => readFileSync(path)
+    )).toEqual(before);
+    expect(() => original.assertCurrent()).not.toThrow();
+    expect((await prepareLocalSelection(selection)).selection).toEqual(upgraded.selection);
+  });
+
+  it.each(['missing', 'blocked'] as const)(
+    'does not add a native preference owner when current discovery is %s',
+    async (state) => {
+      const { selection, homeDir, retainedBinary } = stageLocalOpenCode();
+      await prepareLocalSelection(selection);
+      const original = retainLegacyNativeSelection(selection);
+      const row = nativeManagement(original);
+      const before = [original.selection.path, original.profileSelection.path].map(
+        (path) => readFileSync(path)
+      );
+      let current = selection;
+      if (state === 'missing') {
+        rmSync(retainedBinary);
+        const claude = join(root, 'TEST-claude');
+        writeFileSync(claude, 'TEST-other-provider-not-executed');
+        current = { ...selection, resolveOpenCode: async () => null, resolveClaude: async () => claude };
+      } else {
+        vi.stubEnv('XDG_DATA_HOME', join(homeDir, 'TEST-changed-native-root'));
+      }
+      const result = await resolveDefaultHostSelection(current);
+      expect(result.selected, JSON.stringify(result)).not.toBeNull();
+      expect(result.selected?.accountSettingsChanged).toContainEqual(
+        expect.objectContaining({ profileId: row.profileId, blocked: true })
+      );
+      expect(nativeManagement(retainedSelection(selection))).not.toHaveProperty('preferences');
+      expect([original.selection.path, original.profileSelection.path].map(
+        (path) => readFileSync(path)
+      )).toEqual(before);
+      expect(() => original.assertCurrent()).not.toThrow();
+    }
+  );
+
+  it.each([false, true])(
+    'never rebinds an existing native preference root during restart, V2 repair=%s',
+    async (repair) => {
+      const { selection, homeDir, retainedBinary } = stageLocalOpenCode();
+      const support = (marker: 'a' | 'b') => {
+        const directory = join(root, 'TEST-support-' + marker);
+        mkdirSync(directory);
+        return {
+          version: '2.1.4' as const, directory: realpathSync(directory),
+          manifestSha256: marker.repeat(64),
+          platform: process.platform as 'darwin' | 'linux' | 'win32',
+          arch: process.arch as 'arm64' | 'x64',
+        };
+      };
+      const initialSupport = repair ? support('a') : undefined;
+      const capture = initialSupport
+        ? vi.spyOn(OpenCodeV2SupportInstaller.prototype, 'captureInstalled').mockResolvedValue(initialSupport)
+        : undefined;
+      const current = repair
+        ? { ...selection, resolveOpenCode: async () => ({ path: retainedBinary, version: '2.1.4' }) }
+        : selection;
+      const original = await prepareLocalSelection(current);
+      const originalRow = nativeManagement(original);
+      const originalSeed = original.profile.management!.find((row) => row.profileId === originalRow.profileId)!;
+      const before = [original.selection.path, original.profileSelection.path].map(
+        (path) => readFileSync(path)
+      );
+      const otherRoot = join(homeDir, 'TEST-other-app-root');
+      vi.stubEnv('CLAUDE_MULTIMODEL_DATA_HOME', otherRoot);
+      writeJson(join(otherRoot, 'opencode', 'global-runtime-preferences.json'), {
+        schemaVersion: 2, defaultModelId: 'TEST-provider/other',
+      });
+      const repairedSupport = repair ? support('b') : undefined;
+      if (repairedSupport) capture!.mockResolvedValue(repairedSupport);
+      const retained = await prepareLocalSelection(current);
+      const retainedRow = nativeManagement(retained);
+      expect(retainedRow.preferences).toEqual(originalRow.preferences);
+      expect(retainedRow.configRevision).toBe(originalRow.configRevision);
+      expect(retainedRow.owner).toEqual(originalRow.owner);
+      if (repairedSupport) {
+        const seed = retained.profile.management!.find((row) => row.profileId === retainedRow.profileId)!;
+        expect(seed).toMatchObject({
+          nativeGeneration: 'v2', profileId: originalSeed.profileId,
+          configRevision: originalSeed.configRevision,
+          embedded: { directory: repairedSupport.directory, manifestSha256: repairedSupport.manifestSha256 },
+        });
+      } else {
+        expect(retained.selection).toEqual(original.selection);
+      }
+      expect([original.selection.path, original.profileSelection.path].map(
+        (path) => readFileSync(path)
+      )).toEqual(before);
+      expect(() => original.assertCurrent()).not.toThrow();
+    }
+  );
 
   it.each(['1.18.35', '1.19.6', '1.19.6-canary'])(
     'retains the captured OpenCode account when discovery returns %s at a different path',

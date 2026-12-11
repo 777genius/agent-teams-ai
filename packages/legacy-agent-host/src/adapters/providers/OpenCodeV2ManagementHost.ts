@@ -280,8 +280,8 @@ export class OpenCodeV2ManagementHost {
           (!['exa', 'tavily'].includes(id) || providers.get(id)?.integrationId));
         const captured = new Map<string, CapturedOpenCodeV2Key>(), connected = new Map<string, boolean>();
         for (const id of visibleIds) {
-          this.assertCurrent(signal, deadline);
           if (!sources.has(id)) continue;
+          this.assertCurrent(signal, deadline);
           const source = new OpenCodeV2CredentialScope(this.profile, id, () => this.current()).capture();
           captured.set(id, source);
           proofGuards.push(() => { if (!source.isCurrent()) held(); });

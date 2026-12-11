@@ -22,7 +22,7 @@ import { createDesktopUiControls } from './desktop-ui-controls.ts';
 import { captureDesktopCodexCostReply } from './desktop-native-commands-ui-proof.ts';
 import { projectDesktopCodexLoginFailure } from './desktop-codex-login-ui-proof.ts';
 import { projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailure,
-  projectHistoryScheduleImportFailure } from './desktop-backend-failures.ts';
+  projectHistoryScheduleImportFailure, projectHistorySourceArchiveFailure } from './desktop-backend-failures.ts';
 import { projectDesktopEmulatedReadinessFailure, projectDesktopProofReceiptSummary, projectDesktopTaskBoardFailure } from './desktop-proof-evidence.ts';
 import { readNativeProviderArtifact } from '../../packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
 import { readDesktopFiniteMembershipPeers } from './desktop-live-membership-controlled.ts';
@@ -6318,4 +6318,134 @@ test('History failure text projection is closed, bounded and preserves ambiguous
     assert.doesNotMatch(JSON.stringify(value), /TEST-private|https:|\/TEST-secret|Stopped Team import held/);
     assert.ok(Buffer.byteLength(JSON.stringify(value)) <= 512);
   }
+});
+
+test('History source archive projection retains only bounded pre-import file categories', () => {
+  const roots = ['/TEST-private/teams/source', '/TEST-private/teams/copy-a', '/TEST-private/teams/copy-b'] as const;
+  const privateValue = { toJSON() { throw new Error('TEST-private digest must not be read'); } };
+  const archive = new Map([
+    [roots[0] + '/config.json', privateValue],
+    [roots[1] + '/.member-work-sync/sqlite-fallback-replica.json', privateValue],
+    [roots[1] + '/launch-state.json', privateValue],
+    [roots[1] + '/runtime-observation.json', privateValue],
+    [roots[2] + '/members/alice/.member-work-sync/status.json', privateValue],
+    [roots[0] + '-lookalike/stop-state.json', privateValue],
+    ['/TEST-private/tasks/copy-b/bootstrap-state.json', privateValue],
+    ['/TEST-private/teams/partner/opencode-state.json', privateValue],
+  ]);
+  const before = [...Map.prototype.entries.call(archive) as IterableIterator<[string, typeof privateValue]>];
+  Object.defineProperty(archive, 'keys', { value() { throw new Error('Custom iterator is forbidden'); } });
+  const result = projectHistorySourceArchiveFailure(archive, roots);
+  assert.equal(result.snapshotState, 'available');
+  assert.equal(result.atomicWithFailedWait, false);
+  assert.equal(result.establishesCustodyOrCause, false);
+  assert.equal(result.directoriesIncluded, false);
+  assert.equal(result.absence, 'unknown');
+  assert.deepEqual(result.rows, [
+    { role: 'logical', observed: [] },
+    { role: 'project-a', observed: ['work-sync', 'launch-state', 'launch', 'runtime'] },
+    { role: 'project-b', observed: [] },
+  ]);
+  assert.deepEqual([...Map.prototype.entries.call(archive)], before);
+  const windows = (value: string) => 'C:' + value.replaceAll('/', '\\');
+  assert.deepEqual(projectHistorySourceArchiveFailure(new Map(before.map(([key, value]) =>
+    [windows(key), value] as const)), roots.map(windows)).rows, result.rows);
+  const sibling = projectHistorySourceArchiveFailure(new Map([
+    [roots[0] + '\\.member-work-sync/private.json', privateValue],
+  ]), roots);
+  assert.equal(sibling.snapshotState, 'available'); assert.deepEqual(sibling.rows[0]?.observed, []);
+  const unc = (value: string) => '\\\\server\\share' + value.replaceAll('/', '\\');
+  assert.deepEqual(projectHistorySourceArchiveFailure(new Map(before.map(([key, value]) =>
+    [unc(key), value] as const)), roots.map(unc)).rows, result.rows);
+  assert.equal(projectHistorySourceArchiveFailure(archive, roots.map(root => root.slice(1))).snapshotState, 'unavailable');
+  assert.equal(projectHistorySourceArchiveFailure(archive, [roots[0], windows(roots[1]), roots[2]]).snapshotState, 'unavailable');
+  for (const input of [undefined, {}, new Map([[privateValue, privateValue]])])
+    assert.equal(projectHistorySourceArchiveFailure(input, roots).snapshotState, 'unavailable');
+  const crowded = new Map(Array.from({ length: 4096 }, (_, index) => ['/other/' + index, privateValue] as const));
+  assert.equal(projectHistorySourceArchiveFailure(crowded, roots).snapshotState, 'available');
+  crowded.set('/other/extra', privateValue);
+  assert.equal(projectHistorySourceArchiveFailure(crowded, roots).snapshotState, 'overflow');
+  const bytes = new Map(Array.from({ length: 4096 }, (_, index) =>
+    ['/' + String(index).padStart(6, '0') + 'x'.repeat(249), privateValue] as const));
+  assert.equal(projectHistorySourceArchiveFailure(bytes, roots).snapshotState, 'available');
+  bytes.delete('/004095' + 'x'.repeat(249)); bytes.set('/004095' + 'x'.repeat(250), privateValue);
+  assert.equal(projectHistorySourceArchiveFailure(bytes, roots).snapshotState, 'overflow');
+  assert.equal(projectHistorySourceArchiveFailure(new Map([['é'.repeat(4097), privateValue]]), roots).snapshotState, 'overflow');
+  assert.equal(projectHistorySourceArchiveFailure(new Map([[roots[0] + '/../outside/launch-state.json', privateValue]]), roots).snapshotState, 'unavailable');
+  assert.doesNotMatch(JSON.stringify(result), /TEST-private|alice|sqlite|\.json|copy-a|copy-b|digest/);
+  assert.ok(Buffer.byteLength(JSON.stringify(result), 'utf8') < 2048);
+});
+
+test('Task image failure projects only retained upload and command phrases with original progress', () => {
+  const secret = 'TEST-private-token https://TEST-private.invalid /TEST-private/file';
+  const failure = 'Task board product read timed out: one canonical Task image; no mutation retry';
+  const messages = ['Host team operation attachment-upload (unknown)', 'Host team operation transport-unavailable (unknown)',
+    'Host team operation rejected (rejected)', 'Host team operation held (unknown)', 'Host team operation hold (unknown)', 'Host team operation invalid-result (unknown)',
+    'Host team operation context-changed (not-dispatched)', 'Host team operation context-changed (unknown)',
+    'Host team operation owner-unavailable (not-dispatched)', 'Task attachment state changed',
+    'Failed to read file as base64', 'File read failed', 'Unsupported file type:', 'File too large:', 'Failed to upload'];
+  const evidence = { failure, taskBoardUiProof: {
+    steps: [{ action: 'DOM.setFileInputFiles', state: 'attempted', filename: 'TEST-task-owned.png', private: secret },
+      { action: 'DOM.setFileInputFiles', state: 'attempted', filename: 'TEST-other-file.txt' }],
+    attachments: { addReceipt: { phase: 'rejected', private: secret }, imageReference: { private: secret } },
+  }, rendererFailureSnapshot: { dialogs: [{ text: messages.join('\n') + secret }] } };
+  const before = JSON.stringify(evidence), result = projectDesktopTaskBoardFailure(evidence);
+  assert.ok('imageFailure' in result && result.imageFailure);
+  assert.deepEqual(result.imageFailure, { source: 'retained-image-observations', atomicWithFailure: false,
+    establishesCauseOrEffects: false, imageInputAttempts: 1, addReceiptPhase: 'rejected', imageReferenceRecorded: true,
+    dialogsRecorded: true, examinedDialogs: 1, unreadableDialogs: 0, dialogsMayBeCapped: false, textMayBeCapped: false,
+    knownErrors: ['upload', 'transport', 'rejected', 'held', 'invalid-result', 'context-before', 'context-after',
+      'owner-unavailable', 'file-state', 'file-read', 'file-type', 'file-size', 'upload-failed'] });
+  assert.equal(JSON.stringify(evidence), before);
+  for (const value of [secret, 'Host team operation', 'TEST-task-owned.png', 'https://', '/TEST-private/'])
+    assert.equal(JSON.stringify(result).includes(value), false);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 4096);
+});
+
+test('Task image failure keeps missing or inaccessible retained evidence unknown without invoking getters', () => {
+  const failure = 'Task board product read timed out: one canonical Task image; no mutation retry';
+  let reads = 0;
+  const inaccessible = () => { reads++; throw new Error('TEST-private-accessor'); };
+  const absent = projectDesktopTaskBoardFailure({ failure });
+  assert.ok('imageFailure' in absent && absent.imageFailure);
+  assert.equal(absent.imageFailure.imageInputAttempts, null); assert.equal(absent.imageFailure.addReceiptPhase, null);
+  assert.equal(absent.imageFailure.examinedDialogs, null); assert.equal(absent.imageFailure.unreadableDialogs, null);
+  const evidence = { failure, taskBoardUiProof: {
+    steps: [Object.defineProperty({ action: 'DOM.setFileInputFiles', state: 'attempted' }, 'filename', { get: inaccessible })],
+    attachments: Object.create({ addReceipt: { phase: 'completed' }, imageReference: {} }),
+  }, rendererFailureSnapshot: { dialogs: [Object.defineProperty({}, 'text', { get: inaccessible })] } };
+  const result = projectDesktopTaskBoardFailure(evidence);
+  assert.ok('imageFailure' in result && result.imageFailure);
+  assert.equal(result.imageFailure.imageInputAttempts, null); assert.equal(result.imageFailure.addReceiptPhase, null);
+  assert.equal(result.imageFailure.imageReferenceRecorded, false); assert.equal(result.imageFailure.unreadableDialogs, 1);
+  assert.equal(result.imageFailure.textMayBeCapped, null); assert.deepEqual(result.imageFailure.knownErrors, []);
+  assert.equal(reads, 0);
+});
+
+test('Task image failure bounds retained scans and distinguishes capture limits from observed phrases', () => {
+  const failure = 'Task board product read timed out: one canonical Task image; no mutation retry';
+  const result = projectDesktopTaskBoardFailure({ failure, taskBoardUiProof: {
+    steps: Array.from({ length: 1025 }, () => ({ action: 'DOM.setFileInputFiles', state: 'attempted', filename: 'TEST-task-owned.png' })),
+  }, rendererFailureSnapshot: { dialogs: [
+    { text: 'File read failed'.padEnd(8000, ' ') }, { text: 'Failed to upload'.padEnd(8001, ' ') },
+    { text: 'TEST-private-unknown-error' }, Object.defineProperty({}, 'text', { get() { throw new Error('must not read'); } }),
+  ] } });
+  assert.ok('imageFailure' in result && result.imageFailure);
+  assert.equal(result.imageFailure.imageInputAttempts, null); assert.equal(result.imageFailure.dialogsMayBeCapped, true);
+  assert.equal(result.imageFailure.textMayBeCapped, true); assert.equal(result.imageFailure.examinedDialogs, 2);
+  assert.equal(result.imageFailure.unreadableDialogs, 1); assert.deepEqual(result.imageFailure.knownErrors, ['file-read']);
+  assert.equal(JSON.stringify(result).includes('TEST-private-unknown-error'), false);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 4096);
+});
+
+test('Task image subsection applies only to the original exact image timeout and failing Taskboard modes', () => {
+  const failure = 'Task board product read timed out: one canonical Task image; no mutation retry';
+  for (const other of [undefined, failure + ' ', 'CDP connection closed'])
+    assert.equal('imageFailure' in projectDesktopTaskBoardFailure({ failure: other }), false);
+  for (const [status, mode] of [['PASS', 'task-board-cross-team-ui'], ['INCOMPLETE', 'native-stop-ui']])
+    assert.equal('taskBoardFailure' in projectDesktopProofReceiptSummary({ status, failure },
+      { receiptPath: 'TEST-receipt', mode, mixedMode: false }), false);
+  const summary = projectDesktopProofReceiptSummary({ status: 'INCOMPLETE', failure },
+    { receiptPath: 'TEST-receipt', mode: 'task-board-cross-team-ui', mixedMode: false });
+  assert.ok(summary.taskBoardFailure && 'imageFailure' in summary.taskBoardFailure);
 });

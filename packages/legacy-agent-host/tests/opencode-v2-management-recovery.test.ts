@@ -580,3 +580,132 @@ test('cold retained credential controls restore only the original derived source
     }
   } finally { await warm.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+for (const scenario of ['absent', 'present', 'before-capture', 'after-connected',
+  'after-dispose', 'source-drift', 'proof-revoked'] as const) {
+  test('V2 catalog projection keeps original source and reply fences: ' + scenario, async t => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-catalog-projection-')));
+    const profile = testProfile(root), sourceId = 'TEST-source';
+    const authPath = join(root, 'opencode', 'auth.json');
+    const writeKey = (key: string) => writeFileSync(authPath,
+      JSON.stringify({ [sourceId]: { type: 'api', key } }), { mode: 0o600 });
+    if (scenario !== 'absent') {
+      mkdirSync(join(root, 'opencode'), { mode: 0o700 });
+      writeKey('TEST-original-key');
+    }
+    let current = true, proofCurrent = true, checks = 0, captures = 0, connections = 0, disposals = 0;
+    let ids = scenario === 'absent' ? ['TEST-absent-0'] : ['TEST-absent-0', sourceId, 'TEST-absent-1'];
+    const events: string[] = [], proofFailure = new Error('TEST original connection proof revoked');
+    const management = new ProviderManagementCoordinator([profile], () => {}, root);
+    let host: OpenCodeV2ManagementHost | undefined;
+    try {
+      const target = await management.prepareProfileTarget(profile, () => {});
+      const account = await prepareOpenCodeProbeAccount({ profile, target,
+        input: { providerId: profile.nativeModel!.providerId, modelId: profile.nativeModel!.modelId },
+        configurationPurpose: 'catalog', isCurrent: () => current, assertOperationOriginal: () => {} });
+      host = new OpenCodeV2ManagementHost(profile, () => current, undefined, { target, account,
+        connected: async (providerId, source) => {
+          connections++; events.push('connected');
+          assert.equal(providerId, sourceId);
+          assert.equal(source.readKey(), 'TEST-original-key');
+          await Promise.resolve();
+          if (scenario === 'after-connected') current = false;
+          events.push('connected-return');
+          return { connected: true, assertCurrent() {
+            events.push('proof');
+            if (!proofCurrent) throw proofFailure;
+          } };
+        },
+      });
+      // Substitute only transport; actual catalog, target/account, credential capture and guards run.
+      const client = {
+        identity: async () => ({ pid: process.pid, version: '2.1.4' as const }),
+        builtinPluginsOnly: async () => true, savedPermissionsEmpty: async () => true,
+        readMcp: async () => [],
+        readDirectory: async () => ({ providers: ids.map(id => ({ id, name: id })),
+          integrations: [], models: [], defaultModel: null }),
+        dispose: async () => {
+          disposals++; events.push('dispose');
+          await Promise.resolve();
+          if (scenario === 'after-dispose') current = false;
+          if (scenario === 'source-drift') writeKey('TEST-changed-key');
+          if (scenario === 'proof-revoked') proofCurrent = false;
+        },
+      };
+      const boundary = host as unknown as {
+        assertCurrent(signal: AbortSignal, deadline?: number): void;
+        nativeClient(signal: AbortSignal, deadline: number): Promise<{
+          ready: { pid: number }; config: Record<string, never>; client: typeof client;
+        }>;
+      };
+      const originalGuard = boundary.assertCurrent;
+      t.mock.method(boundary, 'assertCurrent', function (signal: AbortSignal, deadline?: number) {
+        checks++; events.push('current');
+        return originalGuard.call(host, signal, deadline);
+      });
+      t.mock.method(boundary, 'nativeClient', async (signal: AbortSignal, deadline: number) => {
+        boundary.assertCurrent(signal, deadline);
+        return { ready: { pid: process.pid }, config: {}, client };
+      });
+      const originalIds = OpenCodeV2CredentialScope.prototype.providerIds;
+      t.mock.method(OpenCodeV2CredentialScope.prototype, 'providerIds', function (this: OpenCodeV2CredentialScope) {
+        const result = originalIds.call(this);
+        events.push('inventory');
+        if (scenario === 'before-capture') current = false;
+        return result;
+      });
+      const originalCapture = OpenCodeV2CredentialScope.prototype.capture;
+      t.mock.method(OpenCodeV2CredentialScope.prototype, 'capture', function (this: OpenCodeV2CredentialScope) {
+        assert.equal(events.at(-1), 'current', 'fresh original guard must precede each actual source capture');
+        captures++; events.push('capture');
+        return originalCapture.call(this);
+      });
+      if (scenario === 'absent' || scenario === 'present') {
+        const first = await host.catalog();
+        assert.deepEqual(first.providers.map(row => row.providerId), ids);
+        assert.deepEqual(first.runtime, { generation: 'v2', version: '2.1.4' });
+        assert.equal(first.configuredDefaultModelId, null);
+        const absent = first.providers[0]!;
+        assert.equal(absent.source, null); assert.equal(absent.connected, false);
+        assert.equal(absent.configured, false); assert.equal(absent.modelCount, 0);
+        assert.deepEqual(absent.models, []); assert.deepEqual(absent.authMethods, []);
+        if (scenario === 'absent') {
+          const originalChecks = checks;
+          checks = 0; events.length = 0;
+          ids = Array.from({ length: 33 }, (_, index) => 'TEST-absent-' + index);
+          const expanded = await host.catalog();
+          assert.equal(checks, originalChecks, 'pure absent rows cannot amplify original custody checks');
+          assert.deepEqual(expanded.providers.map(row => row.providerId), ids);
+          assert.deepEqual(expanded.providers[0], absent);
+          assert.ok(expanded.providers.every(row => row.source === null && !row.connected && !row.configured));
+          assert.deepEqual(events, ['current', 'current', 'inventory', 'dispose', 'current', 'current']);
+          assert.equal(captures, 0); assert.equal(connections, 0); assert.equal(disposals, 2);
+        } else {
+          const selected = first.providers.find(row => row.providerId === sourceId)!;
+          assert.equal(selected.source, 'api'); assert.equal(selected.configured, true);
+          assert.equal(selected.connected, true);
+          assert.equal(captures, 1); assert.equal(connections, 1); assert.equal(disposals, 1);
+          assert.deepEqual(events.slice(events.indexOf('connected-return') + 1),
+            ['current', 'proof', 'dispose', 'current', 'proof', 'current']);
+        }
+      } else {
+        const pending = host.catalog();
+        if (scenario === 'proof-revoked') await assert.rejects(pending, error => error === proofFailure);
+        else await assert.rejects(pending, { code: 'held' });
+        assert.equal(disposals, 1, 'original client is retired on every refusal');
+        assert.equal(captures, scenario === 'before-capture' ? 0 : 1);
+        assert.equal(connections, scenario === 'before-capture' ? 0 : 1);
+        if (scenario === 'before-capture' || scenario === 'after-connected')
+          assert.equal(events.includes('proof'), false, 'revoked owner cannot accept a connection proof');
+        else assert.ok(events.lastIndexOf('current') > events.indexOf('dispose'),
+          'the original final owner check remains after disposal');
+        if (scenario === 'source-drift') assert.equal(events.filter(event => event === 'proof').length, 1,
+          'retained source currentness refuses before accepting the final connection proof');
+      }
+      assert.equal(await host.close(), true);
+    } finally {
+      try { await host?.close(); }
+      finally { await management.close(); rmSync(root, { recursive: true, force: true }); }
+    }
+  });
+}

@@ -2014,6 +2014,7 @@ it('genuine absence performs one fresh native start and one joined final project
   const gate = Promise.withResolvers<void>(),
     finalizeEntered = Promise.withResolvers<void>();
   let settled: Promise<unknown> | undefined;
+  let completed = false;
   try {
     const request = { ...f.request, oauthOperationId: 'TEST-fresh-captured' };
     const input = {
@@ -2114,9 +2115,11 @@ it('genuine absence performs one fresh native start and one joined final project
     expect(await f.intents.read(input.operationId)).toMatchObject({
       targetIdentity: { version: 1, kind: 'source-family' },
     });
+    completed = true;
   } finally {
     gate.resolve();
     await settled;
-    await f.cleanup();
+    if (completed) await f.cleanup();
+    else await f.cleanup().catch(() => {});
   }
 });

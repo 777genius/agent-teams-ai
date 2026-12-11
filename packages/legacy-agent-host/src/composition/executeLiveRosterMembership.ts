@@ -91,6 +91,7 @@ export interface LiveRosterExecutionOptions {
   runtime: RuntimeOwner;
   hostIncarnation: string;
   admittedAt?: number;
+  excludeOpening?: Promise<unknown>;
   modelReadiness?: TeamProbeManagement & ReadinessManagement;
   assertCurrent(teamId: string): void;
   assertRosterEditable(teamId: string, members: readonly TeamMember[]): void;
@@ -743,7 +744,9 @@ export async function executeLiveRosterMembership(
   const retainedRemove = preview?.delta.kind === 'remove' && targets.length > 0;
   if (!selected && !retainedRemove) {
     options.assertRosterEditable(input.teamId, team.connection.readRoster().members);
-    const value = team.connection.replaceRoster(original);
+    const value = team.owner.nativeRoster.replaceWhileOpening(
+      options.profile.principalId, original, options.excludeOpening
+    );
     return parseLiveRosterResponse({ ok: true, value });
   }
   if (!preview) throw new TeamOwnerError('hold');

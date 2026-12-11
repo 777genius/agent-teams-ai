@@ -39,7 +39,7 @@ let cdp = null;
 let inputSelectAllDomFallbacks = 0;
 let inputNativeFocusFallbacks = 0;
 
-function rememberAppLog(chunk, stream) {
+function rememberAppLog(chunk, stream, observationOwner) {
   const text = chunk.toString();
   const lines = `${appLogRemainder[stream]}${text}`.split(/\r?\n/);
   appLogRemainder[stream] = lines.pop() ?? '';
@@ -47,6 +47,8 @@ function rememberAppLog(chunk, stream) {
     const target = line.match(/Debugger listening on (ws:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):(\d+)\/[a-z0-9-]+)/i);
     if (target && Number(target[2]) === expectedMainInspectorPort)
       mainInspectorWebSocketUrl = target[1];
+    processFailureObservation.startup(observationOwner, line,
+      Boolean(target && Number(target[2]) === expectedMainInspectorPort));
   }
   appLogTail.push(...lines.filter(Boolean));
   if (appLogTail.length > 200) appLogTail.splice(0, appLogTail.length - 200);
@@ -72,9 +74,26 @@ function createProcessFailureObservation() {
   return {
     begin() {
       launch = Number.isSafeInteger(launch) && launch < 65535 ? launch + 1 : null;
-      note('launcher-spawn', launch); return launch;
+      note('launcher-spawn', launch, () => process.platform === 'win32' ? { startupPhases: {} } : {});
+      return launch;
     },
     owner() { return launch; },
+    startup(owner, line, mainInspector) {
+      if (process.platform !== 'win32') return;
+      try {
+        const phase = line.includes('electron main process built successfully') ? 'main-build-complete' :
+          line.includes('electron preload scripts built successfully') ? 'preload-build-complete' :
+          line.includes('starting electron app...') ? 'electron-starting' :
+          mainInspector ? 'expected-main-inspector' :
+          /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\/devtools\/browser\//.test(line) ? 'browser-cdp' :
+          line.includes('App ready, initializing...') ? 'app-ready' : null;
+        if (!phase) return;
+        const entry = events.find(event => event.event === 'launcher-spawn' && event.launch === owner);
+        if (!entry?.startupPhases || Object.hasOwn(entry.startupPhases, phase)) return;
+        const at = Date.now();
+        entry.startupPhases[phase] = Number.isSafeInteger(at) && at >= 0 ? at : null;
+      } catch { recordingFailed = true; /* Observation cannot replace the original outcome. */ }
+    },
     method(value) { return methods.has(value) ? value : null; },
     exit(owner, code, signal) {
       note('launcher-exit', owner, () => ({
@@ -401,8 +420,8 @@ async function startApp(fixture) {
   const observationOwner = processFailureObservation.begin();
   appProcess.on(errorMonitor, error => processFailureObservation.error(observationOwner, error));
   appProcessGroupId = appProcess.pid;
-  appProcess.stdout.on('data', (chunk) => rememberAppLog(chunk, 'stdout'));
-  appProcess.stderr.on('data', (chunk) => rememberAppLog(chunk, 'stderr'));
+  appProcess.stdout.on('data', (chunk) => rememberAppLog(chunk, 'stdout', observationOwner));
+  appProcess.stderr.on('data', (chunk) => rememberAppLog(chunk, 'stderr', observationOwner));
   if (windows) {
     const initial = processes().find((value) => value.pid === appProcess.pid);
     assert(initial?.birth, 'Cannot pin the disposable Windows launcher PID/birth');
@@ -2339,8 +2358,22 @@ async function main() {
       rejectedName, 'Failed native creation discarded user-entered team name'
     );
     assert.equal(await cdp.evaluate(
+      "document.querySelector('[data-testid=create-team-page] #launch-team')?.getAttribute('data-state')"
+    ), 'unchecked', 'Rejected config-only Create changed the launch mode');
+    // Config-only mode deliberately hides the directory control; expose the retained draft.
+    await cdp.click("document.querySelector('[data-testid=create-team-page] #launch-team')");
+    await cdp.waitFor(
+      "document.querySelector('[data-testid=create-team-page] input[aria-label=\"Custom working directory\"]')",
+      'retained custom directory visible after rejected Create'
+    );
+    assert.equal(await cdp.evaluate(
       "document.querySelector('[data-testid=create-team-page] input[aria-label=\"Custom working directory\"]')?.value"
     ), fixture.projectPath, 'Failed native creation discarded the working directory');
+    await cdp.click("document.querySelector('[data-testid=create-team-page] #launch-team')");
+    await cdp.waitFor(
+      "document.querySelector('[data-testid=create-team-page] #launch-team')?.getAttribute('data-state') === 'unchecked'",
+      'config-only mode restored before unchanged retry'
+    );
     assert.deepEqual(await readSavedHost(rejectedName, setup.data.teamName), beforeRejectedSave,
       'Rejected Create changed the original Host definition, roster or catalog');
     await captureScreenshot(cdp, fixture, 'save-rejected');

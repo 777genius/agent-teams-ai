@@ -258,7 +258,47 @@ export function projectDesktopTaskBoardFailure(value: unknown) {
         ['prepared', 'applying', 'completed', 'rejected', 'held']),
       attachmentProofStatus: choice(own(attachments, 'status'), ['PASS', 'INCOMPLETE']),
     };
+    const imageFailure = message === 'Task board product read timed out: one canonical Task image; no mutation retry' ? (() => {
+      const vocabulary = [
+        ['upload', 'Host team operation attachment-upload (unknown)'], ['transport', 'Host team operation transport-unavailable (unknown)'],
+        ['rejected', 'Host team operation rejected (rejected)'], ['held', 'Host team operation held (unknown)'],
+        ['held', 'Host team operation hold (unknown)'],
+        ['invalid-result', 'Host team operation invalid-result (unknown)'], ['context-before', 'Host team operation context-changed (not-dispatched)'],
+        ['context-after', 'Host team operation context-changed (unknown)'], ['owner-unavailable', 'Host team operation owner-unavailable (not-dispatched)'],
+        ['file-state', 'Task attachment state changed'], ['file-read', 'Failed to read file as base64'],
+        ['file-read', 'File read failed'], ['file-type', 'Unsupported file type:'],
+        ['file-size', 'File too large:'], ['upload-failed', 'Failed to upload'],
+      ] as const;
+      const knownErrors = new Set<string>();
+      let examinedDialogs = 0, unreadableDialogs = 0, textAtCaptureLimit = false;
+      if (dialogCount !== null) for (let index = 0; index < Math.min(dialogCount, 3); index++) {
+        const body = own(own(dialogRows, String(index)), 'text');
+        if (typeof body !== 'string' || body.length > 8000) { unreadableDialogs++; continue; }
+        examinedDialogs++; textAtCaptureLimit ||= body.length === 8000;
+        for (const [label, phrase] of vocabulary) if (body.includes(phrase)) knownErrors.add(label);
+      }
+      let imageInputAttempts: number | null = stepCount !== null && stepCount <= 1024 ? 0 : null;
+      if (imageInputAttempts !== null && stepCount !== null) for (let index = 0; index < stepCount; index++) {
+        const step = own(steps, String(index));
+        if (!record(step)) { imageInputAttempts = null; break; }
+        const action = Object.getOwnPropertyDescriptor(step, 'action'), state = Object.getOwnPropertyDescriptor(step, 'state');
+        if ((action && !('value' in action)) || (state && !('value' in state))) { imageInputAttempts = null; break; }
+        if (action?.value !== 'DOM.setFileInputFiles' || state?.value !== 'attempted') continue;
+        const filename = own(step, 'filename');
+        if (typeof filename !== 'string') { imageInputAttempts = null; break; }
+        if (filename === 'TEST-task-owned.png') imageInputAttempts++;
+      }
+      return { source: 'retained-image-observations', atomicWithFailure: false, establishesCauseOrEffects: false,
+        imageInputAttempts, addReceiptPhase: choice(own(own(attachments, 'addReceipt'), 'phase'),
+          ['prepared', 'applying', 'completed', 'rejected', 'held']),
+        imageReferenceRecorded: record(own(attachments, 'imageReference')),
+        dialogsRecorded: dialogCount !== null, examinedDialogs: dialogCount === null ? null : examinedDialogs,
+        unreadableDialogs: dialogCount === null ? null : unreadableDialogs,
+        dialogsMayBeCapped: dialogCount === null ? null : dialogCount >= 3,
+        textMayBeCapped: examinedDialogs ? textAtCaptureLimit : null, knownErrors: [...knownErrors] };
+    })() : undefined;
     const result = { schemaVersion: 1, status: 'available', source: 'retained-failure-snapshot', atomicWithFailure: false,
+      ...(imageFailure ? { imageFailure } : {}),
       cdpFailure, retainedProgress,
       original: { submittedRecorded: record(submitted), identityConsistent: expected,
         commentReceiptCompleted: own(own(attachments, 'commentReceipt'), 'phase') === 'completed',
@@ -522,4 +562,47 @@ export function projectHistoryScheduleImportFailure(body: unknown) {
     ['Team is already running. Reopen its Relaunch action.', 'owner-already-running'],
   ] as const) if (body.includes(text)) matches.add(message);
   return { ...result, message: matches.size === 1 ? [...matches][0] : 'unknown' };
+}
+
+/** Only already-fingerprinted files; missing categories never prove an empty source directory. */
+export function projectHistorySourceArchiveFailure(archive: unknown, roots: readonly string[]) {
+  const unavailable = { schemaVersion: 1, source: 'existing-pre-import-file-census',
+    atomicWithFailedWait: false, establishesCustodyOrCause: false, directoriesIncluded: false,
+    absence: 'unknown', snapshotState: 'unavailable', rows: [] as { role: string; observed: string[] }[] };
+  try {
+    if (!(archive instanceof Map) || roots.length !== 3 ||
+        roots.some(root => typeof root !== 'string' || !root.length || root.length > 8192 ||
+          Buffer.byteLength(root, 'utf8') > 8192)) return unavailable;
+    const windows = roots.every(root => /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+(?:[\\/]|$))/u.test(root));
+    if (!windows && !roots.every(root => root.startsWith('/'))) return unavailable;
+    const normalize = (value: string) => windows ? value.replaceAll('\\', '/') : value;
+    const prefixes = roots.map(root => normalize(root).replace(/\/+$/u, '') + '/');
+    if (prefixes.some((prefix, index) => prefixes.some((other, at) => at !== index &&
+        (prefix.startsWith(other) || other.startsWith(prefix))))) return unavailable;
+    const rows = ['logical', 'project-a', 'project-b'].map(role => ({ role, observed: [] as string[] }));
+    let count = 0, bytes = 0;
+    for (const file of Map.prototype.keys.call(archive) as IterableIterator<unknown>) {
+      if (typeof file !== 'string') return unavailable;
+      if (++count > 4096 || file.length > 8192) return { ...unavailable, snapshotState: 'overflow' };
+      const size = Buffer.byteLength(file, 'utf8');
+      bytes += size;
+      if (size > 8192 || bytes > 1024 * 1024) return { ...unavailable, snapshotState: 'overflow' };
+      const normalized = normalize(file);
+      const index = prefixes.findIndex(prefix => normalized.startsWith(prefix));
+      if (index < 0) continue;
+      const rootPrefix = prefixes[index], row = rows[index];
+      if (!rootPrefix || !row) return unavailable;
+      const relative = normalized.slice(rootPrefix.length);
+      if (relative.split('/').some(part => !part || part === '.' || part === '..')) return unavailable;
+      const name = relative.split('/')[0];
+      if (!name) return unavailable;
+      if (relative === 'launch-state.json' && !row.observed.includes('launch-state')) row.observed.push('launch-state');
+      for (const [prefix, category] of [
+        ['launch-', 'launch'], ['bootstrap-', 'bootstrap'], ['stop-', 'stop'],
+        ['runtime-', 'runtime'], ['opencode-', 'opencode'], ['.opencode-runtime', 'dot-opencode-runtime'],
+        ['.member-work-sync', 'work-sync'], ['.bootstrap', 'dot-bootstrap'],
+      ] as const) if (name.startsWith(prefix) && !row.observed.includes(category)) row.observed.push(category);
+    }
+    return { ...unavailable, snapshotState: 'available', rows };
+  } catch { return unavailable; }
 }

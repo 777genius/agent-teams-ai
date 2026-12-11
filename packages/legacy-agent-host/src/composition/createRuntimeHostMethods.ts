@@ -193,6 +193,7 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
           runtime: context.runtime,
           hostIncarnation: context.hostIncarnation,
           admittedAt,
+          ...(pending ? { excludeOpening: pending } : {}),
           assertCurrent: (teamId) => {
             context.options.assertWriter();
             context.assertAvailable(teamId);

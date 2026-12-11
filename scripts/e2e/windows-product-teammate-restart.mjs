@@ -416,10 +416,6 @@ if(app?.pid){
   result.appTreePipesClosed=closed.every(Boolean);
   if(!result.appTreePipesClosed){result.cleanupUnconfirmed=true;result.success=false;}
 }
-try {
-  const failure = uiSteps.findLast(step => step.action === 'create-action-unavailable');
-  if (failure) console.error('TEST_WINDOWS_CREATE_FAILURE ' + JSON.stringify(failure));
-} catch { /* Log retention cannot replace the original Create failure. */ }
 await model.close().catch(()=>{});await save();
 if(result.cleanupUnconfirmed)throw Error('Owned development process tree cleanup unconfirmed');}
 console.log(JSON.stringify({success:result.success,phase:result.phase,realProductTeammateLaunch:result.realProductTeammateLaunch}));

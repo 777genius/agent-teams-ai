@@ -802,6 +802,47 @@ describe('RuntimeProviderQuickConnect', () => {
     expect(onInstallOpenCode).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps Refresh available while the captured Host requires a normal restart', async () => {
+    const onRefreshOpenCode = vi.fn();
+    mocks.directory = {
+      entries: [],
+      loaded: false,
+      loading: false,
+      authoritativeLoaded: false,
+      authoritativePending: false,
+      error: null,
+      refresh: vi.fn(),
+    };
+    await act(async () => {
+      root.render(
+        React.createElement(RuntimeProviderQuickConnect, {
+          enabled: true,
+          cliStatusLoading: false,
+          providers: [],
+          openCodeRuntimeStatus: runtimeStatus({
+            installed: true,
+            source: 'override',
+            state: 'failed',
+            version: '1.19.4',
+            error: 'OpenCode is installed locally. Restart the app to make it available for teams.',
+          }),
+          openCodeRuntimeStatusLoading: false,
+          onInstallOpenCode: vi.fn(),
+          onRefreshOpenCode,
+          onOpenCodeProviderAction: vi.fn(),
+          onBrowseProviders: vi.fn(),
+        })
+      );
+    });
+    const refresh = host.querySelector<HTMLButtonElement>(
+      '[data-testid="provider-quick-opencode-refresh"]'
+    );
+    expect(refresh?.disabled).toBe(false);
+    expect(mocks.quickConnectOptions?.enabled).toBe(false);
+    await act(async () => refresh?.click());
+    expect(onRefreshOpenCode).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['unknown', 'support required', 'support failed'] as const)(
     'does not warm provider reads while native readiness is %s',
     async (reason) => {

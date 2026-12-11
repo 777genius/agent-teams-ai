@@ -73,6 +73,7 @@ export async function retainWindowsCreateFailure(
   cdp: Pick<UiCdpPort, 'evaluate'>,
   options: { assertOwnedRenderer(): void; step(value: Row): void },
   failure: unknown,
+  action: 'create-action-unavailable' | 'create-completion-unavailable' = 'create-action-unavailable',
 ): Promise<never> {
   let facts: Row = { status: 'unavailable' };
   try {
@@ -115,8 +116,14 @@ export async function retainWindowsCreateFailure(
         authorityNotices: count(value.authorityNotices), spinners: count(value.spinners) };
     }
   } catch { /* Read/owner/shape failure stays unknown; never substitute absent controls. */ }
-  try { options.step({ action: 'create-action-unavailable', schemaVersion: 1, ...facts }); }
+  const retained = { action, schemaVersion: 1, ...facts };
+  let serialized: string | undefined;
+  try { serialized = JSON.stringify(retained); }
+  catch { /* Serialization cannot replace the original failed action. */ }
+  try { options.step(retained); }
   catch { /* Artifact retention cannot replace the original failed action. */ }
+  try { if (serialized !== undefined) console.error('TEST_WINDOWS_CREATE_FAILURE ' + serialized); }
+  catch { /* Diagnostic output cannot replace the original failed action. */ }
   throw failure;
 }
 
@@ -251,7 +258,8 @@ export function createWindowsProductHostUi(cdp: UiCdpPort, options: {
     try { await ui.scrollTo(create + ' button', 'original Create action', createActionText); }
     catch (error) { await retainWindowsCreateFailure(cdp, options, error); }
     await ui.click(create + ' button', 'create original Host Team once', createActionText);
-    await ui.waitRead(`!document.querySelector(${desktopJsLiteral(create + ' #team-name')})`, 'original Create completed', createTimeoutMs);
+    try { await ui.waitRead(`!document.querySelector(${desktopJsLiteral(create + ' #team-name')})`, 'original Create completed', createTimeoutMs); }
+    catch (error) { await retainWindowsCreateFailure(cdp, options, error, 'create-completion-unavailable'); }
     const key = await ui.waitRead("(() => {const key=window.__agentTeamsDevStore?.getState().selectedTeamName;return typeof key==='string'&&key.startsWith('host-team:')?key:null;})()",
       'normal Host-created Team selected');
     assert.equal(typeof key, 'string');

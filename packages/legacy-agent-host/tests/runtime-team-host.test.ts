@@ -2115,6 +2115,56 @@ test('NDJSON saved roster edits preserve product APIs across stale runtime captu
   assert.equal(f.opens(), 0);
 });
 
+
+test('first saved-only Host roster capture excludes only its own opening and retains exact replay', async (t) => {
+  const f = await fixture(t, {
+    changeProfile(selected) {
+      const team = selected.teams[0]!, template = selected.runtime!.members[0]!;
+      team.members[0]!.role = 'lead';
+      for (const member of team.members) delete member.delivery;
+      team.savedSettings = { cwd: template.cwd, providerId: 'anthropic' };
+      selected.runtime!.members = [];
+      selected.runtime!.providerTemplates = [template];
+    },
+  });
+  const before = (await f.rpc('team.roster.read', {})) as { value: TeamRosterConfiguration };
+  assert.equal(before.value.savedSettings?.allowExperimentalLocalModels, undefined);
+  const payload = {
+    expectedRevision: before.value.revision,
+    members: before.value.members.filter(member => member.role !== 'lead')
+      .map(member => ({ name: member.name, ...member.settings })),
+    savedSettings: { ...before.value.savedSettings!, allowExperimentalLocalModels: false },
+  };
+  const proof = t.mock.method(RuntimeTeamCoordinator.prototype, 'assertRosterEditable');
+  const commandId = 'TEST-first-saved-roster';
+  const receipt = await f.rpc('team.roster.replace', payload, {
+    commandId, liveRoster: { phase: 'capture', remainingMs: 100_000 },
+  }) as LiveRosterResponse;
+  assert.ok(receipt.ok && 'value' in receipt, JSON.stringify(receipt));
+  const calls = proof.mock.calls.filter(call => call.arguments[0] === f.binding.scope.teamId);
+  assert.equal(calls.length, 2, 'both original Runtime guards execute');
+  assert.ok(calls[0]!.arguments[2] instanceof Promise);
+  assert.equal(calls[1]!.arguments[2], calls[0]!.arguments[2], 'the inner guard retains the exact original opening');
+  proof.mock.restore();
+  const after = await f.rpc('team.roster.read', {}) as { value: TeamRosterConfiguration };
+  assert.equal(after.value.savedSettings?.allowExperimentalLocalModels, false);
+  assert.notEqual(after.value.revision, before.value.revision);
+  assert.equal(f.opens(), 0);
+  assert.equal(f.contexts.length, 0, 'saving the original roster allocates no native provider');
+  assert.deepEqual(await f.rpc('team.roster.replace', payload, {
+    commandId, liveRoster: { phase: 'capture', remainingMs: 100_000 },
+  }), receipt);
+  assert.deepEqual(await f.rpc('team.roster.lookup', { expected: payload }, {
+    commandId, liveRoster: { phase: 'read' },
+  }), receipt);
+  await f.restart();
+  assert.deepEqual(await f.rpc('team.roster.read', {}), { ok: true, value: after.value });
+  assert.deepEqual(await f.rpc('team.roster.lookup', { expected: payload }, {
+    commandId, liveRoster: { phase: 'read' },
+  }), receipt);
+  assert.equal(f.opens(), 0);
+});
+
 test('NDJSON roster replacement refuses live allocation, then saves only after confirmed stop', async (t) => {
   const f = await fixture(t, {
     changeProfile: (profile) => {

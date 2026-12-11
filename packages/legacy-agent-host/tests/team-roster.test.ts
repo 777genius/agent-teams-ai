@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { createFilesystemTeamOwner as createOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
+import { hasRuntimeOpening, registerRuntimeOpening } from '../dist/composition/createRuntimeLifecyclePorts.js';
 import { digest } from '../dist/team/identity.js';
 import {
   isCurrentCapturedLiveRosterReceipt,
@@ -917,3 +918,65 @@ for (const historical of [false, true]) {
     assert.deepEqual(f.state(), before);
   });
 }
+
+for (const mode of ['own', 'same-team', 'unscoped', 'foreign-token', 'public'] as const) {
+  test(`original roster opening keeps every other Runtime hold (${mode})`, async (t) => {
+    const opening = new Set<Promise<unknown>>();
+    const original = Promise.withResolvers<void>(), competing = Promise.withResolvers<void>();
+    const seen: (Promise<unknown> | undefined)[] = [];
+    const f = fixture(t, options => {
+      options.assertRosterEditable = (_members, excludeOpening) => {
+        seen.push(excludeOpening);
+        if (hasRuntimeOpening(opening, options.binding.teamId, excludeOpening))
+          throw new TeamOwnerError('hold');
+      };
+    });
+    const pending = registerRuntimeOpening(opening, () => original.promise, {
+      teamId: f.options.binding.teamId, operation: 'live-roster.capture',
+    });
+    const other = mode === 'same-team' || mode === 'unscoped'
+      ? registerRuntimeOpening(opening, competing.promise, mode === 'same-team'
+        ? { teamId: f.options.binding.teamId, operation: 'team.launch.capture' } : undefined)
+      : undefined;
+    const before = f.state(), config = f.config();
+    const input = { ...f.request('TEST-original-opening'),
+      savedSettings: { cwd: f.root, allowExperimentalLocalModels: false } };
+    const exclude = mode === 'foreign-token' ? competing.promise : pending;
+    try {
+      const replace = () => mode === 'public' ? f.human.replaceRoster(input)
+        : f.owner.nativeRoster.replaceWhileOpening('human', input, exclude);
+      if (mode === 'own') {
+        const receipt = replace();
+        assert.deepEqual(f.human.lookupRoster(input.commandId), receipt);
+        assert.equal(f.human.readRoster().savedSettings?.allowExperimentalLocalModels, false);
+        assert.equal(seen[0], pending);
+      } else {
+        assert.throws(replace, code('hold'));
+        assert.deepEqual(f.state(), before);
+        assert.equal(f.config(), config);
+        assert.equal(f.human.lookupRoster(input.commandId), undefined);
+        assert.equal(seen[0], mode === 'public' ? undefined : exclude);
+      }
+      assert.equal(opening.has(pending), true, 'the original opening remains owned until settlement');
+      if (other) assert.equal(opening.has(other), true, 'a competing opening is never removed');
+    } finally {
+      original.resolve(); competing.resolve();
+      await Promise.all([pending, ...(other ? [other] : [])]);
+    }
+    assert.equal(opening.size, 0);
+  });
+}
+
+test('private roster opening rechecks the original actor after Runtime proof', (t) => {
+  const pending = Promise.resolve();
+  const f = fixture(t, options => {
+    options.assertRosterEditable = (_members, excludeOpening) => {
+      assert.equal(excludeOpening, pending);
+      f.human.revoke('human');
+    };
+  });
+  const config = f.config(), input = f.request('TEST-opening-revoked', [{ name: 'alice' }]);
+  assert.throws(() => f.owner.nativeRoster.replaceWhileOpening('human', input, pending), code('forbidden'));
+  assert.equal(f.state().rosterCommands, undefined);
+  assert.equal(f.config(), config);
+});

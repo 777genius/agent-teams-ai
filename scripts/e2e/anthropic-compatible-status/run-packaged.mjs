@@ -25,6 +25,7 @@ import {
 } from '../opencode-diagnostics/platform.mjs';
 import { clickNativeControl } from './native-click.ts';
 import {
+  projectPackagedStatusFailure,
   readProviderUiDiagnostics,
   startProviderUiDiagnostics,
   verifiedCompatibleProviderSummary,
@@ -599,5 +600,10 @@ try {
     process.exitCode = 1;
   }
   await persist();
+  if (!evidence.passed) {
+    try {
+      console.log('TEST_ANTHROPIC_PACKAGED_FAILURE ' + JSON.stringify(projectPackagedStatusFailure(evidence)));
+    } catch { /* Preserve the original failure and completed cleanup if observation fails. */ }
+  }
   console.log(`Evidence: ${evidenceRoot}`);
 }

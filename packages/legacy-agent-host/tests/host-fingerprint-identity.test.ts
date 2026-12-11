@@ -267,8 +267,9 @@ test('creation retains its own opened file even if a later caller guard replaces
   let replaced = false;
   let operation = 'not-started', errno = 'none';
   const store = f.open(() => {
-    if (replaced || !existsSync(f.path)) return;
     try {
+      operation = 'path-check';
+      if (replaced || !existsSync(f.path)) return;
       operation = 'read';
       const bytes = f.bytes();
       if (!bytes.length) return;
@@ -292,14 +293,24 @@ test('creation retains its own opened file even if a later caller guard replaces
       }
       replaced = true;
     } catch (error) {
-      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-      errno = typeof code === 'string' && ['EACCES', 'EBUSY', 'EEXIST', 'EINVAL', 'EIO',
-        'EMFILE', 'ENFILE', 'ENOENT', 'ENOSPC', 'ENOTDIR', 'ENOTEMPTY', 'EPERM', 'EROFS', 'EXDEV'].includes(code)
-        ? code : 'unknown';
+      errno = 'unknown';
+      try {
+        const code = Object.getOwnPropertyDescriptor(error ?? {}, 'code')?.value;
+        if (typeof code === 'string' && ['EACCES', 'EBUSY', 'EEXIST', 'EINVAL', 'EIO',
+          'EMFILE', 'ENFILE', 'ENOENT', 'ENOSPC', 'ENOTDIR', 'ENOTEMPTY', 'EPERM', 'EROFS', 'EXDEV'].includes(code))
+          errno = code;
+      } catch { /* Preserve the original error without inspecting arbitrary properties. */ }
       throw error;
     }
   });
   assert.throws(() => store.createInitial(() => {}), unavailable);
+  if (!replaced) {
+    try {
+      console.info('TEST_HOST_FINGERPRINT_REPLACEMENT ' + JSON.stringify({
+        schemaVersion: 1, callbackStage: operation, callbackErrorCode: errno,
+      }));
+    } catch { /* Preserve the original failed replacement assertion. */ }
+  }
   assert.equal(replaced, true, `Replacement callback operation=${operation}; errno=${errno}`);
   const retained = f.bytes();
   const original = f.open().readExisting();
