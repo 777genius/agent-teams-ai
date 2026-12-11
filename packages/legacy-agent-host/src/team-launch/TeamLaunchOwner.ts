@@ -25,7 +25,7 @@ import {
   createLaunchOpeningOperations,
 } from './launchPreparation.js';
 import type { LaunchPreparationIntent, LaunchOpening } from './launchPreparation.js';
-import { publishRestoreSelection } from './validateRestoreJournal.js';
+import { publishRestoreSelection, restoreSelectionFingerprint } from './validateRestoreJournal.js';
 import {
   createLiveRosterLaunch,
   liveRosterValidationRecord,
@@ -441,7 +441,7 @@ export class TeamLaunchOwner {
     return this.options.authorized('read', () => {
       const previous = this.load().restorations?.find((item) => item.commandId === commandId);
       if (!previous) return undefined;
-      if (previous.fingerprint !== runtimeDigest({ memberId, reference }))
+      if (previous.fingerprint !== restoreSelectionFingerprint(memberId, reference, previous.source))
         throw new TeamLaunchError('conflict', 'restore-command');
       return structuredClone(previous.member);
     });

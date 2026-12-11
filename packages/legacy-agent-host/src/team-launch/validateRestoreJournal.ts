@@ -15,14 +15,64 @@ import type {
   TeamLaunchRecord,
 } from './contracts.js';
 
+/** New records bind their actual original descriptor; absent source retains the old wire form. */
+export function restoreSelectionFingerprint(memberId: string, reference: string,
+  source?: ExpectedLaunchMember): string {
+  return runtimeDigest({ memberId, reference, ...(source === undefined ? {} : { source }) });
+}
+
+function validateRestoreSource(record: TeamLaunchRecord,
+  row: NonNullable<TeamLaunchRecord['restorations']>[number]): void {
+  if (!Object.hasOwn(row, 'source')) return;
+  const source = row.source, next = row.member, restore = next.restore;
+  if (!source || !restore || !source.binding || source.memberId !== next.memberId ||
+      runtimeDigest(normalizeBinding(source.binding)) !== runtimeDigest(normalizeBinding(restore.sourceBinding)) ||
+      source.binding.memberId !== source.memberId || typeof source.skipped !== 'boolean' ||
+      !Number.isSafeInteger(source.runtimeGeneration) || source.runtimeGeneration! < 0 ||
+      source.runtimeGeneration! >= next.runtimeGeneration! ||
+      !/^[a-f0-9]{64}$/.test(source.configurationDigest ?? '') ||
+      !/^[a-f0-9]{64}$/.test(source.contextDigest ?? '') ||
+      typeof source.configRevision !== 'string' || !source.configRevision || source.configRevision.length > 256 ||
+      !Number.isSafeInteger(source.timeoutMs) || source.timeoutMs < 1 || source.timeoutMs > 300000 ||
+      !validProfileDigestPairs(source) ||
+      !sameProfileDigestPair(next.baseConfigurationDigest, next.baseConfigurationIdentity,
+        source.baseConfigurationDigest ?? source.configurationDigest,
+        source.baseConfigurationDigest === undefined ? source.configurationIdentity : source.baseConfigurationIdentity) ||
+      source.contextDigest !== next.contextDigest || source.configRevision !== next.configRevision ||
+      source.timeoutMs !== next.timeoutMs) throw new Error();
+  const attempts = record.members.find(member => member.memberId === next.memberId)?.attempts ?? [];
+  const target = attempts.findIndex(attempt => attempt.attemptId === `restore-${runtimeDigest(row.commandId)}`);
+  if (target < 1) throw new Error();
+  const selections = [
+    ...(record.restorations ?? []).map(value => ({
+      attempt: `restore-${runtimeDigest(value.commandId)}`, member: value.member })),
+    ...(record.memberActions ?? []).filter(value => value.phase === 'selected').map(value => ({
+      attempt: `action-${runtimeDigest(value.input.commandId)}`, member: value.selected })),
+    ...(record.liveMembership ?? []).filter(value => value.selected !== undefined &&
+      ['selected', 'removed', 'compensated'].includes(value.phase)).map(value => ({
+      attempt: `live-${runtimeDigest(value.intent.commandId)}`, member: value.selected })),
+    ...(record.nativeAdditions ?? []).map(value => ({
+      attempt: `native-add-${runtimeDigest({ commandId: value.commandId, memberId: value.member.memberId })}`,
+      member: value.member })),
+  ];
+  // Attempts order the actual predecessor, including same-binding Skip and intervening retries.
+  for (let index = target - 1; index >= 0; index--) {
+    const prior = selections.filter(value => value.attempt === attempts[index]!.attemptId);
+    if (prior.length > 1 || prior.length === 1 && runtimeDigest(prior[0]!.member) !== runtimeDigest(source))
+      throw new Error();
+    if (prior.length) break;
+  }
+}
+
 /** The same durable selection authorizes current delivery and historical reads. */
 export function validateRestoreJournal(record: TeamLaunchRecord): void {
   try {
+    const rows = record.restorations ?? [];
+    if (!Array.isArray(rows) || rows.length > 64) throw new Error();
+    for (const row of rows) validateRestoreSource(record, row);
     const actions = (record as ActionLaunchRecord).memberActions;
     if (actions !== undefined || record.liveMembership !== undefined) {
       validateMemberSelectionChain(record as ActionLaunchRecord);
-      const rows = record.restorations ?? [];
-      if (!Array.isArray(rows) || rows.length > 64) throw new Error();
       const commands = new Set((actions ?? []).map((a) => a.input.commandId));
       for (const row of rows) {
         if (commands.has(row.commandId)) throw new Error();
@@ -38,8 +88,6 @@ export function validateRestoreJournal(record: TeamLaunchRecord): void {
       }
       return;
     }
-    const rows = record.restorations ?? [];
-    if (!Array.isArray(rows) || rows.length > 64) throw new Error();
     const commands = new Set<string>();
     const latest = new Map<string, ExpectedLaunchMember>();
     for (const row of rows) {
@@ -59,7 +107,7 @@ export function validateRestoreJournal(record: TeamLaunchRecord): void {
         !/^[a-f0-9]{64}$/.test(next.configurationDigest ?? '') ||
         !/^[a-f0-9]{64}$/.test(next.baseConfigurationDigest ?? '') ||
         !validProfileDigestPairs(next) ||
-        row.fingerprint !== runtimeDigest({ memberId: next.memberId, reference: restore.reference })
+        row.fingerprint !== restoreSelectionFingerprint(next.memberId, restore.reference, row.source)
       )
         throw new Error();
       const source = normalizeBinding(restore.sourceBinding),
@@ -123,12 +171,10 @@ export function publishRestoreSelection(options: {
     options.verifySource();
   }
   return options.authorized('control', () => {
-    const record = options.load(), fingerprint = runtimeDigest({
-      memberId: next.memberId, reference: restore.reference,
-    });
+    const record = options.load();
     const previous = record.restorations?.find(item => item.commandId === input.commandId);
     if (previous) {
-      if (previous.fingerprint !== fingerprint)
+      if (previous.fingerprint !== restoreSelectionFingerprint(next.memberId, restore.reference, previous.source))
         throw new TeamLaunchError('conflict', 'restore-command');
       completeLaunchPublication(options.onPublished, false);
       return structuredClone(previous.member);
@@ -157,7 +203,7 @@ export function publishRestoreSelection(options: {
     ) throw new TeamLaunchError('conflict', 'restore-binding');
     // Existing Runtime digests preserve JSON field order. Keep the original
     // descriptor shape so a reopened captured composition hashes identically.
-    const published = { ...source, ...next };
+    const original = structuredClone(source), published = { ...source, ...next };
     record.definition.members[record.definition.members.indexOf(source)] = published;
     record.definition.rosterRevision = runtimeDigest({
       scope: record.definition.rosterScope ?? record.definition.launchId,
@@ -167,7 +213,9 @@ export function publishRestoreSelection(options: {
     member.currentAttemptId = `restore-${runtimeDigest(input.commandId)}`;
     member.attempts.push(options.initial(next, member.currentAttemptId));
     record.restorations ??= [];
-    record.restorations.push({ commandId: input.commandId, fingerprint, member: published });
+    record.restorations.push({ commandId: input.commandId,
+      fingerprint: restoreSelectionFingerprint(next.memberId, restore.reference, original),
+      member: published, source: original });
     options.commit(record); // Durable selection precedes adoption and Runtime opening.
     completeLaunchPublication(options.onPublished, true);
     return structuredClone(published);

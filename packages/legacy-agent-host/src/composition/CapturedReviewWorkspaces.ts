@@ -143,7 +143,8 @@ export function resolveCapturedReviewWorkspaces(options: {
             (runtimeDigest(selected.binding) !== runtimeDigest(binding) &&
               !runtimeBindings.retained(selected.binding, binding)))
           throw new Error('Original workspace successor is unavailable');
-        const witnesses = [...launch.definition.members, ...(launch.restorations ?? []).map(value => value.member),
+        const witnesses = [...launch.definition.members, ...(launch.restorations ?? []).flatMap(value =>
+          value.source ? [value.source, value.member] : [value.member]),
           ...(launch.memberActions ?? []).filter(value => value.phase === 'selected').flatMap(value => [value.source, value.selected])]
           .filter(member => member.memberId === binding.memberId && member.binding &&
             runtimeDigest(normalizeBinding(member.binding)) === runtimeDigest(binding));

@@ -704,6 +704,7 @@ function initialRuntimeMemberProfileOriginal(
 ): MemberProfileOriginal | undefined {
   const candidates = [
     ...(record.memberActions?.map((action) => action.source) ?? []),
+    ...(record.restorations ?? []).flatMap(row => row.source ? [row.source] : []),
     ...record.definition.members,
   ].filter(
     (member) =>

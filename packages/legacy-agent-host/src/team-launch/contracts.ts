@@ -126,7 +126,8 @@ export interface TeamLaunchRecord {
   worktreePreparation?: { intent: JsonValue; admission: string; completedSourceDigest?: string };
   members: LaunchMemberRecord[];
   memberActions?: import('./memberActions.js').MemberActionRecord[];
-  restorations?: { commandId: string; fingerprint: string; member: ExpectedLaunchMember }[];
+  restorations?: { commandId: string; fingerprint: string; member: ExpectedLaunchMember;
+    source?: ExpectedLaunchMember }[];
   resumePreparations?: (import('./launchResume.js').ResumePreparation & { fingerprint: string })[];
   retries: {
     commandId: string;

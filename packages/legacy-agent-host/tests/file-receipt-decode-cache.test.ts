@@ -8,7 +8,6 @@ import { FileRuntimeSourceIndex } from '../dist/adapters/profile/FileRuntimeSour
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { managementDigest } from '../dist/management/identity.js';
-import { storedManagementCommandSchema } from '../dist/management/commandRecords.js';
 import type { TestContext } from 'node:test';
 import type { StoredRuntimeSourceCommand } from '../dist/management/commandRecords.js';
 
@@ -152,10 +151,14 @@ function commandPair(t: TestContext) {
 }
 
 function countCommandDecodes(t: TestContext): () => number {
-  const parse = storedManagementCommandSchema.parse;
+  const parse = JSON.parse;
   let count = 0;
-  t.mock.method(storedManagementCommandSchema, 'parse', (...args: Parameters<typeof parse>) => {
-    count++; return parse(...args);
+  // The enclosing command/cancellation union does not call a member schema's public parse method.
+  t.mock.method(JSON, 'parse', (...args: Parameters<typeof parse>) => {
+    const value: unknown = parse(...args);
+    if (value && typeof value === 'object' && 'kind' in value &&
+        value.kind === 'runtime.source' && 'digest' in value) count++;
+    return value;
   });
   return () => count;
 }

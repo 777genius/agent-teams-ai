@@ -4,6 +4,8 @@ import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import { readLaunchRestorations } from '../dist/composition/readLaunchRestorations.js';
 import { emptySession } from '../dist/runtime/sessionState.js';
+import { runtimeDigest } from '../dist/runtime/identity.js';
+import { restoreSelectionFingerprint } from '../dist/team-launch/validateRestoreJournal.js';
 import type {
   ExpectedLaunchMember,
   TeamLaunchOptions,
@@ -11,7 +13,7 @@ import type {
 } from '../dist/team-launch/contracts.js';
 import type { RuntimeBinding } from '../dist/runtime/contracts.js';
 
-function fixture() {
+function fixture(initialGeneration = 1) {
   const binding: RuntimeBinding = {
     backendId: 'TEST-backend',
     teamId: 'TEST-team',
@@ -26,7 +28,7 @@ function fixture() {
     contextDigest: 'b'.repeat(64),
     configRevision: 'TEST-private-config',
     timeoutMs: 1000,
-    runtimeGeneration: 1,
+    runtimeGeneration: initialGeneration,
     skipped: false,
   };
   let saved: TeamLaunchRecord | undefined,
@@ -37,6 +39,7 @@ function fixture() {
   const options: TeamLaunchOptions = {
     definition: { launchId: 'TEST-launch', rosterRevision: 'TEST-roster', members: [source] },
     hostIncarnation: 'TEST-old-host',
+    captureActor: () => ({ principalId: 'TEST-human', authorityRevision: 1 }),
     store: {
       fenced: (fn) => fn(),
       read<T>() {
@@ -74,10 +77,11 @@ function fixture() {
         commandId,
         member: {
           ...prior,
-          binding: { ...binding, generation: `TEST-selected-${generation}` },
+          binding: { ...prior.binding!, generation: `TEST-selected-${generation}` },
           runtimeGeneration: generation,
           configurationDigest: 'c'.repeat(64),
           baseConfigurationDigest: source.configurationDigest!,
+          skipped: false,
           restore: { commandId, reference, sourceBinding: prior.binding! },
         },
       },
@@ -90,6 +94,41 @@ function fixture() {
     writes: () => writes,
     controlDepth: () => controlDepth,
     runtimeReadDepths,
+    add() {
+      const commandId = 'TEST-live-add', memberId = 'TEST-live-member';
+      const requestDigest = runtimeDigest({ memberId });
+      const live = owner.liveMembership(operation => options.authorized('control', operation));
+      assert.equal(live.begin({ commandId, requestDigest, memberId, kind: 'add',
+        launchId: saved!.definition.launchId, originalFingerprint: saved!.fingerprint,
+        principalId: 'TEST-human', authorityRevision: 1, sourceCaptureDigest: runtimeDigest(null),
+        expectedRevision: runtimeDigest(saved!.definition.rosterRevision),
+        hostIncarnation: 'TEST-old-host', cutoff: Date.now() + 60000, source: null, previous: null }), true);
+      const selected = { ...source, memberId, baseConfigurationDigest: source.configurationDigest!,
+        binding: { ...binding, memberId, runId: saved!.definition.launchId,
+          generation: `live-${runtimeDigest({ commandId, requestDigest, previous: null })}` } };
+      live.seed(commandId, { memberId });
+      live.capture(commandId, { memberId }, selected);
+      assert.deepEqual(live.publish(commandId, runtimeDigest({ memberId })), selected);
+      return selected;
+    },
+    action(kind: 'restart' | 'skip') {
+      const current = structuredClone(saved!.definition.members[0]!);
+      const commandId = `TEST-${kind}`, actions = owner.memberActions();
+      const selected = kind === 'skip' ? { ...current, skipped: true } : {
+        ...current, configurationDigest: 'd'.repeat(64),
+        binding: { ...current.binding!, generation: `restart-${runtimeDigest({ commandId, sourceBinding: current.binding })}` },
+        runtimeGeneration: current.runtimeGeneration! + 1,
+      };
+      if (kind === 'restart') delete selected.restore;
+      const prepared = actions.prepare({ commandId, launchId: saved!.definition.launchId,
+        rosterRevision: saved!.definition.rosterRevision, memberId: current.memberId,
+        expectedGeneration: current.binding!.generation, action: kind }, selected);
+      actions.request(commandId);
+      if (prepared.record.noAllocation) actions.unallocated(commandId);
+      else actions.closed(commandId, () => true);
+      actions.publish(commandId);
+      return selected;
+    },
     forbid: () => {
       forbidden = true;
     },
@@ -104,6 +143,7 @@ function fixture() {
       saved!.restorations = Array(65).fill(saved!.restorations![0]);
     },
     state: () => structuredClone(saved!),
+    mutate: (operation: (record: TeamLaunchRecord) => void) => operation(saved!),
   };
 }
 
@@ -117,6 +157,12 @@ test('restore adoption stays inside the selected publication fence and replay re
     observed.push(created);
   };
   f.select('TEST-command', undefined, 2, adopted);
+  assert.deepEqual(f.state().restorations![0]!.source!.binding, {
+    backendId: 'TEST-backend', teamId: 'TEST-team', runId: 'TEST-run',
+    memberId: 'TEST-member', generation: 'TEST-original',
+  });
+  assert.equal(f.state().restorations![0]!.source!.configurationDigest, 'a'.repeat(64));
+  assert.equal(f.state().restorations![0]!.source!.baseConfigurationDigest, undefined);
   const bytes = JSON.stringify(f.state()), writes = f.writes();
   f.select('TEST-command', undefined, 2, adopted);
   assert.deepEqual(observed, [true, false]);
@@ -198,4 +244,104 @@ test('revoked reads and corrupt oversized journals refuse without hiding origina
     () => corrupt.owner.readRestorations(),
     (error) => error instanceof TeamLaunchError && error.code === 'hold'
   );
+});
+
+test('Restore retains the exact initial source with generation zero and a nonconsecutive successor', () => {
+  const f = fixture(0), original = f.state().definition.members[0]!;
+  f.select('TEST-zero-source', undefined, 4);
+  assert.deepEqual(f.state().restorations![0]!.source, original);
+  const bytes = JSON.stringify(f.state()), writes = f.writes();
+  assert.equal(f.cold().restoreSelection('TEST-zero-source', 'TEST-member', `cp1-${'4'.repeat(64)}`)?.runtimeGeneration, 4);
+  assert.equal(JSON.stringify(f.state()), bytes);
+  assert.equal(f.writes(), writes);
+});
+
+test('a legacy source-absent Restore replays and cold-reads without backfilling history', () => {
+  const f = fixture();
+  f.select('TEST-legacy');
+  f.mutate(record => {
+    const row = record.restorations![0]!;
+    delete row.source;
+    row.fingerprint = runtimeDigest({ memberId: row.member.memberId, reference: row.member.restore!.reference });
+  });
+  const bytes = JSON.stringify(f.state()), writes = f.writes();
+  f.select('TEST-legacy');
+  assert.equal(f.cold().readRestorations().restorations.length, 1);
+  assert.equal(JSON.stringify(f.state()), bytes);
+  assert.equal(f.writes(), writes);
+});
+
+const changedSources: [string, (row: NonNullable<TeamLaunchRecord['restorations']>[number]) => void][] = [
+  ...(['backendId', 'teamId', 'runId', 'memberId', 'generation'] as const).map(key =>
+    [key, (row: NonNullable<TeamLaunchRecord['restorations']>[number]) => {
+      row.source!.binding![key] = 'TEST-foreign';
+    }] as [string, (row: NonNullable<TeamLaunchRecord['restorations']>[number]) => void]),
+  ['actor', row => { row.source!.memberId = 'TEST-foreign'; }],
+  ['generation ordering', row => { row.source!.runtimeGeneration = row.member.runtimeGeneration!; }],
+  ['configuration revision', row => { row.source!.configRevision = 'TEST-foreign'; }],
+  ['context', row => { row.source!.contextDigest = 'f'.repeat(64); }],
+  ['timeout', row => { row.source!.timeoutMs = 2000; }],
+  ['base identity', row => {
+    row.source!.baseConfigurationDigest = 'a'.repeat(64);
+    row.source!.baseConfigurationIdentity = { version: 1, fingerprintKdf: { version: 1, salt: 'a'.repeat(32) } };
+  }],
+  ['null source', row => { Reflect.set(row, 'source', null); }],
+  ['undefined source', row => { Reflect.set(row, 'source', undefined); }],
+];
+for (const [name, change] of changedSources) test(`Restore refuses ${name} even with a recomputed source fingerprint`, () => {
+  const f = fixture();
+  f.select('TEST-corrupt');
+  f.mutate(record => {
+    const row = record.restorations![0]!;
+    change(row);
+    row.fingerprint = restoreSelectionFingerprint(row.member.memberId, row.member.restore!.reference, row.source);
+  });
+  const bytes = JSON.stringify(f.state()), writes = f.writes();
+  assert.throws(() => f.cold().readRestorations(), { code: 'hold' });
+  assert.equal(JSON.stringify(f.state()), bytes);
+  assert.equal(f.writes(), writes);
+});
+
+for (const change of ['remove', 'digest', 'skipped'] as const) test(`Restore refuses ${change} of a source under its original fingerprint`, () => {
+  const f = fixture();
+  f.select('TEST-original');
+  f.mutate(record => {
+    const row = record.restorations![0]!;
+    if (change === 'remove') delete row.source;
+    else if (change === 'skipped') row.source!.skipped = !row.source!.skipped;
+    else row.source!.configurationDigest = 'f'.repeat(64);
+  });
+  assert.throws(() => f.owner.readRestorations(), { code: 'hold' });
+});
+
+for (const kind of ['restart', 'skip'] as const) test(`Restore retains its exact selected ${kind} predecessor`, () => {
+  const f = fixture();
+  f.select('TEST-first');
+  const predecessor = f.action(kind);
+  f.select('TEST-next', predecessor, 4);
+  assert.deepEqual(f.state().restorations![1]!.source, predecessor);
+  assert.equal(f.cold().readRestorations().restorations.length, 2);
+  f.mutate(record => {
+    const row = record.restorations![1]!;
+    row.source!.configurationDigest = 'f'.repeat(64);
+    row.fingerprint = restoreSelectionFingerprint(row.member.memberId, row.member.restore!.reference, row.source);
+  });
+  assert.throws(() => f.owner.readRestorations(), { code: 'hold' });
+});
+
+test('first Restore retains the exact published live Add descriptor with no prior source', () => {
+  const f = fixture(), predecessor = f.add();
+  assert.equal(f.state().liveMembership![0]!.intent.source, null);
+  f.select('TEST-after-add', predecessor, 2);
+  assert.deepEqual(f.state().restorations![0]!.source, predecessor);
+  const bytes = JSON.stringify(f.state()), writes = f.writes();
+  assert.equal(f.cold().readRestorations().restorations.length, 1);
+  assert.equal(JSON.stringify(f.state()), bytes);
+  assert.equal(f.writes(), writes);
+  f.mutate(record => {
+    const row = record.restorations![0]!;
+    row.source!.configurationDigest = 'f'.repeat(64);
+    row.fingerprint = restoreSelectionFingerprint(row.member.memberId, row.member.restore!.reference, row.source);
+  });
+  assert.throws(() => f.cold().readRestorations(), { code: 'hold' });
 });
