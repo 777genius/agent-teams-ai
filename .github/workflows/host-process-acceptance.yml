@@ -137,6 +137,11 @@ jobs:
           node node_modules/@typescript/native/bin/tsc -p packages/legacy-agent-host/tsconfig.test.json
           node node_modules/@typescript/native/bin/tsc --noEmit -p tools/owned-process-broker/tsconfig.json
           node node_modules/@typescript/native/bin/tsc --noEmit -p tools/owned-process-broker/tsconfig.retained-host.json
+      - name: Verify Windows Header identity before the full process cohort
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          node --test --test-reporter=tap packages/legacy-agent-host/tests/host-fingerprint-identity.test.ts 2>&1 | tee process-acceptance-evidence/windows-header-identity.log
       - name: Observe actual Windows credential leaf access after publication and rotation
         if: runner.os == 'Windows'
         run: |

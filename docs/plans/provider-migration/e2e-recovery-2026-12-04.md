@@ -4684,3 +4684,29 @@ Exact replacement is:
 ```
 
 Scope: one production file plus this existing ledger; +2 physical source lines (616→618), no new tests. Source consistency was independently checked against `readCapturedProfile.ts` blob `b815c23178257533d66c47fb3ca214a93febcb7a` and `buildHostProfile.ts` blob `b0fa9e7f94cef703b0106282ccd2ffd2103e3fa8`. Complexity 1/10, reliability target 9/10, source confidence 9/10. No compiler, formatter or native execution occurred offline; current-commit typecheck and the existing preference/native controls must qualify the result.
+
+
+### J7 successor — narrow the retained Task image summary before the existing property assertion (M15/M17, P8)
+
+On J7 `5f7b482ed75fb8f740db1627c40c4023301cf1ea`, Sentry Linux run `48747844646`, job `149855950672`, completed the ledger and Host TypeScript builds, then failed the standalone script profile with TS2638 at `scripts/legacy-agent-host/desktop-team-ui-smoke.test.ts:6450`. The existing summary has unknown-valued fields; truthiness alone does not establish the object type required by `in`. This is a TEST compilation blocker, not a new runtime or diagnostic-producer failure.
+
+In the same existing control, insert an explicit object-type guard between the original truthiness and exact `imageFailure` property assertions. The original failing-mode/timeout predicates, negative cases, bounds, privacy assertions, producer, runtime actions and deadlines remain unchanged. No type assertion, import, new helper or new test is required. Exact replacement:
+```ts
+  assert.ok(
+    summary.taskBoardFailure &&
+      typeof summary.taskBoardFailure === 'object' &&
+      'imageFailure' in summary.taskBoardFailure
+  );
+```
+
+Scope: one existing TEST file plus this ledger, +4 source lines (6451→6455), original blob `cd97a3bc0349ce9bad4469cee5e690e6e828d4fb`. Complexity 1/10, reliability target 9/10, source confidence 9/10. Source checked only; no Node/TypeScript/formatter execution offline. The unchanged standalone script typecheck and existing controls must qualify the resulting commit. Workflow timing/reordering is outside this entry.
+
+### J7 successor — expose the unresolved Windows Header failure before the long process cohort (M15/M17, P8)
+
+The previously observed Windows Header replacement control remains unresolved (J5 WinARM run `48723054767`, job `149773939771`, case19: expected `replaced === true`, actual false). The original multi-file process cohort also contains expensive independent controls, delaying its terminal result and the retained failure diagnostics. This change improves the order of qualification; it does not repair or reinterpret the Header failure.
+
+In `.github/workflows/host-process-acceptance.yml` (J7 blob `0fbe235b2b7a31fdf02103f1c3b819243d22d9c0`), add one Windows-only step immediately after the existing controller/Host/test builds and before the credential-leaf step. Run the unchanged `host-fingerprint-identity.test.ts` with the same pinned Node24.21.0 and TAP reporter, preserving its output as `process-acceptance-evidence/windows-header-identity.log` through `set -euo pipefail`. The source/platform binding and evidence directory already exist at this point; the existing always-upload includes the new log.
+
+An early failure fails the job. An early PASS qualifies only this prerequisite: the original complete 19-file command still runs unchanged and repeats Header alongside every existing contract, followed by the original Vitest/native gates. No subset can qualify the overall job. All original matrix entries, test/runtime deadlines, the 60-minute job ceiling, permissions, assertions, actions and native acceptance remain unchanged. This is a targeted duplicate of one existing file to surface a known concrete failure promptly, not a failure retry or a substituted acceptance path.
+
+Scope: one existing workflow plus this ledger; one added gate, five substantive YAML lines (six if separated by a blank). Complexity 1/10, reliability target 9/10, source confidence 9/10. Header execution and runtime cause remain unqualified; no local Node/YAML/native run occurred. Resulting ordinary Windows CI must establish the outcome.
