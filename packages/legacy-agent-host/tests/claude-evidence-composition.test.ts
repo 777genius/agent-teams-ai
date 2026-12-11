@@ -27,11 +27,25 @@ import { initialContextDigest } from '../dist/team-launch/context.js';
 import { evidenceProjectDir } from '../dist/evidence/evidenceProjectDir.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
+import type { TeamGrant } from '../dist/team/contracts.js';
 import type { Event, Input, Session } from '@agent-teams/provider-session-contracts';
 import type { TestContext } from 'node:test';
 
 // Observation budget only: awaited coordinator pumps include durable filesystem writes.
 const OBSERVATION_TIMEOUT_MS = 30_000;
+
+function captureHumanGrant(store: TeamOwnerStore): () => void {
+  const original = structuredClone(store.read<{ grants: TeamGrant[] }>('state.json')!
+    .grants.find(grant => grant.principalId === 'human'));
+  assert.ok(original);
+  return () => store.fenced(() => {
+    const state = store.read<{ grants: TeamGrant[] }>('state.json')!;
+    const index = state.grants.findIndex(grant => grant.principalId === 'human');
+    assert.notEqual(index, -1);
+    state.grants[index] = structuredClone(original);
+    store.write('state.json', state);
+  });
+}
 
 async function fixture(t: TestContext, absentWorkspace = false, registered = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-claude-evidence-composition-')));
@@ -425,17 +439,23 @@ test('operator revocation at synchronous publication fence prevents before artif
   const f = await fixture(t);
   f.createAndStart();
   const request = await f.dispatch();
-  const original = f.owner.withLaunchAuthority.bind(f.owner);
+  const original = f.owner.withLaunchAuthority, authorized = original.bind(f.owner);
+  const restoreGrant = captureHumanGrant(f.store);
   let once = true;
   f.owner.withLaunchAuthority = (principal, action, callback) => {
     if (once) {
       once = false;
       f.revoke('human');
     }
-    return original(principal, action, callback);
+    return authorized(principal, action, callback);
   };
-  await f.context.toolEvidence!.observe(request);
-  assert.equal(existsSync(f.projectDir), false);
+  try {
+    await f.context.toolEvidence!.observe(request);
+    assert.equal(existsSync(f.projectDir), false);
+  } finally {
+    f.owner.withLaunchAuthority = original;
+    restoreGrant();
+  }
 });
 
 test('unavailable canonical workspace yields gap port while ordinary controlled provider opens', async (t) => {
@@ -581,10 +601,13 @@ test('captured root inode and original source guards reject after awaits and nev
   };
   try { await assert.rejects(f.content(current), /actor label changed or ambiguous/); }
   finally { FileContentResolver.prototype.getFileContent = original; f.store.write('state.json', state); }
-  f.revoke('human');
-  await assert.rejects(f.content(current));
-  await assert.rejects(current.authorizeWatch({ projectPath: f.main, filePaths: [f.file], scope: f.origin }));
-  await assert.rejects(current.getGitFileLog(f.main, f.file, f.origin));
+  const restoreGrant = captureHumanGrant(f.store);
+  try {
+    f.revoke('human');
+    await assert.rejects(f.content(current));
+    await assert.rejects(current.authorizeWatch({ projectPath: f.main, filePaths: [f.file], scope: f.origin }));
+    await assert.rejects(current.getGitFileLog(f.main, f.file, f.origin));
+  } finally { restoreGrant(); }
 });
 
 test('registered captured workspace survives an actual selected checkpoint restore with original event/input IDs', { timeout: 180_000 }, async (t) => {

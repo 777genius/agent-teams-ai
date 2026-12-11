@@ -4,8 +4,20 @@ import type { CommandReceipt, DeliveryIntent } from '../dist/team/contracts.js';
 import type { GoalStatus } from '../dist/team/goalContracts.js';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
 
+async function prepareInitialLaunch(f: Awaited<ReturnType<typeof goalHost>>) {
+  assert.equal(f.opens(), 0, 'initial selection precedes any native provider open');
+  const captured = success<{ launch: { launchId: string; rosterRevision: string } }>(
+    await f.rpc('team.launch.capture', { initial: true }, 'TEST-goal-initial-preparation'),
+  );
+  assert.ok(captured?.launch, 'initial capture returns its actual Launch');
+  assert.equal(captured.launch.launchId, f.selected.teams[0]!.scope.runId,
+    'initial capture preserves the original execution scope');
+  assert.equal(f.opens(), 0, 'initial preparation does not allocate a native provider');
+}
+
 test('a fresh configured Restart cannot resume an original charged goal', async t => {
   const f = await goalHost(t, { solo: true });
+  await prepareInitialLaunch(f);
   const initial = success<{ launchId: string; rosterRevision: string }>(await f.rpc('team.launch.read', {}));
   success(await f.rpc('team.launch.start', {
     launchId: initial.launchId, rosterRevision: initial.rosterRevision,
@@ -62,6 +74,7 @@ test('a fresh configured Restart cannot resume an original charged goal', async 
 test('an active goal cannot adopt a fresh configured lead Restart before its next automatic claim', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date('2026-11-27T12:00:00.000Z') });
   const f = await goalHost(t, { solo: true });
+  await prepareInitialLaunch(f);
   const initial = success<{ launchId: string; rosterRevision: string }>(await f.rpc('team.launch.read', {}));
   success(await f.rpc('team.launch.start', {
     launchId: initial.launchId, rosterRevision: initial.rosterRevision,
@@ -114,6 +127,7 @@ test('an active goal cannot adopt a fresh configured lead Restart before its nex
 
 test('a canonical task notification from the original worker cannot claim a fresh restarted goal lead', async t => {
   const f = await goalHost(t);
+  await prepareInitialLaunch(f);
   const initial = success<{ launchId: string; rosterRevision: string }>(await f.rpc('team.launch.read', {}));
   success(await f.rpc('team.launch.start', {
     launchId: initial.launchId, rosterRevision: initial.rosterRevision,

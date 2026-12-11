@@ -562,12 +562,12 @@ export class TeamOwner {
   }
   authorizeDeliveryIntent(
     raw: ImmutableDelivery,
-    action: 'read' | 'admit' | 'dispatch' | 'control' = 'admit'
+    action: 'read' | 'prepare' | 'admit' | 'dispatch' | 'control' = 'admit'
   ): boolean {
     return this.store.fenced(
       () =>
-        this.deliveryAuthority.authorizeIntent(raw, action) &&
-        (action === 'admit' || action === 'dispatch'
+        this.deliveryAuthority.authorizeIntent(raw, action === 'prepare' ? 'admit' : action) &&
+        (action === 'prepare' || action === 'admit' || action === 'dispatch'
           ? this.goals.authorizeInput(raw, action)
           : true)
     );

@@ -427,8 +427,8 @@ export class TeamGoals {
     return this.reads.workSyncReports();
   }
 
-  /** Called under Runtime -> Team. Debit witness and count are one atomic state write. */
-  authorizeInput(raw: ImmutableDelivery, action: 'admit' | 'dispatch'): boolean {
+  /** Preparation preserves Goal checks; only Runtime -> Team admission writes the debit. */
+  authorizeInput(raw: ImmutableDelivery, action: 'prepare' | 'admit' | 'dispatch'): boolean {
     return this.options.store.fenced(() => {
       const association = this.association(raw);
       if (!association) return true;
@@ -450,6 +450,7 @@ export class TeamGoals {
         );
       if (action === 'dispatch' || Object.keys(goal.debits).length >= goal.attemptLimit)
         return false;
+      if (action === 'prepare') return true;
       goal.debits[raw.inputId] = {
         commandId: intent.commandId,
         binding: memberBinding(raw.binding),

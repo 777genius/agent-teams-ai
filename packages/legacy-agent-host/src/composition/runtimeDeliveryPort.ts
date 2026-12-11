@@ -41,7 +41,7 @@ export function createCoordinatedRuntimeDeliveryPort(options: {
             options.teams.get(original.binding.teamId) !== team ||
             team.owner !== owner ||
             !managementValuesEqual(intent, original) ||
-            !owner.authorizeDeliveryIntent(original, 'admit')
+            !owner.authorizeDeliveryIntent(original, 'prepare')
           )
             throw new RuntimeOwnerError('hold');
         }

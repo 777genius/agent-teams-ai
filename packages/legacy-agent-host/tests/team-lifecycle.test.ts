@@ -117,6 +117,7 @@ test('revocation preserves only the exact original trash cancellation scope, nev
   assert.equal(f.owner.hasRetainedRuntime(), true, 'original retained targets still require Runtime after revoke');
   assert.equal(f.owner.authorizeDeliveryIntent(intent, 'control'), true);
   assert.equal(f.owner.authorizeDeliveryIntent(intent, 'read'), true);
+  assert.equal(f.owner.authorizeDeliveryIntent(intent, 'prepare'), false);
   assert.equal(f.owner.authorizeDeliveryIntent(intent, 'admit'), false);
   assert.equal(f.owner.authorizeDeliveryIntent(intent, 'dispatch'), false);
   assert.equal(f.owner.authorizeDeliveryIntent({ ...intent, content: 'replacement payload' }, 'control'), false);
