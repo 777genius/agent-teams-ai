@@ -109,6 +109,8 @@ jobs:
           node -e "const fs = require('node:fs'); const path = require('node:path'); const lock = JSON.parse(fs.readFileSync('runtime.lock.json', 'utf8')); fs.appendFileSync(process.env.GITHUB_ENV, 'CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH=' + path.resolve('resources/runtime', lock.assets['linux-x64'].binaryName) + String.fromCharCode(10));"
       - name: Install FULL test dependencies
         run: node scripts/ci/install-dependencies-with-retry.mjs
+      - name: Build isolated Host before FULL source imports
+        run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Prove genuine free lead, Alice, Bob, relaunch and owned Stop
         env:
           TMPDIR: ${{ runner.temp }}

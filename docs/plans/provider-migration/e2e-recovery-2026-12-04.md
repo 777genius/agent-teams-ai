@@ -4917,3 +4917,121 @@ Actual net source growth is **500 lines**: Schedule history **151** (+55 helper,
 Schedule evidence uses the same original history read, result object, completion predicate and 75-second/100-ms wait. Startup evidence explicitly adds one bounded failure-only read of the fixed original epoch-0 merged stdout/stderr log after first-start rejection. Its stable snapshot does not attest log closure, distinguish the two streams or establish cause/effects. Cost observation forwards the original synchronous delegates and real crypto callback, restores owned descriptors before the existing cleanup, and reports only best-effort `observed-original-ports` measurements. Inclusive rows overlap; asynchronous KDF wall time is not CPU time or measured queue wait. No production admission, authority, runtime action, retry or deadline is changed; diagnostic failures preserve the original errors.
 
 No compiler, Node/test, formatter/lint, Windows/native execution, cause resolution or performance improvement is claimed for this candidate. The recorded **11:40:38 UTC J11** snapshot contained **37 runs and 118 jobs: 98 queued, 20 skipped, none running, successful or failed**. This is a timestamped predecessor snapshot, not a J12 result; queued work is not PASS. The separate read-only workflow audit confirmed existing same-PR supersession without head-SHA concurrency groups. It produced no workflow/cancellation/runner change and did not establish the queue's cause. Original CI and native qualification remain required on the published resulting head.
+
+### J13 pre-edit — type the existing diagnostic-sink controls
+
+**Evidence and mapping:** Stage1 §0, existing Host process acceptance and P8 qualification; comparison baseline `314f7affc9eb0c9feaac419c3896e103b11969c3`. Original J12 run `48777129491`, Windows x64 job `149955793292`, checked out `bf930ef7e6fbc6274c9b9e225cba75ae835e79bd`. After bootstrap Node 26.12.1, the workflow selected and asserted the original Node 24.21.0 runtime. In step 11 the ledger, controller and Host source builds completed, then `tsc -p packages/legacy-agent-host/tsconfig.test.json` reported only TS7006 at `saved-team-model-probe.test.ts:2713:47` and `:2750:47`. The following broker/Header/native gates were not reached. This does not contradict the separate Sentry root NodeNext scripts gate PASS. The original log is retained; artifact `16520466285` is unread.
+
+**Exactly one existing TEST file:** `packages/legacy-agent-host/tests/saved-team-model-probe.test.ts`, current blob `537525102435afc64dc94da459c67205c037707e`. In the two existing `t.mock.method(t, 'diagnostic', …)` sink controls, replace `value => { output.push(value); }` with `(value: string) => { output.push(value); }`. The payload and collection are already strings. Exactly two type-annotation replacements, zero net line growth; no cast, new helper, runtime behavior, assertion, callback action, KDF, guard, deadline or workflow change.
+
+**Qualification:** verify the two exact replacements and full inverse, then require the original Host test TypeScript gate on the resulting head. No compiler, controls or native execution is claimed by source review. Complexity 1/10; reliability 9/10; confidence 9/10. The earlier source-only review did not execute this compiler gate; this entry records its now-observed blocker.
+
+### J13 source qualification — diagnostic sink parameter types
+
+After the pre-edit entry was applied, the two diagnostic sink callbacks in `packages/legacy-agent-host/tests/saved-team-model-probe.test.ts` received explicit `string` parameter types. Independent immutable-blob review verified both exact replacements, a complete inverse to the J12 source, one changed TEST file and unchanged 2776-line size. The change adds no executable statements and changes no observer, assertion, custody check, deadline or workflow.
+
+This addresses the two source locations reported as TS7006 by the original J12 Windows HostProcess test compilation. Source review is complete; no compiler or runtime check was executed for this candidate. The original `packages/legacy-agent-host/tsconfig.test.json` gate and subsequent Host/native gates must qualify the resulting published head. Separate J12 Sentry, NativeTar and DevProfile successes remain scoped predecessor evidence; dependency review success does not close CodeQL findings.
+
+### J13 pre-edit — build the isolated Host before the existing FULL source imports
+
+Stage1 §0: restore the prerequisite of the existing FULL proof and P8 qualification against main `314f7affc9eb0c9feaac419c3896e103b11969c3`, without changing its acceptance contract. The original J12 job `149955790412` / run `48777129335` tested synthetic commit `395b0d63bb558657fc9f1f0701b73f1fb36c9af7`, whose tree is J12 `5d4d2f590058bb57fbc864675ece592e5f5d70fd`. The parent reported 78 passing controls; the original Vitest child then exited 1 with `reportedClass: unknown` and no recognized frame. Artifact `16518509416` remains unread. The precise child failure is not established.
+
+Source review proves a missing cold-build prerequisite independently of that opaque failure. The FULL test imports `TeamDataService`, then the shared atomic-write module, whose runtime imports resolve `@agent-teams/legacy-agent-host/lifecycle` and `@agent-teams/task-change-ledger/review-io` through their `dist` exports. Those outputs are not checked in. This job currently performs frozen dependency installation and directly invokes the FULL wrapper; its install hooks and runtime staging do not build either workspace package, and the selected Vitest configuration supplies no source aliases for them. The existing Host build invokes the ledger build through its `prebuild`, and the neighboring job already uses that command.
+
+Change only `.github/workflows/provider-real-runtime-e2e.yml` (original blob `6b39c068343a5bff37eebf38c15aa6d2e3d628f6`): insert the following two lines immediately after `Install FULL test dependencies` and before `Prove genuine free lead, Alice, Bob, relaunch and owned Stop`:
+
+```yaml
+      - name: Build isolated Host before FULL source imports
+        run: pnpm --filter @agent-teams/legacy-agent-host build
+```
+
+Scope: one existing workflow, +2 lines (259 → 261). Preserve the original preflight and model admission, FULL command and assertions, pinned runtimes, environment, matrix, 40-minute child and 65-minute job limits, artifact handling and cleanup. The new step must complete before the original FULL invocation. No fallback, retry, skipped check or acceptance widening is introduced. Complexity 1/10, reliability 9/10, confidence in the source prerequisite 9/10; the exact original child cause remains unknown. Source review only: the added build and the original FULL journey must qualify the resulting published head, and no Host/native or FULL success is claimed.
+
+### J13 source qualification — TEST compilation and FULL build prerequisite
+
+The two pre-edit plans were applied before their respective source changes. The reviewed slices contain two existing files: `packages/legacy-agent-host/tests/saved-team-model-probe.test.ts` receives exactly two explicit `string` sink parameter annotations, with no line growth (2776 lines); `.github/workflows/provider-real-runtime-e2e.yml` receives the existing Host build command as a two-line step between FULL dependency installation and the original FULL invocation (259 → 261 lines). Total source growth is two lines. Independent immutable-blob comparisons, complete inverses and tree-scope checks confirmed these exact changes and preserved all other source bytes in each authorized slice.
+
+The annotations address the two TS7006 locations observed in the J12 Windows HostProcess test compilation. The workflow change supplies the source-proven missing workspace build prerequisite; it does not establish the original FULL child's still-unknown failure cause. Product logic, authority and custody checks, test assertions, runtime pins, admission, time limits and cleanup are unchanged. No compiler, formatter, test or native execution was performed for these candidate changes. The original Host test type gate, added build and unchanged FULL journey must qualify the resulting published head. Separate J12 successes remain scoped predecessor evidence, and dependency review success does not resolve the pending CodeQL findings.
+
+### J13 pre-edit — calibrate the existing Darwin x64 TEST candidate to the observed runner build
+
+Stage1 §0 and the existing V2/P7/P8 qualification, with main baseline `314f7affc9eb0c9feaac419c3896e103b11969c3`: original J12 job `149955794598` / run `48777129753` checked out `bf930ef7e6fbc6274c9b9e225cba75ae835e79bd`. The unchanged `macos-15-intel` / `darwin-x64` lane actually ran macOS 15.8.3 build `24H241`, while its TEST candidate field still selected `24G830`. The exact-build assertion in `prepare-opencode-v2-native.ts:94` refused this mismatch before native-artifact compilation. The preceding controls reported 84 passes and one skip; no complete candidate-custody or native-business qualification was reached.
+
+Change only `.github/workflows/opencode-v2-stage1-preflight.yml` (blob `4695ab6c718b935b280a2deeeea8ad39ac78ad17`): in the existing `macos-15-intel` / `darwin-x64` matrix row, replace `candidate-build: 24G830` with `candidate-build: 24H241`. One literal replacement, zero line growth; keep the runner label, architecture, other matrix rows and all commands unchanged. This explicitly selects the observed TEST tuple for measurement. The production qualification table and its existing `24H241`/`x64` rejection control remain unchanged; the existing arm64 qualification cannot qualify x64.
+
+The original exact source/platform/build checks, isolated candidate artifact boundary, real custody and cleanup proof, receipt verifier and deadlines remain intact. For this unqualified x64 tuple the producer still sets `PRODUCT_ADMITTED=0`; product-path business steps remain gated and the final gate must still report HOLD. This change claims neither product admission nor native business success. Validate the resulting head through the existing candidate preparation and full custody verifier; any later product qualification requires its own measured evidence and review. Complexity 1/10, reliability 9/10, source confidence 9/10. No compiler, fixture or native execution was performed during this source review.
+
+### J13 source qualification — Darwin x64 candidate calibration
+
+After its pre-edit entry was applied, independent immutable-source review confirmed exactly one replacement in the existing `macos-15-intel` / `darwin-x64` matrix row of `.github/workflows/opencode-v2-stage1-preflight.yml`: TEST candidate build `24G830` → observed `24H241`. The complete inverse restores the original workflow, its size remains 655 lines, and tree comparison confirms no other change in this slice. J13 now contains three reviewed source paths (one TEST file and two workflows), with total source growth still two lines.
+
+This enables the existing candidate measurement on the observed runner build. The production qualification table, x64 rejection control, exact tuple checks, full custody verifier, business gating and final HOLD remain unchanged. No build or native execution was performed for this source change; candidate custody and subsequent product qualification remain pending, and no new product admission or native-business PASS is claimed.
+
+### J13 pre-edit — qualify ordinary readiness after the proven Retry restart
+
+Stage1 §0, existing M01/M15 and P5/P8 diagnostics compatibility against main `314f7affc9eb0c9feaac419c3896e103b11969c3`: original J12 Linux Diagnostics job `149955791595` / run `48777129620` tested synthetic `395b0d63bb558657fc9f1f0701b73f1fb36c9af7`, tree `5d4d2f590058bb57fbc864675ece592e5f5d70fd`. Its controls reported 117 passes and two skips. After the original Retry/restart sequence, ordinary `verify` failed because Refresh was absent while the retained global status was fulfilled, installed, ready and `captured-host`, without a diagnostic or restart instruction. The ready product view intentionally hides that prerequisite, and the captured V1 status intentionally omits executable path/version. Artifact `16520996751` remains unread; its uploader digest is `fe900057fa3e8a7f0a67618f6094fc9da4c0988ace9697cb9cfaeb2ab27562e6`.
+
+Add one explicit post-restart TEST verification phase, invoked only at the existing parent call after its unchanged proof: fresh original `--version` 1.19.4 and executable-path check, invalidation/status checkpoint, manifest/file pins, physical titlebar Close, original PID/birth drain, same-manifest relaunch and repeated pins/no-reused-process checks. Keep the original pre-restart Retry path and every version/path assertion intact. The new phase requires the latest fresh, fulfilled GLOBAL installed/ready `captured-host` V1 status with a valid producer source revision and no diagnostic/restart instruction. Missing, overflowed, pending, rejected, stale, wrong-scope, wrong-generation or later non-ready evidence must refuse. Then run the same three-ready-connections check, physical Re-check, four exact fixture sources/models, original native PID/request correlations and cleanup. No fabricated V1 version/path, arbitrary ready fallback or skipped business oracle.
+
+Scope is exactly five existing TEST files:
+
+- `scripts/e2e/opencode-diagnostics/run.mjs` (`37caa6af23a4046dd27417154ee1a76be4fa1947`): select the explicit phase only at the existing post-restart call; approximately 0–2 net lines.
+- `scripts/e2e/opencode-diagnostics-desktop.mjs` (`b7139528e9d8552822c061d6092d8add5758a001`): bounded post-restart branch using the existing observation and visible readiness checks, followed by the unchanged catalog proof; approximately 15–25 net lines.
+- `scripts/e2e/opencode-diagnostics/diagnostic-restart.mjs` (`4dd6d1ac2b8c2fc0341aa043e5feaa7f4b09c1ec`): pure strict qualifier and matching closed TEST phase attribution; approximately 30–45 lines.
+- `scripts/e2e/opencode-diagnostics/catalog-observation.mjs` (`d9895343042884a6008a0df10eef6d8c3b2c7bc5`): retain only bounded generation/revision fields from the same already-observed getStatus result, preserving receiver, arguments, original promise/result and existing caps; approximately 3–5 lines.
+- `scripts/e2e/opencode-diagnostics/catalog.test.mjs` (`46f54c9a35029665deef19fa2b15015393be69af`): extend the real observer field assertion and focused positive/latest/stale/pending/rejected/overflow/scope/source/generation/revision/diagnostic controls; approximately 70–100 lines.
+
+Preserve the existing 90 × 1-second observation budget, original Retry and restart-retirement controls, product code, runtime pins, IPC/native call counts, physical actions and cleanup. No new probe, retry, timeout or selector fallback is introduced; the phase consumes existing observations. Estimated total 118–177 net lines, with actual counts and source-size checks reported before publication. Complexity 3/10, reliability 8/10, confidence 9/10 in the observed TEST contract mismatch. Source-only preparation: focused controls and the unchanged native/catalog journey must qualify the resulting head; no current product or native PASS is claimed.
+
+The post-restart phase is selected by the literal `--after-restart` argument on the existing parent `verify` call; its optional command argument defaults to false, preserving all earlier calls and the existing `mode: verify` failure schema. Its freshness timestamp is captured immediately before the existing observer clear/arm/navigation sequence, because the original getStatus may settle during navigation. The original Retry `verifyStarted`, waits and deadlines remain unchanged. This records an observation boundary only; it adds no status/invalidation RPC, probe or action and does not fabricate a successful version-probe fact. The captured V1 source revision must match the existing producer’s lowercase 64-hex contract.
+
+### J13 pre-edit — align the existing exact summary expectation with the approved Schedule observation
+
+Stage1 §0 and the existing P8 harness controls, against main `314f7affc9eb0c9feaac419c3896e103b11969c3`: original J12 jobs `149955798973`, `149955798976`, `149955799055` and `149955799073` all checked out `bf930ef7e6fbc6274c9b9e225cba75ae835e79bd` and stopped in the same Node 24.21 control at `desktop-backend-observations.test.ts:2426`. Each reported 818 passes, one failure and one skip. The full-object expectation omitted the J12 `standaloneScheduleHistoryFailure` field for the Claude runtime INCOMPLETE case. These failures occurred before their assigned product UI probes; they are not new Launch or native failures.
+
+Change only `scripts/legacy-agent-host/desktop-backend-observations.test.ts` (blob `591979f9e1a37ddd63f3c4ce70fa4e2791fd2ae8`): extend the existing expected object with an explicit conditional literal for `mode === 'emulated-claude-runtime-ui' && status === 'INCOMPLETE'`. Assert all six fixed fields explicitly: `schemaVersion: 1`, the original history-poll `source`, `atomicWithFailure: false`, `establishesCauseOrEffects: false`, `cardinality: 'unknown'` and `runStatus: 'unknown'`. Keep the full `deepEqual`, all five modes, both failure statuses, PASS and unrelated-mode assertions. Do not derive the new expected value by invoking its producer or remove any actual field.
+
+Exact planned replacement at the existing expected-object line (+7 net lines;3713→3720):
+
+```ts
+        { status, receipt: '/TEST/receipt.json', emulatedReadinessFailure: projectDesktopEmulatedReadinessFailure(selected),
+          ...(mode === 'emulated-claude-runtime-ui' && status === 'INCOMPLETE' ? {
+            standaloneScheduleHistoryFailure: {
+              schemaVersion: 1, source: 'existing-standalone-schedule-history-poll',
+              atomicWithFailure: false, establishesCauseOrEffects: false,
+              cardinality: 'unknown', runStatus: 'unknown',
+            },
+          } : {}) });
+```
+
+No production/projector/import, observation, action, timer, workflow or acceptance change. Complexity1/10, reliability9/10, source confidence9/10. The existing exact-summary control and its original Node cohort must rerun on the resulting head; source review is not an executed PASS. The separate frontend2 launch-state ENOENT warnings remain unresolved and are outside this edit.
+
+### J13 source qualification — post-restart diagnostics phase
+
+The five authorized TEST files were applied after the pre-edit entry and its explicit-flag clarification. Independent complete-source and tree-scope review confirmed +129 net lines: parent runner +1, desktop verifier +14, restart qualifier +23, existing bridge observer +3 and focused controls +88. The parent’s original Retry checkpoint, pins, physical Close, PID/birth drain and same-manifest restart proof remain byte-identical, as does the original Retry inner body. The explicit post-restart phase uses the recorded pre-arm/navigation boundary, requires the latest settled GLOBAL captured V1 status and preserves the existing Connected/catalog/native-correlation proof and observation budget. No successful version-probe fact is fabricated. The original bridge promise/result contract, bounds and failure schema are preserved. This is source qualification only; focused controls and the original desktop/native journey still require execution on the published head.
+
+### J13 source qualification — exact summary control
+
+Independent immutable-blob review confirmed the single existing summary-control change: an explicit six-field unknown Schedule observation is expected only for Claude runtime INCOMPLETE, with +7 lines (3713 → 3720). Complete inverse and tree comparison confirm that every other byte and path in this slice is unchanged. Full-object equality, all five readiness modes, both failure statuses, PASS and unrelated-mode controls remain intact. No projector or product behavior changed, and the previously failing Node cohort has not been rerun for this candidate.
+
+Together with the previously reviewed J13 changes, these slices account for nine source paths—seven TEST/harness files and two workflows—with +138 net source lines, plus the existing ledger. No source review is reported as a compiler, test, native or security PASS.
+
+### J13 pre-edit — register the mixed-lane fixture for its existing publication drain
+
+Stage1 §0 and the existing P8 safe-e2e controls, against main `314f7affc9eb0c9feaac419c3896e103b11969c3`: original J12 frontend2 job `149955799031` / run `48777129431` checked out `bf930ef7e6fbc6274c9b9e225cba75ae835e79bd` and failed the global unexpected-warning oracle for `launches mixed OpenCode lanes after a fresh abandoned lane index lock`. The two warnings report launch-summary persistence and secondary OpenCode Tom finished-status publication failing with ENOENT on the same TEST path. The exact remove/rename interleaving was not recorded.
+
+The existing test source omits this service/team from `launchStateQueuesToDrain`. Its existing afterEach already drains registered publication queues before resetting the global sandbox path and deleting the temporary directory, including assertion-failure cleanup. Lane state becoming finished does not itself await the asynchronous status publication; the existing drain helper documents and handles that boundary.
+
+Change only `test/main/services/team/TeamAgentLaunchMatrix.safe-e2e.test.ts` (blob `e554e3c67b0ff482103d0f8cf3f7bb86cf85d6ae`): in that exact named case, immediately after `const svc = new TeamProvisioningService();` and before its registry assignment, insert:
+
+```ts
+      launchStateQueuesToDrain.push({ svc, teamName });
+```
+
+One TEST line, 25424 → 25425 lines. Reuse the existing cleanup owner and bounded idle check; preserve every launch action, lane assertion, warning assertion, timeout and production path. No new helper/test, retry, warning suppression or formatting sweep. Complexity 1/10, reliability 9/10, source confidence 9/10. The original case and its warning/cleanup gate must qualify the resulting head; no local test or native execution has been performed.
+
+### J13 source qualification — mixed-lane TEST cleanup
+
+After the pre-edit entry was applied, independent immutable-source review confirmed one added registration in the existing abandoned-lane-lock case of `TeamAgentLaunchMatrix.safe-e2e.test.ts`: the original service/team is enrolled in `launchStateQueuesToDrain` immediately after service construction. The complete inverse restores the original file; its size changes from 25424 to 25425 lines, and tree comparison confirms one changed TEST leaf. The existing afterEach publication-queue fence now covers this case before sandbox-path reset and temporary-directory removal. Every original launch action, lane assertion, warning assertion and bounded drain remains unchanged. The missing registration is source-proven; the precise historical remove/rename interleaving was not observed, and no runtime success is claimed.
+
+With this slice, the reviewed J13 source scope totals ten existing paths—eight TEST/harness files and two workflows—with +139 net source lines, plus the existing ledger. The source comparisons and scoped reviews are complete. Compiler, test, FULL, desktop and native qualification must run on the resulting published head; these source reviews are not executed PASS results or security closure.

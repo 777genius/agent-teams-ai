@@ -61,6 +61,29 @@ export function retainDiagnosticRestart({ pins, statuses, invalidations, overflo
     probe: { pid: success.pid, at: success.at }, started };
 }
 
+/** Only the latest original global status can qualify the already-proven ordinary restart. */
+export function isDiagnosticRestartReady(observation, started) {
+  const time = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  try {
+    if (!time(started) || observation?.statusOverflow !== false ||
+        !Array.isArray(observation.statuses) || observation.statuses.length > 128 ||
+        !Array.isArray(observation.invalidations) || observation.invalidations.length > 128) return false;
+    if ([...observation.statuses, ...observation.invalidations]
+      .some(row => !row || typeof row.global !== 'boolean')) return false;
+    const settled = row => row && time(row.startedAt) && time(row.completedAt) &&
+      row.completedAt >= row.startedAt && (row.rejected === undefined || row.rejected === false);
+    const record = observation.statuses.filter(row => row?.global === true).at(-1);
+    if (!settled(record) || record.startedAt < started) return false;
+    const invalidation = observation.invalidations.filter(row => row?.global === true).at(-1);
+    if (invalidation && (!settled(invalidation) || record.startedAt < invalidation.completedAt)) return false;
+    const status = record.status;
+    return status?.installed === true && status.state === 'ready' && status.source === 'captured-host' &&
+      status.nativeGeneration === 'v1' && typeof status.sourceRevision === 'string' &&
+      /^[a-f0-9]{64}$/.test(status.sourceRevision) &&
+      status.diagnosticsPresent === false && status.restartRequired === false;
+  } catch { return false; }
+}
+
 /** Failure-only projection of the existing observer; never exports status text or private paths. */
 export function projectDiagnosticRetryFailure({ observation, refreshStarted, refreshClicked,
   diagnosticsVisible, freshVersionProbe, connectedCountReady, exactRestartNotice, originalBinary, platform, mode }) {

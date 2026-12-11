@@ -12,8 +12,9 @@ import { diagnosticRestartPins, retireDiagnosticLauncher } from './diagnostic-re
 const harness = fileURLToPath(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url));
 const resourceSampler = fileURLToPath(new URL('./startup-resources.mjs', import.meta.url));
 // Keep ownership sampling live during the unchanged long version-probe verification.
-const command = (mode, root) => new Promise(resolve =>
-  execFile(process.execPath, [harness, mode, ...(root ? [root] : [])], { encoding: 'utf8' },
+const command = (mode, root, afterRestart = false) => new Promise(resolve =>
+  execFile(process.execPath, [harness, mode, ...(root ? [root] : []),
+    ...(afterRestart ? ['--after-restart'] : [])], { encoding: 'utf8' },
     (error, stdout, stderr) => resolve({ status: error ? error.code : 0,
       stdout, stderr: stderr || error?.message || '' })));
 const scenarioOption = process.argv.slice(2).join(' ');
@@ -129,7 +130,7 @@ try {
         assert.deepEqual(await diagnosticRestartPins(after), originalPins);
         assert(!ledger.sample().some(row => shutdown.observed.some(previous =>
           previous.pid === row.pid && previous.birth === row.birth)), 'Restart reused an original process');
-        result = await command('verify', root); // Full original ready/Connected/catalog checks.
+        result = await command('verify', root, true); // Captured ready/catalog proof after the original restart.
         await writeFile(path.join(root, 'verify-ready.txt'), result.stdout + result.stderr);
         if (result.status !== 0) {
           await printReadyFailure();

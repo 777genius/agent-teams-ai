@@ -2864,7 +2864,7 @@ for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift'
 test('saved probe cost observation forwards original callbacks and nested sync work without private data', async t => {
   const output: string[] = [], secret = 'TEST-private-cost-material';
   let nested = false, calls = 0, callbacks = 0, tick = 0;
-  const sink = t.mock.method(t, 'diagnostic', value => { output.push(value); });
+  const sink = t.mock.method(t, 'diagnostic', (value: string) => { output.push(value); });
   const clock = t.mock.method(performance, 'now', () => ++tick);
   const read = t.mock.method(fs, 'readSync', (function(this: typeof fs) {
     assert.equal(this, fs); calls++;
@@ -2901,7 +2901,7 @@ test('saved probe cost observation forwards original callbacks and nested sync w
 
 test('saved probe cost observation preserves original errors and refuses to restore over another wrapper', async t => {
   const originalError = new Error('TEST-private-original-cost-error'), output: string[] = [];
-  const sink = t.mock.method(t, 'diagnostic', value => { output.push(value); });
+  const sink = t.mock.method(t, 'diagnostic', (value: string) => { output.push(value); });
   const read = t.mock.method(fs, 'readSync', (() => { throw originalError; }) as typeof fs.readSync);
   const clock = t.mock.method(performance, 'now', () => { throw new Error('TEST-private-observer-clock'); });
   const descriptor = Object.getOwnPropertyDescriptor(fs, 'readSync')!;
