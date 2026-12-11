@@ -502,7 +502,6 @@ export function createTeamHost(
               commandId: input.commandId,
               payload,
               binding: input.binding,
-              // One shared live roster budget; it must stay below PURPOSE_PROBE_MAX_MS (180 s).
               conversation: { phase: 'capture', remainingMs: 170000 },
             });
             if (project) return json(project);
