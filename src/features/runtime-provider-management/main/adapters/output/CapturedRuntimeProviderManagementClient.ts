@@ -21,6 +21,7 @@ import {
   CapturedProviderCredentials,
 } from './CapturedProviderCredentials';
 import { CapturedProviderOAuth } from './CapturedProviderOAuth';
+import { DIRECTORY_PAGE_BOUNDS, MODEL_PAGE_BOUNDS, pageManagementRows } from './pageManagementRows';
 import { withCapturedClaudeAuthentication } from './withCapturedClaudeAuthentication';
 import { withCapturedOpenCodeAccounts } from './withCapturedOpenCodeAccounts';
 
@@ -81,32 +82,6 @@ const unsupported = async () => ({
     recoverable: true,
   },
 });
-
-function page<T>(
-  rows: T[],
-  input: { query?: string | null; limit?: number | null; cursor?: string | null },
-  label: (row: T) => string
-) {
-  const query = input.query?.trim().toLowerCase() ?? '';
-  const limit = input.limit ?? 100;
-  const offset = input.cursor ? Number(input.cursor) : 0;
-  if (
-    !Number.isSafeInteger(limit) ||
-    limit < 1 ||
-    limit > 500 ||
-    !Number.isSafeInteger(offset) ||
-    offset < 0 ||
-    (input.cursor && String(offset) !== input.cursor)
-  )
-    throw new Error('Invalid management page');
-  const matched = rows.filter((entry) => label(entry).toLowerCase().includes(query));
-  return {
-    entries: matched.slice(offset, offset + limit),
-    total: matched.length,
-    limit,
-    next: offset + limit < matched.length ? String(offset + limit) : null,
-  };
-}
 
 /** Existing UI port over a captured Host. Selected-backend failures never invoke the fork. */
 export function createCapturedRuntimeProviderManagementClient(
@@ -386,7 +361,12 @@ export function createCapturedRuntimeProviderManagementClient(
                 (filter === 'manual' && !provider.authMethods.length) ||
                 (filter === 'has-models' && provider.modelCount > 0)
             );
-            const result = page(filtered, captured, (p) => `${p.providerId} ${p.displayName}`);
+            const result = pageManagementRows(
+              filtered,
+              captured,
+              (p) => `${p.providerId} ${p.displayName}`,
+              DIRECTORY_PAGE_BOUNDS
+            );
             return {
               schemaVersion: 1,
               runtimeId: 'opencode',
@@ -442,10 +422,11 @@ export function createCapturedRuntimeProviderManagementClient(
         const provider = selected(parseManagementCatalog(raw, target), captured.providerId);
         const preferences = await selectedPreferences(target, nativeDefaultModel(raw));
         controller.signal.throwIfAborted();
-        const result = page(
+        const result = pageManagementRows(
           preferenceModelRows(models(provider), preferences.resolved),
           captured,
-          (row) => `${row.modelId} ${row.displayName}`
+          (row) => `${row.modelId} ${row.displayName}`,
+          MODEL_PAGE_BOUNDS
         );
         return {
           schemaVersion: 1,

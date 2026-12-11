@@ -237,6 +237,37 @@ it.each(['v1', 'v2'] as const)(
   }
 );
 
+it('returns a large provider catalog as one snapshot unless the caller asks for a page', async () => {
+  const f = fixture();
+  const nativeRequest = f.target.request.bind(f.target);
+  f.target.request = async (operation, payload) => {
+    const reply = (await nativeRequest(operation, payload)) as {
+      value: { providers: { modelCount: number; models: JsonValue[] }[] };
+    };
+    const provider = reply.value.providers[0]!;
+    provider.models = Array.from({ length: 362 }, (_, index) => ({
+      modelId: `TEST-model-${index}`,
+      displayName: `TEST model ${index}`,
+      contextTokens: 8192,
+      outputTokens: 1024,
+      free: false,
+    }));
+    provider.modelCount = provider.models.length;
+    return reply as unknown as JsonValue;
+  };
+  const input = { runtimeId: 'opencode' as const, providerId: 'TEST-provider' };
+  const snapshot = (await f.port.loadModels({ ...input, limit: null })).models!;
+  expect(snapshot).toMatchObject({ totalCount: 362, returnedCount: 362, nextCursor: null });
+  const paged = (await f.port.loadModels({ ...input, limit: 250 })).models!;
+  expect(paged).toMatchObject({ returnedCount: 250, nextCursor: '250' });
+  // The provider directory keeps its own smaller page bounds.
+  const oversized = await f.port.loadProviderDirectory({ runtimeId: 'opencode', limit: 501 });
+  expect(oversized.error?.code).toBe('runtime-unhealthy');
+  assertExpectedNativeCatalogReports([
+    { operation: 'provider_directory', sourceProviderId: null, error: oversized.error },
+  ]);
+});
+
 it('filters/paginates a directory and reports malformed responses as unavailable rather than empty ready', async () => {
   const f = fixture();
   expect(

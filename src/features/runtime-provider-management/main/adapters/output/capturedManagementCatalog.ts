@@ -13,6 +13,9 @@ export type CatalogProvider = ProviderManagementCatalog['providers'][number] & {
   runtimeGeneration?: 'v1' | 'v2';
 };
 
+/** Largest single-provider model list accepted from the Host catalog. */
+export const MAX_CATALOG_PROVIDER_MODELS = 4096;
+
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Invalid management response');
@@ -171,7 +174,7 @@ export function parseManagementCatalog(
       !Number.isSafeInteger(provider.modelCount) ||
       Number(provider.modelCount) < 0 ||
       !Array.isArray(provider.models) ||
-      provider.models.length > 4096 ||
+      provider.models.length > MAX_CATALOG_PROVIDER_MODELS ||
       !Array.isArray(provider.authMethods) ||
       provider.authMethods.some((method) => method !== 'api' && method !== 'oauth') ||
       ![null, 'env', 'config', 'custom', 'api'].includes(provider.source as string | null)
