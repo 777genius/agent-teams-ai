@@ -27,6 +27,7 @@ import { captureRuntimeControlAuthority } from './runtimeControlAuthority.js';
 import { captureTeamAccountRead } from './captureTeamAccountRead.js';
 import { readCapturedTeamModelReadiness } from './TeamLaunchComposition.js';
 import { resolveRuntimeControlEntry } from './resolveRuntimeControlEntry.js';
+import { readRemovedMemberStop } from './readRemovedMemberStop.js';
 import { checkCapturedPromptOperation } from './checkCapturedPromptOperation.js';
 import { interactionPreviewInput } from './HostInteractionControls.js';
 import {
@@ -136,15 +137,23 @@ export async function executeCapturedRuntimeControl(
     if (parsed.expectedGeneration === undefined && readSelectedTeam() !== selectedTeam)
       throw new RuntimeOwnerError('hold');
   };
-  const original = resolveRuntimeControlEntry<MemberEntry | RuntimeMemberObservation>({
-    entries: options.readObservations ? options.readObservations(teamId) : options.entries.values(),
-    capturedTeam: selectedTeam,
-    teamId,
-    operation,
-    parsed,
-    principalId: options.principalId,
-    assertWriter: options.assertWriter,
-  });
+  const entries = [...(options.readObservations?.(teamId) ?? options.entries.values())];
+  let original: MemberEntry | RuntimeMemberObservation;
+  try {
+    original = resolveRuntimeControlEntry<MemberEntry | RuntimeMemberObservation>({
+      entries,
+      capturedTeam: selectedTeam,
+      teamId,
+      operation,
+      parsed,
+      principalId: options.principalId,
+      assertWriter: options.assertWriter,
+    });
+  } catch (error) {
+    // A roster-removed member's released generation stays in the launch history Stop walks.
+    if (operation !== 'stop') throw error;
+    return readRemovedMemberStop({ ...options, entries, teamId, parsed }, error);
+  }
   if ('assertOriginal' in original) original.assertOriginal();
   assertSelectedTeam();
   if (operation === 'open' || operation === 'restore' || operation === 'dispatch') {
