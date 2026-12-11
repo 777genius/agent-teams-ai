@@ -9821,6 +9821,138 @@ describe('LaunchTeamDialog', () => {
     }
   );
 
+  it('binds the initial OpenCode account before accepting one queued Create action', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.useFakeTimers();
+    prepareHelperFixture.real = true;
+    createTeamDraftMock.state.soloTeam = true;
+    createTeamDraftMock.state.runtimeSelectionVersion = 1;
+    createTeamDraftMock.state.runtimeProviderId = 'opencode';
+    createTeamDraftMock.state.runtimeModel = 'opencode/big-pickle';
+    localStorage.setItem('team:lastSelectedProvider', 'opencode');
+    localStorage.setItem('team:lastSelectedModel:opencode', 'opencode/big-pickle');
+    const provider = {
+      ...createAuthoritativeProviderStatus('opencode', ['opencode/big-pickle']),
+      authenticated: false,
+    };
+    storeState.cliStatus = { flavor: 'agent_teams_orchestrator', providers: [provider] };
+    storeState.cliProviderStatusByScope[getCliProviderStatusScopeKey('opencode', '/tmp/project')] =
+      provider;
+    fetchCliProviderStatus.mockResolvedValue(false);
+    const loadView = vi.mocked(api.runtimeProviderManagement.loadView);
+    const originalLoadView = loadView.getMockImplementation()!;
+    const firstView =
+      Promise.withResolvers<Awaited<ReturnType<typeof api.runtimeProviderManagement.loadView>>>();
+    loadView.mockImplementationOnce(() => firstView.promise);
+    const diagnostics = await vi.importActual<
+      typeof import('@renderer/components/team/dialogs/providerPrepareDiagnostics')
+    >('@renderer/components/team/dialogs/providerPrepareDiagnostics');
+    vi.mocked(runProviderPrepareDiagnostics).mockImplementation(
+      diagnostics.runProviderPrepareDiagnostics
+    );
+    const originalPrepare = vi.mocked(api.teams.prepareProvisioning).getMockImplementation()!;
+    const preflight = Promise.withResolvers<void>();
+    vi.mocked(api.teams.prepareProvisioning).mockImplementation(async (...args) => {
+      const context = args[7];
+      if (context?.kind !== 'create' || !context.draft || !context.preparationId)
+        throw new Error('Expected complete Create preparation context');
+      expect(context.connectionContextToken).toBe('TEST-account-context');
+      await preflight.promise;
+      return {
+        ready: true,
+        message: 'TEST captured Host ready',
+        createdTeamReadiness: {
+          preparationId: context.preparationId,
+          selectionSignature: createdTeamSelectionSignature(context.draft),
+          draftDigest: 'TEST-initial-account-bound',
+          expiresAt: Date.now() + 60_000,
+        },
+      };
+    });
+    const onCreate = vi.fn(async () => 'host-team:TEST-created');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const submit = () => host.querySelector<HTMLButtonElement>('button.min-w-32')!;
+    const settle = async () => {
+      for (let attempt = 0; attempt < 4; attempt++)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+          await flush();
+        });
+    };
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(CreateTeamDialog, {
+            open: true,
+            canCreate: true,
+            provisioningErrorsByTeam: {},
+            existingTeamNames: [],
+            provisioningTeamNames: [],
+            activeTeams: [],
+            defaultProjectPath: '/tmp/project',
+            onClose: vi.fn(),
+            onCreate,
+            onOpenTeam: vi.fn(),
+          })
+        );
+        await flush();
+      });
+      await settle();
+      expect(loadView).toHaveBeenCalledWith({
+        runtimeId: 'opencode',
+        projectPath: '/tmp/project',
+      });
+      expect(submit().disabled, host.textContent ?? '').toBe(true);
+      expect(api.teams.prepareProvisioning).not.toHaveBeenCalled();
+      expect(onCreate).not.toHaveBeenCalled();
+      await act(async () => {
+        firstView.resolve(
+          await originalLoadView({ runtimeId: 'opencode', projectPath: '/tmp/project' })
+        );
+        await flush();
+      });
+      await settle();
+      expect(loadView).toHaveBeenCalledWith({
+        runtimeId: 'opencode',
+        projectPath: '/tmp/project',
+        connectionContextToken: 'TEST-account-context',
+      });
+      expect(api.teams.prepareProvisioning).toHaveBeenCalled();
+      expect(submit().disabled, host.textContent ?? '').toBe(false);
+      await act(async () => {
+        submit().click();
+        await flush();
+      });
+      expect(onCreate).not.toHaveBeenCalled();
+      await act(async () => {
+        preflight.resolve();
+        await flush();
+      });
+      await settle();
+      expect(onCreate).toHaveBeenCalledOnce();
+      expect(onCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          teamName: 'team-alpha',
+          model: 'opencode/big-pickle',
+          createdTeamReadiness: expect.objectContaining({
+            draftDigest: 'TEST-initial-account-bound',
+          }),
+        }),
+        undefined
+      );
+      expect(host.textContent).not.toContain(
+        'The form changed, so the waiting action was cancelled.'
+      );
+    } finally {
+      preflight.resolve();
+      await act(async () => root.unmount());
+      loadView.mockReset().mockImplementation(originalLoadView);
+      vi.mocked(api.teams.prepareProvisioning).mockImplementation(originalPrepare);
+    }
+  });
+
   it('permits save-only after cancelling a pending create preflight with the same project', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.useFakeTimers();

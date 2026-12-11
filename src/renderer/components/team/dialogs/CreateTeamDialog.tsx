@@ -2448,6 +2448,7 @@ export const CreateTeamDialog = ({
     !canCreate ||
     !draftLoaded ||
     isSubmitting ||
+    (launchTeam && openCodeAccounts.loading && !openCodeAccounts.connectionContextToken) ||
     !!teamNameInlineError ||
     isNameTakenByExistingTeam ||
     isNameProvisioning ||
