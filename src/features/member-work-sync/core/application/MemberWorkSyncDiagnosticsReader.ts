@@ -13,9 +13,17 @@ export class MemberWorkSyncDiagnosticsReader {
   constructor(private readonly deps: MemberWorkSyncUseCaseDeps) {}
 
   async execute(request: MemberWorkSyncStatusRequest): Promise<MemberWorkSyncStatus> {
+    return (await this.read(request)).status;
+  }
+
+  /** The original read supplies provenance; persisted diagnostic text cannot replace it. */
+  async read(request: MemberWorkSyncStatusRequest): Promise<{
+    status: MemberWorkSyncStatus;
+    stored: boolean;
+  }> {
     const stored = await this.deps.statusStore.read(request);
     if (stored) {
-      return stored;
+      return { status: stored, stored: true };
     }
 
     const source = await this.deps.agendaSource.loadAgenda(request);
@@ -31,7 +39,7 @@ export class MemberWorkSyncDiagnosticsReader {
       inactive: source.inactive || runtimeActivity.inactive,
     });
 
-    return attachMemberWorkSyncReportToken(this.deps, {
+    const status: MemberWorkSyncStatus = {
       teamName: agenda.teamName,
       memberName: agenda.memberName,
       state: decision.state,
@@ -49,6 +57,13 @@ export class MemberWorkSyncDiagnosticsReader {
         'status_snapshot_not_persisted',
       ],
       ...(source.providerId ? { providerId: source.providerId } : {}),
-    });
+    };
+    return {
+      status:
+        decision.state === 'inactive'
+          ? status
+          : await attachMemberWorkSyncReportToken(this.deps, status),
+      stored: false,
+    };
   }
 }

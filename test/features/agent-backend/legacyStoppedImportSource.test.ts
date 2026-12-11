@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import fs, {
   existsSync,
   mkdirSync,
@@ -32,20 +33,27 @@ import { createRetainedLegacyOpenDiagnostic } from '../../../src/features/agent-
 import { readLegacyStoppedNativeCustody } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/legacyStoppedSourceDiagnostic';
 import { prepareStoppedLegacyImport } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/prepareStoppedLegacyImport';
 import { ApplicationCommandRunner } from '../../../src/features/application-command-ledger';
+import { MemberWorkSyncReconciler } from '../../../src/features/member-work-sync/core/application/MemberWorkSyncReconciler';
 import { MemberWorkSyncTeamOperationGate } from '../../../src/features/member-work-sync/core/application/MemberWorkSyncTeamOperationGate';
+import { createMemberWorkSyncFeature } from '../../../src/features/member-work-sync/main/composition/createMemberWorkSyncFeature';
 import { captureLegacySourceReadFence } from '../../../src/features/member-work-sync/main/composition/legacySourceWorkSyncAdmission';
+import { HmacMemberWorkSyncReportTokenAdapter } from '../../../src/features/member-work-sync/main/infrastructure/HmacMemberWorkSyncReportTokenAdapter';
 import { TaskBoardCommandFacade } from '../../../src/features/task-board-commands';
+import { createLegacySourceWriteAdmissionPolicy } from '../../../src/main/composition/legacySourceWriteAdmission';
 import { isLegacySavedTeamProductRecords } from '../../../src/main/services/team/LegacySavedTeamNativeIdentity';
 import {
   captureLegacyNativeStop,
   readLegacyNativeStopRelease,
 } from '../../../src/main/services/team/provisioning/LegacyNativeStopRelease';
 import { TeamBackupService } from '../../../src/main/services/team/TeamBackupService';
+import { TeamConfigReader } from '../../../src/main/services/team/TeamConfigReader';
 import { TeamDataService } from '../../../src/main/services/team/TeamDataService';
+import { TeamKanbanManager } from '../../../src/main/services/team/TeamKanbanManager';
 import { TeamLaunchStateStore } from '../../../src/main/services/team/TeamLaunchStateStore';
 import { TeamMembersMetaStore } from '../../../src/main/services/team/TeamMembersMetaStore';
 import { TeamMetaStore } from '../../../src/main/services/team/TeamMetaStore';
 import { TeamProvisioningService } from '../../../src/main/services/team/TeamProvisioningService';
+import { TeamTaskReader } from '../../../src/main/services/team/TeamTaskReader';
 import {
   recordOwnedUnixProcessGroup,
   recordVerifiedCliProcessRelease,
@@ -351,6 +359,77 @@ function writeEmptyCaughtUpWorkSync(f: ReturnType<typeof fixture>) {
 }
 
 describe('actual legacy source owners and existing fences', () => {
+  it('keeps a fresh inactive diagnostic read importable and preserves stored WorkSync custody', async () => {
+    const f = fixture();
+    let feature: ReturnType<typeof createMemberWorkSyncFeature> | undefined;
+    const issue = vi.spyOn(HmacMemberWorkSyncReportTokenAdapter.prototype, 'create');
+    const reconcile = vi.spyOn(MemberWorkSyncReconciler.prototype, 'execute');
+    const snapshot = (directory: string, prefix = ''): string[] =>
+      readdirSync(directory, { withFileTypes: true }).flatMap(entry =>
+        entry.isDirectory()
+          ? snapshot(join(directory, entry.name), `${prefix}${entry.name}/`)
+          : [`${prefix}${entry.name}:${createHash('sha256').update(readFileSync(join(directory, entry.name))).digest('hex')}`]
+      ).sort();
+    try {
+      await f.owners.backup.initialize();
+      feature = createMemberWorkSyncFeature({
+        teamsBasePath: join(f.root, 'claude/teams'),
+        lifecycleIdentity: f.owners.backup.workSyncIdentity,
+        sourceWriteAdmission: createLegacySourceWriteAdmissionPolicy({
+          teamsRoot: join(f.root, 'claude/teams'), selectedHost: true, isCurrentOwner: () => true,
+          withIdentityFence: (team, operation) => f.owners.backup.withTeamIdentityFence(team, operation),
+        }),
+        startBackground: false,
+        configReader: new TeamConfigReader(),
+        taskReader: new TeamTaskReader(),
+        kanbanManager: new TeamKanbanManager(),
+        membersMetaStore: new TeamMembersMetaStore(),
+        isManagedByThisProfile: team => f.provisioning.isTeamManagedByThisProfile(team),
+        isTeamActive: team => f.provisioning.isTeamAlive(team),
+        isMemberActive: ({ teamName }) => f.provisioning.isTeamAlive(teamName),
+      });
+      const request = { teamName: f.teamName, memberName: 'team-lead' };
+      const before = snapshot(f.team);
+      expect(before.some(file => file.includes('.member-work-sync'))).toBe(false);
+      const original = await f.source.fenced(() => f.source.describe());
+      expect(f.provisioning.isTeamAlive(f.teamName)).toBe(false);
+
+      const observed = await feature.getStatus(request);
+      expect(observed.state).toBe('inactive');
+      expect(observed.reportToken).toBeUndefined();
+      expect(issue).not.toHaveBeenCalled();
+      expect(reconcile).not.toHaveBeenCalled();
+      expect(feature.getQueueDiagnostics()).toMatchObject({ enqueued: 0, running: 0, reconciled: 0 });
+      expect(snapshot(f.team)).toEqual(before);
+      expect((await f.source.fenced(() => f.source.describe())).sourceRevision).toBe(original.sourceRevision);
+
+      // Explicit reconciliation still owns persistence and token issuance, even while inactive.
+      const stored = await feature.refreshStatus(request);
+      expect(stored.state).toBe('inactive');
+      expect(stored.reportToken).toBeTruthy();
+      expect(issue).toHaveBeenCalledOnce();
+      expect(reconcile).toHaveBeenCalledOnce();
+      expect(existsSync(join(f.team, '.member-work-sync/report-token-secret.json'))).toBe(true);
+      const persisted = snapshot(f.team);
+      issue.mockClear(); reconcile.mockClear();
+      expect(await feature.getStatus(request)).toEqual(stored);
+      expect(issue).not.toHaveBeenCalled();
+      expect(reconcile).not.toHaveBeenCalled();
+      expect(snapshot(f.team)).toEqual(persisted);
+      const held = await f.source.fenced(() => f.source.describe()).catch((error: unknown) => error);
+      expect(held).toBeInstanceOf(LegacyStoppedImportHold);
+      expect(readLegacyStoppedNativeCustody(held)).toEqual({
+        launchAbsent: true, nativeIdentityEmpty: true, originalReleasePresent: false,
+        firstBlockingArtifact: 'work-sync',
+      });
+      expect(f.provisioning.isTeamAlive(f.teamName)).toBe(false);
+    } finally {
+      issue.mockRestore(); reconcile.mockRestore();
+      await feature?.dispose();
+      f.owners.backup.dispose();
+    }
+  });
+
   it('retains the actual native-custody guard facts without another census or staging', async () => {
     for (const kind of ['launch', 'identity', 'work-sync', 'other-native'] as const) {
       const f = fixture(), targetRoot = join(f.root, 'TEST-diagnostic-target');
