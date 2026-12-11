@@ -14,9 +14,9 @@ test('canonical path reads observe each result and failure without a freshness w
   const other = join(root, 'other');
   mkdirSync(real);
   mkdirSync(other);
-  const original = fs.realpathSync;
+  const original = fs.realpathSync.native;
   let observation: string | undefined = real;
-  t.mock.method(fs, 'realpathSync', (...args: Parameters<typeof original>) => {
+  t.mock.method(fs.realpathSync, 'native', (...args: Parameters<typeof original>) => {
     if (args[0] !== real) return original(...args);
     if (observation === undefined)
       throw Object.assign(new Error('TEST canonical path unavailable'), { code: 'ENOENT' });

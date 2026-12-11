@@ -55,13 +55,28 @@ for (const boundary of ['acquired-check', 'current', 'release'] as const) {
       const lock = join(root, '.legacy-agent-host-writer.lock');
       const before = readFileSync(lock);
       const original = fs.realpathSync;
+      const originalNative = fs.realpathSync.native;
       let observation: 'current' | typeof loss = 'current';
-      t.mock.method(fs, 'realpathSync', (...args: Parameters<typeof original>) => {
-        if (args[0] !== root || observation === 'current') return original(...args);
-        if (observation === 'unavailable')
-          throw Object.assign(new Error('TEST canonical path unavailable'), { code: 'ENOENT' });
-        return root + '-TEST-other';
-      });
+      const observed =
+        (resolve: (path: string) => string) =>
+        (...args: Parameters<typeof original>) => {
+          if (args[0] !== root || observation === 'current') return resolve(args[0] as string);
+          if (observation === 'unavailable')
+            throw Object.assign(new Error('TEST canonical path unavailable'), { code: 'ENOENT' });
+          return root + '-TEST-other';
+        };
+      // The current-writer fence resolves natively; the acquisition proofs resolve in JavaScript.
+      // Mock the native resolver first: mocking realpathSync wraps the same function object.
+      t.mock.method(
+        fs.realpathSync,
+        'native',
+        observed((path) => originalNative(path))
+      );
+      t.mock.method(
+        fs,
+        'realpathSync',
+        observed((path) => original(path))
+      );
       t.mock.method(process.hrtime, 'bigint', () => 1_000_000_000n);
       syncBuiltinESMExports();
       try {

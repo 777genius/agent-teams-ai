@@ -97,7 +97,7 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
         current.isSymbolicLink() ||
         current.dev !== identity.dev ||
         current.ino !== identity.ino ||
-        realpathSync(root) !== root
+        realpathSync.native(root) !== root
       )
         throw new ProfileWriterUnavailable();
     };
