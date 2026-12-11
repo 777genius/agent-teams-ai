@@ -7,7 +7,7 @@ import path from 'node:path';
 import { catalogScenarios } from './catalog.mjs';
 import { retainRealRuntimeManagementDiagnostics } from './real-runtime-diagnostics.mjs';
 import { DefaultProcessLedger } from '../anthropic-compatible-status/packaged-default-processes.ts';
-import { processes, listeners, sameIdentity } from './platform.mjs';
+import { processes, listeners, sameIdentity, readWindowsBuildDiagnostic, readDiagnosticRetryFailure } from './platform.mjs';
 import { diagnosticRestartPins, retireDiagnosticLauncher } from './diagnostic-restart.mjs';
 const harness = fileURLToPath(new URL('../opencode-diagnostics-desktop.mjs', import.meta.url));
 const resourceSampler = fileURLToPath(new URL('./startup-resources.mjs', import.meta.url));
@@ -27,6 +27,12 @@ if (seed.status !== 0) throw new Error(seed.stderr);
 const root = seed.stdout.trim();
 console.log(`Sandbox artifacts: ${root}`);
 const readManifest = async () => JSON.parse(await readFile(path.join(root, 'manifest.json'), 'utf8'));
+const printReadyFailure = async () => {
+  try {
+    const diagnostic = await readDiagnosticRetryFailure(root);
+    if (diagnostic) console.log('TEST_DIAGNOSTIC_RETRY_FAILURE ' + JSON.stringify(diagnostic));
+  } catch { /* Preserve the original failure when retained evidence is missing or changed. */ }
+};
 const restartEligible = !realRuntime && !startupCleanup && ['linux', 'win32'].includes(process.platform);
 const originalPins = restartEligible ? await diagnosticRestartPins(await readManifest()) : undefined;
 const log = await open(path.join(root, 'desktop.log'), 'a');
@@ -78,8 +84,16 @@ try {
     const retry = restartEligible && scenario === 'ready';
     let result = await command(retry ? 'verify-retry' : 'verify', root);
     await writeFile(path.join(root, `verify-${scenario}${retry ? '-retry' : ''}.txt`), result.stdout + result.stderr);
-    if (result.status !== 0)
+    if (result.status !== 0) {
+      if (scenario === 'ready') await printReadyFailure();
+      if (process.platform === 'win32') {
+        try {
+          const diagnostic = await readWindowsBuildDiagnostic(root);
+          if (diagnostic) console.log('TEST_WINDOWS_BUILD_DIAGNOSTIC ' + JSON.stringify(diagnostic));
+        } catch { /* Preserve the original failure when existing evidence is missing or changed. */ }
+      }
       throw new Error(`Verification failed: ${scenario}; see sandbox artifacts`);
+    }
     process.stdout.write(result.stdout);
     if (retry) {
       const checkpoint = JSON.parse(await readFile(path.join(root, 'retry-checkpoint.json'), 'utf8'));
@@ -112,7 +126,10 @@ try {
           previous.pid === row.pid && previous.birth === row.birth)), 'Restart reused an original process');
         result = await command('verify', root); // Full original ready/Connected/catalog checks.
         await writeFile(path.join(root, 'verify-ready.txt'), result.stdout + result.stderr);
-        if (result.status !== 0) throw new Error('Verification failed after normal restart: ready');
+        if (result.status !== 0) {
+          await printReadyFailure();
+          throw new Error('Verification failed after normal restart: ready');
+        }
         process.stdout.write(result.stdout);
       } else assert.equal(checkpoint.restartRequired, undefined);
       await writeFile(path.join(root, 'verify-ready.txt'), result.stdout + result.stderr);

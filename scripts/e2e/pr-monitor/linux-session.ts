@@ -14,9 +14,8 @@ import { ownedKeyringReady } from './keyring-readiness.ts';
 const exec = promisify(execFile);
 const deviceFlow = process.argv.includes('--device-flow');
 const projectHistory = process.argv.includes('--project-team-history');
-const secureStore = deviceFlow || projectHistory;
 if (process.platform !== 'linux') throw new Error('This harness requires Linux.');
-if (secureStore && !process.env.DBUS_SESSION_BUS_ADDRESS)
+if (!process.env.DBUS_SESSION_BUS_ADDRESS)
   throw new Error('Start this harness with dbus-run-session.');
 const root = await mkdtemp(path.join(os.tmpdir(), 'pr-monitor-native-TEST-'));
 const env = {
@@ -68,50 +67,48 @@ try {
   }
   if (!/^\d+\s*$/.test(display)) throw new Error('Private Xvfb did not expose a display.');
   env.DISPLAY = `:${display.trim()}`;
-  if (secureStore) {
-    // D-Bus activation inherits the bus's environment, not this child's env.
-    // Update only the disposable session bus, never the systemd/user manager.
-    await exec(
-      'dbus-update-activation-environment',
-      [
-        'DISPLAY',
-        'XDG_RUNTIME_DIR',
-        'XDG_DATA_HOME',
-        'XDG_CONFIG_HOME',
-        'XDG_CURRENT_DESKTOP',
-        'GNOME_KEYRING_CONTROL',
-      ],
-      { env, timeout: 1000 }
-    );
-    const keyring = start(
-      process.env.PR_MONITOR_E2E_KEYRING ?? 'gnome-keyring-daemon',
-      [
-        '--foreground',
-        '--unlock',
-        '--components=secrets',
-        '--control-directory',
-        env.XDG_RUNTIME_DIR,
-      ],
-      { stdio: ['pipe', 'pipe', 'pipe'] }
-    );
-    assert(keyring.stdin, 'Owned keyring must accept its disposable unlock secret.');
-    assert(keyring.pid, 'Owned keyring must expose its process identity.');
-    keyring.stdin.end(randomBytes(32).toString('hex'));
-    let ready = false;
-    for (let attempt = 0; attempt < 100 && !ready; attempt++) {
-      if (keyring.exitCode !== null || keyring.signalCode !== null)
-        throw new Error('Private system keyring exited.');
-      // All readiness reads share the original per-attempt 1s budget.
-      const deadline = Date.now() + 1000;
-      ready = await ownedKeyringReady(keyring.pid, async (args) => {
-        const timeout = deadline - Date.now();
-        if (timeout <= 0) throw new Error('Private keyring readiness probe timed out.');
-        return exec('gdbus', args, { env, timeout });
-      });
-      if (!ready) await pause(100);
-    }
-    if (!ready) throw new Error('Private system keyring was not ready.');
+  // D-Bus activation inherits the bus's environment, not this child's env.
+  // Update only the disposable session bus, never the systemd/user manager.
+  await exec(
+    'dbus-update-activation-environment',
+    [
+      'DISPLAY',
+      'XDG_RUNTIME_DIR',
+      'XDG_DATA_HOME',
+      'XDG_CONFIG_HOME',
+      'XDG_CURRENT_DESKTOP',
+      'GNOME_KEYRING_CONTROL',
+    ],
+    { env, timeout: 1000 }
+  );
+  const keyring = start(
+    process.env.PR_MONITOR_E2E_KEYRING ?? 'gnome-keyring-daemon',
+    [
+      '--foreground',
+      '--unlock',
+      '--components=secrets',
+      '--control-directory',
+      env.XDG_RUNTIME_DIR,
+    ],
+    { stdio: ['pipe', 'pipe', 'pipe'] }
+  );
+  assert(keyring.stdin, 'Owned keyring must accept its disposable unlock secret.');
+  assert(keyring.pid, 'Owned keyring must expose its process identity.');
+  keyring.stdin.end(randomBytes(32).toString('hex'));
+  let ready = false;
+  for (let attempt = 0; attempt < 100 && !ready; attempt++) {
+    if (keyring.exitCode !== null || keyring.signalCode !== null)
+      throw new Error('Private system keyring exited.');
+    // All readiness reads share the original per-attempt 1s budget.
+    const deadline = Date.now() + 1000;
+    ready = await ownedKeyringReady(keyring.pid, async (args) => {
+      const timeout = deadline - Date.now();
+      if (timeout <= 0) throw new Error('Private keyring readiness probe timed out.');
+      return exec('gdbus', args, { env, timeout });
+    });
+    if (!ready) await pause(100);
   }
+  if (!ready) throw new Error('Private system keyring was not ready.');
   const harness = start(process.execPath, [
     ...(projectHistory ? ['--import', 'tsx'] : []),
     fileURLToPath(new URL(projectHistory ? '../project-scoped-team-history-desktop.ts' : '../pr-monitor-desktop.ts', import.meta.url)),

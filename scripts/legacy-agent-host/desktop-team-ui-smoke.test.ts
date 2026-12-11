@@ -1128,7 +1128,13 @@ test('finite readiness failure summaries keep only bounded states and never priv
   const secret = 'TEST-private-value https://TEST-private.example/token /TEST-secret/path';
   const evidence = { status: 'INCOMPLETE', stoppedImportUiProof: { hydrationFailureDiagnostics: {
     text: 'Runtime environment unavailable ' + secret, permissions: 'unchecked', inputs: [{ value: secret }] } },
-    rendererFailureSnapshot: { store: { provisioning: [{ currentProvisioningRunId: secret,
+    rendererFailureSnapshot: {
+      dialogs: [
+        { text: 'Host team operation hold (unknown) configuration roster ' + secret },
+        { text: 'All selected providers are ready' },
+        { text: 'x'.repeat(8001) },
+      ],
+      store: { provisioning: [{ currentProvisioningRunId: secret,
       error: 'Runtime source changed ' + secret, progress: { state: 'failed', configReady: false,
         message: 'Selected model could not be verified ' + secret } }] } } };
   const before = JSON.stringify(evidence), result = projectDesktopEmulatedReadinessFailure(evidence);
@@ -1139,6 +1145,14 @@ test('finite readiness failure summaries keep only bounded states and never priv
   assert.equal(result.provisioning.items[0]!.configReady, false);
   assert.deepEqual(result.provisioning.items[0]!.error.terms, ['runtime', 'source', 'changed']);
   assert.equal(result.provisioning.items[0]!.message.modelUnverified, true);
+  assert.ok('retainedDialogs' in result && result.retainedDialogs);
+  const dialogText = result.retainedDialogs.items.map(item => item.text);
+  assert.deepEqual(dialogText[0]!.terms, ['configuration', 'roster', 'hold', 'unknown']);
+  assert.equal(dialogText[0]!.hostOperationHoldUnknown, true);
+  assert.equal(dialogText[1]!.hostOperationHoldUnknown, false);
+  assert.equal(dialogText[2]!.bounded, false);
+  assert.equal(dialogText[2]!.hostOperationHoldUnknown, undefined);
+  assert.equal(result.selectedTeamError.hostOperationHoldUnknown, undefined);
   assert.doesNotMatch(JSON.stringify(result), /TEST-private|https:|\/TEST-secret|Runtime source changed/);
   assert.equal(JSON.stringify(evidence), before);
   for (const mode of ['emulated-import-ui', 'emulated-opencode-runtime-ui']) {
@@ -4225,6 +4239,33 @@ function crossCloseFixture(t?: import('node:test').TestContext) {
   };
 }
 
+function onlyOriginalCloseArgumentTokens(value: string): boolean {
+  const tokens = value.matchAll(/\s+|[A-Za-z_$][\w$]*|[.,{}]|'(?:[^'\\\r\n]|\\.)*'|"(?:[^"\\\r\n]|\\.)*"/gy);
+  return Array.from(tokens, (match) => match[0]).join('') === value;
+}
+
+test('original Cross Close argument scan retains the finite source grammar', () => {
+  for (const value of [
+    '',
+    'ui, options.handleId, { taskId, contextId, surfaceId }',
+    '\'Close\', "Task detail"',
+    "'TEST\\'name', \"TEST\\\"label\"",
+    '\tui,\n{ taskId }\r\n',
+  ]) {
+    assert.equal(onlyOriginalCloseArgumentTokens(value), true, value);
+  }
+  for (const value of [
+    'ui.click()',
+    'ui; taskId',
+    '{ taskId: contextId }',
+    "'unfinished",
+    '"unfinished',
+    "'line\nbreak'",
+  ]) {
+    assert.equal(onlyOriginalCloseArgumentTokens(value), false, value);
+  }
+});
+
 async function runActualCrossClose(f: ReturnType<typeof crossCloseFixture>) {
   const source = await readFile(new URL('./desktop-task-board-ui-smoke.ts', import.meta.url), 'utf8');
   const first = '  proof.clarificationReceipt = await receiptFor(';
@@ -4238,7 +4279,7 @@ async function runActualCrossClose(f: ReturnType<typeof crossCloseFixture>) {
   assert.ok(actual.length > 20 && actual.length < 512);
   const call = /^await ([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)\(([\s\S]*)\);$/.exec(actual);
   assert.ok(call, 'exactly one awaited original Close call');
-  assert.match(call[2]!, /^(?:\s+|[A-Za-z_$][\w$]*|[.,{}]|'(?:[^'\\\r\n]|\\.)*'|"(?:[^"\\\r\n]|\\.)*")*$/,
+  assert.ok(onlyOriginalCloseArgumentTokens(call[2]!),
     'only literal strings, names, property reads and a captured-identity object; no nested or extra statement');
   const helpers = await import('./desktop-task-comment-input-target.ts');
   const imports = [...source.matchAll(/import\s*\{([^{}]*)\}\s*from\s*(['"])\.\/desktop-task-comment-input-target\.ts\2\s*;/g)];

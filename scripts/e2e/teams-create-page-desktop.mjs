@@ -2290,48 +2290,79 @@ async function main() {
     );
     if (launchChecked)
       await cdp.click("document.querySelector('[data-testid=create-team-page] #launch-team')");
+    const readSavedHost = async (label, expectedSelection = null) => cdp.evaluate(`(async () => {
+      const [{ api }, { hostTeamSelectionKey }] = await Promise.all([
+        import('/src/renderer/api/index.ts'), import('/src/features/agent-backend/renderer/index.ts'),
+      ]);
+      const before = await api.agentBackend.getConnections();
+      const matches = before.bindings.filter(binding => binding.label === ${JSON.stringify(label)});
+      if (before.state !== 'ready' || matches.length !== 1) throw new Error('Original saved Host binding unavailable');
+      const binding = matches[0], selection = hostTeamSelectionKey(binding.handle.handleId);
+      if (${JSON.stringify(expectedSelection)} !== null && selection !== ${JSON.stringify(expectedSelection)})
+        throw new Error('Original saved Host selection changed');
+      const saved = await api.teams.getSavedRequest(selection);
+      const roster = await api.agentBackend.invoke({ handle: binding.handle, commandId: crypto.randomUUID(),
+        operation: 'team.roster.read', payload: {} });
+      const snapshot = await api.agentBackend.invoke({ handle: binding.handle, commandId: crypto.randomUUID(),
+        operation: 'team.snapshot', payload: {} });
+      const data = await api.teams.getData(selection);
+      const after = await api.agentBackend.getConnections();
+      if (after.state !== 'ready' || JSON.stringify(after.bindings) !== JSON.stringify(before.bindings))
+        throw new Error('Original saved Host catalog changed during read');
+      if (!roster.ok || !snapshot.ok || !saved) throw new Error('Original saved Host configuration unavailable');
+      return { selection, catalog: after.bindings, saved, roster: roster.value, snapshot: snapshot.value, data };
+    })()`);
     log('native config-only save rejection retains the editor and its working directory');
     const rejectedName = `blocked-create-e2e-${randomUUID().slice(0, 8)}`;
-    const rejectedTasksDir = path.join(fixture.claudeRoot, 'tasks', rejectedName);
-    // A dangling tasks directory forces a real native createConfig rejection.
-    // This is disposable fixture state, not a mocked renderer promise.
-    await mkdir(rejectedTasksDir, { recursive: true });
+    const setupCommand = randomUUID();
+    // Real saved-only Host setup; the physical Create below must hit the owning registry conflict.
+    const setup = await cdp.evaluate(`window.electronAPI.teams.createConfigResult(${JSON.stringify({
+      teamName: rejectedName, cwd: fixture.projectPath, projectContextMode: 'shared', members: [],
+      providerId: 'opencode', providerBackendId: 'opencode-cli', model: 'test-model',
+      command: { commandId: setupCommand, idempotencyKey: setupCommand },
+    })})`);
+    assert.equal(setup.success, true, 'Original Host conflict fixture was not saved');
+    assert.equal(typeof setup.data?.teamName, 'string', 'Host fixture returned no opaque selection');
+    const beforeRejectedSave = await readSavedHost(rejectedName, setup.data.teamName);
+    assert.equal(beforeRejectedSave.snapshot.runtimeNeverLaunched, true);
+    assert.deepEqual(beforeRejectedSave.data.processes, []);
     await cdp.fill('#team-name', rejectedName);
     await cdp.waitFor(createButtonExpression('Create'), 'rejection scenario Create enabled');
     await cdp.click(createButtonExpression('Create'));
     await cdp.waitFor(
-      "document.querySelector('[data-testid=create-team-page]')?.textContent.includes('Team already exists')",
+      "document.querySelector('[data-testid=create-team-page]')?.textContent.includes('Captured Host configuration unavailable. Refresh teams or retry the unchanged form.')",
       'native creation error visible without closing editor', 45_000
     );
     assert.equal(
       await cdp.evaluate("document.querySelector('[data-testid=create-team-page] #team-name')?.value"),
       rejectedName, 'Failed native creation discarded user-entered team name'
     );
+    assert.equal(await cdp.evaluate(
+      "document.querySelector('[data-testid=create-team-page] input[aria-label=\"Custom working directory\"]')?.value"
+    ), fixture.projectPath, 'Failed native creation discarded the working directory');
+    assert.deepEqual(await readSavedHost(rejectedName, setup.data.teamName), beforeRejectedSave,
+      'Rejected Create changed the original Host definition, roster or catalog');
     await captureScreenshot(cdp, fixture, 'save-rejected');
-    await rm(rejectedTasksDir, { recursive: true, force: true });
     await cdp.fill('#team-name', unique);
     await cdp.waitFor(createButtonExpression('Create'), 'retry after rejection enabled', 45_000);
     await cdp.click(createButtonExpression('Create'));
     await cdp.waitFor("!document.querySelector('[data-testid=create-team-page]')",
       'config-only team created through real IPC', 45_000);
-    const created = await cdp.evaluate(
-      `window.electronAPI.teams.list().then(rows => rows.some(t => t.teamName === ${JSON.stringify(unique)}))`
-    );
-    assert.equal(created, true, 'Created config-only team was not persisted by native API');
-    // Config-only teams deliberately have team.meta.json and members.meta.json.
-    // config.json is CLI-created later during an actual runtime launch.
-    const teamDir = path.join(fixture.claudeRoot, 'teams', unique);
-    const createdMeta = JSON.parse(await readFile(path.join(teamDir, 'team.meta.json'), 'utf8'));
-    const createdMembers = JSON.parse(await readFile(path.join(teamDir, 'members.meta.json'), 'utf8'));
-    assert.equal(createdMeta.version, 1, 'Native team metadata has the wrong schema');
-    assert.equal(createdMeta.cwd, fixture.projectPath, 'Saved working directory differs');
-    assert.equal(createdMeta.extraCliArgs, allowedTeammateArgs,
+    const created = await readSavedHost(unique);
+    const { teamName: savedSelection, savedSettingsFingerprint, members, ...settings } = created.saved;
+    assert.equal(savedSelection, created.selection);
+    assert.equal(created.roster.revision, savedSettingsFingerprint, 'Saved roster revision differs');
+    assert.deepEqual(created.roster.savedSettings, settings, 'Public saved settings differ from the owning roster');
+    assert.equal(settings.cwd, fixture.projectPath, 'Saved working directory differs');
+    assert.equal(settings.extraCliArgs, allowedTeammateArgs,
       'Native create IPC rejected or dropped the documented teammate-mode override');
-    // A config-only team may use the implicit lead without additional members.
-    // Prove the typed roster metadata exists, not that it contains extra agents.
-    assert.equal(createdMembers.version, 1, 'Native roster metadata has the wrong schema');
-    assert(Array.isArray(createdMembers.members),
-      'Native config-only creation did not persist roster metadata');
+    assert.equal(created.roster.members.filter(member => member.role === 'lead').length, 1);
+    assert.deepEqual(members, created.roster.members.filter(member => member.role !== 'lead')
+      .map(member => ({ ...member.settings, name: member.name })), 'Native saved roster differs');
+    assert.deepEqual(created.roster.removedMembers, []);
+    assert.equal(created.snapshot.runtimeNeverLaunched, true);
+    assert.deepEqual(created.data.processes, []);
+    assert.equal(created.data.isAlive, false);
     await captureScreenshot(cdp, fixture, 'config-only-created');
 
     // A config-only team may open its Launch Team dialog when the newly

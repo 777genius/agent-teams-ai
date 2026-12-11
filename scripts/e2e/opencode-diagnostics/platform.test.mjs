@@ -24,6 +24,10 @@ import {
   isolatedEnvironment,
   windowsBuildEnvironmentPresence,
   projectWindowsBuildResult,
+  projectStoredWindowsBuildDiagnostic,
+  readWindowsBuildDiagnostic,
+  projectStoredDiagnosticRetryFailure,
+  readDiagnosticRetryFailure,
   launchCommand,
   allocateIsolatedCdpPort,
   assertPortAvailable,
@@ -366,6 +370,46 @@ test('Windows build diagnostics retain presence and actual closed CMake outcomes
   { diagnosticOnly: true, compiler: 'msvc', configure: 'configured', staging: 'unobserved' });
   assert.deepEqual(projectWindowsBuildResult(undefined),
     { diagnosticOnly: true, compiler: 'unobserved', configure: 'unobserved', staging: 'unobserved' });
+});
+test('stored Windows build diagnostics expose only original finite enums and boolean presence', () => {
+  const secret = 'DO_NOT_COPY_THIS_SECRET';
+  const value = { ...projectWindowsBuildResult('-- The CXX compiler identification is MSVC\n' +
+    '-- Configuring done\n-- Generating done'), present: { programdata: true, include: false,
+    vsinstalldir: secret, [secret]: secret }, stderr: secret, path: secret };
+  const before = structuredClone(value), projected = projectStoredWindowsBuildDiagnostic(value);
+  assert.deepEqual(value, before);
+  assert.equal(projected.compiler, 'msvc'); assert.equal(projected.configure, 'configured');
+  assert.equal(projected.staging, 'unobserved');
+  assert.equal(projected.present.programdata, true); assert.equal(projected.present.include, false);
+  assert.equal(projected.present.vsinstalldir, null);
+  assert.deepEqual(Object.keys(projected.present), Object.keys(windowsBuildEnvironmentPresence({})));
+  assert(!JSON.stringify(projected).includes(secret));
+  const malformed = projectStoredWindowsBuildDiagnostic({ diagnosticOnly: true, compiler: secret,
+    configure: 1, staging: {}, present: null });
+  assert.equal(malformed.compiler, null); assert.equal(malformed.configure, null);
+  assert.equal(malformed.staging, null); assert(Object.values(malformed.present).every(item => item === null));
+  for (const invalid of [null, [], secret, {}, { diagnosticOnly: false }])
+    assert.equal(projectStoredWindowsBuildDiagnostic(invalid), undefined);
+});
+test('Windows failure artifact reader keeps its real file bound and closed projection', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'TEST-windows-build-diagnostic-'));
+  const file = path.join(root, 'windows-build-diagnostic.json'), secret = 'DO_NOT_COPY_THIS_SECRET';
+  try {
+    const value = { diagnosticOnly: true, compiler: 'unknown', configure: 'compiler-missing',
+      staging: 'failed', present: { programdata: true, include: false, lib: secret }, stderr: secret };
+    const json = JSON.stringify(value);
+    await writeFile(file, json + ' '.repeat(4096 - Buffer.byteLength(json)));
+    const before = readFileSync(file), projected = await readWindowsBuildDiagnostic(root);
+    assert.deepEqual(projected, projectStoredWindowsBuildDiagnostic(value));
+    assert(!JSON.stringify(projected).includes(secret));
+    assert.deepEqual(readFileSync(file), before);
+    await writeFile(file, Buffer.concat([before, Buffer.from(' ')]));
+    await assert.rejects(readWindowsBuildDiagnostic(root), /Unavailable closed diagnostic/);
+    assert.equal(readFileSync(file).length, 4097);
+    await writeFile(file, '{');
+    await assert.rejects(readWindowsBuildDiagnostic(root), SyntaxError);
+    assert.equal(readFileSync(file, 'utf8'), '{');
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 test('real diagnostic seed stages its closed peer in the normal private vendor slot', async () => {
   const seeded = spawnSync(
@@ -933,3 +977,46 @@ test('Windows persistent interpreter observes actual listener changes and confir
       assert.equal(retired.closed, true); assert.equal(retired.identity.parent, process.pid);
     }
   });
+
+test('retained Retry failure keeps its original finite facts and real 8192-byte read bound', async () => {
+  const secret = 'DO_NOT_COPY_THIS_SECRET', originalBinary = '/TEST/private/opencode';
+  const row = { global: true, startedAt: 11, completedAt: 12 };
+  const input = { mode: 'verify-retry', refreshStarted: 10, refreshClicked: true,
+    diagnosticsVisible: true, freshVersionProbe: true, connectedCountReady: null, exactRestartNotice: true,
+    originalBinary, platform: 'linux', observation: {
+      invalidations: Array.from({ length: 129 }, () => ({ ...row })),
+      statuses: Array.from({ length: 129 }, () => ({ ...row, startedAt: 13, completedAt: 14,
+        status: { installed: true, state: 'failed', source: 'override', version: '1.19.4',
+          binaryPath: originalBinary, restartRequired: true, diagnosticsPresent: false, error: secret } })),
+    } };
+  const value = projectDiagnosticRetryFailure(input);
+  const stored = { ...value, path: secret, statuses: value.statuses.map(row => ({ ...row, error: secret })) };
+  const original = structuredClone(stored);
+  assert.deepEqual(projectStoredDiagnosticRetryFailure(stored), value);
+  assert.deepEqual(stored, original);
+  const malformed = { ...stored, mode: secret, statusCount: -1, refreshClicked: secret,
+    invalidations: Array(17).fill(row), statuses: [{ ...value.statuses[0], phase: secret,
+      state: secret, source: secret, global: secret }] };
+  const projected = projectStoredDiagnosticRetryFailure(malformed);
+  assert.equal(projected.mode, null); assert.equal(projected.statusCount, null);
+  assert.equal(projected.refreshClicked, null); assert.equal(projected.invalidations, null);
+  for (const key of ['phase', 'state', 'source', 'global']) assert.equal(projected.statuses[0][key], null);
+  assert(!JSON.stringify(projected).includes(secret)); assert(!JSON.stringify(projected).includes(originalBinary));
+  for (const invalid of [null, [], {}, { ...value, phase: secret }, { ...value, schemaVersion: 2 }])
+    assert.equal(projectStoredDiagnosticRetryFailure(invalid), undefined);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'TEST-ready-diagnostic-'));
+  const file = path.join(root, 'ready-retry-failure.json');
+  try {
+    const json = JSON.stringify(stored, null, 2); assert(Buffer.byteLength(json) <= 8192);
+    await writeFile(file, json + ' '.repeat(8192 - Buffer.byteLength(json)));
+    const before = readFileSync(file);
+    assert.deepEqual(await readDiagnosticRetryFailure(root), value);
+    assert.deepEqual(readFileSync(file), before);
+    await writeFile(file, Buffer.concat([before, Buffer.from(' ')]));
+    await assert.rejects(readDiagnosticRetryFailure(root), /Unavailable closed diagnostic/);
+    assert.equal(readFileSync(file).length, 8193);
+    await writeFile(file, '{');
+    await assert.rejects(readDiagnosticRetryFailure(root), SyntaxError);
+    assert.equal(readFileSync(file, 'utf8'), '{');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
