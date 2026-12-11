@@ -322,6 +322,7 @@ export function createHostTeamsApi(
           ...task,
           teamName: data.teamName,
           teamDisplayName: displayName,
+          teamDeleted: Boolean(data.lifecycle?.deletedAt) || undefined,
           ...(binding.ownerResourceRef === undefined
             ? {}
             : { ownerResourceRef: binding.ownerResourceRef }),

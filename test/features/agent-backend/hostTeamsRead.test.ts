@@ -237,6 +237,27 @@ function attachmentRuntime(f: ReturnType<typeof fixture>) {
 }
 
 describe('ordinary Host team read selection', () => {
+  it.each([undefined, null, '2026-12-11T00:00:00.000Z'])(
+    'preserves the global task team deletion marker for lifecycle %s',
+    async (deletedAt) => {
+      const f = fixture();
+      if (deletedAt !== undefined) {
+        f.snapshot.lifecycle = {
+          kind: 'team_lifecycle',
+          revision: 'e'.repeat(64),
+          deletedAt,
+          cleanupPending: false,
+        };
+      }
+      const teams = createHostTeamsApi(f.legacy, f.backend);
+      const tasks = await teams.getAllTasks();
+      if (!Array.isArray(tasks)) throw new Error('Expected the original complete Task array');
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]).toMatchObject({ id: '1', teamName: f.key });
+      expect(tasks[0].teamDeleted).toBe(deletedAt ? true : undefined);
+    }
+  );
+
   it('qualifies Host Codex presentation without borrowing legacy process evidence or changing configured choices', async () => {
     const f = fixture();
     const captured = attachmentRuntime(f);
