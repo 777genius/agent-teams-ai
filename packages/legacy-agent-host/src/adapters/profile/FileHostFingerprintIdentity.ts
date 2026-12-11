@@ -10,6 +10,10 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs';
+
+/** Same canonical-path proof as realpathSync, resolved in one native call (every fence repeats it). */
+const exactRealpathSync = (path: string): string =>
+  process.platform === 'win32' ? realpathSync(path) : realpathSync.native(path);
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 
@@ -318,7 +322,7 @@ export class FileHostFingerprintIdentity {
         current.isSymbolicLink() ||
         current.dev !== this.directoryIdentity.dev ||
         current.ino !== this.directoryIdentity.ino ||
-        !samePathIdentity(realpathSync(this.root), this.root)
+        !samePathIdentity(exactRealpathSync(this.root), this.root)
       )
         this.fail();
     } catch {

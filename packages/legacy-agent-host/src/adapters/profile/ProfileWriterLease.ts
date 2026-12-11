@@ -89,6 +89,11 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
       acquireTimeoutMs: 0,
     });
     let released = false;
+    // Every fence in a request repeats this check, and realpath walks each path component. The
+    // directory itself is still lstat-compared on every call; only the ancestor walk is reused,
+    // for at most this long. Acquisition above always resolves the path fresh.
+    const canonicalFreshMs = 250;
+    let canonicalAt = -Infinity;
     const assertCurrent = (): void => {
       if (released) throw new ProfileWriterUnavailable();
       const current = lstatSync(root);
@@ -96,10 +101,14 @@ export function acquireProfileWriterLease(root: string): ProfileWriterLease {
         !current.isDirectory() ||
         current.isSymbolicLink() ||
         current.dev !== identity.dev ||
-        current.ino !== identity.ino ||
-        realpathSync(root) !== root
+        current.ino !== identity.ino
       )
         throw new ProfileWriterUnavailable();
+      const now = Number(process.hrtime.bigint() / 1_000_000n);
+      if (now - canonicalAt < 0 || now - canonicalAt >= canonicalFreshMs) {
+        if (realpathSync(root) !== root) throw new ProfileWriterUnavailable();
+        canonicalAt = now;
+      }
     };
     return new AcquiredProfileWriterLease(acquiredLeaseToken, root, assertCurrent, () => {
       if (released) return;
