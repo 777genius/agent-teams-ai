@@ -1,3 +1,5 @@
+import { CODEX_MODEL_CATALOG_TTL_MS } from '@features/codex-model-catalog/contracts';
+
 import type { CapturedCodexMetadata } from './capturedCodexMetadata';
 import type { CliProviderModelCatalog, CliProviderReasoningEffort } from '@shared/types';
 
@@ -49,7 +51,7 @@ export function projectCapturedCodexCatalog(
     source: 'app-server',
     status: models.length ? 'ready' : 'unavailable',
     fetchedAt: new Date(now).toISOString(),
-    staleAt: new Date(now + 30000).toISOString(),
+    staleAt: new Date(now + CODEX_MODEL_CATALOG_TTL_MS).toISOString(),
     defaultModelId: selected?.id ?? null,
     defaultLaunchModel: selected?.launchModel ?? null,
     models,
