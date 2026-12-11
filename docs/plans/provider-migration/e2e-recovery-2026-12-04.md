@@ -5020,3 +5020,214 @@ One TEST line, 25424 → 25425 lines. Reuse the existing cleanup owner and bound
 After the pre-edit entry was applied, independent immutable-source review confirmed one added registration in the existing abandoned-lane-lock case of `TeamAgentLaunchMatrix.safe-e2e.test.ts`: the original service/team is enrolled in `launchStateQueuesToDrain` immediately after service construction. The complete inverse restores the original file; its size changes from 25424 to 25425 lines, and tree comparison confirms one changed TEST leaf. The existing afterEach publication-queue fence now covers this case before sandbox-path reset and temporary-directory removal. Every original launch action, lane assertion, warning assertion and bounded drain remains unchanged. The missing registration is source-proven; the precise historical remove/rename interleaving was not observed, and no runtime success is claimed.
 
 With this slice, the reviewed J13 source scope totals ten existing paths—eight TEST/harness files and two workflows—with +139 net source lines, plus the existing ledger. The source comparisons and scoped reviews are complete. Compiler, test, FULL, desktop and native qualification must run on the resulting published head; these source reviews are not executed PASS results or security closure.
+
+### PR #982 — exact-base Linux History comparison in the existing workflow
+
+**Stage1 §0; M02/M08 and M16/M18, P5/P8.** Current candidate is J13 `dc3578baa179f81b7f123e668b75a84389f1ddff`, tree `f97c436ec69081ec13f5c7df7ab53e2a7e133079`; the last verified main baseline is `314f7affc9eb0c9feaac419c3896e103b11969c3`. The existing evidence lookup did not establish an exact-main History execution. That comparison therefore remains INCOMPLETE; neither the current History failure nor source similarity establishes main’s product result.
+
+The approved scope is **one existing workflow**, `.github/workflows/project-scoped-team-history-desktop-e2e.yml`, original blob `f44fad13ad152d734b14b9dc6bc5f36af3cf2b22`: append one independently reported Linux comparison job, **+41 physical lines, 162 → 203**, restricted to a non-draft `pull_request` whose number is **982**. Checkout uses the event’s exact `pull_request.base.sha`, with credentials persistence disabled. The job copies the original Linux recipe verified in main314’s workflow blob `80c81cebb054b6f2309f311f8226dcf53aef60c1`: `node-ci` installation profile, the base checkout’s `.node-version` and frozen dependencies, xvfb, strict Electron verification, and `xvfb-run -a pnpm exec tsx scripts/e2e/project-scoped-team-history-desktop.ts`. It uploads the original PNG/JSON evidence types under a distinct base-SHA artifact name.
+
+All existing 162 workflow lines remain byte-identical, including head job names, three-platform matrix, assertions, guards, path filters, permissions and concurrency. The new job has no dependency on head-job success, no `continue-on-error`, no extra permissions or secrets, and retains the original 60-minute job ceiling. A baseline failure remains an actual failed job. This is necessary §0 product-baseline verification through the existing normal Actions workflow; it introduces no new workflow or alternate execution service and does not launch an isolated micro-publication or restart the current J13 cohort.
+
+Verification will first establish the actual checkout SHA, runner image, Node/Electron versions, installation outcome and reached History phases. The shared `ubuntu-latest` label does not prove identical runner images, and the base checkout may legitimately select different runtime/dependency versions. Failure before the product scenario leaves parity INCOMPLETE with the specific prerequisite failure recorded. A successful baseline qualifies only the original Linux History scenario at that base SHA; it does not qualify the candidate, other operating systems or a later main revision. If the base changes materially, its recipe and evidence require renewed relevance checking.
+
+**Source-only estimates:** complexity 1/10, implementation reliability 8/10, confidence in the bounded source design 9/10. No workflow, compiler, Electron or E2E execution has been performed for this addition. Root will apply this record before any source mutation and include the job only in the next approved coherent batch.
+
+## Post-edit record — PR #982 exact-base Linux History comparison
+
+The pre-edit record was applied before source changes at tree `84aaa35e2044f50507138f68b2aea5ac1989bdfe`. The prepared candidate is `f155ff6e24a37124e12f755b93293c0903848cbd`; its only workflow change is `.github/workflows/project-scoped-team-history-desktop-e2e.yml`, blob `f44fad13ad152d734b14b9dc6bc5f36af3cf2b22` → `8804ba41a1b9768cbb43309fdc9dcd373e8bf414`, **+41 physical lines, 162 → 203**. Root’s complete readback/inverse and an independent full-source peer review confirmed the exact original 162-line prefix and the approved append.
+
+The new job is restricted to non-draft PR #982, checks out exact `event.base.sha`, and retains main314’s original Linux recipe and 60-minute ceiling. Existing head jobs, required names, matrix, guards, triggers, permissions and concurrency are unchanged. There is no dependency on head-job success or `continue-on-error`; a baseline failure remains failure. The distinct artifact identifies the tested base SHA.
+
+**Source review only:** no baseline job has been executed or qualified by this change. The actual base SHA, runner image and runtime versions must be established from its eventual original run. The existing main History comparison remains INCOMPLETE until that evidence is available. This candidate is reserved for the next coherent publication and does not independently restart J13.
+
+## Pre-edit record — packaged failure-only retained management history
+
+**Stage1 §0; M01/M15, P7/P8.** Current candidate is J13 `dc3578baa179f81b7f123e668b75a84389f1ddff`; the last verified main baseline remains `314f7affc9eb0c9feaac419c3896e103b11969c3`. The original J12 OpenCode Packaged job `149955783327`, run `48777129409`, reported a generic management failure without the private finite management outcomes in its job output. The artifact remains unread. This does not establish the failing management branch, absence of dispatch, or a product cause.
+
+The scope is **one existing TEST runner**, `scripts/e2e/opencode-diagnostics/run-packaged.mjs`, original blob `97f9262af04d2b5e8e74f34457a8050c49da50b6`: **+12 physical lines, 606 → 618**. Add one named import of the existing `readColdDashboardManagementOutcomes` from `./real-runtime.mjs`, then one guarded emission inside the existing `verified.status !== 0` branch, after the existing evidence.json diagnostic catch and before the unchanged verification assertion. The existing reader, blob `73803b4f725a96904056616e22a6316b948bfe00`, remains unchanged.
+
+The fixed marker `TEST_PACKAGED_MANAGEMENT_HISTORY` contains `scope: 'retained-profile-history'`, `atomicWithFailure: false`, `establishesCauseOrEffects: false`, and the reader’s **complete `{ status, records }` result**. Incomplete or unavailable history is therefore preserved explicitly. The entire emitted line, including its newline, is limited to **4096 UTF-8 bytes**.
+
+This explicitly adds **failure-only file I/O** through the existing reader: its two fixed profile log files, existing 2 MiB per-file and 16 KiB per-line limits, maximum 16 retained rows, and four finite outcome fields remain unchanged. No raw log text, message, path, credential, PID or request identity is emitted. The retained profile can contain earlier or background operations; these records are neither atomic with the failure nor correlated to the current RPC and cannot establish its cause or effects. This change claims no strengthened ownership, file-reader or security guarantee.
+
+Successful verification bypasses the new read. Reader, serialization or output failures are caught before the original assertion. Original verification outcomes, actions, cleanup and deadlines remain unchanged; the diagnostic adds bounded reader work on the failure path, so identical failure-path wall time is not claimed. No product or reader changes, new helper, workflow, test file, retry, probe or assertion relaxation are included.
+
+**Source-only estimates:** complexity 1/10, implementation reliability 8/10, confidence in this bounded reuse 9/10. Exact runner and reader sources have been reviewed; no compiler, runtime, native or packaged execution is claimed. Root must apply this record before authorizing the one-file source change, and the result remains part of the next coherent batch.
+
+## Post-edit record — packaged retained management history
+
+The pre-edit record was applied at tree `247b1647a82ed9b4692405c675e89cbe7e6bbb4b` before source mutation. Prepared candidate `cf2f83de8b37f2cddc6ebbf635cf8279aab00d4e` changes only `scripts/e2e/opencode-diagnostics/run-packaged.mjs` for this slice: blob `97f9262af04d2b5e8e74f34457a8050c49da50b6` → `1e0af4ba251f535f48d4e0dca600b0ed30b9711a`, **+12 lines, 606 → 618**. Root’s immutable readback and an independent full-source inverse review confirmed the exact approved addition.
+
+The failure-only marker reuses the unchanged existing reader `73803b4f725a96904056616e22a6316b948bfe00`; successful verification performs no new read. Reader status is preserved, and the marker explicitly identifies retained profile history as non-atomic and insufficient to establish cause or effects. Earlier or background operations remain possible; no current-request or PID correlation is claimed. The additional failure-path file I/O and complete-line 4096-byte cap match the pre-edit record.
+
+**Source verification only:** no compiler, packaged, native or E2E execution was performed. The original packaged failure remains unqualified pending execution of the eventual published candidate. Together with the independently reviewed History baseline job, the prepared batch contains **two source paths, +53 net lines, plus the existing ledger**; J13’s published ref and running cohort remain unchanged.
+
+### Pre-edit — closed failure evidence through the existing Diagnostics parent transport
+
+**This record replaces the withdrawn, unapplied two-file +28-line proposal.** That proposal omitted the parent wrapper’s captured-stderr boundary; it must not be applied separately.
+
+**Stage1 §0; M01/M15, P5/P8.** Published candidate J13 is `dc3578baa179f81b7f123e668b75a84389f1ddff`, tree `f97c436ec69081ec13f5c7df7ab53e2a7e133079`; the last verified main baseline remains `314f7affc9eb0c9feaac419c3896e103b11969c3`. This TEST-only slice exposes evidence already collected for three actual failures. It changes no product behavior and does not establish their underlying causes.
+
+The motivating originals are:
+
+- **Linux Diagnostics `149988063153`, run `48786480742`:** controls reported **120 PASS, two SKIP, zero FAIL**. Original Retry → restart → ready and the subsequent delayed/error/partial/catalog-retry scenarios passed. The next `connected-summary` scenario failed the original proof that count 4 appeared before page two completed, at `catalog.mjs:419`. The suite did not pass.
+- **Windows Product `149988067617`, run `48786480796`:** startup readiness returned, but the original default-Host selection read failed with `ENOENT` for `user-data/agent-backend/host` before Create. The catch already computes closed `result.hostStartup`, currently retained only in the artifact. Create and teammate Restart were not reached.
+- **Counts Windows `149988065886`, run `48786481055`:** synthetic checkout `5bb25e5636f8d0c1efc803a9ea73eb0e001afe8d` had the J13 tree. Policy **22/22** and platform **57/57** controls passed; Host/ledger build and OpenCode 1.19.4 staging completed. The original `real-connected` verifier failed at `real-runtime.mjs:214:10`, the initial cold Dashboard count assertion before Settings. Its result enum and retained management history were not exposed in the parent job output. Artifact `16525521255`, **5496 bytes**, uploader SHA-256 `aba54321fa39276e9ae69ebacc6735ed6932a5531d9d7d43da5f8e1d254e9727`, remains unread.
+
+The approved scope is **five existing TEST files, +176 physical lines**:
+
+| Path | Original blob | Planned change |
+|---|---|---|
+| `scripts/e2e/windows-product-teammate-restart.mjs` | `b34a07b7897a2d7c0a7131042114cfa062de06d8` | **+2**, 421 → 423 |
+| `scripts/e2e/opencode-diagnostics/catalog.mjs` | `54aaecd7c2f9b9cf55fc8a9d4d19c60fbaa01713` | **+26**, 530 → 556 |
+| `scripts/e2e/opencode-diagnostics/real-runtime.mjs` | `73803b4f725a96904056616e22a6316b948bfe00` | **+68**, 483 → 551 |
+| `scripts/e2e/opencode-diagnostics/run.mjs` | `f1204e2b1202921cf0a081998088507ac9f80a1d` | **+5**, 165 → 170 |
+| `scripts/e2e/opencode-diagnostics/catalog.test.mjs` | `dc33d15e683ed8629489953ae6d0118e738d931b` | **+75**, 995 → 1070 |
+
+**Windows direct output.** Immediately after the existing `result.hostStartup` assignment, emit one guarded `TEST_WINDOWS_HOST_STARTUP_FAILURE` marker containing only that already computed closed projection. Do not invoke its projector again or expose raw logs, errors or paths. Sink failure is caught before the unchanged original throw.
+
+**Linux connected-summary producer.** Only when the existing proof is absent, emit a closed marker before the unchanged assertion. Its fields are the three existing-observation booleans, finite/null `beforeAt` and `transitionAfterAt`, at most two validated directory-page completion rows, and the total validated connected-summary completion count with its last eight rows. Rows contain only finite times and nonnegative counts. The producer uses the existing `directoryPage` validation and already retained records; labels, provider identities, cursors, response objects and raw UI text are excluded.
+
+**Counts producer.** Retain the original cold Dashboard object in a local variable, preserving its existing fields, order and conditional management-history reader call. Serialize and write that same object once to the original artifact. Only after that write and before the unchanged assertion, emit the two closed failed-result possibilities and the existing complete management-history `{ status, records }` result. No additional management-history read is introduced.
+
+**Parent transport.** Add the pure `projectCountsFailure(scenario, stderr)` export in the existing `real-runtime.mjs` and use it in the existing first nonzero-result branch of `run.mjs`, after original artifact persistence and before the unchanged generic localization marker and throw. It accepts only:
+
+- `real-connected` → `TEST_COLD_DASHBOARD_FAILURE`;
+- `connected-summary` → `TEST_CONNECTED_COUNT_FAILURE`.
+
+Captured stderr must be a string of at most **65536 UTF-8 bytes**, without truncation, containing exactly one matching marker line. Input and emitted marker lines, including their newline, are bounded to **4096 UTF-8 bytes**. Missing, malformed, duplicate, oversized or wrong-scenario evidence returns null; there is no raw-output fallback.
+
+The parent freshly parses JSON and explicitly reconstructs the allowed fields. Unknown extra keys are omitted. Cold Dashboard output retains only the two failed result enums, reader status `observed`/`incomplete`/`unavailable`, and at most sixteen existing four-field management outcomes. Its scope is explicitly **retained profile history**, without current-request correlation. Connected-summary output revalidates boolean, timestamp, count, array-size and completion-order constraints before reconstruction. Both forwarded records carry `diagnosticOnly: true`, `atomicWithFailure: false` and `establishesCauseOrEffects: false`.
+
+**Controls and invariants.** Two focused controls in the existing `catalog.test.mjs` exercise both actual schemas, preservation of finite observations, both cold failure outcomes, secret extra fields and unrelated noise, wrong scenarios, malformed/duplicate markers, byte limits including multibyte input, and invalid row/count/time bounds. These are planned controls, not executed results.
+
+There are no additional file reads or writes, UI reads, clocks, processes, probes, listeners, retries or waits. The original management read, artifact serialization/write, assertions, request correlation, native delays, deadlines, cleanup, normal output and separate post-restart branch remain intact. Only bounded diagnostic emission is added. No production, permission, runner, workflow or `platform.mjs` change is included.
+
+**Source-only estimates:** complexity **3/10**, implementation reliability **8/10**, confidence in the bounded design **8/10**. Full source review and inverse verification are required after implementation; no compiler, test, native or E2E execution is claimed. Root must apply this replacement record before any source mutation and include the resulting five-file slice in the next coherent J14 batch without independently interrupting J13.
+
+## Post-edit record — closed failure evidence through the parent transport
+
+The unified pre-edit record was applied before source changes at tree `a2c5a8a20dc447ccf9e8368e7fac8ec71a53216a`, ledger blob `aa2c5b5d23a9b86e4a66e2f870663330cff99319`. The final five-file candidate is `fbef2400baadb1216aa5ce4269d6ac3220ff8262`.
+
+| Existing TEST file | Final blob | Actual change |
+|---|---|---:|
+| `scripts/e2e/windows-product-teammate-restart.mjs` | `4ad5319793ad5ad875c6431596c9f8d6bad53567` | **+2**, 423 physical lines |
+| `scripts/e2e/opencode-diagnostics/catalog.mjs` | `97a6ccd97df25277ffe587ba7222a4805cce6f48` | **+26**, 556 |
+| `scripts/e2e/opencode-diagnostics/real-runtime.mjs` | `a3bfc077b9cfeeb36f553cd8678db37a99c52c65` | **+68**, 551 |
+| `scripts/e2e/opencode-diagnostics/run.mjs` | `4a0449084367150de9446e4ddff1ac0d88a33630` | **+5**, 170 |
+| `scripts/e2e/opencode-diagnostics/catalog.test.mjs` | `5c0e51bdf2842603875b4a4f6b1377b046977ee8` | **+75**, 1070 |
+| **Total** | | **+176 net lines** |
+
+Independent review read every complete immutable blob. Explicit unique-block inverses restored the complete originals; the existing test content is byte-identical apart from the one import and two appended controls. Untruncated comparisons through the root, scripts, e2e and diagnostics trees proved that exactly these five leaves changed from the applied pre-edit base, with modes unchanged at `100644`. The ledger and earlier prepared J14 changes were preserved.
+
+The Windows marker uses only the already computed startup projection. Both Counts/catalog child markers now cross the existing captured-stderr boundary through explicit closed reprojection before the unchanged generic marker and failure. The original management-history reader body and single call, artifact fields/order, serialization/write, catalog proof, assertions, error propagation, normal output, post-restart branch and cleanup remain preserved.
+
+Source review confirmed the finite schemas, 65536-byte captured-input bound, one-marker requirement, complete-line 4096-byte limits, unknown/invalid rejection and removal of private extra fields. The two added controls meaningfully exercise those properties by inspection. They were **not executed**.
+
+This is source-only approval, not compiler, test, native or E2E qualification. Including the earlier baseline-workflow and packaged-history slices, the prepared J14 batch contains **seven source paths, +229 net lines, plus the existing ledger**. No published ref or current J13 run was changed by this review.
+
+## Additional preliminary J13 evidence — History Linux
+
+Original job **`149988062698`**, run **`48786480759`**, directly checked out J13 `dc3578baa179f81b7f123e668b75a84389f1ddff`. Its actual environment was **Ubuntu 26.04.1**, runner image `ubuntu-26.04` version `20261129.15.1`, **Node 26.12.1**.
+
+The first failure marker reported:
+
+- Stage **`schedules`**, elapsed **46744 ms**.
+- Last `renderer-evaluate` **fulfilled in 1 ms**.
+- Primary error **`Timed out: schedule dialog`**, through `waitFor:850` → `verifySchedules:1735` → `run:2794`.
+- Available UI body reporting **`import:native-custody-unverified`**.
+- Available original pre-import census containing **`work-sync`** for both project A and project B; absence remained explicitly unknown.
+
+Unlike the current Windows original, Linux also emitted the retained private guard projection:
+
+```text
+status: observed
+phase: prepare
+category: native-custody-unverified
+outcome: not-dispatched
+prepareBoundary: source-describe
+launchAbsent: true
+nativeIdentityEmpty: true
+originalReleasePresent: false
+firstBlockingArtifact: work-sync
+```
+
+This is an **original-profile/time-window observation from the post-cleanup app log**. Its explicit flags remain `atomicWithFailedWait: false` and `establishesCustodyOrCause: false`. It records the observed prepare boundary; it does not prove active native ownership, establish all effects, or authorize weakening the custody guard.
+
+The result repeats the J12 SourceDescribe/work-sync observation and the current Windows public refusal/census. The current macOS failure remains a separate startup renderer-bridge timeout. Schedule and downstream native acceptance are unqualified. No teardown-watchdog message appeared in this Linux original.
+
+Artifact **`16527255049`**, **2,229,376 bytes**, uploader SHA-256:
+
+`911504f69e7259ca20166fc467598db9a8479193586bbf79de414a44af86fcf3`
+
+The ZIP was not read. The original was fetched once and retained as `ci-log-149988062698`. No additional job polling, source edits or ref changes were performed.
+
+### J14 PRE-EDIT — wait for the existing V2 Providers tab to become actionable
+
+The current J13 V2 Management original job `149988221566` first fails at the existing Providers-tab click after 207 reads over its 30 s actionable-click window. In `scripts/legacy-agent-host/desktop-opencode-v2-management-ui.ts` (`dce444104131cc4d13e6b98f0636c04dc0fb55e2`), the preceding, already-existing 150,000 ms readiness wait checks only that the tab exists. The owning product renders this tab while disabled (`RuntimeProviderManagementPanelView.tsx`, `77a793eccfb110704b85ff805e1620f057f3f5b6`, with the panel also requiring `providerContextReady`). Existence therefore does not satisfy the prerequisite for the following physical click.
+
+Before editing, scope is exactly this one existing harness file: change only that readiness predicate to find the same tab and return `Boolean(tab) && !tab.matches(':disabled')`, using the agreed two-line expression. Expected delta is +1 physical line, 303 → 304. Preserve the existing 150,000 ms deadline, wait label, observation owner, physical click and its own budget, all credentials, assertions, native functional limits, and cleanup. This adds no wait, retry, action, or deadline. It does not establish that the provider context will become ready; the original wait can still fail.
+
+This is a Stage 1 §0 qualification-harness prerequisite correction against the existing main baseline `314f7affc9eb0c9feaac419c3896e103b11969c3`; no product behavior, admission, or baseline PASS is claimed. Although this file is a harness, the source-size policy classifies it as production: it remains below 800 lines and does not change the frozen baseline. The existing genuine E2E remains the validation gate; no mirror unit test is added. Complexity 1/10, reliability 9/10, source confidence 9/10. Source review only; compiler and runtime execution remain pending.
+
+### J14 POST-EDIT — V2 Providers-tab readiness prerequisite
+
+The applied `scripts/legacy-agent-host/desktop-opencode-v2-management-ui.ts` blob `90bfe71c1b19178cd896dd52ba0b69a7910620ef` was independently read back and approved against `dce444104131cc4d13e6b98f0636c04dc0fb55e2`. Removing the sole predicate change restores the full original file. Actual delta is +1 line, 303 → 304: the same existing 150,000 ms readiness observation now requires the original tab to exist and not match `:disabled`, before the unchanged physical click. All downstream assertions, budgets, owners and cleanup remain unchanged; source-size baseline is unchanged. This corrects the proven premature readiness declaration, but does not establish that the product context will settle or that the current failure is repaired. Source-only review; compilation and actual E2E qualification are pending.
+
+### J14 PRE-EDIT — expose the original FULL environment-guard stage
+
+Current J13 original `48786481055/149988066376` ran synthetic `5bb25e5636f8d0c1efc803a9ea73eb0e001afe8d` with tree `f97c436ec69081ec13f5c7df7ab53e2a7e133079`. The 78 existing controls and newly added Host/ledger build passed. The child then refused at the existing environment guard: `TEST_FULL_CHILD_FAILURE` reported `environment-guard`, frame `prove-opencode-full-team.mjs:227:11`, while the exact original predicate remained unobserved. Artifact `16524978446` (630 bytes; uploader SHA256 `994a6106a09c11436180b218501b296466363a1fcd56c70b34d5b5959e17a59d`) remains unread. No FULL business success or specific configuration cause is established.
+
+Before editing, scope is exactly two existing TEST files: `scripts/prove-opencode-full-team.mjs` (`cca129dd5e48c881af019a1f7f754bc2791187d3`, +27, 584 → 611 physical lines), and `test/scripts/proveOpenCodeFullTeam.test.mjs` (`5c2c87016162e20f3167dfe9f6d8b71fd1be14fc`, +65, 906 → 971). A local stage variable tracks the unchanged six original predicate groups: `opt-ins`, `root-project-identity`, `manifest`, `isolated-paths`, `saved-env-equality`, and `worker-bookkeeping`. Only the original FULL refusal with `env === process.env` emits a caught finite marker; the original generic throw remains exact. No environment value, manifest content, path, credential, command or arbitrary message is output.
+
+The existing private child-failure projector reads this marker from its already captured stdout/stderr, before its existing frame handling, and adds `environmentGuardStage` only to an `environment-guard` receipt. Exactly one valid recognized marker across both bounded streams is required; missing, malformed, duplicated, incomplete or oversized evidence yields `unknown`. The existing 64 KiB per-stream and 1 KiB parent output limits, class/frame/status fields, child invocation, guard criteria, allowed environment, admission, runtime pins, functional budgets and cleanup remain unchanged. No extra read, probe, process, action, timer or retry is introduced.
+
+Existing wrapper controls cover both streams, all six stages, privacy, malformed/duplicate/oversized markers and unrelated classes. One focused control uses the actual original guard with owned fixture files to exercise its six refusal groups, quiet synthetic-environment handling and a throwing sink; synchronous test substitutions are restored in `finally`. This is Stage 1 §0 / M15 / P8 diagnostic support against main `314f7affc9eb0c9feaac419c3896e103b11969c3`, not an admission change or a substitute for native qualification. Expected total +92 TEST lines. Complexity 2/10, reliability 9/10, source confidence 9/10. No compiler, test, native or FULL runtime execution is claimed.
+
+### J14 PRE-EDIT — preserve config-owned descriptions in new stopped-team captures
+
+Current J13 Teams Linux original `149988404298` passed the restored Launch modal and config-only save, then failed the unchanged Copy → Back → Continue description assertion at `teams-create-page-desktop.mjs:2478`: empty text instead of the fixture's persisted description. The fixture puts that description in `config.json` and omits it from `team.meta.json`. The exact import source `createLegacyStoppedTeamSource.ts` currently copies saved settings only from metadata, plus language from config. Consequently it discards a config-only description. Both Host-backed `getSavedRequest` and `getData` subsequently project the same captured saved settings; the existing main314 Copy fallback cannot recover the omitted field. The original test did not retain a pre-Back description observation, so this source-proven omission does not establish that every possible draft-lifecycle issue is absent. Separately, current Windows original `48786481220/149988404225` fails earlier at the restored Launch-modal wait and never reaches Copy; no Windows repair claim follows from this slice.
+
+Before editing, scope is exactly two existing paths:
+
+- `src/features/agent-backend/main/infrastructure/stopped-import/createLegacyStoppedTeamSource.ts`, original `6bf94df277acd69b36a0963598e4818ff747b9e6`: +1 production line, 421 → 422. In the existing captured-draft object, insert `...pick(config ?? {}, ['description']),` immediately before `...pick(meta, settings)`. Metadata retains precedence, including intentional empty text. Present invalid/null metadata is still validated and refused by the original strict saved-settings schema; absent config and absent descriptions remain absent.
+- `test/features/agent-backend/legacyStoppedImportSource.test.ts`, original `b173764ba3c63ffd1856a73d07b531de44a0ca07`: +65 TEST lines, 1304 → 1369. Nine focused cases use the existing real source/export fixtures: config-only description, metadata precedence, explicit empty metadata, absence in both records, an actual saved-only team without native config, and four invalid selected values (wrong type, null metadata overriding a valid fallback, NUL, and over-limit text). They retain exact original config/metadata bytes, validate the full exported snapshot and verify that changing the captured description without its digest is rejected. All original cases and assertions remain byte-identical.
+
+The fallback uses only the config already read under the original captured source, backup/provisioning/launch fences and privacy checks. It adds no source read, writable authority, store, API, runtime inference, UI fallback, timer or retry. `sourceRevision` already hashes the complete original config and metadata; its meaning is unchanged. The full captured header remains covered by the existing snapshot digest and repeated-description/file comparisons. All admission, native-custody, currentness and cleanup requirements remain intact.
+
+This correction applies to new captures/imports only. Existing published Host settings and retained import intents are not rewritten or rebound; replay retains its original fingerprint checks and the original definition. This is Stage 1 §0 product parity against main `314f7affc9eb0c9feaac419c3896e103b11969c3`, whose Copy path explicitly preserves descriptions stored only in config. No main execution or already-imported-state migration is claimed. Total source delta +66 lines; production remains below 800 and the frozen source-size baseline is unchanged. Complexity 2/10, reliability 9/10, source confidence 9/10. The exact proposal and inverse were checked in memory only; compilation, owner controls and current E2E execution remain pending.
+
+### J14 POST-EDIT — new-import description preservation
+
+The authorized two-file candidate is tree `c84a39ad47e02a0b4ed14b825baca79124542223`, based on the ledger-bearing tree `6fdf87fdc5bc76b0d68798083f7763a8c783a55f`. Actual source delta is exactly +66 lines: the import owner adds one config-description fallback before metadata (+1; 421 → 422), and the existing owner test adds the frozen nine cases (+65; 1304 → 1369). Final blobs are `c08bdbb7730c29ed508bd494437e474aed118cde` and `cb3ae0547902f25ade71f74b1c0e7646617552ec`. Complete remote readbacks match the prepared bytes, full inverses restore both originals, and untruncated tree comparisons establish exactly these two changed leaves with unchanged modes and surrounding content. The applied pre-edit ledger is retained.
+
+The implementation preserves metadata precedence and intentional empty text, applies the original strict validation to the selected value, and uses only already-captured config under unchanged source fences. The existing source revision and full snapshot digest/currentness checks remain in force. Existing published definitions and retained import replay are unchanged; this correction applies to new captures/imports. All original tests and assertions remain byte-identical. No UI, renderer draft, timeout, native-custody, admission or source-size-baseline change was made.
+
+These are source/readback findings only. The new owner cases, compiler/lint gates and the genuine Copy E2E have not been executed here; no runtime repair or native qualification is claimed.
+
+### J14 PRE-EDIT AMENDMENT — reject ambiguous FULL guard-stage markers
+
+Source review of the prepared FULL candidate `012316e8c8f2bff627f3af2ef4adad898ed333ef` found that the parser counts only lines beginning with the marker plus its trailing separator. A bare malformed marker alongside one valid marker is therefore ignored, incorrectly leaving apparently unique evidence. Before further source mutation, amend only the same two preplanned TEST paths: in the existing parser, count the entire marker family using `startsWith(prefix.trimEnd())`, and extract a stage only when `marker.startsWith(prefix)`; otherwise use the invalid empty value so the existing closed validation returns `unknown`.
+
+Add exactly two negative controls, valid-plus-bare and bare-plus-valid. The two runner replacements add no lines: its total remains +27 and 611 physical lines. The existing test total becomes +67 and 973 physical lines; combined FULL delta is +94 instead of the previous +92. This strengthens the already-required unique-valid-observation rule. Original environment guards, six stages, class/frame/status handling, input/output caps, invocation, cleanup, errors and budgets remain unchanged. No new paths or runtime behavior are introduced. Source-only correction; no executed parser, guard, child or native qualification is claimed.
+
+### J14 POST-EDIT — FULL guard-stage observation and ambiguity handling
+
+The final FULL slice uses `scripts/prove-opencode-full-team.mjs` blob `60d567db9b974f7ebea8011655fc54040d20da6f` (+27; 584 → 611 physical lines) and `test/scripts/proveOpenCodeFullTeam.test.mjs` blob `e86f1bccd694b09956770d3879ea97ca2fc3fdfb` (+67; 906 → 973), in combined tree `f8963230fb088454a9767d25923a0fac540d369d`. Actual total is +94 lines. The initial pre-edit record and the subsequent ambiguity amendment were applied before their respective source changes. Root and independent peer read the final remote blobs, verified the exact changes and full inverses to the original files, and approved the source scope.
+
+The six closed stages observe the original environment-guard groups without changing their predicates. The existing parent failure path reprojects only a unique valid stage from its already captured output. The final parser counts the entire marker family, so a bare malformed marker beside a valid marker—in either order—cannot appear to be unique evidence; it yields `unknown`, as the two added negative controls require. Original guard refusal, child invocation, class/frame/status handling, 64 KiB stream and 1 KiB output caps, budgets and cleanup remain unchanged. No new file read, probe, timer, environment permission or retry is introduced.
+
+This is source-only qualification of the diagnostic implementation. No compiler, control, child or native execution was performed here. The actual J13 guard predicate remains unobserved until a resulting run provides the new closed evidence; no guard repair or FULL business PASS is claimed.
+
+### J14 batch — prepared source scope and retained J13 qualification
+
+This coherent batch contains 12 source paths and +390 net lines, plus this ledger: the existing-workflow exact-base History comparison (+41), packaged retained-profile failure history (+12), five existing failure-projection paths (+176), the V2 Providers-tab readiness prerequisite (+1), FULL guard-stage observation including its ambiguity correction (+94), and new-import description preservation with owner controls (+66). Each source slice follows its recorded pre-edit scope. The frozen 139-file source-size baseline is unchanged; the changed import owner is 422 lines and the legacy V2 UI harness is 304. Original functional deadlines, admission and custody requirements remain intact. The History comparison is an actual baseline E2E job for non-draft PR982 at `event.base.sha`; it has not yet run. Packaged history adds the explicitly recorded bounded failure-only file read; its retained profile records are neither atomic nor request-correlated and do not establish the failed operation's cause or effects.
+
+Retained J13 originals provide specific successful boundaries. Host Linux `149988065579` completed the full Node cohort with 282 passes and one Windows-specific skip, followed by broker (63), retained Main (216), POSIX (38), executable Node/Electron (6 each), packaging (74), and actual automatic-custody/cleanup checks. V2 Linux `149988067838` passed its genuine native tools/MCP/approval/cold-resume case (1/1), then failed the separate 240 s model probe at stage `directory` with code `cleanup_unknown`; cleanup was reported true and the cause remains unproved. Darwin native `149988066196` passed 30/30, including three actual lifecycle cases and offline restart, within its app-service/native scope. Linux Diagnostics `149988063153` passed the original Retry → restart → ready flow, then failed the later connected-summary proof. These results qualify those stated boundaries, not the entire goal or every platform.
+
+Other required outcomes remain incomplete or failed. History has no completed exact-main comparison; current platform failures and the non-atomic retained source-describe/work-sync observation remain separately scoped. Cross-team `149988221732` passed its Task Board phase and then refused the owner continuation as forbidden/not-dispatched; its missing declared profile-global admission is outside this batch. Darwin Installer `149988221748` failed its startup budget before Main/UI, and Darwin Chat `149988221741` failed a CDP Runtime.evaluate wait. Packaged controls passed 201 cases, but actual cold runs still failed at a version timeout (`149988065741`) or management availability (`149988064709`); their ZIPs remain unread. Counts/Alice `149988066356` retained the original Create form through its 240 s wait and 2364 resolved reads, without reaching native launch. Teams Windows `149988404225` failed its restored Launch-modal wait before Copy; the new-import description correction addresses the separately proven Linux Copy source omission and does not repair already-published Host settings.
+
+Security check `149999951767` still reports one HIGH and one MEDIUM finding whose current locations are not mapped; no dismissal, false-positive determination or security closure is claimed. PRMonitor CLI/device metadata success and the visual lane still running at the retained 13:55 snapshot are not treated as original-log-qualified product proof. No new census is inferred here.
+
+J14 source/readback review is not compiler, test or native execution. The resulting published head must obtain its own normal qualification; the listed J13 passes do not become J14 runtime PASS, and the remaining failures are not waived.

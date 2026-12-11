@@ -416,6 +416,32 @@ export async function verifyCatalog({ root, scenario, evaluate, send, observe, r
     }
     if (scenario === 'connected-summary') {
       const proof = connectedCountEvidence(records, transition, completedCatalog);
+      if (!proof) {
+        try {
+          const connected = records.filter((record) => directoryPage(record) &&
+            record.input.filter === 'connected' && record.input.summary === true &&
+            record.input.cursor == null);
+          const marker = 'TEST_CONNECTED_COUNT_FAILURE ' + JSON.stringify({
+            diagnosticOnly: true,
+            catalogComplete: Boolean(completedCatalog),
+            beforeFilteredCountObserved: Boolean(beforeFilteredCount),
+            transitionObserved: Boolean(transition),
+            pageCompletions: completedCatalog?.directory.map((record) => ({
+              startedAt: record.startedAt, completedAt: record.completedAt,
+              returnedCount: record.response.directory.returnedCount,
+            })) ?? [],
+            connectedCompletionCount: connected.length,
+            connectedCompletions: connected.slice(-8).map((record) => ({
+              startedAt: record.startedAt, completedAt: record.completedAt,
+              totalCount: record.response.directory.totalCount,
+              returnedCount: record.response.directory.returnedCount,
+            })),
+            beforeAt: beforeFilteredCount?.at ?? null,
+            transitionAfterAt: transition?.after.at ?? null,
+          });
+          if (Buffer.byteLength(marker + '\n', 'utf8') <= 4096) console.error(marker);
+        } catch { /* Preserve the original proof failure. */ }
+      }
       assert(proof, 'Actual filtered completion did not update count 4 before page two completed');
       await save('connected-count-proof.json', JSON.stringify(proof, null, 2));
     }

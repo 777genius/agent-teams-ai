@@ -1220,6 +1220,71 @@ describe('actual legacy source owners and existing fences', () => {
       original.sourceId
     );
   });
+  it.each([
+    ['config-only', 'TEST config description', undefined, 'TEST config description'],
+    ['metadata precedence', 'TEST config description', 'TEST metadata', 'TEST metadata'],
+    ['intentional empty metadata', 'TEST config description', '', ''],
+    ['absent in both', undefined, undefined, undefined],
+  ] as const)('captures a description: %s', async (_kind, configText, metaText, expected) => {
+    const f = fixture();
+    const configPath = join(f.team, 'config.json'), metaPath = join(f.team, 'team.meta.json');
+    const config = JSON.parse(readFileSync(configPath, 'utf8'));
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+    writeFileSync(configPath, JSON.stringify({ ...config, description: configText }));
+    writeFileSync(metaPath, JSON.stringify({ ...meta, description: metaText }));
+    const beforeConfig = readFileSync(configPath), beforeMeta = readFileSync(metaPath);
+    const snapshot = await exportStoppedTeam(f.source);
+    expect(snapshot.header.savedSettings.description).toBe(expected);
+    expect(validateStoppedSnapshot(snapshot)).toEqual(snapshot);
+    if (expected !== undefined) {
+      const changed = {
+        ...snapshot,
+        header: {
+          ...snapshot.header,
+          savedSettings: { ...snapshot.header.savedSettings, description: `${expected}!` },
+        },
+      };
+      expect(() => validateStoppedSnapshot(changed)).toThrow();
+    }
+    expect(readFileSync(configPath)).toEqual(beforeConfig);
+    expect(readFileSync(metaPath)).toEqual(beforeMeta);
+  });
+  it('preserves a saved-draft description without inventing a native config', async () => {
+    const f = fixture();
+    rmSync(f.team, { recursive: true });
+    rmSync(join(f.root, 'claude/tasks', f.teamName), { recursive: true });
+    await f.data.createTeamConfig({
+      teamName: f.teamName,
+      description: 'TEST saved-only description',
+      cwd: '/TEST/workspace',
+      providerId: 'anthropic',
+      model: 'TEST-draft-model',
+      members: [{ name: 'alice', role: 'TEST saved role' }],
+    });
+    const metaPath = join(f.team, 'team.meta.json'), before = readFileSync(metaPath);
+    const snapshot = await exportStoppedTeam(f.source);
+    expect(snapshot.header.sourceKind).toBe('saved-draft');
+    expect(snapshot.header.savedSettings.description).toBe('TEST saved-only description');
+    expect(existsSync(join(f.team, 'config.json'))).toBe(false);
+    expect(readFileSync(metaPath)).toEqual(before);
+  });
+  it.each([
+    [42, undefined],
+    ['TEST fallback', null],
+    ['TEST\0invalid', undefined],
+    ['x'.repeat(64 * 1024 + 1), undefined],
+  ])('refuses an invalid description without source writes', async (configText, metaText) => {
+    const f = fixture();
+    const configPath = join(f.team, 'config.json'), metaPath = join(f.team, 'team.meta.json');
+    const config = JSON.parse(readFileSync(configPath, 'utf8'));
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+    writeFileSync(configPath, JSON.stringify({ ...config, description: configText }));
+    writeFileSync(metaPath, JSON.stringify({ ...meta, description: metaText }));
+    const beforeConfig = readFileSync(configPath), beforeMeta = readFileSync(metaPath);
+    await expect(f.source.describe()).rejects.toMatchObject({ reason: 'source-unreadable' });
+    expect(readFileSync(configPath)).toEqual(beforeConfig);
+    expect(readFileSync(metaPath)).toEqual(beforeMeta);
+  });
   it('derives closure from real owner maps/ledger scope and preserves exact saved policy without native effects', async () => {
     const f = fixture(),
       before = readFileSync(join(f.team, 'team.meta.json'));
