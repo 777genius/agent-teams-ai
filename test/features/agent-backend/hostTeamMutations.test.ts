@@ -249,6 +249,80 @@ describe('ordinary Host Team mutation adapters', () => {
     });
     expect(f.legacy.processSend).not.toHaveBeenCalled();
   });
+  it.each([
+    ['inline code', 'Use `task://123` in the test', 'Use `task://123` in the test'],
+    [
+      'double quotes',
+      'Use "task://123" in the test',
+      'Use "task://123?team=actual-team&display=123" in the test',
+    ],
+    [
+      'single quotes',
+      "Use 'task://123' in the test",
+      "Use 'task://123?team=actual-team&display=123' in the test",
+    ],
+    [
+      'apostrophe within a genuine URL',
+      "task://123?display=it's",
+      "task://123?team=actual-team&display=it's",
+    ],
+    [
+      'fenced literal and ordinary link',
+      '```text\ntask://123\n```\n\n[#123](task://123)',
+      '```text\ntask://123\n```\n\n[#123](task://123?team=actual-team&display=123)',
+    ],
+    [
+      'literal foreign reference',
+      '`task://123?team=host-team%3ATEST-other&display=123`',
+      '`task://123?team=host-team%3ATEST-other&display=123`',
+    ],
+    [
+      'long admitted text',
+      'x'.repeat(60_001) + '\n\n`task://123` [#123](task://123)',
+      'x'.repeat(60_001) + '\n\n`task://123` [#123](task://123?team=actual-team&display=123)',
+    ],
+  ])(
+    'preserves literal task URLs and translates genuine references: %s',
+    async (_name, text, expected) => {
+      const f = fixture();
+      await f.teams.sendMessage(f.key, { member: 'alice', text });
+      const sent = f.invoke.mock.calls
+        .map(([request]) => request)
+        .filter((request) => request.operation === 'message.send');
+      expect(sent).toHaveLength(1);
+      expect(parseBackendOperation(sent[0])).toMatchObject({
+        handle: { handleId: 'TEST-A' },
+        operation: 'message.send',
+        payload: { text: expected },
+      });
+      expect(f.legacy.sendMessage).not.toHaveBeenCalled();
+    }
+  );
+
+  it('preserves task URL code in prompts and comments without bypassing real foreign references', async () => {
+    const f = fixture();
+    const text = 'Use `task://123` and [#123](task://123)';
+    const expected = 'Use `task://123` and [#123](task://123?team=actual-team&display=123)';
+    await f.teams.createTask(f.key, { subject: 'TEST literal', prompt: text, description: text });
+    await f.teams.addTaskComment(f.key, 'TEST-task', { text });
+    const commands = f.invoke.mock.calls.map(([request]) => request);
+    const create = commands.find((request) => request.operation === 'task.create');
+    const comment = commands.find((request) => request.operation === 'task.comment');
+    expect(create?.payload).toMatchObject({ prompt: expected, description: expected });
+    expect(comment?.payload).toMatchObject({ text: expected });
+    await expect(
+      f.teams.sendMessage(f.key, {
+        member: 'alice',
+        text: '[#123](task://123?team=host-team%3ATEST-other&display=123)',
+      })
+    ).rejects.toMatchObject({ code: 'unsupported', outcome: 'not-dispatched' });
+    expect(
+      f.invoke.mock.calls.filter(([request]) => request.operation === 'message.send')
+    ).toHaveLength(0);
+    expect(f.legacy.createTask).not.toHaveBeenCalled();
+    expect(f.legacy.addTaskComment).not.toHaveBeenCalled();
+  });
+
   it('round trips same-owner Task, comment and prepared Composer refs by exact immutable resource identity', async () => {
     const f = fixture(),
       target = hostTeamSelectionKey('TEST-B');

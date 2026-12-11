@@ -1,3 +1,4 @@
+import { mapMarkdownOutsideCode } from '@renderer/utils/markdownCodeRanges';
 import {
   buildTaskLinkHref,
   createEncodedTaskReference,
@@ -47,15 +48,27 @@ export function translateHostTaskReferences(
       createEncodedTaskReference(match.ref, taskId, mapTeam(teamName)) +
       result.slice(match.end);
   }
-  return result.replace(/task:\/\/[^\s<>)[\]]+/g, (href) => {
-    const ref = parseTaskLinkHref(href);
-    if (!ref) return href;
-    return buildTaskLinkHref({
-      taskId: ref.taskId,
-      displayId: ref.displayId ?? ref.taskId,
-      teamName: mapTeam(ref.teamName),
-    });
-  });
+  if (!result.includes('task://')) return result;
+  return mapMarkdownOutsideCode(
+    result,
+    (prose) =>
+      prose.replace(/task:\/\/[^\s<>)[\]"`]+/g, (href, offset: number) => {
+        // encodeURIComponent leaves apostrophes intact. Only remove a matching
+        // surrounding single-quote delimiter, not apostrophes in a real URL.
+        const quote = prose[offset - 1] === "'" && href.endsWith("'") ? "'" : '';
+        const ref = parseTaskLinkHref(quote ? href.slice(0, -1) : href);
+        if (!ref) return href;
+        return (
+          buildTaskLinkHref({
+            taskId: ref.taskId,
+            displayId: ref.displayId ?? ref.taskId,
+            teamName: mapTeam(ref.teamName),
+          }) + quote
+        );
+      }),
+    // Match the existing Main text admission bound, not the rich-rendering cap.
+    { maxInputChars: 200_000 }
+  );
 }
 
 /** A captured archive/gap identity is never a live destination or a legacy name. */
