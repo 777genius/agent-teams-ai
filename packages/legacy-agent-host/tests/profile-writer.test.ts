@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import {
+import fs, {
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -12,6 +12,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -46,6 +47,46 @@ test('acquired writer proof uses the exact root without changing lock or namespa
   writeFileSync(join(root, 'TEST-neighbor'), 'TEST ordinary sibling');
   assertAcquiredProfileWriterLease(lease, root);
 });
+
+for (const boundary of ['acquired-check', 'current', 'release'] as const) {
+  for (const loss of ['changed', 'unavailable'] as const) {
+    test(`writer ${boundary} rechecks the canonical path after ${loss} observation`, (t) => {
+      const { root, lease } = acquiredFixture(t);
+      const lock = join(root, '.legacy-agent-host-writer.lock');
+      const before = readFileSync(lock);
+      const original = fs.realpathSync;
+      let observation: 'current' | typeof loss = 'current';
+      t.mock.method(fs, 'realpathSync', (...args: Parameters<typeof original>) => {
+        if (args[0] !== root || observation === 'current') return original(...args);
+        if (observation === 'unavailable')
+          throw Object.assign(new Error('TEST canonical path unavailable'), { code: 'ENOENT' });
+        return root + '-TEST-other';
+      });
+      t.mock.method(process.hrtime, 'bigint', () => 1_000_000_000n);
+      syncBuiltinESMExports();
+      try {
+        assertAcquiredProfileWriterLease(lease, root);
+        observation = loss;
+        assert.throws(
+          () =>
+            boundary === 'acquired-check'
+              ? assertAcquiredProfileWriterLease(lease, root)
+              : boundary === 'current'
+                ? lease.assertCurrent()
+                : lease.release(),
+          ProfileWriterUnavailable
+        );
+        assert.deepEqual(readFileSync(lock), before);
+      } finally {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+      }
+      assert.throws(() => assertAcquiredProfileWriterLease(lease, root), ProfileWriterUnavailable);
+      lease.assertCurrent();
+      lease.release();
+    });
+  }
+}
 
 test('structural, copied, forged and proxied leases cannot issue acquired authority', (t) => {
   const { root, lease } = acquiredFixture(t);

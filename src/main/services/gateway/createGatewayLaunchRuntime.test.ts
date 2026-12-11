@@ -65,6 +65,8 @@ async function setup() {
     cancelTeamPurgeRetirement: vi.fn(async () => undefined),
     listPendingTeamPurgeRetirements: vi.fn(async () => []),
     readGatewayRetirementSnapshot: vi.fn(async () => ({ sources: [], bindings: [] })),
+    retainHostTeamCreation: vi.fn(async () => []),
+    forgetHostTeamCreation: vi.fn(async () => undefined),
   } satisfies Parameters<typeof createGatewayLaunchRuntime>[0]['feature'];
   const connector = {
     configureGatewayProvider: vi.fn(),

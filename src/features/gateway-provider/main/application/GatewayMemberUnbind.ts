@@ -9,7 +9,12 @@ import {
 } from './GatewayProviderStateHelpers';
 
 import type { GatewayUnbindMemberRequest } from '../../contracts/index';
-import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/application/ports';
+import type {
+  GatewayClockPort,
+  GatewayProviderStorePort,
+  GatewaySavedMemberModel,
+  GatewaySavedModelReadOptions,
+} from '../../core/application/ports';
 import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
 
 interface GatewayUnbindDraftPort {
@@ -21,8 +26,8 @@ interface GatewayUnbindDraftPort {
   getMemberModel?(
     teamName: string,
     memberName: string,
-    options?: { requireModel?: boolean; ownershipSelection?: string }
-  ): Promise<{ saved: boolean; model?: string; providerId?: string; ownershipSelection?: string }>;
+    options?: GatewaySavedModelReadOptions
+  ): Promise<GatewaySavedMemberModel>;
   hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
   configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
 }
@@ -177,6 +182,7 @@ export async function unbindGatewayMember(input: {
       } else if (draftOwner && source?.managed && drafts?.getMemberModel) {
         if (request.discardDraft) return;
         const savedModel = await drafts.getMemberModel(teamName, memberName, {
+          hostCreation: source.hostCreation,
           requireModel: true,
           ...(ownershipSelection === undefined ? {} : { ownershipSelection }),
         });

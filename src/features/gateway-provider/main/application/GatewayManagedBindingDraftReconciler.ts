@@ -1,3 +1,4 @@
+import { gatewayHostCreationForSources } from './GatewayHostCreation';
 import {
   getManagedModelRoute,
   issueGatewayBindingReceipt,
@@ -6,7 +7,12 @@ import {
   retireGatewayUsageSource,
 } from './GatewayProviderStateHelpers';
 
-import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/application/ports';
+import type {
+  GatewayClockPort,
+  GatewayProviderStorePort,
+  GatewaySavedMemberModel,
+  GatewaySavedModelReadOptions,
+} from '../../core/application/ports';
 import type { GatewayProviderState } from '../../core/domain';
 import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
 
@@ -14,18 +20,8 @@ interface GatewayManagedDraftRecoveryPort {
   getMemberModel?(
     teamName: string,
     memberName: string,
-    options?: {
-      requireModel?: boolean;
-      ownershipSelection?: string;
-      observeCommittedRoster?: boolean;
-    }
-  ): Promise<{
-    saved: boolean;
-    model?: string;
-    providerId?: string;
-    /** The explicitly requested owner whose saved roster produced this evidence. */
-    ownershipSelection?: string;
-  }>;
+    options?: GatewaySavedModelReadOptions
+  ): Promise<GatewaySavedMemberModel>;
   hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
 }
 
@@ -88,6 +84,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
   const ownershipSelection = input.ownershipSelection ?? current.ownershipSelection;
   const saved = await getMemberModel(current.teamName, current.memberName, {
     ...(input.observeCommittedRoster ? { observeCommittedRoster: true } : {}),
+    hostCreation: gatewayHostCreationForSources(currentSource, previousSource),
     requireModel:
       current.draftChange?.kind !== 'detach' &&
       (hasCommittedPreviousManagedSource || hasOtherActiveManagedSource),
@@ -174,6 +171,7 @@ export async function reconcileManagedGatewayBindingDraft(input: {
       retireGatewayUsageSource(state, ref, nowIso);
       const source = state.sources.find((entry) => entry.gatewayUsageRef === ref);
       if (!source) return;
+      delete source.hostCreation;
       if (
         !source.hasActiveBinding &&
         source.draftOnly &&
@@ -190,14 +188,15 @@ export async function reconcileManagedGatewayBindingDraft(input: {
     if (keepCurrent) {
       // The exact route saved by the requested owner is this binding's saved-roster
       // provenance, e.g. a save-only Host Create of a draft authored by team name.
-      if (saved.ownershipSelection) {
+      if (saved.ownershipSelection)
         state.bindings[index].ownershipSelection = saved.ownershipSelection;
-        if (currentStoredSource) currentStoredSource.ownershipSelection = saved.ownershipSelection;
-      }
       delete state.bindings[index].draftOwner;
       delete state.bindings[index].legacyDraftObservation;
       delete state.bindings[index].draftChange;
       if (currentStoredSource) {
+        delete currentStoredSource.hostCreation;
+        if (saved.ownershipSelection)
+          currentStoredSource.ownershipSelection = saved.ownershipSelection;
         currentStoredSource.hasActiveBinding = true;
         delete currentStoredSource.lastUnboundAt;
         delete currentStoredSource.draftOnly;
@@ -211,11 +210,16 @@ export async function reconcileManagedGatewayBindingDraft(input: {
         (entry) => entry.gatewayUsageRef === previous.gatewayUsageRef
       );
       if (restoredSource) {
+        delete restoredSource.hostCreation;
+        if (saved.ownershipSelection) restoredSource.ownershipSelection = saved.ownershipSelection;
         const boundAt = issueGatewayBindingReceipt(state, restoredSource, now, current.boundAt);
         state.bindings[index] = {
           teamName: current.teamName,
           memberName: current.memberName,
-          ownershipSelection: previous.ownershipSelection ?? previousSource?.ownershipSelection,
+          ownershipSelection:
+            saved.ownershipSelection ??
+            previous.ownershipSelection ??
+            previousSource?.ownershipSelection,
           profileId: previous.profileId,
           apiKeyRef: previous.apiKeyRef,
           gatewayUsageRef: previous.gatewayUsageRef,

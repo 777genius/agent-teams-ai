@@ -1,4 +1,19 @@
-import type { GatewayProviderState } from '../domain';
+import type { GatewayHostCreationReceipt, GatewayProviderState } from '../domain';
+
+export interface GatewaySavedModelReadOptions {
+  requireModel?: boolean;
+  ownershipSelection?: string;
+  observeCommittedRoster?: boolean;
+  hostCreation?: GatewayHostCreationReceipt;
+}
+
+export interface GatewaySavedMemberModel {
+  saved: boolean;
+  model?: string;
+  providerId?: string;
+  /** Set only for evidence read from the explicitly requested owner's saved roster. */
+  ownershipSelection?: string;
+}
 
 export interface GatewayProviderStorePort {
   read(): Promise<GatewayProviderState>;

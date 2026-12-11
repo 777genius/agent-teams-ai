@@ -4,13 +4,19 @@ import { readGatewayLegacyDraftObservation } from '../../core/domain';
 
 import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
 import {
+  getManagedModelRoute,
   isGatewayCredentialCleanupPending,
   removeUnreferencedGatewayCredentials,
   retainGatewayCredentialCleanup,
   retireGatewayUsageSource,
 } from './GatewayProviderStateHelpers';
 
-import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/application/ports';
+import type {
+  GatewayClockPort,
+  GatewayProviderStorePort,
+  GatewaySavedMemberModel,
+  GatewaySavedModelReadOptions,
+} from '../../core/application/ports';
 import type { GatewayLegacyDraftObservation } from '../../core/domain';
 import type { GatewayCredentialStore } from '../adapters/output/GatewayCredentialStore';
 
@@ -23,8 +29,8 @@ interface GatewayDraftRecoveryPort {
   getMemberModel?(
     teamName: string,
     memberName: string,
-    options?: { requireModel?: boolean; ownershipSelection?: string }
-  ): Promise<{ saved: boolean; model?: string; providerId?: string }>;
+    options?: GatewaySavedModelReadOptions
+  ): Promise<GatewaySavedMemberModel>;
   hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
   onRecoveryFailure?(teamName: string): void;
   configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
@@ -270,13 +276,29 @@ export async function recoverGatewayDraftBindings(input: {
         ))
   )) {
     await attempt(receipt.teamName, async () => {
-      const saved = isGatewayCredentialCleanupPending(receipt)
-        ? false
-        : await drafts.isMemberSaved(
-            receipt.teamName,
-            receipt.memberName,
-            receipt.ownershipSelection
-          );
+      let saved: boolean;
+      let ownershipSelection: string | undefined;
+      if (receipt.hostCreation) {
+        if (!drafts.getMemberModel) throw new Error('Host creation ownership is unavailable.');
+        const original = await drafts.getMemberModel(receipt.teamName, receipt.memberName, {
+          requireModel: false,
+          ownershipSelection: receipt.ownershipSelection,
+          hostCreation: receipt.hostCreation,
+        });
+        saved =
+          original.saved &&
+          original.providerId === 'opencode' &&
+          original.model === getManagedModelRoute(receipt);
+        ownershipSelection = original.ownershipSelection;
+      } else {
+        saved = isGatewayCredentialCleanupPending(receipt)
+          ? false
+          : await drafts.isMemberSaved(
+              receipt.teamName,
+              receipt.memberName,
+              receipt.ownershipSelection
+            );
+      }
       const used = await drafts.hasSourceHistory(receipt.gatewayUsageRef);
       const removedStorageRef = await store.mutate((state) => {
         const source = state.sources.find(
@@ -299,6 +321,8 @@ export async function recoverGatewayDraftBindings(input: {
         )
           return;
         if (saved || used || source.hasRuntimeArtifact) {
+          delete source.hostCreation;
+          if (ownershipSelection) source.ownershipSelection = ownershipSelection;
           delete source.draftOnly;
           delete source.draftOwner;
           delete source.legacyDraftObservation;

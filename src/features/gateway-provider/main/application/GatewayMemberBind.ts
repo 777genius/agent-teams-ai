@@ -12,6 +12,7 @@ import {
   matchesSourceCredential,
 } from '../adapters/output/GatewayCredentialStore';
 
+import { gatewayHostCreationForSources } from './GatewayHostCreation';
 import {
   getManagedModelRoute,
   issueGatewayBindingReceipt,
@@ -113,6 +114,7 @@ export async function bindGatewayMember(
     );
     const savedModel = managedDraft
       ? await deps.drafts!.getMemberModel!(teamName, memberName, {
+          hostCreation: gatewayHostCreationForSources(previousSource, retainedSource),
           requireModel,
           ...(ownershipSelection === undefined ? {} : { ownershipSelection }),
         })

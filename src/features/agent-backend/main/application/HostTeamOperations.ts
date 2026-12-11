@@ -71,7 +71,12 @@ export function createConfiguredTeamOperation(options: {
         receipt = await client.create(commandId, payload, guard);
       } catch (originalError) {
         // An uncertain response permits one original read, never a replacement create.
-        receipt = await client.lookup(commandId, payload, guard);
+        try {
+          receipt = await client.lookup(commandId, payload, guard);
+        } catch {
+          // A refused recovery read cannot downgrade the original dispatch's uncertainty.
+          throw originalError;
+        }
         if (!receipt) throw originalError;
       }
       if (receipt.commandId !== commandId || receipt.phase !== 'published')

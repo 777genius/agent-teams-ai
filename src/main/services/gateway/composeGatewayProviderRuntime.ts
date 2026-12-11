@@ -79,8 +79,11 @@ export function composeGatewayProviderRuntime(deps: {
         hostOwnership,
         (team, member, route) => isGatewayManagedModelSaved(getTeamsBasePath(), team, member, route)
       ),
-      getMemberModel: createGatewaySavedModelReader(hostOwnership, (team, member, options) =>
-        getGatewayMemberSavedModel(getTeamsBasePath(), team, member, options)
+      getMemberModel: createGatewaySavedModelReader(
+        hostOwnership,
+        (team, member, options) =>
+          getGatewayMemberSavedModel(getTeamsBasePath(), team, member, options),
+        deps.readHostOperation
       ),
       hasSourceHistory: (ref) => gatewayLaunchRuntime.hasSourceHistory(ref),
       onRecoveryFailure: () =>

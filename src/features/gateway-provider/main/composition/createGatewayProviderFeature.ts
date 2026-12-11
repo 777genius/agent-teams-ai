@@ -12,7 +12,7 @@ import type {
   GetTokManagedBinding,
 } from '../../contracts/index';
 import type { GatewayModelUsage, GatewayUsageSourceInfo } from '../../core/application/usage';
-import type { GatewayPurgeRetirementIntent } from '../../core/domain';
+import type { GatewayHostCreationReceipt, GatewayPurgeRetirementIntent } from '../../core/domain';
 import type { GatewayProviderServiceDeps } from '../application/GatewayProviderService';
 import type {
   ResolvedMemberGatewayConnection,
@@ -61,6 +61,10 @@ export interface GatewayProviderFeatureFacade {
     receipts: Parameters<GatewayProviderService['retireMemberBindings']>[1],
     assertCurrent: () => void
   ): Promise<void>;
+  retainHostTeamCreation(
+    receipts: readonly GatewayHostCreationReceipt[]
+  ): Promise<GatewayHostCreationReceipt[]>;
+  forgetHostTeamCreation(receipts: readonly GatewayHostCreationReceipt[]): Promise<void>;
   prepareTeamPurgeRetirement(input: Omit<GatewayPurgeRetirementIntent, 'receipts'>): Promise<void>;
   completeTeamPurgeRetirement(
     identity: Omit<GatewayPurgeRetirementIntent, 'receipts'>
@@ -144,6 +148,8 @@ export function createGatewayProviderFeature(deps: {
       service.unbindTeam(teamName, assertCurrent),
     retireMemberGatewayBindings: (teamName, receipts, assertCurrent) =>
       service.retireMemberBindings(teamName, receipts, assertCurrent),
+    retainHostTeamCreation: (receipts) => service.retainHostTeamCreation(receipts),
+    forgetHostTeamCreation: (receipts) => service.forgetHostTeamCreation(receipts),
     prepareTeamPurgeRetirement: (input) => service.prepareTeamPurgeRetirement(input),
     completeTeamPurgeRetirement: (identity) => service.completeTeamPurgeRetirement(identity),
     cancelTeamPurgeRetirement: (identity) => service.cancelTeamPurgeRetirement(identity),

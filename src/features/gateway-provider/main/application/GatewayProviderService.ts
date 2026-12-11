@@ -23,6 +23,7 @@ import {
   hasLiveDraftOwnerProcess,
   recoverGatewayDraftBindings,
 } from './GatewayDraftBindingRecovery';
+import { forgetHostTeamCreation, retainHostTeamCreation } from './GatewayHostCreation';
 import { reconcileManagedGatewayBindingDraft } from './GatewayManagedBindingDraftReconciler';
 import { bindGatewayMember } from './GatewayMemberBind';
 import { unbindGatewayMember } from './GatewayMemberUnbind';
@@ -37,10 +38,16 @@ import type {
   GatewayUnbindMemberRequest,
   GetTokManagedBinding,
 } from '../../contracts/index';
-import type { GatewayClockPort, GatewayProviderStorePort } from '../../core/application/ports';
+import type {
+  GatewayClockPort,
+  GatewayProviderStorePort,
+  GatewaySavedMemberModel,
+  GatewaySavedModelReadOptions,
+} from '../../core/application/ports';
 import type { GatewayModelUsage, GatewayUsageSourceInfo } from '../../core/application/usage';
 import type {
   GatewayConnectionSpec,
+  GatewayHostCreationReceipt,
   GatewayProviderState,
   GatewayPurgeRetirementIntent,
   GatewayUsageSource,
@@ -96,18 +103,8 @@ export interface GatewayProviderServiceDeps {
     getMemberModel?(
       teamName: string,
       memberName: string,
-      options?: {
-        requireModel?: boolean;
-        ownershipSelection?: string;
-        observeCommittedRoster?: boolean;
-      }
-    ): Promise<{
-      saved: boolean;
-      model?: string;
-      providerId?: string;
-      /** Set only for evidence read from the explicitly requested owner's saved roster. */
-      ownershipSelection?: string;
-    }>;
+      options?: GatewaySavedModelReadOptions
+    ): Promise<GatewaySavedMemberModel>;
     hasSourceHistory(gatewayUsageRef: string): Promise<boolean>;
     onRecoveryFailure?(teamName: string): void;
     configurationOperation(teamName: string, operation: () => Promise<void>): Promise<void>;
@@ -409,6 +406,16 @@ export class GatewayProviderService {
     assertCurrent: () => void
   ): Promise<void> {
     return this.retireBindings(teamName, receipts, assertCurrent);
+  }
+
+  retainHostTeamCreation(
+    receipts: readonly GatewayHostCreationReceipt[]
+  ): Promise<GatewayHostCreationReceipt[]> {
+    return retainHostTeamCreation(this.store, receipts);
+  }
+
+  forgetHostTeamCreation(receipts: readonly GatewayHostCreationReceipt[]): Promise<void> {
+    return forgetHostTeamCreation(this.store, receipts);
   }
 
   prepareTeamPurgeRetirement(input: Omit<GatewayPurgeRetirementIntent, 'receipts'>): Promise<void> {

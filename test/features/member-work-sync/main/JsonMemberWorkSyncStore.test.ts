@@ -336,10 +336,22 @@ describe('JsonMemberWorkSyncStore', () => {
       const metrics = await store.readTeamMetrics('team-a');
       expect(metrics.memberCount).toBe(origin === 'legacy-event' ? 0 : 1);
       expect(metrics.actionableItemCount).toBe(origin === 'legacy-event' ? 0 : 1);
-      expect(metrics.recentEvents).toEqual(origin === 'legacy-event' ? [event] : []);
+      expect(metrics.recentEvents).toEqual(
+        origin === 'legacy-event'
+          ? [event]
+          : ['status_evaluated', 'would_nudge'].map((kind) => ({
+              ...event,
+              id: expect.stringMatching(/^member-work-sync-metric:[a-f0-9]{64}$/),
+              kind,
+            }))
+      );
+      expect(new Set(metrics.recentEvents.map(({ id }) => id)).size).toBe(
+        metrics.recentEvents.length
+      );
       const index = JSON.parse(await readFile(paths.getMetricsIndexPath('team-a'), 'utf8'));
       expect(Object.keys(index.members)).toEqual(origin === 'legacy-event' ? [] : ['bob']);
       expect(index.recentEvents).toEqual(metrics.recentEvents);
+      expect((await store.readTeamMetrics('team-a')).recentEvents).toEqual(metrics.recentEvents);
     }
   );
 

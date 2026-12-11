@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
@@ -8,12 +9,41 @@ import { atomicWriteAsync, syncDirectoryDurably } from '@main/utils/atomicWrite'
 
 import { readGetTokManagedBinding } from '../../contracts/managedBinding';
 import { GatewayStorePublicationError } from '../../core/application/ports';
-import { readGatewayLegacyDraftObservation } from '../../core/domain';
+import {
+  readGatewayHostCreationReceipt,
+  readGatewayLegacyDraftObservation,
+} from '../../core/domain';
 
 import type { GatewayProviderStorePort } from '../../core/application/ports';
 import type { GatewayBindingDraftChange, GatewayProviderState } from '../../core/domain';
 
 const MAX_STORE_BYTES = 4 * 1024 * 1024;
+
+/** One exact creation payload may own many sources; store its bytes only once. */
+function serializeState(state: GatewayProviderState): string {
+  const hostCreationPayloads: Record<string, string> = {};
+  const sources = state.sources.map((source) => {
+    if (!source.hostCreation) return source;
+    const { payloadJson, ...receipt } = source.hostCreation;
+    const payloadRef = createHash('sha256').update(payloadJson).digest('hex');
+    if (
+      hostCreationPayloads[payloadRef] !== undefined &&
+      hostCreationPayloads[payloadRef] !== payloadJson
+    )
+      throw new Error('Conflicting Host creation payload identity.');
+    hostCreationPayloads[payloadRef] = payloadJson;
+    return { ...source, hostCreation: { ...receipt, payloadRef } };
+  });
+  return `${JSON.stringify(
+    {
+      ...state,
+      sources,
+      ...(Object.keys(hostCreationPayloads).length ? { hostCreationPayloads } : {}),
+    },
+    null,
+    2
+  )}\n`;
+}
 
 function emptyState(): GatewayProviderState {
   return { schemaVersion: 2, profiles: [], bindings: [], sources: [], bindingWatermarks: {} };
@@ -75,6 +105,9 @@ function normalizeState(value: unknown): GatewayProviderState {
   const profiles = Array.isArray(record.profiles) ? record.profiles : [];
   const bindings = Array.isArray(record.bindings) ? record.bindings : [];
   const sources = Array.isArray(record.sources) ? record.sources : [];
+  const hostCreationPayloads = asRecord(record.hostCreationPayloads);
+  if (record.hostCreationPayloads !== undefined && !hostCreationPayloads)
+    throw new Error('Invalid Host creation payloads.');
   if (record.bindingWatermarks !== undefined && !asRecord(record.bindingWatermarks))
     throw new Error('Invalid gateway binding watermarks');
   const bindingWatermarks = Object.fromEntries(
@@ -212,6 +245,31 @@ function normalizeState(value: unknown): GatewayProviderState {
         (hasManagedStorageRef && secretStorageRef.length === 'gettok:'.length)
       )
         throw new Error('Gateway credential storage does not match its GetTok ownership.');
+      const encodedCreation = asRecord(source?.hostCreation);
+      const payloadRef = encodedCreation?.payloadRef;
+      let originalCreation = source?.hostCreation;
+      if (payloadRef !== undefined) {
+        const payloadJson =
+          typeof payloadRef === 'string' ? hostCreationPayloads?.[payloadRef] : undefined;
+        if (
+          typeof payloadJson !== 'string' ||
+          encodedCreation?.payloadJson !== undefined ||
+          createHash('sha256').update(payloadJson).digest('hex') !== payloadRef
+        )
+          throw new Error('The original Host creation payload is unavailable.');
+        originalCreation = { ...encodedCreation, payloadJson };
+      }
+      const hostCreation =
+        originalCreation === undefined
+          ? undefined
+          : readGatewayHostCreationReceipt(originalCreation);
+      if (
+        hostCreation &&
+        (hostCreation.gatewayUsageRef !== gatewayUsageRef ||
+          hostCreation.teamName !== teamName ||
+          hostCreation.memberName !== memberName)
+      )
+        throw new Error('The Host creation receipt does not own its gateway source.');
       return [
         {
           gatewayUsageRef,
@@ -238,6 +296,7 @@ function normalizeState(value: unknown): GatewayProviderState {
           draftOnly: source?.draftOnly === true ? true : undefined,
           draftOwner: readString(source?.draftOwner),
           ownershipSelection: readOwnershipSelection(source?.ownershipSelection),
+          ...(hostCreation ? { hostCreation } : {}),
           legacyDraftObservation: readGatewayLegacyDraftObservation(
             source?.legacyDraftObservation,
             readString(source?.draftOwner),
@@ -286,7 +345,7 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
             // Identical prior bytes cannot prove this failed write reached publication.
             if (JSON.stringify(draft) === JSON.stringify(current)) throw error;
             const visible = await readFile(this.filePath, 'utf8').catch(() => undefined);
-            if (visible !== `${JSON.stringify(draft, null, 2)}\n`) throw error;
+            if (visible !== serializeState(draft)) throw error;
             try {
               await this.confirmDurability();
             } catch (confirmationError) {
@@ -324,7 +383,7 @@ export class JsonGatewayProviderStore implements GatewayProviderStorePort {
   }
 
   private async writeState(state: GatewayProviderState, assertCurrent?: () => void): Promise<void> {
-    const serialized = `${JSON.stringify(state, null, 2)}\n`;
+    const serialized = serializeState(state);
     if (Buffer.byteLength(serialized, 'utf8') > MAX_STORE_BYTES) {
       throw new Error('Gateway provider store exceeds its size limit');
     }

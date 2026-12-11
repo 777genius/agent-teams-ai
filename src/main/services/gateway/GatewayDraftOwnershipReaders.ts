@@ -1,10 +1,19 @@
-import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import {
+  createTeamRegistryPayloadSchema,
+  teamRegistryReceiptSchema,
+} from '@agent-teams/legacy-agent-host/team-registry/contracts';
+import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 
 import { configuredHostGatewayMembers } from './HostGatewayModelSelection';
 
 import type { createHostGatewayTeamOwnership, HostReads } from './HostGatewayTeamOwnership';
+import type { HostTeamOperation } from '@features/agent-backend/main';
+import type {
+  GatewaySavedMemberModel,
+  GatewaySavedModelReadOptions,
+} from '@features/gateway-provider/main';
 
-/** Read the original logical owner's saved model; explicit legacy selections never query Host. */
+/** Only a retained original Host create may upgrade a plain draft name to its saved owner. */
 export function createGatewaySavedModelReader(
   hostOwnership:
     | Pick<ReturnType<typeof createHostGatewayTeamOwnership>, 'getMemberModel'>
@@ -13,17 +22,56 @@ export function createGatewaySavedModelReader(
     teamName: string,
     memberName: string,
     options?: { requireModel?: boolean }
-  ) => Promise<{ saved: boolean; model?: string }>
+  ) => Promise<{ saved: boolean; model?: string }>,
+  readCreation?: (operation: HostTeamOperation) => Promise<unknown>
 ) {
   return async (
     teamName: string,
     memberName: string,
-    options: {
-      requireModel?: boolean;
-      ownershipSelection?: string;
-      observeCommittedRoster?: boolean;
-    } = {}
-  ) => {
+    options: GatewaySavedModelReadOptions = {}
+  ): Promise<GatewaySavedMemberModel> => {
+    const original = options.hostCreation;
+    if (original) {
+      if (
+        !readCreation ||
+        !hostOwnership ||
+        original.teamName !== teamName ||
+        original.memberName !== memberName
+      )
+        throw new Error('The original Host creation ownership is unavailable.');
+      const payload = createTeamRegistryPayloadSchema.parse(JSON.parse(original.payloadJson));
+      if (payload.contextId !== original.contextId || payload.teamName !== teamName)
+        throw new Error('The original Host creation intent changed.');
+      const receipt = teamRegistryReceiptSchema.parse(
+        await readCreation({
+          ownerResourceRef: original.ownerResourceRef,
+          contextId: original.contextId,
+          commandId: original.commandId,
+          method: 'team.registry.create',
+          payload,
+        })
+      );
+      if (
+        receipt.commandId !== original.commandId ||
+        receipt.phase !== 'published' ||
+        receipt.record.contextId !== original.contextId ||
+        receipt.record.teamName !== teamName ||
+        receipt.record.projectContext
+      )
+        throw new Error('The original Host creation is not confirmed. Refresh and retry.');
+      const ownershipSelection = hostTeamSelectionKey(receipt.record.binding.handleId);
+      if (
+        isHostTeamSelectionKey(options.ownershipSelection ?? '') &&
+        options.ownershipSelection !== ownershipSelection
+      )
+        throw new Error('The original Host creation owner changed.');
+      const saved = await hostOwnership.getMemberModel(teamName, memberName, {
+        ...options,
+        ownershipSelection,
+      });
+      if (!saved) throw new Error('The original Host saved configuration is unavailable.');
+      return { ...saved, ownershipSelection };
+    }
     const explicitLegacy =
       options.ownershipSelection !== undefined &&
       !isHostTeamSelectionKey(options.ownershipSelection);

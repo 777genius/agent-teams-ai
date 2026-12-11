@@ -88,9 +88,44 @@ export interface SecretFingerprintKdf {
   salt: string;
 }
 
+/** Exact save-only Host intent captured before dispatch while this funding receipt is owned. */
+export interface GatewayHostCreationReceipt {
+  ownerResourceRef: string;
+  contextId: string;
+  commandId: string;
+  payloadJson: string;
+  teamName: string;
+  memberName: string;
+  gatewayUsageRef: string;
+  boundAt: string;
+}
+
+export function readGatewayHostCreationReceipt(value: unknown): GatewayHostCreationReceipt {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Invalid Host gateway creation receipt.');
+  const record = value as Record<string, unknown>;
+  const keys = [
+    'ownerResourceRef',
+    'contextId',
+    'commandId',
+    'payloadJson',
+    'teamName',
+    'memberName',
+    'gatewayUsageRef',
+    'boundAt',
+  ] as const;
+  for (const key of keys)
+    if (typeof record[key] !== 'string' || !record[key].trim() || record[key].includes('\0'))
+      throw new Error('Invalid Host gateway creation receipt.');
+  return Object.fromEntries(
+    keys.map((key) => [key, record[key]])
+  ) as unknown as GatewayHostCreationReceipt;
+}
+
 export interface GatewayUsageSource {
   /** Original saved-roster selection; never inferred from a colliding team name. */
   ownershipSelection?: string;
+  hostCreation?: GatewayHostCreationReceipt;
   fundingSource?: 'gettok' | 'other';
   managed?: GetTokManagedBinding;
   gatewayUsageRef: string;

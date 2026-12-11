@@ -33,6 +33,7 @@ import {
   publishHostDispatch,
 } from './HostGatewayPreparationCleanup';
 import { createHostGatewayRosterConfiguration } from './HostGatewayRosterConfiguration';
+import { withHostGatewaySavedCreation } from './HostGatewaySavedCreation';
 import {
   createHostGatewayTeamOwnership,
   createRosterCaptureObserver,
@@ -73,6 +74,8 @@ export function createHostGatewayRuntime(deps: {
     | 'cancelTeamPurgeRetirement'
     | 'listPendingTeamPurgeRetirements'
     | 'readGatewayRetirementSnapshot'
+    | 'retainHostTeamCreation'
+    | 'forgetHostTeamCreation'
   >;
   connector: Pick<OpenCodeLocalProviderConnector, 'configureGatewayProvider'>;
   metadata: HostGatewayMetadata;
@@ -784,9 +787,12 @@ export function createHostGatewayRuntime(deps: {
     }
   };
   return {
-    operations: Object.assign(withHostRosterBindingRetirement(operations, deps), {
-      withRosterConfiguration: createHostGatewayRosterConfiguration(deps),
-    }),
+    operations: Object.assign(
+      withHostGatewaySavedCreation(withHostRosterBindingRetirement(operations, deps), deps),
+      {
+        withRosterConfiguration: createHostGatewayRosterConfiguration(deps),
+      }
+    ),
     reconcile,
   };
 }
