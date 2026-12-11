@@ -1,4 +1,4 @@
-import type { ReviewFlow, ReviewFlowPolicy, ReviewFlowSettings } from '../../contracts/types';
+import type { ReviewFlow, ReviewFlowPolicy, ReviewFlowSettings } from '../../contracts/settings.ts';
 
 /**
  * Values are owned here for the TypeScript side. The controller (agent-teams-controller/src/internal/reviewFlow.js)

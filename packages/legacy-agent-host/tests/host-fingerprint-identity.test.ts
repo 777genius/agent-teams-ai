@@ -296,6 +296,30 @@ test('Windows equivalent drive and extended-length root spellings preserve the s
   }
 });
 
+test('an ancestor alias cannot retain a captured header even when the physical root is unchanged', t => {
+  const f = fixture(t), parent = join(f.parent, 'original-parent');
+  const retained = join(f.parent, 'retained-parent'), root = join(parent, 'host');
+  mkdirSync(parent);
+  mkdirSync(root);
+  const store = new FileHostFingerprintIdentity(root, f.identity, () => {});
+  const original = store.createInitial(() => {}), bytes = readFileSync(join(root, filename));
+  const before = lstatSync(root, { bigint: true });
+  renameSync(parent, retained);
+  symlinkSync(retained, parent, process.platform === 'win32' ? 'junction' : 'dir');
+  const aliased = lstatSync(root, { bigint: true });
+  assert.equal(aliased.dev, before.dev);
+  assert.equal(aliased.ino, before.ino);
+  assert.equal(aliased.isSymbolicLink(), false);
+  assert.throws(() => original.assertCurrent(), unavailable);
+  assert.throws(() => new FileHostFingerprintIdentity(root, f.identity, () => {}), unavailable);
+  assert.equal(readFileSync(join(root, filename)).equals(bytes), true);
+  unlinkSync(parent);
+  renameSync(retained, parent);
+  assert.equal(readFileSync(join(root, filename)).equals(bytes), true);
+  assert.throws(() => original.assertCurrent(), unavailable);
+  assert.deepEqual(new FileHostFingerprintIdentity(root, f.identity, () => {}).readExisting()?.value, original.value);
+});
+
 test('symlinked headers and root aliases are refused without following or replacing them', t => {
   const f = fixture(t), target = join(f.parent, 'target'), alias = join(f.parent, 'root-alias');
   f.open().createInitial(() => {});

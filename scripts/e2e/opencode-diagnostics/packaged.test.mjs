@@ -3,7 +3,7 @@ import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import { execFile } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, writeFile, symlink, rm, stat, readdir, rename } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, symlink, rm, stat, readdir, rename, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -837,7 +837,7 @@ test('only exact packaged file entrypoint after ownership proof, never arbitrary
 });
 
 async function packagedHostFixture(t) {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'packaged Host TEST-'));
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'packaged Host TEST-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const resources = path.join(root, 'resources');
   const lock = JSON.parse(await readFile(new URL('../../../legacy-host.lock.json', import.meta.url), 'utf8'));
@@ -2098,7 +2098,7 @@ test('explicit candidate evidence survives real seed-to-start manifest handoff',
   await writeFile(
     platform,
     `
-    export { sameIdentity, ownedTree } from ${JSON.stringify(platformHelper.href)};
+    export { sameIdentity, ownedTree, windowsBuildEnvironmentPresence, projectWindowsBuildResult } from ${JSON.stringify(platformHelper.href)};
     export const assertPortAvailable = () => { throw new Error('TEST_HANDOFF_VERIFIED_BEFORE_LAUNCH'); };
     export const powershell = () => { throw new Error('TEST_HANDOFF_UNEXPECTED_POWERSHELL'); };
     // This packaged-only mock must expose the dev E2E port helper, but never use it.

@@ -3,7 +3,7 @@ import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { hostTeamRunId, hostTeamSelectionKey } from '../../../src/features/agent-backend/contracts';
-import { HostClientError } from '../../../src/features/agent-backend/main';
+import { HostClientError, parseRosterReplacement } from '../../../src/features/agent-backend/main';
 import { registerTeamRoutes } from '../../../src/main/http/teams';
 import { createHostTeamHttp } from '../../../src/main/http/teams/createHostTeamHttp';
 import { capturedHostTeamReadsFixture } from '../../features/agent-backend/fixtures/capturedHostTeamReadsFixture';
@@ -11,11 +11,11 @@ import { capturedHostTeamReadsFixture } from '../../features/agent-backend/fixtu
 import type {
   BackendLaunchConfigurationView,
   BackendOperationRequest,
-  BackendRosterReplacement,
 } from '../../../src/features/agent-backend/contracts';
 import type { DesktopBackendFeature } from '../../../src/features/agent-backend/main';
 import type { HttpServices } from '../../../src/main/http';
 import type { HttpAgentBackendScope } from '../../../src/main/http/agentBackend';
+import type { InjectOptions } from 'fastify';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -59,7 +59,8 @@ function setup(selected = true) {
     await app.close();
     source.dispose();
   });
-  const post = (url: string, payload: unknown) => app.inject({ method: 'POST', url, payload });
+  const post = (url: string, payload: InjectOptions['payload']) =>
+    app.inject({ method: 'POST', url, payload });
   return { source, app, feature, scope, legacy, post, createConfiguredTeam };
 }
 
@@ -88,7 +89,7 @@ function launchProtocol(
       if (request.method === 'team.roster.replace') {
         const value = logical.human.replaceRoster({
           commandId: request.commandId,
-          ...(request.payload as BackendRosterReplacement),
+          ...parseRosterReplacement(request.payload),
         });
         if (unknownRoster) {
           unknownRoster = false;
@@ -97,9 +98,12 @@ function launchProtocol(
         return JSON.parse(JSON.stringify({ ok: true, value }));
       }
       if (request.method === 'team.roster.lookup') {
+        const payload = request.payload;
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload))
+          throw new Error('Invalid TEST roster lookup');
         const value = logical.human.lookupRoster(
           request.commandId,
-          (request.payload as { expected: BackendRosterReplacement }).expected
+          parseRosterReplacement(payload.expected)
         );
         return JSON.parse(JSON.stringify({ ok: true, value: value ?? null }));
       }
@@ -133,7 +137,8 @@ function launchProtocol(
     members: [{ memberId: 'lead', label: 'team-lead', role: 'lead', selected: null }],
   };
   const original = f.source.facade.invoke.bind(f.source.facade);
-  vi.spyOn(f.source.facade, 'invoke').mockImplementation(async (request, guard) => {
+  vi.spyOn(f.source.facade, 'invoke').mockImplementation(async (value, guard) => {
+    const request = f.source.facade.validate(value);
     calls.push(structuredClone(request));
     if (guard?.isCurrent() === false)
       return { ok: false, code: 'forbidden', outcome: 'not-dispatched' };
@@ -152,7 +157,7 @@ function launchProtocol(
           ok: true,
           value: {
             kind: 'team-project-context',
-            ...((request.payload as { board?: true }).board ? { boardReady } : {}),
+            ...(request.payload.board ? { boardReady } : {}),
             histories: child
               ? [
                   {
@@ -270,7 +275,7 @@ describe('published Team HTTP routes on the captured Host', () => {
       const original = vi.mocked(f.source.facade.invoke).getMockImplementation()!;
       vi.mocked(f.source.facade.invoke).mockImplementation(async (request, guard) => {
         const result = await original(request, guard);
-        if (request.operation === operation) f.source.revokeContext();
+        if (f.source.facade.validate(request).operation === operation) f.source.revokeContext();
         return result;
       });
       const result = await f.post(`/api/teams/${encodeURIComponent(protocol.logical.key)}/launch`, {
@@ -447,6 +452,33 @@ describe('published Team HTTP routes on the captured Host', () => {
     ).toBe(true);
     expect(f.createConfiguredTeam).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    'GET retains the captured project mode in its HTTP projection (shared=%s)',
+    async (shared) => {
+      const f = setup(),
+        protocol = launchProtocol(f, shared),
+        original = protocol.logical.human.readRoster();
+      const response = await f.app.inject(
+        `/api/teams/${encodeURIComponent(protocol.logical.key)}?configuration=1`
+      );
+      expect(response.statusCode).toBe(200);
+      const projectContextMode = shared ? 'shared' : 'per_project';
+      expect(response.json()).toMatchObject({
+        config: { projectContextMode, projectPath: '/TEST/project' },
+        savedRequest: { projectContextMode, savedSettingsFingerprint: original.revision },
+        roster: { savedSettings: { projectContextMode } },
+      });
+      expect(protocol.logical.human.readRoster()).toEqual(original);
+      expect(
+        protocol.calls.every((call) =>
+          ['team.snapshot', 'team.roster.read', 'team.lifecycle.read'].includes(call.operation)
+        )
+      ).toBe(true);
+      expect(f.createConfiguredTeam).not.toHaveBeenCalled();
+      expect(f.legacy.getTeamData).not.toHaveBeenCalled();
+    }
+  );
 
   it('keeps a revoked or unavailable Host closed instead of reading or writing a legacy target', async () => {
     const f = setup(),

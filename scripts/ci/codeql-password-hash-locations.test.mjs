@@ -185,6 +185,46 @@ for (const [name, mutate] of [
   });
 }
 
+test('observes other-rule primary coordinates without changing the password-hash artifact', () => {
+  const source = fixture();
+  const rows = [];
+  source.runs[0].tool.driver.rules.push(
+    { id: 'js/code-injection', properties: { 'security-severity': '8.8', token: privateText } },
+    { id: 'js/unsafe-deserialization', properties: { 'security-severity': privateText } }
+  );
+  const inconsistent = location();
+  inconsistent.physicalLocation.region.endLine = 1;
+  source.runs[0].results.push(
+    {
+      ruleId: 'js/code-injection',
+      ruleIndex: 1,
+      locations: [location('src/source.ts', 41), inconsistent, location('../private.ts')],
+      message: { text: privateText },
+    },
+    {
+      ruleId: 'js/unsafe-deserialization',
+      ruleIndex: 2,
+      locations: [location('src/sink.ts', 42)],
+    },
+    { ruleId: 'js/xss', locations: [location('src/sink.ts', 43)] }
+  );
+  const expected = collect(source);
+  const observed = collect(source, {
+    ...options,
+    observePrimary: (entry, count = 1, truncated = false) => rows.push({ entry, count, truncated }),
+  });
+  assert.deepEqual(observed, expected);
+  assert.deepEqual(rows.map((row) => row.entry), [
+    { ruleId, path: 'src/sink.ts', line: 27 },
+    { ruleId: 'js/code-injection', path: 'src/source.ts', line: 41, securitySeverity: 8.8 },
+    null,
+    null,
+    { ruleId: 'js/unsafe-deserialization', path: 'src/sink.ts', line: 42 },
+    { ruleId: 'js/xss', path: 'src/sink.ts', line: 43 },
+  ]);
+  assert.doesNotMatch(JSON.stringify(rows), /PRIVATE|snippet|properties|message|private\.ts/);
+});
+
 test('retains exact nested source/sink flow coordinates without any private SARIF text', () => {
   const report = collect(fixture());
   assert.equal(report.status, 'complete');
@@ -1079,6 +1119,15 @@ test('CLI binds the real Git checkout, refuses changed source and never overwrit
   source.runs[0].results[0].codeFlows[0].threadFlows[0].locations = [
     { location: location('source.ts') },
   ];
+  source.runs[0].tool.driver.rules.push({
+    id: 'js/code-injection',
+    properties: { 'security-severity': '8.8' },
+  });
+  source.runs[0].results.push({
+    ruleId: 'js/code-injection',
+    ruleIndex: 1,
+    locations: Array.from({ length: 260 }, (_, index) => location('source.ts', index + 1)),
+  });
   writeFileSync(join(directory, 'javascript.sarif'), JSON.stringify(source));
   const output = join(directory, 'codeql-password-hash-locations.json');
   const env = {
@@ -1105,7 +1154,18 @@ test('CLI binds the real Git checkout, refuses changed source and never overwrit
   assert.equal(report.status, 'complete');
   assert.equal(report.provenance.checkoutSha, env.GITHUB_SHA);
   assert.equal(report.provenance.treeSha, git('rev-parse', 'HEAD^{tree}'));
-  assert.deepEqual(JSON.parse(completed.stdout).omissionReasons, report.omissionReasons);
+  const stdout = JSON.parse(completed.stdout);
+  assert.deepEqual(stdout.omissionReasons, report.omissionReasons);
+  assert.equal(stdout.findingMetadata.baseline, 'not-compared');
+  assert.equal(stdout.findingMetadata.status, 'partial');
+  assert.equal(stdout.findingMetadata.emitted, 256);
+  assert.equal(stdout.findingMetadata.rows.length, 256);
+  assert.equal(stdout.findingMetadata.truncated, 5);
+  assert.equal(stdout.findingMetadata.omitted, 0);
+  assert.equal(stdout.findingMetadata.unknownSeverity, 1);
+  assert.equal(stdout.findingMetadata.rows[1].securitySeverity, 8.8);
+  assert.deepEqual(stdout.findingMetadata.provenance, report.provenance);
+  assert.ok(Buffer.byteLength(completed.stdout) < 64 * 1024);
   assert.doesNotMatch(
     original + completed.stdout + completed.stderr,
     /PRIVATE|snippet|properties|message/

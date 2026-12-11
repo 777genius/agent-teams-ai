@@ -2572,7 +2572,7 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
   }
 }
 
-for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift', 'child drift'] as const)
+for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift', 'child drift', 'action expiry'] as const)
   test(`readiness source child ${mode} retains the actual parent and exact replay commitment`, async t => {
     const launchCleanup: { seal?: () => void } = {};
     t.after(() => launchCleanup.seal?.());
@@ -2605,6 +2605,8 @@ for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift'
       });
     const target = await management.prepareProfileTarget(profile, () => {});
     const now = Date.now(), cutoff = now + 170000;
+    // Keep the original logical replay age independent of real KDF duration.
+    t.mock.timers.enable({ apis: ['Date'], now });
     const parentId = 'TEST-retained-readiness-parent', parentContext = 'c'.repeat(64);
     const parentInput = { commandId: parentId, profileId: profile.profileId, configRevision: profile.configRevision,
       context: parentContext, providerId: material.providerId, modelId: member.model };
@@ -2663,20 +2665,28 @@ for (const mode of ['fresh', 'protected replay', 'legacy replay', 'parent drift'
     const action = captureActionModelReadiness({ management, launch,
       targets: [{ entry, profile: member, binding, profileIdentity: entry.profileIdentity }], commandId, payload, actorDigest,
       nativeSource, admittedAt: mode === 'fresh' ? now : now - 70000, assertCurrent() {} });
+    if (mode !== 'fresh') assert.equal(action.cutoff, now + 110000);
     const originalBytes = files(join(own.root, 'management-commands'));
-    if (mode === 'parent drift' || mode === 'child drift') {
+    if (mode === 'parent drift' || mode === 'child drift' || mode === 'action expiry') {
       const crypto = observeReadinessCrypto(); t.after(crypto.restore);
       const entered = crypto.holdNext(), pending = action.prepare();
-      const refused = assert.rejects(pending);
+      const refused = mode === 'action expiry' ? assert.rejects(pending, { code: 'held' }) : assert.rejects(pending);
       const resume = await Promise.race([entered, pending.then(
         () => assert.fail('TEST child finished before the actual KDF barrier'),
         () => assert.fail('TEST child refused before the actual KDF barrier'))]);
-      const original = mode === 'parent drift' ? parent : child!;
-      store.write({ ...original, expiresAt: original.expiresAt + 1 });
+      if (mode === 'action expiry') {
+        assert.equal(Date.now(), now);
+        assert.ok(action.cutoff < child!.readinessScope!.cutoff);
+        t.mock.timers.setTime(action.cutoff);
+      } else {
+        const original = mode === 'parent drift' ? parent : child!;
+        store.write({ ...original, expiresAt: original.expiresAt + 1 });
+      }
       const changedBytes = files(join(own.root, 'management-commands'));
+      if (mode === 'action expiry') assert.deepEqual(changedBytes, originalBytes);
       resume(); await refused;
       assert.deepEqual(files(join(own.root, 'management-commands')), changedBytes,
-        'post-KDF refusal preserves the actual changed receipt without repair or another command');
+        'post-KDF refusal preserves the actual receipts without repair or another command');
       assert.equal(factories, 0); assert.equal(nativeRuns, 0);
     } else {
       const result = await action.prepare(); assert.ok(result.get(member.memberId));

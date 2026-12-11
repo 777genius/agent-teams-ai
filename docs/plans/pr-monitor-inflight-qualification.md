@@ -2025,3 +2025,28 @@ The final patch SHA-256 is
 `9e42a232e34e558088958eb03b0349123bc1f7cb891892f7bb579535738cfcef`.
 This does not replace the required fresh native compilation, full CI, packaged
 matrix or Electron E09 qualification on the subsequently published commit.
+
+
+### Restart storage diagnostic accepts a preference key
+
+On `db8ace5903e933158e0dde3f383ec869c1a08652` against main `314f7aff`,
+CodeQL alert 703 identifies the arbitrary JavaScript-expression parameter of
+`restartStorageDiagnostic` at `accuracy-scenario.ts:30`. The current caller
+constructs a JSON-encoded preference lookup; an exploitable production input
+is not established. The bounded correction accepts only the original scoped
+preference key and constructs the fixed `localStorage.getItem(...)` expression
+through the existing `desktopJsLiteral` serialization owner. Both original
+before/after reads use that same key. It adds no storage writes, requests,
+retries, timers or diagnostic data, and preserves all E09 assertions and quit
+ordering. The Stage 1 integration must preserve its additional
+nonzero-anchor/geometry checks while passing its already-captured
+`expectedPrefsKey` to the same helper.
+
+Before editing, the scope is one existing TEST source file and this ledger.
+The source change is approximately ten added formatted lines; complexity
+1/10, reliability 9/10, confidence 9/10 from the fixed-expression construction.
+Exact old/new source-template execution in Cloud V8 passed eight key/Unicode
+cases, proving the same key, one storage read and identical diagnostic shape;
+this is not pinned-Node, Electron, or CodeQL qualification. Fresh source/type
+checks, CodeQL and packaged E09 remain mandatory; the alert is not dismissed
+or declared clean.

@@ -415,7 +415,6 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       root,
     ])
       expect(publicText).not.toContain(forbidden);
-    phase('oauth-code-start');
     const oauthSetup = await invoke<Dto.RuntimeProviderManagementSetupFormResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_SETUP_FORM,
       { runtimeId: 'opencode', providerId: 'TEST-oauth-code' }
@@ -450,7 +449,6 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       },
       { timeout: 10000 }
     );
-    phase('oauth-code-complete');
     expect(
       await invoke(RUNTIME_PROVIDER_MANAGEMENT_OAUTH_CODE, {
         operationId: codeInput.oauthOperationId,
@@ -490,7 +488,6 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       providerId: 'TEST-oauth-auto',
       oauthOperationId: 'TEST-main-auto-flow',
     };
-    phase('oauth-auto-start');
     const autoPending = invoke<Dto.RuntimeProviderManagementProviderResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_CONNECT,
       autoInput
@@ -529,7 +526,6 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     const autoPid = autoEffects[0]!.pid;
     expect(Number.isSafeInteger(autoPid) && autoPid > 1).toBe(true);
     expect(autoEffects.every((event) => event.pid === autoPid)).toBe(true);
-    phase('oauth-auto-cancel');
     expect(
       await invoke(RUNTIME_PROVIDER_MANAGEMENT_OAUTH_CANCEL, {
         operationId: autoInput.oauthOperationId,
@@ -644,6 +640,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
         })
       ).view
     ).toMatchObject({ defaultModel: 'TEST-api/TEST-model', defaultModelSource: 'project' });
+    phase('preferences-clear-project');
     expect(
       (
         await invoke<Dto.RuntimeProviderManagementViewResponse>(
@@ -656,6 +653,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       defaultModel: 'TEST-api/TEST-blocked',
       defaultModelSource: 'all_projects',
     });
+    phase('preferences-global-default');
     const globalSaved = await invoke<Dto.RuntimeProviderManagementViewResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_SET_DEFAULT_MODEL,
       {
@@ -672,6 +670,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       defaultModel: 'TEST-api/TEST-model',
       allProjectsDefaultModel: 'TEST-api/TEST-model',
     });
+    phase('preferences-project-default');
     expect(
       (
         await invoke<Dto.RuntimeProviderManagementViewResponse>(
@@ -693,6 +692,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
     expect(JSON.parse(await readFile(projectPreferencePath, 'utf8'))).toMatchObject({
       custom: 'TEST-project-preserved',
     });
+    phase('preferences-models-read');
     const preferenceModels = await invoke<Dto.RuntimeProviderManagementModelsResponse>(
       RUNTIME_PROVIDER_MANAGEMENT_MODELS,
       { runtimeId: 'opencode', providerId: 'TEST-api', projectPath: join(root, 'workspace') }

@@ -33,7 +33,10 @@ export function validateLaunchCohortReady(record: TeamLaunchRecord): void {
       !witness.members.some(row => !row.skipped)) fail();
   const selections = [...record.definition.members, ...original,
     ...(record.memberActions ?? []).flatMap(row => [row.source, row.selected]),
-    ...(record.restorations ?? []).map(row => row.member),
+    ...(record.restorations ?? []).flatMap(({ member }) => [
+      member,
+      ...(member.restore ? [{ ...member, binding: member.restore.sourceBinding }] : []),
+    ]),
     ...(record.liveMembership ?? []).flatMap(row => [row.intent.source, row.selected].filter(row => row != null))];
   for (const row of witness.members) {
     const attempt = record.members.find(member => member.memberId === row.memberId)

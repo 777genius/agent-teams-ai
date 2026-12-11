@@ -13,12 +13,18 @@ export class WindowsTestAclError extends Error {
     let errno = 'none';
     let exit = 'none';
     let detail = 'none';
+    let ownerKind = 'unknown';
+    let observerTokenOwnerMatch = 'unknown';
     if (typeof error === 'object' && error !== null) {
       if ('stdout' in error && typeof error.stdout === 'string') {
         for (const line of error.stdout.split(/\r?\n/)) {
           if (/^phase:(owner|set_acl|read_acl|verify_acl)$/.test(line)) phase = line.slice(6);
           if (/^detail:leaf-(dacl|owner|principal|access|rights|propagation)$/.test(line))
             detail = line.slice(7);
+          if (/^leaf-owner-kind:(user|system|administrators|other|unknown)$/.test(line))
+            ownerKind = line.slice('leaf-owner-kind:'.length);
+          if (/^leaf-observer-token-owner-match:(true|false|unknown)$/.test(line))
+            observerTokenOwnerMatch = line.slice('leaf-observer-token-owner-match:'.length);
         }
       }
       if ('code' in error) {
@@ -46,8 +52,12 @@ export class WindowsTestAclError extends Error {
       )
         reason = 'timeout';
     }
+    const owner =
+      detail === 'leaf-owner'
+        ? `; owner_kind=${ownerKind}; observer_token_owner_match=${observerTokenOwnerMatch}`
+        : '';
     return new WindowsTestAclError(
-      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}; detail=${detail}`
+      `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}; detail=${detail}${owner}`
     );
   }
 }
@@ -135,7 +145,26 @@ $raw = [System.Security.AccessControl.RawSecurityDescriptor]::new($observed.GetS
 $rules = @($observed.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
 [Console]::Out.WriteLine('phase:verify_acl')
 if ($null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -ne 2 -or $rules.Count -ne 2) { [Console]::Out.WriteLine('detail:leaf-dacl'); throw 'Private TEST file ACL missing' }
-if ($observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) { [Console]::Out.WriteLine('detail:leaf-owner'); throw 'Private TEST file ACL missing' }
+if ($observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) {
+  [Console]::Out.WriteLine('detail:leaf-owner')
+  $leafOwnerKind = 'unknown'
+  $observerTokenOwnerMatch = 'unknown'
+  try {
+    $leafOwner = $raw.Owner.Value
+    if ($leafOwner -eq $sid.Value) { $leafOwnerKind = 'user' }
+    elseif ($leafOwner -eq $system.Value) { $leafOwnerKind = 'system' }
+    elseif ($leafOwner -eq 'S-1-5-32-544') { $leafOwnerKind = 'administrators' }
+    elseif ($null -ne $leafOwner) { $leafOwnerKind = 'other' }
+    # This is the observing PowerShell token, not the original Node creator.
+    $observerTokenOwner = [System.Security.Principal.WindowsIdentity]::GetCurrent().Owner
+    if ($null -ne $observerTokenOwner -and $null -ne $leafOwner) {
+      $observerTokenOwnerMatch = ($observerTokenOwner.Value -eq $leafOwner).ToString().ToLowerInvariant()
+    }
+  } catch { }
+  [Console]::Out.WriteLine('leaf-owner-kind:' + $leafOwnerKind)
+  [Console]::Out.WriteLine('leaf-observer-token-owner-match:' + $observerTokenOwnerMatch)
+  throw 'Private TEST file ACL missing'
+}
 foreach ($principal in @($sid, $system)) {
   $selected = @($rules | Where-Object { $_.IdentityReference.Value -eq $principal.Value })
   if ($selected.Count -ne 1) { [Console]::Out.WriteLine('detail:leaf-principal'); throw 'Unexpected TEST file access rule' }

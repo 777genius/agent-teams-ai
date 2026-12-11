@@ -224,18 +224,20 @@ export function createHostTeamHttp(
         { ...data, teamName: key, kanbanState: { ...data.kanbanState, teamName: key } },
         connection
       );
-      if (savedRequest)
-        result.config = {
-          ...result.config,
-          name: savedRequest.displayName ?? connection.label,
-          description: savedRequest.description,
-          color: savedRequest.color,
-          projectPath: savedRequest.cwd,
-          projectContextMode: savedRequest.projectContextMode,
-        };
+      const config = savedRequest
+        ? {
+            ...result.config,
+            name: savedRequest.displayName ?? connection.label,
+            description: savedRequest.description,
+            color: savedRequest.color,
+            projectPath: savedRequest.cwd,
+            projectContextMode: savedRequest.projectContextMode,
+          }
+        : result.config;
       assertCurrent();
       return {
         ...result,
+        config,
         savedRequest,
         configurationRevision: configuration.revision,
         roster: {

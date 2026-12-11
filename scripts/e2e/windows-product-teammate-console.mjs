@@ -676,6 +676,10 @@ try {
     modelErrors: model?.errors ?? [],
     logTail: log.slice(-3500),
   }, null, 2) + '\n');
+  console.error('TEST_WINDOWS_CONSOLE_FAILURE', JSON.stringify({
+    phase, realProductTeammateLaunch: Boolean(originalMember || initialMember),
+    appManagedRosterAttachConfirmed,
+  }));
   process.exitCode = 1;
 } finally {
   if (launched && !stopped && client && originalTeam) {

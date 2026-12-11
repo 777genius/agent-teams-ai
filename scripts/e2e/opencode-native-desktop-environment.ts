@@ -112,8 +112,10 @@ export async function readPeerInstalledSelection(userData: string, pin: Installe
   assert.equal(management.length, 1); assert.equal(templates.length, 1);
   for (const selected of [management[0], templates[0]]) {
     assert.deepEqual(selected.executable, { path: pin.path, sha256: pin.sha256 }, 'Original installed native pin changed');
-    assert.equal(selected.protocolRevision, '1.19.4'); assert.equal(selected.nativeGeneration ?? 'v1', 'v1');
+    assert.equal(selected.nativeGeneration ?? 'v1', 'v1');
   }
+  assert.equal(templates[0].protocolRevision, '1.19.4', 'Original installed V1 protocol changed');
+  assert.equal(management[0].protocolRevision, undefined, 'Original V1 management protocol must be absent');
   const { runtimeSourceFamilyAddress } = await import('../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js');
   const { runtimeDigest } = await import('../../packages/legacy-agent-host/dist/runtime/identity.js');
   const { sourceId } = runtimeSourceFamilyAddress({ version: 1, kind: 'desktop', owner: {

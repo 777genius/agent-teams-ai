@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
+import { desktopJsLiteral } from './desktopJsLiteral.ts';
 import {
   assertNativeHistorySurvived,
   assertRestoredHistory,
@@ -47,11 +48,15 @@ const etaPrCloseSelector = javascriptStringLiteral(
 );
 
 /** Only the owned TEST preference and session-directory metadata; never other storage values. */
-async function restartStorageDiagnostic(s: NativeScenario, userData: string, prefs: string) {
+async function restartStorageDiagnostic(
+  s: NativeScenario,
+  userData: string,
+  preferenceKey: string
+) {
   const observed = await s
     .client()
     .evaluate(
-      `(()=>({url:location.href,origin:location.origin,prefs:${prefs},keyCount:localStorage.length}))()`
+      `(()=>({url:location.href,origin:location.origin,prefs:localStorage.getItem(${desktopJsLiteral(preferenceKey)}),keyCount:localStorage.length}))()`
     );
   assert(isRecord(observed) && typeof observed.url === 'string');
   const value = observed.prefs;
@@ -500,9 +505,8 @@ export async function qualifyObservedAccuracy(
   const savedLeftBeforeNowMs = saved.leftBeforeNowMs as number;
   const savedPxPerMin = saved.pxPerMin as number;
   const savedAnchorPx = (savedLeftBeforeNowMs * savedPxPerMin) / 60_000;
-  const prefs = `localStorage.getItem(${javascriptStringLiteral(expectedPrefsKey)})`;
   const restartStorage = {
-    before: await restartStorageDiagnostic(s, input.userData, prefs),
+    before: await restartStorageDiagnostic(s, input.userData, expectedPrefsKey),
     after: null as Awaited<ReturnType<typeof restartStorageDiagnostic>> | null,
     restart: null as Awaited<ReturnType<typeof input.restart>> | null,
   };
@@ -510,7 +514,7 @@ export async function qualifyObservedAccuracy(
   await writeFile(storageReceipt, JSON.stringify(restartStorage, null, 2));
   const restarted = await input.restart();
   restartStorage.restart = restarted;
-  restartStorage.after = await restartStorageDiagnostic(s, input.userData, prefs);
+  restartStorage.after = await restartStorageDiagnostic(s, input.userData, expectedPrefsKey);
   await writeFile(storageReceipt, JSON.stringify(restartStorage, null, 2));
   assert.equal(
     (await s.audit()).length,

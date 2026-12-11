@@ -127,7 +127,7 @@ async function selectedHostFiles(t) {
   const executable={path:pin.path,sha256:pin.sha256};
   const profile={owner:{...ownerRef,storageRoot:store,profileId,nodeSha256:'a'.repeat(64),hostEntrySha256:'b'.repeat(64)},
     runtime:{providerTemplates:[{provider:'opencode',protocolRevision:'1.19.4',executable}]},
-    management:[{provider:'opencode',profileId:'TEST-management',configRevision:'TEST-config',protocolRevision:'1.19.4',executable}]};
+    management:[{provider:'opencode',profileId:'TEST-management',configRevision:'TEST-config',executable}]};
   const profilePath=path.join(host,'profile.json'),descriptorPath=path.join(host,'descriptor.json'),pointerPath=path.join(host,'current-selection.json');
   const descriptor={defaultOwner:ownerRef,owners:[{...ownerRef,storageRoot:store,profile:{profileId,
     nodeExecutable:'/TEST/staged-node',nodeSha256:'a'.repeat(64),hostEntry:'/TEST/host.js',hostEntrySha256:'b'.repeat(64),
@@ -144,6 +144,16 @@ test('peer source file witness preserves the exact installed pin when captured s
   assert.equal(proof.owner.ownerId,'TEST-owner');assert.equal(proof.publication,null);await proof.assertCurrent();
   await f.json(f.pointerPath,{version:1,descriptor:{path:f.profilePath,sha256:'f'.repeat(64)}});
   await assert.rejects(proof.assertCurrent(),/digest changed/);
+});
+test('peer source file witness keeps the V1 template pin and refuses management protocol metadata',async t=>{
+  for(const target of ['template','management']) {
+    const f=await selectedHostFiles(t);
+    if(target==='template')f.profile.runtime.providerTemplates[0].protocolRevision='1.18.35';
+    else f.profile.management[0].protocolRevision='1.19.4';
+    await f.publish();
+    await assert.rejects(readPeerInstalledSelection(f.root,f.pin,f.status),
+      target==='template'?/Original installed V1 protocol changed/:/Original V1 management protocol must be absent/);
+  }
 });
 test('peer source file witness refuses foreign owner, wrong digest and changed installed pin',async t=>{
   for(const kind of ['owner','digest','pin']) {

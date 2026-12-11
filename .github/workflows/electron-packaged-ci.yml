@@ -54,6 +54,7 @@ jobs:
           - platform: darwin-arm64
             arch: arm64
             os: darwin
+            candidate-build: 24H241
             runner: ${{ vars.CI_MACOS_ARM_RUNNER || 'namespace-profile-macos-15' }}
             pack: pack:mac:arm64
             bundle: release/mac-arm64/Agent Teams AI.app
@@ -172,6 +173,7 @@ jobs:
           node-version: 24.21.0
       - name: Prepare actual pinned V2 Bun, engine and admitted process custody
         env:
+          OPENCODE_V2_TEST_DARWIN_CANDIDATE_BUILD: ${{ matrix.candidate-build || '' }}
           GH_TOKEN: ${{ secrets.RUNTIME_BUILD_DISPATCH_TOKEN }}
           OPENCODE_V2_EMBEDDED_INPUTS_RECEIPT: ${{ runner.temp }}/opencode-v2-packaged-inputs.json
         run: node --import tsx scripts/legacy-agent-host/prepare-opencode-v2-native.ts
