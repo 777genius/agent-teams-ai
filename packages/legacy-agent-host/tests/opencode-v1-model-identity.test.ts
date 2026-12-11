@@ -12,7 +12,12 @@ import { FileManagementCommandStore } from '../dist/adapters/providers/FileManag
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { hasV1NativeModelProbeIdentity } from '../dist/composition/captureTeamProbePreparation.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
+import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
+import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
+import { createMemberObservation, qualifyMemberObservation, readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
+import type { HostedTeam } from '../dist/composition/MemberEntry.js';
 import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import { captureNativeRestartReadiness, capturePreparedModelReference } from '../dist/composition/prepareTeamModelReadiness.js';
 import { preflightNativeMemberModel } from '../dist/composition/preflightNativeMemberModel.js';
@@ -250,6 +255,28 @@ test('protected V1 probe identities preserve the native-prefix distinction and o
 for (const invalid of ['other-native-model', 'pre-fix-identity'] as const)
 test(`V1 private readiness refuses ${invalid} for capture and native Restart`, async t => {
   const f = fixture(t), storage = join(f.root, 'store'); mkdirSync(storage);
+  const binding = { backendId: 'TEST-backend', teamId: f.member.teamId, teamName: 'test-v1-readiness' };
+  const member = { memberId: f.member.memberId, name: 'test-member', role: 'lead' as const,
+    delivery: { ...binding, runId: 'TEST-run', memberId: f.member.memberId,
+      generation: String(f.member.generation) } };
+  const grants = [{ principalId: f.member.principalId, memberName: member.name,
+    permissions: ['read', 'admin'] as ('read' | 'admin')[] }];
+  const owner = createFilesystemTeamOwner({ root: f.root, binding, members: [member], grants });
+  const team: HostedTeam = { owner, connection: owner.connect(f.member.principalId),
+    definition: { binding, members: [member], grants,
+      scope: { projectId: 'TEST-project', workspaceId: 'TEST-workspace', teamId: binding.teamId,
+        runId: 'TEST-run', memberId: 'TEST-host', generation: '1' } } };
+  const bindings = new FileTeamRuntimeBindings(new TeamOwnerStore(f.root, binding.teamName));
+  const assertOriginal = () => owner.withLaunchAuthority(f.member.principalId, 'read', () => {});
+  const readOriginal = () => owner.withLaunchAuthority(f.member.principalId, 'read',
+    () => bindings.profileOriginal(member.delivery));
+  // Qualify the actual member before reading the historical probe; no read can mint its replacement.
+  const identity = new FileHostFingerprintIdentity(storage,
+    { ownerId: binding.backendId, profileId: 'TEST-host' }, assertOriginal).createInitial(assertOriginal);
+  const observation = createMemberObservation({ ownerId: binding.backendId, team,
+    baseProfile: f.member, assertOriginal, readOriginal });
+  const entry = await qualifyMemberObservation({ observation, baseProfile: f.member, identity,
+    assertStableOriginal: assertOriginal, assertPreparationCurrent: assertOriginal, readOriginal });
   const profile = historicalProfile(f.member);
   const oldKey = 'team-probe-' + runtimeDigest(f.member);
   const legacy = { ...profile, profileId: oldKey, configRevision: oldKey };
@@ -283,19 +310,14 @@ test(`V1 private readiness refuses ${invalid} for capture and native Restart`, a
     current => ({ target: target(profiles.get(current.profileId)!), originCurrent: true }));
   const restart = () => {
     const reference = originalReference();
-    const binding = {
-      backendId: 'TEST-backend', teamId: 'TEST-team', runId: 'TEST-run',
-      memberId: f.member.memberId, generation: 'TEST-generation',
-    };
     const consumerIdentity = {
       memberId: f.member.memberId, actionId: saved.commandId,
       actorDigest: runtimeDigest('TEST-actor'), inputDigest: saved.fingerprint,
-      binding, sourceAttemptId: 'TEST-attempt',
-      baseConfigurationDigest: runtimeDigest(f.member), configurationDigest: runtimeDigest(f.member),
+      binding: structuredClone(entry.binding), sourceAttemptId: 'TEST-attempt',
+      ...readMemberProfilePairs(entry),
       configRevision: f.member.configRevision, cutoff: reference.expiresAt, groupCommandId: saved.commandId,
     };
-    return captureNativeRestartReadiness({ management,
-      entry: { profile: f.member, baseProfile: f.member, binding } as Parameters<typeof captureNativeRestartReadiness>[0]['entry'],
+    return captureNativeRestartReadiness({ management, entry,
       launch: { readModelReadinessSource: () => ({ reference,
         consumer: { ...consumerIdentity, consumerId: runtimeDigest(consumerIdentity), disposition: 'consumed' },
       }) }, isCurrent: () => true, cutoff: Date.now() + 10_000,

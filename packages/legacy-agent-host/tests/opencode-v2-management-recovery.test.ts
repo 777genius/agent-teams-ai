@@ -12,6 +12,7 @@ import { FileManagementCommandStore } from '../dist/adapters/providers/FileManag
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
 import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
+import { ManagementCommandError } from '../dist/management/commandIdentity.js';
 import { managementDigest } from '../dist/management/identity.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
@@ -207,16 +208,45 @@ test('cold catalog restores the exact retained target before selection without e
       assert.ok(original);
       await warm.close();
       warm = undefined;
-      let initialization: Promise<void> | undefined, restorations = 0;
+      const request = { profileId: id, configRevision: id };
+      let initialization: Promise<void> | undefined, restorations = 0, captures = 0;
       const owner = cold = new ProviderManagementCoordinator([seed], () => {}, root, {
+        // Supply the trusted selection dependency; this case qualifies the coordinator lifecycle.
+        captureProcessPreparation: (input, raw) => {
+          const coordinates = structuredClone(input), rawOriginal = structuredClone(raw),
+            selectedOriginal = structuredClone(selected);
+          assert.deepEqual(coordinates, request);
+          assert.equal(rawOriginal, undefined);
+          assert.equal(restorations, 0, 'capture the original before asynchronous initialization');
+          captures++;
+          return {
+            prepare: async (assertOperation, prepareTarget, parentDeadline) => {
+              const cutoff = typeof parentDeadline === 'function' ? parentDeadline(selectedOriginal) : parentDeadline;
+              const assertCurrent = () => {
+                assertOperation();
+                owner.assertTargetAvailable(coordinates);
+                assert.deepEqual(input, coordinates);
+                assert.deepEqual(raw, rawOriginal);
+                assert.deepEqual(selected, selectedOriginal);
+                if (cutoff !== undefined && Date.now() >= cutoff) throw new ManagementCommandError('held');
+              };
+              assertCurrent();
+              const target = await prepareTarget(selectedOriginal, assertCurrent);
+              assertCurrent();
+              target.assertMatches(selectedOriginal);
+              return { profile: selectedOriginal, createProcess: undefined,
+                identity: managementDigest(null), assertCurrent };
+            },
+          };
+        },
         initializeProfiles: () => initialization ??= Promise.resolve().then(() => {
+          assert.equal(captures, 1, 'initialize only after capturing the exact original selection');
           restorations++;
           clock += scenario === 'expired' ? selected.timeoutMs : 17;
           if (scenario === 'sealed') owner.seal();
           else if (scenario !== 'absent') owner.admitRuntimeSourceProfile(selected);
         }),
       });
-      const request = { profileId: id, configRevision: id };
       assert.throws(() => owner.assertTargetAvailable(request), { code: 'held' });
       catalog = { ...request, configuredDefaultModelId: null, providers: [] };
       calls.length = 0;
@@ -228,6 +258,7 @@ test('cold catalog restores the exact retained target before selection without e
         await assert.rejects(owner.catalog(request), { code: scenario === 'sealed' ? 'unavailable' : 'held' });
         assert.equal(calls.length, 0, 'no native read for missing, expired or sealed original');
       }
+      assert.equal(captures, 1, 'retain one original selection for the whole catalog read');
       assert.equal(restorations, 1, 'join the existing one-shot initialization');
       assert.deepEqual(store.read(commandId), original, 'cold catalog never changes the retained receipt');
       assert.deepEqual([...store.list()], [original]);
@@ -457,6 +488,10 @@ test('catalog compatibility preserves original credential, configuration and own
 
 for (const cleanup of ['confirmed', 'unknown', 'rejected'] as const) {
   test(`a failed V2 catalog retires only after ${cleanup} original cleanup`, async t => {
+    // This cleanup lifecycle fixture owns logical time while real account preparation runs.
+    let clock = Date.now();
+    t.mock.method(Date, 'now', () => clock);
+    const deadlines: number[] = [];
     const phases: string[] = [];
     let completed = false;
     const observe = (phase: string, detail?: unknown) => {
@@ -483,6 +518,7 @@ for (const cleanup of ['confirmed', 'unknown', 'rejected'] as const) {
     t.mock.method(OpenCodeV2ManagementHost.prototype, 'catalog', async function (this: OpenCodeV2ManagementHost,
       ...args: Parameters<OpenCodeV2ManagementHost['catalog']>) {
       observe('native-catalog-entered', { deadline: args[2], priorCalls: seen.length });
+      assert.equal(args[2], deadlines[seen.length], 'preserve the original catalog deadline across preparation');
       seen.push(this);
       if (seen.length === 1) { sealed.add(this); throw originalFailure; }
       if (sealed.has(this)) throw new Error('TEST retained owner is sealed');
@@ -499,18 +535,24 @@ for (const cleanup of ['confirmed', 'unknown', 'rejected'] as const) {
       await owner.prepareProfileTarget(profile, () => {});
       assert.equal(seen.length, 0, 'target setup does not enter the native catalog');
       const request = { profileId: profile.profileId, configRevision: profile.configRevision };
+      const readCatalog = () => {
+        deadlines.push(clock + profile.timeoutMs);
+        const pending = owner.catalog(request);
+        clock += 17;
+        return pending;
+      };
       observe('catalog-requested');
-      await assert.rejects(owner.catalog(request), error => {
+      await assert.rejects(readCatalog(), error => {
         observe('catalog-rejected', { isOriginal: error === originalFailure, error });
         return error === originalFailure;
       }, 'cleanup failure never replaces the original catalog error');
       if (cleanup === 'confirmed') {
-        assert.deepEqual(await owner.catalog(request), catalog);
+        assert.deepEqual(await readCatalog(), catalog);
         assert.notEqual(seen[1], seen[0], 'a later request obtains a fresh owner after confirmed retirement');
-        assert.deepEqual(await owner.catalog(request), catalog);
+        assert.deepEqual(await readCatalog(), catalog);
         assert.equal(seen[2], seen[1], 'a successful owner remains shared');
       } else {
-        await assert.rejects(owner.catalog(request), /retained owner is sealed/);
+        await assert.rejects(readCatalog(), /retained owner is sealed/);
         assert.equal(seen[1], seen[0], 'unknown cleanup never allocates a replacement owner');
       }
       completed = true;

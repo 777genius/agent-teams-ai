@@ -2029,11 +2029,14 @@ test(
       release = Promise.withResolvers<void>();
     const create = PreparedRuntimeSourceSeed.create;
     let aCurrent = true,
-      observeWaiters: (() => void) | undefined;
+      observeWaiters: (() => void) | undefined,
+      creations = 0;
+    const sharedOriginal = () => {};
     t.mock.method(
       PreparedRuntimeSourceSeed,
       'create',
       async (...args: Parameters<typeof create>) => {
+        creations++;
         observeWaiters = args[3];
         try {
           const value = await create(...args);
@@ -2049,11 +2052,12 @@ test(
     const assertOriginal = () => {
       if (!aCurrent) throw new Error('TEST original A was lost');
     };
-    const a = cache.prepare(seed, originalDescriptor, () => {}, assertOriginal);
-    const b = cache.prepare(seed, originalDescriptor, () => {}, assertOriginal);
+    const a = cache.prepare(seed, originalDescriptor, sharedOriginal, assertOriginal);
+    const b = cache.prepare(seed, originalDescriptor, sharedOriginal, () => {});
     const settled = Promise.allSettled([a, b]);
     try {
       await entered.promise;
+      assert.equal(creations, 1, 'Both waiters share the original owner and one real derivation');
       const check = observeWaiters;
       assert.ok(check);
       aCurrent = false;
@@ -2144,20 +2148,22 @@ test(
     const remove = pending.delete.bind(pending),
       publish = prepared.set.bind(prepared);
     let finalized = false,
-      unrelatedSettled = false;
+      unrelatedSettled = false,
+      selectedKey: string | undefined;
+    const selectedOriginal = () => {};
     t.mock.method(pending, 'delete', (key: string) => {
-      if (JSON.parse(key)[1] === seed.profileId) finalized = true;
+      if (key === selectedKey) finalized = true;
       return remove(key);
     });
     let ready: Promise<PreparedRuntimeSourceSeed> | undefined;
     t.mock.method(prepared, 'set', (key: string, value: PreparedRuntimeSourceSeed) => {
       publish(key, value);
-      if (JSON.parse(key)[1] === seed.profileId) {
+      if (key === selectedKey) {
         ready = cache
           .prepare(
             seed,
             descriptor,
-            () => {},
+            selectedOriginal,
             () => {}
           )
           .then((result) => {
@@ -2185,12 +2191,17 @@ test(
       });
     try {
       await entered.promise;
-      const original = await cache.prepare(
+      const unrelatedKeys = new Set(pending.keys());
+      const originalRead = cache.prepare(
         seed,
         descriptor,
-        () => {},
+        selectedOriginal,
         () => {}
       );
+      const selectedKeys = [...pending.keys()].filter(key => !unrelatedKeys.has(key));
+      assert.equal(selectedKeys.length, 1, 'The selected source publishes its own pending slot');
+      selectedKey = selectedKeys[0]!;
+      const original = await originalRead;
       assert.equal(
         finalized,
         true,

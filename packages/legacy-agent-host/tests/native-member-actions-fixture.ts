@@ -310,9 +310,10 @@ export async function fixture(t: TestContext, openTarget = true,
     const entry = await qualify(profile);
     entries.set(digest(entry.binding), entry);
   }
+  const launchEntries = [...entries.values()];
   if (setup.freshAggregate)
     launch = createRuntimeTeamLaunch({
-      root, team, entries: [...entries.values()], principalId: 'profile-admin',
+      root, team, entries: launchEntries, principalId: 'profile-admin',
       hostIncarnation: 'TEST-host', runtime, isCurrent: () => true, isSealed: () => false,
       assertWriter() {},
       trackOpening: pending => typeof pending === 'function' ? pending() : pending,
@@ -381,6 +382,12 @@ export async function fixture(t: TestContext, openTarget = true,
     runtime,
     runtimeStore,
     qualify,
+    replaceEntry(entry: MemberEntry) {
+      const index = launchEntries.findIndex(row => row.binding.memberId === entry.binding.memberId);
+      assert.notEqual(index, -1);
+      entries.set(digest(entry.binding), entry);
+      launchEntries[index] = entry;
+    },
     providerAuthorities,
     setBeforeOpen(callback: (entry: MemberEntry) => Promise<void>) {
       beforeOpen = callback;

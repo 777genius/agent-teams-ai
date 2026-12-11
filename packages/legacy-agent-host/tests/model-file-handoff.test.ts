@@ -52,6 +52,7 @@ import {
   installMemberModelReadinessFileKey,
   readMemberModelReadinessFileKey,
   settleMemberModelReadinessFileHandoff,
+  takeMemberModelReadinessFileKey,
 } from '../dist/composition/prepareTeamModelReadiness.js';
 import type { PreparedModelReadinessReference } from '../dist/composition/prepareTeamModelReadiness.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
@@ -64,6 +65,7 @@ import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { runtimeDigest as digest } from '../dist/runtime/identity.js';
 
 import type { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
+import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
 import { Driver } from './native-member-actions-fixture.ts';
 
 /** Actual Launch/Runtime/journal owners; only the native Session is a controlled TEST driver. */
@@ -1037,7 +1039,7 @@ test('action admission refuses an unprepared target profile before replacing the
   assert.equal(f.contexts.length, 0);
 });
 
-test('partial aggregate start keeps the claimed first proof and clears only the unclaimed second proof', async (t) => {
+test('partial aggregate start keeps the preparing first proof and clears only the unclaimed second proof', async (t) => {
   const f = await fixture(t),
     a = f.entries.get('A')!,
     b = f.entries.get('B')!;
@@ -1049,14 +1051,59 @@ test('partial aggregate start keeps the claimed first proof and clears only the 
   settleMemberModelReadinessFileHandoff({ ...f.options(b), handoff: originalB });
   assert.equal(a.modelReadinessFileHandoff, originalA);
   assert.equal(b.modelReadinessFileHandoff, undefined);
-  assert.equal(f.launch.readModelReadiness(f.selected(a)).attempt.claimed, true);
+  const preparing = f.launch.readModelReadiness(f.selected(a)).attempt;
+  assert.equal(preparing.claimed, false);
+  assert.equal(preparing.noAllocation, true);
+  assert.equal(preparing.reason, 'preparing');
+  assert.throws(() => takeMemberModelReadinessFileKey({ ...f.options(a), config: a.config }), {
+    code: 'held',
+  });
+  assert.equal(a.modelReadinessFileHandoff, originalA, 'refused take preserves original custody');
+  assert.equal(f.runtime.readCapturedSession(a.binding).record, undefined);
+  assert.equal(f.contexts.length, 0);
   assert.equal(f.launch.readModelReadiness(f.selected(b)).attempt.claimed, false);
   await f.progressed;
+  assert.equal(f.launch.readModelReadiness(f.selected(a)).attempt.claimed, true);
+  assert.equal(f.runtime.readCapturedSession(b.binding).record, undefined);
   assert.deepEqual(
     f.contexts.map((context) => context.profile.memberId),
     ['A']
   );
   assert.equal(f.progress, 1);
+});
+
+test('a preparing journal row without its actual launch owner cannot retain a file handoff', async (t) => {
+  const f = await fixture(t),
+    entry = f.entries.get('A')!,
+    original = f.install(entry);
+  const store = new TeamOwnerStore(f.root, f.team.definition.binding.teamName),
+    path = `launches/${digest(f.team.definition.scope.runId)}.json`;
+  store.fenced(() => {
+    const record = store.read<TeamLaunchRecord>(path)!;
+    const attempt = record.members.find((member) => member.memberId === 'A')!.attempts.at(-1)!;
+    Object.assign(attempt, {
+      hostIncarnation: original.hostIncarnation,
+      claimed: false,
+      noAllocation: true,
+      status: 'pending-bootstrap',
+      reason: 'preparing',
+      startedAtMs: Date.now(),
+      deadlineMs: original.cutoff,
+    });
+    store.write(path, record);
+  });
+  const before = f.launch.readModelReadiness(f.selected(entry));
+  assert.equal(readMemberModelReadinessFileKey(f.options(entry)), original.prepared.fileKey);
+  assert.throws(() => f.launch.assertOpeningOriginal('A'), {
+    code: 'hold',
+    reason: 'opening-original-unavailable',
+  });
+  settleMemberModelReadinessFileHandoff({ ...f.options(entry), handoff: original });
+  assert.equal(entry.modelReadinessFileHandoff, undefined);
+  assert.deepEqual(f.launch.readModelReadiness(f.selected(entry)), before);
+  assert.equal(f.runtime.readCapturedSession(entry.binding).record, undefined);
+  assert.equal(f.contexts.length, 0);
+  assert.equal(f.progress, 0);
 });
 
 test('queued authority, seal, cutoff and original-read failures clear the unused slot and forward progress once', async (t) => {
@@ -1084,6 +1131,7 @@ test('queued authority, seal, cutoff and original-read failures clear the unused
       }
       try {
         await opening;
+        await f.launch.settlePreparations();
         assert.equal(entry.modelReadinessFileHandoff, undefined);
         assert.equal(
           f.runtime.readCapturedSession(entry.binding).record,

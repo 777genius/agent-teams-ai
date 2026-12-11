@@ -43,6 +43,7 @@ type Launch = Pick<
   | 'startMember'
   | 'readModelReadinessAction'
   | 'readModelReadiness'
+  | 'assertOpeningOriginal'
   | 'readModelReadinessSource'
   | 'attachModelReadiness'
   | 'retireModelReadiness'

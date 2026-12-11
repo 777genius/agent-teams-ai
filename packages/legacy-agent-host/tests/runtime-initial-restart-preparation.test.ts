@@ -43,7 +43,7 @@ async function initialFixture(t: TestContext) {
         XDG_CONFIG_HOME: config, XDG_CACHE_HOME: cache },
       nativeOptions: { providerId: 'TEST-provider', agent: 'build' }, limits: original.limits,
     });
-  });
+  }, undefined, undefined, { freshAggregate: true });
   const close = async () => {
     try { f.launch.seal(); }
     finally {
@@ -94,7 +94,7 @@ async function initialFixture(t: TestContext) {
     const cold = captureInitialRuntimeMemberAdmission(profile, entry, assertParentCurrent);
     assert.ok(cold && cold !== initial);
     entry.initialModelAdmission = cold;
-    f.entries.set(digest(entry.binding), entry);
+    f.replaceEntry(entry);
     assert.deepEqual(f.launch.readModelReadiness(selection), original);
     return { ...f, entry, selection, original, close };
   } catch (error) {
@@ -191,7 +191,8 @@ test('actual native OpenCode initial Restart joins duplicate preparation before 
     assert.equal(successor?.initialProfile?.predecessorConsumerId, f.original.consumer.consumerId);
     assert.equal(successor?.initialProfile?.captureDigest, f.original.consumer.initialProfile?.captureDigest);
     assert.equal(successor?.baseConfigurationDigest, f.original.consumer.baseConfigurationDigest);
-    assert.equal(successor?.baseConfigurationIdentity, undefined);
+    assert.ok(f.original.consumer.baseConfigurationIdentity);
+    assert.deepEqual(successor?.baseConfigurationIdentity, f.original.consumer.baseConfigurationIdentity);
     assert.ok(successor?.configurationIdentity);
     assert.deepEqual(await f.call('execute', original.commandId, original.body), results[0]);
     assert.equal(gate.calls(), 4, 'completed original replay performs no fresh preparation');

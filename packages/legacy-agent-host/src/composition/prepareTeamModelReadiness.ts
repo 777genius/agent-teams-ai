@@ -285,13 +285,34 @@ export function takeMemberModelReadinessFileKey(
 
 export function settleMemberModelReadinessFileHandoff(
   options: FileHandoffOptions & {
+    launch: ReadinessLaunch & Pick<TeamLaunchOwner, 'assertOpeningOriginal'>;
     handoff: MemberModelReadinessFileHandoff | undefined;
   }
 ): void {
   const { entry, handoff } = options;
   if (!handoff || entry.modelReadinessFileHandoff !== handoff) return;
   try {
-    if (pendingFileHandoff(checkFileHandoff(options, handoff), handoff)) return;
+    const current = checkFileHandoff(options, handoff);
+    if (pendingFileHandoff(current, handoff)) return;
+    const { attempt, consumer } = current;
+    if (
+      consumer.disposition === 'pending' &&
+      attempt.attemptId === handoff.expectedAttemptId &&
+      attempt.hostIncarnation === handoff.hostIncarnation &&
+      !attempt.claimed &&
+      attempt.noAllocation &&
+      attempt.status === 'pending-bootstrap' &&
+      attempt.reason === 'preparing' &&
+      attempt.startedAtMs > 0 &&
+      attempt.deadlineMs > attempt.startedAtMs &&
+      Date.now() < attempt.deadlineMs
+    ) {
+      // A preparing journal row alone cannot retain an unclaimed handoff.
+      options.launch.assertOpeningOriginal(entry.profile.memberId);
+      if (!managementValuesEqual(current, checkFileHandoff(options, handoff))) held();
+      options.launch.assertOpeningOriginal(entry.profile.memberId);
+      if (entry.modelReadinessFileHandoff === handoff) return;
+    }
   } catch {
     /* A failed read only discards this invocation's unused material. */
   }

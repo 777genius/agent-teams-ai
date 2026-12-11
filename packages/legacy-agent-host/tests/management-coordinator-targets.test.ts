@@ -197,9 +197,16 @@ for (const provider of ['claude', 'codex', 'opencode'] as const) {
         'unavailable fresh material is not a missing historical namespace'
       );
       await assert.rejects(
-        cold.credentials.execute({ ...command, commandId: 'TEST-fresh-refused' })
+        cold.credentials.execute({ ...command, commandId: 'TEST-fresh-refused' }),
+        { code: 'held' }
       );
       assert.equal(store.read('TEST-fresh-refused'), undefined);
+      assert.throws(() => cold.assertTargetAvailable(profile), { code: 'held' });
+      await assert.rejects(
+        cold.credentials.execute({ ...command, commandId: 'TEST-fresh-refused-again' }),
+        { code: 'held' }
+      );
+      assert.equal(store.read('TEST-fresh-refused-again'), undefined);
       assert.equal(materialCaptures, 0);
       assert.equal(native, 0);
       assert.deepEqual(readFileSync(headerPath), header);

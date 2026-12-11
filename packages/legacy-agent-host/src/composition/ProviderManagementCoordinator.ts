@@ -281,7 +281,13 @@ export class ProviderManagementCoordinator {
       prepareSelection: async (input, current, original) => {
         if (original)
           return this.prepareSelection(input.profileId, input.configRevision, current, original);
-        const selection = await this.prepareNativeSelection(input, current);
+        const selection = await this.captureNativeSelection(input).prepare(
+          current,
+          async (profile, check, source) => {
+            await this.prepareSelection(profile.profileId, profile.configRevision, check);
+            return this.prepareProfileTarget(profile, check, source);
+          }
+        );
         return (command, target, progress, assertOriginal) =>
           this.performCredential(command, target, progress, assertOriginal, selection);
       },
