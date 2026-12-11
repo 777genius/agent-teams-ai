@@ -534,7 +534,7 @@ export async function captureActualOpenCodeRuntime(
     if (diagnostic) diagnostic.step = 'manifest-schema';
     assert(
       manifest?.schemaVersion === 1 &&
-        manifest.version === '1.19.4' &&
+        /^1\.\d+\.\d+$/.test(manifest.version) &&
         (before.runtime.version === undefined || manifest.version === before.runtime.version) &&
         typeof manifest.platformPackage === 'string' &&
         manifest.platformPackage.length > 0 &&
@@ -584,7 +584,8 @@ export async function captureActualOpenCodeRuntime(
     {
       ...selectionStatus,
       ...(publicVersion === undefined ? {} : { version: publicVersion }),
-    }
+    },
+    installed.qualifiedVersion
   );
   if (diagnostic) diagnostic.step = 'captured-host-inputs';
   const profile = selected.owner.profile;
@@ -669,7 +670,6 @@ export async function installActualOpenCode(desktop: DesktopFixture, repository 
     hostInputsMatched: false,
   };
   try {
-    let restartedAfterInstallation = false;
     let status = await invoke<OpenCodeRuntimeStatus>(desktop.page, 'openCodeRuntime', 'getStatus');
     diagnostic.lastStatus = { read: 'initial', value: nativeInstallStatus(status) };
     if (!status.installed) {
@@ -690,7 +690,6 @@ export async function installActualOpenCode(desktop: DesktopFixture, repository 
       await desktop.stop();
       diagnostic.step = 'start-after-install';
       await desktop.start();
-      restartedAfterInstallation = true;
       diagnostic.step = 'post-restart-status';
       status = await invoke<OpenCodeRuntimeStatus>(desktop.page, 'openCodeRuntime', 'getStatus');
       diagnostic.lastStatus = { read: 'post-restart', value: nativeInstallStatus(status) };
@@ -700,44 +699,17 @@ export async function installActualOpenCode(desktop: DesktopFixture, repository 
       status.installed && status.state === 'ready',
       'Installed OpenCode must become ready after the ordinary restart'
     );
-    if (
-      restartedAfterInstallation &&
-      status.nativeGeneration === 'v1' &&
-      status.source === 'captured-host' &&
-      status.version === undefined &&
-      typeof status.sourceRevision === 'string' &&
-      status.sourceRevision.length > 0
-    ) {
-      // A cold V1 catalog confirms readiness without inventing a CLI version.
-      // The ordinary Refresh action publishes the verified installed selection.
-      diagnostic.step = 'select-installed';
-      const refreshStarted = performance.now();
-      try {
-        await withDeadline(
-          'openCodeRuntime.invalidateStatus',
-          () => invoke<void>(desktop.page, 'openCodeRuntime', 'invalidateStatus'),
-          30_000
-        );
-      } finally {
-        diagnostic.refreshElapsedMs = Math.round(performance.now() - refreshStarted);
-      }
-      diagnostic.step = 'selected-install-status';
-      status = await invoke<OpenCodeRuntimeStatus>(desktop.page, 'openCodeRuntime', 'getStatus');
-      diagnostic.lastStatus = { read: 'selected-install', value: nativeInstallStatus(status) };
-      assert(
-        status.installed && status.state === 'ready',
-        'The ordinary Refresh must confirm the installed native selection'
-      );
-    }
     const observed = await captureActualOpenCodeRuntime(desktop, repository, diagnostic);
     diagnostic.step = 'version-match';
+    // A captured V1 status stays versionless; the installed manifest carries the qualified version.
+    if (status.version !== undefined)
+      assert.equal(
+        observed.qualifiedVersion,
+        status.version,
+        'Installed native selection changed before qualification'
+      );
     assert.equal(
-      observed.version,
-      status.version,
-      'Installed native selection changed before qualification'
-    );
-    assert.equal(
-      observed.version,
+      observed.qualifiedVersion,
       nativeOpenCodeQualificationVersion,
       'The joined qualification must use the pinned OpenCode V1 fixture'
     );

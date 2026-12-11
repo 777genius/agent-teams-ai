@@ -1573,7 +1573,11 @@ async function nativeHostPinFixture() {
     },
     runtime: {
       providerTemplates: [
-        { provider: 'opencode', protocolRevision: '1.19.4', executable: { ...executable } },
+        {
+          provider: 'opencode',
+          protocolRevision: nativeOpenCodeQualificationVersion,
+          executable: { ...executable },
+        },
       ],
     },
     management: [
@@ -1812,7 +1816,7 @@ await test('normal Host native installation restarts once and observes pathless 
     ]);
     assert.equal(observed.version, undefined, 'Raw captured status must remain versionless');
     assert.equal(Object.hasOwn(observed, 'version'), false);
-    assert.equal(observed.qualifiedVersion, '1.19.4');
+    assert.equal(observed.qualifiedVersion, nativeOpenCodeQualificationVersion);
     assert.equal(observed.nativeGeneration, 'v1');
     assert.equal(observed.sourceRevision, fixture.sourceRevision);
     assert.equal(
@@ -1847,9 +1851,9 @@ for (const mismatch of [
   await test(`versionless Host native qualification still refuses ${mismatch}`, async () => {
     const fixture = await nativeHostPinFixture();
     try {
-      if (mismatch === 'public-version') fixture.state.runtime.version = '1.19.5';
+      if (mismatch === 'public-version') fixture.state.runtime.version = '1.19.9';
       if (mismatch === 'template-version')
-        fixture.profile.runtime.providerTemplates[0].protocolRevision = '1.19.5';
+        fixture.profile.runtime.providerTemplates[0].protocolRevision = '1.19.9';
       if (mismatch === 'selected-binary')
         fixture.profile.management[0].executable.sha256 = 'f'.repeat(64);
       if (mismatch === 'selected-owner') fixture.profile.owner.ownerId = 'TEST-foreign-owner';
