@@ -819,6 +819,8 @@ async function run(): Promise<void> {
       passed: false,
       team,
       stage,
+      // Diagnostic only: the assertion/timeout text of the failing step, bounded.
+      errorText: String((error as Error)?.message ?? error).replace(/\s+/g, ' ').slice(0, 500),
       ...(timedStage?.name === stage
         ? { stageElapsedMs: Math.round(performance.now() - timedStage.startedAt) }
         : {}),
