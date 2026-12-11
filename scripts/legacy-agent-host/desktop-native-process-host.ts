@@ -388,6 +388,54 @@ export async function qualifyNativeRegistrationThenCrash(
   }
 }
 
+/** Only the last original neighbor predicate observation; never signal or cleanup proof. */
+export function reportNativeNeighborLifecycleFailure(
+  originalError: unknown,
+  observed: unknown,
+  emit: (line: string) => void = (line) => console.error(line)
+): never {
+  try {
+    const data = (value: unknown, key: string): unknown => {
+      if (!value || typeof value !== 'object') return undefined;
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return descriptor && 'value' in descriptor ? descriptor.value : undefined;
+    };
+    const count = Array.isArray(observed) ? data(observed, 'length') : undefined;
+    const events: { event: string; reason: string | null }[] = [];
+    let available = false;
+    if (typeof count === 'number' && Number.isInteger(count) && count >= 0 && count <= 3) {
+      available = true;
+      for (let index = 0; index < count; index++) {
+        const value = data(observed, String(index));
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+          available = false;
+          break;
+        }
+        const event = data(value, 'event'), reason = data(value, 'reason');
+        events.push({
+          event: event === 'listening' || event === 'closing' || event === 'closed'
+            ? event : 'unknown',
+          reason: reason === undefined ? null
+            : reason === 'SIGTERM' || reason === 'SIGKILL' ||
+              reason === 'natural-ttl' || reason === 'natural-request' ? reason : 'unknown',
+        });
+      }
+    }
+    const line = 'TEST_NATIVE_NEIGHBOR_LIFECYCLE_FAILURE ' + JSON.stringify({
+      schemaVersion: 1, source: 'original-predicate-observation',
+      atomicWithFailedWait: false, establishesCauseOrEffects: false,
+      observation: available ? 'available' : 'unavailable',
+      eventCount: available ? events.length : null,
+      events: available ? events : null,
+      closedPresent: !available ? null
+        : events.some(event => event.event === 'closed') ? true
+        : events.some(event => event.event === 'unknown') ? null : false,
+    });
+    if (Buffer.byteLength(line, 'utf8') <= 1024) emit(line);
+  } catch { /* A diagnostic cannot replace the original wait failure. */ }
+  throw originalError;
+}
+
 /** EOF only. The shared Host helper's signal fallback is unreachable after this original exit. */
 async function closeOriginalProcessHost(host: ReturnType<typeof startHost>) {
   if (host.child.exitCode === null && host.child.signalCode === null) {
@@ -499,8 +547,17 @@ export async function qualifyNativeRegistrationThenStop(
     proof.runtime = runtime;
     await close();
     await wait(async deadline => rootOracle.observe(deadline) === 'absent', 'original SDK root absent', 3000);
-    await wait(async () => (await lifecycle('neighbor')).some(event => event.event === 'closed'),
-      'original neighbor lifecycle closed during owner cleanup');
+    let neighborLifecycleObservation: Record<string, unknown>[] | undefined;
+    try {
+      await wait(async () => {
+        neighborLifecycleObservation = undefined;
+        const observed = await lifecycle('neighbor');
+        neighborLifecycleObservation = observed;
+        return observed.some(event => event.event === 'closed');
+      }, 'original neighbor lifecycle closed during owner cleanup');
+    } catch (error) {
+      reportNativeNeighborLifecycleFailure(error, neighborLifecycleObservation);
+    }
     const neighborLifecycle = await lifecycle('neighbor');
     const neighbor = qualifyNativeServiceCompletion('neighbor', before.services.neighbor, neighborLifecycle);
     assert.equal(neighbor.exitReason, 'SIGTERM', 'neighbor TTL is not proof of owner cleanup');
