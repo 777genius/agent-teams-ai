@@ -360,7 +360,7 @@ jobs:
             candidate-build: 24H241
           - os: macos-15-intel
             platform: darwin-x64
-            candidate-build: 24G830
+            candidate-build: 24H241
           - os: windows-2022
             platform: win32-x64
             candidate-build: ''

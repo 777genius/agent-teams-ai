@@ -2424,7 +2424,14 @@ test('actual receipt summary routes all five non-PASS readiness modes and preser
     for (const status of ['INCOMPLETE', 'FAIL']) {
       const selected = { ...evidence, status };
       assert.deepEqual(projectDesktopProofReceiptSummary(selected, { receiptPath: '/TEST/receipt.json', mode, mixedMode: false }),
-        { status, receipt: '/TEST/receipt.json', emulatedReadinessFailure: projectDesktopEmulatedReadinessFailure(selected) });
+        { status, receipt: '/TEST/receipt.json', emulatedReadinessFailure: projectDesktopEmulatedReadinessFailure(selected),
+          ...(mode === 'emulated-claude-runtime-ui' && status === 'INCOMPLETE' ? {
+            standaloneScheduleHistoryFailure: {
+              schemaVersion: 1, source: 'existing-standalone-schedule-history-poll',
+              atomicWithFailure: false, establishesCauseOrEffects: false,
+              cardinality: 'unknown', runStatus: 'unknown',
+            },
+          } : {}) });
     }
     assert.deepEqual(projectDesktopProofReceiptSummary({ ...evidence, status: 'PASS' },
       { receiptPath: '/TEST/receipt.json', mode, mixedMode: false }), { status: 'PASS', receipt: '/TEST/receipt.json' });

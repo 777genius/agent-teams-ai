@@ -5315,6 +5315,7 @@ describe(
         tom: 'confirmed',
       });
       const svc = new TeamProvisioningService();
+      launchStateQueuesToDrain.push({ svc, teamName });
       svc.setRuntimeAdapterRegistry(new TeamRuntimeAdapterRegistry([adapter]));
       const run = createMixedLiveRun({ teamName, projectPath });
       run.child = { kill: () => undefined };

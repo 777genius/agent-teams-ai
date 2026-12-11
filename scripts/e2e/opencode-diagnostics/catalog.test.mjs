@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { observeCatalogBridge, installObservedCatalogBridge } from './catalog-observation.mjs';
+import { isDiagnosticRestartReady } from './diagnostic-restart.mjs';
 import {
   catalogRefreshEvidence,
   connectedCountEvidence,
@@ -511,7 +512,8 @@ test('Retry observer preserves both original calls and promises and keeps only b
   assert(observed.invalidations[0].completedAt <= observed.statuses[0].startedAt);
   assert.equal(observed.statuses[0].global, true); assert.equal(observed.statuses[1].global, false);
   assert.deepEqual(Object.keys(observed.statuses[0].status).sort(),
-    ['binaryPath', 'diagnosticsPresent', 'installed', 'restartRequired', 'source', 'state', 'version']);
+    ['binaryPath', 'diagnosticsPresent', 'installed', 'nativeGeneration', 'restartRequired',
+      'source', 'sourceRevision', 'state', 'version']);
   assert.equal(JSON.stringify(observed).includes('DO_NOT_RETAIN'), false);
   assert.equal(observed.records.length, 0, 'Version observations do not change catalog completeness');
   for (let i = 0; i < 129; i++) assert.equal(api.openCodeRuntime.getStatus(), status);
@@ -531,6 +533,92 @@ test('status rejection and observation failure do not replace the original promi
     else assert.equal((await promise).installed, true);
     await Promise.resolve();
     assert(mode === 'reject' ? observed.statuses[0].rejected : observed.statusOverflow);
+    assert.equal(JSON.stringify(observed).includes('DO_NOT_RETAIN'), false);
+  }
+});
+
+test('restarted ready status is observed from the same original public promise without inventing version or binary', async () => {
+  let now = 10, calls = 0;
+  const response = { installed: true, state: 'ready', source: 'captured-host', nativeGeneration: 'v1',
+    sourceRevision: 'a'.repeat(64), credentials: 'DO_NOT_RETAIN' };
+  const promise = Promise.resolve(response);
+  const api = { runtimeProviderManagement: { loadModels() {}, loadProviderDirectory() {} },
+    openCodeRuntime: { getStatus(...args) {
+      calls++; assert.equal(this, api.openCodeRuntime); assert.deepEqual(args, []); return promise;
+    } } }, host = {};
+  runInNewContext(`(${observeCatalogBridge.toString()})(api, host)`, { api, host, Date: { now: () => ++now } });
+  const observed = host.__packagedCatalogObservation; observed.active = true;
+  assert.equal(api.openCodeRuntime.getStatus(), promise); assert.equal(await promise, response);
+  await Promise.resolve();
+  assert.equal(calls, 1); assert.equal(isDiagnosticRestartReady(observed, 10), true);
+  assert.equal(observed.statuses[0].status.version, null);
+  assert.equal(observed.statuses[0].status.binaryPath, null);
+  assert.equal(observed.statuses[0].status.nativeGeneration, 'v1');
+  assert.equal(observed.statuses[0].status.sourceRevision, response.sourceRevision);
+  assert.equal(JSON.stringify(observed).includes('DO_NOT_RETAIN'), false);
+});
+
+test('restarted ready qualification refuses stale, pending, rejected, wrong-scope and incomplete captured status', () => {
+  const status = { installed: true, state: 'ready', source: 'captured-host', nativeGeneration: 'v1',
+    sourceRevision: 'a'.repeat(64), diagnosticsPresent: false, restartRequired: false };
+  const record = { global: true, startedAt: 20, completedAt: 30, status };
+  const ready = { statuses: [record], invalidations: [], statusOverflow: false };
+  assert.equal(isDiagnosticRestartReady(ready, 10), true);
+  assert.equal(isDiagnosticRestartReady({ ...ready, invalidations:
+    [{ global: true, startedAt: 10, completedAt: 20 }] }, 10), true);
+  assert.equal(isDiagnosticRestartReady({ ...ready, statuses:
+    [record, { global: false, startedAt: 31 }] }, 10), true, 'Project status is not global readiness');
+  for (const changed of [
+    { global: false }, { startedAt: 9 }, { completedAt: undefined }, { completedAt: 19 },
+    { rejected: true }, { rejected: 'unknown' },
+  ]) assert.equal(isDiagnosticRestartReady({ ...ready, statuses: [{ ...record, ...changed }] }, 10), false);
+  for (const changed of [
+    { installed: false }, { state: 'failed' }, { source: 'override' }, { source: 'app-managed' },
+    { source: 'path' }, { nativeGeneration: 'v2' }, { nativeGeneration: null },
+    { sourceRevision: null }, { sourceRevision: 'A'.repeat(64) }, { sourceRevision: 'a'.repeat(63) },
+    { diagnosticsPresent: true }, { restartRequired: true },
+  ]) assert.equal(isDiagnosticRestartReady({ ...ready, statuses:
+    [{ ...record, status: { ...status, ...changed } }] }, 10), false);
+  for (const later of [
+    { global: true, startedAt: 31 },
+    { ...record, startedAt: 31, completedAt: 32, rejected: true },
+    { ...record, startedAt: 31, completedAt: 32, status: { ...status, state: 'checking' } },
+  ]) assert.equal(isDiagnosticRestartReady({ ...ready, statuses: [record, later] }, 10), false);
+  for (const invalidation of [
+    { global: true, startedAt: 10 }, { global: true, startedAt: 10, completedAt: 19, rejected: true },
+    { global: true, startedAt: 10, completedAt: 21 },
+  ]) assert.equal(isDiagnosticRestartReady({ ...ready, invalidations: [invalidation] }, 10), false);
+  for (const incomplete of [
+    undefined, {}, { ...ready, statuses: [] }, { ...ready, statuses: null },
+    { ...ready, statusOverflow: true }, { ...ready, invalidations: null },
+    { ...ready, statuses: [record, {}] }, { ...ready, invalidations: [null] },
+    { ...ready, statuses: Array(129).fill(record) },
+    { ...ready, invalidations: Array(129).fill({ global: false }) },
+  ]) assert.equal(isDiagnosticRestartReady(incomplete, 10), false);
+  assert.equal(isDiagnosticRestartReady(ready, Number.NaN), false);
+  assert.equal(isDiagnosticRestartReady(ready, 21), false);
+  assert.equal(isDiagnosticRestartReady({ get statuses() { throw new Error('DO_NOT_RETAIN'); },
+    statusOverflow: false }, 10), false);
+});
+
+test('captured generation and revision observation stays bounded and cannot replace the original outcome', async () => {
+  for (const variant of ['invalid', 'throwing']) {
+    const response = { installed: true, state: 'ready', source: 'captured-host',
+      nativeGeneration: 'DO_NOT_RETAIN', sourceRevision: 'DO_NOT_RETAIN'.repeat(1000) };
+    if (variant === 'throwing') Object.defineProperty(response, 'sourceRevision', {
+      get() { throw new Error('DO_NOT_RETAIN'); },
+    });
+    const promise = Promise.resolve(response);
+    const api = { runtimeProviderManagement: { loadModels() {}, loadProviderDirectory() {} },
+      openCodeRuntime: { getStatus: () => promise } }, host = {};
+    observeCatalogBridge(api, host); const observed = host.__packagedCatalogObservation; observed.active = true;
+    assert.equal(api.openCodeRuntime.getStatus(), promise); assert.equal(await promise, response);
+    await Promise.resolve();
+    assert.equal(isDiagnosticRestartReady(observed, 0), false);
+    if (variant === 'invalid') {
+      assert.equal(observed.statuses[0].status.nativeGeneration, null);
+      assert.equal(observed.statuses[0].status.sourceRevision, null);
+    } else assert.equal(observed.statusOverflow, true);
     assert.equal(JSON.stringify(observed).includes('DO_NOT_RETAIN'), false);
   }
 });

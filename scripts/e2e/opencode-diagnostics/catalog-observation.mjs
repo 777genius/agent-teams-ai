@@ -71,6 +71,9 @@ export function observeCatalogBridge(api, host) {
                 state: ['ready', 'failed', 'checking', 'idle'].includes(status?.state) ? status.state : null,
                 source: ['override', 'app-managed', 'captured-host', 'path', 'missing'].includes(status?.source)
                   ? status.source : null,
+                nativeGeneration: ['v1', 'v2'].includes(status?.nativeGeneration) ? status.nativeGeneration : null,
+                sourceRevision: typeof status?.sourceRevision === 'string' && /^[a-f0-9]{64}$/.test(status.sourceRevision)
+                  ? status.sourceRevision : null,
                 version: typeof status?.version === 'string' && status.version.length <= 64 ? status.version : null,
                 binaryPath: typeof status?.binaryPath === 'string' && status.binaryPath.length <= 8192 ? status.binaryPath : null,
                 restartRequired: status?.error === 'OpenCode is installed locally. Restart the app to make it available for teams.',

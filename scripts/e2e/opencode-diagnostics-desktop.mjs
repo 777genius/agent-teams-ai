@@ -21,7 +21,7 @@ import { verifyPackaged } from './opencode-diagnostics/packaged-verify.mjs';
 import { installObservedCatalogBridge } from './opencode-diagnostics/catalog-observation.mjs';
 import {
   diagnosticRestartPins, retainDiagnosticRestart, readDiagnosticRestartMessage,
-  clickDiagnosticWindowClose, projectDiagnosticRetryFailure,
+  clickDiagnosticWindowClose, projectDiagnosticRetryFailure, isDiagnosticRestartReady,
 } from './opencode-diagnostics/diagnostic-restart.mjs';
 import {
   prepareRealRuntimeFixture,
@@ -63,6 +63,7 @@ import {
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const mode = process.argv[2];
 const root = process.argv[3];
+const afterRestart = mode === 'verify' && process.argv[4] === '--after-restart';
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function manifest() {
@@ -527,7 +528,10 @@ if (mode === 'seed-packaged') {
 } else if (['inspect', 'verify', 'verify-retry', 'quit'].includes(mode)) {
   const { default: WebSocket } = await import('ws');
   const data = await manifest();
-  if (mode === 'verify-retry' || mode === 'quit')
+  if (mode === 'verify')
+    assert(process.argv.length <= 5 && (process.argv[4] === undefined || afterRestart),
+      'Unsupported diagnostic verification arguments');
+  if (mode === 'verify-retry' || mode === 'quit' || afterRestart)
     assert(data.fixture && !data.packaged && !data.realRuntime,
       'Conditional restart belongs only to the ordinary diagnostic fixture');
   const cdpPort = data.cdpPort ?? 9222;
@@ -681,10 +685,13 @@ if (mode === 'seed-packaged') {
       const scenario = (await readFile(path.join(root, 'scenario'), 'utf8')).trim();
       if (mode === 'verify-retry')
         assert(data.fixture && !data.realRuntime && scenario === 'ready', 'Retry checkpoint requires the ordinary ready fixture');
-      let observe;
+      if (afterRestart)
+        assert(data.fixture && !data.realRuntime && scenario === 'ready', 'Restarted verification requires the ordinary ready fixture');
+      let observe, restartedObservationStarted;
       if (scenario === 'ready' || catalogScenarios.includes(scenario)) {
         const expected = await readFile(path.join(repo, 'dist-electron/preload/index.js'), 'utf8');
         observe = await installObservedCatalogBridge(send, preloadScripts, expected, { reuse: true });
+        if (afterRestart) restartedObservationStarted = Date.now();
         await observe('globalThis.__packagedCatalogObservation.records = []; globalThis.__packagedCatalogObservation.statuses = []; globalThis.__packagedCatalogObservation.invalidations = []; globalThis.__packagedCatalogObservation.active = true');
       }
       // A real-runtime cold count must be proven before Settings can seed the cache.
@@ -765,9 +772,9 @@ if (mode === 'seed-packaged') {
         let recovered = false;
         let restart;
         let freshVersionProbe = null, connectedCountReady = null, exactRestartNotice = null;
-        const verifyStarted = Date.now();
+        const verifyStarted = afterRestart ? restartedObservationStarted : Date.now();
         for (let attempt = 0; attempt < 90; attempt++) {
-          if (!refreshClicked) {
+          if (!refreshClicked && !afterRestart) {
             const refresh = await evaluate(
               `(() => { const button = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Refresh status' && !b.disabled); if (!button) return null; button.scrollIntoView({block:'center'}); const r = button.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`
             );
@@ -791,7 +798,12 @@ if (mode === 'seed-packaged') {
           found = await evaluate(
             `document.querySelector('[data-testid="opencode-version-diagnostics"]')?.innerText`
           );
-          if (scenario === 'ready' && refreshClicked) {
+          if (scenario === 'ready' && afterRestart) {
+            const observation = await observe('globalThis.__packagedCatalogObservation');
+            connectedCountReady = !found && isDiagnosticRestartReady(observation, verifyStarted)
+              ? await hasReadyCatalogConnection(evaluate) : null;
+            recovered = !found && connectedCountReady === true;
+          } else if (scenario === 'ready' && refreshClicked) {
             const events = (await readFile(path.join(root, 'calls.ndjson'), 'utf8'))
               .trim()
               .split('\n')
@@ -829,7 +841,8 @@ if (mode === 'seed-packaged') {
             ws.close();
             process.exit(0);
           }
-          if (!(refreshClicked && recovered && !found)) {
+          const ready = recovered && !found && (afterRestart || refreshClicked);
+          if (!ready) {
             try {
               const observation = await observe('globalThis.__packagedCatalogObservation');
               await writeFile(path.join(root, 'ready-retry-failure.json'), JSON.stringify(projectDiagnosticRetryFailure({
@@ -840,8 +853,9 @@ if (mode === 'seed-packaged') {
             } catch { /* Failure diagnostics cannot change the original Retry assertion. */ }
           }
           assert(
-            refreshClicked && recovered && !found,
-            'Retry did not complete a fresh successful version probe'
+            ready,
+            afterRestart ? 'Restarted captured OpenCode V1 status did not become ready'
+              : 'Retry did not complete a fresh successful version probe'
           );
           // Do not relabel still-running catalog children when the recipe switches fixtures.
           await waitForReadyCatalog({ root, started: verifyStarted, evaluate, send, observe,
