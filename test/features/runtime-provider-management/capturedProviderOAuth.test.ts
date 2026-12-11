@@ -2011,6 +2011,10 @@ it('the actual client and non-Claude wrapper join one completed-original result 
 
 it('genuine absence performs one fresh native start and one joined final projection', async () => {
   const f = await completedOriginalFixture(true);
+  const gate = Promise.withResolvers<void>(),
+    entered = Promise.withResolvers<void>();
+  let a: ReturnType<CapturedProviderOAuth['connectCaptured']> | undefined;
+  let completed = false;
   try {
     const request = { ...f.request, oauthOperationId: 'TEST-fresh-captured' };
     const input = {
@@ -2075,19 +2079,20 @@ it('genuine absence performs one fresh native start and one joined final project
       target: await route.capture(),
       input,
     }));
-    const gate = Promise.withResolvers<void>();
     const finalize = vi.fn(async () => {
       expect(f.hostStore.read(input.operationId)).toMatchObject({
         phase: 'completed',
         resourceHeld: false,
       });
+      entered.resolve();
       await gate.promise;
       return { schemaVersion: 1 as const, runtimeId: 'opencode' as const };
     });
-    const a = oauth.connectCaptured(request, scope, prepare, finalize);
+    a = oauth.connectCaptured(request, scope, prepare, finalize);
     const b = oauth.connectCaptured({ ...request }, scope, prepare, finalize);
     expect(a).toBe(b);
-    await vi.waitFor(() => expect(finalize).toHaveBeenCalledTimes(1));
+    await Promise.race([entered.promise, a]);
+    expect(finalize).toHaveBeenCalledTimes(1);
     expect(oauth.connectCaptured({ ...request }, scope, prepare, finalize)).toBe(a);
     gate.resolve();
     await a;
@@ -2100,7 +2105,11 @@ it('genuine absence performs one fresh native start and one joined final project
     expect(await f.intents.read(input.operationId)).toMatchObject({
       targetIdentity: { version: 1, kind: 'source-family' },
     });
+    completed = true;
   } finally {
-    await f.cleanup();
+    gate.resolve();
+    await a?.catch(() => {});
+    if (completed) await f.cleanup();
+    else await f.cleanup().catch(() => {});
   }
 });

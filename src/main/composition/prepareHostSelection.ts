@@ -573,7 +573,9 @@ function prepareHostSelectionLocked(input: HostSelectionInputs): PreparedHostSel
         (previousSeed.embedded?.directory !== currentSeed.embedded?.directory ||
           previousSeed.embedded?.manifestSha256 !== currentSeed.embedded?.manifestSha256);
       if (repairedV2Support && discovered?.runtimeId === 'opencode') {
-        const repaired = { ...discovered };
+        const repaired: { -readonly [K in keyof typeof old]: (typeof old)[K] } = {
+          ...discovered,
+        };
         if (old.preferences) repaired.preferences = old.preferences;
         else if (
           previousSeed?.provider === 'opencode' &&
