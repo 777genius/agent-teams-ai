@@ -16,6 +16,8 @@ export class WindowsTestAclError extends Error {
     let leafCheck: string | undefined;
     let ownerKind = 'unknown';
     let observerTokenOwnerMatch = 'unknown';
+    let nodePrimaryOwnerKind = 'unknown';
+    let nodePrimaryUserMatch = 'unknown';
     if (typeof error === 'object' && error !== null) {
       if ('stdout' in error && typeof error.stdout === 'string') {
         for (const line of error.stdout.split(/\r?\n/)) {
@@ -30,6 +32,10 @@ export class WindowsTestAclError extends Error {
             ownerKind = line.slice('leaf-owner-kind:'.length);
           if (/^leaf-observer-token-owner-match:(true|false|unknown)$/.test(line))
             observerTokenOwnerMatch = line.slice('leaf-observer-token-owner-match:'.length);
+          if (/^leaf-node-primary-owner-kind:(user|system|administrators|other|unknown)$/.test(line))
+            nodePrimaryOwnerKind = line.slice('leaf-node-primary-owner-kind:'.length);
+          if (/^leaf-node-primary-user-match:(true|false|unknown)$/.test(line))
+            nodePrimaryUserMatch = line.slice('leaf-node-primary-user-match:'.length);
         }
       }
       if ('code' in error) {
@@ -59,7 +65,8 @@ export class WindowsTestAclError extends Error {
     }
     const owner =
       detail === 'leaf-owner'
-        ? `; owner_kind=${ownerKind}; observer_token_owner_match=${observerTokenOwnerMatch}`
+        ? `; owner_kind=${ownerKind}; observer_token_owner_match=${observerTokenOwnerMatch}` +
+          `; node_primary_owner_kind=${nodePrimaryOwnerKind}; node_primary_user_match=${nodePrimaryUserMatch}`
         : '';
     return new WindowsTestAclError(
       `Private Windows TEST ACL qualification failed: reason=${reason}; phase=${phase}; errno=${errno}; exit=${exit}; detail=${detail}${leafCheck === undefined ? '' : `; check=${leafCheck}`}${owner}`
@@ -106,7 +113,10 @@ async function runWindowsTestAcl(directory: string, script: string): Promise<str
   const programFiles = process.env.ProgramFiles;
   assert(programFiles && path.win32.isAbsolute(programFiles));
   const powershellRoot = path.win32.join(programFiles, 'PowerShell', '7');
-  const env: NodeJS.ProcessEnv = { OPENCODE_TEST_AUTH_DIRECTORY: directory };
+  const env: NodeJS.ProcessEnv = {
+    OPENCODE_TEST_AUTH_DIRECTORY: directory,
+    OPENCODE_TEST_ACL_NODE_PID: String(process.pid),
+  };
   for (const key of ['SystemRoot', 'WINDIR', 'PATH', 'Path', 'PATHEXT', 'COMSPEC', 'TMP', 'TEMP']) {
     if (process.env[key]) env[key] = process.env[key];
   }
@@ -171,6 +181,52 @@ if ($observed.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne
   } catch { }
   [Console]::Out.WriteLine('leaf-owner-kind:' + $leafOwnerKind)
   [Console]::Out.WriteLine('leaf-observer-token-owner-match:' + $observerTokenOwnerMatch)
+  # This observes the calling Node primary token now, not its file-creating worker's token.
+  $nodePrimaryOwnerKind = 'unknown'
+  $nodePrimaryUserMatch = 'unknown'
+  $nodeProcessHandle = [IntPtr]::Zero
+  $nodeTokenHandle = [IntPtr]::Zero
+  $nodeIdentity = $null
+  try {
+    [uint32]$nodeProcessId = 0
+    if ($env:OPENCODE_TEST_ACL_NODE_PID -cmatch '^[1-9][0-9]{0,9}$' -and
+        [uint32]::TryParse($env:OPENCODE_TEST_ACL_NODE_PID, [ref]$nodeProcessId)) {
+      $null = Add-Type -TypeDefinition @'
+public static class WindowsTestAclNodePrimaryToken {
+  [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+  public static extern System.IntPtr OpenProcess(uint access, bool inheritHandle, uint processId);
+  [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
+  [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+  public static extern bool OpenProcessToken(System.IntPtr process, uint access, out System.IntPtr token);
+  [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+  [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+  public static extern bool CloseHandle(System.IntPtr handle);
+}
+'@
+      $nodeProcessHandle = [WindowsTestAclNodePrimaryToken]::OpenProcess(0x1000, $false, $nodeProcessId)
+      if ($nodeProcessHandle -ne [IntPtr]::Zero -and
+          [WindowsTestAclNodePrimaryToken]::OpenProcessToken($nodeProcessHandle, 0x0008, [ref]$nodeTokenHandle)) {
+        $nodeIdentity = [System.Security.Principal.WindowsIdentity]::new($nodeTokenHandle)
+        $nodeUser = $nodeIdentity.User
+        $nodeOwner = $nodeIdentity.Owner
+        if ($null -ne $nodeUser -and $null -ne $nodeOwner) {
+          if ($nodeOwner.Equals($nodeUser)) { $nodePrimaryOwnerKind = 'user' }
+          elseif ($nodeOwner.Equals($system)) { $nodePrimaryOwnerKind = 'system' }
+          elseif ($nodeOwner.Value -eq 'S-1-5-32-544') { $nodePrimaryOwnerKind = 'administrators' }
+          else { $nodePrimaryOwnerKind = 'other' }
+          $nodePrimaryUserMatch = if ($nodeUser.Equals($sid)) { 'true' } else { 'false' }
+        }
+      }
+    }
+  } catch { } finally {
+    try { if ($null -ne $nodeIdentity) { $nodeIdentity.Dispose() } } catch { }
+    try { if ($nodeTokenHandle -ne [IntPtr]::Zero) { [void][WindowsTestAclNodePrimaryToken]::CloseHandle($nodeTokenHandle) } } catch { }
+    try { if ($nodeProcessHandle -ne [IntPtr]::Zero) { [void][WindowsTestAclNodePrimaryToken]::CloseHandle($nodeProcessHandle) } } catch { }
+  }
+  try {
+    [Console]::Out.WriteLine('leaf-node-primary-owner-kind:' + $nodePrimaryOwnerKind)
+    [Console]::Out.WriteLine('leaf-node-primary-user-match:' + $nodePrimaryUserMatch)
+  } catch { }
   throw 'Private TEST file ACL missing'
 }
 foreach ($principal in @($sid, $system)) {

@@ -62,10 +62,6 @@ await writeFile(
   }),
   { mode: 0o600, flag: 'wx' }
 );
-if (seed.primaryCompletion === undefined) {
-  await rename(publication + '.pending', publication);
-  await record({ event: 'listening', port: address.port, ttlMs, startedAt });
-}
 let closing = false;
 const close = async (reason: string) => {
   if (closing) return;
@@ -86,9 +82,7 @@ process.once('SIGTERM', () => {
   clearTimeout(timer);
   void close('SIGTERM');
 });
-if (seed.primaryCompletion === 'natural-request') {
-  // Publish this mode only after its close handler/timer and original lifecycle record exist.
-  await record({ event: 'listening', port: address.port, ttlMs, startedAt });
-  await rename(publication + '.pending', publication);
-}
+// Publish readiness only after the close handler/timer and original lifecycle record exist.
+await record({ event: 'listening', port: address.port, ttlMs, startedAt });
+await rename(publication + '.pending', publication);
 // Foreground server: no spawn, unref, daemonization, private release file or child process.

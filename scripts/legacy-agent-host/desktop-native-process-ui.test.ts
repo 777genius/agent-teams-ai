@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { waitForNativeProcessServices } from './desktop-native-process-model.ts';
+import { reportNativeNeighborLifecycleFailure } from './desktop-native-process-host.ts';
 import { prepareControlledProcessFixture } from './desktop-controlled-process-fixture.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { desktopProcessOwnerExpression, readDesktopProcessData } from './desktop-native-process-ui.ts';
@@ -144,6 +145,80 @@ test('background acceptance waits for atomic service publication without masking
       assert.equal(cutoffReads, 1, 'the expired deadline cannot start another read');
     } finally { t.mock.timers.reset(); }
   } finally { await publication; await rm(root, { recursive: true, force: true }); }
+});
+
+test('normal SDK neighbor failure reports only the original finite observation and error', () => {
+  const prefix = 'TEST_NATIVE_NEIGHBOR_LIFECYCLE_FAILURE ';
+  const secret = 'TEST-private-value /TEST-private/path S-1-5-21-TEST-private';
+  const original = new Error(secret);
+  const observe = (rows: unknown) => {
+    const lines: string[] = [];
+    assert.throws(() => reportNativeNeighborLifecycleFailure(original, rows, line => {
+      lines.push(line);
+    }), error => error === original);
+    assert.equal(lines.length, 1);
+    assert.ok(lines[0].startsWith(prefix));
+    assert.ok(Buffer.byteLength(lines[0], 'utf8') <= 1024);
+    assert.doesNotMatch(lines[0], /TEST-private|S-1-5|123456/);
+    const result = JSON.parse(lines[0].slice(prefix.length));
+    assert.equal(result.schemaVersion, 1);
+    assert.equal(result.source, 'original-predicate-observation');
+    assert.equal(result.atomicWithFailedWait, false);
+    assert.equal(result.establishesCauseOrEffects, false);
+    return result;
+  };
+  const rows = [
+    { event: 'listening', pid: 123456, path: secret },
+    { event: 'closing', reason: 'SIGTERM', private: secret },
+  ];
+  const before = JSON.stringify(rows);
+  const missingClosed = observe(rows);
+  assert.equal(JSON.stringify(rows), before);
+  assert.equal(missingClosed.observation, 'available');
+  assert.equal(missingClosed.eventCount, 2);
+  assert.equal(missingClosed.closedPresent, false);
+  assert.deepEqual(missingClosed.events, [
+    { event: 'listening', reason: null }, { event: 'closing', reason: 'SIGTERM' },
+  ]);
+  const empty = observe([]);
+  assert.equal(empty.observation, 'available');
+  assert.equal(empty.eventCount, 0);
+  assert.equal(empty.closedPresent, false);
+  for (const reason of ['SIGTERM', 'SIGKILL', 'natural-ttl', 'natural-request']) {
+    const closed = observe([...rows, { event: 'closed', reason }]);
+    assert.equal(closed.closedPresent, true);
+    assert.equal(closed.events[2].reason, reason);
+  }
+  for (const value of [
+    undefined, null, {}, 'TEST-private', [null], new Array(3), [...rows, ...rows],
+  ]) {
+    const unavailable = observe(value);
+    assert.equal(unavailable.observation, 'unavailable');
+    assert.equal(unavailable.eventCount, null);
+    assert.equal(unavailable.events, null);
+    assert.equal(unavailable.closedPresent, null);
+  }
+  let getters = 0;
+  const hostile = {
+    get event() { getters++; throw new Error(secret); },
+    get reason() { getters++; throw new Error(secret); },
+    toJSON() { throw new Error(secret); },
+  };
+  const uncertain = observe([hostile]);
+  assert.deepEqual(uncertain.events, [{ event: 'unknown', reason: null }]);
+  assert.equal(uncertain.closedPresent, null);
+  assert.equal(observe([{ event: secret }, { event: 'closed' }]).closedPresent, true);
+  assert.deepEqual(observe([{ event: secret, reason: secret }]).events,
+    [{ event: 'unknown', reason: 'unknown' }]);
+  assert.deepEqual(observe([Object.create({ event: 'closed', reason: 'SIGTERM' })]).events,
+    [{ event: 'unknown', reason: null }]);
+  assert.equal(getters, 0);
+  let writes = 0;
+  assert.throws(() => reportNativeNeighborLifecycleFailure(original, rows, () => {
+    writes++;
+    throw new Error('TEST diagnostic sink failed');
+  }), error => error === original);
+  assert.equal(writes, 1);
 });
 
 test('captured no-provider Processes fixture rejects mixed inputs before allocating and seeds no Runtime', {

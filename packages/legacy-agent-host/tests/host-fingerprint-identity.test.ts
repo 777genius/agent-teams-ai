@@ -263,7 +263,7 @@ test('a header published during eligibility wins without being adopted or overwr
 
 test('creation retains its own opened file even if a later caller guard replaces the path with equal bytes', t => {
   const f = fixture(t), replacement = join(f.parent, 'after-write-replacement');
-  const retainedOriginal = join(f.parent, 'opened-original');
+  let observedWrittenHeader = false;
   let replaced = false;
   let operation = 'not-started', errno = 'none';
   const store = f.open(() => {
@@ -273,24 +273,20 @@ test('creation retains its own opened file even if a later caller guard replaces
       operation = 'read';
       const bytes = f.bytes();
       if (!bytes.length) return;
+      // On Windows wait for the next original guard, after close and before
+      // read-back. The first guard already follows pinning the created identity.
+      if (process.platform === 'win32' && !observedWrittenHeader) {
+        observedWrittenHeader = true;
+        return;
+      }
       operation = 'write';
       writeFileSync(replacement, bytes, { mode: 0o600 });
       const opened = lstatSync(f.path, { bigint: true });
-      // Windows can refuse overwrite of an open destination even when moving
-      // that file to an unused name is allowed. Keep the original open inode
-      // and complete the same equal-byte substitution inside this guard.
-      if (process.platform === 'win32') {
-        operation = 'move-open-original';
-        renameSync(f.path, retainedOriginal);
-      }
       operation = 'rename';
       renameSync(replacement, f.path);
       operation = 'verify-replacement';
       assert.notEqual(lstatSync(f.path, { bigint: true }).ino, opened.ino);
-      if (process.platform === 'win32') {
-        assert.equal(lstatSync(retainedOriginal, { bigint: true }).ino, opened.ino);
-        assert.equal(readFileSync(retainedOriginal).equals(bytes), true);
-      }
+      assert.equal(f.bytes().equals(bytes), true);
       replaced = true;
     } catch (error) {
       errno = 'unknown';

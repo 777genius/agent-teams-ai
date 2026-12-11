@@ -6447,5 +6447,9 @@ test('Task image subsection applies only to the original exact image timeout and
       { receiptPath: 'TEST-receipt', mode, mixedMode: false }), false);
   const summary = projectDesktopProofReceiptSummary({ status: 'INCOMPLETE', failure },
     { receiptPath: 'TEST-receipt', mode: 'task-board-cross-team-ui', mixedMode: false });
-  assert.ok(summary.taskBoardFailure && 'imageFailure' in summary.taskBoardFailure);
+  assert.ok(
+    summary.taskBoardFailure &&
+      typeof summary.taskBoardFailure === 'object' &&
+      'imageFailure' in summary.taskBoardFailure
+  );
 });
